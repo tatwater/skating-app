@@ -894,9 +894,10 @@ export default defineSchema({
     tokenExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
     /**
-     * When Strava's deauthorization webhook last started a check at Strava for this connection
-     * (D487): a second event inside the window starts none, so a repeated or forged event can't spend
-     * the app's Strava quota. Absent until the first event; cleared by a connect.
+     * When a maker's word that this person let go last started a check there (Strava's webhook, D487;
+     * a watch maker's notice, B09 §10): a second event inside the window starts none, so a repeated or
+     * forged event can't spend the app's Strava quota. Absent until the first event; cleared by a
+     * Strava connect, and as a watch maker's check ends.
      */
     deauthCheckAt: v.optional(v.number()),
   })
@@ -5593,6 +5594,9 @@ export default defineSchema({
     // accept's own bound on work counts (core's `INBOUND_ACCEPTED_PER_DAY`). Absent on a row set
     // aside at accept.
     accepted: v.optional(v.literal(true)),
+    // The ticket it opened was opened by list mail: what core's `INBOUND_LIST_TICKETS_PER_DAY` counts.
+    // Never indexed; read off the day's `ticket` rows.
+    listMail: v.optional(v.literal(true)),
     // How many of its ordinary tries its body's fetch has spent (`INBOUND_FETCH_ATTEMPTS` at most): a
     // try the provider rate-limited is given back when it is put off (`lib/supportInbound.deferFetch`).
     attempts: v.number(),
@@ -7587,15 +7591,16 @@ export default defineSchema({
    * **One message to Gli's member address** (B08 §9, D447, D452): the group archive. Admins only;
    * read by no feature. Written by `lib/groupMail.ts` alone: accepted from the webhook with metadata
    * (`pending`), its body fetched later and stored (`stored`), or given up on (`failed`); past its
-   * group's day cap, at accept or when its fetched `List-Id` moves it to a group already at its cap,
+   * group's day cap, at accept or when its fetched headers move it to a group already at its cap,
    * recorded by its id alone (`capped`: no sender, no words). Deleted by address on request
    * (`machineryGroups.deleteMailFrom`), it stays as a tombstone (`deleted`: its id and time only).
    * Either way a redelivery is a duplicate. Every field is capped (core's `groupMail.ts`): the
    * heaviest row is `GROUP_MAIL_ROW_MAX_BYTES`, about 100 KB. All of it, tombstones included, goes
    * at the July switchover (*clear group archive*, Retention).
    *
-   * - `groupId` — the group it came from: its `List-Id`, else a group's address among its recipients
-   *   (`matchedBy`); absent is unmatched (a join confirmation, a stray).
+   * - `groupId` — the group it came from: its `List-Id`, else its `Sender` (a group's own posting
+   *   address), else a group's address among its recipients (`matchedBy`); absent is unmatched (a
+   *   join confirmation, a stray).
    * - `senderKey` — who sent it, as `lib/authEmail.inboxOf` folds an address (a `+tag` dropped,
    *   Gmail's dots): Google's `X-Original-Sender` when a group rewrote `From`, else `From`. What a
    *   deletion by address matches. Absent when no address could be read.
@@ -7620,7 +7625,9 @@ export default defineSchema({
     fetchGen: v.optional(v.number()),
     deferrals: v.optional(v.number()),
     groupId: v.optional(v.id('skatingGroups')),
-    matchedBy: v.optional(v.union(v.literal('listId'), v.literal('recipient'))),
+    matchedBy: v.optional(
+      v.union(v.literal('listId'), v.literal('sender'), v.literal('recipient')),
+    ),
     senderKey: v.optional(v.string()),
     fromEmail: v.optional(v.string()),
     fromName: v.optional(v.string()),
@@ -7658,7 +7665,7 @@ export default defineSchema({
   /**
    * **The archive's day counter** (B08 §9): per UTC day (`day`, its midnight) and group (`groupId`,
    * `null` for unmatched mail), the messages counted under it (`count`, which moves with a message
-   * whose fetched `List-Id` names another group), how many of those couldn't be brought in
+   * whose fetched headers name another group), how many of those couldn't be brought in
    * (`failed`), how many arrived past the group's own day cap and were not kept (`capped`), and the
    * day cap's own budget (`admitted`: the messages accepted under it at the webhook, never given back
    * when one moves, so a cross-post can't reopen a fetch; absent on rows from before it, read as
@@ -7711,6 +7718,17 @@ export default defineSchema({
   })
     .index('by_user', ['userId']) // the upsert, and account erasure
     .index('by_seen_at', ['seenAt']), // who was seen lately: a bounded range
+
+  /**
+   * **When a person's sessions last changed by their own hand** (B08 §21): one row per person who has
+   * used *Sign out everywhere else*, replaced in place. Their open tabs watch it and, when it moves,
+   * ask Clerk about their own session; it signs nobody out itself. The profile id and a time, and
+   * nothing else — no session id, no device. Erased with the account (D33).
+   */
+  sessionNudges: defineTable({
+    userId: v.id('profiles'),
+    at: v.number(),
+  }).index('by_user', ['userId']),
 
   // ── B01-3: the Bodies library ───────────────────────────────────────────────────────────────
 

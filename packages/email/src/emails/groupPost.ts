@@ -363,7 +363,7 @@ export function groupPostEmail(input: GroupPostInput): Content {
     kicker: lakesKicker(input),
     ...(input.title ? { title: input.title } : {}),
     byline,
-    ...(credit ? { bylineStrong: credit } : {}),
+    ...(credit ? { bylineTail: credit } : {}),
     blocks,
     ...(thin !== null ? { aside: THIN_ICE_ASIDE } : {}),
     footer: { text: groupPostFooter(input.first), mark: 'GLI · SKATE.REPORT' },

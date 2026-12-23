@@ -265,7 +265,7 @@ export interface ShareReportWords {
   thinIceContext?: ThinIceContext;
   snow?: Snow;
   conditions?: ReportConditions;
-  /** The put-in's name and town, already resolved under the privacy rule ("Shaker Bridge launch, Enfield"). */
+  /** The put-in's name, town and state, already resolved under the privacy rule ("Shaker Bridge launch, Enfield, NH"). */
   putIn?: string;
   /** The report's own hazards, by type, when the map couldn't show them. */
   hazardTypes?: readonly HazardType[];

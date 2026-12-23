@@ -10,6 +10,7 @@ import { REFRESH_TABLES } from '@skating/convex/tableRulings';
 import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
 import { runCensus } from './census';
 import { emptyProduction, exportDeployment, importDeployment } from './convexData';
+import { formatGroupMail, readGroupMail, sinceMs } from './groupMail';
 import { inputPath, outputPath } from './paths';
 import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
@@ -49,6 +50,11 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
             The deployment by its own name (like happy-animal-123); prints which one answered.
   export-data --tier <production|dev> --deployment <name> --out <file.zip>
             convex export, without file storage, from the deployment named and proven.
+  read-group-mail --tier <production|dev> --deployment <name> [--since <YYYY-MM-DD>]
+            --out <file.jsonl>
+            The group emails the deployment named and proven has archived, one JSON line each,
+            oldest first; --since from that day's midnight UTC. Reads only; prints counts only.
+            The file holds people's mail: keep it out of the repository, and delete it after.
   import-data --tier <production|dev> --deployment <name> --file <file.zip>
             convex import into the deployment named and proven: onto production a seed, into
             empty tables only; onto dev a refresh's ZIP, replacing the tables it lists.
@@ -165,6 +171,7 @@ const OPTIONS = {
   tier: { type: 'string' },
   prod: { type: 'boolean' },
   deployment: { type: 'string' },
+  since: { type: 'string' },
   launch: { type: 'boolean' },
   file: { type: 'string' },
   function: { type: 'string' },
@@ -298,6 +305,15 @@ export async function main(
       const out = outputPath(need(values, 'out'));
       const done = await exportDeployment(need(values, 'deployment'), tier, out);
       print(`exported ${done.type} deployment ${done.name}: ${done.bytes} bytes to ${out}`);
+      return 0;
+    }
+    case 'read-group-mail': {
+      const tier = tierOf(values);
+      const since = sinceMs(values.since);
+      const out = outputPath(need(values, 'out'));
+      const read = await readGroupMail(need(values, 'deployment'), tier, out, since);
+      for (const line of formatGroupMail(read)) print(line);
+      print(`written to ${out}`);
       return 0;
     }
     case 'import-data': {

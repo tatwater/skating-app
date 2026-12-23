@@ -1,32 +1,51 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { silhouetteRings } from '@skating/core';
-import { useConvex, useQuery } from 'convex/react';
+import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 import { toast } from '@/components/kit/toast';
+import { useLastAnswer } from '@/lib/lastAnswer';
 import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
-import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { useWatchRow } from '../settings/useWatchRow';
 import { trackRefusal } from './GpxImport';
-import type { WatchSkatesSlotProps } from './sheetSlots';
+import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
-import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkatesCard';
+import { WatchConnect, WatchSoon } from './WatchConnect';
+import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
 
 /**
- * The `watchSkates` slot: *From your watch* for someone whose watch is connected, the GPX card for
- * anyone else. A connection outlives a withdrawn invitation, so it's the connection that decides,
- * never the invitation.
+ * The `watchSkates` slot, *From your devices*, following Settings' row for the same maker:
+ *
+ * - **Connected**: the skates their watch sent. A connection outlives a withdrawn invitation, so it's
+ *   the connection that decides, never the invitation.
+ * - **Not connected, and a connect would go through**: the prompt, opening Settings' own explainer and
+ *   leaving for the same sign-in.
+ * - **Anyone else** (not invited, refused, or this deployment can't start a connect yet): *coming
+ *   soon*, as Settings' row says it.
+ * - **Not known yet**: nothing in the card but the GPX import, so neither of the other two flashes at
+ *   someone who is connected. A connection that drops later changes nothing: the last answer stands.
+ *
+ * Only skates that can still start a report are offered: the list also carries the ones already
+ * posted, which an edited report reads its device from (`useSkateCredit`).
  *
  * *Start* reads the skate whole (`deliveries.skateForSheet`, as the skate door does): one that can't
  * start a report any more says why in a toast; one that can lands on this Report, its lake, times
  * and track, unless the Report's own lake or day disagrees (`trackRefusal`, the GPX import's rule).
  */
-export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps) {
+export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
   const convex = useConvex();
-  const { view } = useWatchConnection('garmin');
+  // `leaving` is the profile's half of what Settings asks; here the server's refusal covers it, since
+  // an account on its way out is refused and so never `ready`.
+  const { view, row, loading } = useWatchRow('garmin', false);
+  const container = useSheetContainer();
   const connected = view.kind === 'connected';
-  const skates = useQuery(api.deliveries.myWatchSkates, connected ? {} : 'skip');
+  const { isAuthenticated } = useConvexAuth();
+  const listed = useLastAnswer(
+    useQuery(api.deliveries.myWatchSkates, connected && isAuthenticated ? {} : 'skip'),
+  );
+  const skates = useMemo(() => listed?.filter((s) => s.state === 'postable'), [listed]);
   const [busyId, setBusyId] = useState<string | null>(null);
   // One skate, one Report: a skate already on another lake of this Post isn't offered again.
   const post = useSheet();
@@ -39,7 +58,19 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
       ),
     [post, reportId],
   );
-  if (!connected) return gpxCard;
+  if (!connected && !loading) {
+    return view.kind === 'ready' && view.available ? (
+      <WatchConnect
+        provider="garmin"
+        busy={row.connecting}
+        onContinue={row.onContinue}
+        onCancel={row.onCancel}
+        container={container}
+      />
+    ) : (
+      <WatchSoon provider="garmin" />
+    );
+  }
 
   const start = async (listing: WatchSkateListing) => {
     setBusyId(listing.activityId);
@@ -80,13 +111,12 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
   };
 
   return (
-    <WatchSkatesCard
+    <WatchSkatesList
       skates={skates}
       now={Date.now()}
       busyId={busyId}
       onStart={(skate) => void start(skate)}
       shapeOf={(skate) => <WiredShape skate={skate} />}
-      foot={gpxFoot}
       inThisPost={inThisPost}
     />
   );

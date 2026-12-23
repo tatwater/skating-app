@@ -168,6 +168,7 @@ describe('the commands', () => {
     // The commands that reach a deployment take the tier and its own name, like the preflight.
     for (const command of [
       'export-data',
+      'read-group-mail',
       'import-data',
       'empty-production',
       'run-function',
@@ -189,6 +190,15 @@ describe('the commands', () => {
         join(dir, 'export-name.zip'),
       ),
     ).rejects.toThrow('name the deployment by its own name');
+    // read-group-mail: the date and the output's place are checked before the deployment is asked.
+    const mail = ['read-group-mail', '--tier', 'dev', '--deployment', 'x-y-1'] as const;
+    await expect(run(...mail, '--since', 'July', '--out', join(dir, 'm.jsonl'))).rejects.toThrow(
+      '--since is a date like 2026-07-01',
+    );
+    await expect(run(...mail)).rejects.toThrow('--out is required');
+    await expect(
+      run(...mail, '--out', fileURLToPath(new URL('m.jsonl', import.meta.url))),
+    ).rejects.toThrow('is inside the repository');
     await expect(
       run('import-data', '--tier', 'dev', '--deployment', 'x-y-1', '--file', join(dir, 'no.zip')),
     ).rejects.toThrow(`no file to import at ${join(dir, 'no.zip')}`);

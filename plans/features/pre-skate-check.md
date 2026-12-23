@@ -83,7 +83,7 @@ record of who carries what.
 - **Know Before You Go** checks once a season that you know this. This reminds you on the day, and
   doesn't count toward it. A test holds that everything in the *gear* answer is on this list, which
   is why it has a helmet and a pole.
-- **The thin-ice banner** (`plans/features/thin-ice-warning.md`) could link here. An accident report
+- **The thin-ice banner** (D502) could link here. An accident report
   (`plans/features/accident-reports.md`) shouldn't: it would read as "here's what they should have
   done".
 - **On-ice mode** doesn't mention it.

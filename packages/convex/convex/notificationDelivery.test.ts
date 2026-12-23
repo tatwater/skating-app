@@ -240,7 +240,7 @@ describe('notificationDelivery', () => {
     expect(invite?.categoryId).toBe(SKATE_INVITE_PUSH.categoryId);
     expect(invite?.data.target).toEqual({ kind: 'unreported_skates', activityId: 'skate-1' });
     expect(invite?.data.url).toBe('https://app.example.test/latest?postSkate=skate-1');
-    expect(invite?.body).toMatch(/\| Garmin fēnix 8$/);
+    expect(invite?.body).toMatch(/^[A-Z][a-z]+, \d.* [AP]M · Garmin fēnix 8$/);
     expect(recorded?.categoryId).toBeUndefined();
     expect(recorded?.data.target).toEqual({ kind: 'unreported_skates' });
   });

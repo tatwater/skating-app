@@ -471,6 +471,11 @@ export interface DescribeNotificationOptions {
    * Mascoma Lake today*, *Today · 9:30–11:30 AM*). Absent ⇒ the words name the date instead.
    */
   now?: number;
+  /**
+   * Where the sentence is read. A push writes a watch skate's line as one sentence, *Today,
+   * 9:30–11:30 AM · Garmin fēnix 8*; the bell (the default) sets the device off with a bar.
+   */
+  surface?: 'bell' | 'push';
 }
 
 /**
@@ -668,7 +673,8 @@ type SkateView = Extract<NotificationView, { type: 'activity_detected' }>;
  * The skate's own time is the detail line — it's the one thing that tells two nudges apart, and it's
  * why the payload carries `startTime` at all. Formatted in `options.timeZone` when the caller has
  * one, else the runtime's — the device's zone, which is where the skater is reading it, when this
- * runs on a device. A watch skate's line is the boards': *Today · 9:30–11:30 AM | Garmin fēnix 8*.
+ * runs on a device. A watch skate's line is *Today · 9:30–11:30 AM | Garmin fēnix 8* in the bell and
+ * *Today, 9:30–11:30 AM · Garmin fēnix 8* in a push.
  *
  * A skate kept without its track can't say *You skated on*: the person may have run along the lake
  * road, so it says they were out at the lake. The reminder says it's a second ask.
@@ -699,13 +705,17 @@ function describeSkateInvitation(
       target: { kind: 'unreported_skates' },
     };
   }
+  const push = options.surface === 'push';
   const when =
     options.now !== undefined
-      ? `${skateDayLabel(view.startTime, options.now, zone)} · ${skateTimeRange(view.startTime, view.endTime, zone)}`
+      ? [
+          skateDayLabel(view.startTime, options.now, zone),
+          skateTimeRange(view.startTime, view.endTime, zone),
+        ].join(push ? ', ' : ' · ')
       : formatSkateTime(view.startTime, options.timeZone);
   return {
     title,
-    detail: `${when} | ${view.credit}`,
+    detail: `${when} ${push ? '·' : '|'} ${view.credit}`,
     target: { kind: 'unreported_skates', activityId: view.activityId },
   };
 }

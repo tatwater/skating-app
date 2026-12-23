@@ -44,8 +44,8 @@ import { emailAssets, type HudContent } from './hudMail';
  * - `quietNewDeviceMethods` — Clerk's `sign_in_method` words that mean a code emailed to the
  *   address (founder, 2026-12-21: not to inundate people). A new-device sign-in by one of them, with
  *   a sign-in code we sent to this same address in the code's ten minutes before it, sends nothing:
- *   they just showed they hold the inbox, and it already got one email. Empty until dev's first
- *   payloads show Clerk's words (B08 §19), so for now every new-device sign-in is told of.
+ *   they just showed they hold the inbox, and it already got one email. *Email code* is the word
+ *   Clerk's own email and ours both showed for such a sign-in on production (2026-12-22, B08 §19).
  * - `keepMs` — how long a counting row lasts; `prunePerClaim` — how many old rows each claim clears.
  */
 export const AUTH_EMAIL_SETTINGS: {
@@ -63,7 +63,7 @@ export const AUTH_EMAIL_SETTINGS: {
   networkSignUpsPerHour: 10,
   alertCodesPerHour: 50,
   newDevicePerHour: 10,
-  quietNewDeviceMethods: [],
+  quietNewDeviceMethods: ['Email code'],
   keepMs: 2 * 24 * 60 * 60 * 1000,
   prunePerClaim: 4,
 };
@@ -90,10 +90,12 @@ export const HOUR_MS = 60 * 60 * 1000;
  * reducer, so the claim's mutations don't load the signature library to read them.
  *
  * **All six are confirmed** against the dev instance's own template list, read through the Clerk
- * CLI on 2026-12-21 (Clerk documents no list of them). `passkey_added` and `passkey_removed` are also
- * proven end to end on production: both emails arrived, ours and Clerk's, and then Clerk's delivery
- * of those two was turned off. Until that list was read the sign-up notice was guessed as
- * `sign_up_attempt_email_exists`, which never matched, so Clerk alone sent it.
+ * CLI on 2026-12-21 (Clerk documents no list of them). Five are also proven end to end, both emails
+ * arriving, ours and Clerk's: `passkey_added`, `passkey_removed` and `sign_in_attempt_email_not_found`
+ * on production (2026-12-21), `invitation` on dev and `new_device_sign_in` on production (2026-12-22).
+ * `sign_up_attempt_email_claimed` isn't yet: Clerk sends that notice to one address at most about
+ * once a day. Until the list was read it was guessed as `sign_up_attempt_email_exists`, which never
+ * matched, so Clerk alone sent it.
  *
  * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
  * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk (B08 §18, §19).

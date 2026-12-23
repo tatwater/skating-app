@@ -574,7 +574,8 @@ export function inboundSenders(
 
 /**
  * **Whether the ticket's sender looks automated** (B06, plan §5.1, §6.1): an **emailed** ticket whose
- * newest emailed message is an automatic reply (`automated: 'autoReply'`, an out-of-office). A bounce
+ * newest emailed message is an automatic one (`automated: 'autoReply'`): an out-of-office, or the
+ * newsletter that opened it. A bounce
  * of our own reply is not the sender being automated — the thread already says the reply bounced —
  * and an app ticket's sender is a signed-in person. Never a block on the reply: the console says
  * "This looks like an automated sender" above Send. Pure, over the messages the caller read; `false`

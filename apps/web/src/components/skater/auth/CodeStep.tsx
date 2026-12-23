@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '../../kit/button';
 import { AuthField } from './AuthField';
 import { formatCooldown, RESEND_COOLDOWN_S } from './authFlow';
-import { CodeInput } from './CodeInput';
+import { CODE_LENGTH, CodeInput } from './CodeInput';
 
 /**
  * **The code step's parts**, shared by every screen that asks for an emailed or texted code: the
@@ -32,16 +32,55 @@ export function useResendClock(): { cooldown: number; start: () => void; clear: 
   };
 }
 
+/** What a resend button says where one kind of code is in play, as on the sign-in cards. */
+const RESEND = 'Send a new code';
+
 /**
- * *Send a new code*, with its wait while the clock runs. The wait's digits are tabular, so the label
- * holds its width as they count down.
+ * *Send a new code* (or the screen's own words for it), with its wait while the clock runs. The
+ * wait's digits are tabular, so the label holds its width as they count down.
  */
-export function resendLabel(cooldown: number): ReactNode {
-  if (cooldown <= 0) return 'Send a new code';
+export function resendLabel(cooldown: number, words: string = RESEND): ReactNode {
+  if (cooldown <= 0) return words;
   return (
     <>
-      Send a new code · <span className="tabular-nums">{formatCooldown(cooldown)}</span>
+      {words} · <span className="tabular-nums">{formatCooldown(cooldown)}</span>
     </>
+  );
+}
+
+/** A code screen's one main button: full width, taller than anything under it. */
+export const MAIN_BUTTON = 'h-[2.625rem] w-full';
+
+/**
+ * The code step's submit (*Sign in*, *Create account*, *Confirm*): solid, full width, right under the
+ * field, off until six digits that Clerk hasn't just refused are in it. One component for every code
+ * screen, so what sends the code always looks and sits the same.
+ */
+export function CodeSubmit({
+  code,
+  refused,
+  loading,
+  children,
+  ...props
+}: {
+  code: string;
+  /** The code Clerk refused, which can't be tried again until it changes. */
+  refused: string | null;
+  loading: boolean;
+  children: ReactNode;
+  'data-attr'?: string;
+}) {
+  return (
+    <Button
+      type="submit"
+      variant="primary"
+      disabled={code.length !== CODE_LENGTH || code === refused}
+      loading={loading}
+      className={MAIN_BUTTON}
+      {...props}
+    >
+      {children}
+    </Button>
   );
 }
 
@@ -54,8 +93,9 @@ export function CodeStepActions({ children }: { children: ReactNode }) {
 }
 
 /**
- * *Send a new code*, counting down its wait in its own words while the clock runs; full width, at
- * the size of the buttons it stacks with (`sm` on the cards, the dialog's own beside its other ways).
+ * *Send a new code*, counting down its wait in its own words while the clock runs; full width, small
+ * and outlined, at the size of the buttons it stacks with. `words` names the channel where another
+ * one is offered beside it (*Email a new code*).
  */
 export function ResendButton({
   cooldown,
@@ -63,10 +103,10 @@ export function ResendButton({
   disabled = false,
   onClick,
   className,
-  size = 'sm',
+  words,
 }: {
   cooldown: number;
-  size?: 'sm' | 'default';
+  words?: string;
   loading: boolean;
   /** Something else is under way (the code being checked). */
   disabled?: boolean;
@@ -75,13 +115,13 @@ export function ResendButton({
 }) {
   return (
     <Button
-      size={size}
+      size="sm"
       className={cn('w-full min-w-0', className)}
       disabled={cooldown > 0 || disabled}
       loading={loading}
       onClick={onClick}
     >
-      {resendLabel(cooldown)}
+      {resendLabel(cooldown, words)}
     </Button>
   );
 }
@@ -115,7 +155,15 @@ export function CodeField({
   );
 }
 
-/** Focus the slot the code field roves to: one tab stop however many slots. */
+/**
+ * Focus the slot the code field roves to: one tab stop however many slots. A code being typed is left
+ * alone: the slot typed into can be a beat ahead of the one the field roves to, and taking focus back
+ * there (as a send finished mid-code) put two digits in one slot and lost one. An empty field always
+ * starts at its first slot, wherever the last code left off.
+ */
 export function focusCodeField(root: HTMLElement | null): void {
-  root?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
+  if (root === null) return;
+  const filled = [...root.querySelectorAll('input')].some((slot) => slot.value !== '');
+  if (filled && root.contains(document.activeElement)) return;
+  root.querySelector<HTMLInputElement>(filled ? 'input[tabindex="0"]' : 'input')?.focus();
 }

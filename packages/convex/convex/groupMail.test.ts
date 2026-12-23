@@ -2,7 +2,7 @@
  * **The group archive** (B08-3a; D447, D452): the route's second destination (`received_for` read
  * on its own, each destination independent of the other, an email metered once), accept's one row
  * per email id and each group's day cap, the fetch, its watch and its put-off when rate-limited,
- * matching (List-Id, then recipients, else unmatched), the day counter, the console's reads and
+ * matching (List-Id, then Sender, then recipients, else unmatched), the day counter, the console's reads and
  * writes (admins only), a deletion by address across pages and past the mail still coming in, the
  * July clear, and a row at every cap inside the harness's transaction limits.
  *
@@ -33,7 +33,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { CLEAR_JOB } from './groupMail';
-import { GROUP_MAIL_PAGE, GROUP_MAIL_SMALL_PAGE, groupMailDayOf } from './lib/groupMail';
+import {
+  GROUP_MAIL_PAGE,
+  GROUP_MAIL_REFILE_PAGE,
+  GROUP_MAIL_SMALL_PAGE,
+  groupMailDayOf,
+} from './lib/groupMail';
 import {
   DAYS_SHOWN,
   GROUP_ADDRESS_TAKEN,
@@ -53,6 +58,8 @@ vi.mock('./lib/resendInbound', async (importOriginal) => {
       real.fetchReceivedEmail(emailId, keyState.set ? PLACEHOLDER_KEY : undefined, {
         sleep: async () => {},
       }),
+    fetchHeaderShapes: (emailId: string) =>
+      real.fetchHeaderShapes(emailId, keyState.set ? PLACEHOLDER_KEY : undefined),
   };
 });
 
@@ -569,6 +576,129 @@ describe('matching a message to its group', () => {
     expect((await mail(t))[0]).toMatchObject({ groupId: idOf(NH), matchedBy: 'recipient' });
   });
 
+  test('a List-Id folded into `list`, as the provider sends it, is read and matched', async () => {
+    const { t, idOf } = await world();
+    answerWith('em_1', {
+      headers: {
+        'list-id': [],
+        list: '{"id":{"id":"vtnordicskating.googlegroups.com"},"post":{"url":"https://example.com"}}',
+        references: '["<a@example.com>","<b@example.com>"]',
+      },
+    });
+    await deliver(t, { emailId: 'em_1', to: [NH] });
+    await runDue(t, NOW);
+    expect((await mail(t))[0]).toMatchObject({
+      groupId: idOf(VT),
+      matchedBy: 'listId',
+      headers: {
+        listId: '<vtnordicskating.googlegroups.com>',
+        references: '<a@example.com> <b@example.com>',
+      },
+    });
+  });
+
+  test('a message no recipient places is matched by its Sender, and leaves the unmatched count', async () => {
+    const { t, idOf } = await world();
+    // As Google Groups sends a post its author blind-copied the group on: no group in `to` or `cc`.
+    answerWith('em_1', { headers: { 'list-id': [], sender: 'VTNordicSkating@GoogleGroups.com' } });
+    await deliver(t, { emailId: 'em_1', to: ['friends@example.com'] });
+    expect((await mail(t))[0]?.groupId).toBeUndefined();
+    expect(dayOf(await dayRows(t), null)).toMatchObject({ count: 1, admitted: 1 });
+    await runDue(t, NOW);
+    expect((await mail(t))[0]).toMatchObject({
+      status: 'stored',
+      groupId: idOf(VT),
+      matchedBy: 'sender',
+    });
+    const rows = await dayRows(t);
+    // The count moves; what the unmatched mail let in stays spent.
+    expect(dayOf(rows, null)).toMatchObject({ count: 0, admitted: 1 });
+    expect(dayOf(rows, idOf(VT))).toMatchObject({ count: 1 });
+  });
+
+  test('a post to two groups is filed once under each, by its copies’ Senders', async () => {
+    const { t, idOf } = await world();
+    for (const [id, group] of [
+      ['em_vt', VT],
+      ['em_nh', NH],
+    ] as const) {
+      answerWith(id, { headers: { 'list-id': [], sender: `Example <${group}>` } });
+      await deliver(t, { emailId: id, to: [VT, NH] });
+    }
+    // By recipients alone both are the same group's.
+    expect(new Set((await mail(t)).map((r) => r.groupId)).size).toBe(1);
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_vt')).toMatchObject({ groupId: idOf(VT), matchedBy: 'sender' });
+    expect(await mailOf(t, 'em_nh')).toMatchObject({ groupId: idOf(NH), matchedBy: 'sender' });
+    const rows = await dayRows(t);
+    expect(dayOf(rows, idOf(VT))).toMatchObject({ count: 1 });
+    expect(dayOf(rows, idOf(NH))).toMatchObject({ count: 1 });
+  });
+
+  test('the List-Id wins over the Sender; a Sender that is no group’s whole address changes nothing', async () => {
+    const { t, idOf } = await world();
+    answerWith('em_list', { headers: { sender: NH } });
+    await deliver(t, { emailId: 'em_list', to: [NH] });
+    const others = [
+      'someone-else@googlegroups.com',
+      'x-vtnordicskating@googlegroups.com',
+      'vtnordicskating@googlegroups.com.example.com',
+      `${VT}, ${NH}`,
+      'vtnordicskating',
+    ];
+    for (const [i, sender] of others.entries()) {
+      answerWith(`em_${i}`, { headers: { 'list-id': [], sender } });
+      await deliver(t, { emailId: `em_${i}`, to: [NH] });
+    }
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_list')).toMatchObject({ groupId: idOf(VT), matchedBy: 'listId' });
+    for (const [i, sender] of others.entries()) {
+      expect(await mailOf(t, `em_${i}`), sender).toMatchObject({
+        groupId: idOf(NH),
+        matchedBy: 'recipient',
+      });
+    }
+  });
+
+  test('Gli’s own post come back is still an echo when a Sender names its group', async () => {
+    const { t, idOf } = await world();
+    answerWith('em_1', {
+      headers: { 'list-id': [], sender: VT, 'x-original-sender': MEMBER },
+    });
+    await deliver(t, { emailId: 'em_1', to: [NH] });
+    await runDue(t, NOW);
+    const [row] = await mail(t);
+    expect(row?.status).toBe('deleted');
+    expect(row?.groupId).toBeUndefined();
+    // Given back to the group accept counted it under, and never counted under the Sender's.
+    const rows = await dayRows(t);
+    expect(dayOf(rows, idOf(NH))).toMatchObject({ count: 0, admitted: 0 });
+    expect(dayOf(rows, idOf(VT))).toBeUndefined();
+  });
+
+  test('a Sender that names a group already at its cap keeps the message by its id alone', async () => {
+    const { t, idOf } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('groupMailDays', {
+        day: TODAY,
+        groupId: idOf(VT) ?? null,
+        count: GROUP_MAIL_PER_DAY,
+        admitted: GROUP_MAIL_PER_DAY,
+      }),
+    );
+    answerWith('em_1', { headers: { 'list-id': [], sender: VT } });
+    await deliver(t, { emailId: 'em_1', to: ['friends@example.com'] });
+    await runDue(t, NOW);
+    const row = await mailOf(t, 'em_1');
+    expect(row).toMatchObject({ status: 'capped', groupId: idOf(VT), matchedBy: 'sender' });
+    expect(row?.text).toBeUndefined();
+    expect(row?.senderKey).toBeUndefined();
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({
+      count: GROUP_MAIL_PER_DAY,
+      capped: 1,
+    });
+  });
+
   test('an HTML-only message is stored as text, never as HTML', async () => {
     const { t } = await world();
     answerWith('em_1', { text: null, html: '<div><p>Good <b>ice</b> today</p><img src=x></div>' });
@@ -577,6 +707,175 @@ describe('matching a message to its group', () => {
     const [row] = await mail(t);
     expect(row?.text).toBe('Good ice today');
     expect(JSON.stringify(row)).not.toContain('<div');
+  });
+});
+
+describe('looking at a stored message’s header shapes', () => {
+  test('the newest stored message, or the one named; only ever one the archive holds', async () => {
+    const { t } = await world();
+    answerWith('em_old');
+    answerWith('em_new', { headers: { 'list-id': [], list: '{"id":{"id":"x.example.com"}}' } });
+    await deliver(t, { emailId: 'em_old' });
+    await runDue(t, NOW);
+    vi.setSystemTime(NOW + 60_000);
+    await deliver(t, { emailId: 'em_new' });
+    await runDue(t, NOW + 60_000);
+    // Newer still, but not stored: nothing to learn from it.
+    vi.setSystemTime(NOW + 120_000);
+    await deliver(t, { emailId: 'em_pending' });
+    fetches.length = 0;
+
+    const newest = await t.action(internal.groupMail.headerShapes, {});
+    expect(fetches).toEqual(['em_new']);
+    expect(newest).toMatchObject({ ok: true, container: 'object', readsListId: true });
+    expect(JSON.stringify(newest)).not.toMatch(/x\.example\.com|pat@|Caspian/);
+
+    await t.action(internal.groupMail.headerShapes, { emailId: 'em_old' });
+    expect(fetches).toEqual(['em_new', 'em_old']);
+    for (const emailId of ['em_pending', 'em_someone_elses']) {
+      expect(await t.action(internal.groupMail.headerShapes, { emailId })).toEqual({
+        ok: false,
+        error: 'notStored',
+      });
+    }
+    expect(fetches).toHaveLength(2);
+  });
+
+  test('an empty archive has none to look at', async () => {
+    const { t } = await world();
+    expect(await t.action(internal.groupMail.headerShapes, {})).toEqual({
+      ok: false,
+      error: 'notStored',
+    });
+  });
+});
+
+describe('filing the stored messages again', () => {
+  const YESTERDAY = TODAY - DAY;
+
+  /** Rows as they were stored before `Sender` was read, and the day counts they left. */
+  async function misfiled() {
+    const { t, idOf } = await world();
+    const vt = idOf(VT) as Id<'skatingGroups'>;
+    const nh = idOf(NH) as Id<'skatingGroups'>;
+    await t.run(async (ctx) => {
+      const put = (emailId: string, receivedAt: number, over: Partial<Doc<'groupMail'>>) =>
+        ctx.db.insert('groupMail', {
+          emailId,
+          receivedAt,
+          status: 'stored' as const,
+          attempts: 1,
+          text: `Words of ${emailId}`,
+          ...over,
+        });
+      const byRecipient = (groupId: Id<'skatingGroups'>) => ({
+        groupId,
+        matchedBy: 'recipient' as const,
+      });
+      await put('unmatched-1', YESTERDAY + 1, { headers: { sender: VT } });
+      await put('unmatched-2', TODAY + 1, { headers: { sender: NH.toUpperCase() } });
+      await put('cross-post', YESTERDAY + 2, { ...byRecipient(vt), headers: { sender: NH } });
+      await put('right', YESTERDAY + 3, { ...byRecipient(vt), headers: { sender: VT } });
+      await put('stranger', YESTERDAY + 4, { headers: { sender: 'pat@example.com' } });
+      await put('stranger-to-vt', YESTERDAY + 5, {
+        ...byRecipient(vt),
+        headers: { sender: 'pat@example.com' },
+      });
+      await put('too-large', YESTERDAY + 6, { ...byRecipient(vt), tooLarge: true });
+      await put('not-stored', YESTERDAY + 7, { status: 'failed', headers: { sender: VT } });
+      const day = (
+        at: number,
+        groupId: Id<'skatingGroups'> | null,
+        count: number,
+        admitted: number,
+      ) => ctx.db.insert('groupMailDays', { day: at, groupId, count, admitted });
+      await day(YESTERDAY, null, 3, 3);
+      await day(YESTERDAY, vt, 4, GROUP_MAIL_PER_DAY);
+      await day(TODAY, null, 1, 1);
+    });
+    return { t, vt, nh };
+  }
+  const countsOf = async (t: T) =>
+    (await dayRows(t))
+      .map((r) => [r.day, r.groupId, r.count, r.admitted] as const)
+      .sort((a, b) => a[0] - b[0] || String(a[1]).localeCompare(String(b[1])));
+
+  test('a dry run is the default: it counts the unmatched and the cross-posts apart, and writes nothing', async () => {
+    const { t } = await misfiled();
+    const [rows, days] = [await mail(t), await dayRows(t)];
+    const answer = { dryRun: true, scanned: 8, matched: 2, moved: 1 };
+    expect(await t.action(internal.groupMail.refile, {})).toEqual(answer);
+    expect(await t.action(internal.groupMail.refile, { pageSize: 3 })).toEqual(answer);
+    expect(await t.mutation(internal.groupMail.refilePage, {})).toMatchObject({
+      matched: 2,
+      moved: 1,
+      isDone: true,
+    });
+    expect(await mail(t)).toEqual(rows);
+    expect(await dayRows(t)).toEqual(days);
+  });
+
+  test('told to, it files them across pages and moves each day’s count; a second run changes nothing', async () => {
+    const { t, vt, nh } = await misfiled();
+    const was = await mail(t);
+    const run = { dryRun: false, pageSize: 3 };
+    expect(await t.action(internal.groupMail.refile, run)).toEqual({
+      dryRun: false,
+      scanned: 8,
+      matched: 2,
+      moved: 1,
+    });
+    const rows = await mail(t);
+    const now = (emailId: string) => rows.find((r) => r.emailId === emailId);
+    expect(now('unmatched-1')).toMatchObject({ groupId: vt, matchedBy: 'sender' });
+    expect(now('unmatched-2')).toMatchObject({ groupId: nh, matchedBy: 'sender' });
+    expect(now('cross-post')).toMatchObject({ groupId: nh, matchedBy: 'sender' });
+    // Everything else about them, and every other row whole, is as it was.
+    const moved = new Set(['unmatched-1', 'unmatched-2', 'cross-post']);
+    for (const old of was) {
+      const { groupId: _g, matchedBy: _m, ...rest } = old;
+      expect(now(old.emailId)).toMatchObject(rest);
+      if (!moved.has(old.emailId)) expect(now(old.emailId)).toEqual(old);
+    }
+    // By each message's own day; what a day let in is never given back.
+    const days = await dayRows(t);
+    const at = (day: number, groupId: Id<'skatingGroups'> | null) =>
+      days.find((r) => r.day === day && r.groupId === groupId);
+    expect(at(YESTERDAY, null)).toMatchObject({ count: 2, admitted: 3 });
+    // One came from the unmatched and one left for the other group.
+    expect(at(YESTERDAY, vt)).toMatchObject({ count: 4, admitted: GROUP_MAIL_PER_DAY });
+    expect(at(YESTERDAY, nh)?.count).toBe(1);
+    expect(at(YESTERDAY, nh)?.admitted).toBeUndefined();
+    expect(at(TODAY, null)).toMatchObject({ count: 0, admitted: 1 });
+    expect(at(TODAY, nh)?.count).toBe(1);
+
+    const counts = await countsOf(t);
+    expect(await t.action(internal.groupMail.refile, run)).toEqual({
+      dryRun: false,
+      scanned: 8,
+      matched: 0,
+      moved: 0,
+    });
+    expect(await mail(t)).toEqual(rows);
+    expect(await countsOf(t)).toEqual(counts);
+  });
+
+  test('a group at its day cap still takes a stored message, which keeps its words', async () => {
+    const { t, idOf } = await world();
+    const vt = idOf(VT) as Id<'skatingGroups'>;
+    await t.run(async (ctx) => {
+      await ctx.db.insert('groupMail', {
+        emailId: 'em_1',
+        receivedAt: NOW,
+        status: 'stored',
+        attempts: 1,
+        text: 'Kept',
+        headers: { sender: VT },
+      });
+      await ctx.db.insert('groupMailDays', { day: TODAY, groupId: vt, count: GROUP_MAIL_PER_DAY });
+    });
+    await t.action(internal.groupMail.refile, { dryRun: false });
+    expect(await mailOf(t, 'em_1')).toMatchObject({ status: 'stored', groupId: vt, text: 'Kept' });
   });
 });
 
@@ -1415,7 +1714,7 @@ describe('a row at every cap', () => {
   /** A string of `n` UTF-16 units, three UTF-8 bytes each: the heaviest a capped field can be. */
   const heavy = (n: number) => '€'.repeat(n);
 
-  test('the store writes one, and the clear and the deletion each take a full page of them', async () => {
+  test('the store writes one, and the filing, the clear and the deletion each take a full page of them', async () => {
     const { t } = await world();
     const admin = await person(t, 'admin', 'admin');
     // The store, from the fetch, with every field at its cap.
@@ -1456,6 +1755,23 @@ describe('a row at every cap', () => {
           receivedAt: NOW - 200 * DAY,
         });
       }
+    });
+    // A filing page of them, every one moving.
+    await t.run(async (ctx) => {
+      for (const r of await ctx.db.query('groupMail').take(GROUP_MAIL_REFILE_PAGE + 1)) {
+        if (r.receivedAt < NOW - DAY) {
+          await ctx.db.patch(r._id, {
+            groupId: undefined,
+            matchedBy: undefined,
+            headers: { ...r.headers, listId: '<vtnordicskating.googlegroups.com>' },
+          });
+        }
+      }
+    });
+    expect(await t.mutation(internal.groupMail.refilePage, { dryRun: false })).toMatchObject({
+      scanned: GROUP_MAIL_REFILE_PAGE,
+      matched: GROUP_MAIL_REFILE_PAGE,
+      isDone: false,
     });
     const receipt = await admin.as.mutation(api.machineryGroups.deleteMailFrom, {
       address: full?.senderKey as string,

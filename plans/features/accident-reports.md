@@ -171,7 +171,7 @@ other lake alerts name one. The rest of this section is recommended, not yet rul
   lake I've favorited"**, and under it **"No alert doesn't mean nobody went through."**
 - **It replaces the others.** Nobody also gets *New report*, *Great ice reported* or a thin-ice alert
   for the same report. It goes out even when a thin reading would have kept the report quiet under
-  `plans/features/thin-ice-warning.md`. Someone who turned this switch off gets whatever an ordinary
+  D502. Someone who turned this switch off gets whatever an ordinary
   report would have sent them, but never *Great ice reported*.
 - **Once per accident.** When two people in a group each write it up, the second accident report for
   the same lake and the same day of skating sends no alert. Both are in the feed.

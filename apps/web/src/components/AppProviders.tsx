@@ -8,6 +8,7 @@ import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
 import { AnalyticsBridge } from './Analytics';
+import { SessionWatch } from './SessionWatch';
 import { ReverificationProvider } from './skater/auth/reverification';
 import { CrashScreen } from './skater/CrashScreen';
 import { ThemeProvider, useTheme } from './theme-provider';
@@ -62,6 +63,8 @@ function AuthedProviders({ children }: { children: ReactNode }) {
       <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         {/* PostHog on a yes only (B07-4), and the flags it no longer serves. */}
         <AnalyticsBridge />
+        {/* Signed out from another device: this one asks Clerk at once. */}
+        <SessionWatch />
         <FeatureFlagsProvider>
           {/* Clerk's "confirm it's you", in our own dialog (D490): one, for every Settings change. */}
           <ReverificationProvider>{children}</ReverificationProvider>

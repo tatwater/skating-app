@@ -2,28 +2,29 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCamera, faImage, faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { type ReactNode, useRef, useState } from 'react';
-import garminMark from '@/assets/brands/garmin-mark.svg';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 
+/** The step's heading, for everyone. The Report's tab still asks *Which lake?*. */
+const QUICK_START = 'Quick start';
+
 /**
- * *Which lake?* (5.2/5.3, 5.17): until a Report has its lake, the instrument is the question — two
- * ways in that answer it from what the author already has, and a search under them.
+ * The *Which lake?* step (5.2/5.3, 5.17), headed **Quick start** for everyone: until a Report has its
+ * lake, the instrument is two ways in that answer it from what the author already has, and a search
+ * under them. A second Report's page says which one it is (*Report 2*) over the heading.
  *
- * - **From a GPX file** — a track picks its lake and its times set the day. Behind the `gpx-import`
- *   flag (D239, D240): flag off, the card stands with its drop zone inert and says so; flag on, the
- *   import flow (the second half's) mounts in the drop zone.
+ * - **From your devices** — the `watch` slot fills the card (a connected watch's skates, the prompt to
+ *   connect one, or that it's coming soon). The GPX import is the card's own foot, not the slot's, so
+ *   a file being read there is never interrupted by the watch's state changing above it. It sits
+ *   behind the `gpx-import` flag (D239, D240): flag off, it stands inert and says so.
  * - **From your photos** — a photo taken on the water picks its lake (the sort is the second
  *   half's); today the photos land on the Post and the lake is still asked.
- * - **Garmin** ships later (D24): one disabled row under the GPX card, marked *Coming soon*, with
- *   its official mark.
- * - **From your watch**, for someone whose watch is connected: the `watch` slot takes the GPX card's
- *   place with the skates their watch sent, and the GPX import moves to its foot (*Record on a
- *   different device?*). The slot decides; for anyone not connected it hands back the GPX card.
  *
- * The cards take about two thirds of the pane's height, the search directly under them (Review 4).
+ * Side by side, the cards take about two thirds of the pane's height, the search directly under them
+ * (Review 4). Where the pane is too narrow for two (a phone, a tablet), they stack, each as tall as it
+ * needs, and the pane scrolls.
  * Props only; `ReportSheet` wires it.
  */
 export function WhichLakeCards({
@@ -35,99 +36,88 @@ export function WhichLakeCards({
   googlePhotos,
   search,
   watch,
+  headingId,
 }: {
-  /** 1 for the Post's first Report ("First"), 2+ for another ("Report 2"). */
+  /** 1 for the Post's first Report, 2+ for another ("Report 2"). */
   ordinal: number;
   /** The `gpx-import` flag. */
   gpxEnabled: boolean;
-  /** The GPX import flow, when the flag is on and the flow is mounted. */
-  gpx?: ReactNode;
+  /** The GPX import flow, when the flag is on and the flow is mounted: given its row's words. */
+  gpx?: (lead: ReactNode) => ReactNode;
   photosBusy: boolean;
   onPhotos: (files: File[]) => void;
   /** The Google Photos button, when mounted. */
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
-  /**
-   * The watch's card, when the slot is mounted: given the GPX card (for someone with no watch
-   * connected) and the GPX import as a foot line (for someone with one), it returns the first card.
-   */
-  watch?: (cards: { gpxCard: ReactNode; gpxFoot: ReactNode }) => ReactNode;
+  /** The heading's id, so the pane around it can take its name from it. */
+  headingId?: string;
+  /** What fills the first card, when the slot is mounted. */
+  watch?: ReactNode;
 }) {
-  const gpxImport = gpxEnabled ? (
-    (gpx ?? (
-      <Button size="sm" disabled data-attr="gpx-choose">
-        <FontAwesomeIcon icon={faPlus} />
-        Choose a file
-      </Button>
-    ))
-  ) : (
-    <Badge variant="outline">Coming soon</Badge>
-  );
-  const gpxCard = (
-    <Card
-      icon={faRoute}
-      title="From a GPX file"
-      sub="A track from your watch or phone picks its lake, and its time sets when you were there"
-      foot={
-        <div
-          data-slot="garmin-soon"
-          aria-disabled="true"
-          className="flex items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
-        >
-          <span
-            role="img"
-            aria-label="Garmin"
-            className="h-4 w-14 shrink-0 bg-fg2 [mask-position:left_center] [mask-repeat:no-repeat] [mask-size:contain]"
-            style={{ maskImage: `url("${garminMark}")` }}
-          />
-          <span className="min-w-0 truncate text-assist text-fg2">Sync skates from your watch</span>
-          <Badge variant="outline" className="ml-auto">
-            Coming soon
-          </Badge>
-        </div>
-      }
-    >
-      <Drop icon={faRoute} title="Drop a GPX file" mount="gpx-import" inert={!gpxEnabled}>
-        {gpxImport}
-      </Drop>
-    </Card>
-  );
-  const gpxFoot = (
-    <div
-      data-slot="watch-other-device"
-      data-mount="gpx-import"
-      className="flex flex-wrap items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
-    >
+  const words = (
+    <>
       <FontAwesomeIcon icon={faRoute} className="shrink-0 text-fg2" />
       {/* The words keep a reading width; on a narrow card the button drops beneath them. */}
       <span className="flex min-w-0 flex-1 basis-40 flex-col text-assist leading-body text-fg2">
         <span>{WATCH_CARD_WORDS.otherDevice}</span>
         <span>{WATCH_CARD_WORDS.dropGpx}</span>
       </span>
-      <div className="ml-auto shrink-0">{gpxImport}</div>
+    </>
+  );
+  const gpxFoot = (
+    <div
+      data-slot="watch-other-device"
+      data-mount="gpx-import"
+      className="border-0 border-t border-solid border-line pt-(--space-3)"
+    >
+      {gpxEnabled && gpx !== undefined ? (
+        gpx(words)
+      ) : (
+        <div className="flex flex-wrap items-center gap-(--space-2)">
+          {words}
+          {gpxEnabled ? (
+            <Button size="sm" disabled data-attr="gpx-choose" className="ml-auto">
+              <FontAwesomeIcon icon={faPlus} />
+              Choose a file
+            </Button>
+          ) : (
+            <Badge variant="outline" className="ml-auto">
+              Coming soon
+            </Badge>
+          )}
+        </div>
+      )}
     </div>
   );
   return (
     <div
       data-slot="which-lake"
-      className="flex min-h-0 flex-1 flex-col gap-(--space-6) px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
+      className="@container/which-lake flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
     >
       <div className="flex flex-col gap-(--space-2_5)">
-        <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
-          {ordinal > 1 ? `Report ${ordinal}` : 'First'}
-        </span>
-        <h2 className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp">
-          Which lake?
+        {ordinal > 1 ? (
+          <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
+            {`Report ${ordinal}`}
+          </span>
+        ) : null}
+        <h2
+          id={headingId}
+          className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp"
+        >
+          {QUICK_START}
         </h2>
       </div>
-      <div className="grid h-2/3 min-h-0 grid-cols-2 gap-(--space-6) max-md:h-auto max-md:grid-cols-1 max-md:gap-(--space-2_5)">
-        {watch !== undefined ? watch({ gpxCard, gpxFoot }) : gpxCard}
+      <div className="grid shrink-0 grid-cols-1 gap-(--space-2_5) @min-[40rem]/which-lake:h-2/3 @min-[40rem]/which-lake:min-h-0 @min-[40rem]/which-lake:shrink @min-[40rem]/which-lake:grid-cols-2 @min-[40rem]/which-lake:gap-(--space-6)">
         <Card
-          icon={faCamera}
-          title="From your photos"
-          sub="A photo taken on the water picks its lake, and its time sets when you were there"
+          icon={faRoute}
+          title={WATCH_CARD_WORDS.title}
+          sub={WATCH_CARD_WORDS.sub}
+          foot={gpxFoot}
         >
+          {watch}
+        </Card>
+        <Card icon={faCamera} title="From your photos" sub="Detects the lake and time if available">
           <PhotoDrop busy={photosBusy} onPhotos={onPhotos} googlePhotos={googlePhotos} />
         </Card>
       </div>
@@ -137,7 +127,7 @@ export function WhichLakeCards({
 }
 
 /** One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. */
-export function Card({
+function Card({
   icon,
   title,
   sub,
@@ -147,7 +137,7 @@ export function Card({
   icon: typeof faRoute;
   title: string;
   sub: string;
-  children: ReactNode;
+  children?: ReactNode;
   foot?: ReactNode;
 }) {
   return (
@@ -177,7 +167,6 @@ function Drop({
   title,
   children,
   mount,
-  inert = false,
   dragging = false,
   ...handlers
 }: {
@@ -185,7 +174,6 @@ function Drop({
   title: string;
   children: ReactNode;
   mount: string;
-  inert?: boolean;
   dragging?: boolean;
   onDragOver?: (e: React.DragEvent) => void;
   onDragLeave?: () => void;
@@ -198,13 +186,12 @@ function Drop({
       className={cn(
         'flex min-h-0 flex-1 flex-col items-center justify-center gap-(--space-3) border border-dashed border-line2 p-(--space-6) text-center',
         dragging && 'bg-lift-05',
-        inert && 'text-fg-disabled',
       )}
       {...handlers}
     >
-      <FontAwesomeIcon icon={icon} className={cn('text-2xl', inert ? 'text-fg3' : 'text-fg2')} />
-      <span className={cn('text-row font-medium', inert ? 'text-fg2' : 'text-fg')}>{title}</span>
-      <div className="flex gap-(--space-2)">{children}</div>
+      <FontAwesomeIcon icon={icon} className="text-2xl text-fg2" />
+      <span className="text-row font-medium text-fg">{title}</span>
+      <div className="flex flex-wrap justify-center gap-(--space-2)">{children}</div>
     </div>
   );
 }

@@ -5,8 +5,9 @@
  * mail), so it could also send, delete domains and make more keys; and dev and production share one
  * account, so it can fetch any email received on it. It is therefore fenced: this module is the only
  * file that names it (`packages/guards`' `inboundKeyReader.test.ts`), it reads it in one place as a
- * plain member read, and it exposes two things — {@link fetchReceivedEmail}: `GET` one received email
- * by a validated id; and {@link fetchImageAttachment}: one attachment of it, by validated ids. No
+ * plain member read, and it exposes three things — {@link fetchReceivedEmail}: `GET` one received
+ * email by a validated id; {@link fetchHeaderShapes}: the same `GET`, answering only how that email's
+ * headers are shaped; and {@link fetchImageAttachment}: one attachment of it, by validated ids. No
  * function here sends, lists, or takes a URL or a path.
  *
  * **Nothing leaves with the key.** An error is a class (`unconfigured`, `badId`, `notFound`,
@@ -27,6 +28,15 @@
  * `content_type`, `content_disposition`, `content_id`, `size`; `id` is what an image's fetch below
  * names). Everything is read as if any of it
  * could be missing or the wrong type, since the first real delivery is what proves the shape.
+ *
+ * **How `headers` really arrives** (public sources read 2026-12-22): lowercase names and string
+ * values, always (https://github.com/resend/resend-openapi/pull/152), but a value its parser reads as
+ * more than text arrives as that value's JSON. Resend says so of a header with several values
+ * (`references`; the same PR and https://github.com/resend/resend-java/issues/164). Another project
+ * that reads Resend's mail documents the same for the `List-*` headers, which come folded into one
+ * named `list` (`{"unsubscribe":{"url":…,"mail":…},"id":{"id":…}}`), exactly as the open-source
+ * `mailparser` folds them, so there is no `list-id` to find. {@link headersOf} undoes both, and
+ * {@link fetchHeaderShapes} is how to look again.
  *
  * **And one image attachment of it** (B06-6, plan §3.5): {@link fetchImageAttachment} takes the same
  * validated email id and an attachment id from that email's own listing, and nothing else — never a
@@ -134,8 +144,61 @@ function headerValues(key: string, value: unknown): string[] {
   return out;
 }
 
+/** The value a header's text is the JSON of, when it is an object's or a list's; else `undefined`. */
+function jsonOf(text: string): unknown {
+  if (!/^\s*[[{]/.test(text)) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * A header whose several values arrived as one JSON list of strings, as those values — `References`
+ * as the one line of ids it was sent as. A subject is a person's own text, whatever it looks like.
+ */
+function unlisted(key: string, value: unknown): unknown {
+  if (typeof value !== 'string' || key === 'subject') return value;
+  const values = jsonOf(value);
+  if (!Array.isArray(values) || values.length === 0) return value;
+  if (!values.every((v) => typeof v === 'string')) return value;
+  return key === 'references' ? values.join(' ') : values;
+}
+
+/** One folded `List-*` header as header text again: `Name <id>`, or its links in angle brackets. */
+function listValue(entry: unknown): string {
+  if (typeof entry === 'string') return entry;
+  if (!isRecord(entry)) return '';
+  const id = str(entry, 'id');
+  const name = str(entry, 'name');
+  if (id !== null) return name === null ? `<${id}>` : `${name} <${id}>`;
+  const url = str(entry, 'url');
+  const mail = str(entry, 'mail');
+  const links = [url && `<${url}>`, mail && `<mailto:${mail}>`].filter(Boolean);
+  return links.length > 0 ? links.join(', ') : (name ?? '');
+}
+
+/**
+ * The `List-*` headers folded into one `list` (an object, or its JSON), each under its own name
+ * again (`id` → `list-id`). Empty when the value isn't such a fold.
+ */
+function unfoldedLists(value: unknown): [name: string, value: string][] {
+  const folded = typeof value === 'string' ? jsonOf(value) : value;
+  if (!isRecord(folded)) return [];
+  return Object.entries(folded)
+    .map(([part, entry]): [string, string] => [part.trim().toLowerCase(), listValue(entry)])
+    .filter(([part, text]) => part !== '' && text !== '')
+    .map(([part, text]) => [`list-${part}`, text]);
+}
+
 /**
  * The headers object, names lowercased and trimmed, string values (or lists of them) only, bounded.
+ * What the provider encoded is undone first ({@link unlisted}, {@link unfoldedLists}); a `List-*`
+ * header that also came under its own name keeps that value.
  * Built on no prototype, so a header named `constructor` or `toString` finds no inherited member
  * where its earlier values should be, and every name a reader asks for is the email's own or absent.
  */
@@ -143,16 +206,29 @@ function headersOf(raw: unknown): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = Object.create(null);
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return out;
   let n = 0;
+  const lists: [string, string][] = [];
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
     if (n >= MAX_HEADERS) break;
     const key = name.trim().toLowerCase();
     if (key === '' || key === '__proto__') continue;
-    const values = headerValues(key, value);
+    const unfolded = key === 'list' ? unfoldedLists(value) : [];
+    if (unfolded.length > 0) {
+      lists.push(...unfolded);
+      continue;
+    }
+    const values = headerValues(key, unlisted(key, value));
     if (values.length === 0) continue;
     const prior = out[key];
     const all =
       prior === undefined ? values : [...(Array.isArray(prior) ? prior : [prior]), ...values];
     out[key] = all.length === 1 ? (all[0] as string) : all;
+    n++;
+  }
+  for (const [key, value] of lists) {
+    if (n >= MAX_HEADERS) break;
+    const [kept] = headerValues(key, value);
+    if (kept === undefined || out[key] !== undefined) continue;
+    out[key] = kept;
     n++;
   }
   return out;
@@ -319,12 +395,20 @@ export async function fetchReceivedEmail(
 ): Promise<ReceivedFetch> {
   if (!key) return { ok: false, error: 'unconfigured' };
   if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
-  const url = `${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`;
-  return getWithKey(url, key, opts.sleep ?? sleepFor, readAnswer);
+  const answer = await getWithKey(receivedUrl(emailId), key, opts.sleep ?? sleepFor, readJson);
+  if (!answer.ok) return answer;
+  const email = parseReceivedEmail(answer.json);
+  return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
 }
 
-/** A 2xx answer, read to its cap and parsed (inside its try's timeout). */
-async function readAnswer(response: Response): Promise<ReceivedFetch> {
+/** Where one received email is read, by its validated id. */
+const receivedUrl = (emailId: string) =>
+  `${RECEIVING}${encodeURIComponent(emailId)}?html_format=cid`;
+
+/** A 2xx answer, read to its cap and parsed as JSON (inside its try's timeout). */
+async function readJson(
+  response: Response,
+): Promise<{ ok: true; json: unknown } | ({ ok: false } & ReceivedFetchError)> {
   let text: string | null;
   try {
     text = await boundedText(response);
@@ -332,14 +416,110 @@ async function readAnswer(response: Response): Promise<ReceivedFetch> {
     return { ok: false, error: 'network' };
   }
   if (text === null) return { ok: false, error: 'tooLarge' };
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    return { ok: true, json: JSON.parse(text) };
   } catch {
     return { ok: false, error: 'malformed' };
   }
-  const email = parseReceivedEmail(json);
-  return email === null ? { ok: false, error: 'malformed' } : { ok: true, email };
+}
+
+// ── How one email's headers are shaped ───────────────────────────────────────────────────────────
+
+/** What a value is, by its type alone. */
+type Kind = 'string' | 'array' | 'object' | 'other';
+
+/** One header: its name, and the shape of its value. Never the value, nor a part of it. */
+export type HeaderShape = {
+  name: string;
+  type: Kind;
+  /** The value is text that is itself the JSON of a list or an object. */
+  json?: 'array' | 'object';
+  /** The keys of an object, sent as one or as its JSON. */
+  keys?: string[];
+  /** How many more keys it had that aren't shown (see {@link shapeOf}). */
+  otherKeys?: number;
+};
+
+export type HeaderShapesFetch =
+  | {
+      ok: true;
+      /** What `headers` itself was: an object is what every reader here expects. */
+      container: Kind;
+      headers: HeaderShape[];
+      /** Whether {@link headersOf} finds a `List-Id` in it. */
+      readsListId: boolean;
+    }
+  | ({ ok: false } & ReceivedFetchError);
+
+const kindOf = (v: unknown): Kind => {
+  if (typeof v === 'string') return 'string';
+  if (Array.isArray(v)) return 'array';
+  return isRecord(v) ? 'object' : 'other';
+};
+
+/**
+ * Key names a mail parser gives the parts of a header, and the `List-*` headers' own endings: safe to
+ * show wherever they are found, since no sender chose them.
+ */
+const PARSER_KEYS = new Set([
+  ...['value', 'params', 'html', 'text', 'name', 'address', 'group', 'id', 'url', 'mail'],
+  ...['unsubscribe', 'unsubscribe-post', 'subscribe', 'post', 'help', 'archive', 'owner'],
+]);
+/** The most keys shown of one object, and the most of one name. */
+const MAX_KEYS_SHOWN = 50;
+const MAX_NAME_SHOWN = 100;
+const shown = (name: string) => name.slice(0, MAX_NAME_SHOWN);
+
+/**
+ * A header's shape. The keys of an object the provider sent are the provider's, and all are shown. A
+ * header's text may be JSON because its **sender** wrote JSON there, and then its keys are part of
+ * what they wrote: only {@link PARSER_KEYS} are shown, and the rest are counted.
+ */
+function shapeOf(name: string, value: unknown): HeaderShape {
+  const type = kindOf(value);
+  const decoded = typeof value === 'string' ? jsonOf(value) : undefined;
+  const json = kindOf(decoded);
+  const holder = type === 'object' ? value : decoded;
+  const keys = isRecord(holder) ? Object.keys(holder) : null;
+  const show = (keys ?? [])
+    .filter((k) => type === 'object' || PARSER_KEYS.has(k))
+    .slice(0, MAX_KEYS_SHOWN);
+  const more = (keys?.length ?? 0) - show.length;
+  return {
+    name: shown(name),
+    type,
+    ...(json === 'array' || json === 'object' ? { json } : {}),
+    ...(keys !== null ? { keys: show.map(shown).sort() } : {}),
+    ...(more > 0 ? { otherKeys: more } : {}),
+  };
+}
+
+/**
+ * **How one received email's headers are shaped**, by its provider id: the same `GET` as
+ * {@link fetchReceivedEmail}, answering each header's name and the type of its value, never a value.
+ * For finding out why a header isn't where the docs would have it; run by hand
+ * (`groupMail.headerShapes`).
+ */
+export async function fetchHeaderShapes(
+  emailId: string,
+  key: string | undefined = inboundKey(),
+  opts: { sleep?: Sleep } = {},
+): Promise<HeaderShapesFetch> {
+  if (!key) return { ok: false, error: 'unconfigured' };
+  if (!isEmailId(emailId)) return { ok: false, error: 'badId' };
+  const answer = await getWithKey(receivedUrl(emailId), key, opts.sleep ?? sleepFor, readJson);
+  if (!answer.ok) return answer;
+  if (!isRecord(answer.json)) return { ok: false, error: 'malformed' };
+  const { headers } = answer.json;
+  return {
+    ok: true,
+    container: kindOf(headers),
+    headers: (isRecord(headers) ? Object.entries(headers) : [])
+      .slice(0, MAX_HEADERS)
+      .map(([name, value]) => shapeOf(name, value))
+      .sort((a, b) => (a.name < b.name ? -1 : 1)),
+    readsListId: headersOf(headers)['list-id'] !== undefined,
+  };
 }
 
 // ── One image attachment ─────────────────────────────────────────────────────────────────────────

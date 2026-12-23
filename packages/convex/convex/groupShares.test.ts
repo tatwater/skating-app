@@ -1013,7 +1013,7 @@ describe('the claim’s map and facts', () => {
         putInId,
         point: { lat: 43.62, lng: -72.18 },
         pointPlaced: true,
-        place: { town: 'Enfield' } as Doc<'reports'>['place'],
+        place: { town: 'Enfield', state: 'NH' } as Doc<'reports'>['place'],
         showPutIn,
       });
     });
@@ -1057,7 +1057,10 @@ describe('the claim’s map and facts', () => {
     });
     expect(shown.map?.waterBodyId).toBe(w.mascoma);
     // The put-in drawn and named only when shown; the track's ends trimmed when it isn't.
-    expect(shown.facts).toContainEqual({ label: 'Put-in', value: 'Shaker Bridge launch, Enfield' });
+    expect(shown.facts).toContainEqual({
+      label: 'Put-in',
+      value: 'Shaker Bridge launch, Enfield, NH',
+    });
     expect(hidden.facts.map((f) => f.label)).not.toContain('Put-in');
     const rects = (svg: string | null) => (svg?.match(/<rect /g) ?? []).length;
     expect(rects(shown.svg) - rects(hidden.svg)).toBe(1);

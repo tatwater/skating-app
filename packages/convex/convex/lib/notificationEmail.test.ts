@@ -256,20 +256,20 @@ describe('notificationEmailContent', () => {
     );
     expect(c.blocks.map((b) => b.kind)).toEqual([
       'lede',
+      'caution',
       'image',
       'legend',
       'facts',
       'button',
-      'caution',
     ]);
-    expect(c.blocks[1]).toEqual({
+    expect(c.blocks[2]).toEqual({
       kind: 'image',
       src: detail.mapUrl,
       alt: 'Map of your track on Lake Fairlee, recorded on your Garmin fēnix 8',
       width: 600,
       height: 320,
     });
-    expect(c.blocks[2]).toEqual({ kind: 'legend', track: 'Your track' });
+    expect(c.blocks[3]).toEqual({ kind: 'legend', track: 'Your track' });
     expect(buttons(c)[0]?.href).toBe(`${WEB}/latest?postSkate=a%2F1`);
     expect(webPathForTarget({ kind: 'unreported_skates', activityId: 'a/1' }, view)).toBe(
       '/latest?postSkate=a%2F1',
@@ -299,7 +299,7 @@ describe('notificationEmailContent', () => {
       notificationEmailContent({ ...view, reminder: true, body: null }, detail, opts),
     );
     expect(reminderNoLake.subject).toBe('Still want to add a report on your skate?');
-    expect(reminderNoLake.blocks[1]).toMatchObject({
+    expect(reminderNoLake.blocks[2]).toMatchObject({
       alt: 'Map of your track, recorded on your Garmin fēnix 8',
     });
   });

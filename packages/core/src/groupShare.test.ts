@@ -214,7 +214,7 @@ describe('a report’s words', () => {
         sky: 'overcast',
         source: 'user',
       },
-      putIn: 'Shaker Bridge launch, Enfield',
+      putIn: 'Shaker Bridge launch, Enfield, NH',
       hazardTypes: ['pressure_ridge', 'pressure_ridge'],
     });
     expect(facts.map((f) => f.label)).toEqual([

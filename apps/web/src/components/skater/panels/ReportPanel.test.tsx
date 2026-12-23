@@ -4,7 +4,6 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
-import { MapFloatContext } from '../map/MapFloat';
 
 import { fakes, resetFakes } from '../testMocks';
 import {
@@ -343,19 +342,8 @@ describe('ReportPanel', () => {
   });
 
   describe('the map’s key', () => {
-    const slots: HTMLElement[] = [];
-    afterEach(() => {
-      for (const slot of slots.splice(0)) slot.remove();
-    });
-    /** The panel over a map frame's float slot, as the region map hosts it. */
-    function overMap(node: React.ReactNode) {
-      const slot = document.createElement('div');
-      document.body.append(slot);
-      slots.push(slot);
-      render(<MapFloatContext.Provider value={slot}>{node}</MapFloatContext.Provider>);
-      return slot;
-    }
-    const key = (slot: HTMLElement) => slot.querySelector('[data-slot="track-key"]');
+    /** What the panel tells the region map to key the track with. */
+    const key = () => useSkaterMapStore.getState().specs.view?.trackKey ?? null;
     const panel = (
       <PanelColumn>
         <ReportPanel reportId="r1" />
@@ -370,49 +358,50 @@ describe('ReportPanel', () => {
         ...(fakes.queries.get('gpsActivities:getForReport') as object),
         credit: 'Garmin fēnix 8',
       });
-      const slot = overMap(panel);
+      render(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
-      await waitFor(() => expect(key(slot)).not.toBeNull());
-      expect(key(slot)).toHaveTextContent('Pat’s trackRecorded on Garmin fēnix 8');
+      await waitFor(() =>
+        expect(key()).toEqual({ title: 'Pat’s track', credit: 'Garmin fēnix 8' }),
+      );
     });
 
     it('names the viewer’s own track as theirs, and a track with no device alone', async () => {
       seed();
       fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
-      const slot = overMap(panel);
+      render(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
-      await waitFor(() => expect(key(slot)).toHaveTextContent(/^Your track$/));
+      await waitFor(() => expect(key()).toEqual({ title: 'Your track' }));
     });
 
     it('waits to know who is looking, so an author’s own track never first reads as another’s', async () => {
       seed();
-      const slot = overMap(panel);
+      render(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
-      expect(key(slot)).toBeNull();
+      expect(key()).toBeNull();
     });
 
     it('waits for the author’s name too', async () => {
       seed();
       fakes.queries.set('profiles:current', someoneElse);
       fakes.queries.delete('profiles:publicByIds');
-      const slot = overMap(panel);
+      render(panel);
       await screen.findByRole('dialog', { name: /Mascoma South/ });
-      expect(key(slot)).toBeNull();
+      expect(key()).toBeNull();
     });
 
     it('draws no key for a report with no track', async () => {
       seed();
       fakes.queries.set('profiles:current', someoneElse);
       fakes.queries.delete('gpsActivities:getForReport');
-      const slot = overMap(panel);
+      render(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
-      expect(key(slot)).toBeNull();
+      expect(key()).toBeNull();
     });
 
     it('draws no key when hosted in a drawer, where the map isn’t its own', async () => {
       seed();
       fakes.queries.set('profiles:current', someoneElse);
-      const slot = overMap(
+      render(
         <PanelDrawerHost
           drawer={<ReportPanel reportId="r1" host={{ backTo: 'Latest', onClose: vi.fn() }} />}
         >
@@ -420,7 +409,7 @@ describe('ReportPanel', () => {
         </PanelDrawerHost>,
       );
       await screen.findByRole('button', { name: /Back to Latest/ });
-      expect(key(slot)).toBeNull();
+      expect(key()).toBeNull();
     });
   });
 

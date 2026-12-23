@@ -177,7 +177,7 @@ describe("the Tracks layer's credit", () => {
     results.set('gpsActivities:listTracksForBody', { tracks: [skate], makers: ['garmin'] });
     const view = render();
     expect(view.result.current.trackFeatures.features.length).toBeGreaterThan(0);
-    expect(view.result.current.trackCredit).toBe('Some recorded on Garmin devices');
+    expect(view.result.current.trackCredit).toBe('Some tracks recorded on Garmin devices');
     for (const mark of view.result.current.trackFeatures.features) {
       expect(JSON.stringify(mark.properties)).not.toMatch(/garmin/i);
     }
