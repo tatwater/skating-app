@@ -185,7 +185,7 @@ Surprises first. Each is answered by a workstream, a decision in §15 or a quest
 | 8 The sheet, filled in | The device beside the lake's title; the track and photos placed | **Change.** The web's skate door and the device line are new; placement exists |
 | 9 The feed | *Kate Donovan via Garmin fēnix 8* on the author line | **Change** (new credit) |
 | 10 The report, opened | The byline credit; the map key's *Recorded on Garmin fēnix 8* | **Change** (new credit, new key line) |
-| 11 The Tracks layer | *Some recorded on Garmin devices* in the map's credits | The marks are #312's (D488); the **credit line is new** here |
+| 11 The Tracks layer | *Some tracks recorded on Garmin devices* in the map's credits | The marks are #312's (D488); the **credit line is new** here |
 | 12 The group share | The credit drawn inside the map image; the device on the byline | **Change.** The map exists; text in it is new |
 
 ## §3 — The split: what is built now, and the adapter
@@ -494,10 +494,10 @@ views get the same credit through the same field.
 ### §6.4 — The Tracks layer
 
 After #312, `listTracksForBody` returns whether any drawn skate came from a credited provider, and
-the web's map credits (`lib/mapAttribution.ts`, one credit per line since #312) add *Some recorded on
-Garmin devices* on its own line while one is drawn. Never a device model there (the founder: blended
-views credit Garmin once). Later providers share the line (*Some recorded on Apple, Garmin, and Polar
-devices*).
+the web's map credits (`lib/mapAttribution.ts`, one credit per line since #312) add *Some tracks
+recorded on Garmin devices* on its own line while one is drawn. Never a device model there (the founder: blended
+views credit Garmin once). Later providers share the line (*Some tracks recorded on Apple, Garmin, and
+Polar devices*).
 
 ### §6.5 — The marks in the repository
 
@@ -1101,8 +1101,8 @@ schema change, no server code, no decision numbers.
   offers or leads with it. The card's list fades at its foot while there is more below.
 - **The device's name**, bare, is B09-2's `DeviceCredit` with `lead="none"`; in the card's rows it
   wraps rather than truncating, so a narrow card never cuts the lake or the device short.
-- **The report page's map key** floats at the map's top left through the map's float slot while the
-  report draws a track: the author's first name's track (*Your track* for the viewer's own; *The
+- **The report page's map key** (at the map's top left as built; §24 moved it into the depth card)
+  shows while the report draws a track: the author's first name's track (*Your track* for the viewer's own; *The
   skater's track* for an author it can't name), and beneath it *Recorded on …* from the credit
   `gpsActivities.getForReport` already serves. A track with no credit is keyed alone; Latest's
   drawer, which has no map of its own, has no key. This closes §21's *the web report map's own key
@@ -1134,7 +1134,7 @@ Post's report recorded on another device names its own on its block ("skated …
 the report map's key reads *Kate's track* and "Recorded on Garmin fēnix 8". The person's own held
 skates show the device in `UnreportedSkates`, under the lake in the sheet's header, and in the bell
 row (core's description, from the device B09-2 stores on it). The Tracks layer's line (*Some
-recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
+tracks recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
 by the web's rule: while the layer draws marks on the open lake (not while one report's own line
 has the map) and a maker's skate is among `listTracksForBody`'s `makers`. The string is the server's
 `credit` or `pathCredit`, as served; no style uppercases it.
@@ -1191,3 +1191,50 @@ door, from the push and from the bell alike.
   watch skate stays, at the bottom.
 
 **Owed.** A device pass on a preview build, since nothing here has been seen on a phone.
+
+## §24 — What the mockup review changed (B09-6)
+
+Built on `b09-6-screens-match-mockups` (2026-12-22), after the founder's review of the mockups the
+screens were built from. Copy, layout and sizes only: no flag, no schema change, nothing switched on,
+no new decision. Where an earlier section describes a screen differently, this one is current.
+
+**What changed, by screen.**
+
+- **Settings.** One paragraph for the watch row, connected or not, on the web and the phone. The web
+  row keeps the width of a real *Disconnect* in both states, so the paragraph wraps the same.
+- **The explainer.** New wording for what is thrown away, what other skaters see and how to stop; the
+  closing line about the maker's own sign-in is gone. Its 7 and 14 days are tied to core's
+  `FRESHNESS_WINDOW_MS` and `DELIVERY_KEEP.keepMs` by a test.
+- **Which lake?** With a watch connected, the first report's page is headed *Quick start*, with
+  nothing over it; a second report and a person with no watch keep the heading they had. The card is
+  *From your devices*, the device sits on its own line under the lake, the newest skate keeps its
+  filled *Start* without the lighter row, and skates already reported aren't listed. They are
+  filtered in the card, not in `skates.listMine`: the sheet's credit and the phone's list still read
+  those rows.
+- **The emails.** The invitation's promise that nothing is posted without the skater comes before the
+  map, and *Where* carries the town and state. The group share's *Put-in* carries the state, and its
+  byline names the device in regular weight. In both, the device beside the maker's tag on the map is
+  smaller and the legend's marks sit centered on their words.
+- **The push** reads *Today, 9:30–11:30 AM · Garmin fēnix 8*; the bell keeps its own form
+  (`describeNotification`'s `surface`). Neither the payload nor the phone sets a second icon.
+- **The report sheet.** *From Google Photos* stays once photos are added; the device beside the lake's
+  title is a step smaller.
+- **The report map's key** is the top section of the depth card, bottom left, or a card of its own on
+  a lake with no depth. It is part of the map's spec (`MapSpec.trackKey`), drawn by the map's
+  controls. Still not on a phone. The device line measures at least 6.3:1 on its card in both themes.
+- **The Tracks layer's credit** is *Some tracks recorded on Garmin devices*.
+
+**What the build found.**
+
+- **The map's bottom controls were at its top.** The room kept for a map key was a length named
+  `--map-foot`, which is also a color token set on the root. With no key drawn, `bottom` read a color
+  and was dropped, so the depth legend, *Latest imagery*, the credits and *Back to the Northeast*
+  fell to where they stood in the page. The length is now `--map-foot-room`, and the stories assert
+  the bottom edge. This one is live for everyone, not behind the watch flags.
+- **No lake serves a town.** The invitation finds it from the town boundaries, at the start of the
+  skater's own track (else a point in the bay or the lake), as a posted report's place is found. With
+  no town there, or past the read budget for one email, the lake stands alone. The lake page's own
+  header still names only the state, where the mockup has the town.
+- **Lengths of time.** The watch card writes *2 h*, as the mockups do. The feed, the report page, the
+  phone and the console write *2h*; the mockups' feed and report page have the space, and the review
+  left those screens alone.
