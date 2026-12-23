@@ -49,6 +49,7 @@ export async function noteAccident(
     await ctx.db.patch(report._id, { accidentAlertSkippedAt: now });
     return;
   }
+  await ctx.db.patch(report._id, { accidentAddedAt: now });
   await ctx.scheduler.runAfter(ACCIDENT_SETTLE_MS, internal.accidentAlerts.decide, {
     reportId: report._id,
     addedAt: now,

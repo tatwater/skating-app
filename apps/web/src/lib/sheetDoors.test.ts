@@ -1,4 +1,4 @@
-import { openPostSheet, type PostSheet, postSheetForEdit } from '@skating/core';
+import { openPostSheet, type PostSheet, postSheetForEdit, sheetReducer } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { describe, expect, it, vi } from 'vitest';
 import { spotOf } from './accidentSpot';
@@ -279,5 +279,23 @@ describe('joining a report already going', () => {
   it('adding it twice changes nothing', () => {
     const once = addAccident((on('wb1').reports[0] as PostSheet['reports'][number]).sheet);
     expect(addAccident(once)).toBe(once);
+  });
+
+  it('takes back the end time the sheet chose by itself, and keeps one the author chose', () => {
+    const { sheet } = on('wb1').reports[0] as PostSheet['reports'][number];
+    const now = { ms: Date.UTC(2027, 0, 9, 17), precision: 'minute' as const };
+    const end = (key: string, defaulted?: true) =>
+      addAccident(
+        sheetReducer(sheet, {
+          type: 'select',
+          field: 'endTime',
+          key,
+          value: now,
+          ...(defaulted ? { defaulted } : {}),
+        }),
+      ).fields.endTime.chips;
+    expect(end('pinned', true)).toEqual([]);
+    expect(end('pinned')).toHaveLength(1);
+    expect(end('chosen')).toHaveLength(1);
   });
 });

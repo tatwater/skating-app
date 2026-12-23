@@ -18,7 +18,7 @@ import {
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { accidentHappenedAt } from './lib/accidentNotices';
 import { lakeClock } from './lib/lakeTimeZone';
@@ -34,6 +34,14 @@ const NEARBY_UNSET: DriveTimeBand = 60;
 const SAME_ACCIDENT_LOOKBACK_MS = 2 * 24 * 3_600_000;
 /** Alerts already sent about one lake since then, at most. Far past what one lake has in a week. */
 const SENT_ALERTS_READ = 100;
+
+/**
+ * Alerts one person's reports may send in a day. An alert reaches everybody around, and accidents hours
+ * apart or in different bays are each their own, so nothing else would stop someone making them up. Past
+ * it a report is posted, shown and mailed to staff as ever, and tells people as an ordinary report does.
+ */
+export const ACCIDENT_ALERTS_PER_AUTHOR = 3;
+const DAY_MS = 24 * 3_600_000;
 
 const momentOf = (report: Doc<'reports'>) => ({
   ...(report.accident?.at !== undefined ? { at: report.accident.at } : {}),
@@ -61,13 +69,29 @@ async function alreadyTold(ctx: MutationCtx, report: Doc<'reports'>): Promise<bo
   return others.some((other) => isSameAccident(momentOf(report), momentOf(other), timeZone));
 }
 
+/** Have this person's reports sent all the alerts they may in a day? */
+async function sentTheirShare(
+  ctx: MutationCtx,
+  authorId: Id<'profiles'>,
+  now: number,
+): Promise<boolean> {
+  const sent = await ctx.db
+    .query('reports')
+    .withIndex('by_author_accident_alerted', (q) =>
+      q.eq('authorId', authorId).gt('accidentAlertedAt', now - DAY_MS),
+    )
+    .take(ACCIDENT_ALERTS_PER_AUTHOR);
+  return sent.length >= ACCIDENT_ALERTS_PER_AUTHOR;
+}
+
 /**
  * Settle whether a report's alert goes, five minutes after its section was added, and start sending it.
  *
  * Two people writing up one accident in the same five minutes send one: each decision reads the alerts
  * already sent on the lake and stamps its own report in one transaction, so of two that run together the
  * later sees the earlier's. A report taken down by then, or with the section gone, sends nothing and is
- * left unsettled, so an author who puts the section back that week is still heard.
+ * left unsettled, so an author who puts the section back that week is still heard, five minutes after that:
+ * the decision lined up by an earlier adding leaves it to the later one's.
  */
 export const decide = internalMutation({
   args: { reportId: v.id('reports'), addedAt: v.number() },
@@ -77,13 +101,15 @@ export const decide = internalMutation({
       return 'gone' as const;
     if (report.accidentAlertedAt !== undefined || report.accidentAlertSkippedAt !== undefined)
       return 'settled' as const;
+    if ((report.accidentAddedAt ?? addedAt) > addedAt) return 'later' as const;
     const now = Date.now();
     const lake = await ctx.db.get(report.waterBodyId);
     if (
       lake === null ||
       standingOf(lake).standing === 'removed' ||
       !accidentIsNews(report.skateEndTime, addedAt) ||
-      (await alreadyTold(ctx, report))
+      (await alreadyTold(ctx, report)) ||
+      (await sentTheirShare(ctx, report.authorId, now))
     ) {
       await ctx.db.patch(reportId, { accidentAlertSkippedAt: now });
       return 'skipped' as const;

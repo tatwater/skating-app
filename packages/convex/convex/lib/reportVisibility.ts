@@ -162,6 +162,7 @@ export async function servedReport(
     accidentAlertedAt: _sent,
     accidentAlertSkippedAt: _skipped,
     accidentStaffMailed: _mailed,
+    accidentAddedAt: _added,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

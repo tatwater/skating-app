@@ -22,6 +22,7 @@ import {
   resolveShowPutInDefault,
   sheetReducer,
   updateReport,
+  withoutPinnedEnd,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { type AccidentSpot, withSpot } from './accidentSpot';
@@ -202,10 +203,14 @@ export function joinAccident(
   return { post, reportId: there.id, added: true };
 }
 
-/** The section added to a sheet, empty. */
+/** The section added to a sheet, empty. An end time nobody chose goes (`withoutPinnedEnd`). */
 export function addAccident(sheet: ReportSheetState): ReportSheetState {
   if (sheet.scalars.accident !== undefined) return sheet;
-  return sheetReducer(sheet, { type: 'setScalar', key: 'accident', value: { who: [] } });
+  return sheetReducer(withoutPinnedEnd(sheet), {
+    type: 'setScalar',
+    key: 'accident',
+    value: { who: [] },
+  });
 }
 
 /**

@@ -314,6 +314,22 @@ export function accidentSheet(
 }
 
 /**
+ * *Now* taken off the end time when the sheet put it there itself, as the section is added: nobody said
+ * it, and with an accident in the report the time they give for that is a better answer (D503).
+ */
+export function withoutPinnedEnd(sheet: ReportSheetState): ReportSheetState {
+  const { endTime } = sheet.fields;
+  if (endTime.touched || !endTime.chips.some((chip) => chip.key === 'pinned')) return sheet;
+  return {
+    ...sheet,
+    fields: {
+      ...sheet.fields,
+      endTime: { ...endTime, chips: endTime.chips.filter((chip) => chip.key !== 'pinned') },
+    },
+  };
+}
+
+/**
  * A sheet state an earlier build wrote down — a phone's saved or queued draft, a web sheet kept
  * across a reload — brought to this build's fields before anything reads it. Every reader indexes
  * `state.fields[key].chips`, so a field the stored state lacks would throw rather than read as

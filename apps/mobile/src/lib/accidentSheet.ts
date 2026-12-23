@@ -12,6 +12,7 @@ import {
   type ReportSheetState,
   selectedValues,
   updateReport,
+  withoutPinnedEnd,
 } from '@skating/core';
 
 const HOUR = 60 * 60 * 1000;
@@ -99,23 +100,13 @@ export function accidentNeedsEnd(sheet: ReportSheetState): boolean {
 
 // ── Adding it, and its door ──────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * *Add*. *Now* goes from the end time when the sheet put it there itself (`EndTimeSection`): nobody
- * said it, and with an accident in the report the time they give for that is a better answer (D503).
- */
+/** *Add*. *Now* goes from the end time when the sheet put it there itself (`withoutPinnedEnd`). */
 export function addAccident(sheet: ReportSheetState): ReportSheetState {
   const fresh = accidentSheet(sheet.openedAtMs);
-  const { endTime } = sheet.fields;
   return {
-    ...sheet,
+    ...withoutPinnedEnd(sheet),
     scalars: { ...sheet.scalars, accident: sheet.scalars.accident ?? fresh.scalars.accident },
     touchedScalars: { ...sheet.touchedScalars, accident: true },
-    fields: endTime.touched
-      ? sheet.fields
-      : {
-          ...sheet.fields,
-          endTime: { ...endTime, chips: endTime.chips.filter((c) => c.key !== 'pinned') },
-        },
   };
 }
 

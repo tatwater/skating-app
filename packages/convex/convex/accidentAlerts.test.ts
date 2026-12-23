@@ -27,6 +27,7 @@ import {
 } from '../test/accidentFixtures';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { ACCIDENT_ALERTS_PER_AUTHOR } from './accidentAlerts';
 import { ACCIDENT_SETTLE_MS, accidentAlertState } from './lib/accidentAlerts';
 import { SEED_CLERK_PREFIX } from './lib/seedPeople';
 
@@ -50,8 +51,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The decision as it was scheduled, five minutes after `addedAt`, and the walk it starts. */
-async function decide(t: T, reportId: Id<'reports'>, addedAt = Date.now() - ACCIDENT_SETTLE_MS) {
+/** The decision as it was last scheduled, or as an earlier adding scheduled it, and the walk it starts. */
+async function decide(t: T, reportId: Id<'reports'>, scheduledFor?: number) {
+  const report = await t.run((ctx) => ctx.db.get(reportId));
+  const addedAt = scheduledFor ?? report?.accidentAddedAt ?? Date.now() - ACCIDENT_SETTLE_MS;
   const answer = await t.mutation(internal.accidentAlerts.decide, { reportId, addedAt });
   if (answer === 'sent') await walk(t, reportId);
   return answer;
@@ -480,9 +483,41 @@ describe('when it is decided', () => {
     expect(await decide(t, reportId, NOW)).toBe('gone');
     // It never went, so putting the section back that week still tells people.
     await edit(author, reportId, { accident: WENT_IN });
-    expect(await decide(t, reportId, NOW)).toBe('sent');
+    expect(await decide(t, reportId)).toBe('sent');
     await author.as.mutation(api.reports.remove, { reportId });
     expect(await walk(t, reportId)).toEqual({ stopped: 'report_gone' });
+  });
+
+  test('put back inside the five minutes: they start again', async () => {
+    const t = harness();
+    const author = await seedPerson(t, 'Pat');
+    const reportId = await post(author, await seedLake(t));
+    await edit(author, reportId, { accident: null });
+    vi.setSystemTime(NOW + 4 * MINUTE);
+    await edit(author, reportId, { accident: WENT_IN });
+    vi.setSystemTime(NOW + ACCIDENT_SETTLE_MS);
+    expect(await decide(t, reportId, NOW)).toBe('later');
+    vi.setSystemTime(NOW + 4 * MINUTE + ACCIDENT_SETTLE_MS);
+    expect(await decide(t, reportId)).toBe('sent');
+  });
+
+  test('one person’s reports send only so many in a day, and the rest are ordinary reports', async () => {
+    const t = harness();
+    const author = await seedPerson(t, 'Pat');
+    const fan = await seedPerson(t, 'fan');
+    const answers = [];
+    for (let i = 0; i <= ACCIDENT_ALERTS_PER_AUTHOR; i++) {
+      const lake = await seedLake(t, `Pond ${i}`);
+      await favorite(fan, lake);
+      answers.push(await settled(t, await post(author, lake)));
+    }
+    expect(answers).toEqual([...Array(ACCIDENT_ALERTS_PER_AUTHOR).fill('sent'), 'skipped']);
+    expect((await heard(t, fan)).filter((n) => n.type === 'favorite_report')).toHaveLength(1);
+    // Someone else's still goes, and theirs do again a day on.
+    const later = await seedLake(t, 'Sample Pond');
+    expect(await settled(t, await post(await seedPerson(t, 'Sam'), later))).toBe('sent');
+    vi.setSystemTime(Date.now() + DAY);
+    expect(await settled(t, await post(author, await seedLake(t, 'Far Pond')))).toBe('sent');
   });
 
   test('taken out after it went, then put back: nothing more', async () => {
@@ -654,8 +689,8 @@ describe('once an accident', () => {
     const author = await seedPerson(t, 'Pat');
     const one = await post(author, await seedLake(t));
     const two = await post(author, await seedLake(t, 'Sample Pond'));
-    expect(await decide(t, one, NOW)).toBe('sent');
-    expect(await decide(t, two, NOW)).toBe('sent');
+    expect(await decide(t, one)).toBe('sent');
+    expect(await decide(t, two)).toBe('sent');
   });
 });
 

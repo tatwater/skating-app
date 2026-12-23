@@ -9,6 +9,7 @@ import {
   type ReportSheetState,
   type SheetReport,
   sheetReducer,
+  withoutPinnedEnd,
 } from '@skating/core';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { OPEN_BY_DEFAULT, openGaps } from './sheetModel';
@@ -78,7 +79,7 @@ export function startOnAccident(sheet: ReportSheetState, on: boolean): ReportShe
   if (on) {
     const { scalars, touchedScalars, collapsed } = accidentSheet(sheet.openedAtMs);
     return {
-      ...sheet,
+      ...withoutPinnedEnd(sheet),
       scalars: { ...sheet.scalars, accident: scalars.accident },
       touchedScalars: { ...sheet.touchedScalars, ...touchedScalars },
       collapsed,

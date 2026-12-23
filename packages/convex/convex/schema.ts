@@ -3567,6 +3567,8 @@ export default defineSchema({
     accidentAlertedAt: v.optional(v.number()),
     // When it was settled that no alert goes: another report's covered the accident, or it was a week old.
     accidentAlertSkippedAt: v.optional(v.number()),
+    // When the section was last added, while its alert is undecided: only the decision lined up then counts.
+    accidentAddedAt: v.optional(v.number()),
     // What staff were mailed about it: that it was posted, then badly hurt or died, once each however often
     // the answer changes.
     accidentStaffMailed: v.optional(v.array(literals(ACCIDENT_STAFF_NEWS))),
@@ -3697,7 +3699,9 @@ export default defineSchema({
     .index('by_put_in', ['putInId'])
     // The accident alerts already sent on one lake (D503), whatever became of the report. Read with a
     // lower bound: the field is optional, and an absent value sorts first.
-    .index('by_water_body_accident_alerted', ['waterBodyId', 'accidentAlertedAt']),
+    .index('by_water_body_accident_alerted', ['waterBodyId', 'accidentAlertedAt'])
+    // How many alerts one person's reports have sent lately.
+    .index('by_author_accident_alerted', ['authorId', 'accidentAlertedAt']),
 
   /**
    * **What may lead Latest** (D503): one row for each report of an accident recent enough to, until when.
