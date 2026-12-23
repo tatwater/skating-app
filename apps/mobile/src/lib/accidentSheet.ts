@@ -7,6 +7,7 @@
 import {
   type AccidentInput,
   accidentSheet,
+  isGraveOutcome,
   type PostSheet,
   type ReportSheetState,
   selectedValues,
@@ -160,7 +161,7 @@ export function markAccidentPublished(post: PostSheet): PostSheet {
 export function reportToWaitOn(post: PostSheet): string | null {
   const found = post.reports.find(
     (r) =>
-      r.sheet.scalars.accident?.outcome === 'serious' &&
+      isGraveOutcome(r.sheet.scalars.accident?.outcome) &&
       !(r.sheet as SheetFromReport).accidentPublished,
   );
   return found?.id ?? null;

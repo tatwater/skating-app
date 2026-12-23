@@ -229,13 +229,13 @@ export const GROUP_POST_THIN_ICE: GroupPostInput = {
 /** Sat, Jan 9, 2027 at `h:m` Eastern: the day of the accidents below, all of them invented. */
 const jan9 = (h: number, m: number): number => Date.UTC(2027, 0, 9, h + 5, m);
 
-/** Someone went through the ice, with every question answered but the one only staff read (D501). */
-export const GROUP_POST_ACCIDENT: GroupPostInput = {
-  subject: 'Accident report: Example Pond · Through the ice by the inlet',
+/** One lake, with everything a report can carry: a track, photos, hazards and readings. */
+export const GROUP_POST_ONE_LAKE: GroupPostInput = {
+  subject: 'Example Pond · Black ice to the islands',
   author: 'Pat Skater',
   first: 'Pat',
-  title: 'Through the ice by the inlet',
-  body: 'A friend and I both went in on Saturday. Here’s what we saw and what we’d do differently.',
+  title: 'Black ice to the islands',
+  body: 'Black ice from the landing to the islands, the smoothest I’ve been on this year.',
   timeZone: 'America/New_York',
   now: jan9(19, 30),
   sections: [
@@ -243,31 +243,60 @@ export const GROUP_POST_ACCIDENT: GroupPostInput = {
       lake: 'Example Pond',
       start: jan9(10, 30),
       end: jan9(12, 20),
-      calls: groupShareCalls({ suitability: 'dont_go' }),
+      calls: groupShareCalls({ suitability: 'experienced_only', skateQuality: 'good' }),
       map: {
-        src: placeholder(600, 320, 'Map with the spot', '#bad1e3'),
-        alt: 'Map of Example Pond',
+        src: placeholder(600, 320, 'Map with track', '#bad1e3'),
+        alt: 'Map of Example Pond with the skate’s track',
         width: 600,
         height: 320,
       },
-      hazards: 1,
-      photos: 1,
+      trackMiles: 6.2,
+      hazards: 2,
+      photos: 5,
       exploreHref: `${WEB}/water/w-example`,
-      notes: 'We’d skated the west side twice that morning and got too relaxed about the inlet.',
-      thumbs: [{ src: placeholder(320, 220, 'Photo 1'), n: 1, alt: 'Photo 1 on Example Pond' }],
-      facts: [{ label: 'Ice types', value: 'Black ice, Snow ice' }],
+      notes:
+        'The wind roughened it up toward noon. There’s a brook on the east side, by the inlet.',
+      thumbs: [1, 2, 3].map((n) => ({
+        src: placeholder(320, 220, `Photo ${n}`),
+        n,
+        alt: `Photo ${n} on Example Pond`,
+      })),
+      more: 2,
+      facts: [
+        { label: 'Ice types', value: 'Black ice' },
+        { label: 'Surface', value: 'Wind-roughened', note: ' after noon' },
+        { label: 'Thickness', value: '5″ (measured)\n4″ (measured)' },
+        { label: 'Snow', value: 'A dusting' },
+        { label: 'Weather', value: '18°F, overcast, wind 8 mph NW' },
+        { label: 'Put-in', value: 'Example Pond landing' },
+      ],
       reportHref: `${WEB}/report/k57ex1`,
+    },
+  ],
+};
+
+/**
+ * The same report when someone went through the ice there, with every question answered but the one only
+ * staff read (D501). Its pin joins the map's hazards; nothing else about the report differs.
+ */
+export const GROUP_POST_ACCIDENT: GroupPostInput = {
+  ...GROUP_POST_ONE_LAKE,
+  subject: 'Accident report: Example Pond · Black ice to the islands',
+  sections: [
+    {
+      ...(GROUP_POST_ONE_LAKE.sections[0] as GroupPostSection),
+      hazards: 3,
       accident: {
-        who: ['me', 'companion'],
+        who: ['me'],
         at: jan9(12, 4),
         whyWeak: ['snow_cover', 'current'],
         whyNote:
           'The brook comes in on that side.\nThe snow was drifted over it, so it looked the same as everything else.',
         gotOut: ['self', 'group'],
         gotOutNote:
-          'I kicked hard and rolled out the way I came. The others lay down and threw my friend a rope.',
+          'I kicked hard and got my chest up on the ice. The others lay down and threw me a rope for the rest.',
         rescue: {
-          text: 'The Example Pond volunteer fire department came out with a sled and drove us both back to the cars.',
+          text: 'The Example Pond volunteer fire department came out with a sled and drove me back to the cars.',
           updatedAt: jan9(18, 0),
         },
       },
@@ -715,6 +744,7 @@ export const FIXTURES = {
 
   // ── Shared to a skating group (light: no REF on the page; it rides the send's tags) ─────────
   groupPost: { ...groupPostEmail(GROUP_POST_TWO_LAKES), ref: '5C20-71AA' },
+  groupPostOneLake: { ...groupPostEmail(GROUP_POST_ONE_LAKE), ref: '5C20-71B1' },
   groupPostSparse: { ...groupPostEmail(GROUP_POST_SPARSE), ref: '5C20-71AB' },
   groupPostThinIce: { ...groupPostEmail(GROUP_POST_THIN_ICE), ref: '5C20-71AC' },
   groupPostAccident: { ...groupPostEmail(GROUP_POST_ACCIDENT), ref: '5C20-71AD' },

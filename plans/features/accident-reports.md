@@ -29,6 +29,10 @@ The founder's calls so far:
   alert and a different accident later that day does.
 - **2026-12-22: the pin warns at full strength right away.**
 - **2026-12-22: the group email's subject starts "Accident report:".**
+- **2026-12-23: the group email is the standard one**, with *What happened* added. One post, one email.
+- **2026-12-23: badly hurt and died are two answers**, and moderators are the ones told who sees them.
+- **2026-12-23: the alert waits five minutes**, not two.
+- **2026-12-23: an accident has no date of its own.** It's the report's.
 
 ## What exists today (checked 2026-12-22)
 
@@ -73,10 +77,12 @@ Someone writing this may be cold, shaken or embarrassed. So:
   everything else folded away.
 - **Three things are enough to post:** the lake, when, and who it was. Everything else can wait. The time
   they went in stands for the time they got off until they say otherwise, so one time is asked, not two.
+  The day is always the report's and is changed there, so this section never shows or asks for one.
   Today a report also needs a rating and an observation (`minimumSetGaps`); an accident counts as
   both, so nobody has to rate the skate they fell in on.
-- **The spot can go first.** Once a spot is tapped, **"Put it on the map now"** sends the pin through
-  the existing hazard queue, before a word is written. The report picks the pin up later through the
+- **The spot goes up with the report**, and the section says so once it's tapped. It can go first only
+  when someone was badly hurt or died, since that's when we suggest waiting to post: **"Put it on the map
+  now"** sends the pin through the existing hazard queue, and the report picks it up later through the
   bundling that already exists (D55).
 
 Drafted words:
@@ -86,8 +92,9 @@ Drafted words:
 >
 > **Who went in?** Me · Someone in my group
 > **About when?** A rough time is fine · Not sure
-> **How's everyone now?** We're okay · Someone was hurt · Someone was badly hurt or died · Skip
-> *Only Gli's staff see this answer.*
+> **How's everyone now?** We're okay · Someone was hurt · Someone was badly hurt · Someone died ·
+> Skip
+> *Only moderators see this answer.*
 > **Where was it?** Tap the spot. Close is fine.
 > **Why do you think it was weak there?** Thin spot I didn't see · Snow was hiding it · Current or a
 > spring · By a ridge or crack · Warm or rotten ice · Near shore or a dock · Not sure
@@ -101,7 +108,7 @@ Drafted words:
 ### Adding who helped, later
 
 *Who helped* has its own small action, separate from *Edit report*. On the author's own report it
-reads **"Found out who helped? Add it"** until it's filled. There's no deadline, matching reports
+reads **"Know who helped? Credit them"** until it's filled. There's no deadline, matching reports
 today. It changes only those words, keeps the earlier version for moderators, and shows
 **"Rescue details added Jan 11"** rather than marking the whole report *Edited*. A report a moderator
 has taken down can't be changed, as now. Only the author can add it; anyone else who knows can
@@ -187,17 +194,18 @@ other lake alerts name one. The rest of this section is recommended, not yet rul
 - **An edit** sends it only when the section is added for the first time, within seven days of the
   skate. Changing the story, moving the pin or adding who helped sends nothing. Removing the section
   and putting it back doesn't send it again.
-- **Two minutes after posting**, as lake alerts do today. That's long enough to undo a mistap. This
-  one checks again before it goes, and is dropped if the report or the section is gone.
+- **Five minutes after posting** (the founder, 2026-12-23), where other lake alerts wait two. That's long
+  enough to undo a mistap or fix the story. This one checks again before it goes, and is dropped if the report or the section is gone.
 - **Where it shows:** a push on the phone, and a row in the bell on both. It has no email of its own,
   like the other lake alerts, so someone who only uses the website sees it in the bell. The evening
   digest lists it first.
 
 ### The group email
 
-The author still chooses whether to share. If they do, a *What happened* block comes first in that
-lake's section. Its fixed words say only that someone went through, and where; the rest is what the
-author wrote. Rescue details added later won't reach the list, so the block ends **"Pat may add more
+The author still chooses whether to share, and a post is always one email. An accident's is the standard
+email in every other way (track, photos, hazards, readings), with a *What happened* box first in that lake's
+section. Its fixed words say who went in, as the report does (**"Pat went through the ice"**, or **"Someone in
+Pat's group"**), and about when; the rest is what the author wrote. Rescue details added later won't reach the list, so the block ends **"Pat may add more
 later. The report on Gli is the latest version."**
 
 ### A bad injury or a death
@@ -205,16 +213,16 @@ later. The report on Gli is the latest version."**
 **Nothing is held (the founder, 2026-12-22).** The report posts, goes in the strip and sends its alert
 like any other accident report, and no moderator approves it first. What's different:
 
-- **They're encouraged to wait, and can post anyway.** Picking *Someone was badly hurt or died* shows
+- **They're encouraged to wait, and can post anyway.** Picking *Someone was badly hurt* or *Someone died* shows
   three short reminders, and *Post* asks once, with **Save it for later** beside **Post it now**
   (`ACCIDENT_WAIT`). The reasons: family may not know yet and could work out who it was from the lake and
-  the day; first accounts are often wrong and crews may still be there; an alert goes out within minutes,
-  and a group email can't be taken back.
+  the day; first accounts are often wrong and crews may still be there; an alert reaches the wider
+  community within minutes, and it can't be taken back.
 - **The spot doesn't have to wait.** The same place offers to put it on the map now, which warns people
   without a story.
 - **They're asked to leave out who it was and how they are** until family knows.
 - **Staff are told at once.** Every accident report sends staff an email as it's posted, the way a
-  safety ticket does (`lib/staffAlerts.ts`). For this answer the subject says so. They can then hide
+  safety ticket does (`lib/staffAlerts.ts`). For these two answers the subject says which. They can then hide
   the report, clear the rescue words or take it out of the strip.
 - **Gli never says it.** Readers never see the answer to *How's everyone now?*, on any report, so a
   missing "we're okay" can't give it away. The alert, the strip, the pin and the email's fixed words
@@ -239,7 +247,7 @@ Flags work as they do now; *unsafe false report* covers an invented accident. Th
 
 - A moderator can only hide a whole report today. Someone named as a rescuer needs a way out, so
   staff get **Clear the rescue words**, recorded like any moderator action.
-- Staff can also take a card out of the strip without hiding the report. Hiding the report within two
+- Staff can also take a card out of the strip without hiding the report. Hiding the report within five
   minutes of posting stops the alert too.
 - An open flag already stops a group share. It should take a report out of the strip too.
 
@@ -254,7 +262,7 @@ lands optional and reads as on, a backfill fills it, and then it narrows to requ
 accident: v.optional(v.object({
   who: v.array(literals(['me', 'companion'])),             // at least one
   at: v.optional(v.number()),                              // about when
-  outcome: v.optional(literals(['okay', 'hurt', 'serious'])),
+  outcome: v.optional(literals(['okay', 'hurt', 'serious', 'died'])),
   whyWeak: v.optional(v.array(literals(ACCIDENT_REASONS))),
   whyNote: v.optional(v.string()),                         // 1,000 characters
   gotOut: v.optional(v.array(literals(ACCIDENT_EXITS))),

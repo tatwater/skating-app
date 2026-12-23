@@ -191,7 +191,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | Table | For |
 | --- | --- |
 | `notifications` | the inbox — every type a person can hear about, read state, the thing it points at; whether a type may push is a property of the type (core's `NOTIFICATION_PUSHES`), and `support_email_received` — your email to support arrived, written only for a single matched account with a passed sender check — is in-app only: no push, no email, no target, and it holds nothing of the email or the ticket — D167, D432 |
-| `notificationQueue` | the coalescing + settle queue: actor-triggered types wait 60 s and are re-checked at flush so a retracted thumb never sends — D169; a report notice re-reads its reports there too, so an edit that makes one thin throughout is followed — D500; an accident's alert is decided two minutes after posting, takes the place of the others for that report, and is its own kind of row — D501 |
+| `notificationQueue` | the coalescing + settle queue: actor-triggered types wait 60 s and are re-checked at flush so a retracted thumb never sends — D169; a report notice re-reads its reports there too, so an edit that makes one thin throughout is followed — D500; an accident's alert is decided five minutes after posting, takes the place of the others for that report, and is its own kind of row — D501 |
 
 ### Moderation and operations
 

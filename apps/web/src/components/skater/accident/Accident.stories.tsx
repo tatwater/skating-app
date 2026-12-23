@@ -312,6 +312,12 @@ export const OwnReport: Story = {
 export const OwnReportEditing: Story = {
   ...OwnReport,
   play: async ({ canvasElement }) => {
+    // Each card takes the keyboard as it opens, and once more a frame later: pressed before that, the
+    // box would lose it again. Nobody is that quick, so the story waits for the cards.
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('role', 'dialog'));
+    for (let frame = 0; frame < 3; frame++) {
+      await new Promise((done) => requestAnimationFrame(done));
+    }
     for (const quad of pairQuads(canvasElement)) {
       const q = within(quad);
       await userEvent.click(await q.findByRole('button', { name: ACCIDENT_QUESTIONS.rescueLater }));

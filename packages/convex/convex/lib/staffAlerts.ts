@@ -12,6 +12,7 @@ import {
   type AccidentWho,
   accidentLead,
   EXCERPT_EMPTY,
+  isGraveOutcome,
 } from '@skating/core';
 import {
   type HudBlock,
@@ -107,11 +108,14 @@ export function accidentReportAlert(input: {
   added: boolean;
 }): StaffContent {
   const place = [input.lake, input.subArea].filter(Boolean).join(' · ');
-  const serious = input.outcome === 'serious';
+  const grave = isGraveOutcome(input.outcome);
   return {
-    subject: serious
-      ? `Accident report, someone badly hurt or died: ${input.lake}`
-      : `${ACCIDENT_SUBJECT_PREFIX}${input.lake}`,
+    subject:
+      input.outcome === 'died'
+        ? `Accident report, someone died: ${input.lake}`
+        : grave
+          ? `Accident report, someone badly hurt: ${input.lake}`
+          : `${ACCIDENT_SUBJECT_PREFIX}${input.lake}`,
     channel: 'ACCIDENT REPORT',
     tone: 'safety',
     meta: ['SENT AT ONCE'],
@@ -137,14 +141,14 @@ export function accidentReportAlert(input: {
               input.outcome === undefined
                 ? 'They didn’t say'
                 : ACCIDENT_OUTCOME_LABELS[input.outcome],
-            ...(serious ? { tone: 'safety' as const } : {}),
+            ...(grave ? { tone: 'safety' as const } : {}),
           },
           { label: 'Posted by', value: input.author },
         ],
       },
       {
         kind: 'paragraph',
-        text: 'Only staff and the author can see how everyone is. Please keep it that way.',
+        text: 'Only moderators and the author can see how everyone is. Please keep it that way.',
       },
     ],
     button: { label: 'Read the report', path: `/report/${input.reportId}` },

@@ -1526,7 +1526,7 @@ async function flushRows(
       tally('written', row.type);
       continue;
     }
-    // Its report of an accident is still inside its two minutes (D501): this row waits to hear whether
+    // Its report of an accident is still inside its five minutes (D501): this row waits to hear whether
     // that alert goes, so nobody hears of one report twice. A parked row is tried once and never waits.
     if (
       (row.kind === 'favorite' || row.kind === 'thin') &&

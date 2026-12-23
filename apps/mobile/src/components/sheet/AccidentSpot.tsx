@@ -31,16 +31,19 @@ export function useCanPin(): boolean {
 }
 
 /**
- * The spot (D501): the map to tap it on, *Put it on the map now*, and where it has got to. In the
- * section, and again on *Post* when someone was badly hurt or died.
+ * The spot (D501): the map to tap it on, and where it has got to. *Put it on the map now* joins it when
+ * someone was badly hurt or died, in the section and again on *Post*.
  */
 export function AccidentSpot({
   report,
   editing,
+  offerNow,
   onLeave,
 }: {
   report: SheetReport;
   editing: boolean;
+  /** Offer to put it up before the report goes: only where the author is asked to think about waiting. */
+  offerNow: boolean;
   /** Before the map opens, for a modal that has to close first. */
   onLeave?: () => void;
 }) {
@@ -106,17 +109,21 @@ export function AccidentSpot({
     );
   return (
     <YStack gap="2">
-      <SheetHint>Got the spot. It goes on the map with your report, or now.</SheetHint>
+      <SheetHint>
+        {offerNow ? ACCIDENT_QUESTIONS.spotPickedNow : ACCIDENT_QUESTIONS.spotPicked}
+      </SheetHint>
       <XStack gap="2" flexWrap="wrap">
-        <Button
-          size="sm"
-          backgroundColor="primary"
-          color="primaryForeground"
-          disabled={placing}
-          onPress={() => void place()}
-        >
-          {placing ? 'Sending…' : ACCIDENT_QUESTIONS.pinNow}
-        </Button>
+        {offerNow ? (
+          <Button
+            size="sm"
+            backgroundColor="primary"
+            color="primaryForeground"
+            disabled={placing}
+            onPress={() => void place()}
+          >
+            {placing ? 'Sending…' : ACCIDENT_QUESTIONS.pinNow}
+          </Button>
+        ) : null}
         <Button size="sm" variant="outlined" disabled={placing} onPress={openMap}>
           Move it
         </Button>

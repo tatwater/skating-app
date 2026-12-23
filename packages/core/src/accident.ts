@@ -25,8 +25,11 @@ const DAY = 24 * HOUR;
 export const ACCIDENT_WHO = ['me', 'companion'] as const;
 export type AccidentWho = (typeof ACCIDENT_WHO)[number];
 /** How everyone is now. Staff read it and nobody else does. */
-export const ACCIDENT_OUTCOMES = ['okay', 'hurt', 'serious'] as const;
+export const ACCIDENT_OUTCOMES = ['okay', 'hurt', 'serious', 'died'] as const;
 export type AccidentOutcome = (typeof ACCIDENT_OUTCOMES)[number];
+/** Badly hurt, or dead: the author is asked to think about waiting, and staff hear of it by name. */
+export const isGraveOutcome = (outcome: AccidentOutcome | undefined): boolean =>
+  outcome === 'serious' || outcome === 'died';
 /** Why the author thinks it was weak there. */
 export const ACCIDENT_REASONS = [
   'thin_spot',
@@ -235,7 +238,8 @@ export const ACCIDENT_WHO_LABELS: Record<AccidentWho, string> = {
 export const ACCIDENT_OUTCOME_LABELS: Record<AccidentOutcome, string> = {
   okay: 'We’re okay',
   hurt: 'Someone was hurt',
-  serious: 'Someone was badly hurt or died',
+  serious: 'Someone was badly hurt',
+  died: 'Someone died',
 };
 export const ACCIDENT_REASON_LABELS: Record<AccidentReason, string> = {
   thin_spot: 'Thin spot I didn’t see',
@@ -294,10 +298,14 @@ export const ACCIDENT_QUESTIONS = {
   atHint: 'A rough time is fine. It helps us tell one accident from another.',
   atUnsure: 'Not sure',
   outcome: 'How’s everyone now?',
-  outcomeHint: 'Only Gli’s staff see this answer.',
+  outcomeHint: 'Only moderators see this answer.',
   where: 'Where was it?',
   whereHint: 'Tap the spot. Close is fine.',
   pinNow: 'Put it on the map now',
+  /** Picked, and going out with the report: nothing more to do. */
+  spotPicked: 'Got the spot. It goes on the map with your report.',
+  /** Picked, on a report whose author is asked to think about waiting: the warning needn't. */
+  spotPickedNow: 'Got the spot. It goes on the map with your report, or you can warn people now.',
   pinned: 'It’s on the map. The rest can wait.',
   why: 'Why do you think it was weak there?',
   whyNote: 'Anything you’d tell a friend about it?',
@@ -307,13 +315,13 @@ export const ACCIDENT_QUESTIONS = {
   rescueHint: 'Don’t know yet? You can add this any time.',
   rescueThanks:
     'Crews and fire departments love to be thanked. Check with a person before you use their name.',
-  rescueLater: 'Found out who helped? Add it',
+  rescueLater: 'Know who helped? Credit them',
   foot: 'Post what you’ve got. You can come back and add the rest.',
   audience: 'After someone went through, this can’t go out as Beginner-friendly.',
 } as const;
 
 /**
- * Said when they answer *Someone was badly hurt or died*, and again as they post. It asks them to wait
+ * Said when they answer *Someone was badly hurt* or *Someone died*, and again as they post. It asks them to wait
  * and never makes them (the founder, 2026-12-22): someone may have to be warned today.
  */
 export const ACCIDENT_WAIT = {
@@ -322,7 +330,7 @@ export const ACCIDENT_WAIT = {
   reminders: [
     'Family may not know yet, and the lake and the day can be enough to work out who it was. Please leave out who it was and how they are.',
     'First accounts are often wrong, and crews may still be working there.',
-    'An alert goes out within minutes, and a group email can’t be taken back.',
+    'An alert will be sent to the broader community within minutes, and it can’t be taken back.',
   ],
   spot: 'If people need to stay away from the spot, put it on the map now. The story can wait.',
   save: 'Save it for later',
@@ -332,16 +340,22 @@ export const ACCIDENT_WAIT = {
 /** On the comment box under one of these. */
 export const ACCIDENT_COMMENT_NOTE = 'They shared this so the rest of us can learn. Be kind.';
 
-/** `Pat went through the ice.`, `Someone in Pat’s group went through the ice.` */
-export function accidentLead(who: readonly AccidentWho[], firstName: string): string {
-  const group = `omeone in ${possessive(firstName)} group`;
-  const subject = who.includes('me')
-    ? who.includes('companion')
-      ? `${firstName} and s${group}`
-      : firstName
-    : `S${group}`;
-  return `${subject} went through the ice.`;
+/**
+ * `Pat went through the ice`, `Someone in Pat’s group went through the ice`, `Pat and someone in their
+ * group went through the ice`: said beside the author's own first-person words, so it says which of them
+ * it was. `where` is `on Example Pond`, for a line read away from its lake.
+ */
+export function accidentWent(who: readonly AccidentWho[], firstName: string, where = ''): string {
+  const subject = !who.includes('me')
+    ? `Someone in ${possessive(firstName)} group`
+    : who.includes('companion')
+      ? `${firstName} and someone in their group`
+      : firstName;
+  return `${subject} went through the ice${where === '' ? '' : ` ${where}`}`;
 }
+
+export const accidentLead = (who: readonly AccidentWho[], firstName: string): string =>
+  `${accidentWent(who, firstName)}.`;
 
 const parts = (ms: number, timeZone: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-US', { timeZone, ...options }).format(ms);
@@ -383,9 +397,21 @@ export function accidentDaypart(accident: When, timeZone: string, now: number): 
   return `${day} ${part}`;
 }
 
-/** Everything the fixed words of an email or a lake's page say: that it happened, and when. */
+/** Everything a lake's page says: that it happened, and when. */
 export const accidentHereLine = (accident: When, timeZone: string, now: number): string =>
   `Someone went through the ice here ${accidentWhen(accident, timeZone, now)}.`;
+
+/**
+ * Is the only time on this report the one they went in? With none given for coming off the ice, that
+ * stands for it (`toReportInput`), so a reader is told the day and never that it was when the skate ended.
+ */
+export function endIsAccidentTime(report: {
+  accident?: Pick<Accident, 'at'>;
+  skateStartTime?: number;
+  skateEndTime: number;
+}): boolean {
+  return report.skateStartTime === undefined && report.accident?.at === report.skateEndTime;
+}
 
 /** On the pin itself, which outlives the week: always the date. */
 export function accidentPinLine(wentThroughAt: number, timeZone: string): string {
@@ -460,8 +486,8 @@ export interface AccidentShareBlock {
 }
 
 /**
- * *What happened*, first in the lake's section of a group email. Its own words say only that someone
- * went through, and when; every row is what the author wrote or picked.
+ * *What happened*, first in the lake's section of a group email. Its own words say only who of them went
+ * through, and when; every row is what the author wrote or picked.
  */
 export function accidentShareBlock(
   accident: Omit<Accident, 'outcome'>,
@@ -473,7 +499,7 @@ export function accidentShareBlock(
   };
   return {
     title: ACCIDENT_STORY_TITLE,
-    lead: accidentHereLine(when, skate.timeZone, skate.now),
+    lead: `${accidentWent(accident.who, skate.firstName)} ${accidentWhen(when, skate.timeZone, skate.now)}.`,
     rows: accidentRows(accident),
     foot: accidentEmailFoot(skate.firstName),
   };

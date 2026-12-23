@@ -14501,7 +14501,11 @@ any time later. The spot is an ordinary *Thin ice* or *Thawed / rotten ice* pin 
 - **It alerts, in its own words, once per accident** (`isSameAccident`), to favorites and nearby drivers,
   on by default. It never sends *Great ice reported*. The group email's subject starts "Accident report:".
 - **Nobody waits for a moderator, and nobody is made to wait after a serious injury or a death.** They're
-  shown why they might, and can post anyway. Staff get an email as it's posted.
+  shown why they might, and can post anyway. Staff get an email as it's posted. The alert itself is decided
+  five minutes after posting, so a mistap can be undone.
+- **The group email is the standard one with a *What happened* box**, never a second email, and says who
+  went in the way the report does.
+- **An accident has no date of its own.** It's the report's, so the two can't disagree.
 - **How anyone is stays with staff.** No alert, card, pin or email hints at it, on any of these reports, so
   a missing "we're okay" gives nothing away.
 - **That pin warns at full strength from the start**, amending D54: whoever went in is a better witness

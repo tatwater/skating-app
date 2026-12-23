@@ -1189,7 +1189,7 @@ describe('someone went through the ice (D501)', () => {
     h.pin
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
       .mockRejectedValueOnce(new ConvexError('You can’t post hazards right now.'));
-    setSheet(wentIn({ who: ['me'] }));
+    setSheet(wentIn({ who: ['me'], outcome: 'serious' }));
     render(<Connected />);
     await pickSpot();
     const send = async () =>
@@ -1212,7 +1212,7 @@ describe('someone went through the ice (D501)', () => {
 
   it('leaving after the spot went up asks, since the pin stays', async () => {
     h.pin.mockResolvedValue('h-1');
-    setSheet(wentIn({ who: ['me'] }));
+    setSheet(wentIn({ who: ['me'], outcome: 'serious' }));
     render(<Connected />);
     await pickSpot();
     await act(async () => {

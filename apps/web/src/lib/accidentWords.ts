@@ -9,7 +9,6 @@ export const ACCIDENT_WEB_WORDS = {
   /** On the spot's own small map, and the button that opens it. */
   pickSpot: 'Pick the spot',
   moveSpot: 'Move it',
-  spotPicked: 'You picked a spot.',
   spotDone: 'Done',
   /** A pin outlives the section that made it. */
   pinStays: 'The spot you put on the map stays there.',
@@ -17,8 +16,6 @@ export const ACCIDENT_WEB_WORDS = {
   /** The report went, and its pin was refused. */
   pinLeftOff:
     'Your report is up, but the spot isn’t on the map. You can add it from the lake’s page with Report a hazard.',
-  /** Under the time, when nothing says which day yet. */
-  otherDay: 'If it was another day, set the day and when you got off under When.',
   /** The section joined a report already being written. */
   joined: 'You already had a report going, so this went in with it.',
   /** *Save it for later*, done. */

@@ -7,12 +7,11 @@ import {
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
-  accidentDay,
   accidentInstant,
   allFolded,
+  graveReport,
   movedWithEnd,
   patchAccident,
-  seriousReport,
   startOnAccident,
   togglePick,
 } from './accidentModel';
@@ -60,10 +59,6 @@ describe('which day a clock means', () => {
     expect(movedWithEnd(END - HOUR, END, ZONE)).toBeNull();
     expect(movedWithEnd(END - HOUR, END - 72 * HOUR, ZONE)).toBe(END - 73 * HOUR);
   });
-
-  it('is said beside the clock', () => {
-    expect(accidentDay(END, ZONE)).toBe('Sat, Jan 16');
-  });
 });
 
 describe('starting on the section', () => {
@@ -102,8 +97,9 @@ describe('who to ask about waiting', () => {
     };
   };
   it('is only the hardest answer', () => {
-    expect(seriousReport(post('serious'))?.sheet.waterBodyId).toBe('wb1');
-    expect(seriousReport(post('hurt'))).toBeUndefined();
-    expect(seriousReport(post())).toBeUndefined();
+    expect(graveReport(post('serious'))?.sheet.waterBodyId).toBe('wb1');
+    expect(graveReport(post('died'))?.sheet.waterBodyId).toBe('wb1');
+    expect(graveReport(post('hurt'))).toBeUndefined();
+    expect(graveReport(post())).toBeUndefined();
   });
 });

@@ -1,9 +1,9 @@
 /**
  * **When a report first says someone went through the ice** (D501): staff are mailed at once, and its one
- * alert is lined up to be decided two minutes on (`accidentAlerts.decide`), long enough to undo a mistap.
+ * alert is lined up to be decided five minutes on (`accidentAlerts.decide`), long enough to undo a mistap.
  */
 
-import { accidentIsNews, givenNameOf } from '@skating/core';
+import { accidentIsNews, givenNameOf, isGraveOutcome } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { Doc } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
@@ -11,10 +11,10 @@ import { accidentHappenedAt } from './accidentNotices';
 import { isSeedProfile } from './seedPeople';
 import { accidentReportAlert } from './staffAlerts';
 
-/** The quiet window before the alert is decided, the same as a favorite's. */
-export const ACCIDENT_SETTLE_MS = 2 * 60_000;
+/** The quiet window before the alert is decided: longer than a favorite's, since this one can't be undone. */
+export const ACCIDENT_SETTLE_MS = 5 * 60_000;
 /** Past this an alert still undecided never will be, and nothing waits on it any longer. */
-const UNDECIDED_FOR_MS = 10 * 60_000;
+const UNDECIDED_FOR_MS = 2 * ACCIDENT_SETTLE_MS;
 
 /** Where a report's own accident alert stands, for the notices that would say the same thing. */
 export function accidentAlertState(
@@ -44,7 +44,7 @@ export async function noteAccident(
 ): Promise<void> {
   if (report.accident === undefined || isSeedProfile(author)) return;
   // Put back with someone badly hurt is news to staff, whatever the first one said.
-  if (report.accidentStaffMailedAt === undefined || report.accident.outcome === 'serious')
+  if (report.accidentStaffMailedAt === undefined || isGraveOutcome(report.accident.outcome))
     await mailStaff(ctx, report, author, lake, now);
   if (report.accidentAlertedAt !== undefined || report.accidentAlertSkippedAt !== undefined) return;
   if (!accidentIsNews(report.skateEndTime, now)) {
@@ -86,10 +86,10 @@ async function mailStaff(
 }
 
 /**
- * An edit that now says someone was badly hurt or died mails staff again: it is the answer they most need
- * to act on, and it may come a day after the report did. Nobody else is told, then or ever.
+ * An edit that now says someone was badly hurt, or that they died, mails staff again: it is the answer they
+ * most need to act on, and it may come a day after the report did. Nobody else is told, then or ever.
  */
-export async function noteTurnedSerious(
+export async function noteTurnedGrave(
   ctx: MutationCtx,
   report: Doc<'reports'>,
   before: Doc<'reports'>['accident'],
@@ -97,7 +97,8 @@ export async function noteTurnedSerious(
   lake: Pick<Doc<'waterBodies'>, 'name'> | null,
   now: number,
 ): Promise<void> {
-  if (report.accident?.outcome !== 'serious' || before === undefined) return;
-  if (before.outcome === 'serious' || isSeedProfile(author)) return;
+  const outcome = report.accident?.outcome;
+  if (!isGraveOutcome(outcome) || before === undefined || isSeedProfile(author)) return;
+  if (before.outcome === outcome) return;
   await mailStaff(ctx, report, author, lake, now);
 }

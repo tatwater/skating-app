@@ -905,10 +905,10 @@ describe('someone went through the ice (D501)', () => {
     const mail = await mailed(ACCIDENT);
     expect(mail.subject).toBe('Accident report: Crystal Lake and Mascoma Lake · What we learned');
     expect(mail.html).toContain(
-      'Someone went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse was on two lakes on Wed, Dec 16',
+      'Someone in Pat’s group went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse skated two lakes on Wed, Dec 16',
     );
     for (const bit of [
-      'Someone went through the ice here around 11 AM on Wednesday.',
+      'Someone in Pat’s group went through the ice around 11 AM on Wednesday.',
       'Snow was hiding it',
       'With help from their group',
       'They lay down and threw a rope.',

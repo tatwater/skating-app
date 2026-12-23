@@ -113,16 +113,13 @@ export const REPORT_ACCIDENT: ReportPanelData = {
     timeZone: ZONE,
     now: BOARD_NOW,
   }),
-  postTitle: undefined,
-  postBody: undefined,
-  iceTypes: ['Black ice'],
-  surfaceTags: ['Snow covered'],
-  thickness: [],
-  thicknessTested: null,
-  snow: null,
-  conditions: [],
+  // Everything else is the report it always was: its words, readings, weather and photos (REPORT_PAT).
+  postBody:
+    'Black ice from the landing to the islands, a skim of new snow past them. Drilled 5″ off the beach and 4″ near the islands.',
+  conditions: REPORT_PAT.conditions.map((row) =>
+    row.label === 'Put in at' ? { ...row, value: 'Example Pond landing' } : row,
+  ),
   siblings: [],
-  photos: [],
 } as ReportPanelData;
 
 export const HAZARD_ACCIDENT: HazardPanelData = {

@@ -1,6 +1,6 @@
 /**
  * **The alert that someone went through the ice** (D501, `accident_report`): once per accident, to
- * whoever favorited the lake or its bay and to whoever could drive there. `decide` runs two minutes after
+ * whoever favorited the lake or its bay and to whoever could drive there. `decide` runs five minutes after
  * the section first appears, `fanOut` walks people a page at a time, and the queue's flush
  * (`notifications.ts`) asks once more whether the report still stands and the person still wants it.
  */
@@ -63,9 +63,9 @@ async function alreadyTold(ctx: MutationCtx, report: Doc<'reports'>): Promise<bo
 }
 
 /**
- * Settle whether a report's alert goes, two minutes after its section was added, and start sending it.
+ * Settle whether a report's alert goes, five minutes after its section was added, and start sending it.
  *
- * Two people writing up one accident in the same two minutes send one: each decision reads the alerts
+ * Two people writing up one accident in the same five minutes send one: each decision reads the alerts
  * already sent on the lake and stamps its own report in one transaction, so of two that run together the
  * later sees the earlier's. A report taken down by then, or with the section gone, sends nothing and is
  * left unsettled, so an author who puts the section back that week is still heard.

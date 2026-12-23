@@ -14,6 +14,7 @@ import {
   ACCIDENT_WHO,
   ACCIDENT_WHO_LABELS,
   type AccidentInput,
+  isGraveOutcome,
   reportEndMs,
   type SheetReport,
 } from '@skating/core';
@@ -30,7 +31,6 @@ import { addAccident } from '@/lib/sheetDoors';
 import { cn } from '@/lib/utils';
 import { AnswerRow } from './AnswerRow';
 import {
-  accidentDay,
   accidentInstant,
   movedWithEnd,
   patchAccident,
@@ -261,7 +261,7 @@ function AccidentSection({
           <p id={outcomeHintId} className="m-0 text-assist leading-body text-fg3">
             {ACCIDENT_QUESTIONS.outcomeHint}
           </p>
-          {accident.outcome === 'serious' ? (
+          {isGraveOutcome(accident.outcome) ? (
             <WaitNote canPin={canPin} className="mt-(--space-1)" />
           ) : null}
         </div>
@@ -274,7 +274,7 @@ function AccidentSection({
             className="flex flex-col gap-(--space-2)"
           >
             <SubLabel>{ACCIDENT_QUESTIONS.where}</SubLabel>
-            <SpotActions report={report} spot={spot} />
+            <SpotActions report={report} spot={spot} offerNow={isGraveOutcome(accident.outcome)} />
           </div>
         ) : null}
 
@@ -361,8 +361,9 @@ function Words({
 }
 
 /**
- * *About when?* — a clock and nothing else, its day read from when they got off, as the start time's
- * is. With no end time given it stands for that too (core `toReportInput`), so one time is enough.
+ * *About when?* — a clock and nothing else: its day is the report's, so none is asked for or shown. With
+ * no end time given it stands for that too (core `toReportInput`), so one time is enough, and *When* says
+ * which day that makes the report's.
  */
 function AccidentTime({
   accident,
@@ -412,27 +413,23 @@ function AccidentTime({
             if (at !== undefined) onChange(undefined);
           }}
         />
-        {at !== undefined ? (
-          <span data-slot="accident-day" className="text-assist text-fg2">
-            {accidentDay(at, timeZone)}
-          </span>
-        ) : null}
       </div>
       <SheetHint>{ACCIDENT_QUESTIONS.atHint}</SheetHint>
-      {endMs === undefined ? <SheetHint>{ACCIDENT_WEB_WORDS.otherDay}</SheetHint> : null}
     </div>
   );
 }
 
 /**
- * The spot: picked on its own map, then either on its way with the report or put up now. Shared with
- * the question asked at *Post*, where warning people is what can't wait.
+ * The spot: picked on its own map, then on its way with the report. `offerNow` adds putting it up by
+ * itself, for a report whose author is asked to think about waiting: warning people is what can't wait.
  */
 export function SpotActions({
   report,
   spot,
+  offerNow,
 }: {
   report: SheetReport;
+  offerNow: boolean;
   spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning'>;
 }) {
   const placed = spotOf(report);
@@ -450,10 +447,14 @@ export function SpotActions({
   return (
     <>
       <SheetHint>
-        {placed === undefined ? ACCIDENT_QUESTIONS.whereHint : ACCIDENT_WEB_WORDS.spotPicked}
+        {placed === undefined
+          ? ACCIDENT_QUESTIONS.whereHint
+          : offerNow
+            ? ACCIDENT_QUESTIONS.spotPickedNow
+            : ACCIDENT_QUESTIONS.spotPicked}
       </SheetHint>
       <div className="flex flex-wrap gap-(--space-2)">
-        {placed !== undefined ? (
+        {placed !== undefined && offerNow ? (
           <Button
             size="sm"
             data-attr="accident-pin-now"

@@ -11,17 +11,21 @@
  * preview leads with it, because many people never open the email. The subject stays the author's,
  * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off.
  *
- * **Someone went through the ice** (D501): *What happened* comes first in that lake's section, the
- * inbox preview leads with it ahead of any thin ice, the byline says the author *was on* the lake, and
- * that lake's thin-ice line moves down beside its readings.
- * The words are core's (`accident.ts`): that someone went through, where and when. How anyone is stays
- * with staff, so it never reaches this data ({@link GroupPostSection.accident} refuses it).
+ * **Someone went through the ice** (D501): the same email, with *What happened* added first in that
+ * lake's section and the inbox preview leading with it. Nothing else about the email changes, so a report
+ * with a track, photos and readings keeps them all. The words are core's (`accident.ts`): who of them went
+ * through, where and when. How anyone is stays with staff, so it never reaches this data
+ * ({@link GroupPostSection.accident} refuses it).
  */
 
 import {
+  ACCIDENT_WHO,
   type Accident,
+  type AccidentWho,
   accidentShareBlock,
+  accidentWent,
   accidentWhen,
+  endIsAccidentTime,
   listWords,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
@@ -211,39 +215,25 @@ export function legendWords(section: GroupPostSection): {
   };
 }
 
-/**
- * "around noon", when that is all anyone said of a skate's time: with no time given for getting off,
- * the time they went in stands for it (core's sheet), and a rough one mustn't be told to the minute.
- */
-function roughTime(input: GroupPostInput, section: GroupPostSection): string | undefined {
-  const at = section.accident?.at;
-  if (at === undefined || section.start !== undefined || section.end !== at) return undefined;
-  const words = accidentWhen({ at, skateEndTime: at }, input.timeZone, input.now);
-  const day = accidentWhen({ skateEndTime: at }, input.timeZone, input.now);
-  return words.slice(0, -` ${day}`.length);
-}
+/** No time was given for the skate, only for when someone went in: that is said there, and not as this. */
+const untimed = (section: GroupPostSection): boolean =>
+  endIsAccidentTime({
+    ...(section.accident ? { accident: section.accident } : {}),
+    ...(section.start !== undefined ? { skateStartTime: section.start } : {}),
+    skateEndTime: section.end,
+  });
 
 function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: number): Block[] {
   const blocks: Block[] = [
     {
       kind: 'section',
       head: sectionHead(n, section),
-      time: roughTime(input, section)?.toUpperCase() ?? sectionClock(section, input.timeZone),
+      ...(untimed(section) ? {} : { time: sectionClock(section, input.timeZone) }),
       ...(section.calls.who !== undefined || section.calls.rating !== undefined
         ? { calls: { label: `${upperFirst(possessive(input.first))} call`, ...section.calls } }
         : {}),
     },
   ];
-  const thin: Block[] = section.thinIce
-    ? [
-        {
-          kind: 'caution',
-          tone: 'safety',
-          lead: thinIceLead(section.thinIce),
-          text: THIN_ICE_LINE,
-        },
-      ]
-    : [];
   if (section.accident) {
     const story = accidentShareBlock(section.accident, {
       skateEndTime: section.end,
@@ -251,8 +241,21 @@ function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: numb
       now: input.now,
       firstName: input.first,
     });
-    blocks.push({ kind: 'story', ...story, foot: upperFirst(story.foot) });
-  } else blocks.push(...thin);
+    blocks.push({
+      kind: 'story',
+      ...story,
+      lead: upperFirst(story.lead),
+      foot: upperFirst(story.foot),
+    });
+  }
+  if (section.thinIce) {
+    blocks.push({
+      kind: 'caution',
+      tone: 'safety',
+      lead: thinIceLead(section.thinIce),
+      text: THIN_ICE_LINE,
+    });
+  }
   if (section.notes) blocks.push({ kind: 'paragraph', text: section.notes });
   if (section.map) {
     blocks.push({
@@ -279,8 +282,6 @@ function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: numb
     });
   }
   if (section.facts.length > 0) blocks.push({ kind: 'facts', rows: section.facts });
-  // Under what happened, the thin-ice line would only crowd it: it goes by the readings instead.
-  if (section.accident) blocks.push(...thin);
   blocks.push({
     kind: 'button',
     label: `See ${possessive(input.first)} report on ${section.lake}`,
@@ -303,56 +304,38 @@ const NUMBER_WORDS = [
   'ten',
 ];
 
-/** Whether someone went through the ice on any of the post's lakes. */
-const hasAccident = (input: GroupPostInput): boolean =>
-  input.sections.some((s) => s.accident !== undefined);
-
 /**
  * The byline: one report, "Pat Lacasse skated Tue, Dec 16, 7:15–8:40 am"; more, "Pat Lacasse
  * skated two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
- * When someone went through the ice, the author *was on* the lake, whatever they did there: "Pat
- * Lacasse was on Example Pond on Sat, Jan 9, around noon".
+ * With no time given for the skate, its day alone.
  */
 export function groupPostByline(input: GroupPostInput): string {
   const first = input.sections[0] as GroupPostSection;
   const day = dayFormat(input.timeZone).format(first.start ?? first.end);
-  const accident = hasAccident(input);
   if (input.sections.length === 1) {
-    const time = roughTime(input, first) ?? sectionTime(first, input.timeZone);
-    return accident
-      ? `${input.author} was on ${first.lake} on ${day}, ${time}`
-      : `${input.author} skated ${day}, ${time}`;
+    const skated = `${input.author} skated ${day}`;
+    return untimed(first) ? skated : `${skated}, ${sectionTime(first, input.timeZone)}`;
   }
   const lakes = new Set(input.sections.map((s) => s.lake)).size;
   const n = input.sections.length;
-  const what =
-    accident && lakes === 1
-      ? first.lake
-      : `${NUMBER_WORDS[lakes] ?? lakes} ${lakes === 1 ? 'lake' : 'lakes'}`;
+  const what = `${NUMBER_WORDS[lakes] ?? lakes} ${lakes === 1 ? 'lake' : 'lakes'}`;
   const words = lakes === n ? what : `${what} ${NUMBER_WORDS[n] ?? n} times`;
   const last = input.sections[n - 1] as GroupPostSection;
   const lastDay = dayFormat(input.timeZone).format(last.end);
-  const did = accident ? 'was on' : 'skated';
   return lastDay === day
-    ? `${input.author} ${did} ${words} on ${day}`
-    : `${input.author} ${did} ${words}, ${day} to ${lastDay}`;
+    ? `${input.author} skated ${words} on ${day}`
+    : `${input.author} skated ${words}, ${day} to ${lastDay}`;
 }
 
 /**
- * The status line: "TUE 16 DEC 2026", "07:15–11:40 EST". A rough time reads "AROUND NOON", and one among
- * several lakes leaves the span out, since it has no edge to give; each lake's head says its own.
+ * The status line: "TUE 16 DEC 2026", "07:15–11:40 EST". A lake with no time for its skate leaves the span
+ * out, since it has no edge to give; every other lake's head says its own.
  */
 export function groupPostMeta(input: GroupPostInput): string[] {
   const starts = input.sections.map((s) => s.start ?? s.end);
   const startAt = Math.min(...starts);
   const endAt = Math.max(...input.sections.map((s) => s.end));
-  const rough = input.sections.flatMap((s) => roughTime(input, s) ?? []);
-  if (rough.length > 0) {
-    return [
-      stampParts(startAt, input.timeZone),
-      ...(input.sections.length === 1 ? rough.map((r) => r.toUpperCase()) : []),
-    ];
-  }
+  if (input.sections.some(untimed)) return [stampParts(startAt, input.timeZone)];
   const hasStart = input.sections.some((s) => s.start !== undefined);
   const clock = sectionClock(
     { ...(hasStart ? { start: startAt } : {}), end: endAt },
@@ -383,16 +366,19 @@ function previewLakes(sections: readonly GroupPostSection[]): string {
 }
 
 /**
- * What the inbox preview opens on when someone went through: "Someone went through the ice on Example
- * Pond around noon on Saturday.", or the lakes alone when it happened on several. `null` with none.
+ * What the inbox preview opens on when someone went through: "Pat went through the ice on Example Pond
+ * around noon on Saturday.", or the lakes alone when it happened on several. `null` with none.
  */
 export function accidentPreview(
-  input: Pick<GroupPostInput, 'sections' | 'timeZone' | 'now'>,
+  input: Pick<GroupPostInput, 'sections' | 'timeZone' | 'now' | 'first'>,
 ): string | null {
   const wet = input.sections.filter((s) => s.accident !== undefined);
   const [first] = wet;
   if (first?.accident === undefined) return null;
-  const went = `Someone went through the ice on ${previewLakes(wet)}`;
+  const who: AccidentWho[] = ACCIDENT_WHO.filter((w) =>
+    wet.some((s) => s.accident?.who.includes(w)),
+  );
+  const went = upperFirst(accidentWent(who, input.first, `on ${previewLakes(wet)}`));
   if (new Set(wet.map((s) => s.lake)).size > 1) return `${went}.`;
   const { at } = first.accident;
   const when = { ...(at !== undefined ? { at } : {}), skateEndTime: first.end };

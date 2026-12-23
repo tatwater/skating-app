@@ -35,9 +35,9 @@ import { SEED_CLERK_PREFIX } from './lib/seedPeople';
  * - anyone who favorited the lake or its bay, wherever they live, and anyone who could drive there within
  *   the larger of the two distances they picked, or an hour; one row a person, never the author;
  * - in place of what else the report would have sent them, and never *Great ice reported* to anyone;
- * - about two minutes after posting, if the report still says so; once an accident, whoever wrote it up.
+ * - about five minutes after posting, if the report still says so; once an accident, whoever wrote it up.
  *
- * Each test posts through `reports.create`, moves the clock the two minutes, runs the decision and the
+ * Each test posts through `reports.create`, moves the clock the five minutes, runs the decision and the
  * walks the scheduler would, flushes, and reads the bell and the push sender's own read.
  */
 
@@ -49,7 +49,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The decision as it was scheduled, two minutes after `addedAt`, and the walk it starts. */
+/** The decision as it was scheduled, five minutes after `addedAt`, and the walk it starts. */
 async function decide(t: T, reportId: Id<'reports'>, addedAt = Date.now() - ACCIDENT_SETTLE_MS) {
   const answer = await t.mutation(internal.accidentAlerts.decide, { reportId, addedAt });
   if (answer === 'sent') await walk(t, reportId);
@@ -80,7 +80,7 @@ async function flush(t: T) {
   });
   await t.mutation(internal.notifications.flushNotificationQueue, {});
 }
-/** A posted report, two minutes on: every walk run, the alert decided, and all of it delivered. */
+/** A posted report, five minutes on: every walk run, the alert decided, and all of it delivered. */
 async function settled(t: T, reportId: Id<'reports'>) {
   await t.mutation(internal.notifications.fanOutNearbyNotifications, { reportId });
   vi.setSystemTime(Date.now() + ACCIDENT_SETTLE_MS);
@@ -362,7 +362,7 @@ describe('in place of what else the report would send', () => {
     expect(await heard(t, fan)).toEqual([NEWS]);
   });
 
-  test('taken down inside the two minutes: neither alert nor New report for who gets these', async () => {
+  test('taken down inside the five minutes: neither alert nor New report for who gets these', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const author = await seedPerson(t, 'Pat');
@@ -422,7 +422,7 @@ describe('in place of what else the report would send', () => {
 });
 
 describe('when it is decided', () => {
-  test('two minutes after posting, and once', async () => {
+  test('five minutes after posting, and once', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const author = await seedPerson(t, 'Pat');
@@ -581,7 +581,7 @@ describe('once an accident', () => {
     expect(out.answer).toBe('skipped');
   });
 
-  test('both posted inside the same two minutes: one', async () => {
+  test('both posted inside the same five minutes: one', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const near = await seedPerson(t, 'near');
@@ -629,7 +629,7 @@ describe('staff are mailed at once', () => {
     expect(mail).toMatchObject({
       kind: 'accidentReport',
       ref: `report:${reportId}`,
-      hud: { subject: 'Accident report, someone badly hurt or died: Example Pond' },
+      hud: { subject: 'Accident report, someone badly hurt: Example Pond' },
     });
     expect(JSON.stringify(mail)).not.toContain('PROSE');
   });
@@ -649,7 +649,7 @@ describe('staff are mailed at once', () => {
     expect(sent[0]).toMatchObject({ hud: { subject: 'Accident report: Example Pond' } });
   });
 
-  test('again when an answer turns to badly hurt or died, once, and no skater hears of it', async () => {
+  test('again when an answer turns to badly hurt, or to died, once each, and no skater hears of it', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const near = await seedPerson(t, 'near');
@@ -664,12 +664,16 @@ describe('staff are mailed at once', () => {
     const sent = await mails(t);
     expect(sent.map((m) => m.hud.subject)).toEqual([
       'Accident report: Example Pond',
-      'Accident report, someone badly hurt or died: Example Pond',
+      'Accident report, someone badly hurt: Example Pond',
     ]);
+    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'died' } });
+    expect((await mails(t)).at(-1)?.hud.subject).toBe(
+      'Accident report, someone died: Example Pond',
+    );
     // Taken out and put back that way, too.
     await edit(author, reportId, { accident: null });
     await edit(author, reportId, { accident: serious });
-    expect(await mails(t)).toHaveLength(3);
+    expect(await mails(t)).toHaveLength(4);
     await flush(t);
     expect(await heard(t, near)).toEqual(before);
   });

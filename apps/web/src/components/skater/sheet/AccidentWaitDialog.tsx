@@ -54,7 +54,7 @@ export function AccidentWaitDialog({
           <WaitNote heading={false} canPin={canPin} />
           {canPin ? (
             <div className="flex flex-col gap-(--space-2)">
-              <SpotActions report={report} spot={spot} />
+              <SpotActions report={report} spot={spot} offerNow />
             </div>
           ) : null}
         </AlertDialogBody>

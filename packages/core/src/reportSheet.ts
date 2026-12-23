@@ -1054,8 +1054,17 @@ export function sectionSummary(
   section: SheetSection,
   timeZone: string,
 ): string {
-  if (!sectionFilled(state, section)) return '';
   const s = state.scalars;
+  // The time someone went in stands for the end nobody gave (D501), so the day it makes this report's is
+  // said here, where the day is changed.
+  if (section === 'endTime' && s.accident?.at !== undefined && !sectionFilled(state, section))
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(s.accident.at);
+  if (!sectionFilled(state, section)) return '';
   switch (section) {
     case 'howWasIt': {
       const [q] = selectedValues(state, 'quality');

@@ -66,7 +66,7 @@ import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentRow, AccidentStarted } from './AccidentPanel';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
-import { seriousReport, startOnAccident } from './accidentModel';
+import { graveReport, startOnAccident } from './accidentModel';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
@@ -199,9 +199,9 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
 
   const editing = post.mode.kind === 'edit';
   // What an edit opened saying, so only an accident told for the first time is asked about.
-  const [saidBefore] = useState(() => editing && seriousReport(post) !== undefined);
-  const serious = seriousReport(post);
-  const needsWait = serious !== undefined && !saidBefore;
+  const [saidBefore] = useState(() => editing && graveReport(post) !== undefined);
+  const grave = graveReport(post);
+  const needsWait = grave !== undefined && !saidBefore;
   const sent = postCreateSent(attempt);
   const posting = resend === 'sending' || saving;
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
@@ -324,7 +324,7 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
     // Badly hurt, or worse: the three reminders again, and they decide (D501). Never on a resend of
     // a Post that may be up, nor on an edit of a report that already said so.
     if (!sent && !waitAnswered.current && needsWait) {
-      setActiveId(serious.id);
+      setActiveId(grave.id);
       setWaiting(true);
       return;
     }
@@ -558,11 +558,11 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
         </AlertDialogContent>
       </AlertDialog>
 
-      {serious !== undefined ? (
+      {grave !== undefined ? (
         <AccidentWaitDialog
           // Down while the spot is picked on its map, and back with it on.
           open={waiting && spot.pickingFor === null}
-          report={serious}
+          report={grave}
           editing={editing}
           canPin={canPin}
           spot={spot}

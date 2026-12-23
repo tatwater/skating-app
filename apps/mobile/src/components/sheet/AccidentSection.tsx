@@ -15,6 +15,7 @@ import {
   ACCIDENT_WHO_LABELS,
   type AccidentInput,
   formatSkateTime,
+  isGraveOutcome,
   selectedValues,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -188,12 +189,16 @@ function Section({
         ))}
       </XStack>
       <SheetHint>{ACCIDENT_QUESTIONS.outcomeHint}</SheetHint>
-      {accident.outcome === 'serious' ? <AccidentWaitWords report={report} /> : null}
+      {isGraveOutcome(accident.outcome) ? <AccidentWaitWords report={report} /> : null}
 
       {canPin ? (
         <>
           <SubLabel>{ACCIDENT_QUESTIONS.where}</SubLabel>
-          <AccidentSpot report={report} editing={editing} />
+          <AccidentSpot
+            report={report}
+            editing={editing}
+            offerNow={isGraveOutcome(accident.outcome)}
+          />
         </>
       ) : null}
 

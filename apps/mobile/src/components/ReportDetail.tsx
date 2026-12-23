@@ -5,6 +5,8 @@ import {
   describeLocatedChip,
   describeSighting,
   describeSnow,
+  endIsAccidentTime,
+  formatCardDay,
   formatConditions,
   formatLocationLine,
   formatSeason,
@@ -179,7 +181,10 @@ export function ReportDetail({ reportId }: { reportId: string }) {
             : 'Report'}
         </H4>
         <Text color="foregroundMuted">
-          Off the ice {formatSkateTime(report.skateEndTime)}
+          {/* The only time given may be when someone went in, and *What happened* says that (D501). */}
+          {endIsAccidentTime(report)
+            ? formatCardDay(report.skateEndTime, accidentZone)
+            : `Off the ice ${formatSkateTime(report.skateEndTime)}`}
           {(() => {
             const duration = formatSkateWindow(report.skateEndTime, report.skateStartTime);
             return duration ? ` · skated ${duration}` : '';

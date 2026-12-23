@@ -129,7 +129,7 @@ export function AccidentSpotAside({ placed, onDone }: { placed: boolean; onDone:
         <h3 className="m-0 text-row font-semibold text-fg">{ACCIDENT_QUESTIONS.where}</h3>
         <p className="m-0 text-row leading-body text-fg1">{ACCIDENT_QUESTIONS.whereHint}</p>
         <p role="status" className="m-0 min-h-[1lh] text-assist leading-body text-fg2">
-          {placed ? ACCIDENT_WEB_WORDS.spotPicked : ''}
+          {placed ? ACCIDENT_QUESTIONS.spotPicked : ''}
         </p>
       </div>
       <Button

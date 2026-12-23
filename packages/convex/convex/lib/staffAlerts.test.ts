@@ -82,7 +82,7 @@ describe('accidentReportAlert', () => {
 
   it('posted, with the answer only staff and the author may read', () => {
     expect(accidentReportAlert({ ...facts, subArea: 'South bay', outcome: 'serious' })).toEqual({
-      subject: 'Accident report, someone badly hurt or died: Example Pond',
+      subject: 'Accident report, someone badly hurt: Example Pond',
       channel: 'ACCIDENT REPORT',
       tone: 'safety',
       meta: ['SENT AT ONCE'],
@@ -99,7 +99,7 @@ describe('accidentReportAlert', () => {
             { label: 'When', value: `About ${hudWhen(AT, ET)}` },
             {
               label: 'How everyone is',
-              value: 'Someone was badly hurt or died',
+              value: 'Someone was badly hurt',
               tone: 'safety',
             },
             { label: 'Posted by', value: 'Pat Doe' },
@@ -107,11 +107,17 @@ describe('accidentReportAlert', () => {
         },
         {
           kind: 'paragraph',
-          text: 'Only staff and the author can see how everyone is. Please keep it that way.',
+          text: 'Only moderators and the author can see how everyone is. Please keep it that way.',
         },
       ],
       button: { label: 'Read the report', path: '/report/r1' },
     });
+  });
+
+  it('names a death in the subject', () => {
+    expect(accidentReportAlert({ ...facts, outcome: 'died' }).subject).toBe(
+      'Accident report, someone died: Example Pond',
+    );
   });
 
   it('added later, with no time and no answer; only the worst one is in the subject', () => {

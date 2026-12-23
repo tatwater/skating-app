@@ -4,6 +4,7 @@ import {
   type AccidentInput,
   accidentSheet,
   instantForClockAtOrBefore,
+  isGraveOutcome,
   type PostSheet,
   type ReportSheetState,
   type SheetReport,
@@ -64,16 +65,6 @@ export function movedWithEnd(
   return accidentInstant(timeInputToMinuteOfDay(toTimeInput(at, timeZone)), endMs, endMs, timeZone);
 }
 
-/** `Sat, Jan 9`: the day a typed clock landed on, since only the clock was asked for. */
-export function accidentDay(at: number, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  }).format(at);
-}
-
 /** Every section folded, as the accident door opens them? Then nothing else has been answered. */
 export function allFolded(sheet: ReportSheetState): boolean {
   return Object.values(sheet.collapsed).every(Boolean);
@@ -98,6 +89,6 @@ export function startOnAccident(sheet: ReportSheetState, on: boolean): ReportShe
 }
 
 /** The Report to ask *You might want to wait a little* about at *Post*, or `undefined`. */
-export function seriousReport(post: PostSheet): SheetReport | undefined {
-  return post.reports.find((r) => r.sheet.scalars.accident?.outcome === 'serious');
+export function graveReport(post: PostSheet): SheetReport | undefined {
+  return post.reports.find((r) => isGraveOutcome(r.sheet.scalars.accident?.outcome));
 }

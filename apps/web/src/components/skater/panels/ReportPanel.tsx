@@ -8,6 +8,7 @@ import {
   describeLocatedChip,
   describeSighting,
   describeSnow,
+  endIsAccidentTime,
   formatConditions,
   formatLocationLine,
   formatSeason,
@@ -182,7 +183,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       bodyName: lakeName ?? 'Report',
     }),
     when: [
-      `${dayLabel(report.skateEndTime, now)} · off the ice ${clockLabel(report.skateEndTime)}`,
+      dayLabel(report.skateEndTime, now),
+      // The only time given may be when someone went in, and *What happened* says that.
+      endIsAccidentTime(report) ? null : `off the ice ${clockLabel(report.skateEndTime)}`,
       duration !== null ? `skated ${duration}` : null,
       // A past season still resolves by permalink (D63), and says which winter it's from.
       pastSeason ? `from the ${formatSeason(seasonOf(report.skateEndTime))} season` : null,

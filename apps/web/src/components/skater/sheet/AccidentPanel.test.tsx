@@ -155,16 +155,15 @@ describe('about when', () => {
     expect(time()).toHaveAttribute('type', 'time');
     fireEvent.change(time(), { target: { value: '13:00' } });
     expect(held()?.at).toBe(WENT_IN);
-    expect(document.querySelector('[data-slot="accident-day"]')).toHaveTextContent('Fri, Jan 15');
-    expect(screen.queryByText(ACCIDENT_WEB_WORDS.otherDay)).toBeNull();
+    // The day is the report's, so none is said here.
+    expect(screen.queryByText(/Jan 15/)).toBeNull();
     fireEvent.change(time(), { target: { value: '' } });
     expect(held()).not.toHaveProperty('at');
   });
 
-  it('with no end time, is the last such clock, and says how to give another day', () => {
+  it('with no end time, is the last such clock', () => {
     vi.useFakeTimers({ now: OFF_ICE + 2 * HOUR, toFake: ['Date'] });
     show(accidentReport('r'));
-    expect(screen.getByText(ACCIDENT_WEB_WORDS.otherDay)).toBeInTheDocument();
     fireEvent.change(time(), { target: { value: '13:00' } });
     expect(held()?.at).toBe(WENT_IN);
   });
@@ -213,18 +212,29 @@ describe('about when', () => {
 });
 
 describe('the spot', () => {
-  it('is picked, then can be moved or put up now, and says once it is', async () => {
+  it('is picked and goes with the report, with nothing more to press', () => {
     show(accidentReport('r'));
-    expect(screen.queryByRole('button', { name: ACCIDENT_QUESTIONS.pinNow })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.pickSpot }));
-    expect(screen.getByText(ACCIDENT_WEB_WORDS.spotPicked)).toBeInTheDocument();
+    expect(screen.getByText(ACCIDENT_QUESTIONS.spotPicked)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeEnabled();
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: ACCIDENT_QUESTIONS.pinNow }));
-    });
-    expect(screen.getByRole('status')).toHaveTextContent(ACCIDENT_QUESTIONS.pinned);
-    expect(screen.queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeNull();
+    expect(screen.queryByRole('button', { name: ACCIDENT_QUESTIONS.pinNow })).toBeNull();
   });
+
+  it.each(['serious', 'died'] as const)(
+    'can go up by itself when the answer is %s',
+    async (outcome) => {
+      show(accidentReport('r', { who: ['me'], outcome }));
+      expect(screen.queryByRole('button', { name: ACCIDENT_QUESTIONS.pinNow })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.pickSpot }));
+      expect(screen.getByText(ACCIDENT_QUESTIONS.spotPickedNow)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: ACCIDENT_QUESTIONS.pinNow }));
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(ACCIDENT_QUESTIONS.pinned);
+      expect(screen.queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeNull();
+    },
+  );
 
   it('isn’t asked of someone who can’t put hazards on the map', () => {
     show(accidentReport('r', { who: ['me'], outcome: 'serious' }), { canPin: false });

@@ -33,6 +33,8 @@ import {
   accidentStripUntil,
   accidentToStore,
   accidentWhen,
+  endIsAccidentTime,
+  isGraveOutcome,
   isSameAccident,
   rescueAddedLine,
   SAME_ACCIDENT_MS,
@@ -330,7 +332,7 @@ describe('the words', () => {
     expect(accidentLead(['me'], 'Pat')).toBe('Pat went through the ice.');
     expect(accidentLead(['companion'], 'Pat')).toBe('Someone in Pat’s group went through the ice.');
     expect(accidentLead(['me', 'companion'], 'Pat')).toBe(
-      'Pat and someone in Pat’s group went through the ice.',
+      'Pat and someone in their group went through the ice.',
     );
   });
 
@@ -359,13 +361,13 @@ describe('the words', () => {
     expect(rescueAddedLine(NOON + 2 * DAY, ZONE)).toBe('Rescue details added Jan 11');
   });
 
-  it('writes the email’s block without who, or how they are', () => {
+  it('writes the email’s block with who of them it was, and never how they are', () => {
     const block = accidentShareBlock(
       accidentToStore({ ...FULL, outcome: 'serious' }, undefined, NOON),
       { skateEndTime: END, timeZone: ZONE, now: NOON + DAY, firstName: 'Pat' },
     );
     expect(block.title).toBe('What happened');
-    expect(block.lead).toBe('Someone went through the ice here around noon on Saturday.');
+    expect(block.lead).toBe('Someone in Pat’s group went through the ice around noon on Saturday.');
     expect(block.rows).toHaveLength(3);
     expect(block.foot).toBe('Pat may add more later. The report on Gli is the latest version.');
     expect(JSON.stringify(block)).not.toMatch(/hurt|died|serious/);
@@ -374,7 +376,22 @@ describe('the words', () => {
         { who: ['me'] },
         { skateEndTime: END, timeZone: ZONE, now: NOON + DAY, firstName: 'Pat' },
       ).lead,
-    ).toBe('Someone went through the ice here on Saturday.');
+    ).toBe('Pat went through the ice on Saturday.');
+  });
+
+  it('knows when the only time given is the accident’s', () => {
+    const at = (skateEndTime: number, over = {}) =>
+      endIsAccidentTime({ accident: { at: NOON }, skateEndTime, ...over });
+    expect(at(NOON)).toBe(true);
+    expect(at(END)).toBe(false);
+    expect(at(NOON, { skateStartTime: NOON - HOUR })).toBe(false);
+    expect(at(NOON, { accident: {} })).toBe(false);
+    expect(endIsAccidentTime({ skateEndTime: NOON })).toBe(false);
+  });
+
+  it('asks the author to think about waiting for the two gravest answers alone', () => {
+    expect(ACCIDENT_OUTCOMES.filter(isGraveOutcome)).toEqual(['serious', 'died']);
+    expect(isGraveOutcome(undefined)).toBe(false);
   });
 
   it('has a word for every answer', () => {

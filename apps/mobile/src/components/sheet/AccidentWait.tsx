@@ -63,7 +63,9 @@ export function AccidentWaitModal({
                 </Button>
               </XStack>
               <AccidentWaitWords report={report} />
-              {canPin ? <AccidentSpot report={report} editing={editing} onLeave={onClose} /> : null}
+              {canPin ? (
+                <AccidentSpot report={report} editing={editing} offerNow onLeave={onClose} />
+              ) : null}
               {/* A change to a report that is out already can't be held as a draft. */}
               {editing ? null : (
                 <Button backgroundColor="primary" color="primaryForeground" onPress={onSave}>

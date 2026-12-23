@@ -51,7 +51,7 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { resolvePlaceForCoord } from './adminAreas';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
-import { noteAccident, noteTurnedSerious } from './lib/accidentAlerts';
+import { noteAccident, noteTurnedGrave } from './lib/accidentAlerts';
 import { accidentHappenedAt, promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
 import { followAccident } from './lib/accidentPins';
 import { getCurrentProfile, hasCapability, requireContributor, requireProfile } from './lib/auth';
@@ -868,7 +868,7 @@ export const update = mutation({
       await followAccident(ctx, edited._id, at, now);
       await syncAccidentNotice(ctx, edited, addedNow, now);
       if (addedNow) await noteAccident(ctx, edited, profile, body, now);
-      else await noteTurnedSerious(ctx, edited, existing.accident, profile, body, now);
+      else await noteTurnedGrave(ctx, edited, existing.accident, profile, body, now);
     }
 
     // A sighting the edit adds pins its hazard like one posted with the Report (D210); the ones it
