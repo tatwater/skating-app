@@ -155,7 +155,7 @@ describe('ReportCard', () => {
     const card = screen.getByRole('link');
     expect(card).toHaveAttribute('data-variant', 'block');
     expect(within(card).getByText('9:40–11:40')).toBeInTheDocument();
-    expect(within(card).getByText('Skated 2h')).toBeInTheDocument();
+    expect(within(card).getByText('On the ice 2h')).toBeInTheDocument();
     expect(card.querySelector('svg')).not.toBeNull();
     rerender(
       <ReportCard
@@ -256,7 +256,7 @@ describe('the device credit', () => {
 
   // The credit flows in the line's own text, so a narrow column wraps the words rather than squeezing
   // the credit beside a wrapped place (the screenshot review, 2026-12-21).
-  it('runs in one line of text with the place on a row and the time skated on a block', () => {
+  it('runs in one line of text with the place on a row and the time on the ice on a block', () => {
     const { container } = render(
       <ReportCard report={watch} now={now} href="/report/r1" onOpen={vi.fn()} showAuthor={false} />,
     );
@@ -276,10 +276,10 @@ describe('the device credit', () => {
         onOpenReport={vi.fn()}
       />,
     );
-    const skated = [...feed.querySelectorAll('[data-slot="report-skated"]')].map(
+    const times = [...feed.querySelectorAll('[data-slot="report-time-on-ice"]')].map(
       (line) => line.textContent,
     );
-    expect(skated).toEqual(['Skated 45m', 'Skated 30m · Recorded on Garmin']);
+    expect(times).toEqual(['On the ice 45m', 'On the ice 30m · Recorded on Garmin']);
   });
 
   it("ends a post's byline on its first report's device", () => {

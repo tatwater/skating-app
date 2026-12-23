@@ -12,7 +12,6 @@ import {
   formatConditions,
   formatLocationLine,
   formatSeason,
-  formatSkateWindow,
   isLeaving,
   OBSERVED_FROM_LABELS,
   reportStripState,
@@ -24,6 +23,7 @@ import {
   thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
+  timeOnIce,
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -172,7 +172,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const author = authors?.[report.authorId] ?? null;
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const leaving = isLeaving(me);
-  const duration = formatSkateWindow(report.skateEndTime, report.skateStartTime);
+  const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
   const snow = report.snow ? describeSnow(report.snow) : null;
   const data: ReportPanelData = {
@@ -186,7 +186,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       dayLabel(report.skateEndTime, now),
       // The only time given may be when someone went in, and *What happened* says that.
       endIsAccidentTime(report) ? null : `off the ice ${clockLabel(report.skateEndTime)}`,
-      duration !== null ? `skated ${duration}` : null,
+      duration !== null ? `on the ice ${duration}` : null,
       // A past season still resolves by permalink (D63), and says which winter it's from.
       pastSeason ? `from the ${formatSeason(seasonOf(report.skateEndTime))} season` : null,
       report.editedAt !== undefined ? 'edited' : null,

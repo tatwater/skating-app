@@ -97,7 +97,7 @@ export function FeedCard({
         card.durationLabel || legCredit ? (
           <Text color="foregroundMuted" fontSize={13}>
             {[
-              card.durationLabel ? `skated ${card.durationLabel}` : null,
+              card.durationLabel ? `on the ice ${card.durationLabel}` : null,
               legCredit ? recordedOn(legCredit) : null,
             ]
               .filter(Boolean)
@@ -119,7 +119,7 @@ export function FeedCard({
           {card.blocked ? <BlockedChip /> : null}
           {card.durationLabel ? (
             <Text color="foregroundMuted" fontSize={13}>
-              · skated {card.durationLabel}
+              · on the ice {card.durationLabel}
             </Text>
           ) : null}
         </XStack>

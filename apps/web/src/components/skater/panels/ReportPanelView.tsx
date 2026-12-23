@@ -25,7 +25,7 @@ export interface ReportPanelData {
   reportId: string;
   /** "Mascoma South" — the finest name the report carries; the bay when there is one. */
   title: string;
-  /** "Today · off the ice 11:40 AM · skated 2 h", plus the season and *edited* when they apply. */
+  /** "Today · off the ice 11:40 AM · on the ice 2h", plus the season and *edited* when they apply. */
   when: string;
   author: {
     displayName: string;

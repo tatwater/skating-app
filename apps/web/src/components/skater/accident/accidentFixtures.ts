@@ -97,7 +97,7 @@ export const REPORT_ACCIDENT: ReportPanelData = {
   ...REPORT_PAT,
   reportId: 'r-accident',
   title: 'Example Pond',
-  when: 'Yesterday · off the ice 2:00 PM · skated 2h',
+  when: 'Yesterday · off the ice 2:00 PM · on the ice 2h',
   author: { displayName: 'Pat Example', username: 'pexample' },
   claims: {
     accidentLabel: 'Went through the ice',

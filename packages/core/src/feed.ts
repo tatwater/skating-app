@@ -12,11 +12,11 @@ import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import { type ChipInput, sightingsOf } from './reportFields';
 import {
-  formatSkateWindow,
   humanizeEnum,
   OBSERVED_FROM_LABELS,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
+  timeOnIce,
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
 import { type ThinIce, thinIceMark } from './thinIce';
@@ -608,7 +608,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     skateEndTime: data.skateEndTime,
     relativeTime: formatRelativeTime(data.skateEndTime, now),
     edited: data.edited === true,
-    durationLabel: formatSkateWindow(data.skateEndTime, data.skateStartTime),
+    durationLabel: timeOnIce(data),
     qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
     suitabilityLabel: data.suitability ? SUITABILITY_LABELS[data.suitability] : null,
     vantageLabel:

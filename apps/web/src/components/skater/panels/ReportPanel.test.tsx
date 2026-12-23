@@ -185,6 +185,15 @@ describe('ReportPanel', () => {
     expect(await screen.findByRole('button', { name: /Back to Latest/ })).toBeInTheDocument();
   });
 
+  it('says how long someone who was out there was on the ice', async () => {
+    seed({ observedFrom: 'on_ice' });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+    expect(document.querySelector('[data-slot="card-head"]')).toHaveTextContent(
+      /off the ice .* · on the ice 2h · edited/,
+    );
+  });
+
   it('draws the report from the reader’s side, frames the survivor lake with the path and pins', async () => {
     seed();
     fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });
@@ -195,7 +204,9 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Back to Mascoma Lake/ })).toBeInTheDocument();
     const head = document.querySelector('[data-slot="card-head"]') as HTMLElement;
-    expect(head).toHaveTextContent(/off the ice .* · skated 2h · edited/);
+    // Seen from shore: how long they watched is never said as time on the ice.
+    expect(head).toHaveTextContent(/off the ice .* · edited/);
+    expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
     expect(screen.getByText('Conflicting reports')).toBeInTheDocument();
     expect(screen.getByText('From shore')).toBeInTheDocument();

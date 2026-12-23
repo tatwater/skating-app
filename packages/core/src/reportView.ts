@@ -248,3 +248,17 @@ export function formatSkateWindow(end: number, start?: number): string | null {
   if (!Number.isFinite(minutes) || minutes <= 0) return null;
   return formatDurationLabel(minutes);
 }
+
+/**
+ * How long a report's author was on the ice ("2h"), for *on the ice 2h*. *On the ice*, never *skated*:
+ * whoever reports may have walked or fished. `null` with no start, and for a report from shore or
+ * secondhand, whose times are when someone looked.
+ */
+export function timeOnIce(report: {
+  skateEndTime: number;
+  skateStartTime?: number;
+  observedFrom?: ObservedFrom;
+}): string | null {
+  if (report.observedFrom !== undefined && report.observedFrom !== 'on_ice') return null;
+  return formatSkateWindow(report.skateEndTime, report.skateStartTime);
+}

@@ -11,7 +11,6 @@ import {
   formatLocationLine,
   formatSeason,
   formatSkateTime,
-  formatSkateWindow,
   isLeaving,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -24,6 +23,7 @@ import {
   thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
+  timeOnIce,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
@@ -186,8 +186,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
             ? formatCardDay(report.skateEndTime, accidentZone)
             : `Off the ice ${formatSkateTime(report.skateEndTime)}`}
           {(() => {
-            const duration = formatSkateWindow(report.skateEndTime, report.skateStartTime);
-            return duration ? ` · skated ${duration}` : '';
+            const duration = timeOnIce(report);
+            return duration ? ` · on the ice ${duration}` : '';
           })()}
           {/* A past season still resolves by permalink — a link or an old notification must not 404
               (D63) — and says which winter it is from, because an old report rendering exactly like
