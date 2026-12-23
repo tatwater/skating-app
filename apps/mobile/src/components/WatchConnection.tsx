@@ -74,7 +74,7 @@ export function WatchConnection({ provider }: { provider: WatchMakerId }) {
         ) : null}
       </XStack>
       <Paragraph color="foregroundMuted" fontSize={12}>
-        {status.connected ? W.connectedBody(brand) : W.notConnectedBody(brand)}
+        {W.body(brand)}
       </Paragraph>
       {status.connected ? null : (
         <Paragraph color="foregroundMuted" fontSize={12}>

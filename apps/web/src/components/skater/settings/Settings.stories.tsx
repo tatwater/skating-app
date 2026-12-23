@@ -1086,6 +1086,37 @@ export const GarminConnected: Story = {
   },
 };
 
+/** 7.9, before and after connecting: the paragraph wraps the same, and Connect keeps to the right. */
+export const GarminRowsAlike: Story = {
+  args: {} as never,
+  globals: { mode: 'dark' },
+  render: () => (
+    <>
+      <GarminFrame view={{ kind: 'ready', available: true }} />
+      <GarminFrame
+        view={{ kind: 'connected', since: new Date(2027, 0, 9).getTime(), accountName: null }}
+      />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = [
+      ...canvasElement.querySelectorAll<HTMLElement>('[data-attr="settings-watch-garmin"]'),
+    ];
+    const [ready, connected] = [must(rows[0]), must(rows.at(-1))];
+    const words = (row: HTMLElement) =>
+      within(row)
+        .getByText(/A skate only goes public if you post a report from it/)
+        .getBoundingClientRect();
+    await expect(Math.abs(words(ready).width - words(connected).width)).toBeLessThan(0.5);
+    await expect(words(ready).height).toBe(words(connected).height);
+    const right = (row: HTMLElement, name: string) =>
+      within(row).getByRole('button', { name }).getBoundingClientRect().right;
+    await expect(Math.abs(right(ready, 'Connect') - right(connected, 'Disconnect'))).toBeLessThan(
+      0.5,
+    );
+  },
+};
+
 /** 7.9, Connect pressed (board 2): the explainer before Garmin's own sign-in. */
 export const GarminExplainer: Story = {
   args: {} as never,
@@ -1109,7 +1140,13 @@ export const GarminExplainer: Story = {
       await expect(w.getByText(head)).toBeVisible();
     }
     await expect(w.getByText(/is deleted the moment it arrives/)).toBeVisible();
-    await expect(w.getByText(/Gli never sees your Garmin password/)).toBeVisible();
+    await expect(w.getByText(/New activities stop coming in right away/)).toBeVisible();
+    // The last point has no rule, and the space under it that the first has over it.
+    const points = must(w.getByText('How to stop').parentElement?.parentElement);
+    await expect(getComputedStyle(points).borderBottomWidth).toBe('0px');
+    await expect(getComputedStyle(points).paddingBottom).toBe(
+      getComputedStyle(must(points.parentElement)).marginTop,
+    );
     await expect(w.getByText(/trademarks of Garmin Ltd\. or its subsidiaries/)).toBeVisible();
     await expect(w.getByRole('button', { name: 'Not now' })).toBeVisible();
     await userEvent.click(w.getByRole('button', { name: /Continue/ }));

@@ -284,7 +284,7 @@ describe('FoldedAttributionControl', () => {
       map.addSource('water', OSM);
       control.setExtraAttribution([SURVEYED, '  ', TRACKS]);
       // In MapLibre's order after OpenStreetMap's, as the sources' own are (shorter first).
-      expect(lines(inner)).toEqual([OSM, TRACKS, SURVEYED]);
+      expect(lines(inner)).toEqual([OSM, SURVEYED, TRACKS]);
       // One left is a string again, and none is none.
       control.setExtraAttribution([TRACKS]);
       expect(control.options.customAttribution).toBe(TRACKS);

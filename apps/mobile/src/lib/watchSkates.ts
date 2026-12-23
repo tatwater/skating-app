@@ -383,10 +383,8 @@ export const WATCH_SERVICE: Record<WatchMakerId, { name: string; trademark: stri
 export const WATCH_SETTINGS_WORDS = {
   notConnected: 'Not connected',
   connected: 'Connected',
-  connectedBody: (brand: string): string =>
+  body: (brand: string): string =>
     `Skates you record on your ${brand} watch come into Gli, ready to start a report. Anything that isn’t on or adjacent to a lake we list, in skating season, is thrown away as it arrives. A skate only goes public if you post a report from it.`,
-  notConnectedBody: (brand: string): string =>
-    `Bring the skates you record on your ${brand} watch into Gli. Each one can start a report with the lake, the day and your track already filled in.`,
   connectOnWeb: 'To connect, sign in to Gli on the web and open Settings.',
   disconnect: 'Disconnect',
   disconnecting: 'Disconnecting…',

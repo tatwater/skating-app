@@ -14,19 +14,21 @@ import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkat
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
 
 /**
- * The `watchSkates` slot: *From your watch* for someone whose watch is connected, the GPX card for
+ * The `watchSkates` slot: *From your devices* for someone whose watch is connected, the GPX card for
  * anyone else. A connection outlives a withdrawn invitation, so it's the connection that decides,
- * never the invitation.
+ * never the invitation. Only skates that can still start a report are offered: the list also carries
+ * the ones already posted, which an edited report reads its device from (`useSkateCredit`).
  *
  * *Start* reads the skate whole (`deliveries.skateForSheet`, as the skate door does): one that can't
  * start a report any more says why in a toast; one that can lands on this Report, its lake, times
  * and track, unless the Report's own lake or day disagrees (`trackRefusal`, the GPX import's rule).
  */
-export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps) {
+export function WatchSkates({ reportId, gpxCard, gpxFoot, page }: WatchSkatesSlotProps) {
   const convex = useConvex();
   const { view } = useWatchConnection('garmin');
   const connected = view.kind === 'connected';
-  const skates = useQuery(api.deliveries.myWatchSkates, connected ? {} : 'skip');
+  const listed = useQuery(api.deliveries.myWatchSkates, connected ? {} : 'skip');
+  const skates = useMemo(() => listed?.filter((s) => s.state === 'postable'), [listed]);
   const [busyId, setBusyId] = useState<string | null>(null);
   // One skate, one Report: a skate already on another lake of this Post isn't offered again.
   const post = useSheet();
@@ -39,7 +41,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
       ),
     [post, reportId],
   );
-  if (!connected) return gpxCard;
+  if (!connected) return page(gpxCard, false);
 
   const start = async (listing: WatchSkateListing) => {
     setBusyId(listing.activityId);
@@ -79,7 +81,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
     }
   };
 
-  return (
+  return page(
     <WatchSkatesCard
       skates={skates}
       now={Date.now()}
@@ -88,7 +90,8 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
       shapeOf={(skate) => <WiredShape skate={skate} />}
       foot={gpxFoot}
       inThisPost={inThisPost}
-    />
+    />,
+    true,
   );
 }
 

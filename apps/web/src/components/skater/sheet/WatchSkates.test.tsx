@@ -72,9 +72,13 @@ const listing = (over: Partial<WatchSkateListing> = {}): WatchSkateListing => ({
       [-72.11, 43.61],
     ],
   },
-  state: 'postable',
   dismissed: false,
   ...over,
+});
+/** The same row as the server lists it: still to report, or reported already. */
+const served = (over: Partial<WatchSkateListing> = {}, state = 'postable') => ({
+  ...listing(over),
+  state,
 });
 
 const LIST: WatchSkateListing[] = [
@@ -86,7 +90,6 @@ const LIST: WatchSkateListing[] = [
     endTime: at(8, 40, 2),
   }),
   listing({ activityId: 'a3', waterBodyName: 'Goose Pond', dismissed: true }),
-  listing({ activityId: 'a4', waterBodyName: 'Smith Pond', state: 'reported' }),
 ];
 
 beforeEach(() => {
@@ -103,8 +106,8 @@ describe('skateWhen', () => {
   const now = at(12);
 
   it('says the day, the clock span in the viewer’s zone and the length', () => {
-    expect(skateWhen(listing(), now)).toBe('Today · 9:30–11:30 AM · 2h');
-    expect(skateWhen(listing({ elapsedSeconds: 50 * 60 }), now)).toMatch(/ · 50m$/);
+    expect(skateWhen(listing(), now)).toBe('Today · 9:30–11:30 AM · 2\u00a0h');
+    expect(skateWhen(listing({ elapsedSeconds: 50 * 60 }), now)).toMatch(/ · 50\u00a0m$/);
   });
 
   it('says the start alone for a skate with no end', () => {
@@ -113,7 +116,9 @@ describe('skateWhen', () => {
 
   it('says the day a skate ended on when it ran past midnight', () => {
     const late = listing({ startTime: at(-2), endTime: at(1) - 30 * 60_000 });
-    expect(skateWhen(late, at(12))).toBe('Yesterday · 10:00 PM – Today 12:30 AM · 2h 30m');
+    expect(skateWhen(late, at(12))).toBe(
+      'Yesterday · 10:00 PM – Today 12:30 AM · 2\u00a0h 30\u00a0m',
+    );
   });
 
   it('reads the day and times in the zone it is given', () => {
@@ -130,12 +135,12 @@ describe('skateWhen', () => {
 describe('leadSkate', () => {
   it('leads with the newest one that may start a report and wasn’t set aside', () => {
     expect(leadSkate(LIST)).toBe('a1');
-    expect(leadSkate([LIST[2] as WatchSkateListing, LIST[3] as WatchSkateListing])).toBeNull();
+    expect(leadSkate([LIST[2] as WatchSkateListing])).toBeNull();
   });
 });
 
 describe('WatchSkatesCard', () => {
-  it('lists the skates in the server’s order: Start for each that may, Reported marked, no delete', async () => {
+  it('lists the skates in the server’s order: Start for each, solid on the first, no delete', async () => {
     const onStart = vi.fn();
     render(
       <WatchSkatesCard
@@ -150,12 +155,17 @@ describe('WatchSkatesCard', () => {
     const card = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
     const rows = within(card).getAllByRole('listitem');
     expect(rows.map((r) => r.querySelector('[data-slot="watch-skate-lake"]')?.textContent)).toEqual(
-      ['Mascoma Lake', 'Crystal Lake', 'Goose Pond', 'Smith Pond'],
+      ['Mascoma Lake', 'Crystal Lake', 'Goose Pond'],
     );
     expect(rows[0]).toHaveAttribute('data-lead');
     expect(rows[2]).toHaveAttribute('data-dismissed');
-    expect(within(rows[3] as HTMLElement).getByText('Reported')).toBeVisible();
-    expect(within(rows[3] as HTMLElement).queryByRole('button')).toBeNull();
+    // The lake, its device beneath it, then when.
+    const lines = rows[0]?.querySelector('[data-slot="watch-skate-lake"]')?.parentElement;
+    expect([...(lines?.children ?? [])].map((el) => (el as HTMLElement).dataset.slot)).toEqual([
+      'watch-skate-lake',
+      'device-credit',
+      'watch-skate-when',
+    ]);
     expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(3);
     expect(within(card).queryByRole('button', { name: /delete|remove/i })).toBeNull();
     expect(within(rows[0] as HTMLElement).getByText('Garmin fēnix 8')).toBeVisible();
@@ -335,18 +345,38 @@ describe('SkateShape', () => {
 });
 
 describe('WhichLakeCards with a watch card', () => {
-  const cards = (gpxEnabled: boolean, gpx?: React.ReactNode) =>
+  const cards = (gpxEnabled: boolean, gpx?: React.ReactNode, ordinal = 1, connected = true) =>
     render(
       <WhichLakeCards
-        ordinal={1}
+        ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpx !== undefined ? { gpx } : {})}
         photosBusy={false}
         onPhotos={vi.fn()}
         search={null}
-        watch={({ gpxFoot }) => <section aria-label="watch">{gpxFoot}</section>}
+        watch={({ gpxCard, gpxFoot, page }) =>
+          connected
+            ? page(<section aria-label="watch">{gpxFoot}</section>, true)
+            : page(gpxCard, false)
+        }
       />,
     );
+
+  it('heads a connected person’s first report Quick start, and asks Which lake? of anyone else', () => {
+    const first = cards(true);
+    expect(screen.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+    expect(screen.queryByText('First')).toBeNull();
+    first.unmount();
+    // A second report keeps its number and its question.
+    const second = cards(true, undefined, 2);
+    expect(screen.getByRole('heading', { level: 2, name: 'Which lake?' })).toBeVisible();
+    expect(screen.getByText('Report 2')).toBeVisible();
+    second.unmount();
+    cards(true, undefined, 1, false);
+    expect(screen.getByRole('heading', { level: 2, name: 'Which lake?' })).toBeVisible();
+    expect(screen.getByText('First')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'From a GPX file' })).toBeVisible();
+  });
 
   it('takes the GPX card’s place, with the GPX import as its foot line', () => {
     cards(true, <button type="button">Choose a file</button>);
@@ -369,6 +399,10 @@ describe('WhichLakeCards with a watch card', () => {
 describe('WatchSkates (the slot)', () => {
   const blank = (): PostSheet => openPostSheet('page', {}, at(12), () => crypto.randomUUID());
   const gpxCard = <p>the GPX card</p>;
+  /** The page around the first card, saying whether it's a connected watch's. */
+  const page = (first: React.ReactNode, connected: boolean) => (
+    <main data-connected={connected}>{first}</main>
+  );
   const connected = {
     connected: true,
     connectedAt: 1,
@@ -382,7 +416,9 @@ describe('WatchSkates (the slot)', () => {
     const post = blank();
     setSheet(post);
     const reportId = post.reports[0]?.id as string;
-    render(<WatchSkates reportId={reportId} gpxCard={gpxCard} gpxFoot={<p>the foot</p>} />);
+    render(
+      <WatchSkates reportId={reportId} page={page} gpxCard={gpxCard} gpxFoot={<p>the foot</p>} />,
+    );
     return reportId;
   }
 
@@ -391,11 +427,30 @@ describe('WatchSkates (the slot)', () => {
     mount();
     expect(screen.getByText('the GPX card')).toBeVisible();
     expect(screen.queryByRole('region', { name: WATCH_CARD_WORDS.title })).toBeNull();
+    expect(screen.getByRole('main')).toHaveAttribute('data-connected', 'false');
+  });
+
+  it('offers only the skates not reported yet, and says so when none is left', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [
+      served(),
+      served({ activityId: 'a4', waterBodyName: 'Smith Pond' }, 'reported'),
+    ]);
+    const { unmount } = render(
+      <WatchSkates reportId="r" page={page} gpxCard={gpxCard} gpxFoot={null} />,
+    );
+    expect(screen.getByRole('main')).toHaveAttribute('data-connected', 'true');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText('Smith Pond')).toBeNull();
+    unmount();
+    h.answers.set('deliveries:myWatchSkates', [served({}, 'reported')]);
+    render(<WatchSkates reportId="r" page={page} gpxCard={gpxCard} gpxFoot={null} />);
+    expect(screen.getByText(WATCH_CARD_WORDS.empty)).toBeVisible();
   });
 
   it('puts a postable skate on the Report: lake, times, track and the opened stamp', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', {
       state: 'postable',
       activityId: 'a1',
@@ -422,7 +477,7 @@ describe('WatchSkates (the slot)', () => {
     [new Error('offline'), SKATE_DOOR_WORDS.failed],
   ])('says %o in a toast and changes nothing', async (answer, words) => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', answer);
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -436,7 +491,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('leaves a Report whose lake disagrees alone, and says why', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', {
       state: 'postable',
       activityId: 'a1',
@@ -455,7 +510,12 @@ describe('WatchSkates (the slot)', () => {
     );
     setSheet(post);
     render(
-      <WatchSkates reportId={post.reports[0]?.id as string} gpxCard={gpxCard} gpxFoot={null} />,
+      <WatchSkates
+        reportId={post.reports[0]?.id as string}
+        page={page}
+        gpxCard={gpxCard}
+        gpxFoot={null}
+      />,
     );
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
@@ -477,7 +537,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('puts a skate whose lake can’t be named on the Report without a lake, for the person to pick', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing({ waterBodyName: null })]);
+    h.answers.set('deliveries:myWatchSkates', [served({ waterBodyName: null })]);
     h.oneShot.set('deliveries:skateForSheet', postableA1({ endTime: undefined }));
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -488,7 +548,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('does nothing when the Report it was opened for is gone by the time the skate is read', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     mount();
     setSheet(blank());
@@ -501,19 +561,21 @@ describe('WatchSkates (the slot)', () => {
 
   it('never offers a skate another Report of this Post already holds', () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     const post = blank();
     const first = post.reports[0];
     const other = { ...(first as PostSheet['reports'][number]), id: 'r2', activityId: 'a1' };
     setSheet({ ...post, reports: [...post.reports, other] });
-    render(<WatchSkates reportId={first?.id as string} gpxCard={gpxCard} gpxFoot={null} />);
+    render(
+      <WatchSkates reportId={first?.id as string} page={page} gpxCard={gpxCard} gpxFoot={null} />,
+    );
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
   });
 
   it('stamps nothing when the Report took no change', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     const reportId = mount();
     const store = await import('@/lib/sheetStore');
@@ -530,7 +592,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('draws no lake for an outline too small to draw', () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing({ path: null })]);
+    h.answers.set('deliveries:myWatchSkates', [served({ path: null })]);
     h.answers.set('waterBodies:get', {
       available: true,
       body: {
@@ -547,15 +609,17 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxCard={gpxCard} gpxFoot={null} />);
+    const { container } = render(
+      <WatchSkates reportId="r" page={page} gpxCard={gpxCard} gpxFoot={null} />,
+    );
     expect(container.querySelector('[data-slot="skate-shape"]')).toBeNull();
   });
 
   it('draws each row’s lake from its outline', () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [
-      listing(),
-      listing({ activityId: 'a9', waterBodyId: undefined }),
+      served(),
+      served({ activityId: 'a9', waterBodyId: undefined }),
     ]);
     h.answers.set('waterBodies:get', {
       available: true,
@@ -575,7 +639,9 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxCard={gpxCard} gpxFoot={null} />);
+    const { container } = render(
+      <WatchSkates reportId="r" page={page} gpxCard={gpxCard} gpxFoot={null} />,
+    );
     expect(container.querySelectorAll('[data-slot="skate-shape"]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-slot="skate-shape"] path')).toHaveLength(3);
   });

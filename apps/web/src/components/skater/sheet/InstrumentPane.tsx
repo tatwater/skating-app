@@ -288,7 +288,11 @@ export function InstrumentTitle({ name, credit }: { name: string; credit: string
       {credit !== null ? (
         <>
           <i aria-hidden className="block h-4 w-px bg-line2" />
-          <DeviceCredit credit={credit} lead="none" className="text-row leading-none text-fg1" />
+          <DeviceCredit
+            credit={credit}
+            lead="none"
+            className="text-assist leading-none font-medium tracking-[0.02em] text-fg1"
+          />
         </>
       ) : null}
     </div>
