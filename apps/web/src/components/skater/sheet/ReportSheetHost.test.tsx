@@ -142,8 +142,7 @@ function browserAt(url: string) {
   return createBrowserHistory();
 }
 
-/** `reload`: the browser's own entry as the page left it, its state with it, as a reload finds it. */
-function renderAt(url: string, kind: 'memory' | 'browser' | 'reload' = 'memory') {
+function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
   const root = createRootRoute({
     validateSearch: skaterRootSearchSchema,
     component: () => (
@@ -161,12 +160,7 @@ function renderAt(url: string, kind: 'memory' | 'browser' | 'reload' = 'memory')
       page('/latest', 'Latest'),
       page('/report/$id', 'The report'),
     ]),
-    history:
-      kind === 'memory'
-        ? createMemoryHistory({ initialEntries: [url] })
-        : kind === 'browser'
-          ? browserAt(url)
-          : createBrowserHistory(),
+    history: kind === 'memory' ? createMemoryHistory({ initialEntries: [url] }) : browserAt(url),
   });
   render(<RouterProvider router={router} />);
   return router;
@@ -885,13 +879,14 @@ describe('a link from when an accident had a door of its own (D503)', () => {
     expect(h.toastRefusal).not.toHaveBeenCalled();
   };
 
-  it('opens an ordinary new report on its lake, and closes clean', async () => {
+  it('opens an ordinary new report on its lake, and closes like one', async () => {
     const router = renderAt(stale);
     await screen.findByTestId('sheet');
     expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b1' });
     nothingAdded();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+    // The old param is nobody's now, so it's left in the address and read by nothing.
     expect(search(router)).not.toHaveProperty('post');
     expect(search(router)).not.toHaveProperty('postBody');
   });

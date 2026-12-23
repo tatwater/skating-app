@@ -167,7 +167,6 @@ function AccidentSection({
             ref={title}
             id={titleId}
             tabIndex={-1}
-            data-slot="accident-title"
             className="m-0 min-w-0 flex-1 scroll-mt-(--space-4) text-row leading-body font-semibold text-fg outline-none"
           >
             {ACCIDENT_QUESTIONS.row}
