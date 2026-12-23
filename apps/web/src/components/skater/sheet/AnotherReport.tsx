@@ -99,7 +99,7 @@ export function AnotherReport({ activeReportId, onAdded }: AnotherReportSlotProp
           className="h-auto py-(--space-2_5)"
           onClick={() => add((p) => addDifferentLake(p, Date.now(), mint))}
         >
-          <MenuLines title="A different lake" sub="From a GPX file, your photos, or a search" />
+          <MenuLines title="A different lake" sub="From your devices, your photos, or a search" />
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

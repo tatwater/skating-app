@@ -1154,7 +1154,7 @@ any watch maker, comes first; the Garmin adapter waits on Garmin's answer about 
 - B09-2 (the invitation, the device credit and the marks, D496–D499; #318) merged and switched off: one invitation, its evening reminder and its push seen to arrive for a real held skate, which can't happen before B09-5 → [plan §21](./phases/B09-garmin-connection.md)
 - B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row; #319) merged and switched off: walked by eye against a real maker sign-in, which can't happen before B09-5 → [plan §22](./phases/B09-garmin-connection.md)
 - B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit; #320) merged and switched off, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
-- B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
+- B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §25](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

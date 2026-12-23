@@ -2,7 +2,7 @@ import { api } from '@skating/convex/api';
 import type { WatchMakerId } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWatchConnection, type WatchView } from '@/lib/watchConnection';
 import { WATCH_ROW_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { toast } from '../../kit/toast';
@@ -13,10 +13,16 @@ function refusalWords(error: unknown): string | null {
   return error instanceof ConvexError && typeof error.data === 'string' ? error.data : null;
 }
 
+/** How long *Continue* stays held once we've left for the maker: they may choose to stay instead. */
+const LEAVE_MS = 5000;
+
 /**
  * A watch maker's Settings row, wired (B09 §8): its connection, *Continue* starting the connect
  * (`connections.begin`, then off to the maker's sign-in), and *Disconnect*. Every refusal and
  * failure is a toast (D268); a disconnect that went through says so too.
+ *
+ * Closing the explainer (`onCancel`) or the page calls off a connect that hasn't left yet: nobody is
+ * sent to the maker after *Not now*.
  *
  * An invitee is offered *Connect* even before the maker's sign-in is wired on this deployment
  * (`available: false`): the explainer reads the same, and *Continue* says it isn't available yet
@@ -33,6 +39,19 @@ export function useWatchRow(
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const copy = WATCH_SCREEN_COPY[provider];
+
+  /** The connect under way; one called off, or left behind, no longer matches it. */
+  const attempt = useRef(0);
+  const callOff = useCallback(() => {
+    attempt.current += 1;
+    setConnecting(false);
+  }, []);
+  useEffect(
+    () => () => {
+      attempt.current += 1;
+    },
+    [],
+  );
 
   // Back from the maker's sign-in into a page the browser kept: Continue is pressable again.
   useEffect(() => {
@@ -53,14 +72,26 @@ export function useWatchRow(
       connecting,
       disconnecting,
       onContinue: () => {
+        attempt.current += 1;
+        const mine = attempt.current;
+        const current = () => attempt.current === mine;
         setConnecting(true);
         begin({ provider })
-          .then(({ authorizeUrl }) => go(authorizeUrl))
+          .then(({ authorizeUrl }) => {
+            if (!current()) return;
+            go(authorizeUrl);
+            // Still here (they stayed when the browser asked, or it never left): pressable again.
+            setTimeout(() => {
+              if (current()) setConnecting(false);
+            }, LEAVE_MS);
+          })
           .catch((error: unknown) => {
+            if (!current()) return;
             toast({ title: refusalWords(error) ?? WATCH_ROW_WORDS.beginFailed, tone: 'bad' });
             setConnecting(false);
           });
       },
+      onCancel: callOff,
       onDisconnect: async () => {
         setDisconnecting(true);
         try {

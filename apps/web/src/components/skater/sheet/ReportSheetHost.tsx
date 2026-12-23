@@ -20,6 +20,7 @@ import {
   usePersistedAt,
   useSheet,
   useSheetAttempt,
+  useSheetPhotosNotKept,
   useSheetRestoring,
 } from '@/lib/sheetStore';
 import { releaseAllSheetTracks } from '@/lib/sheetTracks';
@@ -76,6 +77,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const attempt = useSheetAttempt();
   const persistedAt = usePersistedAt();
   const restoring = useSheetRestoring();
+  const photosNotKept = useSheetPhotosNotKept();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
@@ -146,7 +148,10 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       if (doorKey(nextDoor) === key) return false;
       return leaveAsks({ how: 'close', sheet, attempt, persistedAt });
     },
-    enableBeforeUnload: () => open && leaveAsks({ how: 'close', sheet, attempt, persistedAt }),
+    // Leaving the page (a reload, or off to a watch maker's sign-in) also loses photos this browser
+    // couldn't keep; closing the sheet doesn't, since they stay in the page.
+    enableBeforeUnload: () =>
+      open && (photosNotKept || leaveAsks({ how: 'close', sheet, attempt, persistedAt })),
     disabled: !open,
     withResolver: true,
   });

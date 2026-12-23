@@ -12,7 +12,7 @@ import {
 } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
@@ -142,6 +142,7 @@ export function GpxImport({
   reportId,
   onImported,
   variant = 'drop',
+  lead,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 }: GpxImportSlotProps) {
   const convex = useConvex();
@@ -201,31 +202,47 @@ export function GpxImport({
   };
 
   return (
-    <GpxImportView variant={variant} busy={busy} error={error} onFile={(file) => void run(file)} />
+    <GpxImportView
+      variant={variant}
+      lead={lead}
+      busy={busy}
+      error={error}
+      onFile={(file) => void run(file)}
+    />
   );
 }
 
-/** The drop zone's controls, Convex-free: choose or drop a file; the refusal under them, verbatim. */
+/**
+ * The drop zone's controls, Convex-free: choose or drop a file; the refusal under them, verbatim.
+ * With a `lead` it is a whole row, words and button, and a file dropped anywhere on it lands.
+ */
 export function GpxImportView({
   variant = 'drop',
+  lead,
   busy,
   error,
   onFile,
 }: {
   variant?: 'drop' | 'link';
+  lead?: ReactNode;
   busy: boolean;
   error: string | null;
   onFile: (file: File | undefined) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const link = variant === 'link';
+  const row = lead !== undefined;
   return (
     <fieldset
       aria-label="Import a GPX file"
       className={cn(
         'm-0 flex min-w-0 gap-(--space-2) border-0 p-0',
         // The link sits on the map's key row: its refusal stacks above it, not over the map's foot.
-        link ? 'flex-col-reverse items-end' : 'flex-col items-center',
+        link
+          ? 'flex-col-reverse items-end'
+          : row
+            ? 'flex-wrap items-center'
+            : 'flex-col items-center',
       )}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -233,6 +250,7 @@ export function GpxImportView({
         onFile(e.dataTransfer.files[0]);
       }}
     >
+      {lead}
       {link ? (
         <Button
           size="xs"
@@ -248,6 +266,7 @@ export function GpxImportView({
           size="sm"
           loading={busy}
           data-attr="gpx-choose"
+          className={cn(row && 'ml-auto')}
           onClick={() => inputRef.current?.click()}
         >
           <FontAwesomeIcon icon={faPlus} />
@@ -269,7 +288,8 @@ export function GpxImportView({
         <p
           role="alert"
           className={cn(
-            'm-0 max-w-60 text-assist leading-body text-warn [text-wrap:pretty]',
+            'm-0 text-assist leading-body text-warn [text-wrap:pretty]',
+            row ? 'basis-full' : 'max-w-60',
             link && 'border border-solid border-line bg-panel p-(--space-2)',
           )}
         >

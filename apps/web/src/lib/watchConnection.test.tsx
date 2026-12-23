@@ -93,7 +93,23 @@ describe('useWatchConnection', () => {
     h.auth = { isLoading: false, isAuthenticated: false };
     const { result } = renderHook(() => useWatchConnection('garmin'));
     expect(h.calls).toEqual([]);
-    expect(result.current).toEqual({ view: { kind: 'soon' }, status: undefined, loading: false });
+    expect(result.current).toEqual({ view: { kind: 'soon' }, status: undefined, loading: true });
+  });
+
+  it('keeps the last answer when the sign-in lapses, as it does offline', () => {
+    h.answer = status({ connected: true, connectedAt: 1 });
+    const { result, rerender } = renderHook(() => useWatchConnection('garmin'));
+    expect(result.current.view.kind).toBe('connected');
+    h.auth = { isLoading: false, isAuthenticated: false };
+    h.answer = undefined;
+    rerender();
+    expect(result.current.view.kind).toBe('connected');
+    expect(result.current.loading).toBe(false);
+    // Back again, and the new answer takes over.
+    h.auth = { isLoading: false, isAuthenticated: true };
+    h.answer = status({ connected: false });
+    rerender();
+    expect(result.current.view.kind).toBe('ready');
   });
 
   it('reads the person’s status for the maker, loading until it answers', () => {

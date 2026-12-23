@@ -776,7 +776,7 @@ function WhichLake({
         ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpxEnabled && gpxImport !== undefined
-          ? { gpx: gpxImport({ reportId, onImported: () => {} }) }
+          ? { gpx: (lead) => gpxImport({ reportId, onImported: () => {}, lead }) }
           : {})}
         photosBusy={photosBusy}
         onPhotos={onPhotos}
@@ -793,9 +793,7 @@ function WhichLake({
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
         }
-        {...(watchSkates !== undefined
-          ? { watch: (gpxFoot) => watchSkates({ reportId, gpxFoot }) }
-          : {})}
+        {...(watchSkates !== undefined ? { watch: watchSkates({ reportId }) } : {})}
       />
     </section>
   );

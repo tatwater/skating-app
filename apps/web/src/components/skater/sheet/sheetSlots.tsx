@@ -36,19 +36,19 @@ export interface GpxImportSlotProps {
    * — *Add your GPS track* on the instrument, once it has one (board 5.1's map key).
    */
   variant?: 'drop' | 'link';
+  /** `drop`: what the row says before its button, so that a file dropped on the words lands too. */
+  lead?: ReactNode;
   /** The lake's zone, for naming a track's day against the Report's (the sheet's clock rule). */
   timeZone?: string;
 }
 
 /**
- * *Which lake?*'s first card: a connected watch's skates, the prompt to connect one, or that it's
- * coming soon, always with the GPX import at its foot.
+ * What fills *Which lake?*'s first card: a connected watch's skates, the prompt to connect one, or
+ * that it's coming soon. The card itself, and the GPX import at its foot, are the page's.
  */
 export interface WatchSkatesSlotProps {
   /** The Report a picked skate lands on. */
   reportId: string;
-  /** The GPX import as one foot line (*Record on a different device?*). */
-  gpxFoot: ReactNode;
 }
 
 /** 5.19 — a photo tile's menu (which lake, place it, this is a hazard, leave it out). */

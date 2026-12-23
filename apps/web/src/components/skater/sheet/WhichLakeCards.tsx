@@ -16,12 +16,15 @@ const QUICK_START = 'Quick start';
  * under them. A second Report's page says which one it is (*Report 2*) over the heading.
  *
  * - **From your devices** — the `watch` slot fills the card (a connected watch's skates, the prompt to
- *   connect one, or that it's coming soon). The GPX import is a line at its foot in every state,
+ *   connect one, or that it's coming soon). The GPX import is the card's own foot, not the slot's, so
+ *   a file being read there is never interrupted by the watch's state changing above it. It sits
  *   behind the `gpx-import` flag (D239, D240): flag off, it stands inert and says so.
  * - **From your photos** — a photo taken on the water picks its lake (the sort is the second
  *   half's); today the photos land on the Post and the lake is still asked.
  *
- * The cards take about two thirds of the pane's height, the search directly under them (Review 4).
+ * Side by side, the cards take about two thirds of the pane's height, the search directly under them
+ * (Review 4). Where the pane is too narrow for two (a phone, a tablet), they stack, each as tall as it
+ * needs, and the pane scrolls.
  * Props only; `ReportSheet` wires it.
  */
 export function WhichLakeCards({
@@ -39,8 +42,8 @@ export function WhichLakeCards({
   ordinal: number;
   /** The `gpx-import` flag. */
   gpxEnabled: boolean;
-  /** The GPX import flow, when the flag is on and the flow is mounted. */
-  gpx?: ReactNode;
+  /** The GPX import flow, when the flag is on and the flow is mounted: given its row's words. */
+  gpx?: (lead: ReactNode) => ReactNode;
   photosBusy: boolean;
   onPhotos: (files: File[]) => void;
   /** The Google Photos button, when mounted. */
@@ -49,38 +52,48 @@ export function WhichLakeCards({
   search: ReactNode;
   /** The heading's id, so the pane around it can take its name from it. */
   headingId?: string;
-  /** The first card, when the slot is mounted: given the GPX import as its foot line. */
-  watch?: (gpxFoot: ReactNode) => ReactNode;
+  /** What fills the first card, when the slot is mounted. */
+  watch?: ReactNode;
 }) {
-  const gpxImport = gpxEnabled ? (
-    (gpx ?? (
-      <Button size="sm" disabled data-attr="gpx-choose">
-        <FontAwesomeIcon icon={faPlus} />
-        Choose a file
-      </Button>
-    ))
-  ) : (
-    <Badge variant="outline">Coming soon</Badge>
-  );
-  const gpxFoot = (
-    <div
-      data-slot="watch-other-device"
-      data-mount="gpx-import"
-      className="flex flex-wrap items-center gap-(--space-2) border-0 border-t border-solid border-line pt-(--space-3)"
-    >
+  const words = (
+    <>
       <FontAwesomeIcon icon={faRoute} className="shrink-0 text-fg2" />
       {/* The words keep a reading width; on a narrow card the button drops beneath them. */}
       <span className="flex min-w-0 flex-1 basis-40 flex-col text-assist leading-body text-fg2">
         <span>{WATCH_CARD_WORDS.otherDevice}</span>
         <span>{WATCH_CARD_WORDS.dropGpx}</span>
       </span>
-      <div className="ml-auto shrink-0">{gpxImport}</div>
+    </>
+  );
+  const gpxFoot = (
+    <div
+      data-slot="watch-other-device"
+      data-mount="gpx-import"
+      className="border-0 border-t border-solid border-line pt-(--space-3)"
+    >
+      {gpxEnabled && gpx !== undefined ? (
+        gpx(words)
+      ) : (
+        <div className="flex flex-wrap items-center gap-(--space-2)">
+          {words}
+          {gpxEnabled ? (
+            <Button size="sm" disabled data-attr="gpx-choose" className="ml-auto">
+              <FontAwesomeIcon icon={faPlus} />
+              Choose a file
+            </Button>
+          ) : (
+            <Badge variant="outline" className="ml-auto">
+              Coming soon
+            </Badge>
+          )}
+        </div>
+      )}
     </div>
   );
   return (
     <div
       data-slot="which-lake"
-      className="flex min-h-0 flex-1 flex-col gap-(--space-6) px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
+      className="@container/which-lake flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
     >
       <div className="flex flex-col gap-(--space-2_5)">
         {ordinal > 1 ? (
@@ -95,17 +108,15 @@ export function WhichLakeCards({
           {QUICK_START}
         </h2>
       </div>
-      <div className="grid h-2/3 min-h-0 grid-cols-2 gap-(--space-6) max-md:h-auto max-md:grid-cols-1 max-md:gap-(--space-2_5)">
-        {watch !== undefined ? (
-          watch(gpxFoot)
-        ) : (
-          <Card
-            icon={faRoute}
-            title={WATCH_CARD_WORDS.title}
-            sub={WATCH_CARD_WORDS.sub}
-            foot={gpxFoot}
-          />
-        )}
+      <div className="grid shrink-0 grid-cols-1 gap-(--space-2_5) @min-[40rem]/which-lake:h-2/3 @min-[40rem]/which-lake:min-h-0 @min-[40rem]/which-lake:shrink @min-[40rem]/which-lake:grid-cols-2 @min-[40rem]/which-lake:gap-(--space-6)">
+        <Card
+          icon={faRoute}
+          title={WATCH_CARD_WORDS.title}
+          sub={WATCH_CARD_WORDS.sub}
+          foot={gpxFoot}
+        >
+          {watch}
+        </Card>
         <Card icon={faCamera} title="From your photos" sub="Detects the lake and time if available">
           <PhotoDrop busy={photosBusy} onPhotos={onPhotos} googlePhotos={googlePhotos} />
         </Card>
@@ -116,7 +127,7 @@ export function WhichLakeCards({
 }
 
 /** One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. */
-export function Card({
+function Card({
   icon,
   title,
   sub,

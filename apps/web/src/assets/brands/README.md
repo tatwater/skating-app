@@ -13,13 +13,13 @@
 - The small Strava and Garmin marks in `components/skater/settings/brandMarks.tsx` are Simple Icons'
   paths. The Garmin wordmark is what everyone who can't connect Garmin yet sees, dimmed in the same
   small box (`MarkBox`): on Settings' disabled "Coming soon" row, and on the report sheet's *From your
-  devices* card (`components/skater/sheet/WatchConnectCard.tsx`).
+  devices* card (`components/skater/sheet/WatchConnect.tsx`).
 - `gc-app-tile_@480.png`: Garmin Connect's app tile, the 480 px file Garmin publishes on its public
   brand guidelines page for Garmin Connect (developer.garmin.com/brand-guidelines/connect/, the
   `xxxhdpi` Android file), copied unaltered. The rounded corners are drawn into the file. Settings'
   Garmin Connect row (`components/skater/settings/ReportingSection.tsx`), the explainer before
   Garmin's own sign-in (`WatchExplainer.tsx`) and the report sheet's prompt to connect
-  (`components/skater/sheet/WatchConnectCard.tsx`) draw it whole at 88 px (`WatchTile.tsx`), never
+  (`components/skater/sheet/WatchConnect.tsx`) draw it whole at 88 px (`WatchTile.tsx`), never
   recolored, cropped or redrawn, and only for a person who may connect or has connected. Everyone else sees *Coming
   soon* with the Simple Icons wordmark.
 - `garmin-mark.svg` is the same Simple Icons Garmin path as a file. Nothing draws it since the report

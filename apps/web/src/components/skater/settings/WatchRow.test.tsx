@@ -54,6 +54,7 @@ const watch = (view: WatchView, over: Partial<WatchRowProps> = {}): WatchRowProp
   connecting: false,
   disconnecting: false,
   onContinue: vi.fn(),
+  onCancel: vi.fn(),
   onDisconnect: vi.fn(async () => true),
   ...over,
 });
@@ -118,6 +119,7 @@ describe('the Garmin row', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(row.onContinue).not.toHaveBeenCalled();
+    expect(row.onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('offers no Connect to an account on its way out', () => {
@@ -291,6 +293,53 @@ describe('useWatchRow', () => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
     expect(result.current.row.connecting).toBe(false);
+  });
+
+  it('calls off a connect that hasn’t left when the explainer closes, or the page does', async () => {
+    m.status = ready;
+    const go = vi.fn();
+    const answers: Array<{ url: (u: string) => void; fail: (e: unknown) => void }> = [];
+    m.begin.mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push({ url: (authorizeUrl) => resolve({ authorizeUrl }), fail: reject });
+        }),
+    );
+    m.toast.mockClear();
+    const { result, unmount } = renderHook(() => useWatchRow('garmin', false, go));
+    act(() => result.current.row.onContinue());
+    act(() => result.current.row.onCancel());
+    expect(result.current.row.connecting).toBe(false);
+    await act(async () => answers[0]?.url('https://connect.example/one'));
+    // Nor does one that failed after it was called off say so.
+    act(() => result.current.row.onContinue());
+    act(() => result.current.row.onCancel());
+    await act(async () => answers[1]?.fail(new Error('offline')));
+    // A second try after the first was called off still goes.
+    act(() => result.current.row.onContinue());
+    await act(async () => answers[2]?.url('https://connect.example/three'));
+    expect(go.mock.calls).toEqual([['https://connect.example/three']]);
+    act(() => result.current.row.onContinue());
+    unmount();
+    await act(async () => answers[3]?.url('https://connect.example/four'));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('lets Continue be pressed again if the page never left', async () => {
+    vi.useFakeTimers();
+    try {
+      m.status = ready;
+      m.begin.mockResolvedValue({ authorizeUrl: 'https://connect.example/authorize' });
+      const { result } = renderHook(() => useWatchRow('garmin', false, vi.fn()));
+      act(() => result.current.row.onContinue());
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      expect(result.current.row.connecting).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(result.current.row.connecting).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('closes Connect while loading or leaving', () => {

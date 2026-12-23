@@ -21,6 +21,7 @@ import { api } from '@skating/convex/api';
 import { WATCH_MAKERS, WATCH_WORDS, type WatchMakerId } from '@skating/core';
 import { useConvexAuth, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
+import { useLastAnswer } from './lastAnswer';
 
 export type WatchConnectionStatus = NonNullable<FunctionReturnType<typeof api.connections.status>>;
 
@@ -62,6 +63,8 @@ export function useWatchConnection(provider: WatchMakerId): {
   loading: boolean;
 } {
   const { isAuthenticated } = useConvexAuth();
-  const status = useQuery(api.connections.status, isAuthenticated ? { provider } : 'skip');
-  return { view: watchView(status), status, loading: isAuthenticated && status === undefined };
+  const status = useLastAnswer(
+    useQuery(api.connections.status, isAuthenticated ? { provider } : 'skip'),
+  );
+  return { view: watchView(status), status, loading: status === undefined };
 }

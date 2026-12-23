@@ -33,6 +33,8 @@ const h = vi.hoisted(() => ({
   toastRefusal: vi.fn(),
   openSkateDoor: vi.fn(),
   toast: vi.fn(),
+  /** This browser couldn't keep a photo that's on the sheet. */
+  photosNotKept: false,
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
   auth: { isAuthenticated: true, isLoading: false },
   heard: new Set<() => void>(),
@@ -42,6 +44,10 @@ function convexAuthIs(isAuthenticated: boolean) {
   for (const tell of h.heard) tell();
 }
 
+vi.mock('@/lib/sheetStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/sheetStore')>()),
+  useSheetPhotosNotKept: () => h.photosNotKept,
+}));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
 vi.mock('@/lib/limitToast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/limitToast')>()),
@@ -167,6 +173,7 @@ function freshSheet(waterBodyId?: string): PostSheet {
 
 let live: Set<string>;
 beforeEach(() => {
+  h.photosNotKept = false;
   h.auth = { isAuthenticated: true, isLoading: false };
   window.localStorage.clear();
   live = stubObjectUrls();
@@ -471,6 +478,24 @@ describe('the leave guard (5.31)', () => {
     await act(() => router.navigate({ to: '/latest' } as never));
     expect(router.state.location.pathname).toBe('/latest');
     expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+  });
+
+  it('asks before the page goes with photos this browser couldn’t keep, but not to close over them', async () => {
+    const leaves = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const router = renderAt('/?post=new', 'browser');
+    await screen.findByTestId('sheet');
+    expect(leaves()).toBe(false);
+    h.photosNotKept = true;
+    act(() => updateSheet((p) => ({ ...p, title: 'With photos' })));
+    expect(leaves()).toBe(true);
+    // Closing the sheet keeps them in the page, so it asks nothing; and then nothing is at stake.
+    await act(() => router.navigate({ to: '/latest' } as never));
+    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(leaves()).toBe(false);
   });
 
   it('tells the sheet while it asks, so a lake’s Remove gives way to it', async () => {

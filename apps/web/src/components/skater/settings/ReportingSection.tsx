@@ -82,6 +82,8 @@ export interface WatchRowProps {
   disconnecting: boolean;
   /** Mint the sign-in and leave for the maker; a refusal is the caller's toast. */
   onContinue: () => void;
+  /** The explainer closed: call off a connect that hasn't left yet. */
+  onCancel: () => void;
   /** Disconnect; `true` once it went through (the question closes). */
   onDisconnect: () => Promise<boolean>;
 }
@@ -285,6 +287,7 @@ function WatchRow({
   connecting,
   disconnecting,
   onContinue,
+  onCancel,
   onDisconnect,
   container,
 }: WatchRowProps & { container?: HTMLElement | null | undefined }) {
@@ -352,7 +355,10 @@ function WatchRow({
               provider={provider}
               open={explaining}
               busy={connecting}
-              onOpenChange={setExplaining}
+              onOpenChange={(open) => {
+                setExplaining(open);
+                if (!open) onCancel();
+              }}
               onContinue={onContinue}
               container={container}
             />

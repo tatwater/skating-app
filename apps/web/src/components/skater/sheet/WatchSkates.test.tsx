@@ -23,11 +23,12 @@ import {
   skateWhen,
   useMoreBelow,
   type WatchSkateListing,
-  WatchSkatesCard,
-} from './WatchSkatesCard';
+  WatchSkatesList,
+} from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
 
 const h = vi.hoisted(() => ({
+  auth: { isLoading: false, isAuthenticated: true },
   answers: new Map<string, unknown>(),
   oneShot: new Map<string, unknown>(),
   mutation: vi.fn(async () => null),
@@ -37,7 +38,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('convex/react', () => ({
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexAuth: () => h.auth,
   useQuery: (ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : h.answers.get(getFunctionName(ref as never)),
   useMutation: () => h.begin,
@@ -97,6 +98,7 @@ const LIST: WatchSkateListing[] = [
 ];
 
 beforeEach(() => {
+  h.auth = { isLoading: false, isAuthenticated: true };
   h.answers.clear();
   h.oneShot.clear();
   h.mutation.mockClear();
@@ -142,20 +144,19 @@ describe('leadSkate', () => {
   });
 });
 
-describe('WatchSkatesCard', () => {
+describe('WatchSkatesList', () => {
   it('lists the skates in the server’s order: Start for each, solid on the first, no delete', async () => {
     const onStart = vi.fn();
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId={null}
         onStart={onStart}
         shapeOf={() => null}
-        foot={<p>the foot</p>}
       />,
     );
-    const card = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
+    const card = screen.getByRole('list');
     const rows = within(card).getAllByRole('listitem');
     expect(rows.map((r) => r.querySelector('[data-slot="watch-skate-lake"]')?.textContent)).toEqual(
       ['Mascoma Lake', 'Crystal Lake', 'Goose Pond'],
@@ -172,43 +173,39 @@ describe('WatchSkatesCard', () => {
     expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(3);
     expect(within(card).queryByRole('button', { name: /delete|remove/i })).toBeNull();
     expect(within(rows[0] as HTMLElement).getByText('Garmin fēnix 8')).toBeVisible();
-    expect(screen.getByText('the foot')).toBeVisible();
     await userEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledWith(LIST[1]);
   });
 
   it('holds every Start while one is under way, and says when there’s nothing yet', () => {
     const { rerender } = render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId="a1"
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     const starts = screen.getAllByRole('button', { name: 'Start' });
     expect(starts[1]).toBeDisabled();
     rerender(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={[]}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByText(WATCH_CARD_WORDS.empty)).toBeVisible();
     rerender(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={undefined}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
@@ -216,13 +213,12 @@ describe('WatchSkatesCard', () => {
 
   it('marks a skate already on another lake of this Post, never offering it again or leading with it', () => {
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
         inThisPost={new Set(['a1'])}
       />,
     );
@@ -237,13 +233,12 @@ describe('WatchSkatesCard', () => {
 
   it('names a lake it can no longer name plainly', () => {
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={[listing({ waterBodyName: null })]}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByText(WATCH_CARD_WORDS.unknownLake)).toBeVisible();
@@ -356,7 +351,7 @@ describe('WhichLakeCards', () => {
         photosBusy={false}
         onPhotos={vi.fn()}
         search={null}
-        watch={(gpxFoot) => <section aria-label="watch">{gpxFoot}</section>}
+        watch={<p>the watch</p>}
         {...over}
       />,
     );
@@ -372,8 +367,16 @@ describe('WhichLakeCards', () => {
   });
 
   it('gives the watch’s card the GPX import as its foot line, beside the photos card', () => {
-    cards({ gpx: <button type="button">Choose a file</button> });
-    const foot = screen.getByRole('region', { name: 'watch' });
+    cards({
+      gpx: (lead) => (
+        <div>
+          {lead}
+          <button type="button">Choose a file</button>
+        </div>
+      ),
+    });
+    const foot = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
+    expect(within(foot).getByText('the watch')).toBeVisible();
     expect(within(foot).getByText('Record on a different device?')).toBeVisible();
     expect(within(foot).getByText('Drop a GPX file')).toBeVisible();
     expect(within(foot).getByRole('button', { name: 'Choose a file' })).toBeVisible();
@@ -384,7 +387,7 @@ describe('WhichLakeCards', () => {
   it('says Coming soon at the foot while GPX import is off', () => {
     cards({ gpxEnabled: false });
     expect(
-      within(screen.getByRole('region', { name: 'watch' })).getByText('Coming soon'),
+      within(screen.getByRole('region', { name: WATCH_CARD_WORDS.title })).getByText('Coming soon'),
     ).toBeVisible();
   });
 });
@@ -404,7 +407,7 @@ describe('WatchSkates (the slot)', () => {
     const post = blank();
     setSheet(post);
     const reportId = post.reports[0]?.id as string;
-    render(<WatchSkates reportId={reportId} gpxFoot={<p>the foot</p>} />);
+    render(<WatchSkates reportId={reportId} />);
     return reportId;
   }
 
@@ -421,7 +424,6 @@ describe('WatchSkates (the slot)', () => {
       expect(screen.getByText(PROMPT)).toBeVisible();
       expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeVisible();
       expect(screen.getByText('Garmin Connect™')).toBeVisible();
-      expect(screen.getByText('the foot')).toBeVisible();
       expect(screen.queryByText(SOON)).toBeNull();
       await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
       const dialog = await screen.findByRole('dialog', {
@@ -459,17 +461,85 @@ describe('WatchSkates (the slot)', () => {
     expect(screen.getByRole('img', { name: 'Garmin' })).toBeVisible();
     expect(screen.queryByRole('img', { name: 'Garmin Connect' })).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(screen.getByText('the foot')).toBeVisible();
   });
 
-  it('says neither while the connection is still loading, with the GPX import there to use', () => {
+  it('says neither while the connection is still loading', () => {
     mount();
-    const card = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
-    expect(within(card).getByRole('list')).toHaveAttribute('aria-busy', 'true');
-    expect(within(card).getByText('the foot')).toBeVisible();
+    expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect(screen.queryByText(SOON)).toBeNull();
     expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('keeps what it knew when the connection to Gli drops, never turning into coming soon', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    const { rerender } = render(<WatchSkates reportId="r" />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    h.auth = { isLoading: false, isAuthenticated: false };
+    rerender(<WatchSkates reportId="r" />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText(SOON)).toBeNull();
+  });
+
+  it('says neither to someone who opens the sheet offline, and has no answer yet', () => {
+    h.auth = { isLoading: false, isAuthenticated: false };
+    mount();
+    expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(SOON)).toBeNull();
+  });
+
+  it('leaves for nobody after Not now, however late the sign-in comes back', async () => {
+    h.answers.set('connections:status', { ...connected, connected: false });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    let answer: (v: { authorizeUrl: string }) => void = () => {};
+    h.begin.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    try {
+      mount();
+      await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+      await act(async () => answer({ authorizeUrl: 'https://maker.example/sign-in' }));
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never disturbs a file being read at the foot while its own state changes', () => {
+    const page = () => (
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled
+        gpx={(lead) => (
+          <div>
+            {lead}
+            <input aria-label="a file being read" />
+          </div>
+        )}
+        photosBusy={false}
+        onPhotos={vi.fn()}
+        search={null}
+        watch={<WatchSkates reportId="r" />}
+      />
+    );
+    const { rerender } = render(page());
+    const field = screen.getByLabelText('a file being read');
+    for (const status of [
+      { ...connected, connected: false, invited: false, refusal: 'Not invited.' },
+      { ...connected, connected: false },
+      connected,
+    ]) {
+      h.answers.set('connections:status', status);
+      rerender(page());
+      expect(screen.getByLabelText('a file being read')).toBe(field);
+    }
+    expect(screen.queryByText(PROMPT)).toBeNull();
   });
 
   it('is the skates for a connection that outlived its invitation', () => {
@@ -486,12 +556,12 @@ describe('WatchSkates (the slot)', () => {
       served(),
       served({ activityId: 'a4', waterBodyName: 'Smith Pond' }, 'reported'),
     ]);
-    const { unmount } = render(<WatchSkates reportId="r" gpxFoot={null} />);
+    const { unmount } = render(<WatchSkates reportId="r" />);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByText('Smith Pond')).toBeNull();
     unmount();
     h.answers.set('deliveries:myWatchSkates', [served({}, 'reported')]);
-    render(<WatchSkates reportId="r" gpxFoot={null} />);
+    render(<WatchSkates reportId="r" />);
     expect(screen.getByText(WATCH_CARD_WORDS.empty)).toBeVisible();
   });
 
@@ -556,7 +626,7 @@ describe('WatchSkates (the slot)', () => {
       () => crypto.randomUUID(),
     );
     setSheet(post);
-    render(<WatchSkates reportId={post.reports[0]?.id as string} gpxFoot={null} />);
+    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
@@ -606,7 +676,7 @@ describe('WatchSkates (the slot)', () => {
     const first = post.reports[0];
     const other = { ...(first as PostSheet['reports'][number]), id: 'r2', activityId: 'a1' };
     setSheet({ ...post, reports: [...post.reports, other] });
-    render(<WatchSkates reportId={first?.id as string} gpxFoot={null} />);
+    render(<WatchSkates reportId={first?.id as string} />);
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
   });
@@ -647,7 +717,7 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxFoot={null} />);
+    const { container } = render(<WatchSkates reportId="r" />);
     expect(container.querySelector('[data-slot="skate-shape"]')).toBeNull();
   });
 
@@ -675,7 +745,7 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxFoot={null} />);
+    const { container } = render(<WatchSkates reportId="r" />);
     expect(container.querySelectorAll('[data-slot="skate-shape"]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-slot="skate-shape"] path')).toHaveLength(3);
   });

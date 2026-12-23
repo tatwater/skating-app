@@ -1077,7 +1077,7 @@ schema change, no server code, no decision numbers.
 
 **Where it lives.** Web: `components/skater/settings/` (`WatchTile.tsx`, `WatchExplainer.tsx`,
 `useWatchRow.ts`, the row in `ReportingSection.tsx`), `skater/auth/WatchCallback.tsx` and
-`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesCard.tsx`,
+`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesList.tsx`,
 `watchSkateDoor.ts`, `skateSheetOpened.ts`, `useSkateCredit.ts`, the skate door in
 `ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx` (now
 `components/skater/map/TrackKey.tsx`, §24),
@@ -1239,7 +1239,7 @@ no new decision. Where an earlier section describes a screen differently, this o
   phone and the console write *2h*; the mockups' feed and report page have the space, and the review
   left those screens alone.
 
-## §26 — Quick start for everyone (B09-7)
+## §25 — Quick start for everyone (B09-7)
 
 Built on `b09-7-quick-start-connect` (2026-12-23), from the founder's answers to §24's open calls.
 Screens and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24
@@ -1271,5 +1271,14 @@ differs, this section is current.
   in the sheet's single column, so the cards and the words overlapped. The step now keeps its height.
 - **The explainer's *Continue* could sit below the fold.** Over the sheet there is less height than
   over Settings, so its points now scroll and its foot stays.
-- **The cards are a share of the window's height.** On a short window the prompt lies down, the tile
-  beside the words, so *Connect* stays in view at 1280 × 720.
+- **Two cards don't fit side by side on every screen.** They are a share of the window's height, so on
+  a short one the prompt lies down, the tile beside the words, and *Connect* stays in view at
+  1280 × 720. Where the pane is too narrow for two (a tablet's) they stack and the pane scrolls.
+- **Losing the connection to Gli looked like losing the invitation.** Offline, the card turned from the
+  person's skates to *coming soon*. It keeps its last answer now, and so does Settings' row.
+- ***Not now* didn't stop a sign-in already starting.** Press *Continue*, then *Not now* before the
+  answer came back, and the page still left. Closing the explainer now calls it off, in Settings too.
+- **Leaving for the maker could lose photos without a word.** When the browser has no room to keep a
+  draft's photos, leaving the page with them now asks first, as leaving unsaved words does.
+- **A GPX file dropped on *Drop a GPX file* went nowhere.** Only the button took it. The whole line does
+  now, and a refusal reads across the card under it.

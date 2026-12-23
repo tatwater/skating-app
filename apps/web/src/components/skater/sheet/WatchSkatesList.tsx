@@ -1,4 +1,3 @@
-import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import {
   type BBox,
   formatDurationLabel,
@@ -17,7 +16,6 @@ import { Button } from '@/components/kit/button';
 import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { cn } from '@/lib/utils';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
-import { Card } from './WhichLakeCards';
 
 const NBSP = '\u00a0';
 
@@ -76,18 +74,17 @@ export function leadSkate(
 }
 
 /**
- * **From your devices** (the first card of *Which lake?* for someone whose watch is connected): the
- * skates their watch sent that aren't reported yet, in the server's order — newest first, any they
- * set aside under those. The first has the solid *Start*. *Start* puts the skate on this Report; there's no delete here (a skate not posted goes by itself). The GPX import sits
- * at the foot for a skate from another device. Props only; `WatchSkates` wires it.
+ * What fills **From your devices** (*Which lake?*'s first card) once a watch is connected: the skates
+ * their watch sent that aren't reported yet, in the server's order — newest first, any they set aside
+ * under those. The first has the solid *Start*. *Start* puts the skate on this Report; there's no
+ * delete here (a skate not posted goes by itself). Props only; `WatchSkates` wires it.
  */
-export function WatchSkatesCard({
+export function WatchSkatesList({
   skates,
   now,
   busyId,
   onStart,
   shapeOf,
-  foot,
   inThisPost = new Set(),
 }: {
   /** `undefined` while the list loads. */
@@ -98,7 +95,6 @@ export function WatchSkatesCard({
   onStart: (skate: WatchSkateListing) => void;
   /** The row's little map: the lake's shape with the skate drawn on it. */
   shapeOf: (skate: WatchSkateListing) => ReactNode;
-  foot: ReactNode;
   /** Skates already on another Report of this Post: marked, never offered a second time. */
   inThisPost?: ReadonlySet<string>;
 }) {
@@ -106,38 +102,36 @@ export function WatchSkatesCard({
   const [list, setList] = useState<HTMLUListElement | null>(null);
   const moreBelow = useMoreBelow(list, skates?.map((s) => s.activityId).join(' ') ?? '');
   return (
-    <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={foot}>
-      <ul
-        ref={setList}
-        data-slot="watch-skates"
-        data-more-below={moreBelow ? '' : undefined}
-        aria-busy={skates === undefined}
-        className={cn(
-          'm-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto border-0 border-t border-solid border-line p-0',
-          // More skates than fit: the last visible one fades out, so it's plain the list scrolls.
-          moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_3rem),transparent)]',
-        )}
-      >
-        {skates?.length === 0 ? (
-          <li className="py-(--space-3) text-assist leading-body text-fg2 [text-wrap:pretty]">
-            {WATCH_CARD_WORDS.empty}
-          </li>
-        ) : null}
-        {skates?.map((skate) => (
-          <SkateRow
-            key={skate.activityId}
-            skate={skate}
-            when={skateWhen(skate, now)}
-            lead={skate.activityId === lead}
-            inThisPost={inThisPost.has(skate.activityId)}
-            busy={busyId === skate.activityId}
-            disabled={busyId !== null}
-            onStart={() => onStart(skate)}
-            shape={shapeOf(skate)}
-          />
-        ))}
-      </ul>
-    </Card>
+    <ul
+      ref={setList}
+      data-slot="watch-skates"
+      data-more-below={moreBelow ? '' : undefined}
+      aria-busy={skates === undefined}
+      className={cn(
+        'm-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto border-0 border-t border-solid border-line p-0',
+        // More skates than fit: the last visible one fades out, so it's plain the list scrolls.
+        moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_3rem),transparent)]',
+      )}
+    >
+      {skates?.length === 0 ? (
+        <li className="py-(--space-3) text-assist leading-body text-fg2 [text-wrap:pretty]">
+          {WATCH_CARD_WORDS.empty}
+        </li>
+      ) : null}
+      {skates?.map((skate) => (
+        <SkateRow
+          key={skate.activityId}
+          skate={skate}
+          when={skateWhen(skate, now)}
+          lead={skate.activityId === lead}
+          inThisPost={inThisPost.has(skate.activityId)}
+          busy={busyId === skate.activityId}
+          disabled={busyId !== null}
+          onStart={() => onStart(skate)}
+          shape={shapeOf(skate)}
+        />
+      ))}
+    </ul>
   );
 }
 
