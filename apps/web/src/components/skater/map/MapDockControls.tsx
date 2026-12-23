@@ -284,7 +284,15 @@ function MapDockControls({
         )}
       </div>
       {(imagery || legend || trackKey !== null) && (
-        <div className="absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3">
+        <div
+          data-slot="map-foot-controls"
+          className={cn(
+            'absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3',
+            // Away from the region, the lake these explain is off the screen too: on a map too narrow
+            // for both, they make way for the button back.
+            away && 'max-xl:hidden',
+          )}
+        >
           {trackKey !== null ? (
             // One card: whose track it is over the depth, or the track alone on a lake with none. Not
             // on a phone, where the report's card covers the map. Capped so a long device name wraps

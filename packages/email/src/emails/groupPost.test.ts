@@ -191,7 +191,10 @@ describe("a watch's device in the byline", () => {
     expect(spec.bylineTail).toBe('Garmin fēnix 8');
     const r = await renderHud({ ...spec, ref: '0000-0000' }, ASSETS);
     // The byline's own weight, in the text color.
-    expect(r.html).toMatch(/ · <span style="color:#[0-9a-f]{6}">Garmin fēnix 8<\/span>/i);
+    expect(r.html).toMatch(
+      // `gl-fg` recolors it in a dark client: the inline color alone is near black on near black.
+      / · <span class="gl-fg" style="color:#[0-9a-f]{6}">Garmin fēnix 8<\/span>/i,
+    );
     expect(r.text).toContain(`${spec.byline} · Garmin fēnix 8`);
   });
 

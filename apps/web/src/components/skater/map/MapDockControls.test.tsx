@@ -133,8 +133,13 @@ describe('MapDockControls', () => {
     const user = userEvent.setup();
     const props = dock();
     expect(screen.queryByRole('button', { name: /Back to the Northeast/ })).toBeNull();
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).not.toHaveClass(
+      'max-xl:hidden',
+    );
     useSkaterMapStore.setState({ awayFromRegion: true });
     const back = await screen.findByRole('button', { name: /Back to the Northeast/ });
+    // Centered on the map's foot, it has the foot to itself where the two would meet.
+    expect(document.querySelector('[data-slot="map-foot-controls"]')).toHaveClass('max-xl:hidden');
     // Announced as it appears: it lives in a polite live region.
     expect(back.closest('[role="status"]')).toHaveAttribute('aria-live', 'polite');
     await user.click(back);

@@ -669,7 +669,7 @@ describe('the other details', () => {
     ]);
   });
 
-  test('an unreported skate’s town and state: where its track starts, else its bay or lake', async () => {
+  test('an unreported skate’s town and state: its lake’s, as a report posted there is placed', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const someone = await seedUser(t, 'someone');
@@ -696,10 +696,10 @@ describe('the other details', () => {
     await t.mutation(internal.adminAreas.importCanonical, {
       areas: [town('Enfield', 0), town('Lebanon', 1), town('Canaan', 2)],
     });
-    // Its own point is in Enfield, its bay's in Lebanon; the inside point is read before the centroid.
+    // Its centroid is in Enfield, which is what a report posted there reads; its bay is in Lebanon.
     const lake = await seedLake(t, 'Mascoma Lake', {
-      centroid: { lat: 0.5, lng: 2.5 },
-      interiorPoint: { lat: 0.5, lng: 0.5 },
+      centroid: { lat: 0.5, lng: 0.5 },
+      interiorPoint: { lat: 0.5, lng: 2.5 },
     });
     const old = await seedLake(t, 'Canaan Street Lake', { centroid: { lat: 0.5, lng: 2.5 } });
     const nowhere = await seedLake(t, 'Far Pond', { centroid: { lat: 40, lng: 40 } });
@@ -759,13 +759,13 @@ describe('the other details', () => {
       await row(lake, { subAreaId: bay, path }),
       await row(old),
       await row(nowhere),
-      // Someone else's skate: the lake's own town, never where they set off.
       await row(lake, { subAreaId: bay, path }, someone),
     ]);
     expect(details.map((d) => (d?.type === 'activity_detected' ? d.where : d))).toEqual([
       'Mascoma Lake, Enfield, NH',
-      'West Bay · Mascoma Lake, Lebanon, NH',
-      'West Bay · Mascoma Lake, Canaan, NH',
+      'West Bay · Mascoma Lake, Enfield, NH',
+      // A track that sets off from another town changes nothing.
+      'West Bay · Mascoma Lake, Enfield, NH',
       'Canaan Street Lake, Canaan, NH',
       'Far Pond',
       'Mascoma Lake, Enfield, NH',

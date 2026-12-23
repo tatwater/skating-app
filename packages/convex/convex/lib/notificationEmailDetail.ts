@@ -74,9 +74,10 @@ export const LAST_LOOK_SCAN = 50;
 export const BOUNTY_ANSWER_SCAN = 20;
 
 /**
- * What one query may read of town boundaries to name its skates' towns, across the whole chunk. A
- * boundary is admitted at the document limit and settled at its weight (kilobytes, mostly), so this
- * holds a chunk's towns many times over; past it a skate's lake is named without its town.
+ * What one query may read to name its skates' towns, across the whole chunk: each lake once, and the
+ * boundaries around its point. A read is admitted at the document limit and settled at its weight
+ * (kilobytes, mostly), so this holds a chunk's lakes and towns with room over; past it a skate's
+ * lake is named without its town.
  */
 export const EMAIL_TOWN_BYTES = 4 * DOC_MAX;
 
@@ -152,13 +153,35 @@ export function subAreaLabel(r: Pick<Doc<'reports'>, 'subAreaName' | 'subAreaNam
 }
 
 /**
- * A per-query document memo, so a profile or a lake named by many reports is read once, and the
- * query's one budget for town boundaries.
+ * A per-query document memo, so a profile or a lake named by many reports is read once, and each
+ * lake's town, under the query's one budget for finding them.
  */
 export class DetailLoader {
-  readonly towns = new ReadBudget(EMAIL_TOWN_BYTES);
+  private readonly towns = new ReadBudget(EMAIL_TOWN_BYTES);
+  private readonly townMemo = new Map<string, Promise<string | null>>();
   private readonly memo = new Map<string, Promise<unknown>>();
   constructor(readonly ctx: QueryCtx) {}
+
+  /**
+   * **A lake's town and state, "Enfield, NH"**, at the point a report posted there takes its place
+   * from (`reportWrite`: the lake's centroid), so the invitation and the feed name the same one.
+   * Only a town: a county or a bare state says less than the lake already does.
+   */
+  town(bodyId: string): Promise<string | null> {
+    let pending = this.townMemo.get(bodyId);
+    if (!pending) {
+      pending = this.readTown(bodyId);
+      this.townMemo.set(bodyId, pending);
+    }
+    return pending;
+  }
+
+  private async readTown(bodyId: string): Promise<string | null> {
+    if (!this.towns.affordsRead('waterBody')) return null;
+    const body = await this.towns.measured('waterBody', () => this.get('waterBodies', bodyId));
+    const town = body ? await townAtPoint(this.ctx, body.centroid, this.towns) : null;
+    return town ? formatPlaceLabel({ town: town.name, state: town.state }) : null;
+  }
 
   get<
     T extends
@@ -178,30 +201,6 @@ export class DetailLoader {
     }
     return pending as Promise<Doc<T> | null>;
   }
-}
-
-/**
- * **A skate's town and state, "Enfield, NH"** — read where the report posted from it would take them,
- * so the email and the feed name the same place: the track's start, or without a track the bay's or
- * the lake's own point. Only a town: a county or a bare state says less than the lake already does.
- */
-async function townOfSkate(
-  load: DetailLoader,
-  skate: Doc<'gpsActivities'> | null,
-  bay: Doc<'waterBodySubAreas'> | null,
-  bodyId: string,
-): Promise<string | null> {
-  const start =
-    skate?.path?.type === 'LineString' ? (skate.path.coordinates as number[][])[0] : undefined;
-  let point =
-    start !== undefined ? { lat: start[1] as number, lng: start[0] as number } : bay?.centroid;
-  if (point === undefined) {
-    const body = await load.get('waterBodies', bodyId);
-    point = body?.interiorPoint ?? body?.centroid;
-  }
-  if (point === undefined) return null;
-  const town = await townAtPoint(load.ctx, point, load.towns);
-  return town ? formatPlaceLabel({ town: town.name, state: town.state }) : null;
 }
 
 /** What a reader is told about one report, or `null` when the feed's rules (and ours) keep it out. */
@@ -426,7 +425,7 @@ export async function resolveEmailDetail(
       const bayName = standingBay?.name.trim() ?? '';
       let where: string | undefined;
       if (view.body) {
-        const town = await townOfSkate(load, mine, standingBay, view.body.id);
+        const town = await load.town(view.body.id);
         const lake = bayName ? `${bayName} · ${view.body.name}` : view.body.name;
         where = town !== null ? `${lake}, ${town}` : lake;
       }

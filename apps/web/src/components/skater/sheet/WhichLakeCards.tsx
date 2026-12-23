@@ -37,6 +37,7 @@ export function WhichLakeCards({
   googlePhotos,
   search,
   watch,
+  headingId,
 }: {
   /** 1 for the Post's first Report ("First"), 2+ for another ("Report 2"). */
   ordinal: number;
@@ -50,6 +51,8 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
+  /** The heading's id, so the pane around it can take its name from it. */
+  headingId?: string;
   /**
    * The watch's card, when the slot is mounted: given the GPX card (for someone with no watch
    * connected) and the GPX import as a foot line (for someone with one), it returns the `page` with
@@ -126,7 +129,10 @@ export function WhichLakeCards({
             {ordinal > 1 ? `Report ${ordinal}` : 'First'}
           </span>
         )}
-        <h2 className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp">
+        <h2
+          id={headingId}
+          className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp"
+        >
           {connected && ordinal === 1 ? WATCH_CARD_WORDS.quickStart : 'Which lake?'}
         </h2>
       </div>

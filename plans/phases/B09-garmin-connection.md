@@ -1079,7 +1079,8 @@ schema change, no server code, no decision numbers.
 `useWatchRow.ts`, the row in `ReportingSection.tsx`), `skater/auth/WatchCallback.tsx` and
 `routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesCard.tsx`,
 `watchSkateDoor.ts`, `skateSheetOpened.ts`, `useSkateCredit.ts`, the skate door in
-`ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx`,
+`ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx` (now
+`components/skater/map/TrackKey.tsx`, §24),
 `components/admin/people/person/watchInvite.ts`, and the words in `lib/watchWords.ts` and
 `lib/watchConnection.ts`. The Garmin Connect app tile is `assets/brands/gc-app-tile_@480.png`.
 
@@ -1231,9 +1232,8 @@ no new decision. Where an earlier section describes a screen differently, this o
   and was dropped, so the depth legend, *Latest imagery*, the credits and *Back to the Northeast*
   fell to where they stood in the page. The length is now `--map-foot-room`, and the stories assert
   the bottom edge. This one is live for everyone, not behind the watch flags.
-- **No lake serves a town.** The invitation finds it from the town boundaries, at the start of the
-  skater's own track (else a point in the bay or the lake), as a posted report's place is found. With
-  no town there, or past the read budget for one email, the lake stands alone. The lake page's own
+- **No lake serves a town.** The invitation finds it from the town boundaries at the lake's centroid,
+  where a report posted there takes its place from, so the two name the same town. With no town there, or past the read budget for one email, the lake stands alone. The lake page's own
   header still names only the state, where the mockup has the town.
 - **Lengths of time.** The watch card writes *2 h*, as the mockups do. The feed, the report page, the
   phone and the console write *2h*; the mockups' feed and report page have the space, and the review

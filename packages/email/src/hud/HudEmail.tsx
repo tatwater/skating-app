@@ -354,7 +354,9 @@ function Head_({ spec }: { spec: HudSpec }) {
           {spec.bylineTail ? (
             <>
               {' · '}
-              <span style={{ color: P.fg }}>{spec.bylineTail}</span>
+              <span className="gl-fg" style={{ color: P.fg }}>
+                {spec.bylineTail}
+              </span>
             </>
           ) : null}
         </p>

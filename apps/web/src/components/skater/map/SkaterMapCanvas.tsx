@@ -335,6 +335,7 @@ export default function SkaterMapCanvas() {
           break;
         }
         case 'id':
+        case 'trackKey':
         case 'mode':
         case 'dock':
           // Read straight off the spec by the React tree below.
