@@ -15,6 +15,7 @@ import {
   GROUP_POST_ACCIDENT_THIN_ICE,
   GROUP_POST_ACCIDENT_TWO_LAKES,
   GROUP_POST_ACCIDENT_WHO,
+  GROUP_POST_ONE_LAKE,
   GROUP_POST_SPARSE,
   GROUP_POST_THIN_ICE,
   GROUP_POST_TWO_LAKES,
@@ -152,6 +153,30 @@ describe('its words', () => {
     );
   });
 
+  it('says someone was on the ice only when they were', () => {
+    const one = GROUP_POST_ONE_LAKE;
+    const seen = (observedFrom?: GroupPostSection['observedFrom']) =>
+      groupPostByline({
+        ...one,
+        sections: [
+          {
+            ...(one.sections[0] as GroupPostSection),
+            lake: 'Example Pond',
+            start: at(7, 15),
+            end: at(8, 40),
+            ...(observedFrom !== undefined ? { observedFrom } : {}),
+          },
+        ],
+      });
+    const when = 'Wed, Dec 16, 7:15–8:40 am';
+    expect(seen()).toBe(`${one.author} was on Example Pond on ${when}`);
+    expect(seen('on_ice')).toBe(`${one.author} was on Example Pond on ${when}`);
+    expect(seen('shore')).toBe(`${one.author} saw Example Pond from shore on ${when}`);
+    expect(seen('secondhand')).toBe(
+      `${one.author} passed along a report on Example Pond from ${when}`,
+    );
+  });
+
   it('says how many lakes and over which days', () => {
     const two = GROUP_POST_TWO_LAKES;
     const s0 = two.sections[0] as GroupPostSection;
@@ -166,6 +191,10 @@ describe('its words', () => {
     const many = Array.from({ length: 11 }, (_, i) => ({ ...s0, lake: `Pond ${i}` }));
     expect(groupPostByline({ ...two, sections: many })).toBe(
       'Pat Lacasse was on 11 lakes on Wed, Dec 16',
+    );
+    // Seen another way on even one of them: nobody is said to have been on that one.
+    expect(groupPostByline({ ...two, sections: [s0, { ...s1, observedFrom: 'shore' }] })).toBe(
+      'Pat Lacasse reported on two lakes on Wed, Dec 16',
     );
     expect(groupPostMeta({ ...two, sections: [{ ...s0, start: undefined }] })).toEqual([
       'WED 16 DEC 2026',

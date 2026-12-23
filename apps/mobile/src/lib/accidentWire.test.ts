@@ -269,6 +269,22 @@ describe('the spot, put on the map now', () => {
     expect(sent('hazards:create')).toMatchObject([{ geometry: { coordinates: [-72.5, 44.2] } }]);
   });
 
+  it('refused with the post, then moved: posting again sends where it is now', async () => {
+    phone.refuse.set('hazards:create', new ConvexError('That spot is on land.'));
+    phone.refuse.set('posts:create', new ConvexError('Not now.'));
+    await sheetWithSpot();
+    await postSheet(openSheet(), NOW);
+    expect(state()).toBe('refused');
+    phone.refuse.clear();
+    phone.calls.length = 0;
+    keepDrawnSpot(first().id, ELSEWHERE);
+    expect(state()).toBe('drawn');
+    expect(listHazardItems()).toEqual([]);
+    expect(await postSheet(openSheet(), NOW)).toMatchObject({ kind: 'posted' });
+    expect(sent('hazards:create')).toMatchObject([{ geometry: { coordinates: [-72.5, 44.2] } }]);
+    expect(posted()[0]?.attachHazardIds).toEqual(['hz-1']);
+  });
+
   it('can go before the lake is named, and finds it from where it is', async () => {
     phone.offline = true;
     await door({ accident: '1' });

@@ -3710,6 +3710,8 @@ export default defineSchema({
     createdAt: v.number(),
     /** Staff took it out of the strip, and off its lake's page. An edit doesn't bring it back. */
     hiddenAt: v.optional(v.number()),
+    /** Written as it runs out, so a page left open is told (`accidents.endNotice`). Nothing reads it. */
+    endedAt: v.optional(v.number()),
   })
     .index('by_expires', ['expiresAt'])
     .index('by_report', ['reportId']),

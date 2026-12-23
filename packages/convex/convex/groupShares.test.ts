@@ -880,7 +880,7 @@ describe('someone went through the ice (D503)', () => {
     rescue: { text: 'The town fire department.', updatedAt: NOW },
   };
   /** A post on Crystal then Mascoma, waiting to go, with this accident on Mascoma. */
-  async function waiting(accident: Accident | undefined) {
+  async function waiting(accident: Accident | undefined, observedFrom?: 'shore') {
     // Each world starts at the same moment, however far the last one's jobs ran the clock.
     vi.setSystemTime(NOW);
     const w = await world();
@@ -890,7 +890,10 @@ describe('someone went through the ice (D503)', () => {
       title: 'What we learned',
     });
     await w.t.run((ctx) =>
-      ctx.db.patch(reportIds[1] as Id<'reports'>, accident !== undefined ? { accident } : {}),
+      ctx.db.patch(reportIds[1] as Id<'reports'>, {
+        ...(accident !== undefined ? { accident } : {}),
+        ...(observedFrom !== undefined ? { observedFrom } : {}),
+      }),
     );
     return w;
   }
@@ -934,12 +937,14 @@ describe('someone went through the ice (D503)', () => {
       expect(subject).toBe(plain.subject);
     }
     // Nor is it in what the send is handed, or in a log line.
-    const w = await waiting({ ...ACCIDENT, outcome: 'serious', outcomeShown: true });
+    const w = await waiting({ ...ACCIDENT, outcome: 'serious', outcomeShown: true }, 'shore');
     const [share] = await shares(w.t);
     const claim = await w.t.mutation(internal.groupShares.claim, {
       shareId: share?._id as Id<'groupShares'>,
     });
     expect(claim?.email.sections[1]?.accident).toEqual(ACCIDENT);
+    // Where it was seen from goes too, so the byline doesn't put someone on the ice who wasn't.
+    expect(claim?.email.sections.map((s) => s.observedFrom)).toEqual([undefined, 'shore']);
     expect(JSON.stringify(claim)).not.toMatch(/outcome|serious/);
     expect(logged.join('\n')).not.toMatch(/outcome:|serious|hurt/);
   });

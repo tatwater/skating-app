@@ -11,16 +11,22 @@ import {
   accidentStrip,
   bandForCoord,
   type FeedCardData,
-  GROUP_SHARE_TIME_ZONE,
   isFavoriteReport,
   validateAccident,
   viewerDriveTime,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import {
+  internalMutation,
+  type MutationCtx,
+  mutation,
+  type QueryCtx,
+  query,
+} from './_generated/server';
 import {
   accidentHappenedAt,
+  endAccidentNotice,
   hideAccidentNotice,
   inAccidentStrip,
   promotedAccidents,
@@ -29,7 +35,7 @@ import { typed, writeAudit } from './lib/audit';
 import { getCurrentProfile, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './lib/feedCards';
-import { lakeTimeZone } from './lib/lakeTimeZone';
+import { lakeClock, lakeTimeZone } from './lib/lakeTimeZone';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { signedOut } from './lib/signedIn';
@@ -124,8 +130,17 @@ export const forBody = query({
       reportId: newest._id,
       ...(newest.accident.at !== undefined ? { at: newest.accident.at } : {}),
       skateEndTime: newest.skateEndTime,
-      timeZone: GROUP_SHARE_TIME_ZONE,
+      timeZone: await lakeClock(ctx, lake),
     };
+  },
+});
+
+/** A notice has run out (`lib/accidentNotices`): written, so every page still showing it reads again. */
+export const endNotice = internalMutation({
+  args: { id: v.id('accidentNotices') },
+  handler: async (ctx, { id }): Promise<null> => {
+    await endAccidentNotice(ctx, id, Date.now());
+    return null;
   },
 });
 

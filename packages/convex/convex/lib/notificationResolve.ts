@@ -23,7 +23,6 @@
 
 import {
   type BountyNear,
-  GROUP_SHARE_TIME_ZONE,
   HAZARD_LIFECYCLE_PHASES,
   type HazardLifecyclePhase,
   type NotificationActors,
@@ -37,6 +36,7 @@ import {
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { publicAuthor } from './authorView';
+import { lakeClock } from './lakeTimeZone';
 
 // ── Payload parsing ──────────────────────────────────────────────────────────────────────────────
 
@@ -260,6 +260,7 @@ export function parsePayload(
 /** A per-page document memo: each id is read once no matter how many rows reference it. */
 class Loader {
   private readonly memo = new Map<string, Promise<unknown>>();
+  private readonly clocks = new Map<string, Promise<string>>();
   constructor(private readonly ctx: QueryCtx) {}
 
   get<
@@ -282,6 +283,16 @@ class Loader {
       this.memo.set(key, pending);
     }
     return pending as Promise<Doc<T> | null>;
+  }
+
+  /** The clock on one lake (`lakeClock`), read once however many rows are about it. */
+  clockOf(waterBodyId: string): Promise<string> {
+    let pending = this.clocks.get(waterBodyId);
+    if (!pending) {
+      pending = this.get('waterBodies', waterBodyId).then((body) => lakeClock(this.ctx, body));
+      this.clocks.set(waterBodyId, pending);
+    }
+    return pending;
   }
 }
 
@@ -492,7 +503,7 @@ async function resolveOne(
           ...(accident?.at !== undefined ? { at: accident.at } : {}),
           skateEndTime: report?.skateEndTime ?? row.createdAt,
         },
-        timeZone: GROUP_SHARE_TIME_ZONE,
+        timeZone: await load.clockOf(payload.waterBodyId),
       };
     }
     case 'digest': {

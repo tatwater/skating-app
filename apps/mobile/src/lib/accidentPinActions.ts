@@ -27,15 +27,21 @@ import { getSheet, updateSheet } from './sheetStore';
 
 /**
  * The spot as the map's draw hands it back. Not once it is waiting to send or on the map: that pin is
- * the one people are warned by, and a sheet that said it moved would be wrong about it.
+ * the one people are warned by, and a sheet that said it moved would be wrong about it. One the server
+ * refused gives up its row, so *Post* sends where it was moved to and not where it was.
  */
 export function keepDrawnSpot(reportId: string, shape: HazardShape): void {
+  const report = getSheet()?.reports.find((r) => r.id === reportId);
+  const was = report && accidentSpotOf(report.sheet);
+  if (was && 'pinId' in was && !isHazardSending(was.pinId)) {
+    if (accidentPinState(was, getHazardItem(was.pinId)) === 'refused') deleteHazardItem(was.pinId);
+  }
   updateSheet((post) =>
     updateReport(post, reportId, (r) => {
       const spot = accidentSpotOf(r.sheet);
       const row = spot && 'pinId' in spot ? getHazardItem(spot.pinId) : null;
       const state = accidentPinState(spot, row);
-      return state === 'waiting' || state === 'onMap'
+      return state === 'waiting' || state === 'onMap' || state === 'refused'
         ? r
         : { ...r, sheet: drawAccidentSpot(r.sheet, shape, randomUUID) };
     }),

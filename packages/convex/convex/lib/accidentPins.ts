@@ -55,12 +55,13 @@ export async function followAccident(
 /**
  * A pin put on the map before it was attached may have been folded into another since: someone else's, which
  * the report can't take, or one of the author's own. The author's marked pin underneath still belongs to
- * the report, so it takes the report's time and the mark goes if the report does.
+ * the report, so it takes the report's time and the mark goes if the report does. Only one on the report's
+ * own lake, as with any pin a report takes (`isBundleableHazard`).
  */
 export async function claimFoldedMarks(
   ctx: MutationCtx,
   ids: readonly Id<'hazards'>[],
-  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId' | 'waterBodyId'>,
 ): Promise<void> {
   for (const id of ids) {
     const sent = await ctx.db.get(id);
@@ -72,6 +73,7 @@ export async function claimFoldedMarks(
     for (const pin of [sent, ...folded]) {
       if (
         pin.createdByUserId === report.authorId &&
+        pin.waterBodyId === report.waterBodyId &&
         pin.mergedIntoHazardId !== undefined &&
         pin.originReportId === undefined &&
         pin.wentThroughAt !== undefined

@@ -19,6 +19,7 @@ import {
   rowsOf,
   SQUARE,
   seedBay,
+  seedClock,
   seedLake,
   seedPerson,
   type T,
@@ -599,6 +600,29 @@ describe('once an accident', () => {
     expect(isSameAccident({ skateEndTime: lateFriday }, { skateEndTime: OFF_ICE }, 'UTC')).toBe(
       true,
     );
+  });
+
+  test('the day is the lake’s own, where its clock is known, and the alert says it in that', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    await seedClock(t, lake, 'America/Los_Angeles');
+    const fan = await seedPerson(t, 'fan');
+    await favorite(fan, lake);
+    // 11 PM on Friday there, which is 2 AM on Saturday in Vermont; then Saturday morning.
+    const one = await post(await seedPerson(t, 'Pat'), lake, {
+      skateEndTime: Date.UTC(2027, 0, 16, 7),
+    });
+    await settled(t, one);
+    const two = await post(await seedPerson(t, 'Sam'), lake, {});
+    expect(await settled(t, two)).toBe('sent');
+    const { page } = await fan.as.query(api.notifications.list, {
+      paginationOpts: { numItems: 20, cursor: null },
+      knows: ['accident_report'],
+    } as never);
+    expect(page.map((n) => (n as { timeZone?: string }).timeZone)).toEqual([
+      'America/Los_Angeles',
+      'America/Los_Angeles',
+    ]);
   });
 
   test('a first report since taken down, or with the section since taken out, still counts', async () => {

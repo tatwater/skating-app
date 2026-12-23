@@ -14,12 +14,13 @@ import {
   post,
   reportOf,
   seedBay,
+  seedClock,
   seedLake,
   seedPerson,
   type T,
   WENT_IN,
 } from '../test/accidentFixtures';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { ACCIDENT_NOTICES_READ } from './lib/accidentNotices';
 
@@ -132,6 +133,32 @@ describe('the strip', () => {
     expect(await strip(reader)).toEqual([]);
   });
 
+  test('a write as it runs out, so a page left open is told; an end since moved waits for its own', async () => {
+    const { t, lake, author } = await world();
+    const id = await post(author, lake, { skateEndTime: OFF_ICE - 6 * HOUR });
+    const [row] = await notices(t);
+    const first = row?.expiresAt as number;
+    await edit(author, id, { accident: WENT_IN, skateEndTime: OFF_ICE });
+    const second = (await notices(t))[0]?.expiresAt as number;
+    expect(second).toBe(first + 6 * HOUR);
+    const due = (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
+      .filter((s) => s.name === 'accidents:endNotice')
+      .map((s) => s.scheduledTime);
+    expect(due).toEqual([first, second]);
+    const end = () =>
+      t.mutation(internal.accidents.endNotice, { id: row?._id as Id<'accidentNotices'> });
+    vi.setSystemTime(first);
+    await end();
+    expect((await notices(t))[0]).not.toHaveProperty('endedAt');
+    vi.setSystemTime(second);
+    await end();
+    expect((await notices(t))[0]).toMatchObject({ endedAt: second });
+    // One cleared away by then has nothing to say.
+    await t.run((ctx) => ctx.db.delete(row?._id as Id<'accidentNotices'>));
+    await end();
+    expect(await notices(t)).toEqual([]);
+  });
+
   test('added by an edit it starts then; an edited skate time moves its end; more than a week on, nothing', async () => {
     const { t, lake, author, reader } = await world();
     const id = await post(author, lake, { accident: undefined });
@@ -234,6 +261,9 @@ describe('a lake’s line', () => {
       skateEndTime: NOW - 30 * HOUR,
       timeZone: 'America/New_York',
     });
+    // A western lake's late evening is told as that evening.
+    await seedClock(t, lake, 'America/Los_Angeles');
+    expect(await line(reader, lake)).toMatchObject({ timeZone: 'America/Los_Angeles' });
     const known = await post(author, lake, at(NOW - 5 * HOUR));
     expect(await line(reader, lake)).toMatchObject({ reportId: known, at: NOW - 5 * HOUR });
     // By a lake since merged into this one, and by nothing that isn't a lake any more.

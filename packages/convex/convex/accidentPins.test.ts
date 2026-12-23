@@ -359,6 +359,21 @@ describe('two pins folded into one', () => {
     expect((await shown(reader, lake, survivor._id)).wentThroughAt).toBeUndefined();
   });
 
+  test('a folded pin on another lake is left alone, on a create or an edit', async () => {
+    const { t, lake, author, reader } = await world();
+    const elsewhere = await seedLake(t, 'Sample Pond');
+    const first = await drop(reader, elsewhere, { wentThroughAt: undefined });
+    expect(await drop(author, elsewhere, {}, 5)).toBe(first);
+    const reportId = await post(author, lake, { attachHazardIds: [first] });
+    await edit(author, reportId, { accident: WENT_IN, attachHazardIds: [first] });
+    const [, loser] = await survivorAndLoser(t);
+    expect(loser.originReportId).toBeUndefined();
+    expect(loser.wentThroughAt).toBe(AT);
+    await edit(author, reportId, { accident: null });
+    expect(await shown(reader, elsewhere, first)).toMatchObject({ wentThroughAt: AT });
+    expect(await shown(reader, elsewhere, first)).not.toHaveProperty('wentThroughReportId');
+  });
+
   test('a bay’s list keeps the mark of a pin folded in from outside it', async () => {
     const { t, lake, author, reader } = await world();
     const bay = await seedBay(t, lake, reader.id);

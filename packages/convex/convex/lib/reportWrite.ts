@@ -450,7 +450,11 @@ export async function attachHazardsOnEdit(
     report.waterBodyId,
   );
   // All of them: a pin dropped just now can have been folded into one the Report already has.
-  await claimFoldedMarks(ctx, sent, { _id: report._id, authorId: profile._id });
+  await claimFoldedMarks(ctx, sent, {
+    _id: report._id,
+    authorId: profile._id,
+    waterBodyId: report.waterBodyId,
+  });
   return attached;
 }
 
@@ -663,7 +667,11 @@ export async function createReportRow(
     body._id,
   );
   // A pin already on the map takes the report's time too, now it belongs to one (D503).
-  await claimFoldedMarks(ctx, attachHazardIds, { _id: reportId, authorId: profile._id });
+  await claimFoldedMarks(ctx, attachHazardIds, {
+    _id: reportId,
+    authorId: profile._id,
+    waterBodyId: body._id,
+  });
   if (n.accident !== undefined) await followAccident(ctx, reportId, wentThroughAt, now);
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —

@@ -29,6 +29,7 @@ import {
   accidentWhen,
   endIsAccidentTime,
   listWords,
+  type ObservedFrom,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
@@ -62,6 +63,8 @@ export interface GroupPostSection {
   start?: number;
   /** When they got off. */
   end: number;
+  /** Where the author saw it from. Absent is on the ice. */
+  observedFrom?: ObservedFrom;
   /** The author's calls: who it's for ("Experienced only") and how it skated ("Good"). */
   calls: { who?: string; rating?: string };
   /** The map image, when one was drawn. */
@@ -310,13 +313,14 @@ const NUMBER_WORDS = [
  * The byline: one report, "Pat Lacasse was on Example Pond on Tue, Dec 16, 7:15–8:40 am"; more, "Pat
  * Lacasse was on two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
  * With no time given, its day alone. *Was on*, never *skated*: whoever reports may have walked or fished.
+ * Someone who saw it from shore, or is passing it along, is never said to have been on it.
  */
 export function groupPostByline(input: GroupPostInput): string {
   const first = input.sections[0] as GroupPostSection;
   const day = dayFormat(input.timeZone).format(first.start ?? first.end);
   if (input.sections.length === 1) {
-    const wasOn = `${input.author} was on ${first.lake} on ${day}`;
-    return untimed(first) ? wasOn : `${wasOn}, ${sectionTime(first, input.timeZone)}`;
+    const saw = `${input.author} ${sawWords(first)} ${day}`;
+    return untimed(first) ? saw : `${saw}, ${sectionTime(first, input.timeZone)}`;
   }
   const lakes = new Set(input.sections.map((s) => s.lake)).size;
   const n = input.sections.length;
@@ -324,9 +328,21 @@ export function groupPostByline(input: GroupPostInput): string {
   const words = lakes === n ? what : `${what} ${NUMBER_WORDS[n] ?? n} times`;
   const last = input.sections[n - 1] as GroupPostSection;
   const lastDay = dayFormat(input.timeZone).format(last.end);
+  // One of them seen another way leaves only what is true of them all.
+  const did = input.sections.every(onTheIce) ? 'was on' : 'reported on';
   return lastDay === day
-    ? `${input.author} was on ${words} on ${day}`
-    : `${input.author} was on ${words}, ${day} to ${lastDay}`;
+    ? `${input.author} ${did} ${words} on ${day}`
+    : `${input.author} ${did} ${words}, ${day} to ${lastDay}`;
+}
+
+const onTheIce = (section: GroupPostSection) =>
+  section.observedFrom === undefined || section.observedFrom === 'on_ice';
+
+/** What the author did there, up to the day: "was on Example Pond on". */
+function sawWords(section: GroupPostSection): string {
+  if (section.observedFrom === 'shore') return `saw ${section.lake} from shore on`;
+  if (section.observedFrom === 'secondhand') return `passed along a report on ${section.lake} from`;
+  return `was on ${section.lake} on`;
 }
 
 /**

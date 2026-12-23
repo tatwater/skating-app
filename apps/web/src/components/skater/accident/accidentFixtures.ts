@@ -19,8 +19,11 @@ import { accidentStory } from './accidentStoryModel';
 
 export const ZONE = 'America/New_York';
 const HOUR = 3_600_000;
-/** Off the ice yesterday afternoon, by the boards' clock. */
-export const OFF_ICE = BOARD_NOW - 22 * HOUR;
+/**
+ * Off the ice at 2 PM at the lake, the day before the boards' noon. An exact instant, since the boards'
+ * noon is the machine's own and the clock somebody types is the lake's.
+ */
+export const OFF_ICE = Date.UTC(2027, 0, 15, 19);
 /** In the water about an hour before that. */
 export const WENT_IN = OFF_ICE - HOUR;
 

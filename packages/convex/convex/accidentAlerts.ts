@@ -10,7 +10,6 @@ import {
   bandForCoord,
   bandWithinRadius,
   type DriveTimeBand,
-  GROUP_SHARE_TIME_ZONE,
   isActive,
   isDriveTimeBand,
   isSameAccident,
@@ -22,6 +21,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import { accidentHappenedAt } from './lib/accidentNotices';
+import { lakeClock } from './lib/lakeTimeZone';
 import { recipientWants } from './lib/notificationQueue';
 import { favoritedReport } from './notifications';
 import { subAreaDriveCoordFor } from './subAreas';
@@ -55,11 +55,10 @@ async function alreadyTold(ctx: MutationCtx, report: Doc<'reports'>): Promise<bo
     )
     .order('desc')
     .take(SENT_ALERTS_READ);
-  return sent.some(
-    (other) =>
-      other._id !== report._id &&
-      isSameAccident(momentOf(report), momentOf(other), GROUP_SHARE_TIME_ZONE),
-  );
+  const others = sent.filter((other) => other._id !== report._id);
+  if (others.length === 0) return false;
+  const timeZone = await lakeClock(ctx, await ctx.db.get(report.waterBodyId));
+  return others.some((other) => isSameAccident(momentOf(report), momentOf(other), timeZone));
 }
 
 /**

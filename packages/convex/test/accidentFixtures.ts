@@ -8,6 +8,7 @@ import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { api, internal } from '../convex/_generated/api';
 import type { Doc, Id } from '../convex/_generated/dataModel';
+import { bodyWeatherCell } from '../convex/lib/sampling';
 import schema from '../convex/schema';
 
 /**
@@ -106,6 +107,26 @@ export async function seedLake(
       ...over,
     }),
   );
+}
+
+/** Put a lake on this clock, as the weather filed for it says. */
+export async function seedClock(t: T, lake: Id<'waterBodies'>, timeZone: string): Promise<void> {
+  await t.run(async (ctx) => {
+    const body = await ctx.db.get(lake);
+    if (body === null) throw new Error('no such lake');
+    await ctx.db.insert('weatherDays', {
+      cellKey: bodyWeatherCell(body, 'browse').key,
+      tier: 'browse',
+      dayMs: Date.UTC(2027, 0, 15),
+      localDate: '2027-01-15',
+      source: 'forecast',
+      hours: 24,
+      freezingDegreeHours: 0,
+      thawDegreeHours: 0,
+      fetchedAt: NOW,
+      timeZone,
+    });
+  });
 }
 
 /** A bay of `lake`, drawn over all of it. */

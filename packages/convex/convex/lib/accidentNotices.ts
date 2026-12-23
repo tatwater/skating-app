@@ -6,6 +6,7 @@
  */
 
 import { ACCIDENT_NEWS_MS, accidentStripUntil } from '@skating/core';
+import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { hasOpenFlag } from './openFlags';
@@ -39,7 +40,9 @@ export async function syncAccidentNotice(
   const row = await noticeOf(ctx, report._id);
   if (row) {
     const expiresAt = accidentStripUntil(report.skateEndTime, row.createdAt) ?? row.createdAt;
-    if (expiresAt !== row.expiresAt) await ctx.db.patch(row._id, { expiresAt });
+    if (expiresAt === row.expiresAt) return;
+    await ctx.db.patch(row._id, { expiresAt });
+    await endAt(ctx, row._id, expiresAt, now);
     return;
   }
   const expiresAt = added ? accidentStripUntil(report.skateEndTime, now) : null;
@@ -49,7 +52,37 @@ export async function syncAccidentNotice(
     .withIndex('by_expires', (q) => q.lt('expiresAt', now - KEPT_AFTER_MS))
     .take(CLEARED_AT_ONCE);
   for (const gone of old) await ctx.db.delete(gone._id);
-  await ctx.db.insert('accidentNotices', { reportId: report._id, expiresAt, createdAt: now });
+  const id = await ctx.db.insert('accidentNotices', {
+    reportId: report._id,
+    expiresAt,
+    createdAt: now,
+  });
+  await endAt(ctx, id, expiresAt, now);
+}
+
+/**
+ * Time passing changes no row, so a page left open would keep showing an accident past its end. A write
+ * as it runs out has the strip, the lake's line and *Recommended* read again.
+ */
+async function endAt(
+  ctx: MutationCtx,
+  id: Id<'accidentNotices'>,
+  expiresAt: number,
+  now: number,
+): Promise<void> {
+  // One already out was dropped from every read by the write that moved its end.
+  if (expiresAt > now) await ctx.scheduler.runAt(expiresAt, internal.accidents.endNotice, { id });
+}
+
+/** A row's end has come. One whose end has moved since has its own write coming. */
+export async function endAccidentNotice(
+  ctx: MutationCtx,
+  id: Id<'accidentNotices'>,
+  now: number,
+): Promise<void> {
+  const row = await ctx.db.get(id);
+  if (row === null || row.expiresAt > now) return;
+  await ctx.db.patch(id, { endedAt: now });
 }
 
 /** Could the strip still show it: its row is running, and staff haven't taken it out. */
