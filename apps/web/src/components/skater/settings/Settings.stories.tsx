@@ -996,6 +996,7 @@ const garminRow = (view: WatchRowProps['view']): WatchRowProps => ({
   connecting: false,
   disconnecting: false,
   onContinue: watchContinue,
+  onCancel: fn(),
   onDisconnect: watchDisconnect,
 });
 

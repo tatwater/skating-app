@@ -1,6 +1,6 @@
 import { silhouetteRings } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
@@ -12,7 +12,8 @@ import { LeaveDialog, SectionMeter } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
 import { SheetContainerProvider } from './sheetSlots';
-import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkatesCard';
+import { WatchConnect, WatchSoon } from './WatchConnect';
+import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
 
 /**
@@ -41,6 +42,11 @@ function Search() {
   );
 }
 
+/** The GPX import as the first card's foot draws it: its words, then the button. */
+const gpxRow = (lead: ReactNode) => (
+  <GpxImportView lead={lead} busy={false} error={null} onFile={fn()} />
+);
+
 /** 5.2 / 5.3: the cards take about two thirds of the pane, the search right under them. */
 export const WhichLake: Story = {
   render: () => (
@@ -62,8 +68,10 @@ export const WhichLake: Story = {
     const quad = canvasElement.querySelector<HTMLElement>('[data-mode="dark"]');
     await expect(quad).not.toBeNull();
     const q = within(quad as HTMLElement);
-    await expect(q.getByRole('heading', { name: 'Which lake?' })).toBeVisible();
-    await expect(q.getAllByText('Coming soon')).toHaveLength(2);
+    await expect(q.getByRole('heading', { name: 'Quick start' })).toBeVisible();
+    // The GPX import waits on its flag, in the first card's foot.
+    await expect(q.getAllByText('Coming soon')).toHaveLength(1);
+    await expect(q.getByText('Record on a different device?')).toBeVisible();
     // Square cards (only pressables round), and the search directly under them.
     const card = q.getByRole('region', { name: 'From your photos' });
     await expect(getComputedStyle(card).borderRadius).toBe('0px');
@@ -78,8 +86,12 @@ export const WhichLake: Story = {
   },
 };
 
-/** The GPX card with its flag on: the flow mounts in the drop zone (the second half's). */
-export const WhichLakeGpxOn: Story = {
+/**
+ * For someone who can't connect a watch yet: that it's coming soon, the mark as Settings' row draws
+ * it, and the GPX import at the foot. On a second Report, whose page says which one it is over the
+ * same heading.
+ */
+export const WhichLakeComingSoon: Story = {
   render: () => (
     <SkaterPair height="42rem">
       {() => (
@@ -87,9 +99,11 @@ export const WhichLakeGpxOn: Story = {
           <WhichLakeCards
             ordinal={2}
             gpxEnabled
+            gpx={gpxRow}
             photosBusy={false}
             onPhotos={fn()}
             search={<Search />}
+            watch={<WatchSoon provider="garmin" />}
           />
         </div>
       )}
@@ -98,7 +112,15 @@ export const WhichLakeGpxOn: Story = {
   play: async ({ canvasElement }) => {
     const q = within(canvasElement.querySelector('[data-mode="light"]') as HTMLElement);
     await expect(q.getByText('Report 2')).toBeVisible();
-    await expect(q.getAllByText('Coming soon')).toHaveLength(1);
+    await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+    const card = within(q.getByRole('region', { name: 'From your devices' }));
+    await expect(card.getByText('Garmin import coming soon')).toBeVisible();
+    await expect(card.getByRole('img', { name: 'Garmin' })).toBeVisible();
+    await expect(card.getByText('Record on a different device?')).toBeVisible();
+    // The GPX import is the only thing to press.
+    await expect(card.getAllByRole('button')).toEqual([
+      card.getByRole('button', { name: 'Choose a file' }),
+    ]);
   },
 };
 
@@ -205,7 +227,7 @@ const SKATES: WatchSkateListing[] = [
 /**
  * Which lake? for someone whose watch is connected (board 3): *From your devices* leads, the skates
  * not reported yet newest first, each its lake, its device, then when, and no delete; the GPX import
- * at its foot for a skate from another device. The page is headed *Quick start*, nothing over it.
+ * at its foot for a skate from another device.
  */
 export const WhichLakeFromYourWatch: Story = {
   globals: { mode: 'dark' },
@@ -218,27 +240,20 @@ export const WhichLakeFromYourWatch: Story = {
           <WhichLakeCards
             ordinal={1}
             gpxEnabled
-            gpx={<GpxImportView busy={false} error={null} onFile={fn()} />}
+            gpx={gpxRow}
             photosBusy={false}
             onPhotos={fn()}
             search={<Search />}
-            watch={({ gpxFoot, page }) =>
-              page(
-                <WatchSkatesCard
-                  skates={SKATES}
-                  now={NOW}
-                  busyId={null}
-                  onStart={fn()}
-                  shapeOf={(skate) => (
-                    <SkateShape
-                      outline={SHAPES[skate.waterBodyId ?? ''] ?? null}
-                      path={skate.path}
-                    />
-                  )}
-                  foot={gpxFoot}
-                />,
-                true,
-              )
+            watch={
+              <WatchSkatesList
+                skates={SKATES}
+                now={NOW}
+                busyId={null}
+                onStart={fn()}
+                shapeOf={(skate) => (
+                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
+                )}
+              />
             }
           />
         </div>
@@ -249,13 +264,11 @@ export const WhichLakeFromYourWatch: Story = {
     for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-theme-pair] > section')) {
       const q = within(quad);
       const card = q.getByRole('region', { name: 'From your devices' });
-      await expect(q.queryByRole('region', { name: 'From a GPX file' })).toBeNull();
       const rows = within(card).getAllByRole('listitem');
       await expect(rows).toHaveLength(3);
       await expect(rows[0]).toHaveAttribute('data-lead');
       await expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(3);
       await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
-      await expect(q.queryByText('First')).toBeNull();
       // The first row has the solid Start and no ground of its own.
       const ground = (el: Element) => getComputedStyle(el).backgroundColor;
       await expect(ground(rows[0] as HTMLElement)).toBe(ground(rows[1] as HTMLElement));
@@ -292,6 +305,142 @@ export const WhichLakeFromYourWatch: Story = {
   },
 };
 
+/** The page with the prompt in its first card, on a frame the explainer opens over. */
+function ConnectPage({ onContinue }: { onContinue: () => void }) {
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  return (
+    <div ref={setFrame} className="relative flex h-full w-[56.5rem] max-w-full">
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled
+        gpx={gpxRow}
+        photosBusy={false}
+        onPhotos={fn()}
+        search={<Search />}
+        watch={
+          <WatchConnect
+            provider="garmin"
+            busy={false}
+            onContinue={onContinue}
+            onCancel={fn()}
+            container={frame}
+          />
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * Which lake? for someone who may connect their watch and hasn't: the prompt fills the first card,
+ * the GPX import still at its foot. The maker's tile is whole, at the size Settings draws it.
+ */
+export const WhichLakeConnectYourWatch: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => <ConnectPage onContinue={fn()} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+      const card = q.getByRole('region', { name: 'From your devices' });
+      const c = within(card);
+      await expect(
+        c.getByText('Connect your Garmin watch to automatically import your activities'),
+      ).toBeVisible();
+      const name = c.getByText('Garmin Connect™');
+      await expect(getComputedStyle(name).textTransform).toBe('none');
+      const tile = c.getByRole<HTMLImageElement>('img', { name: 'Garmin Connect' });
+      await waitFor(() => expect(tile.naturalWidth).toBe(480));
+      await expect(tile.getBoundingClientRect().width).toBe(88);
+      await expect(tile.getBoundingClientRect().height).toBe(88);
+      // The whole prompt is in view at this size, and the GPX line stays under it.
+      const prompt = card.querySelector<HTMLElement>('[data-slot="watch-connect"]') as HTMLElement;
+      await expect(prompt.scrollHeight).toBeLessThanOrEqual(prompt.clientHeight);
+      await expect(c.getByText('Record on a different device?')).toBeVisible();
+      await expect(c.getByRole('button', { name: 'Choose a file' })).toBeVisible();
+      await expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight);
+    }
+  },
+};
+
+/**
+ * The prompt on the smaller panes a skater has: beside the photos on a laptop's short window it lies
+ * down, and on a tablet the cards stack and the pane scrolls. *Connect* is in view on both.
+ */
+export const WhichLakeConnectSmallPanes: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <div className="flex flex-col items-start gap-(--space-6) bg-bg">
+      <div data-pane="laptop" className="flex h-[36rem] w-[46.5rem]">
+        <ConnectPage onContinue={fn()} />
+      </div>
+      <div data-pane="tablet" className="flex h-[36rem] w-[30rem]">
+        <ConnectPage onContinue={fn()} />
+      </div>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const [name, sideBySide] of [
+      ['laptop', true],
+      ['tablet', false],
+    ] as const) {
+      const pane = must(canvasElement.querySelector<HTMLElement>(`[data-pane="${name}"]`));
+      const q = within(pane);
+      const box = (el: Element) => el.getBoundingClientRect();
+      const devices = box(q.getByRole('region', { name: 'From your devices' }));
+      const photos = box(q.getByRole('region', { name: 'From your photos' }));
+      await expect(photos.top === devices.top).toBe(sideBySide);
+      // The whole prompt fits its box, the tile whole at its own size.
+      const prompt = must(pane.querySelector<HTMLElement>('[data-slot="watch-connect"]'));
+      await expect(prompt.scrollHeight).toBeLessThanOrEqual(prompt.clientHeight);
+      await expect(prompt.scrollWidth).toBeLessThanOrEqual(prompt.clientWidth);
+      const tile = box(q.getByRole('img', { name: 'Garmin Connect' }));
+      await expect(tile.width).toBe(88);
+      const connect = box(q.getByRole('button', { name: 'Connect' }));
+      await expect(connect.left > tile.right).toBe(sideBySide);
+      await expect(connect.bottom).toBeLessThan(box(pane).bottom);
+    }
+  },
+};
+
+const continued = fn();
+
+/**
+ * *Connect* opens the explainer Settings opens, over the page; *Continue* starts the connect. Over a
+ * sheet too short for all of it, what it says scrolls and its foot stays in view.
+ */
+export const WhichLakeConnectExplainer: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <div className="h-[42rem] bg-bg">
+      <ConnectPage onContinue={continued} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    continued.mockClear();
+    const q = within(canvasElement);
+    await userEvent.click(q.getByRole('button', { name: 'Connect' }));
+    const dialog = await q.findByRole('dialog', { name: 'Bring your watch’s skates into Gli' });
+    await waitFor(() => expect(dialog).toBeVisible());
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Not now' }));
+    await waitFor(() => expect(q.queryByRole('dialog')).toBeNull());
+    await userEvent.click(q.getByRole('button', { name: 'Connect' }));
+    const again = await q.findByRole('dialog');
+    const said = again.querySelector<HTMLElement>('[data-slot="watch-explainer-body"]');
+    await expect(said?.scrollHeight).toBeGreaterThan(said?.clientHeight ?? 0);
+    const go = within(again).getByRole('button', { name: 'Continue' });
+    await expect(go.getBoundingClientRect().bottom).toBeLessThan(
+      again.getBoundingClientRect().bottom,
+    );
+    await userEvent.click(go);
+    await expect(continued).toHaveBeenCalledTimes(1);
+  },
+};
+
 /** A week of skates, more than the card holds: the last row in view fades, so the list plainly scrolls. */
 const MANY_SKATES: WatchSkateListing[] = [
   ...SKATES.slice(0, 2),
@@ -313,27 +462,20 @@ export const WhichLakeFromYourWatchLongList: Story = {
           <WhichLakeCards
             ordinal={1}
             gpxEnabled
-            gpx={<GpxImportView busy={false} error={null} onFile={fn()} />}
+            gpx={gpxRow}
             photosBusy={false}
             onPhotos={fn()}
             search={<Search />}
-            watch={({ gpxFoot, page }) =>
-              page(
-                <WatchSkatesCard
-                  skates={MANY_SKATES}
-                  now={NOW}
-                  busyId={null}
-                  onStart={fn()}
-                  shapeOf={(skate) => (
-                    <SkateShape
-                      outline={SHAPES[skate.waterBodyId ?? ''] ?? null}
-                      path={skate.path}
-                    />
-                  )}
-                  foot={gpxFoot}
-                />,
-                true,
-              )
+            watch={
+              <WatchSkatesList
+                skates={MANY_SKATES}
+                now={NOW}
+                busyId={null}
+                onStart={fn()}
+                shapeOf={(skate) => (
+                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
+                )}
+              />
             }
           />
         </div>
@@ -358,15 +500,15 @@ export const WhichLakeFromYourWatchLongList: Story = {
 /**
  * From your devices on a narrow card (a small window, or the sheet's two cards side by side on a
  * laptop): each row still names its lake, its device and its times in full, wrapping where one runs
- * long, and the GPX button drops beneath its words.
+ * long.
  */
 export const WhichLakeFromYourWatchNarrow: Story = {
   globals: { mode: 'dark' },
   render: () => (
     <SkaterPair>
       {() => (
-        <div className="w-[20rem]">
-          <WatchSkatesCard
+        <div className="w-[17.25rem]">
+          <WatchSkatesList
             skates={SKATES}
             now={NOW}
             busyId={null}
@@ -374,7 +516,6 @@ export const WhichLakeFromYourWatchNarrow: Story = {
             shapeOf={(skate) => (
               <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
             )}
-            foot={null}
           />
         </div>
       )}
@@ -399,6 +540,44 @@ export const WhichLakeFromYourWatchNarrow: Story = {
         );
         await expect(when?.scrollWidth).toBeLessThanOrEqual(when?.clientWidth ?? 0);
       }
+    }
+  },
+};
+
+const REFUSED = 'That track is from Tuesday, December 2, not the day of this report.';
+
+/**
+ * A GPX file refused, on cards as narrow as a small laptop's: why takes the row's whole width under
+ * the button, inside the card.
+ */
+export const WhichLakeGpxRefused: Story = {
+  render: () => (
+    <SkaterPair height="42rem">
+      {() => (
+        <div className="flex h-full w-[38rem] max-w-full">
+          <WhichLakeCards
+            ordinal={1}
+            gpxEnabled
+            gpx={(lead) => <GpxImportView lead={lead} busy={false} error={REFUSED} onFile={fn()} />}
+            photosBusy={false}
+            onPhotos={fn()}
+            search={<Search />}
+            watch={<WatchSoon provider="garmin" />}
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const card = within(quad).getByRole('region', { name: 'From your devices' });
+      const why = within(card).getByRole('alert');
+      const row = within(card).getByRole('group', { name: 'Import a GPX file' });
+      await expect(why.getBoundingClientRect().width).toBeCloseTo(
+        row.getBoundingClientRect().width,
+        0,
+      );
+      await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     }
   },
 };

@@ -224,14 +224,14 @@ describe('Which lake? (5.2)', () => {
   it('asks for the lake first, with the questions waiting behind it', () => {
     setSheet(blank());
     render(<Connected />);
-    expect(screen.getByRole('heading', { name: 'Which lake?' })).toBeInTheDocument();
-    // The pane goes by its heading.
-    expect(screen.getByRole('region', { name: 'Which lake?' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'From a GPX file' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+    // The pane goes by its heading; the Report's tab still asks which lake.
+    expect(screen.getByRole('region', { name: 'Quick start' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Which lake\?/ })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'From your devices' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'From your photos' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Garmin' })).toBeInTheDocument();
-    // GPX waits on its flag; Garmin is later.
-    expect(screen.getAllByText('Coming soon')).toHaveLength(2);
+    // The GPX import waits on its flag.
+    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
     // The words are live; the questions wait.
     expect(screen.getByRole('textbox', { name: 'Title' })).toBeEnabled();
   });
@@ -262,16 +262,16 @@ describe('Which lake? (5.2)', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: /Mascoma Lake/ }));
     expect(await screen.findByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Which lake?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Quick start' })).not.toBeInTheDocument();
   });
 
-  it('shows the GPX card’s mount point when the flag is on', () => {
+  it('shows the GPX import’s mount point when the flag is on', () => {
     h.flag = true;
     setSheet(blank());
     render(<Connected />);
-    const gpx = screen.getByRole('region', { name: 'From a GPX file' });
+    const gpx = screen.getByRole('region', { name: 'From your devices' });
     expect(within(gpx).getByRole('button', { name: /Choose a file/ })).toBeDisabled();
-    expect(screen.getAllByText('Coming soon')).toHaveLength(1);
+    expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
   });
 });
 
@@ -679,7 +679,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
     expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(await screen.findByRole('heading', { name: 'Which lake?' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
   });
 });
 

@@ -17,7 +17,8 @@ import { GliTile, WatchMakerTile } from './WatchTile';
  * **Before the maker's own sign-in** (board 3): what pressing *Connect* opens. Gli's icon beside the
  * maker's tile, what Gli gets, what it throws away, what other skaters see and how to stop, then
  * *Not now* or *Continue*, which mints the sign-in and leaves for the maker. The maker's trademark
- * line sits at its foot.
+ * line sits at its foot. Where the window (or the report sheet it opens over) is too short for all of
+ * it, the points scroll and the foot stays, so *Continue* is always in view.
  *
  * Props only. `onContinue` is the connect itself (`connections.begin`, then off to the maker);
  * `busy` holds *Continue* while it starts, and a refusal reaches a toast from the caller.
@@ -42,45 +43,46 @@ export function WatchExplainer({
   const e = copy.explainer;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        container={container}
-        data-slot="watch-explainer"
-        className="w-[37.5rem] overflow-y-auto"
-      >
-        <div className="flex justify-end px-(--space-3_5) pt-(--space-3_5)">
-          <DialogClose
-            aria-label="Close"
-            render={<Button variant="bare" size="icon-sm" />}
-            data-attr="watch-explainer-close"
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </DialogClose>
+      <DialogContent container={container} data-slot="watch-explainer" className="w-[37.5rem]">
+        <div data-slot="watch-explainer-body" className="min-h-0 overflow-y-auto">
+          <div className="flex justify-end px-(--space-3_5) pt-(--space-3_5)">
+            <DialogClose
+              aria-label="Close"
+              render={<Button variant="bare" size="icon-sm" />}
+              data-attr="watch-explainer-close"
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </DialogClose>
+          </div>
+          <div className="flex items-start justify-center" data-slot="watch-pair">
+            <Labeled label="Gli">
+              <GliTile />
+            </Labeled>
+            <span
+              aria-hidden
+              className="relative mt-[2.75rem] h-0 w-16 border-0 border-t border-dashed border-line2 after:absolute after:top-[-0.25rem] after:left-1/2 after:-ml-1 after:size-[0.4375rem] after:bg-acc after:content-['']"
+            />
+            <Labeled label={copy.appName}>
+              <WatchMakerTile provider={provider} />
+            </Labeled>
+          </div>
+          <DialogTitle className="px-(--space-10) pt-(--space-4_5) text-center text-[1.3125rem] leading-[1.25] font-semibold tracking-normal normal-case [text-wrap:balance]">
+            {e.title}
+          </DialogTitle>
+          <p className="m-0 px-[3rem] pt-(--space-2) text-center text-row leading-[1.55] text-fg1 [text-wrap:pretty]">
+            {e.lede}
+          </p>
+          <div className="mx-(--space-6) mt-(--space-5) flex flex-col border-0 border-t border-solid border-line">
+            <Point icon={faRoute} head={EXPLAINER_HEADS.get} body={e.get} />
+            <Point icon={faTrashCan} head={EXPLAINER_HEADS.throwAway} body={e.throwAway} />
+            <Point icon={faUser} head={EXPLAINER_HEADS.othersSee} body={e.othersSee} />
+            <Point icon={faXmark} head={EXPLAINER_HEADS.stop} body={e.stop} />
+          </div>
         </div>
-        <div className="flex items-start justify-center" data-slot="watch-pair">
-          <Labeled label="Gli">
-            <GliTile />
-          </Labeled>
-          <span
-            aria-hidden
-            className="relative mt-[2.75rem] h-0 w-16 border-0 border-t border-dashed border-line2 after:absolute after:top-[-0.25rem] after:left-1/2 after:-ml-1 after:size-[0.4375rem] after:bg-acc after:content-['']"
-          />
-          <Labeled label={copy.appName}>
-            <WatchMakerTile provider={provider} />
-          </Labeled>
-        </div>
-        <DialogTitle className="px-(--space-10) pt-(--space-4_5) text-center text-[1.3125rem] leading-[1.25] font-semibold tracking-normal normal-case [text-wrap:balance]">
-          {e.title}
-        </DialogTitle>
-        <p className="m-0 px-[3rem] pt-(--space-2) text-center text-row leading-[1.55] text-fg1 [text-wrap:pretty]">
-          {e.lede}
-        </p>
-        <div className="mx-(--space-6) mt-(--space-5) flex flex-col border-0 border-t border-solid border-line">
-          <Point icon={faRoute} head={EXPLAINER_HEADS.get} body={e.get} />
-          <Point icon={faTrashCan} head={EXPLAINER_HEADS.throwAway} body={e.throwAway} />
-          <Point icon={faUser} head={EXPLAINER_HEADS.othersSee} body={e.othersSee} />
-          <Point icon={faXmark} head={EXPLAINER_HEADS.stop} body={e.stop} />
-        </div>
-        <div className="flex items-center gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3)">
+        <div
+          data-slot="watch-explainer-foot"
+          className="flex shrink-0 items-center gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3)"
+        >
           <span className="mr-auto max-w-[18.75rem] text-[0.6875rem] leading-[1.4] text-fg3">
             {e.trademark}
           </span>

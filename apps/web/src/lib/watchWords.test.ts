@@ -19,7 +19,7 @@ describe('the watch screens’ words', () => {
       'Skates you record on your Garmin watch come into Gli, ready to start a report. Anything that isn’t on or adjacent to a lake we list, in skating season, is thrown away as it arrives. A skate only goes public if you post a report from it.',
     );
     expect(copy.explainer.throwAway).toBe(
-      'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted within 14 days.',
+      'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted after 14 days.',
     );
   });
 
@@ -28,7 +28,7 @@ describe('the watch screens’ words', () => {
     expect(copy.explainer.throwAway).toContain(
       `You have ${FRESHNESS_WINDOW_MS / day} days to write a report`,
     );
-    expect(copy.explainer.throwAway).toContain(`within ${DELIVERY_KEEP.keepMs / day} days`);
+    expect(copy.explainer.throwAway).toContain(`after ${DELIVERY_KEEP.keepMs / day} days`);
     expect(copy.explainer.othersSee).toContain(
       `Settings › Reports and tracks › ${AGGREGATE_OPT_OUT_HEADING}.`,
     );

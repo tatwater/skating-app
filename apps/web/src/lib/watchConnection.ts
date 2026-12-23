@@ -5,9 +5,9 @@
  * screens from offering what it would refuse.
  *
  * - **`soon`**: not connected and not invited (or still loading, or signed out). Settings draws
- *   today's *Coming soon* row; *Which lake?* draws today's GPX card; nothing else shows.
+ *   today's *Coming soon* row; *Which lake?*'s first card says it's coming soon too.
  * - **`ready`**: may connect now (invited, or the maker is open to everyone). Settings offers
- *   *Connect*.
+ *   *Connect*, and so does *Which lake?*, where this deployment can start one (`available`).
  * - **`connected`**: the row offers *Disconnect*, and *Which lake?* leads with the watch's skates.
  *   A connection outlives a withdrawn invitation (the server never touches one), so connected is
  *   connected whatever the list says.
@@ -21,6 +21,7 @@ import { api } from '@skating/convex/api';
 import { WATCH_MAKERS, WATCH_WORDS, type WatchMakerId } from '@skating/core';
 import { useConvexAuth, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
+import { useLastAnswer } from './lastAnswer';
 
 export type WatchConnectionStatus = NonNullable<FunctionReturnType<typeof api.connections.status>>;
 
@@ -62,6 +63,8 @@ export function useWatchConnection(provider: WatchMakerId): {
   loading: boolean;
 } {
   const { isAuthenticated } = useConvexAuth();
-  const status = useQuery(api.connections.status, isAuthenticated ? { provider } : 'skip');
-  return { view: watchView(status), status, loading: isAuthenticated && status === undefined };
+  const status = useLastAnswer(
+    useQuery(api.connections.status, isAuthenticated ? { provider } : 'skip'),
+  );
+  return { view: watchView(status), status, loading: status === undefined };
 }
