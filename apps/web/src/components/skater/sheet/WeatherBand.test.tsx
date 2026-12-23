@@ -39,6 +39,8 @@ describe('WeatherBand', () => {
         dispatch={() => {}}
       />,
     );
+    // Never "skated": a walker or an ice fisher may be the one reporting.
+    expect(screen.getByText('While you were out')).toBeInTheDocument();
     const cards = screen.getAllByRole('listitem');
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveAccessibleName('2 PM, Clear, 19°F, wind NW 8 mph');

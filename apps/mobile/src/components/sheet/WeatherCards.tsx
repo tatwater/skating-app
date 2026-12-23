@@ -49,7 +49,7 @@ export function WeatherCards({
   if (summary === null) {
     return (
       <YStack gap="1-5">
-        <SubLabel>While you skated</SubLabel>
+        <SubLabel>While you were out</SubLabel>
         <SheetHint>No archived weather for these hours yet.</SheetHint>
       </YStack>
     );
@@ -57,7 +57,7 @@ export function WeatherCards({
 
   return (
     <YStack gap="1-5">
-      <SubLabel>While you skated</SubLabel>
+      <SubLabel>While you were out</SubLabel>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <XStack>
           {cells.map((cell, i) => (
