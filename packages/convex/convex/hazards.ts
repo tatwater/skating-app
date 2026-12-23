@@ -1113,6 +1113,37 @@ export async function unmergeImpl(
   return actionId;
 }
 
+/** Keys asked about at once: a Post's Reports, each with one spot, at most a few. */
+const FILED_KEYS_READ = 20;
+
+/**
+ * The viewer's own pins already filed under these keys (D503), as `create` would answer each one's
+ * replay. A send whose answer was lost is found this way, so a sheet doesn't offer to move a spot that is
+ * on the map: `create` under the same key would hand back the pin where it was.
+ */
+export const filedUnder = query({
+  args: { idempotencyKeys: v.array(v.string()) },
+  handler: async (
+    ctx,
+    { idempotencyKeys },
+  ): Promise<{ idempotencyKey: string; hazardId: Id<'hazards'> }[]> => {
+    if (await signedOut(ctx)) return [];
+    const profile = await getCurrentProfile(ctx);
+    if (!profile) return [];
+    const filed: { idempotencyKey: string; hazardId: Id<'hazards'> }[] = [];
+    for (const idempotencyKey of idempotencyKeys.slice(0, FILED_KEYS_READ)) {
+      const pin = await ctx.db
+        .query('hazards')
+        .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', idempotencyKey))
+        .unique();
+      if (pin?.createdByUserId !== profile._id) continue;
+      const drawn = await resolveHazardSurvivor(ctx, pin._id);
+      filed.push({ idempotencyKey, hazardId: drawn?._id ?? pin._id });
+    }
+    return filed;
+  },
+});
+
 /**
  * The author's own hazards on a body that aren't yet attached to any report — the D55 auto-bundle
  * candidates, offered (pre-checked, dismissible) when they write the report for that skate.

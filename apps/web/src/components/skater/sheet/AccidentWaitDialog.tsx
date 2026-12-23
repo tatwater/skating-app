@@ -34,7 +34,7 @@ export function AccidentWaitDialog({
   /** The report is already up: there's no draft to keep, so the way back is to keep writing. */
   editing: boolean;
   canPin: boolean;
-  spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning'>;
+  spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning' | 'checking'>;
   container?: HTMLElement | null;
   onSave: () => void;
   onPost: () => void;

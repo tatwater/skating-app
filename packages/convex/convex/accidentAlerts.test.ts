@@ -671,6 +671,17 @@ describe('once an accident', () => {
     expect(out.answer).toBe('skipped');
   });
 
+  test('a first report edited since counts for what its alert said', async () => {
+    const morning = at(OFF_ICE - 5 * HOUR);
+    const gone = (_t: T, id: Id<'reports'>, author: Person) => edit(author, id, { accident: null });
+    // Five hours apart: two accidents, though the first no longer says when.
+    expect((await second(morning, at(OFF_ICE), gone)).answer).toBe('sent');
+    // And moved to the second's hour since, it is still about the morning's.
+    const moved = (_t: T, id: Id<'reports'>, author: Person) =>
+      edit(author, id, { accident: { who: ['companion'], at: OFF_ICE } });
+    expect((await second(morning, at(OFF_ICE), moved)).answer).toBe('sent');
+  });
+
   test('both posted inside the same five minutes: one', async () => {
     const t = harness();
     const lake = await seedLake(t);

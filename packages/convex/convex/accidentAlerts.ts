@@ -50,8 +50,8 @@ const momentOf = (report: Doc<'reports'>) => ({
 });
 
 /**
- * Whether an alert for this accident has already gone. A report that sent one counts whatever became of it
- * since: taken down, or with the section taken out, people were told.
+ * Whether an alert for this accident has already gone. A report that sent one counts for what it said then,
+ * whatever became of it since: taken down, edited, or with the section taken out, people were told that.
  */
 async function alreadyTold(ctx: MutationCtx, report: Doc<'reports'>): Promise<boolean> {
   const sent = await ctx.db
@@ -66,7 +66,9 @@ async function alreadyTold(ctx: MutationCtx, report: Doc<'reports'>): Promise<bo
   const others = sent.filter((other) => other._id !== report._id);
   if (others.length === 0) return false;
   const timeZone = await lakeClock(ctx, await ctx.db.get(report.waterBodyId));
-  return others.some((other) => isSameAccident(momentOf(report), momentOf(other), timeZone));
+  return others.some((other) =>
+    isSameAccident(momentOf(report), other.accidentAlertedFor ?? momentOf(other), timeZone),
+  );
 }
 
 /** Have this person's reports sent all the alerts they may in a day? */
@@ -114,7 +116,7 @@ export const decide = internalMutation({
       await ctx.db.patch(reportId, { accidentAlertSkippedAt: now });
       return 'skipped' as const;
     }
-    await ctx.db.patch(reportId, { accidentAlertedAt: now });
+    await ctx.db.patch(reportId, { accidentAlertedAt: now, accidentAlertedFor: momentOf(report) });
     await ctx.scheduler.runAfter(0, internal.accidentAlerts.fanOut, { reportId });
     return 'sent' as const;
   },

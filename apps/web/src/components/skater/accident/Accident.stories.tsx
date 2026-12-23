@@ -158,7 +158,7 @@ export const SheetBadlyHurt: Story = {
   },
 };
 
-const spot = { pick: fn(), pinNow: async () => {}, pinning: false };
+const spot = { pick: fn(), pinNow: async () => {}, pinning: false, checking: false };
 
 /** *Post* asks once more, over the sheet. */
 export const WaitDialog: Story = {

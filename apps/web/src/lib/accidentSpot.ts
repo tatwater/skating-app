@@ -69,6 +69,22 @@ export function spotIsOut(post: Pick<PostSheet, 'reports'>): boolean {
   return post.reports.some((r) => spotOf(r)?.hazardId !== undefined);
 }
 
+/**
+ * The keys of spots not known to be on the map. The server is asked about them (`hazards.filedUnder`): one
+ * may be there, sent before a reload or with its answer lost.
+ */
+export function unfiledKeys(post: Pick<PostSheet, 'reports'>): string[] {
+  return post.reports.flatMap((r) => {
+    const spot = spotOf(r);
+    return spot !== undefined && spot.hazardId === undefined ? [spot.key] : [];
+  });
+}
+
+/** What the server says is on the map already: known here from now on, as a send's own answer is. */
+export function noteFiled(pins: readonly { idempotencyKey: string; hazardId: string }[]): void {
+  for (const { idempotencyKey, hazardId } of pins) filed.set(idempotencyKey, hazardId);
+}
+
 /** Write onto the sheet the pins filed while it could take no change. The same sheet when none were. */
 export function withFiledSpots(post: PostSheet): PostSheet {
   let changed = false;

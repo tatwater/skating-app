@@ -172,7 +172,7 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
     setActiveId(accidentAt);
     setLeadAt(accidentAt);
   }, [accidentAt]);
-  const spot = useAccidentSpot();
+  const spot = useAccidentSpot(post);
   /** *You might want to wait a little* is up; answered once, it isn't asked again on a retry. */
   const [waiting, setWaiting] = useState(false);
   const waitAnswered = useRef(false);

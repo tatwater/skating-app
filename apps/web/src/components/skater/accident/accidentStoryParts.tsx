@@ -39,6 +39,7 @@ export function AccidentSheetPart({
     pick: () => setReport((r) => placeSpot(r, SPOT, () => `pin-${r.id}`)),
     place: () => {},
     pinning: false,
+    checking: false,
     pinNow: async () =>
       setReport((r) => {
         const placed = spotOf(r);

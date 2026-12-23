@@ -3565,6 +3565,14 @@ export default defineSchema({
     // When its one alert was sent: what a second report of the same accident is checked against. This, the
     // next and the staff mail's are kept if the section is removed, so putting it back tells nobody twice.
     accidentAlertedAt: v.optional(v.number()),
+    // What that alert was about, as it went: an edit since doesn't change what people were told.
+    accidentAlertedFor: v.optional(
+      v.object({
+        at: v.optional(v.number()),
+        skateEndTime: v.number(),
+        subAreaId: v.optional(v.id('waterBodySubAreas')),
+      }),
+    ),
     // When it was settled that no alert goes: another report's covered the accident, or it was a week old.
     accidentAlertSkippedAt: v.optional(v.number()),
     // When the section was last added, while its alert is undecided: only the decision lined up then counts.

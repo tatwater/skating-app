@@ -160,6 +160,7 @@ export async function servedReport(
   const {
     accident,
     accidentAlertedAt: _sent,
+    accidentAlertedFor: _about,
     accidentAlertSkippedAt: _skipped,
     accidentStaffMailed: _mailed,
     accidentAddedAt: _added,

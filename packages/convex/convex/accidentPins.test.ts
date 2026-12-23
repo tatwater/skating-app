@@ -291,6 +291,28 @@ describe('a pin dropped while editing a posted report', () => {
   });
 });
 
+describe('a pin whose answer was lost', () => {
+  test('is found by its key, by its author alone, as the pin the map draws', async () => {
+    const { t, lake, author, reader } = await world();
+    const id = await drop(author, lake, { idempotencyKey: 'key-1' });
+    const ask = (as: { query: T['query'] }, ...idempotencyKeys: string[]) =>
+      as.query(api.hazards.filedUnder, { idempotencyKeys });
+    expect(await ask(author.as, 'key-1', 'key-2')).toEqual([
+      { idempotencyKey: 'key-1', hazardId: id },
+    ]);
+    expect(await ask(reader.as, 'key-1')).toEqual([]);
+    expect(await ask(t, 'key-1')).toEqual([]);
+    expect(await ask(t.withIdentity({ subject: 'newcomer' }), 'key-1')).toEqual([]);
+    const first = await drop(reader, await seedLake(t, 'Sample Pond'), {});
+    const under = await t.run(async (ctx) => {
+      await ctx.db.patch(id, { mergedIntoHazardId: first });
+      return ctx.db.get(id);
+    });
+    expect(under?.mergedIntoHazardId).toBe(first);
+    expect(await ask(author.as, 'key-1')).toEqual([{ idempotencyKey: 'key-1', hazardId: first }]);
+  });
+});
+
 describe('two pins folded into one', () => {
   const survivorAndLoser = async (t: T): Promise<[Doc<'hazards'>, Doc<'hazards'>]> => {
     const pins = await allPins(t);

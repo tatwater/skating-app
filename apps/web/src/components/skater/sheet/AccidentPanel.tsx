@@ -430,7 +430,7 @@ export function SpotActions({
 }: {
   report: SheetReport;
   offerNow: boolean;
-  spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning'>;
+  spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning' | 'checking'>;
 }) {
   const placed = spotOf(report);
   if (placed?.hazardId !== undefined) {
@@ -467,7 +467,7 @@ export function SpotActions({
         <Button
           size="sm"
           data-attr="accident-pick-spot"
-          disabled={spot.pinning}
+          disabled={spot.pinning || (placed !== undefined && spot.checking)}
           onClick={() => spot.pick(report.id)}
         >
           <FontAwesomeIcon icon={faLocationDot} aria-hidden="true" />

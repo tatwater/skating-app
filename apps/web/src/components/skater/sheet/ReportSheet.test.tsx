@@ -14,7 +14,7 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { spotOf } from '@/lib/accidentSpot';
+import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import {
@@ -1210,6 +1210,28 @@ describe('someone went through the ice (D503)', () => {
     });
     expect(spotOf(first())).toMatchObject({ coord: { lat: 43.65, lng: -72.15 } });
     expect(spotOf(first())?.hazardId).toBeUndefined();
+  });
+
+  it('a spot that got there with its answer lost is found, and isn’t offered to move', async () => {
+    const start = wentIn({ who: ['me'] });
+    const [r, ...rest] = start.reports;
+    const sent = withSpot(r as PostSheet['reports'][number], {
+      coord: { lat: 43.65, lng: -72.15 },
+      key: 'k-lost',
+    });
+    setSheet({ ...start, reports: [sent, ...rest] });
+    const { rerender } = render(<Connected />);
+    const move = () => screen.queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot });
+    // Until the server has said, it can't be moved: the same key would answer with where it was.
+    expect(move()).toBeDisabled();
+    h.queries.set('hazards:filedUnder', []);
+    rerender(<Connected />);
+    expect(move()).toBeEnabled();
+    h.queries.set('hazards:filedUnder', [{ idempotencyKey: 'k-lost', hazardId: 'h-9' }]);
+    rerender(<Connected />);
+    expect(await screen.findByText(ACCIDENT_QUESTIONS.pinned)).toBeInTheDocument();
+    expect(move()).toBeNull();
+    expect(spotOf(first())).toMatchObject({ hazardId: 'h-9' });
   });
 
   it('leaving after the spot went up asks, since the pin stays', async () => {
