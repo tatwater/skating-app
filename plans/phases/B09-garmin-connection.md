@@ -1394,8 +1394,7 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
   square, heading and line, and *Search by lake name…* in the field. All three stack on a narrow pane,
   evenly spaced.
 - **_Someone went through the ice_ is not on *Quick start*** (D503; the founder's ruling, 2026-12-23). A
-  row for it had come in under the search. It is asked in the form alone, under *How was it?*, and the
-  lake page's own button still opens the sheet on that section, the 911 line in view.
+  row for it had come in under the search. It is asked in the form alone, under *How was it?*.
 - **The report sheet covers the top bar.** Its window has one gap above and below, 20 px, where its top
   edge used to clear the bar; the sides are as they were, and a phone still gives it the whole screen.
   The hazard sheet opened from a lake's page sits in the same window (`sheetFrame.ts`), so it moved too.

@@ -2,7 +2,7 @@ import { openPostSheet, type PostSheet, postSheetForEdit, sheetReducer } from '@
 import type { ConvexReactClient } from 'convex/react';
 import { describe, expect, it, vi } from 'vitest';
 import { spotOf } from './accidentSpot';
-import { addAccident, joinAccident, openWebDoor, restoreMatchesDoor } from './sheetDoors';
+import { addAccident, openWebDoor, restoreMatchesDoor } from './sheetDoors';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -158,7 +158,7 @@ describe('restoreMatchesDoor', () => {
   });
 });
 
-describe('Someone went through the ice, as a door', () => {
+describe('an edit of a report that says someone went through the ice', () => {
   const ACCIDENT = { who: ['companion'], at: NOW, outcome: 'hurt', whyWeak: ['current'] };
   const bbox = { minLat: 43.6, maxLat: 43.8, minLng: -72.4, maxLng: -72.2 };
   const editing = (pins: Record<string, unknown>) =>
@@ -183,20 +183,7 @@ describe('Someone went through the ice, as a door', () => {
       }),
     }) as unknown as ConvexReactClient;
 
-  it('opens a new report on that section, on the lake or before there is one', async () => {
-    const convex = fakeConvex({ body: { available: true, body: { name: 'Example Pond' } } });
-    const onLake = await openWebDoor(convex, { body: 'wb1', accident: true }, false, NOW);
-    const sheet = onLake?.reports[0]?.sheet;
-    expect(onLake?.reports[0]?.bodyName).toBe('Example Pond');
-    expect(sheet?.waterBodyId).toBe('wb1');
-    expect(sheet?.scalars).toMatchObject({ accident: { who: [] }, showPutIn: false });
-    expect(Object.values(sheet?.collapsed ?? {}).every(Boolean)).toBe(true);
-    const anywhere = await openWebDoor(convex, { accident: true }, undefined, NOW);
-    expect(anywhere?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
-    expect(anywhere?.reports[0]?.sheet.waterBodyId).toBeUndefined();
-  });
-
-  it('an edit carries what was told, and knows the spot already on the map', async () => {
+  it('carries what was told, and knows the spot already on the map', async () => {
     const convex = editing({
       'h-gone': new Error('offline'),
       'h-other': { bbox },
@@ -211,78 +198,23 @@ describe('Someone went through the ice, as a door', () => {
     expect(spot?.coord.lng).toBeCloseTo(-72.3);
   });
 
-  it('an edit with no such pin has no spot yet', async () => {
+  it('has no spot yet with no such pin', async () => {
     const post = await openWebDoor(editing({ 'h-other': { bbox } }), { edit: 'rep-1' }, true, NOW);
     expect(spotOf(post?.reports[0] as PostSheet['reports'][number])).toBeUndefined();
   });
-
-  it('keeps a draft somebody has written in, and replaces one nobody has', () => {
-    const post = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint);
-    expect(restoreMatchesDoor({ ...post, dirty: true }, { accident: true })).toBe(true);
-    expect(restoreMatchesDoor(post, { body: 'wb1', accident: true })).toBe(false);
-  });
 });
 
-describe('joining a report already going', () => {
-  const on = (waterBodyId?: string): PostSheet =>
-    openPostSheet(
-      'body',
-      waterBodyId === undefined ? {} : { waterBodyId, bodyName: `Lake ${waterBodyId}` },
-      NOW,
-      mint,
-    );
-  const door = async (body?: string) =>
-    (await openWebDoor(
-      fakeConvex({ body: { available: true, body: { name: 'Example Pond' } } }),
-      { ...(body === undefined ? {} : { body }), accident: true },
-      undefined,
-      NOW,
-    )) as PostSheet;
-
-  it('adds the section to the report on that lake, and keeps everything in it', async () => {
-    const kept = { ...on('wb1'), title: 'A long day' };
-    const joined = joinAccident(kept, await door('wb1'));
-    expect(joined).toMatchObject({ reportId: kept.reports[0]?.id, added: true });
-    expect(joined.post.title).toBe('A long day');
-    expect(joined.post.reports).toHaveLength(1);
-    expect(joined.post.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
-    // Asked for again, there's nothing to add.
-    expect(joinAccident(joined.post, await door('wb1'))).toEqual({
-      post: joined.post,
-      reportId: joined.reportId,
-      added: false,
-    });
-  });
-
-  it('gives the lake to a report that has none', async () => {
-    const joined = joinAccident(on(), await door('wb1'));
-    expect(joined.post.reports).toHaveLength(1);
-    expect(joined.post.reports[0]).toMatchObject({ bodyName: 'Example Pond' });
-    expect(joined.post.reports[0]?.sheet.waterBodyId).toBe('wb1');
-  });
-
-  it('is a second report when the draft is about another lake', async () => {
-    const opened = await door('wb2');
-    const joined = joinAccident(on('wb1'), opened);
-    expect(joined.post.reports.map((r) => r.sheet.waterBodyId)).toEqual(['wb1', 'wb2']);
-    expect(joined).toMatchObject({ reportId: opened.reports[0]?.id, added: true });
-    expect(joined.post.dirty).toBe(true);
-  });
-
-  it('goes on the first report when no lake was named', async () => {
-    const kept = on('wb1');
-    const joined = joinAccident(kept, await door());
-    expect(joined).toMatchObject({ reportId: kept.reports[0]?.id, added: true });
-    expect(joined.post.reports[0]?.bodyName).toBe('Lake wb1');
-  });
+describe('adding the accident section', () => {
+  const { sheet } = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint)
+    .reports[0] as PostSheet['reports'][number];
 
   it('adding it twice changes nothing', () => {
-    const once = addAccident((on('wb1').reports[0] as PostSheet['reports'][number]).sheet);
+    const once = addAccident(sheet);
+    expect(once.scalars.accident).toEqual({ who: [] });
     expect(addAccident(once)).toBe(once);
   });
 
   it('takes back the end time the sheet chose by itself, and keeps one the author chose', () => {
-    const { sheet } = on('wb1').reports[0] as PostSheet['reports'][number];
     const now = { ms: Date.UTC(2027, 0, 9, 17), precision: 'minute' as const };
     const end = (key: string, defaulted?: true) =>
       addAccident(

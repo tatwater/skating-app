@@ -6,12 +6,10 @@
 
 import {
   type AccidentInput,
-  accidentSheet,
   isGraveOutcome,
   type PostSheet,
   type ReportSheetState,
   selectedValues,
-  updateReport,
   withoutPinnedEnd,
 } from '@skating/core';
 
@@ -98,35 +96,15 @@ export function accidentNeedsEnd(sheet: ReportSheetState): boolean {
   );
 }
 
-// ── Adding it, and its door ──────────────────────────────────────────────────────────────────────────────────────
+// ── Adding it ──────────────────────────────────────────────────────────────────────────────────────
 
 /** *Add*. *Now* goes from the end time when the sheet put it there itself (`withoutPinnedEnd`). */
 export function addAccident(sheet: ReportSheetState): ReportSheetState {
-  const fresh = accidentSheet(sheet.openedAtMs);
   return {
     ...withoutPinnedEnd(sheet),
-    scalars: { ...sheet.scalars, accident: sheet.scalars.accident ?? fresh.scalars.accident },
+    scalars: { ...sheet.scalars, accident: sheet.scalars.accident ?? { who: [] } },
     touchedScalars: { ...sheet.touchedScalars, accident: true },
   };
-}
-
-/**
- * A sheet turned to *Someone went through the ice* (core's `accidentSheet`): the section open and the
- * rest folded, on whatever the door already knew — the lake, the skate's times, its track.
- */
-export function openAccident(post: PostSheet, reportId = post.reports[0]?.id ?? ''): PostSheet {
-  return updateReport(
-    post,
-    reportId,
-    (r) => ({
-      ...r,
-      sheet: {
-        ...addAccident(r.sheet),
-        collapsed: accidentSheet(r.sheet.openedAtMs).collapsed,
-      },
-    }),
-    { quiet: true },
-  );
 }
 
 // ── Waiting (`ACCIDENT_WAIT`) ─────────────────────────────────────────────────────────────────────

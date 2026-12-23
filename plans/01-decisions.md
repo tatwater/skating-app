@@ -14590,8 +14590,8 @@ report without it could be read as approval, so the long text says it isn't.
 a companion's name), about when, why it was weak there, how they got out and who helped, which can be added
 any time later. The spot is an ordinary *Thin ice* or *Thawed / rotten ice* pin that remembers it.
 
-- **On the web's report sheet it is asked in the form alone**, under *How was it?*, never on *Quick start*
-  (the founder's ruling, 2026-12-23). A lake's own *Someone went through the ice* opens the sheet there.
+- **It is added inside a report, and no screen offers it as its own door**, on the web or the phone
+  (amended 2026-12-23, the founder's ruling): the form asks, under *How was it?*, and nowhere else does.
 - **It alerts, in its own words, once per accident** (`isSameAccident`), to favorites and nearby drivers,
   on by default. It never sends *Great ice reported*. The group email's subject starts "Accident report:".
 - **Nobody waits for a moderator, and nobody is made to wait after a serious injury or a death.** They're

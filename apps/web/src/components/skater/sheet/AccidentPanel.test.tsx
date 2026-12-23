@@ -199,7 +199,6 @@ describe('about when', () => {
             timeZone={ZONE}
             spot={{} as never}
             needsWho={false}
-            lead={false}
             canPin={false}
           />
         </>

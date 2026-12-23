@@ -284,17 +284,13 @@ describe('the header', () => {
     expect(screen.queryByRole('link', { name: 'Add a report' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Report a hazard' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Post a bounty' })).toBeNull();
-    expect(screen.queryByRole('link', { name: /went through the ice/ })).toBeNull();
   });
 
-  it('has a quiet way to say someone went through, seeded with the lake (D503)', () => {
+  it('offers a report, and no door of its own for an accident (D503)', () => {
     answer();
     renderLake({ tab: 'about' });
-    const link = screen.getByRole('link', { name: 'Someone went through the ice? Report it' });
-    const href = '/water/mascoma?tab=about&post=new&postBody=mascoma&postAccident=true';
-    expect(link).toHaveAttribute('href', href);
-    fireEvent.click(link);
-    expect(fakes.push).toHaveBeenCalledWith(href, { reportSheetEntryRecorded: true });
+    expect(screen.getByRole('link', { name: 'Add a report' })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/went through the ice/i);
   });
 
   it('says so above the tabs while an accident here is news, and links to it', () => {

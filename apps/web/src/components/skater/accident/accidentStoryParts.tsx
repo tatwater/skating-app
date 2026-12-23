@@ -13,24 +13,14 @@ export function AccidentSheetPart({
   start,
   needsWho = false,
   canPin = true,
-  lead = false,
   onReport,
 }: {
   start: SheetReport;
   needsWho?: boolean;
   canPin?: boolean;
-  lead?: boolean;
   onReport?: (report: SheetReport) => void;
 }) {
-  // The accident's own door folds every section but its own; here *How was it?* is open over it.
-  const [report, setReport] = useState(() => ({
-    ...start,
-    sheet: sheetReducer(start.sheet, {
-      type: 'setCollapsed',
-      section: 'howWasIt',
-      collapsed: lead,
-    }),
-  }));
+  const [report, setReport] = useState(start);
   onReport?.(report);
   const dispatch = (action: SheetAction) =>
     setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }));
@@ -64,7 +54,6 @@ export function AccidentSheetPart({
         timeZone={ZONE}
         spot={spot}
         needsWho={needsWho}
-        lead={lead}
         canPin={canPin}
       />
     </ConsoleModeProvider>

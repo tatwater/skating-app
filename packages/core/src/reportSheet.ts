@@ -293,27 +293,6 @@ export function emptySheet(
 }
 
 /**
- * The sheet from *Someone went through the ice* (D503): that section open and everything else folded,
- * so it asks for the least it can.
- */
-export function accidentSheet(
-  openedAtMs: number,
-  waterBodyId?: string,
-  opts: { showPutIn?: boolean } = {},
-): ReportSheetState {
-  const state = emptySheet(openedAtMs, waterBodyId, opts);
-  return {
-    ...state,
-    scalars: { ...state.scalars, accident: { who: [] } },
-    touchedScalars: { accident: true },
-    collapsed: Object.fromEntries(SHEET_SECTIONS.map((s) => [s, true])) as Record<
-      SheetSection,
-      boolean
-    >,
-  };
-}
-
-/**
  * *Now* taken off the end time when the sheet put it there itself, as the section is added: nobody said
  * it, and with an accident in the report the time they give for that is a better answer (D503).
  */

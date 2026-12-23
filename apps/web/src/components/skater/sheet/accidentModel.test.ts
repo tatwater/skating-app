@@ -1,13 +1,11 @@
-import { type AccidentInput, accidentSheet, openPostSheet, type PostSheet } from '@skating/core';
+import { type AccidentInput, openPostSheet, type PostSheet } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
   accidentInstant,
-  allFolded,
   graveReport,
   movedWithEnd,
   patchAccident,
   togglePick,
-  withoutAccident,
 } from './accidentModel';
 
 const ZONE = 'America/New_York';
@@ -55,36 +53,19 @@ describe('which day a clock means', () => {
   });
 });
 
-describe('taking the section off', () => {
-  it('leaves a sheet that said nothing else where any report starts', () => {
-    const on = accidentSheet(NOW, 'wb1');
-    expect(on.scalars.accident).toEqual({ who: [] });
-    expect(allFolded(on)).toBe(true);
-    const off = withoutAccident(on);
-    expect(off.scalars.accident).toBeUndefined();
-    // Not a page of closed rows: it opens where any report does.
-    expect(off.collapsed.howWasIt).toBe(false);
-    expect(allFolded(off)).toBe(false);
-  });
-
-  it('leaves the rest alone when the section comes off a sheet with other answers open', () => {
-    const on = accidentSheet(NOW, 'wb1');
-    const open = { ...on, collapsed: { ...on.collapsed, snow: false } };
-    expect(withoutAccident(open).collapsed).toEqual(open.collapsed);
-  });
-});
-
 describe('who to ask about waiting', () => {
   const post = (outcome?: AccidentInput['outcome']): PostSheet => {
     const opened = openPostSheet('body', { waterBodyId: 'wb1' }, NOW, () => 'id');
-    const sheet = accidentSheet(NOW, 'wb1');
     return {
       ...opened,
       reports: opened.reports.map((r) => ({
         ...r,
         sheet: {
-          ...sheet,
-          scalars: { ...sheet.scalars, accident: { who: ['me'], ...(outcome ? { outcome } : {}) } },
+          ...r.sheet,
+          scalars: {
+            ...r.sheet.scalars,
+            accident: { who: ['me'], ...(outcome ? { outcome } : {}) },
+          },
         },
       })),
     };

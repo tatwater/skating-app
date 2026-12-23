@@ -322,14 +322,6 @@ function ConnectedHeader({
           () => capture('report_sheet_opened', { entry: 'water_body' }),
           reportSheetLinkState(),
         ),
-    // The report sheet, opened on its *Someone went through the ice* section (D503).
-    reportAccident: leaving
-      ? null
-      : nav.link(
-          withNewReport(nav.pathname, nav.search, lakeId, { accident: true }),
-          () => capture('report_sheet_opened', { entry: 'water_body' }),
-          reportSheetLinkState(),
-        ),
     reportHazard: leaving ? null : nav.link(nav.with({ act: 'hazard' })),
     postBounty: leaving || !active ? null : nav.link(nav.with({ act: 'bounty' })),
     directions: coord

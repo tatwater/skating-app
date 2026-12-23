@@ -93,7 +93,7 @@ export function ReportPanels({
   gaps: SectionProps['gaps'];
   editing: boolean;
   /** What the accident section needs from the sheet around it (D503). */
-  accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'lead' | 'canPin'>;
+  accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin'>;
 }) {
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const id = report.id;

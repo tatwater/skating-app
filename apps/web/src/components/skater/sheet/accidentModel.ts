@@ -5,12 +5,9 @@ import {
   instantForClockAtOrBefore,
   isGraveOutcome,
   type PostSheet,
-  type ReportSheetState,
   type SheetReport,
-  sheetReducer,
 } from '@skating/core';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
-import { OPEN_BY_DEFAULT, openGaps } from './sheetModel';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -62,17 +59,6 @@ export function movedWithEnd(
   if (at === undefined || endMs === undefined) return null;
   if (at >= endMs - DAY_MS && at <= endMs + HOUR_MS) return null;
   return accidentInstant(timeInputToMinuteOfDay(toTimeInput(at, timeZone)), endMs, endMs, timeZone);
-}
-
-/** Every section folded, as the accident door opens them? Then nothing else has been answered. */
-export function allFolded(sheet: ReportSheetState): boolean {
-  return Object.values(sheet.collapsed).every(Boolean);
-}
-
-/** The section off a sheet. With nothing else answered, a report starts where any report does. */
-export function withoutAccident(sheet: ReportSheetState): ReportSheetState {
-  const without = sheetReducer(sheet, { type: 'setScalar', key: 'accident', value: undefined });
-  return allFolded(without) ? openGaps(without, OPEN_BY_DEFAULT) : without;
 }
 
 /** The Report to ask *You might want to wait a little* about at *Post*, or `undefined`. */

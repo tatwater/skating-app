@@ -1,4 +1,4 @@
-import { accidentSheet, type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
+import { type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
@@ -96,10 +96,8 @@ vi.mock('./ReportSheet', async (importOriginal) => {
       post,
       exits,
       leaveAsked,
-      accidentAt,
     }: {
       leaveAsked?: boolean;
-      accidentAt?: string | null;
       post: PostSheet;
       exits: {
         onClose: () => void;
@@ -114,7 +112,6 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         data-draft={post.draftId}
         data-mode={post.mode.kind}
         data-leave-asked={leaveAsked ? '' : undefined}
-        data-accident-at={accidentAt ?? undefined}
       >
         <input data-attr="which-lake-search" aria-label="Find a lake by name" />
         <button type="button" onClick={exits.onClose}>
@@ -878,110 +875,34 @@ describe('abandonment', () => {
   });
 });
 
-describe('Someone went through the ice, as the door (D503)', () => {
-  const door = '/?post=new&postBody=b1&postAccident=true';
-  const accidentDoor = () =>
-    h.openWebDoor.mockImplementation(async (_c, params: { body?: string; accident?: true }) => {
-      const sheet = freshSheet(params.body);
-      return params.accident
-        ? {
-            ...sheet,
-            reports: sheet.reports.map((r) => ({
-              ...r,
-              sheet: accidentSheet(Date.now(), r.sheet.waterBodyId),
-            })),
-          }
-        : sheet;
-    });
-  const added = () => h.capture.mock.calls.filter((c) => c[0] === 'accident_section_added');
-  const sheet = () => screen.getByTestId('sheet');
-
-  it('opens a new report at that section, and counts where from', async () => {
-    accidentDoor();
-    renderAt(door);
-    await waitFor(() =>
-      expect(sheet()).toHaveAttribute('data-accident-at', getSheet()?.reports[0]?.id),
-    );
-    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b1', accident: true });
-    expect(added()).toEqual([['accident_section_added', { entry: 'water_body' }]]);
-  });
-
-  it('joins a report already being written, which keeps everything, and says so', async () => {
-    accidentDoor();
-    const kept = { ...freshSheet('b1'), title: 'A long day', dirty: true };
-    setSheet(kept);
-    renderAt(door);
-    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.joined }));
-    expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'A long day' });
-    expect(getSheet()?.reports).toHaveLength(1);
-    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
-    expect(sheet()).toHaveAttribute('data-accident-at', kept.reports[0]?.id);
-  });
-
-  it('joins one a reload brings back', async () => {
-    accidentDoor();
-    const kept = { ...freshSheet('b1'), title: 'Half written', dirty: true };
-    setSheet(kept);
-    await whenSheetPhotosSettled();
-    reloadPage('user_1');
-    renderAt(door);
-    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.joined }));
-    expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'Half written' });
-    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
-  });
-
-  it('is answered once: a reload doesn’t put back a section taken out, or a lake changed since', async () => {
-    accidentDoor();
-    renderAt(door, 'browser');
-    await screen.findByTestId('sheet');
-    // They picked the wrong lake, and nobody went in after all.
-    act(() =>
-      updateSheet((post) => ({
-        ...freshSheet('b2'),
-        draftId: post.draftId,
-        title: 'A quiet day',
-        dirty: true,
-      })),
-    );
-    await act(() => whenSheetPhotosSettled());
-    cleanup();
-    reloadPage('user_1');
-    renderAt(door, 'reload');
-    await screen.findByTestId('sheet');
-    await act(async () => {});
-    expect(getSheet()).toMatchObject({ title: 'A quiet day' });
+describe('a link from when an accident had a door of its own (D503)', () => {
+  const stale = '/?post=new&postBody=b1&postAccident=true';
+  const nothingAdded = () => {
     expect(getSheet()?.reports).toHaveLength(1);
     expect(getSheet()?.reports[0]?.sheet.scalars.accident).toBeUndefined();
+    expect(h.capture).not.toHaveBeenCalledWith('accident_section_added', expect.anything());
     expect(h.toast).not.toHaveBeenCalled();
-  });
+    expect(h.toastRefusal).not.toHaveBeenCalled();
+  };
 
-  it('a reload still opens at the section while it’s there', async () => {
-    accidentDoor();
-    renderAt(door, 'browser');
+  it('opens an ordinary new report on its lake, and closes clean', async () => {
+    const router = renderAt(stale);
     await screen.findByTestId('sheet');
-    act(() => updateSheet((post) => ({ ...post, title: 'Half written', dirty: true })));
-    await act(() => whenSheetPhotosSettled());
-    cleanup();
-    reloadPage('user_1');
-    renderAt(door, 'reload');
-    await waitFor(() =>
-      expect(sheet()).toHaveAttribute('data-accident-at', getSheet()?.reports[0]?.id),
-    );
-    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b1' });
+    nothingAdded();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+    expect(search(router)).not.toHaveProperty('post');
+    expect(search(router)).not.toHaveProperty('postBody');
   });
 
-  it('goes to the section that’s there already, with nothing to say', async () => {
-    accidentDoor();
-    const base = freshSheet('b1');
-    setSheet({
-      ...base,
-      dirty: true,
-      reports: base.reports.map((r) => ({ ...r, sheet: accidentSheet(Date.now(), 'b1') })),
-    });
-    renderAt(door);
-    await waitFor(() => expect(sheet()).toHaveAttribute('data-accident-at', base.reports[0]?.id));
-    expect(h.toast).not.toHaveBeenCalled();
-    expect(added()).toEqual([]);
+  it('leaves a report already being written as it is', async () => {
+    const kept = { ...freshSheet('b1'), title: 'A long day', dirty: true };
+    setSheet(kept);
+    renderAt(stale);
+    await screen.findByTestId('sheet');
+    expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'A long day' });
+    nothingAdded();
   });
 });
 

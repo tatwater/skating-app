@@ -31,7 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
 import { spotLeftOff } from '../../lib/accidentPinActions';
-import { openAccident, reportToWaitOn } from '../../lib/accidentSheet';
+import { reportToWaitOn } from '../../lib/accidentSheet';
 import {
   DRAFT_SYNCING_MESSAGE,
   postSheet,
@@ -40,7 +40,6 @@ import {
 } from '../../lib/sheetActions';
 import { setOnScreenReport, setSheet, updateSheet, useSheet } from '../../lib/sheetStore';
 import { watchPostingOpen } from '../../lib/watchSkates';
-import { AccidentRow } from '../AccidentRow';
 import { LeavingNotice, useIsLeaving } from '../LeavingNotice';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { Input, TextArea } from '../ThemedInputs';
@@ -399,11 +398,6 @@ function SheetBody({
                 range.
               </Text>
             </XStack>
-          ) : null}
-          {/* The accident's own door (D503), on a sheet nobody has started: the same row the sections
-              have, opening the sheet on that one. */}
-          {!editing && !post.dirty && active.sheet.scalars.accident === undefined ? (
-            <AccidentRow onAdd={() => updateSheet((p) => openAccident(p, active.id))} />
           ) : null}
           {/* The words: the community's subject-line habit, then the story (D186). The Post's, not a lake's. */}
           <YStack
