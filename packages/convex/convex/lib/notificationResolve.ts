@@ -257,10 +257,14 @@ export function parsePayload(
 
 // ── Resolution ───────────────────────────────────────────────────────────────────────────────────
 
+/** Reports a page reads for its marks alone. At every cap at once, forty are well inside one read's limit. */
+export const OTHER_REPORTS_READ = 40;
+
 /** A per-page document memo: each id is read once no matter how many rows reference it. */
 class Loader {
   private readonly memo = new Map<string, Promise<unknown>>();
   private readonly clocks = new Map<string, Promise<string>>();
+  private otherReports = 0;
   constructor(private readonly ctx: QueryCtx) {}
 
   get<
@@ -293,6 +297,16 @@ class Loader {
       this.clocks.set(waterBodyId, pending);
     }
     return pending;
+  }
+
+  /**
+   * A row's report past the one it links, read only for the row's mark: at most {@link OTHER_REPORTS_READ}
+   * a page, since a digest names several for each of many lakes. Past that a mark may be missing from a
+   * line; the bell always opens, and the lake and the report still say it.
+   */
+  async otherReport(id: string): Promise<Doc<'reports'> | null> {
+    if (!this.memo.has(`reports:${id}`) && ++this.otherReports > OTHER_REPORTS_READ) return null;
+    return this.get('reports', id);
   }
 }
 
@@ -332,7 +346,7 @@ async function thinIceFor(
   ids: { reportId: string; thinReportIds?: readonly string[] },
 ): Promise<{ thinIce?: ThinIce }> {
   for (const id of [ids.reportId, ...(ids.thinReportIds ?? [])]) {
-    const report = await load.get('reports', id);
+    const report = id === ids.reportId ? await load.get('reports', id) : await load.otherReport(id);
     if (report?.moderationStatus !== 'visible') continue;
     const thinIce = thinIceOf(report.iceThickness);
     if (thinIce) return { thinIce };
@@ -346,7 +360,7 @@ async function wentThroughFor(
   ids: { reportId: string; accidentReportIds?: readonly string[] },
 ): Promise<{ wentThrough?: true }> {
   for (const id of [ids.reportId, ...(ids.accidentReportIds ?? [])]) {
-    const report = await load.get('reports', id);
+    const report = id === ids.reportId ? await load.get('reports', id) : await load.otherReport(id);
     if (report?.moderationStatus === 'visible' && report.accident !== undefined) {
       return { wentThrough: true };
     }

@@ -725,12 +725,24 @@ describe('staff are mailed at once', () => {
     expect((await mails(t)).at(-1)?.hud.subject).toBe(
       'Accident report, someone died: Example Pond',
     );
-    // Taken out and put back that way, too.
+    // Changed back and forth, or taken out and put back: staff have been told each of these.
+    await edit(author, reportId, { accident: serious });
+    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'hurt' } });
+    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'died' } });
     await edit(author, reportId, { accident: null });
     await edit(author, reportId, { accident: serious });
-    expect(await mails(t)).toHaveLength(4);
+    expect(await mails(t)).toHaveLength(3);
     await flush(t);
     expect(await heard(t, near)).toEqual(before);
+  });
+
+  test('put back worse than it was first posted: staff hear that once', async () => {
+    const t = harness();
+    const author = await seedPerson(t, 'Pat');
+    const reportId = await post(author, await seedLake(t));
+    await edit(author, reportId, { accident: null });
+    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'serious' } });
+    expect(await mails(t)).toHaveLength(2);
   });
 
   test('a made-up skater from the dev seed mails and alerts no one', async () => {
@@ -739,6 +751,6 @@ describe('staff are mailed at once', () => {
     const author = await seedPerson(t, `${SEED_CLERK_PREFIX}99`);
     const reportId = await post(author, lake);
     expect(await mails(t)).toEqual([]);
-    expect(await reportOf(t, reportId)).not.toHaveProperty('accidentStaffMailedAt');
+    expect(await reportOf(t, reportId)).not.toHaveProperty('accidentStaffMailed');
   });
 });

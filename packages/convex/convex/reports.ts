@@ -868,7 +868,7 @@ export const update = mutation({
       await followAccident(ctx, edited._id, at, now);
       await syncAccidentNotice(ctx, edited, addedNow, now);
       if (addedNow) await noteAccident(ctx, edited, profile, body, now);
-      else await noteTurnedGrave(ctx, edited, existing.accident, profile, body, now);
+      else await noteTurnedGrave(ctx, edited, profile, body);
     }
 
     // A sighting the edit adds pins its hazard like one posted with the Report (D210); the ones it

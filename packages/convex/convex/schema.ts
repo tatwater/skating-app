@@ -14,6 +14,7 @@
 
 // ── B01-3: the Bodies library ──
 import {
+  ACCIDENT_STAFF_NEWS,
   ANALYTICS_ANSWERS,
   AUTH_EMAIL_KINDS,
   CLAIM_SOURCES,
@@ -3566,8 +3567,9 @@ export default defineSchema({
     accidentAlertedAt: v.optional(v.number()),
     // When it was settled that no alert goes: another report's covered the accident, or it was a week old.
     accidentAlertSkippedAt: v.optional(v.number()),
-    // When staff were mailed about it, once.
-    accidentStaffMailedAt: v.optional(v.number()),
+    // What staff were mailed about it: that it was posted, then badly hurt or died, once each however often
+    // the answer changes.
+    accidentStaffMailed: v.optional(v.array(literals(ACCIDENT_STAFF_NEWS))),
     /**
      * Snow (A10 / D194): coverage, whether it mattered, drifts, a depth. The pre-A10 `snowCoverCm`
      * was backfilled into `snow.depthCm` and dropped; the mutation args still accept the number.

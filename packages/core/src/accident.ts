@@ -29,6 +29,8 @@ export type AccidentWho = (typeof ACCIDENT_WHO)[number];
 /** How everyone is now. Staff read it, and nobody else until a moderator shows it. */
 export const ACCIDENT_OUTCOMES = ['okay', 'hurt', 'serious', 'died'] as const;
 export type AccidentOutcome = (typeof ACCIDENT_OUTCOMES)[number];
+/** What staff are mailed about one report, each once: that it was posted, and each grave answer. */
+export const ACCIDENT_STAFF_NEWS = ['posted', 'serious', 'died'] as const;
 /** Badly hurt, or dead: the author is asked to think about waiting, and staff hear of it by name. */
 export const isGraveOutcome = (outcome: AccidentOutcome | undefined): boolean =>
   outcome === 'serious' || outcome === 'died';

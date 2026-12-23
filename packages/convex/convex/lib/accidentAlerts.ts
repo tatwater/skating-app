@@ -43,9 +43,7 @@ export async function noteAccident(
   now: number,
 ): Promise<void> {
   if (report.accident === undefined || isSeedProfile(author)) return;
-  // Put back with someone badly hurt is news to staff, whatever the first one said.
-  if (report.accidentStaffMailedAt === undefined || isGraveOutcome(report.accident.outcome))
-    await mailStaff(ctx, report, author, lake, now);
+  await mailStaff(ctx, report, author, lake);
   if (report.accidentAlertedAt !== undefined || report.accidentAlertSkippedAt !== undefined) return;
   if (!accidentIsNews(report.skateEndTime, now)) {
     await ctx.db.patch(report._id, { accidentAlertSkippedAt: now });
@@ -57,16 +55,23 @@ export async function noteAccident(
   });
 }
 
+/**
+ * Mail staff what they haven't been told of this report: that it was posted, that someone was badly hurt,
+ * that someone died. Each goes once, so an answer changed back and forth can't fill their inboxes.
+ */
 async function mailStaff(
   ctx: MutationCtx,
   report: Doc<'reports'>,
   author: Doc<'profiles'>,
   lake: Pick<Doc<'waterBodies'>, 'name'> | null,
-  now: number,
 ): Promise<void> {
   const { accident } = report;
   if (accident === undefined) return;
-  await ctx.db.patch(report._id, { accidentStaffMailedAt: now });
+  const told = report.accidentStaffMailed ?? [];
+  const { outcome } = accident;
+  const news = outcome === 'serious' || outcome === 'died' ? outcome : 'posted';
+  if (told.includes(news) || (news === 'posted' && told.length > 0)) return;
+  await ctx.db.patch(report._id, { accidentStaffMailed: [...told, news] });
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
     hud: accidentReportAlert({
       reportId: report._id,
@@ -92,13 +97,9 @@ async function mailStaff(
 export async function noteTurnedGrave(
   ctx: MutationCtx,
   report: Doc<'reports'>,
-  before: Doc<'reports'>['accident'],
   author: Doc<'profiles'>,
   lake: Pick<Doc<'waterBodies'>, 'name'> | null,
-  now: number,
 ): Promise<void> {
-  const outcome = report.accident?.outcome;
-  if (!isGraveOutcome(outcome) || before === undefined || isSeedProfile(author)) return;
-  if (before.outcome === outcome) return;
-  await mailStaff(ctx, report, author, lake, now);
+  if (!isGraveOutcome(report.accident?.outcome) || isSeedProfile(author)) return;
+  await mailStaff(ctx, report, author, lake);
 }
