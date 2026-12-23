@@ -1715,8 +1715,9 @@ production's bucket and start Machines on production's app, and nothing uses the
 - **If it fails:** a production cut refused by Fly or R2 means production's own token went instead:
   make a new one as at step 1.4 and set it on production's dashboard, then revoke the old one
   again.
-- **As it went** (2026-12-21): done in the order above; the B07 plan's §3.8 records it. Still
-  open: production's next imagery cut, which proves the cutter's own new key.
+- **As it went** (2026-12-21): done in the order above; the B07 plan's §3.8 records it.
+  The cutter's own new key was proven that evening and the next morning (UTC), when it wrote its
+  nothing-to-cut records to production's bucket.
 - **Reading Fly's list:** `fly secrets list` dates a secret by when its name was first made, not
   when it was last set, so a re-staged secret keeps its old date.
 

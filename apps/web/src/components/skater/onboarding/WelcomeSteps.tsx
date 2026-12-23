@@ -12,7 +12,7 @@ import { FormLine } from '../auth/SystemStage';
 import { AddressField } from '../settings/AddressField';
 import type { AddressLookup, AddressSuggestion } from '../settings/geocoder';
 import type { LocateState } from '../settings/HomeSection';
-import { OrRule, ToggleRow } from '../settings/SettingsParts';
+import { OrSplit, ToggleRow } from '../settings/SettingsParts';
 import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
 
 /** The two buttons at a welcome step's foot: the primary takes two parts of the row, Skip one. */
@@ -119,37 +119,42 @@ export function HomeStep({
         />
       }
     >
-      {typed && (
-        <AddressField
-          label={copy.address}
-          hint={copy.addressHint}
-          value={address}
-          onValueChange={onAddressChange}
-          lookup={lookup}
-          onPick={onPick}
-          onOpenChange={setListOpen}
-          autoFocus
-        />
-      )}
       {lookup.state === 'quota' && (
         <p className="m-0 text-assist text-fg3">{copy.suggestionsOff}</p>
       )}
-      {!listShown && (
-        <>
-          {typed && <OrRule />}
-          <Button
-            className={WIDE}
-            onClick={onUseLocation}
-            loading={locate === 'locating'}
-            disabled={busy && locate !== 'locating'}
-            data-attr="welcome-home-locate"
-          >
-            <FontAwesomeIcon icon={faLocationCrosshairs} aria-hidden="true" />
-            {copy.useLocation}
-          </Button>
-          {locate === 'failed' && <FormLine>{copy.locationFailed}</FormLine>}
-        </>
-      )}
+      <OrSplit
+        above={
+          typed && (
+            <AddressField
+              label={copy.address}
+              hint={copy.addressHint}
+              value={address}
+              onValueChange={onAddressChange}
+              lookup={lookup}
+              onPick={onPick}
+              onOpenChange={setListOpen}
+              autoFocus
+            />
+          )
+        }
+        below={
+          !listShown && (
+            <div className="flex flex-col gap-5">
+              <Button
+                className={WIDE}
+                onClick={onUseLocation}
+                loading={locate === 'locating'}
+                disabled={busy && locate !== 'locating'}
+                data-attr="welcome-home-locate"
+              >
+                <FontAwesomeIcon icon={faLocationCrosshairs} aria-hidden="true" />
+                {copy.useLocation}
+              </Button>
+              {locate === 'failed' && <FormLine>{copy.locationFailed}</FormLine>}
+            </div>
+          )
+        }
+      />
     </EntryScreen>
   );
 }

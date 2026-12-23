@@ -16,7 +16,7 @@ import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
 import { AddressField } from './AddressField';
 import type { AddressLookup, AddressSuggestion } from './geocoder';
-import { Actions, Block, BlockText, OrRule, PaneHead, Row, Rows } from './SettingsParts';
+import { Actions, Block, BlockText, OrSplit, PaneHead, Row, Rows } from './SettingsParts';
 
 export type HomeView = 'summary' | 'edit' | 'travel';
 /** Where *Use my current location* stands (core's `LocateReadState`, the phone's too). */
@@ -209,46 +209,49 @@ function HomeForm(props: HomeSectionProps) {
   const typed = addressAvailable(props.lookup);
   return (
     <div className="flex flex-col gap-(--space-3_5)">
-      {typed && (
-        <>
-          <AddressField
-            label="Home address"
-            hint="We work out your drive-time zones from it. Only you ever see it."
-            value={props.address}
-            onValueChange={props.onAddressChange}
-            lookup={props.lookup}
-            onPick={props.onPick}
-            autoFocus={props.view === 'edit'}
-          />
-          <OrRule />
-        </>
-      )}
       {props.lookup.state === 'quota' && (
         <BlockText muted>
           Address suggestions are paused for now. Use your current location instead — from home, not
           from the lake.
         </BlockText>
       )}
-      <Actions>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                onClick={props.onUseLocation}
-                loading={props.locate === 'locating'}
-                disabled={props.saving}
-                data-attr="settings-home-locate"
-              />
-            }
-          >
-            <FontAwesomeIcon icon={faLocationCrosshairs} aria-hidden="true" />
-            Use my current location
-          </TooltipTrigger>
-          <TooltipContent>
-            Your browser asks to share your location once. Use it from home, not from the lake.
-          </TooltipContent>
-        </Tooltip>
-      </Actions>
+      <OrSplit
+        above={
+          typed && (
+            <AddressField
+              label="Home address"
+              hint="We work out your drive-time zones from it. Only you ever see it."
+              value={props.address}
+              onValueChange={props.onAddressChange}
+              lookup={props.lookup}
+              onPick={props.onPick}
+              autoFocus={props.view === 'edit'}
+            />
+          )
+        }
+        below={
+          <Actions>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    onClick={props.onUseLocation}
+                    loading={props.locate === 'locating'}
+                    disabled={props.saving}
+                    data-attr="settings-home-locate"
+                  />
+                }
+              >
+                <FontAwesomeIcon icon={faLocationCrosshairs} aria-hidden="true" />
+                Use my current location
+              </TooltipTrigger>
+              <TooltipContent>
+                Your browser asks to share your location once. Use it from home, not from the lake.
+              </TooltipContent>
+            </Tooltip>
+          </Actions>
+        }
+      />
       {props.locate === 'failed' && (
         <FormLine>We couldn’t get your location. Check that the browser may share it.</FormLine>
       )}

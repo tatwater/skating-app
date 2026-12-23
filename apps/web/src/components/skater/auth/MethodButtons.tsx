@@ -3,7 +3,6 @@ import { faKey } from '@fortawesome/sharp-regular-svg-icons';
 import type { ReactNode } from 'react';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
-import { OrRule } from '../settings/SettingsParts';
 import type { LastUsedWay } from './lastUsed';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 
@@ -94,9 +93,10 @@ export function MethodButton({
 export type MethodBusy = SocialProviderId | 'passkey' | null;
 
 /**
- * The ways in besides the emailed code, under the email form and set apart from it by the "or"
- * rule: each social sign-in (`SOCIAL_PROVIDERS`) on both cards, a passkey on the sign-in card where
- * the browser can use one. Props only; a method left out draws nothing.
+ * The ways in besides the emailed code, which the card draws under the email form and an "or" rule
+ * (`OrSplit`): each social sign-in (`SOCIAL_PROVIDERS`) on both cards, a passkey on the sign-in card
+ * where the browser can use one. Props only; a method left out draws nothing, and with neither the
+ * card leaves this out, and the rule with it.
  */
 export function OtherMethods({
   mode,
@@ -116,39 +116,35 @@ export function OtherMethods({
   /** The way in this device used last, marked where it is one of these. */
   lastUsed?: LastUsedWay | null;
 }) {
-  if (!social && !passkey) return null;
   const waiting = disabled || busy !== null;
   return (
-    <div data-slot="other-methods" className="flex flex-col gap-[0.875rem]">
-      <OrRule />
-      <div className="flex flex-col gap-[0.625rem]">
-        {social &&
-          SOCIAL_PROVIDERS.map((provider) => (
-            <MethodButton
-              key={provider.id}
-              mark={provider.mark}
-              loading={busy === provider.id}
-              disabled={waiting}
-              onClick={() => social(provider.id)}
-              dataAttr={`${mode}-${provider.id}`}
-              lastUsed={lastUsed === provider.id}
-            >
-              {provider.words[mode]}
-            </MethodButton>
-          ))}
-        {passkey && (
+    <div data-slot="other-methods" className="flex flex-col gap-[0.625rem]">
+      {social &&
+        SOCIAL_PROVIDERS.map((provider) => (
           <MethodButton
-            mark={<FontAwesomeIcon icon={faKey} aria-hidden="true" />}
-            loading={busy === 'passkey'}
+            key={provider.id}
+            mark={provider.mark}
+            loading={busy === provider.id}
             disabled={waiting}
-            onClick={passkey}
-            dataAttr="sign-in-passkey"
-            lastUsed={lastUsed === 'passkey'}
+            onClick={() => social(provider.id)}
+            dataAttr={`${mode}-${provider.id}`}
+            lastUsed={lastUsed === provider.id}
           >
-            Sign in with a passkey
+            {provider.words[mode]}
           </MethodButton>
-        )}
-      </div>
+        ))}
+      {passkey && (
+        <MethodButton
+          mark={<FontAwesomeIcon icon={faKey} aria-hidden="true" />}
+          loading={busy === 'passkey'}
+          disabled={waiting}
+          onClick={passkey}
+          dataAttr="sign-in-passkey"
+          lastUsed={lastUsed === 'passkey'}
+        >
+          Sign in with a passkey
+        </MethodButton>
+      )}
     </div>
   );
 }

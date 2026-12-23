@@ -15,8 +15,11 @@
 import { toast, toastManager } from '../components/kit/toast';
 import { openTabChannel, type TabChannel } from './tabChannel';
 
-/** The founder's draft, 2026-12-22. */
-export const SIGNED_OUT_WORDS = 'You were signed out on this device. Sign in again to keep going.';
+/**
+ * Only what happened (the founder, 2026-12-22): it also reaches someone whose account was just
+ * deleted or banned, for whom "sign in again" is wrong.
+ */
+export const SIGNED_OUT_WORDS = 'You were signed out on this device.';
 
 const TOAST_ID = 'signed-out-here';
 

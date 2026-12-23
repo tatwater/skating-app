@@ -172,11 +172,27 @@ export function ToggleRow({
   );
 }
 
-/** A thin "or" between two ways of doing one thing. */
-export function OrRule() {
+/**
+ * Two ways of doing one thing, with a thin "or" ruled between them. The one place its spacing is set
+ * (the founder, 2026-12-22): 10 px each side, the gap between the sign-in card's method buttons (the
+ * dialog's sit 8 px apart), so the ways read as one stack. With one side missing there is nothing to
+ * divide, and the other is drawn alone. Each side keeps its own inner spacing, and its place, as the
+ * other comes and goes.
+ */
+export function OrSplit({ above, below }: { above: ReactNode; below: ReactNode }) {
+  if (!above && !below) return null;
   return (
-    <div className="flex items-center gap-(--space-3) text-assist text-fg3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-      or
+    <div data-slot="or-split" className="flex min-w-0 flex-col gap-[0.625rem]">
+      {above}
+      {above && below ? (
+        <div
+          data-slot="or-rule"
+          className="flex items-center gap-(--space-3) text-assist text-fg3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line"
+        >
+          or
+        </div>
+      ) : null}
+      {below}
     </div>
   );
 }

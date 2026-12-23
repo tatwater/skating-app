@@ -14,6 +14,7 @@ import { BOARD_NOON } from '@/test/boardNow';
 import { computedColor, sameColor } from '../../kit/measure';
 import { stageGlobals } from '../auth/storyFrame';
 import type { AddressLookup, AddressSuggestion } from '../settings/geocoder';
+import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
 import { ProfilePhoto } from '../settings/ProfilePhoto';
 import { AccountStep, type UsernameAvailability } from './AccountStep';
 import {
@@ -889,7 +890,7 @@ export const HomeTyping: Story = {
     await waitFor(() =>
       expect(c.queryByRole('button', { name: 'Use my current location' })).toBeNull(),
     );
-    await expect(c.queryByText(ONBOARDING_COPY.home.or)).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="or-rule"]')).toBeNull();
   },
 };
 
@@ -919,6 +920,7 @@ export const HomePicked: Story = {
     await expect(c.getByRole('button', { name: 'Save and continue' })).toBeEnabled();
     await expect(c.getByRole('button', { name: 'Use my current location' })).toBeVisible();
     await expect(c.getByText('4 of 5')).toBeVisible();
+    await expectOrRuleSpacing(canvasElement);
   },
 };
 
