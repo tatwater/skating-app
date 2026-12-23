@@ -17736,6 +17736,8 @@ Checked against 7a's code (`lib/corpusTasks.ts`, `corpusWrites.ts`, `lib/corpusR
   and kicker count pairs (*295 pairs*, not *groups*).
 - **GR2 — A drawing in review stays the Inbox's.** A pair with a pending skater's drawing files no
   Duplicates task: the Inbox's *Drawn* item, *Overlap* tab, decides it (D289).
+  Its approval files it, or, while the lake it matched is merged away or removed, keeps the pair as a
+  task that already left, so the unmerge or restore asks about it (2026-12-23).
 - **GR3 — Partners come from the merge, never re-measured.** The ETL carries `duplicateOf` on each record
   as the partners' catalog ids (`{ osmId?, nhdId?, threeDhpId? }[]`), and `importCanonical` flags each
   pair it can resolve through `flagAsDuplicates` with the import's evidence, **unless both halves hold a

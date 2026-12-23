@@ -171,10 +171,8 @@ describe('its words', () => {
     const when = 'Wed, Dec 16, 7:15–8:40 am';
     expect(seen()).toBe(`${one.author} was on Example Pond on ${when}`);
     expect(seen('on_ice')).toBe(`${one.author} was on Example Pond on ${when}`);
-    expect(seen('shore')).toBe(`${one.author} saw Example Pond from shore on ${when}`);
-    expect(seen('secondhand')).toBe(
-      `${one.author} passed along a report on Example Pond from ${when}`,
-    );
+    expect(seen('shore')).toBe(`${one.author} observed Example Pond on ${when}`);
+    expect(seen('secondhand')).toBe(`${one.author} heard about Example Pond on ${when}`);
   });
 
   it('says how many lakes and over which days', () => {
@@ -195,6 +193,22 @@ describe('its words', () => {
     // Seen another way on even one of them: nobody is said to have been on that one.
     expect(groupPostByline({ ...two, sections: [s0, { ...s1, observedFrom: 'shore' }] })).toBe(
       'Pat Lacasse reported on two lakes on Wed, Dec 16',
+    );
+    // Every lake seen the same way keeps that way's own word.
+    const all = (observedFrom: GroupPostSection['observedFrom']) =>
+      groupPostByline({
+        ...two,
+        sections: [
+          { ...s0, observedFrom },
+          { ...s1, observedFrom },
+        ],
+      });
+    expect(all('on_ice')).toBe('Pat Lacasse was on two lakes on Wed, Dec 16');
+    expect(all('shore')).toBe('Pat Lacasse observed two lakes on Wed, Dec 16');
+    expect(all('secondhand')).toBe('Pat Lacasse heard about two lakes on Wed, Dec 16');
+    // Left unsaid counts as on the ice, beside one that says so.
+    expect(groupPostByline({ ...two, sections: [s0, { ...s1, observedFrom: 'on_ice' }] })).toBe(
+      'Pat Lacasse was on two lakes on Wed, Dec 16',
     );
     expect(groupPostMeta({ ...two, sections: [{ ...s0, start: undefined }] })).toEqual([
       'WED 16 DEC 2026',
