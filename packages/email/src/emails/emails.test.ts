@@ -91,6 +91,45 @@ describe('notification emails', () => {
     expect(e.subject).toBe('8 new reports near you on Mascoma Lake');
   });
 
+  it('mark a thin-ice report in a digest and in a bounty’s answer, in both parts', async () => {
+    const assets = { base: 'https://x.test' };
+    const marked = /<span class="gl-bad"[^>]*>Thin ice: 1\.5″<\/span>/g;
+    const digest = await renderHud(
+      digestEmail({
+        stamp: 's',
+        lakes: [
+          {
+            name: 'Little Otter Pond',
+            href: 'h',
+            reports: [
+              { who: 'Robin', time: '1:00 PM', rating: 'GREAT', mark: 'Thin ice: 1.5″' },
+              { who: 'Sam', time: '2:00 PM' },
+            ],
+          },
+        ],
+        latestUrl: 'l',
+        label: 'L',
+        links,
+      }),
+      assets,
+    );
+    expect(digest.html.match(marked)).toHaveLength(1);
+    expect(digest.text).toContain('- Robin, 1:00 PM, GREAT, Thin ice: 1.5″\n- Sam, 2:00 PM\n');
+    const answered = await renderHud(
+      bountyAnsweredEmail({
+        stamp: 's',
+        count: 1,
+        report: { who: 'Robin', when: 'NOW', mark: 'Thin ice: 1.5″', quote: 'Smooth.' },
+        url: 'u',
+        label: 'L',
+        links,
+      }),
+      assets,
+    );
+    expect(answered.html.match(marked)).toHaveLength(1);
+    expect(answered.text).toContain('Robin — NOW\nThin ice: 1.5″\n> Smooth.');
+  });
+
   it('say a skate with no lake plainly, and leave out what isn’t known', () => {
     const e = skateDetectedEmail({ stamp: 's', started: 'Tue', reportUrl: 'r', label: 'L', links });
     expect(e.title).toBe('You recorded a skate. Add a report?');

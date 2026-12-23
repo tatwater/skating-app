@@ -22,6 +22,7 @@ import {
   DEV_BANNER,
   DEV_BANNER_HEAD,
   devMark,
+  type HudAside,
   type HudAssets,
   type HudBlock,
   type HudSpec,
@@ -525,6 +526,18 @@ function Bold({ text }: { text: string }) {
   return <>{out}</>;
 }
 
+/** A report's warning on its own line, in the safety color: "Thin ice: 1.5″". */
+function Mark({ text }: { text: string }) {
+  return (
+    <span
+      className="gl-bad"
+      style={sans(13, 18, { color: P.bad, fontWeight: 600, display: 'block' })}
+    >
+      {text}
+    </span>
+  );
+}
+
 /** A rating's word: "GOOD", in the sans face's caps. */
 function Rating({ text, pad }: { text: string; pad?: boolean }) {
   return (
@@ -702,6 +715,13 @@ function Block({ block }: { block: HudBlock }) {
                 paddingLeft: 12,
               })}
             >
+              {block.lead ? (
+                <>
+                  <strong className="gl-fg" style={{ color: P.fg, fontWeight: 600 }}>
+                    {block.lead}
+                  </strong>{' '}
+                </>
+              ) : null}
               {block.text}
             </td>
           </tr>
@@ -763,6 +783,7 @@ function Block({ block }: { block: HudBlock }) {
               </td>
             </tr>
           </Table>
+          {block.mark ? <Mark text={block.mark} /> : null}
           {block.quote ? (
             <p
               className="gl-fg"
@@ -836,6 +857,7 @@ function Block({ block }: { block: HudBlock }) {
                             · {r.where}
                           </span>
                         ) : null}
+                        {r.mark ? <Mark text={r.mark} /> : null}
                       </td>
                       <td
                         align="right"
@@ -1196,6 +1218,50 @@ function gapBefore(block: HudBlock, i: number): number {
   }
 }
 
+/** The aside: a gray panel of small text, its points run together so it stays short on a phone. */
+function Aside({ aside }: { aside: HudAside }) {
+  const small = sans(13, 20, { color: P.fg2, paddingTop: 8 });
+  return (
+    <Panel>
+      {aside.label ? (
+        <p
+          className="gl-fg3"
+          style={mono(10, 16, { color: P.fg3, letterSpacing: '0.06em', paddingBottom: 4 })}
+        >
+          {aside.label}
+        </p>
+      ) : null}
+      <p className="gl-fg1" style={sans(14, 20, { color: P.fg1, fontWeight: 600 })}>
+        {aside.title}
+      </p>
+      {aside.points.map((point) => (
+        <p key={point.heading} className="gl-fg2" style={small}>
+          <strong className="gl-fg1" style={{ color: P.fg1, fontWeight: 600 }}>
+            {point.heading}.
+          </strong>{' '}
+          {point.body}
+        </p>
+      ))}
+      {aside.notes.map((note) => (
+        <p key={note} className="gl-fg2" style={small}>
+          {note}
+        </p>
+      ))}
+      {aside.links.map((link, i) => (
+        <p key={link.href} style={sans(13, 24, i === 0 ? { paddingTop: 8 } : {})}>
+          <a
+            href={link.href}
+            className="gl-acc"
+            style={{ color: P.acc, textDecoration: 'underline' }}
+          >
+            {link.label}
+          </a>
+        </p>
+      ))}
+    </Panel>
+  );
+}
+
 function Footer({ spec }: { spec: HudSpec }) {
   const { footer } = spec;
   const links = footer.links ?? [];
@@ -1395,6 +1461,11 @@ export function HudEmail({ spec, assets }: { spec: HudSpec; assets: HudAssets })
                         <Block block={block} />
                       </Inset>
                     ))}
+                    {spec.aside ? (
+                      <Inset top={34}>
+                        <Aside aside={spec.aside} />
+                      </Inset>
+                    ) : null}
                     <tr>
                       <td style={{ height: 32, fontSize: 0, lineHeight: 0 }}>&nbsp;</td>
                     </tr>

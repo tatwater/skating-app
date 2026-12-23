@@ -242,6 +242,7 @@ export * from './supportVocabulary';
 export * from './termsOpening';
 export * from './textCaps';
 export * from './textLengths';
+export * from './thinIce';
 export * from './tileSurvey';
 export * from './townLabels';
 export * from './track';

@@ -29,6 +29,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
 import { panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
+import { thinIceMark } from '../thinIce/thinIceWords';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
@@ -176,6 +177,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       authorName: r.authorName,
       when: whenLabel(r.skateEndTime, now).replace(' · ', ' '),
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
+      thinIceLabel: thinIceMark(r.thinIce),
       isOwn: r.isOwn,
     })),
   };

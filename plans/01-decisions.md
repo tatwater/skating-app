@@ -14549,3 +14549,33 @@ Garmin can't be asked. A call of more than about 32 MB can't be taken at all. Th
 fields it reads, are public.
 
 **Related:** D482, D485, D487, D491, D495, [`phase-B09`](./phases/B09-garmin-connection.md) §3.3 and §25.
+
+## D502 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
+
+**Decided (2026-12-22).** A report whose lowest reading is 2″ or less, or a pole went through in two
+pokes or fewer, or whose author says a spot didn't hold them, carries a warning beside the author's own
+words: one line, a dialog with the long text, a mark on cards and lists, and both in the group email.
+It is read from the stored readings at display time (`thinIceOf` in core), so older reports have it.
+
+Under 2″, or at two pokes or fewer, the sheet also asks how far they went, with what and with whom, all
+optional, and the report is never recommended. When no other reading was thicker, two more things hold:
+
+- **The audience is *Experienced only* or *Don't go*.** The server holds it there as it validates
+  rather than refusing, so a report from an older phone is always taken. *Great* stays available.
+- **It pushes only to people who asked for thin ice**, a new preference that is off by default and
+  covers favorites and the drive radius. It never sends *Great ice reported*. A favorite's bell row is still written, and a *Don't go* still pushes as it did.
+
+One thin spot on a thicker lake holds neither (the founder's call, the same day): people would leave
+out the inch at the inlet, which is the reading others most need. The warning shows either way.
+
+A reading may say *held* or *didn't hold* with no figure (an `estimated` reading), so a spot can be
+marked without a guess at its thickness. Readers see *held* and *didn't hold* where they saw
+*supportable* and *unsupportable*: what happened to a skater, not a property of the ice.
+
+**Why:** we take every report, because people choose better with more information, and a thin-ice report
+is read by people with none of its author's gear or eye for ice. The context has to go with it.
+
+**Cost:** the *2–3″* button starts at 2″, so an ordinary early-season report carries the warning. A
+report without it could be read as approval, so the long text says it isn't.
+
+**Related:** D3, D22, D190, D195.

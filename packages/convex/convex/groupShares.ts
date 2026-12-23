@@ -5,7 +5,7 @@
  * `groupShareSend.send` (Node, for the map's rasterizer).
  */
 
-import { GROUP_SHARE_FAILED_WHYS } from '@skating/core';
+import { GROUP_SHARE_FAILED_WHYS, thinIceOf } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -119,7 +119,13 @@ export const forPost = query({
   handler: async (
     ctx,
     { postId },
-  ): Promise<{ share: ShareView | null; offer: ShareOffer | null; lakes: number } | null> => {
+  ): Promise<{
+    share: ShareView | null;
+    offer: ShareOffer | null;
+    lakes: number;
+    /** The email carries the thin-ice warning for one of its reports (D502), so the author is told it does. */
+    thinIce: boolean;
+  } | null> => {
     const profile = await getCurrentProfile(ctx);
     if (!profile) return null;
     const post = await ctx.db.get(postId);
@@ -134,7 +140,12 @@ export const forPost = query({
       Date.now(),
     );
     if (!share && !offer) return null;
-    return { share, offer, lakes: new Set(reports.map((r) => r.waterBodyId)).size };
+    return {
+      share,
+      offer,
+      lakes: new Set(reports.map((r) => r.waterBodyId)).size,
+      thinIce: reports.some((r) => thinIceOf(r.iceThickness) !== null),
+    };
   },
 });
 

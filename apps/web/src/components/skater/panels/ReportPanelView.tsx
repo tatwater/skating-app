@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowUpRightFromSquare } from '@fortawesome/sharp-light-svg-icons';
+import type { ThinIce } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
@@ -9,10 +10,12 @@ import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
+import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 
 /**
- * The open report (boards 2.4/2.5), props only: who, when and where; their claims; their words; what
+ * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
+ * warning when its readings carry one (D502), this lake's and no other's; their words; what
  * they saw, section by section; the weather since; the other lakes of the same post; the photos;
  * then the comments. Every value is already in words (imperial, D25) — the container formats them
  * with core's `reportDisplay` helpers so this stays a fixture-renderable view.
@@ -32,13 +35,19 @@ export interface ReportPanelData {
   /** In the viewer's block set: the name dims and says so; the report is never hidden (D3). */
   authorBlocked: boolean;
   claims: ReportClaims;
+  /** The warning this report's own readings carry (`thinIceOf`), or `null`: which says nothing (D3). */
+  thinIce: ThinIce | null;
   /** The post's words (A10 / D186): the author's, over the data. */
   postTitle?: string;
   postBody?: string;
   iceTypes: readonly string[];
   surfaceTags: readonly string[];
-  /** "5″ off the beach · drilled", one line per reading. */
+  /** "5″ (measured), north end", one line per reading. */
   thickness: readonly string[];
+  /** How many readings that is, and where: "2 readings, north end and south end". */
+  thicknessTested: string | null;
+  /** How the author was out there, when they said (D502): "Stayed near shore · with others". */
+  thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
   notes?: string;
@@ -95,6 +104,13 @@ export function ReportPanelView({
         </div>
       )}
       <ClaimBadges claims={data.claims} />
+      {data.thinIce !== null && (
+        <ThinIceBanner
+          thin={data.thinIce}
+          // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
+          className="-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
+        />
+      )}
       {(data.postTitle !== undefined || data.postBody !== undefined) && (
         <div className="flex flex-col gap-(--space-2)">
           {data.postTitle !== undefined && (
@@ -132,6 +148,16 @@ export function ReportPanelView({
                 </li>
               ))}
             </ul>
+            {data.thicknessTested !== null && (
+              <p data-slot="thickness-tested" className="m-0 text-assist text-fg2">
+                {data.thicknessTested}
+              </p>
+            )}
+            {data.thinIceContext !== null && (
+              <p data-slot="thin-ice-context" className="m-0 text-assist text-fg2">
+                {data.thinIceContext}
+              </p>
+            )}
           </CardSection>
         )}
         {data.snow !== null && (

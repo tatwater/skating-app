@@ -224,7 +224,7 @@ describe('the report', () => {
       },
       true,
     );
-    expect(chips[0]).toEqual({ key: 't0', label: '3.9″ estimated', flagged: false });
+    expect(chips[0]).toEqual({ key: 't0', label: '3.94″ estimated', flagged: false });
     expect(chips.at(-1)?.key).toBe('n');
   });
   test('the kicker: place, span, vantage', () => {

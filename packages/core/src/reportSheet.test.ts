@@ -710,7 +710,7 @@ describe('the quick thickness row (D195)', () => {
     expect(thicknessBandOf({ method: 'estimated', valueCm: 7.62 })).toBeNull();
     expect(
       thicknessBandOf({ method: 'estimated', minCm: 7.62, maxCm: 10.16, supportable: true }),
-    ).toBeNull();
+    ).toBe('3_4');
     expect(thicknessBandOf({ method: 'estimated', minCm: 8, maxCm: 10.16 })).toBeNull();
   });
 

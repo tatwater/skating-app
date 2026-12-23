@@ -18,6 +18,7 @@ import {
   SUITABILITY_LABELS,
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
+import { type ThinIce, thinIceMark } from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -222,6 +223,8 @@ export interface FeedCardData {
   edited?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
+  /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
+  thinIce?: ThinIce;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
    * where the whole report already rides: a card is only ever built for a visible report.
@@ -463,6 +466,8 @@ export interface FeedCardView {
   sightingLabels: string[];
   /** `true` when the author said don't go — the card leads with it, in the warning treatment. */
   isDontGo: boolean;
+  /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D502). */
+  thinIceLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
   chips: string[];
   photoThumbUrls: string[];
@@ -608,6 +613,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
     isDontGo: data.suitability === 'dont_go',
+    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce) : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

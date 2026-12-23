@@ -10,6 +10,7 @@ import {
   DRIVE_TIME_BANDS,
   effectiveChannelPrefs,
   isLeaving,
+  NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
   NOTIFICATION_PREF_SUBLINES,
@@ -392,24 +393,34 @@ function ToggleRow({
 /** A 30/60/90-minute radius picker as a button group. */
 function RadiusRow({
   label,
+  note,
   value,
   onChange,
 }: {
   label: string;
+  /** A quieter line under the choices. */
+  note?: string | undefined;
   value: number | undefined;
   onChange: (minutes: number) => void;
 }) {
   return (
-    <XStack gap="2" alignItems="center">
-      <Text color="foregroundMuted" fontSize={13}>
-        {label}
-      </Text>
-      {DRIVE_TIME_BANDS.map((m) => (
-        <SegmentButton key={m} selected={value === m} onPress={() => onChange(m)}>
-          {`${m}m`}
-        </SegmentButton>
-      ))}
-    </XStack>
+    <YStack gap="1">
+      <XStack gap="2" alignItems="center">
+        <Text color="foregroundMuted" fontSize={13}>
+          {label}
+        </Text>
+        {DRIVE_TIME_BANDS.map((m) => (
+          <SegmentButton key={m} selected={value === m} onPress={() => onChange(m)}>
+            {`${m}m`}
+          </SegmentButton>
+        ))}
+      </XStack>
+      {note !== undefined ? (
+        <Text color="foregroundMuted" fontSize={12}>
+          {note}
+        </Text>
+      ) : null}
+    </YStack>
   );
 }
 
@@ -494,14 +505,15 @@ function AggregateTracksSetting() {
 
 /**
  * Notification preferences — **every** type, iterated from the vocabulary in `@skating/core` (D16;
- * A08), so this list and the web's can't drift. The two radius-bearing Phase-04 buckets sit last with
- * their "within" rows (X₂ ≥ X₁, clamped here and re-enforced server-side).
+ * A08), so this list and the web's can't drift. The radius-bearing ones sit last with their "within"
+ * rows (X₂ ≥ X₁, clamped here and re-enforced server-side); thin ice reads the digest's (D502).
  */
 function NotificationSettings() {
   const profile = useQuery(api.profiles.current, {});
   const setPrefs = useMutation(api.profiles.setNotificationPrefs);
   if (!profile) return null;
-  const prefs = profile.notificationPrefs;
+  // A switch newer than the profile reads as its default (thin ice: off).
+  const prefs = { ...NOTIFICATION_PREF_DEFAULTS, ...profile.notificationPrefs };
   const allRadius = profile.allRadiusMinutes;
   const greatRadius = profile.greatRadiusMinutes;
 
@@ -521,13 +533,14 @@ function NotificationSettings() {
         Notifications
       </Text>
       {NOTIFICATION_PREF_ORDER.flatMap((key) => {
-        if (key === 'nearbyReportDigest') {
+        if (key === 'nearbyReportDigest' || key === 'thinIceReport') {
           return [
             toggle(key),
-            prefs.nearbyReportDigest ? (
+            prefs[key] ? (
               <RadiusRow
-                key="all-radius"
+                key={`${key}-radius`}
                 label="Within"
+                note={key === 'thinIceReport' ? 'Same as the digest' : undefined}
                 value={allRadius}
                 onChange={(m) => {
                   // Keep X₂ ≥ X₁: bump the great radius up if it would fall below.

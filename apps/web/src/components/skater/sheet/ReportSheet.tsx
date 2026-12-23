@@ -15,6 +15,7 @@ import {
   reportsInTimeOrder,
   type SheetReport,
   sectionsFilled,
+  sheetThinIce,
   updateReport,
 } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
@@ -427,6 +428,7 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                 offer={shareOffer}
                 checked={shareTicked}
                 disabled={posting || sent || offlineCreate}
+                thinIce={post.reports.some((r) => sheetThinIce(r.sheet) !== null)}
                 onCheckedChange={setShareTicked}
               />
             )}

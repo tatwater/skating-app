@@ -91,7 +91,7 @@ import { seedSideOf } from './seedPeople';
 import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
-import { chipInput, iceThickness, latLng, literals, snow } from './validators';
+import { chipInput, iceThickness, latLng, literals, snow, thinIceContext } from './validators';
 
 /** Editable report content, shared by `create` and `update` args (the schema mirrors these). */
 export const reportContent = {
@@ -115,6 +115,8 @@ export const reportContent = {
   skateQuality: v.optional(literals(SKATE_QUALITIES)),
   suitability: v.optional(literals(SUITABILITIES)),
   iceThickness: v.optional(iceThickness),
+  // The optional answers under 2″ (D502). Absent from a client that predates them.
+  thinIceContext: v.optional(thinIceContext),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
   // `snow.depthCm` and refuses two depths that disagree. Both stay accepted forever (see `iceTypes`).
   snow: v.optional(snow),
@@ -156,6 +158,7 @@ export function toReportInput(
     skateQuality?: ReportInput['skateQuality'];
     suitability?: ReportInput['suitability'];
     iceThickness?: ReportInput['iceThickness'];
+    thinIceContext?: ReportInput['thinIceContext'];
     snow?: ReportInput['snow'];
     snowCoverCm?: number;
     conditions?: ReportInput['conditions'];
@@ -178,6 +181,7 @@ export function toReportInput(
     skateQuality: args.skateQuality,
     suitability: args.suitability,
     iceThickness: args.iceThickness,
+    thinIceContext: args.thinIceContext,
     snow: args.snow,
     snowCoverCm: args.snowCoverCm,
     conditions: args.conditions,
@@ -394,6 +398,12 @@ async function sentPinsToAttach(
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
+/** An idempotency key is a UUID, with a short suffix at most; a longer one isn't a key any client mints. */
+export const IDEMPOTENCY_KEY_MAX_CHARS = 200;
+function assertKeyLength(key: string): void {
+  if (key.length > IDEMPOTENCY_KEY_MAX_CHARS) throw new ConvexError('Idempotency key too long');
+}
+
 /**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
@@ -422,6 +432,7 @@ export async function createReportRow(
   // by the Post's key before this runs; a Report key that already exists here is a second Post
   // trying to claim a Report the first one wrote, and is refused rather than shared.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('reports')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))
@@ -548,6 +559,7 @@ export async function createReportRow(
     ...(n.skateQuality !== undefined ? { skateQuality: n.skateQuality } : {}),
     ...(n.suitability !== undefined ? { suitability: n.suitability } : {}),
     ...(n.iceThickness !== undefined ? { iceThickness: n.iceThickness } : {}),
+    ...(n.thinIceContext !== undefined ? { thinIceContext: n.thinIceContext } : {}),
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),
@@ -773,6 +785,7 @@ export async function createPost(
   // concurrent double-flush via OCC — the second call's index read conflicts with the first's
   // insert and retries, then finds the row here.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('posts')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))

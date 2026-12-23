@@ -79,13 +79,15 @@ describe('formatThicknessReading', () => {
     ).toBe('3 pokes, 3–4″ (poke test)');
   });
 
-  it('appends supportable / unsupportable as the skater’s word', () => {
+  it('says whether it held the skater, on its own when that is all there is', () => {
     expect(
       formatThicknessReading({ valueCm: inchesToCm(4), method: 'measured', supportable: true }),
-    ).toBe('4″ (measured), supportable');
+    ).toBe('4″ (measured), held');
     expect(formatThicknessReading({ method: 'poke', pokeCount: 2, supportable: false })).toBe(
-      '2 pokes (poke test), unsupportable',
+      '2 pokes (poke test), didn’t hold',
     );
+    expect(formatThicknessReading({ method: 'estimated', supportable: true })).toBe('Held');
+    expect(formatThicknessReading({ method: 'estimated', supportable: false })).toBe('Didn’t hold');
   });
 });
 

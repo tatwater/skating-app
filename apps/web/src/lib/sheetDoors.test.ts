@@ -75,6 +75,26 @@ describe('openWebDoor', () => {
     expect(post?.reports[0]?.sheet.scalars.notes).toBe('Glass.');
   });
 
+  it('an edit door carries what the author said about being out on thin ice', async () => {
+    const thinIceContext = { reach: 'near_shore', gear: ['ice_claws'], company: 'with_others' };
+    const convex = fakeConvex({
+      report: {
+        _id: 'rep-1',
+        waterBodyId: 'wb1',
+        skateEndTime: NOW,
+        iceTypes: [],
+        surfaceTags: [],
+        photoIds: [],
+        hazardIdsCreated: [],
+        iceThickness: { readings: [{ valueCm: 3.175, method: 'measured' }] },
+        thinIceContext,
+      },
+      body: { available: true, body: { name: 'Lake Morey' } },
+    });
+    const post = await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW);
+    expect(post?.reports[0]?.sheet.scalars.thinIceContext).toEqual(thinIceContext);
+  });
+
   it('a Report that is gone, or not the viewer’s, is null rather than a blank console', async () => {
     const convex = { query: vi.fn(async () => null) } as unknown as ConvexReactClient;
     expect(await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW)).toBeNull();

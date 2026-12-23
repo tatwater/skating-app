@@ -230,7 +230,15 @@ export function bountyAnsweredEmail(input: {
   /** How many reports came in on it, this time. */
   count: number;
   /** The newest report's preview, when it can be shown. */
-  report?: { who: string; where?: string; when: string; rating?: string; quote?: string };
+  report?: {
+    who: string;
+    where?: string;
+    when: string;
+    rating?: string;
+    /** The report's warning, when it carries one: "Thin ice: 1.5″" (D502). */
+    mark?: string;
+    quote?: string;
+  };
   url: string;
   label: string;
   links: NotificationLinks;

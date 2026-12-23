@@ -32,10 +32,8 @@ import {
   type SnowDrift,
   type SnowImpediment,
   STRANDED_PIN_WORDS,
-  SUITABILITIES,
   SUITABILITY_LABELS,
   SURFACE_TAGS,
-  type Suitability,
   type SurfaceTag,
   sectionSummary,
   selectedChips,
@@ -43,6 +41,7 @@ import {
   sheetReducer,
   sightingAllowedFrom,
   sightingsMakePins,
+  THIN_ICE_QUESTIONS,
   updateReport,
   whereCardsFor,
   whereMarkText,
@@ -51,10 +50,12 @@ import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 import { updateSheet } from '../../lib/sheetStore';
+import { audienceHeld, audienceOptions } from '../../lib/thinIceSheet';
 import { TextArea } from '../ThemedInputs';
 import { AccessSection } from './AccessSection';
 import { EndTimeSection } from './EndTimeSection';
 import { HazardsSection } from './HazardsSection';
+import { NoteNudges } from './NoteNudges';
 import { PhotosSection } from './PhotosSection';
 import { ChipRow, SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
@@ -140,15 +141,21 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
       />
       <SubLabel>Who is it for?</SubLabel>
-      <ChipRow<'suitability', Suitability>
-        sheet={sheet}
-        field="suitability"
-        options={SUITABILITIES}
-        label={(s) => SUITABILITY_LABELS[s]}
-        danger="dont_go"
-        onSelect={(s) => dispatch({ type: 'select', field: 'suitability', key: s, value: s })}
-        onDeselect={(key) => dispatch({ type: 'deselect', field: 'suitability', key })}
-      />
+      <XStack gap={6} flexWrap="wrap">
+        {audienceOptions(sheet).map((option) => (
+          <SheetChip
+            key={option.value}
+            label={SUITABILITY_LABELS[option.value]}
+            tier={option.tier}
+            danger={option.value === 'dont_go'}
+            disabled={!option.available}
+            onPress={() => {
+              if (option.action) dispatch(option.action);
+            }}
+          />
+        ))}
+      </XStack>
+      {audienceHeld(sheet) ? <SheetHint>{THIN_ICE_QUESTIONS.audience}</SheetHint> : null}
     </SheetSection>
   );
 }
@@ -517,6 +524,12 @@ function Note({ report, dispatch, gaps, timeZone }: SectionProps) {
         onChangeText={(notes) => dispatch({ type: 'setScalar', key: 'notes', value: notes })}
         placeholder="A line the lake's page shows on its own — the story goes up top."
         numberOfLines={3}
+      />
+      <NoteNudges
+        text={sheet.scalars.notes}
+        scope={report.id}
+        figureFor={sheet}
+        onAddFigure={dispatch}
       />
     </SheetSection>
   );

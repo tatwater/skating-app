@@ -98,6 +98,52 @@ describe('the times an email prints', () => {
 });
 
 describe('notificationEmailContent', () => {
+  test('a thin-ice report’s line in the digest is marked, with the figure', () => {
+    const at = Date.UTC(2026, 11, 17, 15, 5);
+    const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+    const c = must(
+      notificationEmailContent(
+        {
+          ...base,
+          type: 'nearby_report_digest',
+          bodies: [{ body: lake, target: { id: 'r1', available: true }, count: 3, thinIce }],
+          totalCount: 3,
+        },
+        {
+          type: 'nearby_report_digest',
+          lakes: [
+            {
+              id: 'w1',
+              name: 'Lake Fairlee',
+              reports: [
+                { who: 'Joy Okafor', where: 'Treasure Island', at, quality: 'great', thinIce },
+                { who: 'Dev Mehta', at, thinIce: { ...thinIce, throughout: false, found: '1″' } },
+                { who: 'Ana Ruiz', where: 'North End', at },
+              ],
+              count: 3,
+            },
+          ],
+          reportCount: 3,
+          lakeCount: 1,
+        },
+        opts,
+      ),
+    );
+    const lakes = c.blocks.find((b) => b.kind === 'lakes');
+    expect(lakes?.kind === 'lakes' && lakes.lakes[0]?.reports).toEqual([
+      {
+        who: 'Joy Okafor',
+        where: 'Treasure Island',
+        time: '10:05 AM',
+        rating: 'GREAT',
+        mark: 'Thin ice: 1.5″',
+      },
+      { who: 'Dev Mehta', time: '10:05 AM', mark: 'Thin ice: 1″' },
+      { who: 'Ana Ruiz', where: 'North End', time: '10:05 AM' },
+    ]);
+    expectNoVerdict(c);
+  });
+
   test('the digest lists each lake’s reports, counts the whole digest and goes to Latest', () => {
     const view: NotificationView = {
       ...base,
@@ -392,7 +438,14 @@ describe('notificationEmailContent', () => {
     const minimal = must(
       notificationEmailContent(
         { ...view, body: null },
-        { type: 'bounty_answered', report: { who: 'Pat', at: NOW } },
+        {
+          type: 'bounty_answered',
+          report: {
+            who: 'Pat',
+            at: NOW,
+            thinIce: { underTwo: true, throughout: true, found: '1.5″' },
+          },
+        },
         opts,
       ),
     );
@@ -400,6 +453,7 @@ describe('notificationEmailContent', () => {
       kind: 'report',
       who: 'Pat',
       when: 'THU 17 DEC · 3:22 PM',
+      mark: 'Thin ice: 1.5″',
     });
     expect(notificationEmailContent(view, null, opts)).toBeNull();
   });

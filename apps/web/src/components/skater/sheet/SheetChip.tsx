@@ -30,6 +30,8 @@ export function SheetChip({
   trailing,
   emphasis = false,
   onPoint,
+  unavailable = false,
+  describedBy,
 }: {
   label: string;
   /** `undefined` = an unselected, plain option (the row's own vocabulary, nobody suggested it). */
@@ -48,12 +50,21 @@ export function SheetChip({
    * keyboard sees what a mouse sees. A chip that names a pin on the map lights it with this.
    */
   onPoint?: (pointing: boolean) => void;
+  /**
+   * An option these answers don't allow: dim and dashed, still reachable by Tab, and a click does
+   * nothing. Say why in words on the page and point `describedBy` at them; a tooltip isn't enough.
+   */
+  unavailable?: boolean;
+  /** The id of the words that explain the chip. */
+  describedBy?: string;
 }) {
   const selected = tier === 'solid' || tier === 'extracted';
   const chip = (
     <button
       type="button"
-      onClick={onClick}
+      onClick={unavailable ? undefined : onClick}
+      {...(unavailable ? { 'aria-disabled': true } : {})}
+      {...(describedBy !== undefined ? { 'aria-describedby': describedBy } : {})}
       {...(onPoint !== undefined
         ? {
             onPointerEnter: () => onPoint(true),
@@ -80,7 +91,10 @@ export function SheetChip({
         tier === 'solid' && 'border-fg bg-fg text-bg',
         tier === 'extracted' && 'border-fg2 bg-fg2 text-bg',
         tier === 'ghost' && 'border-dashed border-line2 bg-transparent text-fg2',
-        tier === undefined && 'border-line2 bg-transparent text-fg1 hover:bg-lift-08',
+        tier === undefined &&
+          (unavailable
+            ? 'cursor-not-allowed border-dashed border-line bg-transparent text-fg3 line-through'
+            : 'border-line2 bg-transparent text-fg1 hover:bg-lift-08'),
         emphasis && 'shadow-[0_0_0_1px_var(--color-acc)]',
       )}
     >

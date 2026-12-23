@@ -9,6 +9,7 @@ import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui'
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { expiryLabel } from './BountyList';
 import { Badge, DetailLoading, Section, Unavailable } from './detailUi';
+import { ThinIceMark } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
 import { TrustAvatar } from './TrustDisplay';
 
@@ -158,6 +159,7 @@ export function BountyDetail({ bountyId }: { bountyId: string }) {
                     <Badge>{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
                   ) : null}
                 </XStack>
+                <ThinIceMark row={report} />
                 {/* Requester-only: a helpful thumb here fulfills the bounty + pays the author. */}
                 {detail.isRequester && isOpen && !report.isOwn ? (
                   <ThumbControl

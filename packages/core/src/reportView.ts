@@ -56,7 +56,7 @@ export interface ThicknessReading {
 }
 
 /** The cm part of a reading in inches — `4″`, `2–4″`, or `4″+` for a lower bound; `null` when there is none. */
-function formatThicknessCm(reading: ThicknessReading, decimals: number): string | null {
+export function formatThicknessCm(reading: ThicknessReading, decimals: number): string | null {
   if (reading.valueCm !== undefined) return formatThicknessInches(reading.valueCm, decimals);
   if (reading.minCm !== undefined) {
     // A range shares one ″ glyph ("2–4″"), so it formats the endpoints inline rather than via
@@ -73,26 +73,25 @@ function formatThicknessCm(reading: ThicknessReading, decimals: number): string 
  * Format a thickness reading in inches with its measurement method, e.g. `4″ (measured)`,
  * `2–4″ (estimated)`, `4″+ (estimated)` for a lower bound, or `5 pokes, 3–4″ (poke test)` — a poke
  * reading leads with its count, because the count is the reading and the inches are the skater's
- * guess beside it (D195). "Supportable" / "unsupportable" is appended as the skater's word, never
- * ours (D3). Returns `null` for a reading that carries nothing (the core validator forbids that,
+ * guess beside it (D195). *Held* / *didn't hold* is appended as what happened to the skater, never our
+ * word for the ice (D3), and stands alone for a spot marked with no figure (D502). Returns `null` for a reading that carries nothing (the core validator forbids that,
  * but the display layer never assumes clean input).
  */
-export function formatThicknessReading(reading: ThicknessReading, decimals = 1): string | null {
+export function formatThicknessReading(reading: ThicknessReading, decimals = 2): string | null {
   const cm = formatThicknessCm(reading, decimals);
   const parts: string[] = [];
   if (reading.method === 'poke' && reading.pokeCount !== undefined) {
     parts.push(`${reading.pokeCount} ${reading.pokeCount === 1 ? 'poke' : 'pokes'}`);
   }
   if (cm !== null) parts.push(cm);
-  if (parts.length === 0) return null;
+  if (parts.length === 0) {
+    if (reading.supportable === undefined) return null;
+    return reading.supportable ? 'Held' : 'Didn’t hold';
+  }
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  const supportable =
-    reading.supportable === undefined
-      ? ''
-      : reading.supportable
-        ? ', supportable'
-        : ', unsupportable';
-  return `${parts.join(', ')}${method}${supportable}`;
+  const held =
+    reading.supportable === undefined ? '' : reading.supportable ? ', held' : ', didn’t hold';
+  return `${parts.join(', ')}${method}${held}`;
 }
 
 /** Snow cover depth in inches, e.g. `1.5″` — same imperial format as an ice-thickness value. */

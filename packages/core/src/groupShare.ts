@@ -37,6 +37,13 @@ import {
 } from './reportView';
 import { cleanHeaderText } from './supportEmail/headers';
 import {
+  type ThinIceContext,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
+} from './thinIce';
+import {
   HAZARD_TYPE_LABELS,
   type HazardType,
   type ObservedFrom,
@@ -44,7 +51,7 @@ import {
   type SkateQuality,
   type Suitability,
 } from './types';
-import { describeWhere, whereCoversBody } from './where';
+import { describeWhere, type Where, whereCoversBody } from './where';
 import { dayKeyIn } from './zonedTime';
 
 /** How long a share waits before it sends, so the skater can still cancel it. */
@@ -240,6 +247,8 @@ export interface ShareFact {
   value: string;
   /** Quieter words after the value, with their leading space: the chip's own note (" after noon"). */
   note?: string;
+  /** A smaller line under the value: how many readings the thickness rests on, and where. */
+  sub?: string;
 }
 
 /** What a report's section reads, as stored: every field optional but the chips. */
@@ -248,7 +257,12 @@ export interface ShareReportWords {
   sightings?: readonly ChipInput<Sighting>[];
   iceTypes?: readonly ChipInput<string>[];
   surfaceTags?: readonly ChipInput<string>[];
-  iceThickness?: { readings: readonly ThicknessReading[] };
+  iceThickness?: {
+    readings: readonly (ThicknessReading & { where?: Where })[];
+    scope?: 'everywhere_tested' | 'at_spot';
+  };
+  /** How the author was out there, asked under 2″ (D502). */
+  thinIceContext?: ThinIceContext;
   snow?: Snow;
   conditions?: ReportConditions;
   /** The put-in's name, town and state, already resolved under the privacy rule ("Shaker Bridge launch, Enfield, NH"). */
@@ -327,6 +341,9 @@ function chipFact(
  * its own line, the snow, the weather, the hazards (only when no map shows them), the put-in. A
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
+ *
+ * On thin ice (D502) the thickness also says how much was tested and where, and a row says how the
+ * author went about it. A report with no thin ice reads exactly as it did before the warning.
  */
 export function groupShareFacts(
   words: ShareReportWords,
@@ -350,10 +367,21 @@ export function groupShareFacts(
   );
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
   push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
+  const thin = thinIceOf(words.iceThickness) !== null;
+  // On thin ice each reading says where it was: which spot gave way is the thing to know.
   const readings = (words.iceThickness?.readings ?? [])
-    .map((r) => formatThicknessReading(r))
+    .map((r) => (thin ? thicknessReadingLine(r, bayNames) : formatThicknessReading(r)))
     .filter((r): r is string => r !== null);
-  if (readings.length > 0) push({ label: 'Thickness', value: readings.join('\n') });
+  if (readings.length > 0) {
+    const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;
+    push({
+      label: 'Thickness',
+      value: readings.join('\n'),
+      ...(tested !== null ? { sub: tested } : {}),
+    });
+  }
+  const approach = thin ? thinIceContextLine(words.thinIceContext) : null;
+  if (approach !== null) push({ label: 'Approach', value: approach });
   if (words.snow) {
     const snow = describeSnow(words.snow);
     if (snow !== null) push({ label: 'Snow', value: snow });

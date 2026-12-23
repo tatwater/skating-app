@@ -13,6 +13,7 @@
  */
 
 import { formatThicknessReading, type ThicknessReading } from './reportView';
+import { type ThinIceContext, thinIceContextLine } from './thinIce';
 import { describeWhere } from './where';
 
 /** A field on the content block, as a moderator reads it. */
@@ -52,6 +53,7 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'surfaceTags', label: 'Surface', claim: true },
   { key: 'snow', label: 'Snow', claim: true },
   { key: 'iceThickness', label: 'Thickness', claim: true },
+  { key: 'thinIceContext', label: 'How they were out there', claim: false },
   { key: 'notes', label: 'The note about this lake', claim: false },
   { key: 'conditions', label: 'Weather', claim: false },
   { key: 'point', label: 'Where on the lake', claim: false },
@@ -113,6 +115,7 @@ export function describeRevisionValue(
       })
       .join(', ');
   }
+  if (field === 'thinIceContext') return thinIceContextLine(value as ThinIceContext);
   if (field === 'photoIds') {
     const list = Array.isArray(value) ? value : [];
     return list.length === 0 ? null : `${list.length} photo${list.length === 1 ? '' : 's'}`;

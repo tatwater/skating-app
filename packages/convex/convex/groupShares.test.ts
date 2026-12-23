@@ -766,6 +766,103 @@ describe('on dev', () => {
 
 // ── The send's answers and the watch ────────────────────────────────────────────────────────────
 
+describe('a report on thin ice (D502)', () => {
+  /** Share a post on Crystal then Mascoma, with these readings on Crystal, and take its one email. */
+  async function mailed(
+    iceThickness: (bay: string) => Doc<'reports'>['iceThickness'],
+    thinIceContext?: Doc<'reports'>['thinIceContext'],
+  ) {
+    const w = await world();
+    const { reportIds } = await post(w, {
+      share: true,
+      bodies: [w.crystal, w.mascoma],
+      title: 'Black ice at last',
+    });
+    await w.t.run(async (ctx) => {
+      const bay = await ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: w.crystal,
+        name: 'Loon Cove',
+        searchText: 'Loon Cove',
+        polygon: { type: 'Polygon' as const, coordinates: [] },
+        bbox: { minLat: 43.61, minLng: -72.19, maxLat: 43.63, maxLng: -72.12 },
+        centroid: { lat: 43.62, lng: -72.15 },
+        surfaceAreaSqM: 1_000_000,
+        displayScore: 0,
+        minVisibleZoom: 10,
+        createdByUserId: w.pat.id,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      await ctx.db.patch(reportIds[0] as Id<'reports'>, {
+        iceThickness: iceThickness(bay),
+        ...(thinIceContext ? { thinIceContext } : {}),
+      });
+    });
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(1);
+    return sent[0] as Sent;
+  }
+  const count = (text: string, bit: string) => text.split(bit).length - 1;
+
+  test('the email carries the warning under its lake, and the author’s subject unchanged', async () => {
+    const mail = await mailed((bay) => ({
+      readings: [
+        { method: 'measured', valueCm: 3.81, supportable: true, where: { subAreaId: bay } },
+      ],
+    }));
+    expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · Black ice at last');
+    expect(mail.html).toContain('Thin ice reported on Crystal Lake: 1.5″. Pat Lacasse skated');
+    for (const part of [mail.html, mail.text]) {
+      expect(count(part, 'Thin ice reported: 1.5″.')).toBe(1);
+      expect(part).toContain('1.5″ (measured), held');
+      expect(part).toContain('1 reading, Loon Cove');
+      expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
+    }
+    expect(mail.text.indexOf('Thin ice reported')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));
+  });
+
+  test('it says how the author went about it, from what they answered', async () => {
+    const mail = await mailed(() => ({ readings: [{ method: 'measured', valueCm: 3.81 }] }), {
+      reach: 'near_shore',
+      company: 'with_others',
+      gear: ['ice_claws', 'throw_rope'],
+    });
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain('Stayed near shore · with others · had ice claws, throw rope');
+    }
+  });
+
+  test('the author’s page knows whether the email carries the warning', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.crystal, w.mascoma] });
+    const thinIce = async () =>
+      (await w.pat.as.query(api.groupShares.forPost, { postId }))?.thinIce;
+    const read = (...inches: number[]) =>
+      w.t.run((ctx) =>
+        ctx.db.patch(reportIds[1] as Id<'reports'>, {
+          iceThickness: {
+            readings: inches.map((n) => ({ method: 'measured' as const, valueCm: n * 2.54 })),
+          },
+        }),
+      );
+    expect(await thinIce()).toBe(false);
+    await read(5);
+    expect(await thinIce()).toBe(false);
+    await read(5, 1);
+    expect(await thinIce()).toBe(true);
+    await read(2);
+    expect(await thinIce()).toBe(true);
+  });
+
+  test('with no thin reading, nothing about it', async () => {
+    const mail = await mailed((bay) => ({
+      readings: [{ method: 'measured', valueCm: 12.7, where: { subAreaId: bay } }],
+    }));
+    expect(mail.text).toContain('5″ (measured)');
+    expect(`${mail.html}${mail.text}`).not.toMatch(/thin ice|1 reading|Loon Cove/i);
+  });
+});
+
 describe('the claim’s map and facts', () => {
   /** A post on Mascoma with everything a map can show, its put-in shown or not. */
   async function full(

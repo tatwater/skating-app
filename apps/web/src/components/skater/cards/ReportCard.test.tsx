@@ -8,6 +8,7 @@ import {
   CARD_KATE_BLOCKED,
   CARD_PAT,
   CARD_SARAH,
+  CARD_THIN,
   POST_ANA,
 } from '../panels/panelFixtures';
 import { FeedCard } from './FeedCard';
@@ -29,6 +30,18 @@ describe('ReportCard', () => {
     // A modified click is the browser's: a new tab, not an in-app route.
     fireEvent.click(card, { metaKey: true });
     expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it('carries the thin-ice mark, in its name too, and says nothing without one', () => {
+    const { rerender } = render(
+      <ReportCard report={CARD_THIN} now={now} href="/report/r7" onOpen={vi.fn()} />,
+    );
+    const card = screen.getByRole('link', { name: /10:05 AM\. Thin ice: 1\.25″$/ });
+    expect(within(card).getByText('Thin ice: 1.25″')).toBeInTheDocument();
+    // How good it was stays the author's.
+    expect(within(card).getByText('Great')).toBeInTheDocument();
+    rerender(<ReportCard report={CARD_PAT} now={now} href="/report/r1" onOpen={vi.fn()} />);
+    expect(screen.queryByText(/thin ice/i)).toBeNull();
   });
 
   it('draws a row: the face and name, the day, where and how long, the claims, the chips, the counts', () => {

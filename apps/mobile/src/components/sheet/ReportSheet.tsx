@@ -44,6 +44,7 @@ import { Input, TextArea } from '../ThemedInputs';
 import { useLimitToast, useToast } from '../Toast';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
+import { NoteNudges } from './NoteNudges';
 import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
@@ -105,7 +106,7 @@ function SheetBody({
   >(null);
   const [activeId, setActiveId] = useState<string>(post.reports[0]?.id ?? '');
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const [wordsHeight, setWordsHeight] = useState(0);
+  const [wordsEnd, setWordsEnd] = useState(0);
   const editing = post.mode.kind === 'edit';
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const held = drafts.filter(isHeldDraft).length;
@@ -294,8 +295,9 @@ function SheetBody({
     </XStack>
   );
   const header = (
-    <XStack alignItems="center" gap="2" height={44} paddingHorizontal={14}>
+    <XStack alignItems="center" gap="2" minHeight={44} paddingVertical={4} paddingHorizontal={14}>
       <Text
+        flexShrink={1}
         color="foreground"
         fontSize={14}
         fontWeight="600"
@@ -331,6 +333,8 @@ function SheetBody({
   }
   if (!active) return null;
   const filled = sectionsFilled(active.sheet);
+  // The words are the Post's: a thickness in them is this lake's only when it is the one lake.
+  const only = post.reports.length === 1 ? active : null;
   const number = ordered.findIndex((r) => r.id === active.id) + 1;
 
   return (
@@ -351,11 +355,12 @@ function SheetBody({
           onPost={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
           onSelect={(id) => {
             setActiveId(id);
-            scrollRef.current?.scrollTo({ y: wordsHeight, animated: true });
+            scrollRef.current?.scrollTo({ y: wordsEnd, animated: true });
           }}
           onAdd={onAnotherReport}
         />
-        <YStack onLayout={(e) => setWordsHeight(e.nativeEvent.layout.height + 44 + 34)}>
+        {/* Measured from the top of the page: the header and the tabs grow with large text. */}
+        <YStack onLayout={({ nativeEvent: { layout } }) => setWordsEnd(layout.y + layout.height)}>
           {!editing && offline ? (
             <XStack
               gap="2"
@@ -391,7 +396,7 @@ function SheetBody({
               maxLength={POST_TITLE_MAX_CHARS}
               onChangeText={(title) => updateSheet((p) => ({ ...p, title, dirty: true }))}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               fontWeight="600"
               fontSize={17}
             />
@@ -401,10 +406,23 @@ function SheetBody({
               onChangeText={(body) => updateSheet((p) => ({ ...p, body, dirty: true }))}
               autoFocus={post.door === 'page' && !post.dirty}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               minHeight={88}
               maxHeight={proseMaxHeight}
               fontSize={14}
+            />
+            <NoteNudges
+              text={`${post.title}\n${post.body}`}
+              scope={only?.id ?? post.draftId}
+              figureFor={only?.sheet ?? null}
+              onAddFigure={(action) =>
+                updateSheet((p) =>
+                  updateReport(p, active.id, (r) => ({
+                    ...r,
+                    sheet: sheetReducer(r.sheet, action),
+                  })),
+                )
+              }
             />
           </YStack>
         </YStack>
@@ -541,7 +559,7 @@ function CountBadge({
 }) {
   return (
     <XStack
-      height={24}
+      minHeight={24}
       paddingHorizontal={8}
       alignItems="center"
       gap={6}
@@ -592,7 +610,7 @@ function ReportTabs({
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <XStack
-        height={34}
+        minHeight={34}
         borderBottomWidth={1}
         borderBottomColor="border"
         backgroundColor="surface"
@@ -676,7 +694,8 @@ function ActionButton({
   return (
     <XStack
       flex={flex}
-      height={38}
+      minHeight={38}
+      paddingVertical={4}
       alignItems="center"
       justifyContent="center"
       borderRadius="xs"
@@ -695,6 +714,7 @@ function ActionButton({
         fontWeight="700"
         letterSpacing={1}
         textTransform="uppercase"
+        textAlign="center"
       >
         {label}
       </Text>

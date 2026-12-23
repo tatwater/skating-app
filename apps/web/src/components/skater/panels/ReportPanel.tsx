@@ -10,7 +10,6 @@ import {
   formatLocationLine,
   formatSeason,
   formatSkateWindow,
-  formatThicknessReading,
   isLeaving,
   OBSERVED_FROM_LABELS,
   reportStripState,
@@ -18,6 +17,10 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -220,9 +223,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
+    thinIce: thinIceOf(report.iceThickness),
     thickness: (report.iceThickness?.readings ?? [])
-      .map((reading) => formatThicknessReading(reading))
+      .map((reading) => thicknessReadingLine(reading, report.bayNames))
       .filter((line): line is string => !!line),
+    thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
+    thinIceContext: thinIceContextLine(report.thinIceContext),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
     ...(report.notes !== undefined ? { notes: report.notes } : {}),
