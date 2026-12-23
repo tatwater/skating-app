@@ -1052,16 +1052,31 @@ async function tilesMatch(q: HTMLElement) {
   await expect(Math.abs(b.width - b.height)).toBeLessThan(0.5);
   await expect(Math.abs(a.width - b.width)).toBeLessThan(0.5);
   await expect(Math.abs(a.left - b.left)).toBeLessThan(0.5);
-  await expect(b.width).toBe(88);
+  await expect(b.width).toBe(44);
   await expect(undimmed(garmin)).toBe(true);
+  // Strava's is a filled tile too: its white mark whole on its orange, no outline, in every state.
   const mark = must(strava.querySelector<SVGSVGElement>('[data-slot="strava-mark"]'));
   await expect(undimmed(mark)).toBe(true);
-  await expect(getComputedStyle(must(mark.querySelector('path'))).fill).toBe('rgb(252, 82, 0)');
+  await expect(getComputedStyle(must(mark.querySelector('path'))).fill).toBe('rgb(255, 255, 255)');
+  const drawn = getComputedStyle(strava);
+  await expect(drawn.backgroundColor).toBe('rgb(252, 82, 0)');
+  await expect(drawn.borderTopWidth).toBe('0px');
+  await expect(drawn.borderTopLeftRadius).toBe('15.625%');
+  const m = mark.getBoundingClientRect();
+  await expect(Math.abs(m.width / m.height - 17.08 / 24)).toBeLessThan(0.01);
+  await expect(m.top > a.top && m.bottom < a.bottom).toBe(true);
+  // Each tile starts level with its row's name.
+  for (const tile of [strava, garmin]) {
+    const name = must(tile.nextElementSibling?.firstElementChild);
+    await expect(
+      Math.abs(name.getBoundingClientRect().top - tile.getBoundingClientRect().top),
+    ).toBeLessThan(1);
+  }
 }
 
 /**
- * 7.9, invited to connect Garmin (board 1, ready): Strava and Garmin Connect as matching square
- * tiles, Garmin's with its own rounded corners, and *Connect*.
+ * 7.9, invited to connect Garmin (board 1, ready): Strava and Garmin Connect as matching filled
+ * tiles, and *Connect*.
  */
 export const GarminReady: Story = {
   args: {} as never,
@@ -1146,6 +1161,12 @@ export const GarminExplainer: Story = {
     const title = w.getByRole('heading', { name: 'Bring your watch’s skates into Gli' });
     await waitFor(() => expect(title).toBeVisible());
     await expect(getComputedStyle(title).textTransform).toBe('none');
+    // The explainer's pair keeps its own, larger size.
+    for (const tile of dialog.querySelectorAll(
+      '[data-slot="gli-tile"], [data-slot="watch-tile"]',
+    )) {
+      await expect(tile.getBoundingClientRect().width).toBe(88);
+    }
     for (const head of [
       'What we get',
       'What we throw away',

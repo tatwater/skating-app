@@ -1,8 +1,8 @@
 /**
- * The partner marks drawn as paths. Strava's, in its own orange, is Simple Icons' path (svgl has
- * none), and `StravaTile` draws it in every connected-account row (7.9). Strava's "Powered by Strava"
- * lockup is Strava's own file in `assets/brands/`, never redrawn here; the *Connect with Strava*
- * button is ours around Strava's wordmark, copied from its button file (D489). Google's "G" is the
+ * The partner marks drawn as paths. Strava's is Simple Icons' path (svgl has none), which
+ * `StravaTile` draws in white on Strava's orange in every connected-account row (7.9). Strava's
+ * "Powered by Strava" lockup is Strava's own file in `assets/brands/`, never redrawn here; the
+ * *Connect with Strava* button is ours around Strava's wordmark, copied from its button file (D489). Google's "G" is the
  * one its sign-in branding rules give, in its four colors on any ground, never recolored or outlined.
  * A watch maker has no path here: its own app tile is the only mark we draw (`WatchTile.tsx`).
  */
@@ -63,19 +63,19 @@ export function GoogleMark({ size = 18 }: { size?: number }) {
   );
 }
 
-/** Strava's mark, scaled whole (the width and height keep its own proportion). */
-export function StravaMark({ width, height }: { width: number; height: number }) {
+/** Strava's mark in white, for its orange tile, scaled whole (the width follows the height). */
+export function StravaMark({ height }: { height: number }) {
   return (
     <svg
       role="img"
       aria-label="Strava"
       viewBox="3.46 0 17.08 24"
-      width={width}
+      width={(height * 17.08) / 24}
       height={height}
       data-slot="strava-mark"
     >
       <path
-        fill="#FC5200"
+        fill="white"
         d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"
       />
     </svg>

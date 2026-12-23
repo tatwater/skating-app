@@ -98,8 +98,8 @@ const SKATES_TO_STRAVA =
  * (D489), neither louder than Gli.
  * A watch maker (B09 §8) reads *Coming soon* to anyone not invited and not connected; an invited
  * person gets *Connect* (the explainer first), and once connected *Disconnect* (a question first).
- * Each service has one mark whatever its state: the maker's own app tile, and Strava's in the
- * matching square (the founder's ruling).
+ * Each service has one mark whatever its state: the maker's own app tile, and Strava's to match (the
+ * founder's ruling).
  */
 export function ReportingSection(props: ReportingSectionProps) {
   const watchShown = props.watch !== undefined && props.watch.view.kind !== 'soon';
@@ -387,8 +387,8 @@ function DisconnectWidth({ children }: { children: ReactNode }) {
 }
 
 /**
- * One service's row: its tile, its name and state, what it does, its button. `soon` dims the name
- * and nothing else: a tile is drawn as its owner draws it in every state.
+ * One service's row: its tile, as tall as the name and state beside it, what it does, its button.
+ * `soon` dims the name and nothing else: a tile is drawn as its owner draws it in every state.
  */
 function Account({
   mark,
@@ -413,7 +413,7 @@ function Account({
     <div
       data-slot="connected-account"
       data-attr={dataAttr}
-      className="flex items-start gap-(--space-4) border-0 border-line border-b border-solid py-(--space-4)"
+      className="flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)"
     >
       {mark}
       <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">

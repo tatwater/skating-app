@@ -148,7 +148,7 @@ export const WhichLake: Story = {
     await expect(within(search).getByText('Find any lake we track by name')).toBeVisible();
     await expect(
       within(search).getByRole('searchbox', { name: 'Find a lake by name' }),
-    ).toHaveAttribute('placeholder', 'Lake name');
+    ).toHaveAttribute('placeholder', 'Search by lake name…');
     const [under, over] = [search.getBoundingClientRect(), grid.getBoundingClientRect()];
     await expect([under.left, under.right]).toEqual([over.left, over.right]);
     await expect(under.top).toBeGreaterThan(over.bottom);
@@ -246,11 +246,11 @@ export const OverTheTopBar: Story = {
   },
 };
 
-/** The maker's tile whole: its file, at 88 px, nothing over it or around it changing its colors. */
+/** The maker's tile whole: its file, at 44 px, nothing over it or around it changing its colors. */
 async function tileAsItsOwnerDrawsIt(tile: HTMLImageElement) {
   await waitFor(() => expect(tile.naturalWidth).toBe(480));
-  await expect(tile.getBoundingClientRect().width).toBe(88);
-  await expect(tile.getBoundingClientRect().height).toBe(88);
+  await expect(tile.getBoundingClientRect().width).toBe(44);
+  await expect(tile.getBoundingClientRect().height).toBe(44);
   await expect(undimmed(tile)).toBe(true);
 }
 
@@ -582,8 +582,8 @@ export const WhichLakeConnectYourWatch: Story = {
 };
 
 /**
- * The prompt on the smaller panes a skater has: beside the photos on a laptop's short window it lies
- * down, and on a tablet all three cards stack and the pane scrolls. *Connect* is in view on both.
+ * The prompt on the smaller panes a skater has: beside the photos on a laptop's short window its
+ * gaps close up, and on a tablet all three cards stack and the pane scrolls. *Connect* is in view on both.
  */
 export const WhichLakeConnectSmallPanes: Story = {
   globals: { mode: 'dark' },
@@ -613,9 +613,12 @@ export const WhichLakeConnectSmallPanes: Story = {
       await expect(prompt.scrollHeight).toBeLessThanOrEqual(prompt.clientHeight);
       await expect(prompt.scrollWidth).toBeLessThanOrEqual(prompt.clientWidth);
       const tile = box(q.getByRole('img', { name: 'Garmin Connect' }));
-      await expect(tile.width).toBe(88);
+      await expect(tile.width).toBe(44);
       const connect = box(q.getByRole('button', { name: 'Connect' }));
-      await expect(connect.left > tile.right).toBe(sideBySide);
+      // One layout on both: the app's name beside its tile, *Connect* under them.
+      const app = box(q.getByText('Garmin Connect™'));
+      await expect(app.left).toBeGreaterThan(tile.right);
+      await expect(connect.top).toBeGreaterThan(tile.bottom);
       // The search's card is under both, as wide as the page's column.
       const search = box(q.getByRole('region', { name: 'From a search' }));
       await expect(search.top).toBeGreaterThan(Math.max(devices.bottom, photos.bottom));

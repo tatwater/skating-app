@@ -1379,14 +1379,20 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
 
 **What changed.**
 
-- **One mark per brand, whatever the person's state.** Settings' two rows draw Strava's square and
+- **One mark per brand, whatever the person's state.** Settings' two rows draw a Strava tile and
   Garmin Connect's tile for everyone, coming soon included, and the waiting row is named *Garmin
   Connect™* like the open one. A coming-soon row dims its words, never its tile. The small Garmin
   wordmark and the ruled box it sat in are gone from the repo.
-- ***Garmin import coming soon* is the connect prompt without its button:** the same box, tile, name
-  and place for the line, at every size.
+- **The two tiles are a pair, at 44 px.** Strava's is filled now, its mark in white on its orange with
+  the Garmin tile's corners, where it was an outlined square (`apps/web/src/assets/brands/README.md`).
+  Each stands level with its row's name and state. The explainer before Garmin's sign-in keeps its
+  larger pair.
+- **The watch box on *Quick start* has one layout:** the tile and *Garmin Connect™* side by side, a line
+  under them, then *Connect*. *Garmin import coming soon* is the same without the button. It no longer
+  turns on its side in a short window; its gaps close up instead.
 - **The search is a third card**, *From a search*, full width under the other two, with their icon
-  square, heading and line. All three stack on a narrow pane, evenly spaced.
+  square, heading and line, and *Search by lake name…* in the field. All three stack on a narrow pane,
+  evenly spaced.
 - **The report sheet covers the top bar.** Its window has one gap above and below, 20 px, where its top
   edge used to clear the bar; the sides are as they were, and a phone still gives it the whole screen.
   The hazard sheet opened from a lake's page sits in the same window (`sheetFrame.ts`), so it moved too.

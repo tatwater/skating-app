@@ -111,9 +111,9 @@ export function WhichLakeCards({
         </h2>
       </div>
       {/* 15rem is the heading, the search's card at rest and the gaps between; the least the
-          two need is the watch prompt lying down over the GPX line, which is less as they widen: the
+          two need is the watch prompt over the GPX line, which is less as they widen: the
           card's own line stops wrapping, then the GPX button joins its words. */}
-      <div className="grid shrink-0 grid-cols-1 gap-(--space-6) max-md:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-15rem)] @min-[40rem]/which-lake:min-h-[22.5rem] @min-[46rem]/which-lake:min-h-[21.25rem] @min-[50rem]/which-lake:min-h-[19rem] @min-[40rem]/which-lake:grid-cols-2">
+      <div className="grid shrink-0 grid-cols-1 gap-(--space-6) max-md:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-15rem)] @min-[40rem]/which-lake:min-h-[22.875rem] @min-[46rem]/which-lake:min-h-[21.875rem] @min-[50rem]/which-lake:min-h-[19.375rem] @min-[40rem]/which-lake:grid-cols-2">
         <Card
           icon={faRoute}
           title={WATCH_CARD_WORDS.title}

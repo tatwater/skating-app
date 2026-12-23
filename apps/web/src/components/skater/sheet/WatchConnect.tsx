@@ -8,19 +8,17 @@ import { WatchMakerTile } from '../settings/WatchTile';
 
 /**
  * Side by side, the cards are a share of the window's height, so on a short one (a laptop's, under
- * its browser's bars) the box's contents lie down: the tile at the left, the words and *Connect*
- * beside it, so *Connect* stays in view. It asks its own box how tall it is, which only that layout fixes;
- * stacked, the box is as tall as the prompt.
+ * its browser's bars) the box closes its gaps up to keep *Connect* in view. It asks its own box how
+ * tall it is, which only that layout fixes; stacked, the box is as tall as the prompt.
  */
 const SIZED = '@min-[40rem]/which-lake:[container:prompt/size]';
-const SHORT_ROW =
-  '[@container_prompt_(max-height:16.5rem)]:flex-row [@container_prompt_(max-height:16.5rem)]:p-(--space-2) [@container_prompt_(max-height:16.5rem)]:text-left';
-const SHORT_START = '[@container_prompt_(max-height:16.5rem)]:items-start';
+const SHORT =
+  '[@container_prompt_(max-height:11.5rem)]:gap-(--space-2) [@container_prompt_(max-height:11.5rem)]:p-(--space-2)';
 
 /**
- * The first card's box for a watch that isn't connected: the maker's tile, Settings' own at
- * Settings' size, its app named beneath it as the explainer names it, then a line and what there is
- * to press, if anything. The tile is the same whoever is looking, never dimmed.
+ * The first card's box for a watch that isn't connected: the maker's tile and its app's name side by
+ * side, then a line and what there is to press, if anything. One layout at every size, and the tile
+ * the same whoever is looking, never dimmed.
  */
 function WatchBox({
   slot,
@@ -33,9 +31,6 @@ function WatchBox({
   line: string;
   action?: ReactNode;
 }) {
-  // Lying down, words with a button under them start at the tile's top; a line alone sits beside
-  // its middle.
-  const start = action !== undefined && SHORT_START;
   return (
     <div
       data-slot={slot}
@@ -47,22 +42,17 @@ function WatchBox({
       <div
         className={cn(
           'm-auto flex flex-col items-center gap-(--space-4) p-(--space-4) text-center',
-          SHORT_ROW,
-          start,
+          SHORT,
         )}
       >
-        <div className="flex shrink-0 flex-col items-center gap-(--space-2_5)">
+        <div className="flex shrink-0 items-center gap-(--space-3)">
           <WatchMakerTile provider={provider} />
-          <span className="text-assist leading-none font-medium tracking-[0.02em] whitespace-nowrap text-fg1">
+          <span className="text-body leading-none font-medium whitespace-nowrap text-fg">
             {WATCH_SCREEN_COPY[provider].appName}
           </span>
         </div>
-        <div className={cn('flex min-w-0 flex-col items-center gap-(--space-3)', start)}>
-          <p className="m-0 max-w-64 text-row leading-body font-medium text-fg [text-wrap:balance]">
-            {line}
-          </p>
-          {action}
-        </div>
+        <p className="m-0 max-w-64 text-row leading-body text-fg1 [text-wrap:balance]">{line}</p>
+        {action}
       </div>
     </div>
   );

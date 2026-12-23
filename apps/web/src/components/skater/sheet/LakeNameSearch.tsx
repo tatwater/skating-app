@@ -92,7 +92,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
           aria-controls={listId}
           aria-label="Find a lake by name"
           data-attr="which-lake-search"
-          placeholder="Lake name"
+          placeholder="Search by lake name…"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
