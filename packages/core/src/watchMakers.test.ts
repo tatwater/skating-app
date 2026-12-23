@@ -123,8 +123,10 @@ describe('tracksCreditLine', () => {
   it('names each maker once, never a model, and nothing without one', () => {
     expect(tracksCreditLine([])).toBeNull();
     expect(tracksCreditLine(['gli', 'gpx'])).toBeNull();
-    expect(tracksCreditLine(['garmin'])).toBe('Some recorded on Garmin devices');
-    expect(tracksCreditLine(['garmin', 'gli', 'garmin'])).toBe('Some recorded on Garmin devices');
+    expect(tracksCreditLine(['garmin'])).toBe('Some tracks recorded on Garmin devices');
+    expect(tracksCreditLine(['garmin', 'gli', 'garmin'])).toBe(
+      'Some tracks recorded on Garmin devices',
+    );
   });
 
   it('joins two makers with "and" and three or more with a serial comma', () => {

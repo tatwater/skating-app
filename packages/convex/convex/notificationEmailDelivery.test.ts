@@ -669,6 +669,109 @@ describe('the other details', () => {
     ]);
   });
 
+  test('an unreported skate’s town and state: where its track starts, else its bay or lake', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const someone = await seedUser(t, 'someone');
+    const town = (name: string, west: number) => ({
+      externalId: `relation/${name}`,
+      name,
+      level: 'town' as const,
+      state: 'NH',
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [west, 0],
+            [west + 1, 0],
+            [west + 1, 1],
+            [west, 1],
+            [west, 0],
+          ],
+        ],
+      },
+      bbox: { minLat: 0, minLng: west, maxLat: 1, maxLng: west + 1 },
+      centroid: { lat: 0.5, lng: west + 0.5 },
+    });
+    await t.mutation(internal.adminAreas.importCanonical, {
+      areas: [town('Enfield', 0), town('Lebanon', 1), town('Canaan', 2)],
+    });
+    // Its own point is in Enfield, its bay's in Lebanon; the inside point is read before the centroid.
+    const lake = await seedLake(t, 'Mascoma Lake', {
+      centroid: { lat: 0.5, lng: 2.5 },
+      interiorPoint: { lat: 0.5, lng: 0.5 },
+    });
+    const old = await seedLake(t, 'Canaan Street Lake', { centroid: { lat: 0.5, lng: 2.5 } });
+    const nowhere = await seedLake(t, 'Far Pond', { centroid: { lat: 40, lng: 40 } });
+    const bay = await t.run((ctx) =>
+      ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: lake,
+        name: 'West Bay',
+        searchText: 'West Bay',
+        polygon: { type: 'Polygon', coordinates: [] },
+        centroid: { lat: 0.5, lng: 1.5 },
+        bbox: { minLat: 0, minLng: 1, maxLat: 1, maxLng: 2 },
+        surfaceAreaSqM: 1000,
+        createdByUserId: someone,
+        displayScore: 1,
+        minVisibleZoom: 10,
+        createdAt: 0,
+        updatedAt: 0,
+      } as never),
+    );
+    let n = 0;
+    const row = async (
+      waterBodyId: Id<'waterBodies'>,
+      over: Record<string, unknown> = {},
+      who: Id<'profiles'> = me,
+    ) => {
+      n += 1;
+      const activityId = await t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          userId: who,
+          provider: 'garmin',
+          providerActivityId: `skate-${n}`,
+          sportType: 'IceSkate',
+          startTime: Date.now() - HOUR,
+          detectedAt: Date.now(),
+          promptState: 'prompted' as const,
+          waterBodyId,
+          ...over,
+        } as never),
+      );
+      return seedNotification(t, me, 'activity_detected', {
+        kind: 'activity',
+        activityId,
+        waterBodyId,
+        startTime: Date.now() - HOUR,
+      });
+    };
+    const path = {
+      type: 'LineString',
+      coordinates: [
+        [2.5, 0.5],
+        [0.5, 0.5],
+      ],
+    };
+    const details = await detailsOf(t, [
+      await row(lake),
+      await row(lake, { subAreaId: bay }),
+      await row(lake, { subAreaId: bay, path }),
+      await row(old),
+      await row(nowhere),
+      // Someone else's skate: the lake's own town, never where they set off.
+      await row(lake, { subAreaId: bay, path }, someone),
+    ]);
+    expect(details.map((d) => (d?.type === 'activity_detected' ? d.where : d))).toEqual([
+      'Mascoma Lake, Enfield, NH',
+      'West Bay · Mascoma Lake, Lebanon, NH',
+      'West Bay · Mascoma Lake, Canaan, NH',
+      'Canaan Street Lake, Canaan, NH',
+      'Far Pond',
+      'Mascoma Lake, Enfield, NH',
+    ]);
+  });
+
   test('a watch skate’s invitation map: its file’s address while the skate is unposted, and only the owner’s', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');

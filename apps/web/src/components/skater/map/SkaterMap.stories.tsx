@@ -784,7 +784,7 @@ const TRACK_CREDITS_VIEW: StillView = { ...CREDITS_VIEW, width: 560, height: 260
 
 /**
  * The credits opened over a lake whose Tracks layer holds a watch's skate: the layer's own line,
- * *Some recorded on Garmin devices*, on a line of its own between OpenStreetMap's and the contours'.
+ * *Some tracks recorded on Garmin devices*, on a line of its own between OpenStreetMap's and the contours'.
  */
 export const CreditsWithTracks: Story = {
   render: () => (
@@ -810,7 +810,7 @@ export const CreditsWithTracks: Story = {
       const inner = open.querySelector('.maplibregl-ctrl-attrib-inner') as HTMLElement;
       await waitFor(() => expect(inner).toBeVisible());
       const lines = [...inner.querySelectorAll<HTMLElement>('.map-credit-line')];
-      expect(TRACKS_CREDIT).toBe('Some recorded on Garmin devices');
+      expect(TRACKS_CREDIT).toBe('Some tracks recorded on Garmin devices');
       expect(lines.map((l) => l.textContent)).toEqual([
         OSM_ATTRIBUTION,
         TRACKS_CREDIT,

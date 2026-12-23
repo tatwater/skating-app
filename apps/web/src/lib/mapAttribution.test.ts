@@ -279,7 +279,7 @@ describe('FoldedAttributionControl', () => {
     });
 
     it('takes several credits at once, a line each, and drops the blank ones', () => {
-      const TRACKS = 'Some recorded on Garmin devices';
+      const TRACKS = 'Some tracks recorded on Garmin devices';
       const { map, control, inner } = mount();
       map.addSource('water', OSM);
       control.setExtraAttribution([SURVEYED, '  ', TRACKS]);

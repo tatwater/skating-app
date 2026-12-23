@@ -221,6 +221,18 @@ describe('the device credit', () => {
     expect(svg.indexOf('<image')).toBeLessThan(svg.lastIndexOf('<rect'));
   });
 
+  test('the model is set a little under the mark’s wordmark, its line centered on the plate', () => {
+    const svg = draw({ maker: 'garmin', model: 'fēnix 8' });
+    const [size, baseline] = [/font-size="([\d.]+)"/, /<text x="[\d.]+" y="([\d.]+)"/].map((re) =>
+      Number(re.exec(svg)?.[1]),
+    ) as [number, number];
+    expect(size).toBe(18.5 * SHARE_MAP_SCALE);
+    const m = SHARE_MAP_CREDIT;
+    const middle = (SHARE_MAP_HEIGHT - m.inset - m.height / 2) * SHARE_MAP_SCALE;
+    // Saira's capitals are about 0.7 em: half of one below the plate's middle, within two pixels.
+    expect(Math.abs(baseline - middle - 0.35 * size)).toBeLessThan(2);
+  });
+
   test('the mark alone when there is no model, or none the fonts can write', () => {
     for (const model of [undefined, 'Garmin', '佳明 手表']) {
       const svg = draw({ maker: 'garmin', model });

@@ -144,7 +144,7 @@ export function offersExpireAt(entries: readonly SkateToReport[]): number | null
 // ── The Tracks layer's credit (B09 §6.4) ─────────────────────────────────────────────────────────
 
 /**
- * **The Tracks layer's credit line** (*Some recorded on Garmin devices*), by the web's rule: only
+ * **The Tracks layer's credit line** (*Some tracks recorded on Garmin devices*), by the web's rule: only
  * while the layer draws marks on the open lake (none while one report's own line has the map, or
  * before the lake's outline is in), and only when a maker's skate is among the lake's served tracks
  * (`listTracksForBody`'s `makers`). Never a model, never which mark is whose. `null` otherwise.

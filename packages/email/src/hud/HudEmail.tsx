@@ -351,10 +351,10 @@ function Head_({ spec }: { spec: HudSpec }) {
       {spec.byline ? (
         <p className="gl-fg2" style={sans(14, 22, { color: P.fg2, paddingTop: 8 })}>
           {spec.byline}
-          {spec.bylineStrong ? (
+          {spec.bylineTail ? (
             <>
               {' · '}
-              <strong style={{ color: P.fg, fontWeight: 600 }}>{spec.bylineStrong}</strong>
+              <span style={{ color: P.fg }}>{spec.bylineTail}</span>
             </>
           ) : null}
         </p>
@@ -1104,11 +1104,13 @@ function Block({ block }: { block: HudBlock }) {
       );
     }
     case 'legend': {
+      // Raised by a length, never `middle`: that centers a mark on a lowercase x, which leaves it low
+      // beside these capitals. A 2 px line needs 3 px; an 8 px square is a capital's height already.
       const mark = (swatch: CSSProperties, swatchClass: string, text: string) => (
         <span style={{ whiteSpace: 'nowrap', paddingRight: 14 }}>
           <span
             className={swatchClass}
-            style={{ display: 'inline-block', verticalAlign: 'middle', marginRight: 6, ...swatch }}
+            style={{ display: 'inline-block', marginRight: 6, ...swatch }}
           />
           <span className="gl-fg2" style={{ color: P.fg2 }}>
             {text}
@@ -1123,13 +1125,25 @@ function Block({ block }: { block: HudBlock }) {
               style={mono(9.5, 18, { letterSpacing: '0.06em', textTransform: 'uppercase' })}
             >
               {block.track
-                ? mark({ width: 14, height: 2, backgroundColor: P.acc }, 'gl-acc-bg', block.track)
+                ? mark(
+                    { width: 14, height: 2, verticalAlign: '3px', backgroundColor: P.acc },
+                    'gl-acc-bg',
+                    block.track,
+                  )
                 : null}{' '}
               {block.hazards
-                ? mark({ width: 8, height: 8, backgroundColor: P.bad }, 'gl-bad-bg', block.hazards)
+                ? mark(
+                    { width: 8, height: 8, verticalAlign: '0', backgroundColor: P.bad },
+                    'gl-bad-bg',
+                    block.hazards,
+                  )
                 : null}{' '}
               {block.photos
-                ? mark({ width: 8, height: 8, backgroundColor: P.fg }, 'gl-btn', block.photos)
+                ? mark(
+                    { width: 8, height: 8, verticalAlign: '0', backgroundColor: P.fg },
+                    'gl-btn',
+                    block.photos,
+                  )
                 : null}
             </td>
             {block.link ? (

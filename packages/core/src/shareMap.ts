@@ -393,7 +393,7 @@ export const SHARE_MAP_CREDIT = {
   padEnd: 15,
   gap: 11,
   markHeight: 33,
-  fontSize: 21,
+  fontSize: 18.5,
   letterSpacing: 0.01,
   text: '#0A0A0A',
   fill: '#FFFFFF',

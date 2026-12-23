@@ -21,10 +21,18 @@
  * formats them in the reader's zone (`lib/notificationEmail`).
  */
 
-import { type NotificationView, notesExcerpt, type SkateQuality, standingOf } from '@skating/core';
+import {
+  formatPlaceLabel,
+  type NotificationView,
+  notesExcerpt,
+  type SkateQuality,
+  standingOf,
+} from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { townAtPoint } from '../adminAreas';
 import { publicAuthor } from './authorView';
+import { DOC_MAX, ReadBudget } from './readBudget';
 import { isSeedProfile } from './seedPeople';
 
 /** Lakes a digest email lists; the rest are counted in its subject. */
@@ -64,6 +72,13 @@ export const DIGEST_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const LAST_LOOK_SCAN = 50;
 /** The answering reports read for a bounty-answered preview (newest ids last, as they were added). */
 export const BOUNTY_ANSWER_SCAN = 20;
+
+/**
+ * What one query may read of town boundaries to name its skates' towns, across the whole chunk. A
+ * boundary is admitted at the document limit and settled at its weight (kilobytes, mostly), so this
+ * holds a chunk's towns many times over; past it a skate's lake is named without its town.
+ */
+export const EMAIL_TOWN_BYTES = 4 * DOC_MAX;
 
 /** One report as an email shows it. */
 export interface EmailReport {
@@ -109,6 +124,7 @@ export type NotificationEmailDetail =
   | { type: 'bounty_answered'; report?: EmailReport }
   | {
       type: 'activity_detected';
+      /** "Mascoma Lake, Enfield, NH"; a bay before its lake; no town when we know none. */
       where?: string;
       source?: string;
       /** A watch skate's invitation map (B09 §5.2): its file's address, while the file is there. */
@@ -135,8 +151,12 @@ export function subAreaLabel(r: Pick<Doc<'reports'>, 'subAreaName' | 'subAreaNam
   return one ? one : undefined;
 }
 
-/** A per-query document memo, so a profile or a lake named by many reports is read once. */
+/**
+ * A per-query document memo, so a profile or a lake named by many reports is read once, and the
+ * query's one budget for town boundaries.
+ */
 export class DetailLoader {
+  readonly towns = new ReadBudget(EMAIL_TOWN_BYTES);
   private readonly memo = new Map<string, Promise<unknown>>();
   constructor(readonly ctx: QueryCtx) {}
 
@@ -158,6 +178,30 @@ export class DetailLoader {
     }
     return pending as Promise<Doc<T> | null>;
   }
+}
+
+/**
+ * **A skate's town and state, "Enfield, NH"** — read where the report posted from it would take them,
+ * so the email and the feed name the same place: the track's start, or without a track the bay's or
+ * the lake's own point. Only a town: a county or a bare state says less than the lake already does.
+ */
+async function townOfSkate(
+  load: DetailLoader,
+  skate: Doc<'gpsActivities'> | null,
+  bay: Doc<'waterBodySubAreas'> | null,
+  bodyId: string,
+): Promise<string | null> {
+  const start =
+    skate?.path?.type === 'LineString' ? (skate.path.coordinates as number[][])[0] : undefined;
+  let point =
+    start !== undefined ? { lat: start[1] as number, lng: start[0] as number } : bay?.centroid;
+  if (point === undefined) {
+    const body = await load.get('waterBodies', bodyId);
+    point = body?.interiorPoint ?? body?.centroid;
+  }
+  if (point === undefined) return null;
+  const town = await townAtPoint(load.ctx, point, load.towns);
+  return town ? formatPlaceLabel({ town: town.name, state: town.state }) : null;
 }
 
 /** What a reader is told about one report, or `null` when the feed's rules (and ours) keep it out. */
@@ -378,12 +422,14 @@ export async function resolveEmailDetail(
       const mine = activity !== null && activity.userId === row.userId ? activity : null;
       const bay =
         mine?.subAreaId !== undefined ? await load.get('waterBodySubAreas', mine.subAreaId) : null;
-      const bayName = bay && bay.removedAt === undefined ? bay.name.trim() : '';
-      const where = view.body
-        ? bayName
-          ? `${bayName} · ${view.body.name}`
-          : view.body.name
-        : undefined;
+      const standingBay = bay && bay.removedAt === undefined ? bay : null;
+      const bayName = standingBay?.name.trim() ?? '';
+      let where: string | undefined;
+      if (view.body) {
+        const town = await townOfSkate(load, mine, standingBay, view.body.id);
+        const lake = bayName ? `${bayName} · ${view.body.name}` : view.body.name;
+        where = town !== null ? `${lake}, ${town}` : lake;
+      }
       const source = mine ? PROVIDER_NAMES[mine.provider] : undefined;
       // Only while the skate is still the person's to post: the map is deleted at its posting.
       const mapUrl =

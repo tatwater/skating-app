@@ -440,7 +440,7 @@ describe('restampDoor', () => {
 
 describe('tracksLayerCredit', () => {
   it('credits the makers while the layer draws marks', () => {
-    expect(tracksLayerCredit(3, ['garmin'])).toBe('Some recorded on Garmin devices');
+    expect(tracksLayerCredit(3, ['garmin'])).toBe('Some tracks recorded on Garmin devices');
   });
 
   it('says nothing with no marks drawn, or no maker among the tracks', () => {
