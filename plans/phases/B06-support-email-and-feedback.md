@@ -913,7 +913,7 @@ In order, first hit wins:
      behind its own answer, the answer finds no ticket on its chain and opens one, and the parent
      opens another. A hold made before the fetch can't see the headers that would tell which email
      answers which.
-   - **The parent dropped or failed** — bulk, automated, empty, set aside by a cap, or given up
+   - **The parent dropped or failed** — automated, empty, set aside by a cap, or given up
      (`fetchFailed`): it never becomes a ticket for the answer to join.
    - **The parent still pending at the answer's six-hour deadline**: the answer is fetched and
      filed as if nothing were pending.
@@ -940,12 +940,15 @@ In order, first hit wins:
 
 Decided by one pure classifier, `inboundClass(headers, from)`, the piece of this phase that gets
 property tests. An email is **automated** when any of these holds: `auto-submitted` present and not
-`no`; `precedence` of `bulk`, `junk` or `list`; a `list-id` or `list-unsubscribe` header;
-`x-auto-response-suppress`; an empty `return-path` (`<>`); a `multipart/report` content type; or a
+`no`; `x-auto-response-suppress`; an empty `return-path` (`<>`); a `multipart/report` content type; or a
 sender whose local part is `mailer-daemon`, `postmaster`, `no-reply`, `noreply`, `donotreply` or
 starts with `bounce`.
 
-- Automated, **no token**: dropped (`automated` or `bulk`). A newsletter never becomes a ticket.
+- Automated, **no token**: dropped (`automated`).
+- **List mail** (`precedence` of `bulk`, `junk` or `list`, or a `list-id` or `list-unsubscribe` header):
+  filed as anyone's, so an answer joins its ticket and the rest opens one where staff see it. When it is
+  also marked automatic it joins folded, as an auto-reply does. It was dropped until 2026-12-23 (D432's
+  amendment); a `bulk` drop on an older ledger row is that rule.
 - Automated, **with a ticket's token**, a bounce (`multipart/report`, `mailer-daemon`, empty
   return path): joins the thread as `automated: 'bounce'`, reopens the ticket, and the thread says
   "The reply to this address bounced." That is the only way staff learn a reply never arrived.

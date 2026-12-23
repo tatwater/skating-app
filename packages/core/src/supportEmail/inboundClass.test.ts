@@ -151,7 +151,7 @@ describe('inboundClass: how headers are read', () => {
     expect(inboundClass(repeated, 'sam@example.com')).toBe('bulk');
   });
 
-  it('ranks bounce over bulk over autoReply', () => {
+  it('ranks a bounce first, and tells list mail that is also automatic from list mail that isn’t', () => {
     expect(
       inboundClass(
         { 'return-path': '<>', precedence: 'bulk', 'auto-submitted': 'auto-replied' },
@@ -159,9 +159,10 @@ describe('inboundClass: how headers are read', () => {
       ),
     ).toBe('bounce');
     expect(inboundClass({ precedence: 'bulk', 'auto-submitted': 'auto-replied' }, 'x@y.z')).toBe(
-      'bulk',
+      'bulkAuto',
     );
-    expect(inboundClass({ 'list-id': 'x' }, 'no-reply@y.z')).toBe('bulk');
+    expect(inboundClass({ 'list-id': 'x' }, 'no-reply@y.z')).toBe('bulkAuto');
+    expect(inboundClass({ 'list-id': 'x', 'auto-submitted': 'no' }, 'sam@y.z')).toBe('bulk');
     expect(inboundClass({}, 'Mailer-Daemon@y.z')).toBe('bounce');
   });
 

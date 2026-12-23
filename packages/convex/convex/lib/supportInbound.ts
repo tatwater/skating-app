@@ -7,7 +7,8 @@
  *   domains refused, and every cap that needs no body applied, before anything is fetched. A pending
  *   row gets its fetch and its watch.
  * - **File** (`fileInbound`, from the fetch): the row re-read (still `pending`, or nothing happens),
- *   then the token, then the message chain, then a new ticket; automated mail never opens one; the
+ *   then the token, then the message chain, then a new ticket; an auto-reply or a bounce never opens
+ *   one, and list mail is filed like anyone's (D432, amended 2026-12-23); the
  *   caps that depend on joining or opening are checked again, finally. A person's email to a full
  *   thread opens a new ticket rather than being lost (D440); automated mail to one is dropped.
  * - **The watch** (`watchInbound`): a scheduled action runs at most once, so a fetch that dies is
@@ -185,7 +186,7 @@ function watchAfter(emailId: string, round: number): number {
  *
  * An email that would open a ticket is set aside here only on counts of **tickets already opened**
  * (the sender's hour, everyone's day) — a pending row is not counted, since most of a burst turns out
- * bulk, automated, empty or an answer, and counting it would set real mail aside on a guess. Filing
+ * automated, empty or an answer, and counting it would set real mail aside on a guess. Filing
  * counts the opened tickets again, exactly.
  *
  * **Two bounds on work hold for every email, a token's too.** A token that finds a ticket is counted
@@ -273,7 +274,7 @@ async function threadRoom(
  * for fetching in the last day, pending and settled alike (`accepted` on the row; mail set aside at
  * accept stores no such mark, and mail not addressed to support no row at all), whatever they carry.
  * It is the bound that stops a burst from causing unbounded fetches: the cap on tickets
- * ({@link ticketDayFull}) counts only what was opened, which a burst of bulk or empty mail, or of
+ * ({@link ticketDayFull}) counts only what was opened, which a burst of automatic or empty mail, or of
  * answers, never is. Reached, the email is set aside (`globalCap`) and staff are told, once a day.
  * One bounded read, an `eq` and a range (`take` of the bound).
  */
@@ -634,6 +635,7 @@ const INBOUND_CLASSES = [
   'bounce',
   'autoReply',
   'bulk',
+  'bulkAuto',
 ] as const satisfies readonly InboundClass[];
 
 /** A fetched email as filing takes it: text, never HTML; every field already capped. */
@@ -821,10 +823,11 @@ async function drop(
 
 /**
  * **File one fetched email** — first hit wins: its token's ticket, else (with no token or tag, and a
- * sender check that didn't fail) the ticket its chain names, else a new ticket. Automated mail never opens a ticket: a list mail is
- * dropped always, an auto-reply or bounce unless it found one; with one, a bounce joins and reopens a
- * resolved ticket, an auto-reply joins and reopens nothing. A person's answer to a resolved ticket
- * reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
+ * sender check that didn't fail) the ticket its chain names, else a new ticket. An auto-reply or a bounce
+ * never opens a ticket: it is dropped unless it found one; with one, a bounce joins and reopens a
+ * resolved ticket, an auto-reply joins and reopens nothing. **List mail is never dropped for being
+ * list mail**: it joins or opens a ticket as a person's does, so staff see it, except that list mail
+ * which is automatic too joins as an auto-reply. A person's answer to a resolved ticket reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
  * email to a new ticket of its own, with a fresh token and not marked stray, and drops automated mail
  * (`threadFull`; D440). An email with no words and no attachments is dropped (`empty`).
  *
@@ -866,9 +869,10 @@ export async function fileInbound(
     if (ticket !== null) via = 'chain';
   }
 
-  const cls: InboundClass = email?.class ?? 'person';
-  if (cls === 'bulk') return drop(ctx, row, email, 'bulk');
-  if (cls !== 'person' && ticket === null) return drop(ctx, row, email, 'automated');
+  const cls = filedAs(email?.class ?? 'person');
+  if ((email?.class === 'autoReply' || cls === 'bounce') && ticket === null) {
+    return drop(ctx, row, email, 'automated');
+  }
 
   // An auto-reply's or a bounce's images are never kept (B06-6): each is listed with the others,
   // saying why. The listing already held a slot for each, so it stays at ten in all.
@@ -920,6 +924,16 @@ export async function fileInbound(
   return openTicket(ctx, { row, email, message, chain, now, stray, images });
 }
 
+/**
+ * How a class is filed. A list's marker says how an email was sent, not who wrote it, so list mail
+ * is a person's (an answer to us can carry one), and an auto-reply only when it is marked so too.
+ */
+function filedAs(cls: InboundClass): 'person' | 'bounce' | 'autoReply' {
+  if (cls === 'bulk') return 'person';
+  if (cls === 'bulkAuto') return 'autoReply';
+  return cls;
+}
+
 type InboundMessage = {
   kind: 'inbound';
   body: string;
@@ -952,7 +966,7 @@ async function joinTicket(
     email: FetchedEmail | null;
     ticket: Doc<'supportTickets'>;
     via: 'token' | 'chain';
-    cls: InboundClass;
+    cls: ReturnType<typeof filedAs>;
     message: InboundMessage;
     chain: (string | null)[];
     now: number;

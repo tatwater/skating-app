@@ -1,13 +1,15 @@
 /**
  * **Who sent it: a person, or a machine** (B06, plan §6.1; D432). Gli never answers an email by
- * itself, and a newsletter, a bounce or an out-of-office never opens a ticket; with a ticket's token,
- * a bounce joins the thread (and reopens it) and an auto-reply joins folded. Every marker below is
- * enough on its own, whatever else the headers hold.
+ * itself, and a bounce or an out-of-office never opens a ticket; with a ticket's token, a bounce joins
+ * the thread (and reopens it) and an auto-reply joins folded. List mail is a class of its own because
+ * the marker says how an email was sent, not who wrote it: a skater's answer can carry an unsubscribe
+ * header their mail service added, so staff see all of it. Every marker below is enough on its own,
+ * whatever else the headers hold.
  */
 
 import { emailKeyOf, parseEmailAddress } from './address';
 
-export type InboundClass = 'person' | 'bounce' | 'autoReply' | 'bulk';
+export type InboundClass = 'person' | 'bounce' | 'autoReply' | 'bulk' | 'bulkAuto';
 
 /** Local parts a delivery failure is sent from. */
 const BOUNCE_SENDERS = ['mailer-daemon', 'postmaster', 'bounce', 'bounces'] as const;
@@ -59,6 +61,7 @@ function senderLocal(from: string): string {
  * - `bounce`: a `content-type` of `multipart/report`, an empty `return-path` (`<>` or nothing), or a
  *   sender whose local part is `mailer-daemon`, `postmaster`, `bounce` or `bounces`;
  * - `bulk`: a `precedence` of `bulk`, `junk` or `list`, or a `list-id` or `list-unsubscribe` header;
+ * - `bulkAuto`: list mail that carries a marker of an automatic reply too;
  * - `autoReply`: `auto-submitted` present and not `no`, `x-auto-response-suppress`, `x-autoreply` or
  *   `x-autorespond` present, or a sender whose local part is `no-reply`, `noreply`, `donotreply` or
  *   `do-not-reply`;
@@ -66,7 +69,8 @@ function senderLocal(from: string): string {
  *
  * A sender's local part counts when it is one of those names exactly, or the name followed by `+`,
  * `-`, `=` or `.` (a tag or a VERP address, `bounces+abc=example.com@`); a person whose address
- * merely starts with one (`bouncehouse@`, `bouncer.sam@`) is a person. When several hold, bounce wins, then bulk, then autoReply. Never throws, whatever it is handed.
+ * merely starts with one (`bouncehouse@`, `bouncer.sam@`) is a person. A bounce wins over the rest.
+ * Never throws, whatever it is handed.
  */
 export function inboundClass(
   headers: Readonly<Record<string, string | undefined>>,
@@ -98,7 +102,7 @@ export function inboundClass(
   }
 
   if (bounce) return 'bounce';
-  if (bulk) return 'bulk';
+  if (bulk) return autoReply ? 'bulkAuto' : 'bulk';
   if (autoReply) return 'autoReply';
   return 'person';
 }

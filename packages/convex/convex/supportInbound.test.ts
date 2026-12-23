@@ -879,11 +879,8 @@ describe('a new ticket', () => {
     expect(opening?.body).toBe(INBOUND_TOO_LARGE_BODY);
   });
 
-  test('automated mail never opens one: list mail is always dropped, an auto-reply or bounce with no ticket too', async () => {
+  test('an auto-reply or a bounce with no ticket never opens one', async () => {
     const t = await world();
-    expect(
-      await email(t, {}, { headers: { 'list-unsubscribe': '<https://x.test/u>' } }),
-    ).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
     expect(await email(t, {}, { headers: { 'auto-submitted': 'auto-replied' } })).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'automated',
@@ -896,6 +893,22 @@ describe('a new ticket', () => {
       ),
     ).toMatchObject({ outcome: 'dropped', dropWhy: 'automated' });
     expect(await tickets(t)).toEqual([]);
+  });
+
+  test.each([
+    ['an unsubscribe header', { 'list-unsubscribe': '<https://x.test/u>' }],
+    ['a list’s id', { 'list-id': '<news.example.test>' }],
+    // As the provider really sends the List-* headers: folded into one `list`, as text.
+    ['folded headers', { list: '{"unsubscribe":{"url":"https://example.com/leave"}}' }],
+    ['a bulk precedence', { precedence: 'bulk' }],
+    [
+      'a list’s id, sent by a machine',
+      { 'list-id': '<x.test>', 'auto-submitted': 'auto-generated' },
+    ],
+  ])('list mail opens a ticket, where staff see it: %s', async (_, headers) => {
+    const t = await world();
+    expect((await email(t, {}, { headers })).outcome).toBe('ticket');
+    expect(await tickets(t)).toHaveLength(1);
   });
 
   test('an app ticket stores no address and no token, so no email ever finds it', async () => {
@@ -1253,7 +1266,7 @@ describe('an answer to a ticket', () => {
     expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
   });
 
-  test('a bounce joins and reopens; an auto-reply joins and reopens nothing; list mail is dropped even with a token', async () => {
+  test('a bounce joins and reopens; an auto-reply joins and reopens nothing, on a list or not; an answer marked as list mail joins as anyone’s', async () => {
     const t = await world();
     const { ticket, token } = await opened(t);
     const resolve = () =>
@@ -1273,16 +1286,26 @@ describe('an answer to a ticket', () => {
     expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
     expect((await messagesOf(t, ticket._id))[2]?.automated).toBe('bounce');
     expect((await audits(t)).map((a) => a.action)).toEqual(['reopen_ticket']);
-    const list = await email(t, { to: toToken(token) }, { headers: { precedence: 'bulk' } });
-    expect(list).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
-    expect(await messagesOf(t, ticket._id)).toHaveLength(3);
-    // As the provider really sends a newsletter's List-* headers: folded into one `list`, as text.
-    const folded = await email(
+    await resolve();
+    // An out-of-office is often marked bulk as well: it is still an automatic answer.
+    const away = await email(
       t,
-      {},
+      { to: toToken(token) },
+      { headers: { precedence: 'bulk', 'auto-submitted': 'auto-replied' } },
+    );
+    expect(away.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id))[3]?.automated).toBe('autoReply');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
+    // A person whose mail service adds an unsubscribe header: their answer is an answer.
+    const answer = await email(
+      t,
+      { to: toToken(token) },
       { headers: { list: '{"unsubscribe":{"url":"https://example.com/leave"}}' } },
     );
-    expect(folded).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
+    expect(answer.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id))[4]?.automated).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+    expect(await tickets(t)).toHaveLength(1);
   });
 
   // A closed record (D458), kept for a legal reason past its account, takes mail the same way.
@@ -2339,7 +2362,7 @@ describe('a sender’s tokenless mail files in arrival order', () => {
 
   test('the wait ends when the older email settles, whatever its outcome: the answer then opens its own ticket', async () => {
     const cases: { why: string; r: Received; extra: Answer[] }[] = [
-      { why: 'bulk', r: { headers: { 'list-id': '<news.example.test>' } }, extra: limited(3) },
+      { why: 'automated', r: { headers: { 'auto-submitted': 'auto-replied' } }, extra: limited(3) },
       { why: 'empty', r: { text: '' }, extra: limited(3) },
       {
         why: 'fetchFailed',

@@ -379,7 +379,7 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   a real message once deployed): Resend's parser folds every `List-*` header into one named `list`,
   sent as JSON text, and sends a header with several values (`References`) as a JSON list. The reader
   (`lib/resendInbound.ts`) undoes both, for support as well, where `list-id` and `list-unsubscribe`
-  are what mark a newsletter (B06 §6.1).
+  mark list mail, which support now files where staff see it (B06 §6.1).
 - **Limits.** At most 300 messages a UTC day for each group, and 300 for the unmatched mail, so one
   noisy group can't use up the others' room. Past its group's cap a message is counted *past 300 a
   day* and kept by its Resend id alone (no sender, no words), so a redelivery is still a duplicate,
