@@ -31,6 +31,10 @@ export interface WatchScreenCopy {
     stop: string;
     trademark: string;
   };
+  /** *Which lake?*'s first card, for someone who may connect and hasn't. */
+  prompt: string;
+  /** The same card, for someone who can't connect yet. */
+  soon: string;
   /** The disconnect question's words. */
   disconnect: { title: string; body: string; confirm: string };
 }
@@ -46,12 +50,14 @@ export const WATCH_SCREEN_COPY: Record<WatchMakerId, WatchScreenCopy> = {
       lede: 'Link your Garmin Connect™ account and every skate your watch records can start a report, with the lake, the day and your track already filled in.',
       get: 'Only your activities: where you went, when, and which watch recorded it. We don’t ask for your health, sleep or body data, and no AI tools ever read what we get.',
       throwAway:
-        'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted within 14 days.',
+        'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted after 14 days.',
       othersSee:
         'Nothing, until you write a report from a recording and post it. Then they see your track on that report, and it can show up without your name in the lake’s Tracks layer. To keep yours out, go to Settings › Reports and tracks › Community lake maps.',
       stop: 'Disconnect here anytime, or from Garmin Connect. New activities stop coming in right away, and any we’re holding that you haven’t reported are deleted. Tracks on reports you’ve already posted are kept.',
       trademark: 'Garmin and Garmin Connect are trademarks of Garmin Ltd. or its subsidiaries.',
     },
+    prompt: 'Connect your Garmin watch to automatically import your activities',
+    soon: 'Garmin import coming soon',
     disconnect: {
       title: 'Disconnect Garmin Connect?',
       body: 'New skates from your watch stop coming in. Any we’re holding that you haven’t posted are deleted. Reports you’ve already posted keep their tracks.',
@@ -148,13 +154,11 @@ export const SKATE_DOOR_WORDS = {
     'We kept the report you were writing open. Add a lake to it and your skate is there to pick.',
 } as const;
 
-/** *Which lake?*'s first card for a connected person. */
+/** *Which lake?*'s first card. */
 export const WATCH_CARD_WORDS = {
-  /** The page's own heading for them, on the Post's first Report. */
-  quickStart: 'Quick start',
   title: 'From your devices',
   sub: 'Skates you recorded on lakes we track',
-  empty: 'No skates waiting for a report. New ones you record on lakes we track show up here.',
+  empty: 'No activities waiting for a report. New ones you record on lakes we track show up here.',
   start: 'Start',
   /** On another lake's Report in the Post being written: one skate, one Report. */
   onThisPost: 'In this post',

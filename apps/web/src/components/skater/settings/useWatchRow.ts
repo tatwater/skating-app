@@ -26,7 +26,7 @@ export function useWatchRow(
   provider: WatchMakerId,
   leaving: boolean,
   go: (url: string) => void = (url) => window.location.assign(url),
-): { row: WatchRowProps; view: WatchView } {
+): { row: WatchRowProps; view: WatchView; loading: boolean } {
   const { view, loading } = useWatchConnection(provider);
   const begin = useMutation(api.connections.begin);
   const disconnect = useMutation(api.connections.disconnect);
@@ -45,6 +45,7 @@ export function useWatchRow(
 
   return {
     view,
+    loading,
     row: {
       provider,
       view,

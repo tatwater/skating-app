@@ -31,7 +31,7 @@ import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { FormLine } from '../auth/SystemStage';
 import type { StravaState } from './AccountSection';
-import { GarminMark, StravaMark, StravaWordmark } from './brandMarks';
+import { GarminMark, MarkBox, StravaMark, StravaWordmark } from './brandMarks';
 import { PaneHead, ToggleGroupRows, ToggleRow } from './SettingsParts';
 import { WatchExplainer } from './WatchExplainer';
 import { StravaTile, WatchMakerTile } from './WatchTile';
@@ -413,19 +413,7 @@ function Account({
           : 'flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)'
       }
     >
-      {tile ? (
-        mark
-      ) : (
-        <span
-          className={
-            soon
-              ? 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg3'
-              : 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg'
-          }
-        >
-          {mark}
-        </span>
-      )}
+      {tile ? mark : <MarkBox soon={soon}>{mark}</MarkBox>}
       <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
         <span className={soon ? 'font-medium text-body text-fg2' : 'font-medium text-body text-fg'}>
           {name}

@@ -5,27 +5,40 @@ import { useConvex, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 import { toast } from '@/components/kit/toast';
 import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
-import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { useWatchRow } from '../settings/useWatchRow';
 import { trackRefusal } from './GpxImport';
-import type { WatchSkatesSlotProps } from './sheetSlots';
+import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
+import { WatchConnectCard, WatchSoonCard } from './WatchConnectCard';
 import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkatesCard';
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
 
 /**
- * The `watchSkates` slot: *From your devices* for someone whose watch is connected, the GPX card for
- * anyone else. A connection outlives a withdrawn invitation, so it's the connection that decides,
- * never the invitation. Only skates that can still start a report are offered: the list also carries
- * the ones already posted, which an edited report reads its device from (`useSkateCredit`).
+ * The `watchSkates` slot, *From your devices*, following Settings' row for the same maker:
+ *
+ * - **Connected**: the skates their watch sent. A connection outlives a withdrawn invitation, so it's
+ *   the connection that decides, never the invitation.
+ * - **Not connected, and a connect would go through**: the prompt, opening Settings' own explainer and
+ *   leaving for the same sign-in.
+ * - **Anyone else** (not invited, refused, or this deployment can't start a connect yet): *coming
+ *   soon*, as Settings' row says it.
+ * - **Not known yet** (loading, or offline): the card with nothing in it but the GPX import, so
+ *   neither of the other two flashes at someone who is connected.
+ *
+ * Only skates that can still start a report are offered: the list also carries the ones already
+ * posted, which an edited report reads its device from (`useSkateCredit`).
  *
  * *Start* reads the skate whole (`deliveries.skateForSheet`, as the skate door does): one that can't
  * start a report any more says why in a toast; one that can lands on this Report, its lake, times
  * and track, unless the Report's own lake or day disagrees (`trackRefusal`, the GPX import's rule).
  */
-export function WatchSkates({ reportId, gpxCard, gpxFoot, page }: WatchSkatesSlotProps) {
+export function WatchSkates({ reportId, gpxFoot }: WatchSkatesSlotProps) {
   const convex = useConvex();
-  const { view } = useWatchConnection('garmin');
+  // `leaving` is the profile's half of what Settings asks; here the server's refusal covers it, since
+  // an account on its way out is refused and so never `ready`.
+  const { view, row, loading } = useWatchRow('garmin', false);
+  const container = useSheetContainer();
   const connected = view.kind === 'connected';
   const listed = useQuery(api.deliveries.myWatchSkates, connected ? {} : 'skip');
   const skates = useMemo(() => listed?.filter((s) => s.state === 'postable'), [listed]);
@@ -41,7 +54,19 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot, page }: WatchSkatesSlo
       ),
     [post, reportId],
   );
-  if (!connected) return page(gpxCard, false);
+  if (!connected && !loading) {
+    return view.kind === 'ready' && view.available ? (
+      <WatchConnectCard
+        provider="garmin"
+        busy={row.connecting}
+        onContinue={row.onContinue}
+        foot={gpxFoot}
+        container={container}
+      />
+    ) : (
+      <WatchSoonCard provider="garmin" foot={gpxFoot} />
+    );
+  }
 
   const start = async (listing: WatchSkateListing) => {
     setBusyId(listing.activityId);
@@ -81,7 +106,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot, page }: WatchSkatesSlo
     }
   };
 
-  return page(
+  return (
     <WatchSkatesCard
       skates={skates}
       now={Date.now()}
@@ -90,8 +115,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot, page }: WatchSkatesSlo
       shapeOf={(skate) => <WiredShape skate={skate} />}
       foot={gpxFoot}
       inThisPost={inThisPost}
-    />,
-    true,
+    />
   );
 }
 

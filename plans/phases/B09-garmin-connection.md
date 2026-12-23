@@ -1238,3 +1238,38 @@ no new decision. Where an earlier section describes a screen differently, this o
 - **Lengths of time.** The watch card writes *2 h*, as the mockups do. The feed, the report page, the
   phone and the console write *2h*; the mockups' feed and report page have the space, and the review
   left those screens alone.
+
+## §26 — Quick start for everyone (B09-7)
+
+Built on `b09-7-quick-start-connect` (2026-12-23), from the founder's answers to §24's open calls.
+Screens and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24
+differs, this section is current.
+
+**What changed.**
+
+- **Which lake? is headed *Quick start* for everyone**, a second report included, which keeps
+  *Report 2* over it. The report's tab still asks *Which lake?*. The first card is *From your devices*
+  for everyone, and the GPX import is a line at its foot in every state; the *From a GPX file* card is
+  gone.
+- **The card follows Settings' row.** A connected person sees their skates. Someone who can connect
+  sees the prompt to, with the maker's tile at Settings' size; *Connect* opens Settings' own explainer
+  over the sheet and leaves for the same sign-in. Anyone else sees *Garmin import coming soon*, with
+  the mark dimmed as Settings' row draws it. While the connection loads the card holds only the GPX
+  line, so nothing flashes at someone who is connected.
+- **One difference from Settings.** An invited person on a deployment that can't start a connect
+  still gets Settings' *Connect*, which answers that it isn't available yet. The card says coming
+  soon instead: it never offers a button that would only be refused.
+- **After the sign-in** the person lands in Settings, as from Settings. Their draft is kept in the
+  browser, as any closed sheet's is, and *New report* brings it back.
+- **Copy.** *No activities waiting for a report*, since some watches record a skate as a run or a ski;
+  unreported activities are deleted *after* 14 days; the photos card *Detects the lake and time if
+  available*; lengths of time on the card are the app's own *2h* and *50m*.
+
+**What the build found.**
+
+- **On a phone-width website the cards were drawn over the form.** The step took no height of its own
+  in the sheet's single column, so the cards and the words overlapped. The step now keeps its height.
+- **The explainer's *Continue* could sit below the fold.** Over the sheet there is less height than
+  over Settings, so its points now scroll and its foot stays.
+- **The cards are a share of the window's height.** On a short window the prompt lies down, the tile
+  beside the words, so *Connect* stays in view at 1280 × 720.

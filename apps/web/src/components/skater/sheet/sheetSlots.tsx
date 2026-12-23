@@ -41,18 +41,14 @@ export interface GpxImportSlotProps {
 }
 
 /**
- * *Which lake?*'s first card for someone whose watch is connected: their watch's skates, the GPX
- * import at its foot. For anyone else it's the GPX card, as given.
+ * *Which lake?*'s first card: a connected watch's skates, the prompt to connect one, or that it's
+ * coming soon, always with the GPX import at its foot.
  */
 export interface WatchSkatesSlotProps {
   /** The Report a picked skate lands on. */
   reportId: string;
-  /** The GPX card, for someone with no watch connected. */
-  gpxCard: ReactNode;
   /** The GPX import as one foot line (*Record on a different device?*). */
   gpxFoot: ReactNode;
-  /** The page around the first card; `connected` when that card is a connected watch's. */
-  page: (first: ReactNode, connected: boolean) => ReactNode;
 }
 
 /** 5.19 — a photo tile's menu (which lake, place it, this is a hazard, leave it out). */

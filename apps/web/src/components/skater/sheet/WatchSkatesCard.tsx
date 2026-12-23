@@ -35,8 +35,8 @@ export interface WatchSkateListing {
 }
 
 /**
- * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2 h" (the day and times as core
- * says them for a skate), and "Yesterday · 9:30 PM – Today 1:30 AM · 4 h" past midnight. The length
+ * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2h" (the day and times as core
+ * says them for a skate), and "Yesterday · 9:30 PM – Today 1:30 AM · 4h" past midnight. The length
  * is the watch's own moving time when it sent one, else the span; a skate with no end says its
  * start alone.
  */
@@ -56,7 +56,7 @@ export function skateWhen(
     : `${skateTimeRange(startTime, undefined, timeZone)} – ${skateDayLabel(endTime, now, timeZone)} ${skateTimeRange(endTime, undefined, timeZone)}`;
   const minutes =
     skate.elapsedSeconds !== undefined ? skate.elapsedSeconds / 60 : (endTime - startTime) / 60_000;
-  return `${day} · ${times} · ${formatDurationLabel(minutes, NBSP)}`;
+  return `${day} · ${times} · ${formatDurationLabel(minutes)}`;
 }
 
 function sameDay(a: number, b: number, timeZone: string): boolean {
