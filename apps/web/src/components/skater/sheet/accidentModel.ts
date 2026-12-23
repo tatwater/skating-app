@@ -1,4 +1,4 @@
-/** The accident section's own small rules, pure (D501): its answers, and which day a clock means. */
+/** The accident section's own small rules, pure (D503): its answers, and which day a clock means. */
 
 import {
   type AccidentInput,

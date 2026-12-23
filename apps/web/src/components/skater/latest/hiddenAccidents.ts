@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 
 import { localStore, readJson, writeJson } from '@/stores/storage';
 
-/** Which cards of the accident strip this reader put away, here, on this device (D501). */
+/** Which cards of the accident strip this reader put away, here, on this device (D503). */
 const KEY = 'gli:accident-strip-hidden';
 /** A card leads for days, never weeks, so a short list is every one that could still be showing. */
 const KEPT = 20;

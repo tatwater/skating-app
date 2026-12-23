@@ -11,7 +11,7 @@ import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * What staff read of an accident and what they can do about it (D501): how everyone is shows here and
+ * What staff read of an accident and what they can do about it (D503): how everyone is shows here and
  * says whether readers see it, and no action promises an undo.
  */
 

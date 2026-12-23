@@ -180,7 +180,7 @@ export const GROUP_SHARE_SUBJECT_MAX = 200;
  * "Mascoma Lake and Crystal Lake · Title"; three or more: "Mascoma Lake, Crystal Lake and 1 more ·
  * Title"; no title, the lakes alone. A lake skated twice is named once. Clean of line breaks and
  * control characters, within {@link GROUP_SHARE_SUBJECT_MAX}. When someone went through the ice on any
- * of them it starts "Accident report: " (D501), because many people read only the subject.
+ * of them it starts "Accident report: " (D503), because many people read only the subject.
  */
 export function groupShareSubject(
   lakes: readonly ShareSubjectLake[],
@@ -265,7 +265,7 @@ export interface ShareReportWords {
     readings: readonly (ThicknessReading & { where?: Where })[];
     scope?: 'everywhere_tested' | 'at_spot';
   };
-  /** How the author was out there, asked under 2″ (D500). */
+  /** How the author was out there, asked under 2″ (D502). */
   thinIceContext?: ThinIceContext;
   snow?: Snow;
   conditions?: ReportConditions;
@@ -346,7 +346,7 @@ function chipFact(
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
  *
- * On thin ice (D500) the thickness also says how much was tested and where, and a row says how the
+ * On thin ice (D502) the thickness also says how much was tested and where, and a row says how the
  * author went about it. A report with no thin ice reads exactly as it did before the warning.
  */
 export function groupShareFacts(

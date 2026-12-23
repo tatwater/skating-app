@@ -571,7 +571,7 @@ describe('LatestPage · on the map (4.4)', () => {
   });
 });
 
-describe('Went through the ice, above the rest (D501)', () => {
+describe('Went through the ice, above the rest (D503)', () => {
   const ACCIDENT_CARD = {
     ...REPORT,
     waterBodyId: 'wb-example',

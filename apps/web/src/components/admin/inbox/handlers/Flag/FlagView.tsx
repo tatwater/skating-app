@@ -66,7 +66,7 @@ export type FlagViewProps = {
   retry?: Retry;
   /** The Inbox map embed for this subject (W3's `InboxMap`), when it has a place. */
   map?: ReactNode;
-  /** *What happened* on a report someone went through (D501), read by the handler. */
+  /** *What happened* on a report someone went through (D503), read by the handler. */
   accidentOf?: (reportId: string) => ReactNode;
   onWrite: (write: FlagWrite) => Promise<boolean>;
   /** The inspector pane the bar's keys act in. */

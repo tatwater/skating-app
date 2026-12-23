@@ -1122,7 +1122,7 @@ describe('bounties.getDetail', () => {
     expect(asRequester?.fulfillingReports[0]?._id).toBe(reportId);
     expect(asRequester?.fulfillingReports[0]?.isOwn).toBe(false); // the report is the author's
 
-    // Its marks, as a card wears them (D500, D501): absent, then both.
+    // Its marks, as a card wears them (D502, D503): absent, then both.
     expect(asRequester?.fulfillingReports[0]).not.toHaveProperty('wentThrough');
     await t.run((ctx) =>
       ctx.db.patch(reportId, {

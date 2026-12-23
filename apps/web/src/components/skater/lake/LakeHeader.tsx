@@ -45,7 +45,7 @@ export interface LakeHeaderProps {
   /** Why it isn't on the active map, and what can be asked — under the facts (Review 3). */
   standing?: ReactNode;
   newReport: HeaderLink | null;
-  /** The same sheet, opened on *Someone went through the ice* (D501). */
+  /** The same sheet, opened on *Someone went through the ice* (D503). */
   reportAccident: HeaderLink | null;
   reportHazard: HeaderLink | null;
   /** Only on a lake we push: a bounty asks other people to go there (A07b). */
@@ -59,7 +59,7 @@ export interface LakeHeaderProps {
  * rides the name, where it reads as the lake's own), the facts, and the actions — **one** primary,
  * *Add a report* (board 1.2's words; the top bar's own button says *New report*), with *Report a
  * hazard* and *Post a bounty* under it and Directions as an icon. Last, a quiet line for the report
- * nobody wants to need: *Someone went through the ice* (D501).
+ * nobody wants to need: *Someone went through the ice* (D503).
  */
 export function LakeHeader({
   kicker,

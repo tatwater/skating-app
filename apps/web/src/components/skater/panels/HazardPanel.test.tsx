@@ -230,7 +230,7 @@ describe('HazardPanel', () => {
     expect(panelFakes.actions.get('weather:getWeatherSinceForBody')).toBeUndefined();
   });
 
-  it('says someone went in here, first, with the way to the report that tells it (D501)', async () => {
+  it('says someone went in here, first, with the way to the report that tells it (D503)', async () => {
     fakes.queries.set('waterBodies:timeZone', 'America/New_York');
     seed({
       wentThroughAt: now - 2 * DAY,

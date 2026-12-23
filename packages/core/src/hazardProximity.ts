@@ -36,7 +36,7 @@ export interface ProximityHazard {
    */
   clippedFootprint?: Polygon | MultiPolygon;
   confirmCount: number;
-  /** When someone went through the ice there (D501). It warns in full, with nobody else's word needed. */
+  /** When someone went through the ice there (D503). It warns in full, with nobody else's word needed. */
   wentThroughAt?: number;
 }
 

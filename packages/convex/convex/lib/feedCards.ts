@@ -227,7 +227,7 @@ async function weatherMatchedFor(
 
 /**
  * The marks a report wears wherever it is one row among others: `thinIce` when it carries the thin-ice
- * warning (D500), `wentThrough` when it says someone went through the ice (D501), else nothing. Every
+ * warning (D502), `wentThrough` when it says someone went through the ice (D503), else nothing. Every
  * compact report row spreads this in, so a card, a bounty's candidate and a digest's line agree. It says
  * that it happened and nothing of who, or how they are.
  */
@@ -292,7 +292,7 @@ export async function toFeedCard(
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
-    // From the readings as stored, so a report from before the warning carries it too (D500).
+    // From the readings as stored, so a report from before the warning carries it too (D502).
     ...markFields(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),

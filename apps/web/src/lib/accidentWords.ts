@@ -1,7 +1,7 @@
 import { ACCIDENT_MARK } from '@skating/core';
 
 /**
- * The web's own words around an accident report (D501). What the section asks, the marks and the
+ * The web's own words around an accident report (D503). What the section asks, the marks and the
  * lines on a card or a page are core's (`accident.ts`); these are the few a screen adds: buttons, a
  * toast, a line about where something went.
  */

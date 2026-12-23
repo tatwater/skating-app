@@ -25,7 +25,7 @@ died and restarted, or an app Android closed to save memory, is from cold.
 
 The *Report* tab waits on the same answer a second time, so opening the door isn't enough: until it is
 fixed there too, nobody can start a report from cold with no signal. That includes *Someone went through
-the ice* (D501), which is the one most likely to be written on a lake with no bars.
+the ice* (D503), which is the one most likely to be written on a lake with no bars.
 
 **How to check** (a current build, on the Pixel, two minutes):
 

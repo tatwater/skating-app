@@ -10,7 +10,7 @@ import { NOTIFICATION_GROUPS } from './NotificationsSection';
  */
 describe('the moderator’s-decision toggle', () => {
   it('reads the groups in core’s order, every key once', () => {
-    // Core's list, which the phone shows ungrouped, opens on the accident switch (D501). Here it sits
+    // Core's list, which the phone shows ungrouped, opens on the accident switch (D503). Here it sits
     // with the others that reach out from home, first among them.
     const rest = (keys: readonly string[]) => keys.filter((k) => k !== 'accidentReport');
     const shown = NOTIFICATION_GROUPS.flatMap((g) => g.keys);

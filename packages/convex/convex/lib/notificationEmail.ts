@@ -88,8 +88,8 @@ const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
 /**
- * A report's marks, as a feed card says them: that someone went through (D501), then the thin-ice mark
- * and its figure, "Thin ice: 1.5″" (D500).
+ * A report's marks, as a feed card says them: that someone went through (D503), then the thin-ice mark
+ * and its figure, "Thin ice: 1.5″" (D502).
  */
 const markOf = (r: EmailReport): { mark?: string } => {
   const marks = [

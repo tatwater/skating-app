@@ -5,7 +5,7 @@ import { Button, H4, Paragraph, XStack, YStack } from 'tamagui';
 import { accidentPinState, accidentSpotOf } from '../../lib/accidentPin';
 import { AccidentSpot, spotRow, useCanPin } from './AccidentSpot';
 
-/** The three reminders (D501), and the spot's while it isn't on its way to the map. */
+/** The three reminders (D503), and the spot's while it isn't on its way to the map. */
 export function AccidentWaitWords({ report }: { report: SheetReport }) {
   const state = accidentPinState(accidentSpotOf(report.sheet), spotRow(report));
   const canPin = useCanPin();
@@ -30,7 +30,7 @@ export function AccidentWaitWords({ report }: { report: SheetReport }) {
 }
 
 /**
- * The same once more on *Post*. It asks and never makes them: *Post it now* is always there (D501).
+ * The same once more on *Post*. It asks and never makes them: *Post it now* is always there (D503).
  */
 export function AccidentWaitModal({
   report,

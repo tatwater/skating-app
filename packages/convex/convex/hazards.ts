@@ -106,7 +106,7 @@ export const inReportHazardArgs = {
   bufferMeters: v.optional(v.number()),
   description: v.optional(v.string()),
   photoIds: v.optional(v.array(v.id('photos'))),
-  /** Someone went through the ice here, about when (D501). */
+  /** Someone went through the ice here, about when (D503). */
   wentThroughAt: v.optional(v.number()),
 };
 
@@ -229,7 +229,7 @@ export async function insertHazard(
   // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
   // still stamped inside the skate window for the D55 auto-bundle.
   const seenAt = Math.min(args.capturedAt ?? now, now);
-  // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D501), and a
+  // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D503), and a
   // crossing is the one pin that says you can go this way (D64).
   const wentThroughAt = isPassageMarker(args.type)
     ? undefined
@@ -369,7 +369,7 @@ export interface HazardView extends Doc<'hazards'> {
   freshness: ReturnType<typeof deriveHazardFreshness>;
   provisional: boolean;
   /**
-   * When someone went through the ice here (D501): this pin's own mark or the newest of those folded into
+   * When someone went through the ice here (D503): this pin's own mark or the newest of those folded into
    * it, while the report behind it is up and still says so. The stored field is never served.
    */
   wentThroughAt?: number;

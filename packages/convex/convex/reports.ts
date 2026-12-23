@@ -514,7 +514,7 @@ export const recommended = query({
     const candidates: RecommendableReport[] = [];
     const authorTrust = new Map<string, TrustClass | null>();
     const recommendedBodies = new Map<string, BodyInfo>();
-    // A lake is not praised while an accident on it leads Latest, for this reader or any other (D501),
+    // A lake is not praised while an accident on it leads Latest, for this reader or any other (D503),
     // and the report of one is never a recommendation.
     const accidentLakes = new Set(
       (await promotedAccidents(ctx, now)).map((r) => r.waterBodyId as string),
@@ -554,7 +554,7 @@ export const recommended = query({
         ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
         // The located chips, so the bar can ask whether black ice was claimed of the lake (§12.2).
         iceTypes: r.iceTypes,
-        // The bar leaves out a report under 2″ (D500).
+        // The bar leaves out a report under 2″ (D502).
         iceThickness: r.iceThickness,
         photoCount: r.photoIds.length,
         corroborationCount,
@@ -645,7 +645,7 @@ export const update = mutation({
      * a title past its bound — lands neither, and the history never holds half of it.
      */
     post: v.optional(postWordsArgs),
-    /** The author's own pins to add to it, dropped while editing (D501). Absent leaves its pins alone. */
+    /** The author's own pins to add to it, dropped while editing (D503). Absent leaves its pins alone. */
     attachHazardIds: v.optional(v.array(v.id('hazards'))),
   },
   handler: async (ctx, args) => {
@@ -859,7 +859,7 @@ export const update = mutation({
     const hazardIds = [...new Set([...existing.hazardIdsCreated, ...attached])];
     if (attached.length > 0) await ctx.db.patch(args.reportId, { hazardIdsCreated: hazardIds });
 
-    // Its pins say when it says, and lose the mark with the section (D501); a section the edit adds is
+    // Its pins say when it says, and lose the mark with the section (D503); a section the edit adds is
     // told like one posted with the Report. Nothing else an edit does tells anyone.
     const edited = await ctx.db.get(args.reportId);
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {
@@ -915,7 +915,7 @@ export const remove = mutation({
 });
 
 /**
- * An accident an edit didn't mention, as it stays (D501). An older app doesn't know it is there, so an
+ * An accident an edit didn't mention, as it stays (D503). An older app doesn't know it is there, so an
  * edit that moves the skate past the time it gave keeps the story and lets that time go: it is never
  * refused over an answer its author can't see.
  */

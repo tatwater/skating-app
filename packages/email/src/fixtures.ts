@@ -277,7 +277,7 @@ export const GROUP_POST_ONE_LAKE: GroupPostInput = {
 
 /**
  * The same report when someone went through the ice there, with every question answered but the one only
- * staff read (D501). Its pin joins the map's hazards; nothing else about the report differs.
+ * staff read (D503). Its pin joins the map's hazards; nothing else about the report differs.
  */
 export const GROUP_POST_ACCIDENT: GroupPostInput = {
   ...GROUP_POST_ONE_LAKE,

@@ -74,7 +74,7 @@ export function formatThicknessCm(reading: ThicknessReading, decimals: number): 
  * `2–4″ (estimated)`, `4″+ (estimated)` for a lower bound, or `5 pokes, 3–4″ (poke test)` — a poke
  * reading leads with its count, because the count is the reading and the inches are the skater's
  * guess beside it (D195). *Held* / *didn't hold* is appended as what happened to the skater, never our
- * word for the ice (D3), and stands alone for a spot marked with no figure (D500). Returns `null` for a reading that carries nothing (the core validator forbids that,
+ * word for the ice (D3), and stands alone for a spot marked with no figure (D502). Returns `null` for a reading that carries nothing (the core validator forbids that,
  * but the display layer never assumes clean input).
  */
 export function formatThicknessReading(reading: ThicknessReading, decimals = 2): string | null {

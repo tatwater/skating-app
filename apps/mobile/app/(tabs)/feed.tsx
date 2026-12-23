@@ -35,7 +35,7 @@ import { feedHeads } from '../../src/lib/feedHeads';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 
-/** The strip above the list (D501), through `useQueries`: a failed read shows none and costs no feed. */
+/** The strip above the list (D503), through `useQueries`: a failed read shows none and costs no feed. */
 const STRIP_QUERY = { strip: { query: api.accidents.strip, args: {} } };
 
 /** Feed page size per `usePaginatedQuery` load. */
@@ -50,7 +50,7 @@ type FeedListItem =
   | { kind: 'card'; data: PostCardData }
   | { kind: 'body'; data: BodyResultData }
   | { kind: 'recommended'; key: string; cards: FeedCardData[] }
-  /** Someone went through the ice lately (D501): the strip above everything else. */
+  /** Someone went through the ice lately (D503): the strip above everything else. */
   | { kind: 'accident'; key: string; data: FeedCardData };
 
 /**
@@ -134,7 +134,7 @@ export default function NewsfeedScreen() {
   // Recommended filter-breaking bundles (D50) — a separate query interleaved near the top, never spliced
   // into the paginated feed. Renders nothing (the common case) when nothing exceptional qualifies.
   const recommendedRead = useQuery(api.reports.recommended, useSignedInArgs({}));
-  // The accident strip (D501), without the cards put away on this phone, which keep their own place
+  // The accident strip (D503), without the cards put away on this phone, which keep their own place
   // in the list below.
   const stripRead = useQueries(useSignedInQueries(STRIP_QUERY)).strip as
     | FeedCardData[]

@@ -1,5 +1,5 @@
 /**
- * **When a report first says someone went through the ice** (D501): staff are mailed at once, and its one
+ * **When a report first says someone went through the ice** (D503): staff are mailed at once, and its one
  * alert is lined up to be decided five minutes on (`accidentAlerts.decide`), long enough to undo a mistap.
  */
 

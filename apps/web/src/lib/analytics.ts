@@ -108,7 +108,7 @@ export interface AnalyticsEventProperties {
   report_sheet_abandoned: { sections_answered: number };
   /**
    * *Someone went through the ice* was added to a report, from which row. That it was, and nothing
-   * it says: who, how they are, why and where stay out (D501).
+   * it says: who, how they are, why and where stay out (D503).
    */
   accident_section_added: { entry: AccidentEntry };
   /** A stored draft was restored into the sheet. */

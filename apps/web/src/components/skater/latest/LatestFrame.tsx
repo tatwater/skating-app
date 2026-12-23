@@ -21,7 +21,7 @@ import { LatestPhoneBar } from '../phone/LatestPhoneBar';
  * strip would hide them everywhere. Between `md` and `xl` it rides at the top of the feed column —
  * one copy, mounted where it shows; below `md` it stays in the right column the phone bar opens.
  *
- * The accident strip (D501) sits above Recommended in the right column, and at the top of the feed at
+ * The accident strip (D503) sits above Recommended in the right column, and at the top of the feed at
  * every narrower width, the phone's included: it can't wait behind a button.
  */
 export function LatestFrame({

@@ -25,7 +25,7 @@ export interface AccidentStoryData {
 }
 
 /**
- * *What happened* on an open report (D501): who went in, about when, and what the author said of it,
+ * *What happened* on an open report (D503): who went in, about when, and what the author said of it,
  * with no blank for what they didn't. How everyone is isn't here for anybody, the author included, unless
  * a moderator shows it: then it's the first row, and the same for all of them.
  */

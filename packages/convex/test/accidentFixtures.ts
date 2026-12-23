@@ -11,7 +11,7 @@ import type { Doc, Id } from '../convex/_generated/dataModel';
 import schema from '../convex/schema';
 
 /**
- * What the accident suites (D501) share: a lake, people around it, a report of someone going through, and
+ * What the accident suites (D503) share: a lake, people around it, a report of someone going through, and
  * each person's bell read the way the app and the push sender read it. Everyone and everywhere is made up.
  */
 

@@ -1,5 +1,5 @@
 /**
- * **Thin ice** (D500): one rule, read by the web, the phone, the alerts and the group email, for when
+ * **Thin ice** (D502): one rule, read by the web, the phone, the alerts and the group email, for when
  * a report carries the thin-ice warning, and the words it says.
  *
  * The rule reads the author's own readings at display time, so a report from before it has the
@@ -125,7 +125,7 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
  * only* and *Don't go*. *Don't go* stays because it is the more careful of the two, and a report that
  * says it is never refused or softened (D3, D190).
  *
- * After someone went through (D501) *Beginner friendly* is the one taken away: the rest of the lake may
+ * After someone went through (D503) *Beginner friendly* is the one taken away: the rest of the lake may
  * have been thick, so the strictest label isn't forced.
  */
 export function audienceChoices(

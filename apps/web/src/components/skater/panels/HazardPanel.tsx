@@ -65,7 +65,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const cluster = useQuery(api.hazards.listClusterMembers, { hazardId: hid });
   const confirmations = useQuery(api.hazardConfirmations.listForHazard, { hazardId: hid });
   const me = useQuery(api.profiles.current, {});
-  // Someone went in here (D501), the day on the lake's clock. The server answers it only while the
+  // Someone went in here (D503), the day on the lake's clock. The server answers it only while the
   // report behind the pin is up and still says so, and names that report.
   const wentThroughAt = hazard?.wentThroughAt;
   const lakeZone = useQuery(

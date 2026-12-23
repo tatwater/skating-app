@@ -101,7 +101,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     api.profiles.publicByIds,
     useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
-  // An accident's time is told on the lake's clock (D501), and only such a report asks for it.
+  // An accident's time is told on the lake's clock (D503), and only such a report asks for it.
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
     report?.accident !== undefined ? { waterBodyId: report.waterBodyId } : 'skip',
@@ -355,7 +355,7 @@ function ModeratorTools({
 }
 
 /**
- * Staff's levers on an accident report (D501), here because this is where one is read when nobody has
+ * Staff's levers on an accident report (D503), here because this is where one is read when nobody has
  * flagged it. The buttons alone: how everyone is stays on the console, unless they show it to everyone.
  */
 function AccidentTools({ reportId }: { reportId: string }) {

@@ -54,7 +54,7 @@ import type { SectionProps } from './sectionProps';
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
- * *Someone went through the ice* (D501). Not one of the sheet's counted sections: one quiet row until
+ * *Someone went through the ice* (D503). Not one of the sheet's counted sections: one quiet row until
  * it is added, and nothing but who went in is asked for by *Post*. What readers see of it is
  * `accidentRows`; how everyone is stays with the author and staff.
  */

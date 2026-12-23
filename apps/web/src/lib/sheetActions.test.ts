@@ -689,7 +689,7 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
   });
 });
 
-describe('thin ice in what is sent (D500)', () => {
+describe('thin ice in what is sent (D502)', () => {
   it('a new Post carries the answers, and the audience its readings allow', async () => {
     const { client, find } = recorder({
       'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
@@ -940,7 +940,7 @@ describe('postSheetOnWeb — a track placement on a hidden put-in (D478)', () =>
   });
 });
 
-describe('where someone went through (D501)', () => {
+describe('where someone went through (D503)', () => {
   const posted = () => ({ postId: 'post-1', reportIds: ['rep-1'] });
   /** The filled Post, with someone in the water at a picked spot. */
   function withAccident(spot: { hazardId?: string } | null = {}): PostSheet {

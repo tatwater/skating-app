@@ -25,7 +25,7 @@ import { SheetHint } from './sheet/SheetSection';
 import { TextArea } from './ThemedInputs';
 import { useToast } from './Toast';
 
-/** The lake's own zone for an accident's day (D501), from the phone's copy when there is no signal. */
+/** The lake's own zone for an accident's day (D503), from the phone's copy when there is no signal. */
 export function useAccidentTimeZone(waterBodyId: string | undefined): string {
   const live = useQuery(
     api.waterBodies.timeZone,
@@ -38,13 +38,13 @@ export function useAccidentTimeZone(waterBodyId: string | undefined): string {
   );
 }
 
-/** The first mark on a card or a row, ahead of *Don't go* (D501). */
+/** The first mark on a card or a row, ahead of *Don't go* (D503). */
 export function AccidentMark() {
   return <Badge tone="danger">{ACCIDENT_MARK}</Badge>;
 }
 
 /**
- * *What happened* on a report (D501): the author's answers in core's words, and for the author, who
+ * *What happened* on a report (D503): the author's answers in core's words, and for the author, who
  * helped, to add or change any time later. How everyone is isn't here, on their own page either.
  */
 export function AccidentStorySection({
@@ -219,7 +219,7 @@ export function AccidentPinNote({
     api.reports.get,
     useSignedInArgs(reportId !== undefined ? { reportId: reportId as Id<'reports'> } : 'skip'),
   );
-  // Its report was taken down: the pin stays and this line goes with the story (D501).
+  // Its report was taken down: the pin stays and this line goes with the story (D503).
   if (report === null) return null;
   return (
     <YStack gap="1">

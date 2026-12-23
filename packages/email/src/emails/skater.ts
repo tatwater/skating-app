@@ -235,7 +235,7 @@ export function bountyAnsweredEmail(input: {
     where?: string;
     when: string;
     rating?: string;
-    /** The report's warning, when it carries one: "Thin ice: 1.5″" (D500). */
+    /** The report's warning, when it carries one: "Thin ice: 1.5″" (D502). */
     mark?: string;
     quote?: string;
   };

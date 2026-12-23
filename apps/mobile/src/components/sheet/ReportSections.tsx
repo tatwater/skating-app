@@ -77,7 +77,7 @@ export function ReportSections({
 }: {
   report: SheetReport;
   gaps: SectionProps['gaps'];
-  /** *Post* wants to know who went in (D501). The section is outside the counted ones, and so is this. */
+  /** *Post* wants to know who went in (D503). The section is outside the counted ones, and so is this. */
   accidentNeeded: boolean;
   editing: boolean;
 }) {

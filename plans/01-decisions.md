@@ -14462,7 +14462,7 @@ repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
 
-## D500 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
+## D502 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
 
 **Decided (2026-12-22).** A report whose lowest reading is 2″ or less, or a pole went through in two
 pokes or fewer, or whose author says a spot didn't hold them, carries a warning beside the author's own
@@ -14492,7 +14492,7 @@ report without it could be read as approval, so the long text says it isn't.
 
 **Related:** D3, D22, D190, D195, [`features/thin-ice-warning.md`](./features/thin-ice-warning.md).
 
-## D501 — "Someone went through the ice" is a section on a report and a mark on a pin, and it is told at once
+## D503 — "Someone went through the ice" is a section on a report and a mark on a pin, and it is told at once
 
 **Decided (2026-12-22).** A report may say that its author, or someone with them, went through: who (never
 a companion's name), about when, why it was weak there, how they got out and who helped, which can be added
@@ -14524,4 +14524,4 @@ about every season, which one bad day can't establish.
 **Cost:** an alert and a group email can't be recalled, and a first account may be wrong. Family could work
 out who it was from the lake and the day. The founder heard both and chose the warning.
 
-**Related:** D3, D54, D55, D80, D189, D446, D500, [`features/accident-reports.md`](./features/accident-reports.md).
+**Related:** D3, D54, D55, D80, D189, D446, D502, [`features/accident-reports.md`](./features/accident-reports.md).

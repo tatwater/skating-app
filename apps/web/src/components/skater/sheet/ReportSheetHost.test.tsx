@@ -823,7 +823,7 @@ describe('abandonment', () => {
   });
 });
 
-describe('Someone went through the ice, as the door (D501)', () => {
+describe('Someone went through the ice, as the door (D503)', () => {
   const door = '/?post=new&postBody=b1&postAccident=true';
   const accidentDoor = () =>
     h.openWebDoor.mockImplementation(async (_c, params: { body?: string; accident?: true }) => {
@@ -930,7 +930,7 @@ describe('Someone went through the ice, as the door (D501)', () => {
   });
 });
 
-describe('Save it for later (D501)', () => {
+describe('Save it for later (D503)', () => {
   const told = () => ({ ...freshSheet('b1'), title: 'Tell it tomorrow', dirty: true });
   const settled = async () => {
     await screen.findByTestId('sheet');

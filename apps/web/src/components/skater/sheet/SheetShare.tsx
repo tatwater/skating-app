@@ -25,7 +25,7 @@ export function sheetShares(offer: SheetShareOffer | null | undefined, ticked: b
 /**
  * **"Also share to N groups"** (9.7, 9.8): one box above the sheet's foot, unticked each time the
  * sheet opens. Ticked, the post goes to the groups ten minutes after it lands, and *Post* reads
- * *Post and share*. A post with a thin-ice reading says the email will say so (D500).
+ * *Post and share*. A post with a thin-ice reading says the email will say so (D502).
  */
 export function SheetShare({
   offer,

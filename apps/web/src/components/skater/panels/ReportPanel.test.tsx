@@ -537,7 +537,7 @@ describe('ReportPanelView', () => {
   });
 });
 
-describe('a report of someone going through (D501)', () => {
+describe('a report of someone going through (D503)', () => {
   const told = {
     who: ['companion'],
     at: end - HOUR,

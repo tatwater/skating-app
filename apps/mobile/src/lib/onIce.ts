@@ -42,7 +42,7 @@ export interface HazardRow {
    * the singleton case, which is nearly every hazard.
    */
   clusterConfirmCount?: number;
-  /** When someone went through the ice there (D501): it warns in full, whoever has confirmed it. */
+  /** When someone went through the ice there (D503): it warns in full, whoever has confirmed it. */
   wentThroughAt?: number;
 }
 
@@ -86,7 +86,7 @@ export function toProximityHazards(rows: readonly HazardRow[]): ProximityHazard[
   });
 }
 
-// ── An accident's pin still on this phone (D501) ──────────────────────────────────────────────────
+// ── An accident's pin still on this phone (D503) ──────────────────────────────────────────────────
 
 const LOCAL_PREFIX = 'local:';
 /** A pin on this phone alone: there is no hazard on the server to open or answer about. */
@@ -174,7 +174,7 @@ export const DEFAULT_HYSTERESIS_MULTIPLIER = 2;
 export interface SessionAlert extends HazardAlert {
   /** Present only for a directional (Layer-2) alert: seconds until the projected path reaches it. */
   secondsToEncounter?: number;
-  /** When someone went through the ice there (D501), for the banner to say. */
+  /** When someone went through the ice there (D503), for the banner to say. */
   wentThroughAt?: number;
 }
 

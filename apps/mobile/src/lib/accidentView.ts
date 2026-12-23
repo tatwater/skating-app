@@ -1,5 +1,5 @@
 /**
- * **Someone went through the ice, as a reader sees it on the phone** (D501). Every word is core's; this
+ * **Someone went through the ice, as a reader sees it on the phone** (D503). Every word is core's; this
  * reads a report into them, and hands on how everyone is only where a moderator shows it: the server
  * takes it off everyone else's read, and the author's own page says no more than anyone's.
  */

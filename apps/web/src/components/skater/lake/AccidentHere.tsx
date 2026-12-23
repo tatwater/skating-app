@@ -13,7 +13,7 @@ import type { HeaderLink } from './LakeHeader';
 export type AccidentHereData = NonNullable<FunctionReturnType<typeof api.accidents.forBody>>;
 
 /**
- * A lake's line about a recent accident (D501), above the tabs with the weather alerts, for as long as
+ * A lake's line about a recent accident (D503), above the tabs with the weather alerts, for as long as
  * the strip on Latest would show it. Without one it draws nothing: never that nobody has gone in (D3).
  */
 export function AccidentHereView({

@@ -770,7 +770,7 @@ describe('a report', () => {
       }),
     );
 
-    // Its pin says someone went through there, which is the Report's to say (D501).
+    // Its pin says someone went through there, which is the Report's to say (D503).
     await t.run((ctx) => ctx.db.patch(hazardId, { wentThroughAt: T0 }));
 
     await author.as.mutation(api.reports.remove, { reportId: gone });

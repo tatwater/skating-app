@@ -1,5 +1,5 @@
 /**
- * The cards hidden from the strip above Latest, on this phone (D501). In `prefsDb`, best-effort like
+ * The cards hidden from the strip above Latest, on this phone (D503). In `prefsDb`, best-effort like
  * the rest of it: a failed read shows a card again, a failed write hides it until the app restarts.
  */
 

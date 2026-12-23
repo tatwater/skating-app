@@ -196,7 +196,7 @@ describe('bountyCards', () => {
     expect(open[0]?.candidates[0]?.line).toBe('Today · Great · Thin ice: 1.5″');
   });
 
-  it('says someone went through before how good it was (D501)', () => {
+  it('says someone went through before how good it was (D503)', () => {
     const { open } = bountyCards(
       [
         {

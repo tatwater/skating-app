@@ -1,7 +1,7 @@
 # Thin-ice warning: every report at 2″ or less says what that means
 
-> **Feat — scoped and being built 2026-12-22** (branch `thin-ice-warning`). D500. Delete this doc
-> when it ships; what it leaves behind is D500 and its roadmap register row.
+> **Feat — scoped and being built 2026-12-22** (branch `thin-ice-warning`). D502. Delete this doc
+> when it ships; what it leaves behind is D502 and its roadmap register row.
 
 More people are reporting, and many who read a report have never been on wild ice. We take every
 report, thin ones above all, and put the context beside them: the founder's rule is that people need

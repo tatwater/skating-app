@@ -1,6 +1,6 @@
 # Accident reports — "Someone went through the ice"
 
-> **Feature — scoped 2026-12-22; building the same day on `accident-reports` (D501).** The founder's calls
+> **Feature — scoped 2026-12-22; building the same day on `accident-reports` (D503).** The founder's calls
 > are folded into the design below, and the last section lists what was taken as recommended. It amends
 > D54 and D189. Delete this doc when it ships; its register row becomes the record.
 

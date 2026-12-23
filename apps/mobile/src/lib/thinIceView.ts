@@ -1,5 +1,5 @@
 /**
- * **Thin ice, as a reader sees it on the phone** (D500): the mark for rows that aren't a feed card,
+ * **Thin ice, as a reader sees it on the phone** (D502): the mark for rows that aren't a feed card,
  * the warning for a card saved on the phone before cards carried it, and a reading in words with
  * where it was. The rule and the words are core's (`thinIce.ts`); nothing here decides what is thin.
  */

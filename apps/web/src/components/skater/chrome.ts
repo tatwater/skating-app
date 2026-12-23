@@ -139,7 +139,7 @@ export function withNewReport(
   pathname: string,
   search: string,
   postBody?: string,
-  /** `accident`: from *Someone went through the ice*, so the sheet opens on it (D501). */
+  /** `accident`: from *Someone went through the ice*, so the sheet opens on it (D503). */
   { accident = false }: { accident?: boolean } = {},
 ): string {
   const params = new URLSearchParams(search);

@@ -115,7 +115,7 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
   // (B01-8f): the audit row carries the write's reason, the note only in its metadata. A legal
   // hold's note is its `supportLegalHolds` row's (D458): its audit row carries the default reason
   // and never the note, not even in its metadata. A Report chip's note is its `reports` row's (B07):
-  // no audit row carries it. So are an accident section's notes (D501).
+  // no audit row carries it. So are an accident section's notes (D503).
   const notReasons = new Set([
     'FLAG_NOTE_MAX_CHARS',
     'ACCESS_ALERT_NOTE_MAX_CHARS',

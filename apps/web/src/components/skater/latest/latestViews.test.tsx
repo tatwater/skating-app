@@ -670,7 +670,7 @@ describe('MapBanner', () => {
 });
 
 describe('LatestFrame', () => {
-  it('leads with an accident at every width: over Recommended, or atop the feed (D501)', () => {
+  it('leads with an accident at every width: over Recommended, or atop the feed (D503)', () => {
     const original = window.matchMedia;
     let on: string | null = null;
     window.matchMedia = ((query: string) => ({

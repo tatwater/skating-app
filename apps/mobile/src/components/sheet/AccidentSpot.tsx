@@ -31,7 +31,7 @@ export function useCanPin(): boolean {
 }
 
 /**
- * The spot (D501): the map to tap it on, and where it has got to. *Put it on the map now* joins it when
+ * The spot (D503): the map to tap it on, and where it has got to. *Put it on the map now* joins it when
  * someone was badly hurt or died, in the section and again on *Post*.
  */
 export function AccidentSpot({

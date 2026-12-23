@@ -326,7 +326,7 @@ describe('DeleteComment', () => {
   });
 });
 
-describe('a note over the box (D501)', () => {
+describe('a note over the box (D503)', () => {
   const view = (viewer: { displayName: string; username: string } | null) => (
     <CommentThreadView
       nodes={NODES}

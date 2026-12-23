@@ -1,5 +1,5 @@
 /**
- * **Which accidents may lead Latest, and until when** (D501, `accidentNotices`). A report of someone
+ * **Which accidents may lead Latest, and until when** (D503, `accidentNotices`). A report of someone
  * going through gets one row when its section is first added, if that is soon enough to be news
  * (`accidentStripUntil`). The strip, a lake's line and *Recommended* read the few rows still running
  * instead of days of reports, and each goes back to its report: a row says where to look, never what is so.

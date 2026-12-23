@@ -28,7 +28,7 @@ export const skaterRootSearchSchema = z.object({
     .min(1)
     .optional()
     .catch(() => undefined),
-  /** Beside `?post=new`: the sheet opens on *Someone went through the ice* (D501). */
+  /** Beside `?post=new`: the sheet opens on *Someone went through the ice* (D503). */
   postAccident: z
     .literal(true)
     .optional()

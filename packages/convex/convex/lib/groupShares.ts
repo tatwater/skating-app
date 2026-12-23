@@ -594,7 +594,7 @@ async function sectionFor(
     ...(creditWords ? { credit: creditWords } : {}),
     ...(thinIce !== null ? { thinIce } : {}),
     // How anyone is stops here, shown on the report or not: nothing the email is built from says whether
-    // they answered, and an email can't be taken back (D501).
+    // they answered, and an email can't be taken back (D503).
     ...(report.accident !== undefined ? { accident: accidentWithoutOutcome(report.accident) } : {}),
   };
   if (drawn) {

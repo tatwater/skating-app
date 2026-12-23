@@ -127,9 +127,9 @@ export const reportContent = {
   skateQuality: v.optional(literals(SKATE_QUALITIES)),
   suitability: v.optional(literals(SUITABILITIES)),
   iceThickness: v.optional(iceThickness),
-  // The optional answers under 2″ (D500). Absent from a client that predates them.
+  // The optional answers under 2″ (D502). Absent from a client that predates them.
   thinIceContext: v.optional(thinIceContext),
-  // Someone went through the ice (D501). On an edit, absent leaves it alone (an older app doesn't know
+  // Someone went through the ice (D503). On an edit, absent leaves it alone (an older app doesn't know
   // it is there) and `null` removes it.
   accident: v.optional(v.union(accidentInput, v.null())),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
@@ -417,7 +417,7 @@ async function sentPinsToAttach(
 
 /**
  * Attach the author's own pins to a Report already posted: a spot put on the map from the sheet while
- * editing it (D501) belongs to it like one posted with it. Held to what a create holds its own to: the
+ * editing it (D503) belongs to it like one posted with it. Held to what a create holds its own to: the
  * author's own pins on this lake, visible and on no other Report, any other left as it is; the permission
  * to post hazards; and the same cap, which counts the ones the Report has. An id already on it changes
  * nothing. Answers the pins it took.
@@ -636,7 +636,7 @@ export async function createReportRow(
   // at a tombstone; and it is deduped, because two hazards drawn in one report can be judged the same
   // thing, in which case the report created one hazard and should say so.
   const createdHazardIds: Id<'hazards'>[] = [];
-  // A pin drawn here that marks where someone went through says when the report says (D501), and nothing
+  // A pin drawn here that marks where someone went through says when the report says (D503), and nothing
   // without the section: the mark is the report's word.
   const wentThroughAt = n.accident === undefined ? undefined : (n.accident.at ?? n.skateEndTime);
   for (const { wentThroughAt: marked, ...hazard } of args.hazards ?? []) {
@@ -662,7 +662,7 @@ export async function createReportRow(
     profile._id,
     body._id,
   );
-  // A pin already on the map takes the report's time too, now it belongs to one (D501).
+  // A pin already on the map takes the report's time too, now it belongs to one (D503).
   await claimFoldedMarks(ctx, attachHazardIds, { _id: reportId, authorId: profile._id });
   if (n.accident !== undefined) await followAccident(ctx, reportId, wentThroughAt, now);
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
@@ -763,7 +763,7 @@ export async function createReportRow(
   // Fan out Phase-04 notification candidates (favorites / nearby digest / great nearby) into the
   // coalescing queue — the cron flushes them (decision #4).
   await enqueueReportNotifications(ctx, inserted, settled);
-  // Someone went through the ice (D501): its place above Latest, its own alert, and staff told at once.
+  // Someone went through the ice (D503): its place above Latest, its own alert, and staff told at once.
   await syncAccidentNotice(ctx, inserted, true, now);
   await noteAccident(ctx, inserted, profile, settled, now);
 

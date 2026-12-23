@@ -21,7 +21,7 @@ import { AccidentStaffActions } from './AccidentStaffActions';
 import { ACCIDENT_ADMIN_WORDS as W } from './accidentAdminWords';
 
 /**
- * *What happened*, as staff read it (D501): every answer, how everyone is among them, with whether readers
+ * *What happened*, as staff read it (D503): every answer, how everyone is among them, with whether readers
  * see that one. An answer the author skipped says so, since here its absence is worth knowing.
  */
 export function AccidentForStaffView({

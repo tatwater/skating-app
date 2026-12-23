@@ -141,7 +141,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
 
   // Recommended filter-breakers (D50): their own strip, and out of the feed so none shows twice.
   const recommended = useQuery(api.reports.recommended, useSignedInArgs({}));
-  // Accidents first (D501): the strip over it, less what this reader has put away. A lake in the
+  // Accidents first (D503): the strip over it, less what this reader has put away. A lake in the
   // strip isn't praised beside it, hidden here or not, and its great report keeps its place in the list.
   const accidents = useQuery(api.accidents.strip, useSignedInArgs({}));
   const { hidden, hide } = useHiddenAccidents();

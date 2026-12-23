@@ -195,7 +195,7 @@ function HazardItemRow({
   onResend: () => void;
 }) {
   const pending = isHazardItemFlushable(item);
-  // An accident's pin (D501) says what it is, so it isn't deleted for an ordinary one.
+  // An accident's pin (D503) says what it is, so it isn't deleted for an ordinary one.
   const title =
     item.kind !== 'hazard'
       ? 'Hazard confirmation'

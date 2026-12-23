@@ -305,7 +305,7 @@ function persist(): void {
   cancelRestore();
   // An edit is never restored: the published Report is the durable copy, and a stale draft of it
   // restored over a later edit would silently undo someone else's save. A new report left for later
-  // is not the edit's to take, so the record (and its photos) stays as it is (D501).
+  // is not the edit's to take, so the record (and its photos) stays as it is (D503).
   if (current?.mode.kind === 'edit') {
     persistedAt = null;
     recordRefused = false;

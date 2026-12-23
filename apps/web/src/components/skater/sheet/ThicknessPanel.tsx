@@ -38,7 +38,7 @@ const SCOPE_LABELS: Record<ThicknessScope, string> = {
  * scope and whether it held them; the precise path underneath: a number or a range in inches,
  * measured or estimated or a poke count, a lower bound alone ("at least 4"), the skater's own *held
  * me* / *didn't hold me*, and a where per reading. A spot can be only that word and its place, with
- * no figure at all (D500). The word is the skater's, never ours (D3). Under 2″, the optional
+ * no figure at all (D502). The word is the skater's, never ours (D3). Under 2″, the optional
  * questions follow.
  */
 export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
@@ -347,7 +347,7 @@ const inches = (cm: number | undefined) =>
  * so the chip's value is always what is on screen; a fresh editor emits once it has anything, and
  * takes it back (`onEmpty`) when the last of it is cleared.
  *
- * *Held me* or *Didn't hold me* with no figure is a reading of its own (D500), an estimate until a
+ * *Held me* or *Didn't hold me* with no figure is a reading of its own (D502), an estimate until a
  * number is typed beside it: a spot that didn't hold is never lost for want of a figure.
  */
 function ReadingEditor({

@@ -1,5 +1,5 @@
 /**
- * **The spot where someone went in** (D501), from the sheet to the map. It is an ordinary pin with
+ * **The spot where someone went in** (D503), from the sheet to the map. It is an ordinary pin with
  * `wentThroughAt` on it: drawn with the map's hazard draw, saved on the phone and sent by the hazard
  * queue, and carried by the report as any bundled hazard is (D55).
  *

@@ -224,9 +224,9 @@ export interface FeedCardData {
   edited?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
-  /** The thin-ice warning (D500) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
+  /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
-  /** Someone went through the ice (D501). Absent when the report doesn't say so, which says nothing. */
+  /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
   wentThrough?: true;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
@@ -469,9 +469,9 @@ export interface FeedCardView {
   sightingLabels: string[];
   /** `true` when the author said don't go — the card leads with it, in the warning treatment. */
   isDontGo: boolean;
-  /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D500). */
+  /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D502). */
   thinIceLabel: string | null;
-  /** `Went through the ice`, the first mark on the card, or `null` (D501). */
+  /** `Went through the ice`, the first mark on the card, or `null` (D503). */
   accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
   chips: string[];

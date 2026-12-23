@@ -1,5 +1,5 @@
 /**
- * What the accident section does with its spot (D501): put it on the map now, take it back with the
+ * What the accident section does with its spot (D503): put it on the map now, take it back with the
  * section, or leave it for *Post*. Native glue over `accidentPin.ts` and the hazard queue.
  */
 

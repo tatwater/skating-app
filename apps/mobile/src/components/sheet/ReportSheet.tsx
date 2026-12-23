@@ -53,7 +53,7 @@ import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
 
-/** The report went and the server refused its accident's spot (D501), so nobody thinks it's on the map (D3). */
+/** The report went and the server refused its accident's spot (D503), so nobody thinks it's on the map (D3). */
 const SPOT_LEFT_OFF =
   'Your report is up, but the spot isn’t on the map. You can see why under Waiting to send.';
 
@@ -61,7 +61,7 @@ const SPOT_LEFT_OFF =
 const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
-  // The accident section sits outside the sheet's counted ones (D501).
+  // The accident section sits outside the sheet's counted ones (D503).
   accidentWho: null,
   howWasIt: 'howWasIt',
   observation: 'iceAndSurface',
@@ -109,7 +109,7 @@ function SheetBody({
   const [busy, setBusy] = useState<'post' | 'draft' | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
-  /** The Report *Post* is asking them to wait on (D501), while it asks. */
+  /** The Report *Post* is asking them to wait on (D503), while it asks. */
   const [waitingOn, setWaitingOn] = useState<string | null>(null);
   const limitToast = useLimitToast();
   const toast = useToast();
@@ -198,7 +198,7 @@ function SheetBody({
       toast(postingClosed);
       return;
     }
-    // Someone was badly hurt or died: the reminders once more, and never a gate (D501).
+    // Someone was badly hurt or died: the reminders once more, and never a gate (D503).
     const wait = reportToWaitOn(post);
     if (wait !== null && !toldToWait) {
       setWaitingOn(wait);
@@ -400,7 +400,7 @@ function SheetBody({
               </Text>
             </XStack>
           ) : null}
-          {/* The accident's own door (D501), on a sheet nobody has started: the same row the sections
+          {/* The accident's own door (D503), on a sheet nobody has started: the same row the sections
               have, opening the sheet on that one. */}
           {!editing && !post.dirty && active.sheet.scalars.accident === undefined ? (
             <AccidentRow onAdd={() => updateSheet((p) => openAccident(p, active.id))} />

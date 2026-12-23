@@ -125,7 +125,7 @@ async function seedExceptionalReport(
 }
 
 describe('reports.recommended', () => {
-  test('leaves out a lake where someone just went through, and the report of it (D501)', async () => {
+  test('leaves out a lake where someone just went through, and the report of it (D503)', async () => {
     const t = harness();
     const author = await seedUser(t, 'expert', 60);
     const viewer = await seedUser(t, 'viewer');

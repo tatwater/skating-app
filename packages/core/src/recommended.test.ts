@@ -25,7 +25,7 @@ function passing(overrides: Partial<RecommendableReport> = {}): RecommendableRep
   };
 }
 
-describe('isRecommendable — a report under 2″ (D500)', () => {
+describe('isRecommendable — a report under 2″ (D502)', () => {
   const measured = (inches: number) => ({
     readings: [{ method: 'measured' as const, valueCm: inches * 2.54 }],
   });

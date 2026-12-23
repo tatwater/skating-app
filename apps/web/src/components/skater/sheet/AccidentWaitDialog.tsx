@@ -14,7 +14,7 @@ import { SpotActions, WaitNote } from './AccidentPanel';
 import type { AccidentSpotActions } from './useAccidentSpot';
 
 /**
- * *You might want to wait a little*, once more as they press *Post* (D501). It asks and never holds:
+ * *You might want to wait a little*, once more as they press *Post* (D503). It asks and never holds:
  * *Post it now* is always there, since someone may have to be warned today, and the spot can go on
  * the map by itself while the story waits. *Save it for later* keeps the draft and closes the sheet.
  */

@@ -24,7 +24,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { ACCIDENT_NOTICES_READ } from './lib/accidentNotices';
 
 /**
- * **The strip above Latest, a lake's line, and the levers on one report** (D501): which accident reports
+ * **The strip above Latest, a lake's line, and the levers on one report** (D503): which accident reports
  * lead, for whom and until when; who may say who helped; and what staff can take back.
  */
 

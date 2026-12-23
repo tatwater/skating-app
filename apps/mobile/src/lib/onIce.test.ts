@@ -399,7 +399,7 @@ describe('onIceControlMode', () => {
   });
 });
 
-describe('where someone went through (D501)', () => {
+describe('where someone went through (D503)', () => {
   const WENT = Date.UTC(2027, 0, 9, 17);
   const queued = (over: object = {}): HazardQueueItem =>
     ({

@@ -776,7 +776,7 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   erase_support_conversation: 'Erased support conversation',
   hold_support_conversation: 'Kept support conversation for a legal reason',
   lift_support_hold: 'Lifted legal hold',
-  // An accident report's two staff levers (D501).
+  // An accident report's two staff levers (D503).
   clear_rescue_words: 'Cleared who helped',
   hide_from_strip: 'Took report out of the strip',
   show_accident_outcome: 'Showed how everyone is',

@@ -34,8 +34,8 @@ export const NOTIFICATION_GROUPS: { title: string; end?: string; keys: Notificat
   },
   // The support-email notice (B06, D432): in-app only, so no email mark. The boards predate it.
   { title: 'Support', keys: ['supportEmailReceived'] },
-  // Someone going through (D501) leads: on unless it's turned off, and a favorite at any distance.
-  // Thin ice (D500) last, so it is never the first thing offered; it covers favorites too, as it says.
+  // Someone going through (D503) leads: on unless it's turned off, and a favorite at any distance.
+  // Thin ice (D502) last, so it is never the first thing offered; it covers favorites too, as it says.
   {
     title: 'Nearby',
     end: 'From your home',

@@ -11,12 +11,12 @@
  *   per (user, body, kind): **favorite** (`favorite_report`, any distance, default on), **digest**
  *   (`nearby_report_digest`, opt-in, rolled up to the next 8pm), **great** (`great_report_nearby`,
  *   opt-in, a `great` report within X₂), **thin** (`thin_ice_report`, opt-in, a report thin
- *   throughout within X₁ of someone who asked for thin ice, D500). A row *bumps* `count`/`latestReportId` instead of stacking,
+ *   throughout within X₁ of someone who asked for thin ice, D502). A row *bumps* `count`/`latestReportId` instead of stacking,
  *   keeping the earliest `flushAfter`, so two reports on one lake become one "2 new reports".
  *   **Whether the ice was thin is asked at the flush** (`settleReportNotice`), of the reports as they
  *   read by then: an edit inside the window corrects what is queued, and never starts a notice.
  *   **accident** rows (`accident_report`, on by default) are `accidentAlerts`' to decide and enqueue: one
- *   a person for one accident, in place of the others for that report (D501).
+ *   a person for one accident, in place of the others for that report (D503).
  * - **Actor-triggered rows** — thumbs, corroborations, comments, hazard lifecycle changes, flag
  *   verdicts, bounties — enqueued through `lib/notificationQueue.ts` with a short settle window and
  *   a `trigger` the flush re-reads. A misclick undone inside the window never sends; see that module.
@@ -123,7 +123,7 @@ type NotificationType = Doc<'notificationQueue'>['type'];
 export const REPORT_NOTICE_IDS = 20;
 
 /**
- * Under 2″, or through in one or two pokes, with nothing thicker in the report (D500): the line the alerts
+ * Under 2″, or through in one or two pokes, with nothing thicker in the report (D502): the line the alerts
  * turn on. The warning on a card is the wider one, so a report of 2–3″ or of 5″ with an inch at the inlet
  * carries it, and is news like any other.
  */
@@ -146,9 +146,9 @@ export async function enqueueReportNotice(
      * enqueue ran: a fan-out page for an older report can land after a newer report's.
      */
     reportAt: number;
-    /** A digest's report that carries the thin-ice warning (D500): its lake is marked. */
+    /** A digest's report that carries the thin-ice warning (D502): its lake is marked. */
     thinIce?: boolean;
-    /** A digest's report of someone going through (D501): its lake is marked, and listed first. */
+    /** A digest's report of someone going through (D503): its lake is marked, and listed first. */
     accident?: boolean;
   },
 ): Promise<void> {
@@ -277,7 +277,7 @@ export async function enqueueReportNotifications(
     const user = await ctx.db.get(userId);
     if (!user) continue;
     // One row per person and lake whichever switch wants it: a thin report is a favorite's news too, and
-    // what it says and whether it rings are settled at the flush (`settleReportNotice`, D500).
+    // what it says and whether it rings are settled at the flush (`settleReportNotice`, D502).
     const type = recipientWants(user, 'favorite_report')
       ? ('favorite_report' as const)
       : thin && recipientWants(user, 'thin_ice_report')
@@ -325,7 +325,7 @@ export async function favoritedReport(
  * One page of the distance-based fan-out (A01): classify up to `FANOUT_PAGE_SIZE` profiles against
  * the report's body, enqueue the digest/great/thin rows they qualify for, and schedule the next page.
  *
- * A report thin throughout is never *great ice reported*, whatever its rating (D500). It goes to the people who
+ * A report thin throughout is never *great ice reported*, whatever its rating (D502). It goes to the people who
  * asked for thin ice within their digest drive time instead, whatever its rating, and not to one whose
  * favorites already brought it to them. That last is one small indexed read, and only for someone who
  * would otherwise be told.
@@ -359,7 +359,7 @@ export const fanOutNearbyNotifications = internalMutation({
       body.centroid;
 
     const thin = isThin(report);
-    // Nor is one where someone went through ever great ice (D501).
+    // Nor is one where someone went through ever great ice (D503).
     const isGreat = report.skateQuality === 'great' && !thin && report.accident === undefined;
     const carriesWarning = thinIceOf(report.iceThickness) !== null;
     const page = await ctx.db
@@ -481,7 +481,7 @@ export const fanOutNearbyNotifications = internalMutation({
  * rather than stack.
  *
  * **Favorite / great / thin** rows deliver **one notification per row** (already coalesced per
- * user×body×kind), once their reports have been read back (`settleReportNotice`, D500).
+ * user×body×kind), once their reports have been read back (`settleReportNotice`, D502).
  * **Digest** rows are different (decision #4, refined): the "all nearby" digest is inherently per-user —
  * scoped to *that* user's drive-time bands — so all of a user's due digest rows roll up into **one**
  * `nearby_report_digest` notification whose payload enumerates the bodies ("3 lakes near you have new
@@ -1110,7 +1110,7 @@ type NoticeReport = {
   visible: boolean;
   createdAt: number;
   /**
-   * Someone went through (D501), and where its own alert stands: `waiting` to be decided, `sent`, or
+   * Someone went through (D503), and where its own alert stands: `waiting` to be decided, `sent`, or
    * `none` because another report's covers the accident or it is old news. Absent without the section.
    */
   accident?: 'waiting' | 'sent' | 'none';
@@ -1128,7 +1128,7 @@ interface SettledNotice {
 }
 
 /**
- * **What a report notice says, and whether it rings** (D500), from its reports as they stand at the
+ * **What a report notice says, and whether it rings** (D502), from its reports as they stand at the
  * flush and the person's switches now. `null` drops the row. *Thin* is thin throughout; a report with a
  * thin spot on thicker ice is delivered as ever and only marked.
  *
@@ -1149,7 +1149,7 @@ interface SettledNotice {
  * and posting 1.5″ is a thin report. With none standing, the notice goes as it always did, and never as
  * thin ice.
  *
- * **Someone went through** (D501): `accident_report` goes while its report is up with the section on it. A
+ * **Someone went through** (D503): `accident_report` goes while its report is up with the section on it. A
  * person who gets those isn't told of the same report again here, so it is left out of their row; and it is
  * left out of *great* for everyone, always.
  */
@@ -1404,7 +1404,7 @@ async function flushRows(
     // re-checks — a declined admit's asks, each near the document limit — then ends here and goes on
     // in its continuation, rather than reading past the batch's limit, rolling back whole, and
     // falling to one row at a time.
-    // A report notice reads its reports back (D500), nearly always one another row has already read.
+    // A report notice reads its reports back (D502), nearly always one another row has already read.
     if (i > 0 && row.kind !== 'digest') {
       const left = (await ctx.meta.getTransactionMetrics()).bytesRead.remaining;
       const cost = row.trigger !== undefined ? settleByteCost(row.trigger) : DOC_MAX;
@@ -1526,7 +1526,7 @@ async function flushRows(
       tally('written', row.type);
       continue;
     }
-    // Its report of an accident is still inside its five minutes (D501): this row waits to hear whether
+    // Its report of an accident is still inside its five minutes (D503): this row waits to hear whether
     // that alert goes, so nobody hears of one report twice. A parked row is tried once and never waits.
     if (
       (row.kind === 'favorite' || row.kind === 'thin') &&

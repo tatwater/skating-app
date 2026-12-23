@@ -210,7 +210,7 @@ async function fireHazardNotification(alert: SessionAlert): Promise<void> {
     // The tap lands pre-focused on the "is it still there?" confirm control (`action: 'confirm'`), so
     // the CTA names *reporting the hazard's presence* — never a bare "got it" acknowledgement. A
     // confirmed hazard asks whether it's still there; an unconfirmed one asks whether it's there at all.
-    // Where someone went through (D501) it says that instead, and asks nothing: the day is the news,
+    // Where someone went through (D503) it says that instead, and asks nothing: the day is the news,
     // and "is it still there?" would send someone over to look.
     const ask =
       alert.wentThroughAt !== undefined

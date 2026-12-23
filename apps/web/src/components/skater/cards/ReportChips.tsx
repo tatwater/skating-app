@@ -12,13 +12,13 @@ import { Badge } from '../../kit/badge';
  */
 
 export interface ReportClaims {
-  /** `Went through the ice` (D501): before every other mark, *Don't go* included. */
+  /** `Went through the ice` (D503): before every other mark, *Don't go* included. */
   accidentLabel?: string | null;
   /** "Don't go", "Experienced only" — the who-claim leads (D190). */
   suitabilityLabel: string | null;
   /** The who-claim is "don't go": red, first. */
   isDontGo: boolean;
-  /** `Thin ice: 1.5″` on a card (D500). The open report says it in its banner instead. */
+  /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
   thinIceLabel?: string | null;
   /** "Good" — the how-good claim, after the who-claim. */
   qualityLabel: string | null;
@@ -70,14 +70,14 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
 }
 
 /**
- * The thin-ice mark on a compact row (D500): solid amber, second only to *Don't go*'s red. Its words
+ * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
  * can run long (*through without a poke*), so in a narrow column it wraps rather than run past the edge.
  */
 export function ThinIceMark({ label }: { label: string }) {
   return <WarnMark label={label} attr="thin-ice-mark" />;
 }
 
-/** That someone went through (D501), in the same amber, and ahead of it wherever both are due. */
+/** That someone went through (D503), in the same amber, and ahead of it wherever both are due. */
 export function AccidentMark({ label }: { label: string }) {
   return <WarnMark label={label} attr="accident-mark" />;
 }

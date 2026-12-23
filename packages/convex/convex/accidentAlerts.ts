@@ -1,5 +1,5 @@
 /**
- * **The alert that someone went through the ice** (D501, `accident_report`): once per accident, to
+ * **The alert that someone went through the ice** (D503, `accident_report`): once per accident, to
  * whoever favorited the lake or its bay and to whoever could drive there. `decide` runs five minutes after
  * the section first appears, `fanOut` walks people a page at a time, and the queue's flush
  * (`notifications.ts`) asks once more whether the report still stands and the person still wants it.

@@ -15,7 +15,7 @@ import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * **Someone went through the ice, from the sheet to the wire** (D501): the spot is one pin on the map
+ * **Someone went through the ice, from the sheet to the wire** (D503): the spot is one pin on the map
  * whichever goes first, whatever the signal does, and through a restart; and the section survives a
  * saved draft and the queue. The native pieces are stubbed, and both queues go through JSON as they do
  * on the phone.

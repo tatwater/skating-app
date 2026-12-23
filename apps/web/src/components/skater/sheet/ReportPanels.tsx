@@ -92,7 +92,7 @@ export function ReportPanels({
   body: SheetBody | null;
   gaps: SectionProps['gaps'];
   editing: boolean;
-  /** What the accident section needs from the sheet around it (D501). */
+  /** What the accident section needs from the sheet around it (D503). */
   accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'lead' | 'canPin'>;
 }) {
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -172,8 +172,8 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
 }
 
 /**
- * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D500), and after
- * someone went through it is anything but *Beginner friendly* (D501): the rest are drawn unavailable
+ * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D502), and after
+ * someone went through it is anything but *Beginner friendly* (D503): the rest are drawn unavailable
  * with the reason under them, and what will be posted is what is lit. The author's own answer stays
  * in the sheet, so correcting the reading (or taking the section off) gives it back. *How good it
  * was* is theirs whatever the ice did.

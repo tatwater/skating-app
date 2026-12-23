@@ -77,7 +77,7 @@ function assertNotFlushing(post: PostSheet): void {
   if (postCreateSent(getDraft(post.draftId))) throw new Error(POST_SENT_COPY);
 }
 
-/** The sheet as its draft row, each accident's spot bundled when the map or the queue has it (D501). */
+/** The sheet as its draft row, each accident's spot bundled when the map or the queue has it (D503). */
 function draftOf(post: PostSheet, status: 'draft' | 'pending', now: number) {
   return withAccidentPins(
     toPostDraft(post, status, now, getDraft(post.draftId)),
@@ -147,7 +147,7 @@ export async function postSheet(post: PostSheet, now: number): Promise<PostOutco
   const persisted = await withPersistedPhotos(post);
   const after = busy();
   if (after !== null) return { kind: 'refused', message: after };
-  // The accident's spot first (D501): its own row in the hazard queue, which the Post then points at.
+  // The accident's spot first (D503): its own row in the hazard queue, which the Post then points at.
   saveDraft(draftOf(saveSpotsForPost(persisted, now), 'pending', now));
   queueConfirmations(persisted, now);
   await flushDrafts();
@@ -261,7 +261,7 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
         uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update), stale),
       ),
     );
-    // An edit has no bundle, so the spot where someone went in goes to the map first and this takes it (D501).
+    // An edit has no bundle, so the spot where someone went in goes to the map first and this takes it (D503).
     const attachHazardIds = (await sendSpotsForEdit(post, now)) as Id<'hazards'>[];
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of

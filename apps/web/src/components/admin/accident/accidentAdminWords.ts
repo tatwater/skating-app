@@ -1,4 +1,4 @@
-/** The console's words around an accident report (D501). The section's own are core's. */
+/** The console's words around an accident report (D503). The section's own are core's. */
 export const ACCIDENT_ADMIN_WORDS = {
   who: 'Who went in',
   /** The sheet's own answers say *me* and *my group*, which are the author's to say. */

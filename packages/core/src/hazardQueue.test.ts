@@ -151,7 +151,7 @@ describe('flushHazardItem — hazards', () => {
     expect('dismissedDuplicateOf' in arg).toBe(false);
   });
 
-  it('carries when someone went in there, and says nothing on an ordinary pin (D501)', async () => {
+  it('carries when someone went in there, and says nothing on an ordinary pin (D503)', async () => {
     const { eff } = effects();
     await flushHazardItem(hazard({ wentThroughAt: NOW - 1 }), eff, NOW);
     await flushHazardItem(hazard(), eff, NOW);

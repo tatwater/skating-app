@@ -21,7 +21,7 @@ import { Badge } from './detailUi';
 const RETURN_FOCUS_MS = 400;
 
 /**
- * The thin-ice warning on an open report (D500), above anything its author said. Never dismissible,
+ * The thin-ice warning on an open report (D502), above anything its author said. Never dismissible,
  * and not an alert: it is part of the report, read in its turn. All of it is the button that opens the
  * long text, which a cold thumb can't miss, with *Why it matters* running on in the line. Core decides
  * when there is one and holds every word.

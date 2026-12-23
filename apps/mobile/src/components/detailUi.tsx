@@ -41,7 +41,7 @@ export function Section({ label, children }: { label: string; children: ReactNod
 /**
  * An outline pill (chip). `tone="solid"` renders the filled variant used for skate quality;
  * `tone="danger"` the warning fill an author's "Don't go" wears (A10 / D190, D3); `tone="warning"`
- * the thin-ice mark (D500).
+ * the thin-ice mark (D502).
  */
 export function Badge({
   children,

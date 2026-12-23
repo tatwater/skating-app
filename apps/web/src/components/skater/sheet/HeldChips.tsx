@@ -6,7 +6,7 @@ export const HELD_ME = 'Held me';
 export const DIDNT_HOLD_ME = "Didn't hold me";
 
 /**
- * Whether the ice held them (D195, D500): what happened to the skater, never our word for the ice
+ * Whether the ice held them (D195, D502): what happened to the skater, never our word for the ice
  * (D3). One of the two or neither; a click on the one chosen takes it back.
  */
 export function HeldChips({

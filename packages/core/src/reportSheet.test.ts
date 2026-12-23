@@ -620,7 +620,7 @@ describe('sections', () => {
     }
   });
 
-  it('says which day an accident’s time makes the report, until an end time is given (D501)', () => {
+  it('says which day an accident’s time makes the report, until an end time is given (D503)', () => {
     const s = accidentSheet(OPENED);
     expect(sectionSummary(s, 'endTime', TZ)).toBe('');
     const at = Date.UTC(2027, 0, 9, 17, 4);

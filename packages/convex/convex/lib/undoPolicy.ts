@@ -143,7 +143,7 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'content.moderate',
   },
 
-  // An accident report's levers (D501). The cleared words named someone who asked to be left out, so
+  // An accident report's levers (D503). The cleared words named someone who asked to be left out, so
   // the clearing keeps no copy to put back; the report, and its place in the feed, never moved.
   clear_rescue_words: {
     undo: { kind: 'none', why: 'The words are cleared. Only the author can write them again.' },

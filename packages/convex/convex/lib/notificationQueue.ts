@@ -382,7 +382,7 @@ export function recipientWants(profile: Doc<'profiles'>, type: NotificationType)
   if (!canReceiveNotifications(profile)) return false;
   if (isSeedProfile(profile)) return false;
   const key = NOTIFICATION_PREF_KEY_FOR[type];
-  // A profile from before the accident alert has no value for it, and it starts on (D501). Every other
+  // A profile from before the accident alert has no value for it, and it starts on (D503). Every other
   // kind it lacks is one it never asked for.
   return profile.notificationPrefs[key] ?? key === 'accidentReport';
 }

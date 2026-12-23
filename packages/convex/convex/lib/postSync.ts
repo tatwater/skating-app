@@ -88,7 +88,7 @@ export function postSearchText(
     for (const chip of member.iceTypes) words.push(chip.note);
     for (const chip of member.surfaceTags) words.push(chip.note);
     for (const chip of member.sightings ?? []) words.push(chip.note);
-    // An accident's story, and never who helped (D501): nobody's name is a search result.
+    // An accident's story, and never who helped (D503): nobody's name is a search result.
     words.push(member.accident?.whyNote, member.accident?.gotOutNote);
   }
   const text = words.filter((word) => word !== undefined && word !== '').join('\n');

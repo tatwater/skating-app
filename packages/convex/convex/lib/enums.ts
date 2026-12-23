@@ -467,7 +467,7 @@ export const MODERATION_ACTIONS = [
   // rows carry who and when for good, with a fixed reason: never the hold's note.
   'hold_support_conversation',
   'lift_support_hold',
-  // An accident report's staff levers (D501): the words about who helped cleared, for someone named
+  // An accident report's staff levers (D503): the words about who helped cleared, for someone named
   // there who asked to be left out; the report taken out of the strip above Latest without hiding it;
   // and how everyone is let onto the report where that helps the community, or taken off it again. The
   // first row never carries the words, nor the last two the answer.
@@ -754,8 +754,8 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'digest',
   'favorite',
   'great',
-  'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D500)
-  'accident', // `accident_report` — someone went through, on a favorite or within the drive (D501)
+  'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D502)
+  'accident', // `accident_report` — someone went through, on a favorite or within the drive (D503)
   'thumb', // `report_rated` — helpful thumbs on your report or hazard
   'corroboration', // `report_rated` — later reports agreeing with yours
   'comment', // `report_commented` — comments on your report

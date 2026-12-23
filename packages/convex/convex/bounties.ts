@@ -1059,7 +1059,7 @@ export const getDetail = query({
         ...(report.skateStartTime !== undefined ? { skateStartTime: report.skateStartTime } : {}),
         ...(report.skateQuality !== undefined ? { skateQuality: report.skateQuality } : {}),
         ...(report.suitability !== undefined ? { suitability: report.suitability } : {}),
-        // The thin-ice warning (D500) and that someone went through (D501), as on a card; absent says
+        // The thin-ice warning (D502) and that someone went through (D503), as on a card; absent says
         // nothing about the ice.
         ...markFields(report),
         ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),

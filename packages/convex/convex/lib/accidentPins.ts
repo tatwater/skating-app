@@ -1,5 +1,5 @@
 /**
- * **The mark on a pin that someone went through there** (D501, `hazards.wentThroughAt`), and whose word
+ * **The mark on a pin that someone went through there** (D503, `hazards.wentThroughAt`), and whose word
  * it rests on. A pin dropped on the ice carries its own. Once it belongs to a report the mark is the
  * report's: it says when the report says, and shows only while the report is up with its section on it.
  *

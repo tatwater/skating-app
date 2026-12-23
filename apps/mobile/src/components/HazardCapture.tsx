@@ -267,7 +267,7 @@ export function HazardCapture() {
   }
 
   /**
-   * **The accident section's spot** (D501): the same draw, asked for by the report sheet, which holds
+   * **The accident section's spot** (D503): the same draw, asked for by the report sheet, which holds
    * the type and gets the shape back. No type picker, no fix (they are home, or on shore, or should be
    * off that ice), no photos and no nudge; *Done* files nothing, since the section has its own button
    * for that. The ask names its lake, so this works before the lake loads, or with no signal.

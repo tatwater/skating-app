@@ -1,5 +1,5 @@
 /**
- * The strip above Latest (D501): which of the server's cards this phone still shows, and what the
+ * The strip above Latest (D503): which of the server's cards this phone still shows, and what the
  * list below leaves out because it is up there. Pure; `accidentStripStore.ts` keeps the hidden ones.
  */
 
@@ -31,7 +31,7 @@ export function stripCards(
 }
 
 /**
- * *Recommended* without the strip's lakes: a lake isn't praised while it has one of these (D501),
+ * *Recommended* without the strip's lakes: a lake isn't praised while it has one of these (D503),
  * hidden on this phone or not.
  */
 export function recommendedBesideStrip<T extends { waterBodyId: string }>(

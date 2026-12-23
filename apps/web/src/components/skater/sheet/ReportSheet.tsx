@@ -98,7 +98,7 @@ import { WhichLakeCards } from './WhichLakeCards';
 export interface ReportSheetExits {
   /** × or Esc: close, keeping the draft. The host's blocker asks first when that would lose it. */
   onClose: () => void;
-  /** *Save it for later* (D501): the same, said: the host tells them where the draft is. */
+  /** *Save it for later* (D503): the same, said: the host tells them where the draft is. */
   onSaveForLater: () => void;
   /** Cancel, confirmed: the draft is thrown away; the host closes. */
   onDiscard: () => void;
@@ -142,7 +142,7 @@ interface SheetProps {
    * kept, so one question is up at a time and the leave's answer leaves nothing behind it.
    */
   leaveAsked?: boolean;
-  /** The Report a door opened on *Someone went through the ice* (D501): its tab, at that section. */
+  /** The Report a door opened on *Someone went through the ice* (D503): its tab, at that section. */
   accidentAt?: string | null;
 }
 
@@ -321,7 +321,7 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
       if (gapReport) setActiveId(gapReport.id);
       return;
     }
-    // Badly hurt, or worse: the three reminders again, and they decide (D501). Never on a resend of
+    // Badly hurt, or worse: the three reminders again, and they decide (D503). Never on a resend of
     // a Post that may be up, nor on an edit of a report that already said so.
     if (!sent && !waitAnswered.current && needsWait) {
       setActiveId(grave.id);

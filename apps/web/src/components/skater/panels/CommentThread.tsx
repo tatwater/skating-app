@@ -81,7 +81,7 @@ export interface CommentThreadViewProps {
   onCreate: (body: string, parentId?: string) => Promise<void>;
   onEdit: (commentId: string, body: string) => Promise<void>;
   onRemove: (commentId: string) => Promise<void>;
-  /** A line over the compose box, for someone about to write (D501). */
+  /** A line over the compose box, for someone about to write (D503). */
   note?: string;
   /** Flag and moderator controls, injected so the thread stays Convex-free. */
   renderActions?: (node: CommentNodeData) => ReactNode;

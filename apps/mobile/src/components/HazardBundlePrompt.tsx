@@ -83,7 +83,7 @@ export function HazardBundlePrompt({
   skateEndTime: number;
   skateStartTime?: number;
   selectedIds: readonly string[];
-  /** Not offered: the accident section carries its own pin (D501). */
+  /** Not offered: the accident section carries its own pin (D503). */
   exclude?: readonly string[];
   onToggle: (hazardId: string, checked: boolean) => void;
   /** Reports the candidate set upward so the form can pre-check them (D55: pre-checked, opt-out). */

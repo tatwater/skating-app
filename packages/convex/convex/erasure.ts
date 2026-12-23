@@ -1597,7 +1597,7 @@ async function eraseReport(
         .query('hazards')
         .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
         .take(n),
-    // The mark that someone went through there was the Report's to say, so it goes with it (D501).
+    // The mark that someone went through there was the Report's to say, so it goes with it (D503).
     (hazard) => ctx.db.patch(hazard._id, { originReportId: undefined, wentThroughAt: undefined }),
   );
   if (!hazards) return false;

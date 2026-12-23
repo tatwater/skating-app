@@ -124,10 +124,10 @@ export interface ReportInput {
   skateQuality?: SkateQuality;
   suitability?: Suitability;
   iceThickness?: { readings: ThicknessReadingInput[]; scope?: ThicknessScope };
-  /** How the author was out there, asked under 2″ and always optional (D500). */
+  /** How the author was out there, asked under 2″ and always optional (D502). */
   thinIceContext?: ThinIceContext;
   /**
-   * Someone went through the ice (D501). On an edit, absent leaves what is stored alone, since an older
+   * Someone went through the ice (D503). On an edit, absent leaves what is stored alone, since an older
    * app doesn't know the section is there, and `null` removes it.
    */
   accident?: AccidentInput | null;
@@ -187,7 +187,7 @@ export interface NormalizedReport {
   iceTypes: LocatedIceType[];
   surfaceTags: LocatedSurfaceTag[];
   skateQuality?: SkateQuality;
-  /** Held to *Experienced only* or *Don't go* where the readings are under 2″ (D500, `audienceFor`). */
+  /** Held to *Experienced only* or *Don't go* where the readings are under 2″ (D502, `audienceFor`). */
   suitability?: Suitability;
   iceThickness?: { readings: NormalizedThicknessReading[]; scope?: ThicknessScope };
   /** Present only with something said, on a report that carries the thin-ice warning. */
@@ -334,7 +334,7 @@ function isNonNegativeFinite(value: number): boolean {
  * with `minCm <= maxCm` when both are present. A `poke` reading is the exception to "a value or a
  * range": its count *is* the reading, and the cm figure beside it is the skater's own estimate,
  * optional. Every other method forbids `pokeCount`, so a count can never masquerade as a measurement.
- * A spot marked only *held* or *didn't hold* (D500) is an `estimated` reading with the word and no
+ * A spot marked only *held* or *didn't hold* (D502) is an `estimated` reading with the word and no
  * figure; a *measured* one still needs its number.
  */
 function validateReading(
@@ -418,7 +418,7 @@ function validateReading(
   return normalized;
 }
 
-/** The optional answers under 2″ (D500): each a known one, the gear once each; nothing said is absent. */
+/** The optional answers under 2″ (D502): each a known one, the gear once each; nothing said is absent. */
 function validateThinIceContext(
   context: ThinIceContext | undefined,
   errors: ReportValidationError[],
@@ -819,7 +819,7 @@ export type MinimumSetTerm = (typeof MINIMUM_SET_TERMS)[number];
  * reading, a hazard, or, for a report from shore, a sighting. Engine-independent: prose alone never
  * posts, whoever or whatever filled the rest.
  *
- * An accident (D501) counts as both of the last two, so nobody rates the skate they fell in on; what it
+ * An accident (D503) counts as both of the last two, so nobody rates the skate they fell in on; what it
  * needs is who went in.
  *
  * Returns the missing terms (empty ⇒ may post). A pure check the sheet reducer runs on every

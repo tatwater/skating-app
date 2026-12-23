@@ -287,7 +287,7 @@ describe('the header', () => {
     expect(screen.queryByRole('link', { name: /went through the ice/ })).toBeNull();
   });
 
-  it('has a quiet way to say someone went through, seeded with the lake (D501)', () => {
+  it('has a quiet way to say someone went through, seeded with the lake (D503)', () => {
     answer();
     renderLake({ tab: 'about' });
     const link = screen.getByRole('link', { name: 'Someone went through the ice? Report it' });

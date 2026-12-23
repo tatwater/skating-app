@@ -30,7 +30,7 @@ export interface WebDoorParams {
   body?: string;
   name?: string;
   edit?: string;
-  /** *Someone went through the ice* opened it: a new report that starts on that section (D501). */
+  /** *Someone went through the ice* opened it: a new report that starts on that section (D503). */
   accident?: true;
   /** A held skate from the person's watch (`?postSkate=`); opened by `openSkateDoor`, not here. */
   skate?: string;

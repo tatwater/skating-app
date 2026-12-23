@@ -324,7 +324,7 @@ export function isProvisional(
 }
 
 /**
- * {@link isProvisional} for a pin that may mark where someone went through (D501). That one counts as
+ * {@link isProvisional} for a pin that may mark where someone went through (D503). That one counts as
  * confirmed from the start: the person who went in is a better witness than a skater passing by, and a
  * false alarm costs a detour.
  */

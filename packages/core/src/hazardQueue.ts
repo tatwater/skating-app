@@ -110,7 +110,7 @@ export interface QueuedHazard {
    * ice must survive the round trip to signal unchanged.
    */
   dismissedDuplicateOf?: string;
-  /** Someone went through the ice here, about when (D501). */
+  /** Someone went through the ice here, about when (D503). */
   wentThroughAt?: number;
   /**
    * Flush checkpoint: the server hazard id, once created (A10 §9.1). A flushed hazard's row is

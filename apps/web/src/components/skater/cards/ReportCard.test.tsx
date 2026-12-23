@@ -45,7 +45,7 @@ describe('ReportCard', () => {
     expect(screen.queryByText(/thin ice/i)).toBeNull();
   });
 
-  it('says someone went through before anything else, Don’t go included (D501)', () => {
+  it('says someone went through before anything else, Don’t go included (D503)', () => {
     render(<ReportCard report={CARD_ACCIDENT} now={now} href="/report/r9" onOpen={vi.fn()} />);
     const card = screen.getByRole('link', {
       name: /\. Went through the ice\. Thin ice: 1\.5″$/,

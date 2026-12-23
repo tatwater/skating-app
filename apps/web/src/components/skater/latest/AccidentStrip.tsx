@@ -18,7 +18,7 @@ import { panelTriggerProps } from '../panels/panelNavigation';
 import { dayLabel } from '../panels/panelTime';
 
 /**
- * *Went through the ice* (D501), above Recommended: at most two recent accidents, on lakes the reader
+ * *Went through the ice* (D503), above Recommended: at most two recent accidents, on lakes the reader
  * favorited or could drive to (`accidents.strip`). Like Recommended it is its own read, and the page
  * takes its reports out of the list below. It draws nothing when it has nothing, and nothing anywhere
  * says that nobody has gone in (D3).

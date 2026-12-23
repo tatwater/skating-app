@@ -45,7 +45,7 @@ export interface HazardPanelData {
   /** The place before the lake: the bay, or the place line ("The Narrows, by Shaker Bridge"). */
   subAreaName?: string;
   /**
-   * Someone went in here (D501): the dated line, and the report to read when there's one this viewer
+   * Someone went in here (D503): the dated line, and the report to read when there's one this viewer
    * can open.
    */
   accident?: { line: string; reportId: string | null } | null;

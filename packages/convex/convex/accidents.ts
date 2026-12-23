@@ -1,5 +1,5 @@
 /**
- * **Someone went through the ice** (D501): the reads and writes that belong to an accident report alone.
+ * **Someone went through the ice** (D503): the reads and writes that belong to an accident report alone.
  * The section itself is written with the report (`reports.create`, `posts.create`, `reports.update`), and
  * its pin with the hazard; the rules and every word are core's (`accident.ts`).
  */

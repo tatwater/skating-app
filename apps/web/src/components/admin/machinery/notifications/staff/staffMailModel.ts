@@ -40,7 +40,7 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   supportImagesNearCap: 'staff',
   supportImagesNearFull: 'staff',
   safetyFlag: 'founder',
-  // Every accident report (D501): the same fan-out, always recorded.
+  // Every accident report (D503): the same fan-out, always recorded.
   accidentReport: 'staff',
   contradiction: 'founder',
   clerkLocks: 'founder',

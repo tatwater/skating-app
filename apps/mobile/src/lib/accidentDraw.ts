@@ -1,5 +1,5 @@
 /**
- * **The section's ask for a spot, handed to the map** (D501). The report sheet is on its own tab, off
+ * **The section's ask for a spot, handed to the map** (D503). The report sheet is on its own tab, off
  * the map's provider, so the ask is a module note the map's hazard draw listens for, as a photo's
  * prefill is (`hazardPrefill`). It names the lake itself: nothing here waits for the lake to load, so
  * the spot can be drawn with no signal. The shape comes back through the open sheet's store.

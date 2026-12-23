@@ -18,7 +18,7 @@ import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
  */
 export type SheetDoor =
   | { kind: 'none' }
-  /** `accident`: from *Someone went through the ice*, so the sheet opens on that section (D501). */
+  /** `accident`: from *Someone went through the ice*, so the sheet opens on that section (D503). */
   | { kind: 'new'; waterBodyId?: string; accident?: true }
   | { kind: 'edit'; reportId: string }
   | { kind: 'skate'; activityId: string };
@@ -97,7 +97,7 @@ export function entryRecorded(state: unknown): boolean {
 }
 
 /**
- * The navigation-state flag the host leaves once *Someone went through the ice* has been answered (D501).
+ * The navigation-state flag the host leaves once *Someone went through the ice* has been answered (D503).
  * The door stays in the address bar, and the browser keeps this beside it over a reload: what the author
  * did to the section since is theirs, so the door doesn't add it a second time.
  */

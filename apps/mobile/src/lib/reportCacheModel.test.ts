@@ -31,7 +31,7 @@ describe('toCachedRow / fromCachedRow', () => {
     expect(fromCachedRow(row)).toEqual(CARD);
   });
 
-  it('marks thin ice on a card saved before cards carried it (D500)', () => {
+  it('marks thin ice on a card saved before cards carried it (D502)', () => {
     const older = {
       ...CARD,
       thickness: { readingCount: 1, minCm: 3.81, maxCm: 3.81, methods: [] },

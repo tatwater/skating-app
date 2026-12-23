@@ -30,7 +30,7 @@ import { ACCIDENT_SETTLE_MS, accidentAlertState } from './lib/accidentAlerts';
 import { SEED_CLERK_PREFIX } from './lib/seedPeople';
 
 /**
- * **Who hears that someone went through the ice, and once** (D501, `accident_report`):
+ * **Who hears that someone went through the ice, and once** (D503, `accident_report`):
  *
  * - anyone who favorited the lake or its bay, wherever they live, and anyone who could drive there within
  *   the larger of the two distances they picked, or an hour; one row a person, never the author;

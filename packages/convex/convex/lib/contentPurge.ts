@@ -543,7 +543,7 @@ export async function redactAgedContent(
  * by D210 after this function was written.) The readings and the chips themselves stay, `where`
  * included: a measurement is the single most valuable thing in a report, and a sector or a bay is
  * a location label, not the person. (`where.name` stays for the same reason — it names a point on
- * the lake, the way `subAreaName` does.) An accident (D501) keeps what was picked, and loses what was
+ * the lake, the way `subAreaName` does.) An accident (D503) keeps what was picked, and loses what was
  * written: the two notes, and who helped, which may name someone who isn't leaving.
  */
 export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>> | null {

@@ -18,7 +18,7 @@ import type { Id } from './_generated/dataModel';
 import { reportRedaction } from './lib/contentPurge';
 
 /**
- * **How everyone is after an accident is its author's and staff's to read, and nobody else's** (D501),
+ * **How everyone is after an accident is its author's and staff's to read, and nobody else's** (D503),
  * until a moderator shows it, and then only on the report.
  *
  * The first test asks every public query the deployment has, as people who are neither, with arguments

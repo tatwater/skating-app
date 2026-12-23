@@ -44,7 +44,7 @@ export interface HudLakeReport {
   time: string;
   /** "GOOD", "FAIR": the overall rating's word. */
   rating?: string;
-  /** A warning the report carries, in the safety color: "Thin ice: 1.5″" (D500). */
+  /** A warning the report carries, in the safety color: "Thin ice: 1.5″" (D502). */
   mark?: string;
 }
 
@@ -125,7 +125,7 @@ export type HudBlock =
   | { kind: 'legend'; track?: string; hazards?: string; photos?: string; link?: HudLink };
 
 /**
- * **What happened** (D501): someone went through the ice, in a red border. `title`, `lead` and `foot`
+ * **What happened** (D503): someone went through the ice, in a red border. `title`, `lead` and `foot`
  * are Gli's words; every row is what the author picked (`value`) or wrote (`note`), as typed. Only a
  * group post carries one, so it isn't a {@link HudBlock}: no staff email crosses the scheduler with it.
  */
@@ -148,7 +148,7 @@ export interface HudCalls {
 
 /**
  * A note of ours set under everything the email came to say and above its footer: small and gray, so
- * it never competes with the sender's words. The group post's thin-ice text (D500).
+ * it never competes with the sender's words. The group post's thin-ice text (D502).
  */
 export interface HudAside {
   /** Whose words these are, since the rest of the email is somebody else's: "Added by Gli". */

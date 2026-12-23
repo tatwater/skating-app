@@ -31,9 +31,9 @@ export interface BountyCandidate {
   when: string;
   /** "Good" — the author's claim. */
   qualityLabel: string | null;
-  /** Someone went through (D501): before anything else said of it. */
+  /** Someone went through (D503): before anything else said of it. */
   accidentLabel?: string | null;
-  /** "Thin ice: 1.5″", when its readings carry the warning (D500). */
+  /** "Thin ice: 1.5″", when its readings carry the warning (D502). */
   thinIceLabel?: string | null;
   isOwn: boolean;
 }

@@ -57,7 +57,7 @@ export interface DoorParams {
    * rather than parking it — the handler has set aside whatever was open already.
    */
   share?: string;
-  /** *Someone went through the ice* (D501), on any door that starts a report: `1`. */
+  /** *Someone went through the ice* (D503), on any door that starts a report: `1`. */
   accident?: string;
   /**
    * The opening's own stamp (`doorHref` mints it): the tab keeps its last params, so the same lake's
@@ -106,7 +106,7 @@ export async function openDoor(
   now: number,
 ): Promise<PostSheet | SkateDoorClosed | null> {
   const opened = await openPlainDoor(params, showPutInDefault, now);
-  // The accident's door is the same door with its section open (D501), so what the lake, the track or
+  // The accident's door is the same door with its section open (D503), so what the lake, the track or
   // the phone already knew is kept.
   const starts = !params.edit && !params.share && !params.draft;
   return params.accident && starts && opened !== null && !('closed' in opened)
@@ -261,7 +261,7 @@ async function openPlainDoor(
   return openPostSheet('page', { showPutIn }, now, randomUUID);
 }
 
-/** The published report's own pin for where they went in, so its section doesn't ask again (D501). */
+/** The published report's own pin for where they went in, so its section doesn't ask again (D503). */
 async function accidentPinOf(
   hazardIds: readonly string[],
 ): Promise<{ hazardId: string } | undefined> {

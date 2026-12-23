@@ -140,7 +140,7 @@ export async function postSheetOnWeb(
     const { shareToGroups: _dropped, ...rest } = attempt;
     attempt = rest;
   }
-  // Where someone went through goes first, on its own key, and the Report picks it up (D501): the
+  // Where someone went through goes first, on its own key, and the Report picks it up (D503): the
   // same pin whether it was sent already, goes now, or went with an attempt that failed after it.
   let spotLeftOff = false;
   const attachSpots = async (input: CreateInput): Promise<CreateInput> => {
@@ -395,7 +395,7 @@ function toCreateArgs(input: CreateInput) {
 export async function saveSheetEditOnWeb(
   convex: ConvexReactClient,
   post: PostSheet,
-  /** Pins this edit put on the map, for the Report to take (D501); one it has already is no change. */
+  /** Pins this edit put on the map, for the Report to take (D503); one it has already is no change. */
   attachHazardIds: readonly string[] = [],
 ): Promise<string> {
   if (post.mode.kind !== 'edit') throw new Error('Not an edit');

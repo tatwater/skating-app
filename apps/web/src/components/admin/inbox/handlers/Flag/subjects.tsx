@@ -92,7 +92,7 @@ export type ReportSubjectProps = {
   /** *Try again* for a failed weather or *Around it* read. */
   retry?: Retry;
   map?: ReactNode;
-  /** *What happened*, for a report that someone went through (D501); empty for any other. */
+  /** *What happened*, for a report that someone went through (D503); empty for any other. */
   accident?: ReactNode;
   timeZone?: string;
 };
@@ -178,7 +178,7 @@ export function PostSubject({
   timeZone,
 }: {
   post: PostSubjectData;
-  /** *What happened*, for each of its reports (D501). */
+  /** *What happened*, for each of its reports (D503). */
   accidentOf?: (reportId: string) => ReactNode;
   safety: boolean;
   /** Hidden or removed: words the server held back say so. */

@@ -322,7 +322,7 @@ function ConnectedHeader({
           () => capture('report_sheet_opened', { entry: 'water_body' }),
           reportSheetLinkState(),
         ),
-    // The report sheet, opened on its *Someone went through the ice* section (D501).
+    // The report sheet, opened on its *Someone went through the ice* section (D503).
     reportAccident: leaving
       ? null
       : nav.link(

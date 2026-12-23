@@ -246,7 +246,7 @@ export const iceThickness = v.object({
 });
 
 /**
- * How the author was out there, asked when a reading is under 2″ and always optional (D500, core's
+ * How the author was out there, asked when a reading is under 2″ and always optional (D502, core's
  * `ThinIceContext`). The core validator drops it from a report without the thin-ice warning.
  */
 export const thinIceContext = v.object({
@@ -265,7 +265,7 @@ const accidentAnswers = {
   gotOutNote: v.optional(v.string()),
 };
 
-/** Someone went through the ice (D501), as a client sends it: core's `AccidentInput`. */
+/** Someone went through the ice (D503), as a client sends it: core's `AccidentInput`. */
 export const accidentInput = v.object({ ...accidentAnswers, rescue: v.optional(v.string()) });
 
 /**

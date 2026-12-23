@@ -16,8 +16,8 @@ import { CardHead, CardRule, CardSection } from './InsetCard';
 
 /**
  * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
- * warning when its readings carry one (D500), this lake's and no other's; what happened, when
- * someone went through (D501); their words; what they saw, section by section; the weather since; the other lakes of the same post; the photos;
+ * warning when its readings carry one (D502), this lake's and no other's; what happened, when
+ * someone went through (D503); their words; what they saw, section by section; the weather since; the other lakes of the same post; the photos;
  * then the comments. Every value is already in words (imperial, D25) — the container formats them
  * with core's `reportDisplay` helpers so this stays a fixture-renderable view.
  */
@@ -36,7 +36,7 @@ export interface ReportPanelData {
   /** In the viewer's block set: the name dims and says so; the report is never hidden (D3). */
   authorBlocked: boolean;
   claims: ReportClaims;
-  /** *What happened*, when someone went through (D501); `null` when the report doesn't say so. */
+  /** *What happened*, when someone went through (D503); `null` when the report doesn't say so. */
   accident?: AccidentStoryData | null;
   /** The warning this report's own readings carry (`thinIceOf`), or `null`: which says nothing (D3). */
   thinIce: ThinIce | null;
@@ -49,7 +49,7 @@ export interface ReportPanelData {
   thickness: readonly string[];
   /** How many readings that is, and where: "2 readings, north end and south end". */
   thicknessTested: string | null;
-  /** How the author was out there, when they said (D500): "Stayed near shore · with others". */
+  /** How the author was out there, when they said (D502): "Stayed near shore · with others". */
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;

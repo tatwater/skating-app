@@ -7,7 +7,7 @@ export const ACCIDENT_LINK =
   'font-medium whitespace-nowrap text-fg underline decoration-fg3 underline-offset-[3px] outline-none hover:decoration-fg focus-visible:shadow-focus';
 
 /**
- * *Someone went through the ice here* (D501), on a lake's page and on the pin: that it happened and
+ * *Someone went through the ice here* (D503), on a lake's page and on the pin: that it happened and
  * when, in core's words, and the way to the story. Nothing about who, and nothing about how they are.
  */
 export function AccidentLine({

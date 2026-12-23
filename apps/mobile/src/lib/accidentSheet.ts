@@ -1,5 +1,5 @@
 /**
- * **Someone went through the ice, as its author says it on the phone** (D501): what each tap does to the
+ * **Someone went through the ice, as its author says it on the phone** (D503): what each tap does to the
  * section's answers, the time read from a clock alone, and when *Post* asks them to think about waiting.
  * Pure. The words and the shape are core's (`accident.ts`); the spot is `accidentPin.ts`'s.
  */
@@ -101,7 +101,7 @@ export function accidentNeedsEnd(sheet: ReportSheetState): boolean {
 
 /**
  * *Add*. *Now* goes from the end time when the sheet put it there itself (`EndTimeSection`): nobody
- * said it, and with an accident in the report the time they give for that is a better answer (D501).
+ * said it, and with an accident in the report the time they give for that is a better answer (D503).
  */
 export function addAccident(sheet: ReportSheetState): ReportSheetState {
   const fresh = accidentSheet(sheet.openedAtMs);

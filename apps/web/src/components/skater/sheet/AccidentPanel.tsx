@@ -57,7 +57,7 @@ export interface AccidentPanelProps {
 }
 
 /**
- * *Someone went through the ice* (D501): one quiet row under *How was it?*, not one of the counted
+ * *Someone went through the ice* (D503): one quiet row under *How was it?*, not one of the counted
  * sections, so a report without it looks as it always did. Added, it is the section. Only who went
  * in is ever needed; every other answer can be skipped or come later, and nothing here holds a Post.
  */

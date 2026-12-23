@@ -12,7 +12,7 @@ import { REPORT_NOTICE_IDS } from './notifications';
 import schema from './schema';
 
 /**
- * **Who hears about a report that is thin throughout, and how** (D500). The table these hold:
+ * **Who hears about a report that is thin throughout, and how** (D502). The table these hold:
  *
  * | who | a report under 2″, with nothing thicker |
  * |---|---|

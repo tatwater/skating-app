@@ -514,7 +514,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     vi.restoreAllMocks();
   });
 
-  it('preselects nothing once someone went through: that time stands for this one (D501)', () => {
+  it('preselects nothing once someone went through: that time stands for this one (D503)', () => {
     coarsePointer();
     render(<Panel wentIn />);
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);

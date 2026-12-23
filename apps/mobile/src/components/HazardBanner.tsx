@@ -50,7 +50,7 @@ export function HazardBanner() {
     api.hazards.listForBody,
     onIceWaterBodyId ? { waterBodyId: onIceWaterBodyId as Id<'waterBodies'> } : 'skip',
   );
-  // An accident's pin warns from the moment it is on this phone (D501), with or without signal.
+  // An accident's pin warns from the moment it is on this phone (D503), with or without signal.
   const { hazardItems } = useOfflineDrafts();
   const proximityHazards = useMemo(
     () => withQueuedAccidentPins(toProximityHazards(hazards ?? []), hazardItems, onIceWaterBodyId),

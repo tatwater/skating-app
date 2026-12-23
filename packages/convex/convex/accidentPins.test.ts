@@ -22,7 +22,7 @@ import { HAZARD_MAX_PER_REPORT } from './hazards';
 import { pinMarkAt } from './lib/accidentPins';
 
 /**
- * **The mark that someone went through at a pin** (D501, `wentThroughAt`): it says when its report says,
+ * **The mark that someone went through at a pin** (D503, `wentThroughAt`): it says when its report says,
  * shows only while that report is up with the section on it, and otherwise the pin is an ordinary one that
  * nobody has confirmed. The same answer from every read of a hazard.
  */

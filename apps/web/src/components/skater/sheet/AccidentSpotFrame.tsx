@@ -22,7 +22,7 @@ import { holdInstrument } from './instrumentLease';
 import type { SheetBody } from './useSheetBody';
 
 /**
- * *Where was it?* (D501): the lake alone, in the frame *Report a hazard* stacks inside the report,
+ * *Where was it?* (D503): the lake alone, in the frame *Report a hazard* stacks inside the report,
  * and one thing to do — tap the spot. No type, no size, no photos and no note: the pin's type comes
  * from the story, and nobody should have to fill in a hazard form about a bad day. A second tap
  * moves it. The report is unchanged behind it, on a phone too, where the sheet has no map of its own.

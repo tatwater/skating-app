@@ -221,9 +221,9 @@ export interface ReportSheetState {
     snowDepthCm?: number;
     plowedPath?: boolean;
     thicknessScope?: ThicknessScope;
-    /** The optional answers under 2″ (D500). Kept while the readings change; sent only with a thin one. */
+    /** The optional answers under 2″ (D502). Kept while the readings change; sent only with a thin one. */
     thinIceContext?: ThinIceContext;
-    /** Someone went through the ice (D501). Present once the section is added, with nobody picked yet. */
+    /** Someone went through the ice (D503). Present once the section is added, with nobody picked yet. */
     accident?: AccidentInput;
     notes: string;
     point?: LatLng;
@@ -293,7 +293,7 @@ export function emptySheet(
 }
 
 /**
- * The sheet from *Someone went through the ice* (D501): that section open and everything else folded,
+ * The sheet from *Someone went through the ice* (D503): that section open and everything else folded,
  * so it asks for the least it can.
  */
 export function accidentSheet(
@@ -389,7 +389,7 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
-  /** Whether a reading's ice held them (D500), a band's included; absent takes the word back. */
+  /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
 
@@ -875,7 +875,7 @@ export function nextPlaceKey(
   return `${type}#${n}`;
 }
 
-/** The thin-ice warning this sheet's readings carry so far, or `null` (D500). */
+/** The thin-ice warning this sheet's readings carry so far, or `null` (D502). */
 export function sheetThinIce(state: ReportSheetState): ThinIce | null {
   return thinIceOf({ readings: selectedValues(state, 'thickness') });
 }
@@ -923,7 +923,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const notes = s.notes.trim();
   return {
     waterBodyId: state.waterBodyId ?? '',
-    // Someone who only says when they went in is asked for one time, not two (D501).
+    // Someone who only says when they went in is asked for one time, not two (D503).
     skateEndTime: endTime?.ms ?? s.accident?.at ?? Number.NaN,
     ...(endTime !== undefined ? { skateEndPrecision: endTime.precision } : {}),
     ...(s.skateStartTime !== undefined ? { skateStartTime: s.skateStartTime } : {}),
@@ -1020,7 +1020,7 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':
-      // A thin reading fills the audience in for them (D500).
+      // A thin reading fills the audience in for them (D502).
       return anySelected || sheetAudience(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(s.passedVerdicts).length > 0;
@@ -1055,7 +1055,7 @@ export function sectionSummary(
   timeZone: string,
 ): string {
   const s = state.scalars;
-  // The time someone went in stands for the end nobody gave (D501), so the day it makes this report's is
+  // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
   // said here, where the day is changed.
   if (section === 'endTime' && s.accident?.at !== undefined && !sectionFilled(state, section))
     return new Intl.DateTimeFormat('en-US', {

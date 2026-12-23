@@ -112,7 +112,7 @@ export function HazardsSection({
   }, [passed, others, anchor]);
 
   const bundle = bundledIds(report);
-  // The accident's pin is the section's (D501), so it isn't asked about here. Keyed on the ids: its
+  // The accident's pin is the section's (D503), so it isn't asked about here. Keyed on the ids: its
   // server one arrives with a flush, not with the sheet.
   const spotKey = accidentCandidateIds(accidentSpotOf(sheet), spotRow(report)).join(',');
   const exclude = useMemo(() => (spotKey === '' ? [] : spotKey.split(',')), [spotKey]);

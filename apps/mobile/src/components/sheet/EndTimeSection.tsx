@@ -62,7 +62,7 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
   // Photos shared to Gli (A10-8 §8.7) suggest their own end — a ghost the author taps (D188). While
   // one stands, *now* is not preselected: it is the photos' day that is in question, not today's.
   const fromPhotos = sheet.fields.endTime.chips.find((c) => c.key === 'photos');
-  // Nor with an accident in the report (D501): the time they give for that stands for this one, and
+  // Nor with an accident in the report (D503): the time they give for that stands for this one, and
   // *now* would be an answer nobody gave.
   const accident = sheet.scalars.accident !== undefined;
   useEffect(() => {

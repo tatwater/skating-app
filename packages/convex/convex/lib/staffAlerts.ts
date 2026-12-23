@@ -89,7 +89,7 @@ export function safetyFlagAlert(input: {
 // ── Accident reports ────────────────────────────────────────────────────────────────────────────
 
 /**
- * Someone went through the ice (D501): every such report, as it is posted, to every staff member. Its
+ * Someone went through the ice (D503): every such report, as it is posted, to every staff member. Its
  * facts and nothing the author wrote. How everyone is may be said here and nowhere a skater reads.
  */
 export function accidentReportAlert(input: {

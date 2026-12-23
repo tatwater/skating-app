@@ -1,5 +1,5 @@
 /**
- * **Someone went through the ice** (D501): a section on a report for when its author, or someone with
+ * **Someone went through the ice** (D503): a section on a report for when its author, or someone with
  * them, went in. Its shape, its limits, every word Gli says about it, and the rules for when it is
  * told, once per accident. The spot is an ordinary pin on the map that remembers a person went in there.
  *

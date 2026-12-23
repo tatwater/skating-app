@@ -194,7 +194,7 @@ function effects(): PostFlushEffects {
  * author (core's `queuedHazardResolution` says which, and `flushPost` what each means for the Post).
  * An edit asks the same of its accident's spot (`saveSheetEdit`).
  *
- * **The spot where someone went in never holds its story back** (D501): refused, it stays on *Waiting to
+ * **The spot where someone went in never holds its story back** (D503): refused, it stays on *Waiting to
  * send* with the server's words, the report goes without it, and the sheet says so (`spotLeftOff`).
  */
 export async function resolveQueuedHazard(localId: string): Promise<HazardRefResolution> {
@@ -545,7 +545,7 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
  * Drop the flushed hazards no Post draft bundles any more (A10 §9.1). A flushed hazard's row is
  * kept — `done`, with its server id — while a draft still points at it by local id, the way a
  * flushed track's row is kept for the report it belongs to; this is the other half of that rule. The
- * open sheet's accident spot (D501) holds its row the same way before there is a draft.
+ * open sheet's accident spot (D503) holds its row the same way before there is a draft.
  */
 function sweepFlushedHazards(): void {
   try {
@@ -613,7 +613,7 @@ const sendingHazards = new Set<string>();
 
 /**
  * Is this hazard's row going out right now? Its checkpoints would write over a change made meanwhile,
- * so the accident's pin (D501), the one queued hazard whose facts can still change, is left alone.
+ * so the accident's pin (D503), the one queued hazard whose facts can still change, is left alone.
  */
 export function isHazardSending(id: string): boolean {
   return sendingHazards.has(id);
@@ -648,7 +648,7 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
  *
  * Unlike report drafts there's no edit-during-flush race to guard: a queued hazard is immutable once
  * captured (the capture bar is gone by then), so there's nothing for an edit to clobber. The one that
- * can still change, an accident's pin (D501), is left alone while it sends (`isHazardSending`).
+ * can still change, an accident's pin (D503), is left alone while it sends (`isHazardSending`).
  */
 async function flushHazardQueue(now: number): Promise<void> {
   for (const { id } of flushableHazardItems(listHazardItems(), now)) {

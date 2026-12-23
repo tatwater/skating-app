@@ -1773,7 +1773,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       expect(
         postSearchText({}, [member({ sightings: [{ type: 'open', note: 'lead by the dam' }] })]),
       ).toBe('lead by the dam');
-      // An accident's story is found by its words, and nobody by who helped (D501).
+      // An accident's story is found by its words, and nobody by who helped (D503).
       const accident = {
         who: ['me' as const],
         whyNote: 'snow over it',

@@ -56,7 +56,7 @@ export function openGaps(
 export const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
-  // The accident section sits outside the sheet's counted ones (D501).
+  // The accident section sits outside the sheet's counted ones (D503).
   accidentWho: null,
   howWasIt: 'howWasIt',
   observation: 'iceAndSurface',
@@ -75,7 +75,7 @@ export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): S
   return set;
 }
 
-/** Does a refusal need to know who went in (D501)? Its section isn't one of the counted ones. */
+/** Does a refusal need to know who went in (D503)? Its section isn't one of the counted ones. */
 export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: string): boolean {
   return refusals.some((r) => r.reportId === reportId && r.gaps.includes('accidentWho'));
 }
@@ -132,7 +132,7 @@ export function setReportBody(
   return updateReport(post, reportId, (r) => {
     const same = r.sheet.waterBodyId === picked.waterBodyId;
     return {
-      // Where someone went through was on the other lake too (D501).
+      // Where someone went through was on the other lake too (D503).
       ...(same ? r : withSpot(r, undefined)),
       bodyName: picked.name,
       sheet: sheetReducer(r.sheet, { type: 'setBody', waterBodyId: picked.waterBodyId }),

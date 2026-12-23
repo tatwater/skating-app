@@ -133,13 +133,13 @@ export function FeedCard({
       card.sightingLabels.length > 0 ||
       chips.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
-          {/* Someone went through (D501): first, whatever else the report says. */}
+          {/* Someone went through (D503): first, whatever else the report says. */}
           {card.accidentLabel ? <Badge tone="danger">{card.accidentLabel}</Badge> : null}
           {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment. */}
           {card.suitabilityLabel ? (
             <Badge tone={card.isDontGo ? 'danger' : 'solid'}>{card.suitabilityLabel}</Badge>
           ) : null}
-          {/* The thin-ice mark (D500), before "Great": the surface can be wonderful and the risk high. */}
+          {/* The thin-ice mark (D502), before "Great": the surface can be wonderful and the risk high. */}
           {card.thinIceLabel ? <Badge tone="warning">{card.thinIceLabel}</Badge> : null}
           {card.qualityLabel ? <Badge tone="solid">{card.qualityLabel}</Badge> : null}
           {/* Provenance a reader needs (D191): only off the ice, where it changes how a chip reads. */}
