@@ -3,7 +3,6 @@ import {
   emptySheet,
   openPostSheet,
   type PostSheet,
-  type ReportSheetState,
   sheetReducer,
   updateReport,
   validateReportInput,
@@ -15,7 +14,6 @@ import {
   accidentNeedsEnd,
   addAccident,
   markAccidentPublished,
-  openAccident,
   rebasedAccidentAt,
   reportToWaitOn,
   setAccidentAt,
@@ -33,11 +31,6 @@ let minted = 0;
 const mint = () => `id-${++minted}`;
 const post = (): PostSheet =>
   openPostSheet('body', { waterBodyId: 'pond', bodyName: 'Example Pond' }, NOW, mint);
-const sheetOf = (p: PostSheet): ReportSheetState => {
-  const [report] = p.reports;
-  if (report === undefined) throw new Error('no report');
-  return report.sheet;
-};
 const say = (p: PostSheet, accident: AccidentInput) =>
   updateReport(p, p.reports[0]?.id ?? '', (r) => ({
     ...r,
@@ -137,6 +130,9 @@ describe('adding it', () => {
     const added = addAccident(nowPicked);
     expect(added.scalars.accident).toEqual({ who: [] });
     expect(added.fields.endTime.chips).toEqual([]);
+    // What was already said stays.
+    const told = { ...added, scalars: { ...added.scalars, accident: { who: ['me' as const] } } };
+    expect(addAccident(told).scalars.accident).toEqual({ who: ['me'] });
     const chose = sheetReducer(nowPicked, {
       type: 'select',
       field: 'endTime',
@@ -153,21 +149,6 @@ describe('adding it', () => {
     expect(
       accidentNeedsEnd({ ...sheet, scalars: { ...sheet.scalars, accident: { who: [], at: NOW } } }),
     ).toBe(false);
-  });
-});
-
-describe('its own door', () => {
-  it('opens on the section with the rest folded, keeps the lake, and isn’t an edit yet', () => {
-    const opened = openAccident(post());
-    expect(sheetOf(opened).scalars.accident).toEqual({ who: [] });
-    expect(sheetOf(opened).waterBodyId).toBe('pond');
-    expect(Object.values(sheetOf(opened).collapsed).every(Boolean)).toBe(true);
-    expect(opened.dirty).toBe(false);
-  });
-
-  it('keeps what was already said', () => {
-    const told = say(post(), { who: ['me'] });
-    expect(sheetOf(openAccident(told)).scalars.accident).toEqual({ who: ['me'] });
   });
 });
 

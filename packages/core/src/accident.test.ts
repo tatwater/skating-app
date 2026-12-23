@@ -56,7 +56,6 @@ import {
 } from './notifications';
 import { minimumSetGaps, minimumSetMessage, type ReportInput, validateReportInput } from './report';
 import {
-  accidentSheet,
   emptySheet,
   sheetAudience,
   sheetAudienceChoices,
@@ -515,9 +514,12 @@ describe('on a report', () => {
 });
 
 describe('on the sheet', () => {
-  it('opens on the accident with the rest folded, and asks only what it must', () => {
-    const sheet = accidentSheet(NOON, 'lake');
-    expect(Object.values(sheet.collapsed).every(Boolean)).toBe(true);
+  it('asks only what it must once the section is on', () => {
+    const sheet = sheetReducer(emptySheet(NOON, 'lake'), {
+      type: 'setScalar',
+      key: 'accident',
+      value: { who: [] },
+    } as never);
     expect(sheetGaps(sheet)).toEqual(['endTime', 'accidentWho']);
     const said = sheetReducer(sheet, {
       type: 'setScalar',

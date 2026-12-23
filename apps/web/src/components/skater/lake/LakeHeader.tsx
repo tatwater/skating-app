@@ -7,12 +7,10 @@ import {
 } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { ACCIDENT_QUESTIONS } from '@skating/core';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 
 import { Button, buttonVariants } from '@/components/kit/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
-import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { cn } from '@/lib/utils';
 
 import { INK_PRIMARY } from '../styles';
@@ -45,8 +43,6 @@ export interface LakeHeaderProps {
   /** Why it isn't on the active map, and what can be asked — under the facts (Review 3). */
   standing?: ReactNode;
   newReport: HeaderLink | null;
-  /** The same sheet, opened on *Someone went through the ice* (D503). */
-  reportAccident: HeaderLink | null;
   reportHazard: HeaderLink | null;
   /** Only on a lake we push: a bounty asks other people to go there (A07b). */
   postBounty: HeaderLink | null;
@@ -58,8 +54,7 @@ export interface LakeHeaderProps {
  * The lake sidebar's header (boards 1.2, 1.10, 1.13): the kicker, the name with its star (the star
  * rides the name, where it reads as the lake's own), the facts, and the actions — **one** primary,
  * *Add a report* (board 1.2's words; the top bar's own button says *New report*), with *Report a
- * hazard* and *Post a bounty* under it and Directions as an icon. Last, a quiet line for the report
- * nobody wants to need: *Someone went through the ice* (D503).
+ * hazard* and *Post a bounty* under it and Directions as an icon.
  */
 export function LakeHeader({
   kicker,
@@ -70,7 +65,6 @@ export function LakeHeader({
   inactive = false,
   standing,
   newReport,
-  reportAccident,
   reportHazard,
   postBounty,
   directions = null,
@@ -206,20 +200,6 @@ export function LakeHeader({
             </Tooltip>
           )}
         </div>
-        {reportAccident && (
-          <a
-            href={reportAccident.href}
-            onClick={reportAccident.onClick}
-            data-attr="lake-report-accident"
-            className="group/accident -mb-(--space-1) self-start rounded-control py-(--space-1) text-assist text-fg2 no-underline outline-none hover:text-fg focus-visible:shadow-focus"
-          >
-            {/* Asked, not told: on a lake's page the bare words would read as news about it. */}
-            {ACCIDENT_QUESTIONS.row}?{' '}
-            <span className="underline decoration-line2 underline-offset-[3px] group-hover/accident:decoration-fg2">
-              {ACCIDENT_WEB_WORDS.report}
-            </span>
-          </a>
-        )}
       </div>
     </header>
   );

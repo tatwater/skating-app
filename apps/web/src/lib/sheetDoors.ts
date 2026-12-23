@@ -14,14 +14,12 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   accidentInputOf,
-  accidentSheet,
   openPostSheet,
   type PostSheet,
   postSheetForEdit,
   type ReportSheetState,
   resolveShowPutInDefault,
   sheetReducer,
-  updateReport,
   withoutPinnedEnd,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
@@ -31,8 +29,6 @@ export interface WebDoorParams {
   body?: string;
   name?: string;
   edit?: string;
-  /** *Someone went through the ice* opened it: a new report that starts on that section (D503). */
-  accident?: true;
   /** A held skate from the person's watch (`?postSkate=`); opened by `openSkateDoor`, not here. */
   skate?: string;
 }
@@ -107,36 +103,16 @@ export async function openWebDoor(
         .catch(() => null);
       if (body?.available) bodyName = body.body.name;
     }
-    const post = openPostSheet(
+    return openPostSheet(
       'body',
       { waterBodyId: params.body, ...(bodyName !== undefined ? { bodyName } : {}), showPutIn },
       now,
       mint,
     );
-    return params.accident ? startedOnAccident(post) : post;
   }
 
   // The blank Post: the words lead and the lake is picked in the console (§4.3's picker, web's).
-  const post = openPostSheet('page', { showPutIn }, now, mint);
-  return params.accident ? startedOnAccident(post) : post;
-}
-
-/** A fresh Post whose Report opens as core's accident sheet: that section, and the rest folded. */
-function startedOnAccident(post: PostSheet): PostSheet {
-  return {
-    ...post,
-    reports: post.reports.map((r) => {
-      const { showPutIn } = r.sheet.scalars;
-      return {
-        ...r,
-        sheet: accidentSheet(
-          r.sheet.openedAtMs,
-          r.sheet.waterBodyId,
-          showPutIn !== undefined ? { showPutIn } : {},
-        ),
-      };
-    }),
-  };
+  return openPostSheet('page', { showPutIn }, now, mint);
 }
 
 /** The pin a published accident report put on the map, when it's still there to be read. */
@@ -155,52 +131,6 @@ async function pinOf(
     };
   }
   return null;
-}
-
-/**
- * *Someone went through the ice* pressed on a lake while a report is already being written: the
- * draft keeps everything it has and gains the section, on that lake's Report when it has one and on
- * a new one after the rest when it doesn't. `opened` is what the door would have opened on its own.
- * Answers the Report to show, and whether the section is new to it.
- */
-export function joinAccident(
-  kept: PostSheet,
-  opened: PostSheet,
-): { post: PostSheet; reportId: string; added: boolean } {
-  const incoming = opened.reports[0] as PostSheet['reports'][number];
-  const lake = incoming.sheet.waterBodyId;
-  const there =
-    lake === undefined
-      ? kept.reports[0]
-      : (kept.reports.find((r) => r.sheet.waterBodyId === lake) ??
-        // The only Report, with no lake yet, takes this one: nothing was said about another.
-        (kept.reports.length === 1 &&
-        kept.reports[0]?.sheet.waterBodyId === undefined &&
-        kept.reports[0]?.coord === undefined
-          ? kept.reports[0]
-          : undefined));
-  if (there === undefined) {
-    return {
-      post: { ...kept, reports: [...kept.reports, incoming], dirty: true },
-      reportId: incoming.id,
-      added: true,
-    };
-  }
-  if (there.sheet.scalars.accident !== undefined) {
-    return { post: kept, reportId: there.id, added: false };
-  }
-  const post = updateReport(kept, there.id, (r) => ({
-    ...r,
-    ...(r.sheet.waterBodyId === undefined && incoming.bodyName !== undefined
-      ? { bodyName: incoming.bodyName }
-      : {}),
-    sheet: addAccident(
-      lake !== undefined && r.sheet.waterBodyId === undefined
-        ? sheetReducer(r.sheet, { type: 'setBody', waterBodyId: lake })
-        : r.sheet,
-    ),
-  }));
-  return { post, reportId: there.id, added: true };
 }
 
 /** The section added to a sheet, empty. An end time nobody chose goes (`withoutPinnedEnd`). */
@@ -233,8 +163,6 @@ export function restoreMatchesDoor(restored: PostSheet, params: WebDoorParams): 
   if (params.skate !== undefined) {
     return restored.dirty || restored.reports.some((r) => r.activityId === params.skate);
   }
-  // *Someone went through the ice* joins the draft already going (`joinAccident`), if it's anyone's work.
-  if (params.accident) return restored.dirty;
   if (params.body === undefined) return true;
   if (restored.dirty) return true;
   return restored.reports.some((r) => r.sheet.waterBodyId === params.body);

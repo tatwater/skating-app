@@ -30,17 +30,14 @@ describe('skaterRootSearchSchema', () => {
     expect(skaterRootSearchSchema.parse({ post: 42 })).toEqual({});
     expect(skaterRootSearchSchema.parse({ post: '' })).toEqual({});
     expect(skaterRootSearchSchema.parse({ postBody: ['a'] })).toEqual({});
-    expect(skaterRootSearchSchema.parse({ post: 'new', postAccident: true })).toEqual({
-      post: 'new',
-      postAccident: true,
-    });
-    expect(skaterRootSearchSchema.parse({ post: 'new', postAccident: 'yes' })).toEqual({
-      post: 'new',
-    });
   });
 
   it('ignores unknown params so other routes can own their own', () => {
     const parsed = skaterRootSearchSchema.parse({ post: 'new', tab: 'weather' });
     expect(parsed).toEqual({ post: 'new' });
+    // An old link from when an accident had a door of its own (D503) is an ordinary new report.
+    expect(
+      skaterRootSearchSchema.parse({ post: 'new', postBody: 'b1', postAccident: true }),
+    ).toEqual({ post: 'new', postBody: 'b1' });
   });
 });

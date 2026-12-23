@@ -5,12 +5,13 @@
 import {
   type Accident,
   type AccidentInput,
-  accidentSheet,
+  emptySheet,
   type FeedCardData,
   type SheetReport,
 } from '@skating/core';
 
 import { withSpot } from '@/lib/accidentSpot';
+import { addAccident } from '@/lib/sheetDoors';
 import type { HazardPanelData } from '../panels/HazardPanelView';
 import { BOARD_NOW, CARD_PAT, HAZARD_THIN, REPORT_PAT } from '../panels/panelFixtures';
 import type { ReportPanelData } from '../panels/ReportPanelView';
@@ -61,13 +62,13 @@ export const RESCUE = {
   updatedAt: BOARD_NOW - 3 * HOUR,
 };
 
-/** A Report on the sheet with the section on, as *Someone went through the ice* opens it. */
+/** A Report on the sheet with the section on, as *Add* leaves it. */
 export function accidentReport(
   id: string,
   accident: AccidentInput = { who: [] },
   spot?: { hazardId?: string },
 ): SheetReport {
-  const sheet = accidentSheet(BOARD_NOW, POND.waterBodyId);
+  const sheet = addAccident(emptySheet(BOARD_NOW, POND.waterBodyId));
   const report: SheetReport = {
     id,
     idempotencyKey: `key-${id}`,

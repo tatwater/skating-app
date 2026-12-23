@@ -1,7 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  accidentSheet,
   chipKeysOfType,
   confirmList,
   DEFAULT_PRECISION_FLOOR,
@@ -621,7 +620,7 @@ describe('sections', () => {
   });
 
   it('says which day an accident’s time makes the report, until an end time is given (D503)', () => {
-    const s = accidentSheet(OPENED);
+    const s = emptySheet(OPENED);
     expect(sectionSummary(s, 'endTime', TZ)).toBe('');
     const at = Date.UTC(2027, 0, 9, 17, 4);
     const told = { ...s, scalars: { ...s.scalars, accident: { who: ['me' as const], at } } };

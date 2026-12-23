@@ -23,7 +23,7 @@ import {
 import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
 import { withAccidentSpot, withoutAccidentRefs } from './accidentPin';
-import { markAccidentPublished, openAccident } from './accidentSheet';
+import { markAccidentPublished } from './accidentSheet';
 import { resolveCachedBody } from './bodyCache';
 import { convex } from './convex';
 import { getDraft, getTrack, saveImportedTrack } from './draftStore';
@@ -57,8 +57,6 @@ export interface DoorParams {
    * rather than parking it — the handler has set aside whatever was open already.
    */
   share?: string;
-  /** *Someone went through the ice* (D503), on any door that starts a report: `1`. */
-  accident?: string;
   /**
    * The opening's own stamp (`doorHref` mints it): the tab keeps its last params, so the same lake's
    * *Add a report* after a Post, or *Edit report* twice on one Report, would otherwise be the door
@@ -77,7 +75,6 @@ export function doorKey(p: DoorParams): string {
     p.activity && `activity:${p.activity}`,
     p.skate && `skate:${p.skate}`,
     p.body && `body:${p.body}`,
-    p.accident && 'accident',
     p.at && `at:${p.at}`,
   ]
     .filter(Boolean)
@@ -101,20 +98,6 @@ export function doorHref(params: Omit<DoorParams, 'at'>): {
  * why in words of its own (`SkateDoorClosed`).
  */
 export async function openDoor(
-  params: DoorParams,
-  showPutInDefault: boolean | undefined,
-  now: number,
-): Promise<PostSheet | SkateDoorClosed | null> {
-  const opened = await openPlainDoor(params, showPutInDefault, now);
-  // The accident's door is the same door with its section open (D503), so what the lake, the track or
-  // the phone already knew is kept.
-  const starts = !params.edit && !params.share && !params.draft;
-  return params.accident && starts && opened !== null && !('closed' in opened)
-    ? openAccident(opened)
-    : opened;
-}
-
-async function openPlainDoor(
   params: DoorParams,
   showPutInDefault: boolean | undefined,
   now: number,

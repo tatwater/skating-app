@@ -111,11 +111,11 @@ import {
   removeAccidentSection,
   spotLeftOff,
 } from './accidentPinActions';
-import { reportToWaitOn } from './accidentSheet';
+import { addAccident, reportToWaitOn } from './accidentSheet';
 import { getHazardItem, listDrafts, listHazardItems } from './draftStore';
 import { flushDrafts } from './flushService';
 import { postSheet, saveSheetAsDraft, saveSheetEdit } from './sheetActions';
-import { doorHref, doorKey, openDoor } from './sheetDoors';
+import { doorKey, openDoor } from './sheetDoors';
 import { getSheet, setSheet, updateSheet } from './sheetStore';
 
 const NOW = Date.now();
@@ -151,9 +151,16 @@ async function door(params: Parameters<typeof openDoor>[0]): Promise<PostSheet> 
   setSheet(post);
   return post;
 }
-/** The accident's door on Example Pond, told and with its spot tapped. */
+/** A report's door, with *Add* then pressed on *Someone went through the ice*. */
+async function withSection(params: Parameters<typeof openDoor>[0]) {
+  await door(params);
+  updateSheet((post) =>
+    updateReport(post, first().id, (r) => ({ ...r, sheet: addAccident(r.sheet) })),
+  );
+}
+/** A report on Example Pond with the accident told and its spot tapped. */
 async function sheetWithSpot(accident: AccidentInput = told) {
-  await door({ body: 'pond', name: 'Example Pond', accident: '1' });
+  await withSection({ body: 'pond', name: 'Example Pond' });
   act({ type: 'setScalar', key: 'accident', value: accident });
   keepDrawnSpot(first().id, SPOT);
 }
@@ -287,7 +294,7 @@ describe('the spot, put on the map now', () => {
 
   it('can go before the lake is named, and finds it from where it is', async () => {
     phone.offline = true;
-    await door({ accident: '1' });
+    await withSection({});
     keepDrawnSpot(first().id, SPOT);
     await putSpotOnMap(first().id);
     const [row] = listHazardItems();
@@ -398,7 +405,7 @@ describe('the app closed in between', () => {
     await sheetWithSpot({ who: ['me'] });
     await putSpotOnMap(first().id);
     restart();
-    await door({ body: 'pond', accident: '1' });
+    await withSection({ body: 'pond' });
     act({ type: 'setScalar', key: 'accident', value: told });
     expect(takeUpPlacedSpot()).toMatchObject({ placed: true, waterBodyId: 'pond' });
     expect(state()).toBe('waiting');
@@ -410,7 +417,7 @@ describe('the app closed in between', () => {
   });
 
   it('finds one the server already has', async () => {
-    await door({ body: 'pond', accident: '1' });
+    await withSection({ body: 'pond' });
     act({ type: 'setScalar', key: 'accident', value: told });
     const own = [
       { _id: 'hz-7', firstReportedAt: WENT_IN, wentThroughAt: WENT_IN },
@@ -429,27 +436,18 @@ describe('the app closed in between', () => {
     await sheetWithSpot();
     await postSheet(openSheet(), NOW);
     restart();
-    await door({ body: 'pond', accident: '1' });
+    await withSection({ body: 'pond' });
     expect(takeUpPlacedSpot()).toBeUndefined();
   });
 });
 
-describe('its door', () => {
-  it('is a door of its own on the same lake, and opens on the section', async () => {
-    const { at: _at, ...params } = doorHref({ body: 'pond', accident: '1' }).params;
-    expect(params).toEqual({ body: 'pond', accident: '1' });
-    expect(doorKey(params)).not.toBe(doorKey({ body: 'pond' }));
-    const post = await door(params);
-    expect(first().sheet.scalars.accident).toEqual({ who: [] });
-    expect(post.dirty).toBe(false);
-  });
-
-  it('changes nothing about a saved draft', async () => {
-    await door({ body: 'pond' });
-    const saved = await saveSheetAsDraft(openSheet(), NOW);
-    await door({ draft: saved.draftId, accident: '1' });
+describe('an old link to a door of its own', () => {
+  it('is an ordinary report on the same lake', async () => {
+    const stale = { body: 'pond', accident: '1' };
+    expect(doorKey(stale)).toBe(doorKey({ body: 'pond' }));
+    await door(stale);
+    expect(first().sheet.waterBodyId).toBe('pond');
     expect(first().sheet.scalars.accident).toBeUndefined();
-    expect(await openDoor({ draft: 'gone', accident: '1' }, undefined, NOW)).toBeNull();
   });
 });
 

@@ -141,11 +141,9 @@ interface SheetProps {
    * kept, so one question is up at a time and the leave's answer leaves nothing behind it.
    */
   leaveAsked?: boolean;
-  /** The Report a door opened on *Someone went through the ice* (D503): its tab, at that section. */
-  accidentAt?: string | null;
 }
 
-function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProps) {
+function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const convex = useConvex();
   const { capture } = useAnalytics();
   const profile = useQuery(api.profiles.current, {});
@@ -164,9 +162,6 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
   const phone = useIsPhone();
 
   const [activeId, setActiveId] = useState(post.reports[0]?.id ?? '');
-  useEffect(() => {
-    if (accidentAt !== null) setActiveId(accidentAt);
-  }, [accidentAt]);
   const spot = useAccidentSpot(post);
   /** *You might want to wait a little* is up; answered once, it isn't asked again on a retry. */
   const [waiting, setWaiting] = useState(false);
@@ -465,7 +460,6 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
                       spot,
                       canPin,
                       needsWho: needsAccidentWho(refusals, active.id),
-                      lead: accidentAt === active.id && !waitingForLake,
                     }}
                   />
                 </div>

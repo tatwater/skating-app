@@ -28,7 +28,6 @@ import { cacheReports } from '../lib/reportCache';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { AccessSection } from './AccessSection';
-import { AccidentRow } from './AccidentRow';
 import { AccidentHere, AccidentMark } from './AccidentStory';
 import { AlertStrip } from './AlertStrip';
 import { BountyForm } from './BountyForm';
@@ -335,17 +334,6 @@ export function WaterBodyDetail({
                   >
                     Add a report
                   </Button>
-                  <AccidentRow
-                    onAdd={() =>
-                      router.navigate(
-                        doorHref({
-                          body: result.body._id,
-                          name: result.body.name,
-                          accident: '1',
-                        }),
-                      )
-                    }
-                  />
                   {/* A bounty asks other people to go there — only on a lake we push (A07b). */}
                   {isActive(result.body) ? (
                     <Button variant="outlined" onPress={() => setBountyFormOpen(true)}>

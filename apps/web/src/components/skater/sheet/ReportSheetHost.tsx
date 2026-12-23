@@ -10,7 +10,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
-import { joinAccident, openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
+import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import { releaseAllSheetPhotos } from '@/lib/sheetPhotos';
 import {
   clearStoredSheet,
@@ -19,7 +19,6 @@ import {
   resendSheet,
   restoreStoredSheet,
   setSheet,
-  updateSheet,
   usePersistedAt,
   useSheet,
   useSheetAttempt,
@@ -34,8 +33,6 @@ import { LeaveDialog, ReportSheet } from './ReportSheet';
 import { SHEET_FRAME } from './sheetFrame';
 import {
   ABANDON_KEY,
-  ACCIDENT_ANSWERED,
-  accidentAnswered,
   closedSearch,
   doorKey,
   entryRecorded,
@@ -89,9 +86,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const [container, setContainer] = useState<HTMLElement | null>(null);
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
   const [sheetAsking, setSheetAsking] = useState(false);
-
-  /** The Report a door opened on *Someone went through the ice*: shown first, at that section. */
-  const [accidentAt, setAccidentAt] = useState<string | null>(null);
 
   const open = door.kind !== 'none';
   const key = doorKey(door);
@@ -202,18 +196,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     else blocker.proceed?.();
   }, [heldPastClose, blocker]);
 
-  /** The accident door is answered, for this entry in the browser's history (`ACCIDENT_ANSWERED`). */
-  const markAccidentAnswered = useCallback(() => {
-    void navigate({
-      to: '.',
-      search: (prev: Record<string, unknown>) => prev,
-      state: (prev: Record<string, unknown>) => ({ ...prev, [ACCIDENT_ANSWERED]: true }),
-      replace: true,
-      resetScroll: false,
-      ignoreBlocker: true,
-    } as never);
-  }, [navigate]);
-
   /** The next open settles a marker: the draft came back, or it was abandoned. */
   const settleAbandon = useCallback(
     (reopenedDraftId: string | null) => {
@@ -230,7 +212,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   useEffect(() => {
     if (!open) {
       answered.current = null;
-      setAccidentAt(null);
       return;
     }
     if (!isAuthenticated || profile === undefined) return;
@@ -250,32 +231,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     if (door.kind !== 'skate') counted();
 
     const params = webDoorParams(door);
-    // *Someone went through the ice* over a report already being written: the section joins it, and
-    // everything in it stays. A Post on its way out takes no change, and is shown as it is.
-    const joinIfAccident = async () => {
-      if (!params.accident || postCreateSent(getSheetAttempt())) return;
-      if (accidentAnswered(navState)) {
-        const told = getSheet()?.reports.filter((r) => r.sheet.scalars.accident !== undefined);
-        const here = told?.find((r) => r.sheet.waterBodyId === params.body) ?? told?.[0];
-        setAccidentAt(here?.id ?? null);
-        return;
-      }
-      const opened = await openWebDoor(convex, params, profile?.showPutInDefault, Date.now());
-      if (answered.current !== key || opened === null) return;
-      let at: { reportId: string; added: boolean } | null = null;
-      updateSheet((post) => {
-        const { post: next, ...where } = joinAccident(post, opened);
-        at = where;
-        return next;
-      });
-      const joined = at as { reportId: string; added: boolean } | null;
-      if (joined === null) return;
-      setAccidentAt(joined.reportId);
-      markAccidentAnswered();
-      if (!joined.added) return;
-      capture('accident_section_added', { entry: 'water_body' });
-      toast({ title: ACCIDENT_WEB_WORDS.joined });
-    };
     // A sheet already open for this door is the one being written — never rebuilt under the author.
     // A sent Post is kept whatever the door: it may be live, and only a retry finds out.
     if (
@@ -285,7 +240,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       settleAbandon(sheet.draftId);
       if (door.kind === 'skate') counted();
       keptOverSkate(sheet, params.skate, postCreateSent(getSheetAttempt()));
-      void joinIfAccident();
       return;
     }
     void (async () => {
@@ -300,7 +254,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         if (door.kind === 'skate') counted();
         keptOverSkate(restored.sheet, params.skate, postCreateSent(restored.attempt));
         capture('report_draft_restored');
-        void joinIfAccident();
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         if (restored.resendArmed) {
           capture('report_post_retried', { offline: true });
@@ -355,11 +308,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         return;
       }
       setSheet(next);
-      if (params.accident) {
-        setAccidentAt(next.reports[0]?.id ?? null);
-        markAccidentAnswered();
-        capture('accident_section_added', { entry: 'water_body' });
-      }
     })();
   }, [
     open,
@@ -373,7 +321,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     capture,
     done,
     settleAbandon,
-    markAccidentAnswered,
     navigate,
     leaveTo,
   ]);
@@ -407,13 +354,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         size="viewer"
         // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
         // search is the page's last card, so where the page scrolls it opens at its top all the same.
-        // The accident's section, opened straight from its door, is scrolled to.
         initialFocus={() => {
-          const accident =
-            accidentAt === null
-              ? null
-              : container?.querySelector<HTMLElement>('[data-slot="accident-title"]');
-          if (accident != null) return accident;
           const start = container?.querySelector<HTMLElement>(
             '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
           );
@@ -442,7 +383,6 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
                   onAsking: setSheetAsking,
                 }}
                 leaveAsked={leaveAsked}
-                accidentAt={accidentAt}
               />
             ) : (
               <div className="flex size-full items-center justify-center">

@@ -170,17 +170,9 @@ const exits = {
   onAsking: vi.fn(),
 };
 
-function Connected({
-  leaveAsked = false,
-  accidentAt = null,
-}: {
-  leaveAsked?: boolean;
-  accidentAt?: string | null;
-}) {
+function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
   const post = useSheet();
-  return post === null ? null : (
-    <ReportSheet post={post} exits={exits} leaveAsked={leaveAsked} accidentAt={accidentAt} />
-  );
+  return post === null ? null : <ReportSheet post={post} exits={exits} leaveAsked={leaveAsked} />;
 }
 
 /**
@@ -1109,13 +1101,6 @@ describe('someone went through the ice (D503)', () => {
     expect(dialog()).toBeNull();
   });
 
-  it('starts at the section when that was the door', () => {
-    setSheet(wentIn({ who: [] }));
-    const id = first().id;
-    render(<Connected accidentAt={id} />);
-    expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();
-  });
-
   it('is asked in the form alone: Quick start has no row of its own, with the section on or off', () => {
     const addName = `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`;
     for (const start of [blank(), wentIn({ who: [] }, blank())]) {
@@ -1131,14 +1116,6 @@ describe('someone went through the ice (D503)', () => {
     setSheet(withLake(openSheet()));
     render(<Connected />);
     expect(screen.getAllByRole('button', { name: addName })).toHaveLength(1);
-  });
-
-  it('starts at the section once a lake is picked, when the door had none to give', () => {
-    setSheet(wentIn({ who: [] }, blank()));
-    render(<Connected accidentAt={first().id} />);
-    expect(screen.queryByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toBeNull();
-    act(() => setSheet(withLake(getSheet() as PostSheet)));
-    expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();
   });
 
   it('for the hardest answer asks once at Post, and Post it now posts', async () => {

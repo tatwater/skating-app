@@ -107,8 +107,8 @@ export interface AnalyticsEventProperties {
    */
   report_sheet_abandoned: { sections_answered: number };
   /**
-   * *Someone went through the ice* was added to a report, from which row. That it was, and nothing
-   * it says: who, how they are, why and where stay out (D503).
+   * *Someone went through the ice* was added to a report, on its own row in the sheet. That it was,
+   * and nothing it says: who, how they are, why and where stay out (D503).
    */
   accident_section_added: { entry: AccidentEntry };
   /** A stored draft was restored into the sheet. */
@@ -221,8 +221,7 @@ export const ANALYTICS_ENUMS = {
     // A bare `?post=new` landing: a shared or bookmarked link, a reload, the old `/post`.
     'deep_link',
   ],
-  // The row in an open sheet, or the one on a lake's page.
-  accident_entry: ['report_sheet', 'water_body'],
+  accident_entry: ['report_sheet'],
   report_photo_source: ['device', 'google_photos'],
   point_count_bucket: ['1-99', '100-999', '1000-9999', '10000+'],
   hazard_flow_entry: ['water_body', 'report_sheet'],

@@ -85,7 +85,7 @@ export const SheetRow: Story = {
   ),
 };
 
-/** The door that opened on it: nothing answered yet. */
+/** Just added: nothing answered yet. */
 export const SheetEmpty: Story = {
   args: {} as never,
   render: () => (
@@ -346,7 +346,7 @@ export const Pin: Story = {
 
 const link = { href: '#', onClick: (e: { preventDefault: () => void }) => e.preventDefault() };
 
-/** A lake's page while it's news: its line above the tabs, and the section's own way in. */
+/** A lake's page while it's news: its line above the tabs. */
 export const LakePage: Story = {
   args: {} as never,
   render: () => (
@@ -363,7 +363,6 @@ export const LakePage: Story = {
                   facts={[]}
                   favorite={{ on: true, pending: false, onToggle: fn() }}
                   newReport={link}
-                  reportAccident={link}
                   reportHazard={link}
                   postBounty={link}
                 />

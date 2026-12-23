@@ -177,13 +177,4 @@ describe('withNewReport', () => {
     expect(withNewReport('/', '?postBody=old')).toBe('/?post=new');
     expect(withNewReport('/', '', 'w1')).toBe('/?post=new&postBody=w1');
   });
-
-  it('opens on Someone went through the ice only when that was the row pressed', () => {
-    const accident = withNewReport('/water/w1', '', 'w1', { accident: true });
-    expect(accident).toBe('/water/w1?post=new&postBody=w1&postAccident=true');
-    // *Add a report* from that same address starts an ordinary one.
-    expect(withNewReport('/water/w1', accident.split('?')[1] ?? '', 'w1')).toBe(
-      '/water/w1?post=new&postBody=w1',
-    );
-  });
 });

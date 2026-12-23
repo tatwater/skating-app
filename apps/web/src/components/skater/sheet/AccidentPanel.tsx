@@ -17,6 +17,7 @@ import {
   isGraveOutcome,
   reportEndMs,
   type SheetReport,
+  sheetReducer,
 } from '@skating/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -30,13 +31,7 @@ import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { addAccident } from '@/lib/sheetDoors';
 import { cn } from '@/lib/utils';
 import { AnswerRow } from './AnswerRow';
-import {
-  accidentInstant,
-  movedWithEnd,
-  patchAccident,
-  togglePick,
-  withoutAccident,
-} from './accidentModel';
+import { accidentInstant, movedWithEnd, patchAccident, togglePick } from './accidentModel';
 import { SheetChip } from './SheetChip';
 import { SheetHint, StatusSquare, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -50,8 +45,6 @@ export interface AccidentPanelProps {
   spot: AccidentSpotActions;
   /** A refused *Post* needs who went in (D189). */
   needsWho: boolean;
-  /** The door was *Someone went through the ice*: start here, not at the top. */
-  lead: boolean;
   /** An author whose hazards staff turned off isn't asked for a spot they can't put down. */
   canPin: boolean;
 }
@@ -79,7 +72,7 @@ export function AccidentPanel(props: AccidentPanelProps) {
       />
     );
   }
-  return <AccidentSection {...props} accident={accident} lead={props.lead || added} />;
+  return <AccidentSection {...props} accident={accident} lead={added} />;
 }
 
 /** The row before anything is added. */
@@ -140,7 +133,11 @@ function AccidentSection({
   lead,
   canPin,
   accident,
-}: AccidentPanelProps & { accident: AccidentInput }) {
+}: AccidentPanelProps & {
+  accident: AccidentInput;
+  /** *Add* was just pressed: start here. */
+  lead: boolean;
+}) {
   const titleId = useId();
   const outcomeHintId = useId();
   const title = useRef<HTMLHeadingElement>(null);
@@ -148,7 +145,7 @@ function AccidentSection({
   const set = (patch: Parameters<typeof patchAccident>[1]) =>
     dispatch({ type: 'setScalar', key: 'accident', value: patchAccident(accident, patch) });
 
-  // Where the author asked to start, and where a refused *Post* sends them.
+  // To the section they just added, and to what a refused *Post* needs.
   useEffect(() => {
     if (lead) bringTo(title.current);
   }, [lead]);
@@ -170,7 +167,6 @@ function AccidentSection({
             ref={title}
             id={titleId}
             tabIndex={-1}
-            data-slot="accident-title"
             className="m-0 min-w-0 flex-1 scroll-mt-(--space-4) text-row leading-body font-semibold text-fg outline-none"
           >
             {ACCIDENT_QUESTIONS.row}
@@ -182,7 +178,11 @@ function AccidentSection({
             onClick={() =>
               setReport((r) => ({
                 ...dropUnsentSpot(r),
-                sheet: withoutAccident(r.sheet),
+                sheet: sheetReducer(r.sheet, {
+                  type: 'setScalar',
+                  key: 'accident',
+                  value: undefined,
+                }),
               }))
             }
           >

@@ -11,7 +11,6 @@ import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { withoutAccident } from '../components/skater/sheet/accidentModel';
 import { setReportBody } from '../components/skater/sheet/sheetModel';
 import { withSpot } from './accidentSpot';
 import { ACCIDENT_WEB_WORDS } from './accidentWords';
@@ -1034,7 +1033,10 @@ describe('where someone went through (D503)', () => {
     const told = withAccident(null);
     const off = {
       ...told,
-      reports: told.reports.map((r) => ({ ...r, sheet: withoutAccident(r.sheet) })),
+      reports: told.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'accident', value: undefined }),
+      })),
     };
     await saveSheetEditOnWeb(client, edit(off));
     // Said as gone, since an edit that said nothing would keep it.

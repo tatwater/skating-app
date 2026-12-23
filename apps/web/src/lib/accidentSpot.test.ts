@@ -1,6 +1,5 @@
 import {
   type AccidentInput,
-  accidentSheet,
   limitRefusal,
   openPostSheet,
   type PostSheet,
@@ -31,15 +30,11 @@ const mint = () => `id-${++seq}`;
 
 function post(accident: AccidentInput | undefined = { who: ['me'] }): PostSheet {
   const opened = openPostSheet('body', { waterBodyId: 'wb1', bodyName: 'Example Pond' }, NOW, mint);
-  const { accident: _none, ...scalars } = accidentSheet(NOW, 'wb1').scalars;
   return {
     ...opened,
     reports: opened.reports.map((r) => ({
       ...r,
-      sheet: {
-        ...accidentSheet(NOW, 'wb1'),
-        scalars: { ...scalars, ...(accident ? { accident } : {}) },
-      },
+      sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, ...(accident ? { accident } : {}) } },
     })),
   };
 }

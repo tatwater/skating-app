@@ -4,7 +4,7 @@ import { SheetChip } from './sheet/SheetChip';
 
 /**
  * *Someone went through the ice* · *Add* (D503): one quiet row, on the report sheet under *How was it?*
- * and wherever a report on a lake is started, where it is the accident's own door.
+ * and nowhere else. An accident is part of a report, never a way to start one.
  */
 export function AccidentRow({ onAdd }: { onAdd: () => void }) {
   return (
