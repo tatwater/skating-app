@@ -537,7 +537,7 @@ export const recommended = query({
         ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
         // The located chips, so the bar can ask whether black ice was claimed of the lake (§12.2).
         iceTypes: r.iceTypes,
-        // The bar leaves out a report under 2″ (D500).
+        // The bar leaves out a report under 2″ (D502).
         iceThickness: r.iceThickness,
         photoCount: r.photoIds.length,
         corroborationCount,

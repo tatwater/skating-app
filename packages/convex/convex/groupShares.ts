@@ -123,7 +123,7 @@ export const forPost = query({
     share: ShareView | null;
     offer: ShareOffer | null;
     lakes: number;
-    /** The email carries the thin-ice warning for one of its reports (D500), so the author is told it does. */
+    /** The email carries the thin-ice warning for one of its reports (D502), so the author is told it does. */
     thinIce: boolean;
   } | null> => {
     const profile = await getCurrentProfile(ctx);

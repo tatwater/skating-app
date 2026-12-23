@@ -9,7 +9,7 @@ import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The optional answers about thin ice (D500), all the way from the sheet to the wire: saved with no
+ * The optional answers about thin ice (D502), all the way from the sheet to the wire: saved with no
  * signal, opened again, posted from the queue, and opened and saved as an edit. Each step has a list
  * of fields somewhere, and a field missing from one is lost without a word. The native pieces are
  * stubbed; the drafts go through JSON as they do on the phone.

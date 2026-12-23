@@ -9,7 +9,7 @@ import { useToast } from '../Toast';
 const TYPING_PAUSE_MS = 800;
 
 /**
- * The quiet suggestions under what the author wrote (D500): a phrase that reads as a promise about
+ * The quiet suggestions under what the author wrote (D502): a phrase that reads as a promise about
  * the ice, and a thin figure that no reading carries. They can be waved off for the report, and
  * *Post* never looks at them.
  */

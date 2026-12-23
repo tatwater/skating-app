@@ -220,7 +220,7 @@ export interface ReportSheetState {
     snowDepthCm?: number;
     plowedPath?: boolean;
     thicknessScope?: ThicknessScope;
-    /** The optional answers under 2″ (D500). Kept while the readings change; sent only with a thin one. */
+    /** The optional answers under 2″ (D502). Kept while the readings change; sent only with a thin one. */
     thinIceContext?: ThinIceContext;
     notes: string;
     point?: LatLng;
@@ -365,7 +365,7 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
-  /** Whether a reading's ice held them (D500), a band's included; absent takes the word back. */
+  /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
 
@@ -849,7 +849,7 @@ export function nextPlaceKey(
   return `${type}#${n}`;
 }
 
-/** The thin-ice warning this sheet's readings carry so far, or `null` (D500). */
+/** The thin-ice warning this sheet's readings carry so far, or `null` (D502). */
 export function sheetThinIce(state: ReportSheetState): ThinIce | null {
   return thinIceOf({ readings: selectedValues(state, 'thickness') });
 }
@@ -980,7 +980,7 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':
-      // A thin reading fills the audience in for them (D500).
+      // A thin reading fills the audience in for them (D502).
       return anySelected || sheetAudience(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(s.passedVerdicts).length > 0;

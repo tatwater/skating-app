@@ -115,7 +115,7 @@ export const reportContent = {
   skateQuality: v.optional(literals(SKATE_QUALITIES)),
   suitability: v.optional(literals(SUITABILITIES)),
   iceThickness: v.optional(iceThickness),
-  // The optional answers under 2″ (D500). Absent from a client that predates them.
+  // The optional answers under 2″ (D502). Absent from a client that predates them.
   thinIceContext: v.optional(thinIceContext),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
   // `snow.depthCm` and refuses two depths that disagree. Both stay accepted forever (see `iceTypes`).

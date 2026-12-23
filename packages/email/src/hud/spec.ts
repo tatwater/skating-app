@@ -44,7 +44,7 @@ export interface HudLakeReport {
   time: string;
   /** "GOOD", "FAIR": the overall rating's word. */
   rating?: string;
-  /** A warning the report carries, in the safety color: "Thin ice: 1.5″" (D500). */
+  /** A warning the report carries, in the safety color: "Thin ice: 1.5″" (D502). */
   mark?: string;
 }
 
@@ -135,7 +135,7 @@ export interface HudCalls {
 
 /**
  * A note of ours set under everything the email came to say and above its footer: small and gray, so
- * it never competes with the sender's words. The group post's thin-ice text (D500).
+ * it never competes with the sender's words. The group post's thin-ice text (D502).
  */
 export interface HudAside {
   /** Whose words these are, since the rest of the email is somebody else's: "Added by Gli". */

@@ -14462,7 +14462,7 @@ repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
 
-## D500 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
+## D502 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
 
 **Decided (2026-12-22).** A report whose lowest reading is 2″ or less, or a pole went through in two
 pokes or fewer, or whose author says a spot didn't hold them, carries a warning beside the author's own

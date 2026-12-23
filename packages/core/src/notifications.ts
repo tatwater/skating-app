@@ -42,7 +42,7 @@ export const NOTIFICATION_TYPES = [
   'great_report_nearby', // a `great` report within X₂ (Phase 04)
   'moderator_decision', // a moderator decided an ask you filed, a body you drew, or retracted your access alert (D285)
   'support_email_received', // an email you sent to support arrived — in-app only, never a push or an email (D432)
-  'thin_ice_report', // a report thin throughout, on a favorite or within the drive, for people who asked for it (D500)
+  'thin_ice_report', // a report thin throughout, on a favorite or within the drive, for people who asked for it (D502)
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -84,7 +84,7 @@ export const NOTIFICATION_PREF_KEY_FOR: Record<NotificationType, NotificationPre
 /**
  * Per-key default for a fresh profile (D16). Everything defaults ON *except* the two opt-in Phase-04
  * drive-time buckets (decision #4): favorites notify by default, but "all reports nearby" and "great
- * reports nearby" are the surfaces a user must opt into. So is thin ice (D500), which only the person
+ * reports nearby" are the surfaces a user must opt into. So is thin ice (D502), which only the person
  * can say they have the experience for; a profile from before it has no value, read as off.
  */
 export const NOTIFICATION_PREF_DEFAULTS: Record<NotificationPrefKey, boolean> = {
@@ -122,7 +122,7 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
   moderatorDecision: 'A moderator decides something I asked for or posted',
   // Drafted in the plan (D432), for the copy pass.
   supportEmailReceived: 'Email to support arrived',
-  // The person says it of themselves (D500): the switch is a claim of experience, not a treat.
+  // The person says it of themselves (D502): the switch is a claim of experience, not a treat.
   thinIceReport: 'I’m experienced on thin ice. Tell me about reports under 2″',
 };
 
@@ -332,7 +332,7 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        */
       subAreaName?: string;
       /**
-       * A report in the bucket carries the thin-ice warning (D500), read from its readings as they stand now, so an
+       * A report in the bucket carries the thin-ice warning (D502), read from its readings as they stand now, so an
        * edit is followed. Absent when none is, which says nothing about the ice.
        */
       thinIce?: ThinIce;
@@ -343,7 +343,7 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
         body: NotificationBodyRef | null;
         target: NotificationContentRef;
         count: number;
-        /** The lake has a report in the digest that carries the thin-ice warning (D500). */
+        /** The lake has a report in the digest that carries the thin-ice warning (D502). */
         thinIce?: ThinIce;
       }[];
       totalCount: number;
@@ -584,7 +584,7 @@ export function describeNotification(
           ? `in ${view.subAreaName} (${lake})`
           : `on ${lake}`;
       const thin = view.thinIce;
-      // Thin throughout is never "great ice", even in a row written before an edit made it so (D500); and
+      // Thin throughout is never "great ice", even in a row written before an edit made it so (D502); and
       // a thin ice row whose report has since been corrected upward is a new report like any other. A thin
       // spot on thicker ice changes no title, and is marked.
       const throughout = thin?.throughout === true;
@@ -618,7 +618,7 @@ export function describeNotification(
       const names = view.bodies
         .map((b) => b.body?.name)
         .filter((name): name is string => name !== undefined);
-      // The lakes with thin ice lead and are marked (D500), so the line's three never drop one quietly.
+      // The lakes with thin ice lead and are marked (D502), so the line's three never drop one quietly.
       const listed = [...view.bodies]
         .sort((a, b) => Number(b.thinIce !== undefined) - Number(a.thinIce !== undefined))
         .flatMap((b) =>

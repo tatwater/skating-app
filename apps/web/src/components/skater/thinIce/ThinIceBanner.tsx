@@ -30,7 +30,7 @@ import { WarningLine, WarningLineAction } from '../../kit/warning-line';
 export const THIN_ICE_LINKS_HEAD = 'Other people’s guides';
 
 /**
- * The thin-ice warning on an open report (D500): what was found, what it can do, and the long text
+ * The thin-ice warning on an open report (D502): what was found, what it can do, and the long text
  * behind one button. Above the author's words, never in place of them. It can't be dismissed, and
  * nobody can turn it off; a report without it says nothing about the ice (D3).
  */

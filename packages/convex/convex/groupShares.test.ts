@@ -766,7 +766,7 @@ describe('on dev', () => {
 
 // ── The send's answers and the watch ────────────────────────────────────────────────────────────
 
-describe('a report on thin ice (D500)', () => {
+describe('a report on thin ice (D502)', () => {
   /** Share a post on Crystal then Mascoma, with these readings on Crystal, and take its one email. */
   async function mailed(
     iceThickness: (bay: string) => Doc<'reports'>['iceThickness'],

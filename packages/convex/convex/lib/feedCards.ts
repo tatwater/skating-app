@@ -226,7 +226,7 @@ async function weatherMatchedFor(
 }
 
 /**
- * `{ thinIce }` for a report that carries the thin-ice warning (D500), else nothing: the one field
+ * `{ thinIce }` for a report that carries the thin-ice warning (D502), else nothing: the one field
  * every compact report row spreads in, so a card, a bounty's candidate and a digest's line agree.
  */
 export function thinIceField(r: Pick<Doc<'reports'>, 'iceThickness'>): { thinIce?: ThinIce } {
@@ -284,7 +284,7 @@ export async function toFeedCard(
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
-    // From the readings as stored, so a report from before the warning carries it too (D500).
+    // From the readings as stored, so a report from before the warning carries it too (D502).
     ...thinIceField(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),

@@ -1,5 +1,5 @@
 /**
- * **Thin ice, as its author reports it on the phone** (D500): who it's for under 2″, *held* and
+ * **Thin ice, as its author reports it on the phone** (D502): who it's for under 2″, *held* and
  * *didn't hold* on any reading, the optional questions, and the two nudges by the notes. Pure, and
  * everything it returns is core's own sheet action or value; the components only draw it.
  */
@@ -147,7 +147,7 @@ export function saysSomething(r: ThicknessReadingInput): boolean {
  * The reading on screen, whole. `kept` is what the stored one carries that these fields don't edit.
  *
  * With no figure and no count, *held* or *didn't hold* stands alone, and that is an `estimated`
- * reading whatever the method chip says (D500): a *measured* one with no number is refused at *Post*.
+ * reading whatever the method chip says (D502): a *measured* one with no number is refused at *Post*.
  */
 export function readingFromDraft(
   draft: ReadingDraft,

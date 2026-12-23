@@ -136,7 +136,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | Table | For |
 | --- | --- |
 | `posts` | the narrative, the photo set, the ordering, and one or more Reports; what the newsfeed and the profile show; requires a Report by construction — A10, D186 |
-| `reports` | the center of the app: author, body (+ bay memberships), skate window (+ its precision), how it was seen, ice types and surface tags as located chips, thickness readings with method (measured / estimated / poke), how the author was out there on thin ice (optional, kept only with a thin reading, D500), snow as facets, quality and suitability, conditions, put-in pin (+ the tapped access point, and whether the author placed it — a pinless report keeps its lake's default point, which is no put-in and names no bay), notes; always public — D4, D13, D21–D25, D190–D195 |
+| `reports` | the center of the app: author, body (+ bay memberships), skate window (+ its precision), how it was seen, ice types and surface tags as located chips, thickness readings with method (measured / estimated / poke), how the author was out there on thin ice (optional, kept only with a thin reading, D502), snow as facets, quality and suitability, conditions, put-in pin (+ the tapped access point, and whether the author placed it — a pinless report keeps its lake's default point, which is no put-in and names no bay), notes; always public — D4, D13, D21–D25, D190–D195 |
 | `reportSubAreas` | one row per (report, bay) — the indexable copy of `reports.subAreaIds` — D175 |
 | `photos` | EXIF-stripped on upload, geotag only on opt-in, `placeOnMap` gates pinning — D42; a moderation axis (`moderationStatus`, required since the close-out's narrowing) and a removed photo's 30-day purge (`purgeAt`, `purgedAt`) — D222 (B01-5e) |
 | `photoFiles` | every stored photo file no photo row's slot names, one row a file (`by_storage`): a takedown's copy, recorded the moment it is stored and reserved until it is swapped in (`copy`); or a file owed a deletion — an unwanted copy, an old file the swap released, a delete or purge storage refused (`doomed`), retried at 1 min, 10 min, 1 h, then parked and daily, each a Machinery row; the one writer is `lib/photoFiles`, whose header states the seven invariants — D248 (B01-5e) |
@@ -190,7 +190,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | Table | For |
 | --- | --- |
 | `notifications` | the inbox — every type a person can hear about, read state, the thing it points at; whether a type may push is a property of the type (core's `NOTIFICATION_PUSHES`), and `support_email_received` — your email to support arrived, written only for a single matched account with a passed sender check — is in-app only: no push, no email, no target, and it holds nothing of the email or the ticket — D167, D432 |
-| `notificationQueue` | the coalescing + settle queue: actor-triggered types wait 60 s and are re-checked at flush so a retracted thumb never sends — D169; a report notice re-reads its reports there too, so an edit that makes one thin throughout is followed — D500 |
+| `notificationQueue` | the coalescing + settle queue: actor-triggered types wait 60 s and are re-checked at flush so a retracted thumb never sends — D169; a report notice re-reads its reports there too, so an edit that makes one thin throughout is followed — D502 |
 
 ### Moderation and operations
 

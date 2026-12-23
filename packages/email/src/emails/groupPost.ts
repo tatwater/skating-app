@@ -6,7 +6,7 @@
  * The footer's caution stays (D3). Every block is left out when its data is absent, so a post with
  * no title, words, track or photos still reads whole.
  *
- * **Thin ice** (D500): a lake whose report carries the warning says so right under its head, before
+ * **Thin ice** (D502): a lake whose report carries the warning says so right under its head, before
  * the author's words and photos; what that means is said once, above the footer; and the inbox
  * preview leads with it, because many people never open the email. The subject stays the author's,
  * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off.

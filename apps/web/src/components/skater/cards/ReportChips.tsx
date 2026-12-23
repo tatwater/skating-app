@@ -16,7 +16,7 @@ export interface ReportClaims {
   suitabilityLabel: string | null;
   /** The who-claim is "don't go": red, first. */
   isDontGo: boolean;
-  /** `Thin ice: 1.5″` on a card (D500). The open report says it in its banner instead. */
+  /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
   thinIceLabel?: string | null;
   /** "Good" — the how-good claim, after the who-claim. */
   qualityLabel: string | null;
@@ -66,7 +66,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
 }
 
 /**
- * The thin-ice mark on a compact row (D500): solid amber, second only to *Don't go*'s red. Its words
+ * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
  * can run long (*through without a poke*), so in a narrow column it wraps rather than run past the edge.
  */
 export function ThinIceMark({ label }: { label: string }) {

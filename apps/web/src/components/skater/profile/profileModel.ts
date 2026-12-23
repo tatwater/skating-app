@@ -110,7 +110,7 @@ export interface BountyDetail {
     authorName: string;
     skateEndTime: number;
     skateQuality?: SkateQuality;
-    /** The thin-ice warning, as a card carries it (D500). */
+    /** The thin-ice warning, as a card carries it (D502). */
     thinIce?: ThinIce;
   }[];
 }

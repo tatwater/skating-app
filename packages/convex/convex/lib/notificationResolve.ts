@@ -65,7 +65,7 @@ type ParsedPayload =
       waterBodyId: string;
       reportId: string;
       count: number;
-      /** Its newest report with the thin-ice warning, when that isn't `reportId` (D500). */
+      /** Its newest report with the thin-ice warning, when that isn't `reportId` (D502). */
       thinReportId?: string;
     }
   | {
@@ -293,7 +293,7 @@ async function bodyRef(load: Loader, id: string | undefined): Promise<Notificati
 }
 
 /**
- * `{ thinIce }` when the row's newest report, or the thin one it names, is thin as it reads now (D500):
+ * `{ thinIce }` when the row's newest report, or the thin one it names, is thin as it reads now (D502):
  * an edit is followed, a hidden report's readings are never shown, and a row from before the warning
  * has it too. The mark goes wherever a card has it, a single thin spot included; the narrower line the alerts
  * turn on is in `thinIce.throughout`, for the sentence.

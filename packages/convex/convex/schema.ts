@@ -210,7 +210,7 @@ import {
 /** Per-type notification toggles; keys single-sourced to mirror `notifications.type` 1:1 (D16). */
 const notificationPrefs = v.object({
   ...boolFlags(NOTIFICATION_PREF_KEYS).fields,
-  // Off by default (D500), and a profile from before it reads as off: absent is never a claim of
+  // Off by default (D502), and a profile from before it reads as off: absent is never a claim of
   // experience, so there is nothing to backfill.
   thinIceReport: v.optional(v.boolean()),
 });
@@ -3549,7 +3549,7 @@ export default defineSchema({
     suitability: v.optional(literals(SUITABILITIES)),
     iceThickness: v.optional(iceThickness),
     /**
-     * How the author was out there on ice under 2″ (D500): how far they went, what they had, whether
+     * How the author was out there on ice under 2″ (D502): how far they went, what they had, whether
      * anyone was with them. Every part is optional, and it is kept only while the report carries the
      * thin-ice warning (`validateReportInput`).
      */
@@ -6478,12 +6478,12 @@ export default defineSchema({
     latestAt: v.optional(v.number()),
     /**
      * The reports a `favorite`, `great` or `thin` row counts, the newest `REPORT_NOTICE_IDS` at most
-     * (D500): the flush reads them back, so whether the ice was thin is decided by what they say when
+     * (D502): the flush reads them back, so whether the ice was thin is decided by what they say when
      * the notice goes, not when it was queued. Absent on a digest's row (its email reads the reports
      * themselves) and on one written before this.
      */
     reportIds: v.optional(v.array(v.id('reports'))),
-    /** A digest row's newest report with the thin-ice warning (D500), for the mark on its lake. */
+    /** A digest row's newest report with the thin-ice warning (D502), for the mark on its lake. */
     thinReportId: v.optional(v.id('reports')),
     count: v.number(), // how many events coalesced into this pending notification
     flushAfter: v.number(), // earliest delivery time (next 8pm for digest; debounce/settle otherwise)

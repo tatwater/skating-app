@@ -202,7 +202,7 @@ describe('describeNotification', () => {
     });
   });
 
-  describe('thin ice (D500)', () => {
+  describe('thin ice (D502)', () => {
     const thin = { underTwo: true, throughout: true, found: '1.5″' };
     /** 5″, with an inch at the inlet. */
     const spot = { underTwo: true, throughout: false, found: '1″' };

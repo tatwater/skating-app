@@ -36,7 +36,7 @@ export function toCachedRow(data: FeedCardData, cachedAt: number): CachedReportR
 /**
  * Parse a cache row back into a `FeedCardData`, or `null` if the blob is corrupt / not an object.
  * Defensive: a schema change or a truncated write must never crash the offline read path — a bad row
- * is simply skipped. A card saved before cards carried the thin-ice warning (D500) gets it here.
+ * is simply skipped. A card saved before cards carried the thin-ice warning (D502) gets it here.
  */
 export function fromCachedRow(row: Pick<CachedReportRow, 'data'>): FeedCardData | null {
   try {

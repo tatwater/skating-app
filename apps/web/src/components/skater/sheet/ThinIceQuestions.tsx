@@ -18,7 +18,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetPanel';
 
 /**
- * The questions asked under 2″ (D500): how far they went, with what, and with whom. Every one can be
+ * The questions asked under 2″ (D502): how far they went, with what, and with whom. Every one can be
  * skipped, and none is ever a gap that holds a Post. The answers stay in the sheet if the reading is
  * corrected upward, and are sent only with a thin one (core `toReportInput`).
  */

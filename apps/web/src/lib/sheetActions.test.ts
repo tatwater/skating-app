@@ -685,7 +685,7 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
   });
 });
 
-describe('thin ice in what is sent (D500)', () => {
+describe('thin ice in what is sent (D502)', () => {
   it('a new Post carries the answers, and the audience its readings allow', async () => {
     const { client, find } = recorder({
       'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),

@@ -5,7 +5,7 @@
  * The bar is **trust + corroboration, never a lone great report** (D3): amplifying one unverified "great
  * ice!" claim across someone's filters is exactly how you build a machine for wasted trips. So a report
  * only qualifies when it is highly corroborated, authored by a high-trust user, photo-backed, top
- * quality, black ice, not under 2″ (D500), and recent — all at once. It breaks distance / quality / thickness filters but
+ * quality, black ice, not under 2″ (D502), and recent — all at once. It breaks distance / quality / thickness filters but
  * **never** recency, blocks, or moderation (those gates are applied by the caller before this runs).
  *
  * Thresholds live in `reputationConfig.ts`; callers may override per field for tests / Phase-07 tuning.
@@ -43,7 +43,7 @@ export interface RecommendableReport {
   iceTypes?: readonly ChipInput<IceType>[];
   /**
    * The readings, `undefined` where the author gave none. Required rather than optional, so no caller
-   * can forget them: a report under 2″ is never recommended (D500).
+   * can forget them: a report under 2″ is never recommended (D502).
    */
   iceThickness: Parameters<typeof thinIceOf>[0];
   /** Number of photos on the report (photo-backed evidence gate). */
@@ -77,7 +77,7 @@ const DEFAULT_THRESHOLDS: RecommendedThresholds = {
  * Does one report clear the "exceptional" bar (decision 14)? Every clause must hold at once:
  * corroboration ≥ floor, author trust ≥ `minTrustClass`, ≥ `minPhotos`, quality is exactly the required
  * top tier, ice types include the required type (black ice), and skate-end is within the recency floor.
- * One clause has no knob: a report under 2″, or through in one or two pokes, never clears it (D500).
+ * One clause has no knob: a report under 2″, or through in one or two pokes, never clears it (D502).
  */
 export function isRecommendable(
   report: RecommendableReport,

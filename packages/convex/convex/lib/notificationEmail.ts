@@ -86,7 +86,7 @@ export interface NotificationEmailOptions {
 const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
-/** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D500). */
+/** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D502). */
 const markOf = (r: EmailReport): { mark?: string } =>
   r.thinIce ? { mark: thinIceMark(r.thinIce) } : {};
 

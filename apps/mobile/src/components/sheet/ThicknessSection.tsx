@@ -37,7 +37,7 @@ const SCOPE_LABELS: Record<ThicknessScope, string> = {
  * *Thickness* (A10 / D195). The quick path first — *under 2 / 2–3 / 3–4 / 4–6 / 6+* — with whether
  * it held and a scope; the precise path underneath: a number or a range in inches, measured or
  * estimated or a poke count, a lower bound alone ("at least 4"), or a spot that only held or didn't
- * (D500), with a where per reading. *Held* is what happened to the skater, never ours (D3). Under 2″
+ * (D502), with a where per reading. *Held* is what happened to the skater, never ours (D3). Under 2″
  * the optional questions follow.
  */
 export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: SectionProps) {

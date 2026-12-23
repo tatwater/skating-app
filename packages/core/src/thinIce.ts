@@ -1,5 +1,5 @@
 /**
- * **Thin ice** (D500): one rule, read by the web, the phone, the alerts and the group email, for when
+ * **Thin ice** (D502): one rule, read by the web, the phone, the alerts and the group email, for when
  * a report carries the thin-ice warning, and the words it says.
  *
  * The rule reads the author's own readings at display time, so a report from before it has the

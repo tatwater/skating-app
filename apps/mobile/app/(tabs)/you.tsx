@@ -506,7 +506,7 @@ function AggregateTracksSetting() {
 /**
  * Notification preferences — **every** type, iterated from the vocabulary in `@skating/core` (D16;
  * A08), so this list and the web's can't drift. The radius-bearing ones sit last with their "within"
- * rows (X₂ ≥ X₁, clamped here and re-enforced server-side); thin ice reads the digest's (D500).
+ * rows (X₂ ≥ X₁, clamped here and re-enforced server-side); thin ice reads the digest's (D502).
  */
 function NotificationSettings() {
   const profile = useQuery(api.profiles.current, {});

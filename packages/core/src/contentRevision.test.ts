@@ -57,7 +57,7 @@ describe('describeRevisionValue', () => {
     expect(describeRevisionValue('snow', {})).toBeNull();
   });
 
-  it('reads the thin-ice answers as readers see them (D500)', () => {
+  it('reads the thin-ice answers as readers see them (D502)', () => {
     expect(
       describeRevisionValue('thinIceContext', {
         reach: 'near_shore',

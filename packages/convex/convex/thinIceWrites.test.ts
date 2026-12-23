@@ -5,7 +5,7 @@ import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
 /**
- * **What a report on thin ice is stored with, and what each read of it says** (D500): the audience held
+ * **What a report on thin ice is stored with, and what each read of it says** (D502): the audience held
  * on every way in, the author's answers kept, replaced and dropped with the readings, and the warning on
  * every compact row a skater sees.
  */

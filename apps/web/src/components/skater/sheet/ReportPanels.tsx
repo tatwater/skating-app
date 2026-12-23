@@ -159,7 +159,7 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
 }
 
 /**
- * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D500): the other two are drawn
+ * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D502): the other two are drawn
  * unavailable with the reason under them, and what will be posted is what is lit. The author's own
  * answer stays in the sheet, so correcting the reading gives it back. *How good it was* is theirs
  * whatever the thickness.

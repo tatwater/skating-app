@@ -242,7 +242,7 @@ export const iceThickness = v.object({
 });
 
 /**
- * How the author was out there, asked when a reading is under 2″ and always optional (D500, core's
+ * How the author was out there, asked when a reading is under 2″ and always optional (D502, core's
  * `ThinIceContext`). The core validator drops it from a report without the thin-ice warning.
  */
 export const thinIceContext = v.object({

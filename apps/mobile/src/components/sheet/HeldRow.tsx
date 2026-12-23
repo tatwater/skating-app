@@ -4,7 +4,7 @@ import { SheetChip } from './SheetChip';
 import { SubLabel } from './SheetSection';
 
 /**
- * *Did it hold you?* (D195, D500), on the quick band and on every reading: what happened to the
+ * *Did it hold you?* (D195, D502), on the quick band and on every reading: what happened to the
  * skater, never our word for the ice (D3). Tapping the answer again takes it back, except on a spot
  * with no number, which is only this word: there the chosen one stays until the other is chosen.
  */

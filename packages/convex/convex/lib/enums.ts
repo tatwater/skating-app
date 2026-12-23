@@ -746,7 +746,7 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'digest',
   'favorite',
   'great',
-  'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D500)
+  'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D502)
   'thumb', // `report_rated` — helpful thumbs on your report or hazard
   'corroboration', // `report_rated` — later reports agreeing with yours
   'comment', // `report_commented` — comments on your report

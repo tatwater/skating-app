@@ -199,7 +199,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         ) : null}
       </YStack>
 
-      {/* The thin-ice warning (D500), above everything the author said. */}
+      {/* The thin-ice warning (D502), above everything the author said. */}
       {thinIce ? <ThinIceBanner thin={thinIce} /> : null}
 
       {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment;
@@ -276,7 +276,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 </Text>
               ) : null;
             })}
-            {/* How little the figures may stand for, then how the author was out there (D500). */}
+            {/* How little the figures may stand for, then how the author was out there (D502). */}
             {testedLine ? (
               <Text color="foregroundMuted" fontSize={13}>
                 {testedLine}

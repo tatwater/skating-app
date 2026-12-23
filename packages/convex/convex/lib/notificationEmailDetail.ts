@@ -80,7 +80,7 @@ export interface EmailReport {
   /** The skate's end, as the feed card dates it. */
   at: number;
   quality?: SkateQuality;
-  /** The thin-ice warning, as the feed card has it (D500). */
+  /** The thin-ice warning, as the feed card has it (D502). */
   thinIce?: ThinIce;
   /** The card's notes excerpt. */
   quote?: string;

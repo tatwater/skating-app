@@ -33,7 +33,7 @@ export interface GroupShareState {
     allowed: boolean;
   } | null;
   lakes: number;
-  /** The post carries the thin-ice warning, so its email will too (D500). */
+  /** The post carries the thin-ice warning, so its email will too (D502). */
   thinIce?: boolean;
 }
 

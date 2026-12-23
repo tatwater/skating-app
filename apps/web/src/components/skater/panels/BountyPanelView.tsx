@@ -31,7 +31,7 @@ export interface BountyCandidate {
   when: string;
   /** "Good" — the author's claim. */
   qualityLabel: string | null;
-  /** "Thin ice: 1.5″", when its readings carry the warning (D500). */
+  /** "Thin ice: 1.5″", when its readings carry the warning (D502). */
   thinIceLabel?: string | null;
   isOwn: boolean;
 }

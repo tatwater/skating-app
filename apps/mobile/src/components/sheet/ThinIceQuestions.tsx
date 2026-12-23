@@ -17,7 +17,7 @@ import { SheetHint, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
 
 /**
- * What the author was set up for, asked under 2″ (D500). Every part is optional and nothing about it
+ * What the author was set up for, asked under 2″ (D502). Every part is optional and nothing about it
  * holds up a post. The answers stay in the sheet while the reading changes, and go only with a thin
  * one (`toReportInput`).
  */

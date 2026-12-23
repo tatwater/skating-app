@@ -5,7 +5,7 @@ import { renderHud } from '../hud/render';
 import { groupPostEmail } from './groupPost';
 
 /**
- * A post with no thin ice reads as it did before the thin-ice warning (D500), byte for byte: the
+ * A post with no thin ice reads as it did before the thin-ice warning (D502), byte for byte: the
  * text in full, the HTML by its hash. Snapshots taken before the warning was built. A change to the
  * layout itself updates them (`pnpm --filter @skating/email exec vitest run -u`).
  */

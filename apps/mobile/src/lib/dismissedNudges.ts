@@ -1,5 +1,5 @@
 /**
- * The nudges by the notes the author has waved off, per report (D500). Outside the screen, like the
+ * The nudges by the notes the author has waved off, per report (D502). Outside the screen, like the
  * open sheet (`sheetStore`): switching between a Post's lakes remounts the sections, and a nudge
  * they said no to must not come back for it. It dies with the process, and never reaches the draft.
  */

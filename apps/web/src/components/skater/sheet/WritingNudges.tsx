@@ -43,7 +43,7 @@ export const useDismissedNudges = create<{
 export const NOTED_READING_KEY = 'reading:noted';
 
 /**
- * Two quiet suggestions under the writing (D500): words that read as a promise about the ice (D3),
+ * Two quiet suggestions under the writing (D502): words that read as a promise about the ice (D3),
  * and a thin figure written in prose with no reading given, which the warning can't see. They only
  * suggest. Neither is a gap, neither holds a Post, and turning one down ends it for this Report.
  */
