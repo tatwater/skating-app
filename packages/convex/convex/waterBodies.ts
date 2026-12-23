@@ -131,6 +131,7 @@ import {
   evidenceOf,
   goneBecause,
   isTaskReason,
+  keepMissedPairs,
   leaveBodyTasks,
   openTaskBatch,
   rankFollowsScore,
@@ -3773,6 +3774,8 @@ async function moveDrawnReview(
   // approved, its pairs file; back in review (or rejected), they leave. No body handed: the sync
   // also asks the pairs a one-sided lister holds (B01-7b).
   await syncBodyTasks(ctx, body._id);
+  // A lake it matched that is gone for now is remembered, so its return asks about the pair.
+  if (reviewStatus === 'approved') await keepMissedPairs(ctx, body);
   await syncWaterBodyCells(ctx, body._id, {
     bbox: body.bbox,
     minVisibleZoom: zoomSortKey(body),

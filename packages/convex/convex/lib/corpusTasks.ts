@@ -83,8 +83,10 @@ import {
   leftPairTasksOf,
   livePairPlan,
   openPairTasksOf,
+  PAIR_PARTNER_SCAN,
   type PairPlan,
   pairFieldsOf,
+  pairKeyOf,
   pairStateOf,
 } from './corpusTaskKinds/pairs';
 import { applyPassTasks, currentPassOf } from './corpusTaskKinds/pass';
@@ -673,6 +675,50 @@ export async function syncBodyTasks(
     refreshed: plan.refresh.length,
     left: plan.leave.length,
   };
+}
+
+/**
+ * **A drawing just approved keeps the pairs it missed while in review.** A drawing in review files no
+ * pair (GR2), so a lake it matched that was merged away or removed before the approval left no task
+ * naming both. That lake, once back, finds a one-sided lister only through the pairs it left
+ * (`leftPairTasksOf`), so it asked nothing until the drift repair's lap. Each such pair is written
+ * here as a task that already left: in no count, once per pair, and filed as any other when the lake
+ * is back. Call it at the approval, after the drawing's sync. No other moment needs it: once
+ * reviewed, a drawing's pair is filed when it is flagged.
+ */
+export async function keepMissedPairs(
+  ctx: MutationCtx,
+  drawing: Doc<'waterBodies'>,
+  opts: WriterOpts = {},
+): Promise<void> {
+  const now = opts.now ?? Date.now();
+  for (const id of (drawing.duplicateCandidateIds ?? []).slice(0, PAIR_PARTNER_SCAN)) {
+    const lake = await ctx.db.get(id);
+    const because = goneBecause(lake);
+    // A lake still here is the sync's; one deleted never comes back.
+    if (lake === null || because === null) continue;
+    const key = pairKeyOf(drawing._id, id);
+    const kept = await ctx.db
+      .query('corpusTasks')
+      .withIndex('by_key', (q) => q.eq('key', key).eq('status', 'left'))
+      .first();
+    if (kept !== null) continue;
+    const [lo, hi] = drawing._id < id ? [drawing._id, id] : [id, drawing._id];
+    await insertTask(ctx, {
+      key,
+      kind: 'pair',
+      lane: 'duplicates',
+      ...pairFieldsOf(drawing, lake),
+      status: 'left',
+      filedAt: now,
+      leftAt: now,
+      leftBecause: because,
+      waterBodyId: lo,
+      pairedWaterBodyId: hi,
+      subjectId: key,
+      refreshedAt: now,
+    });
+  }
 }
 
 /** Whether a task in `lane` with `fields` waits on its bay's measure (B01-7b, GR9). */
