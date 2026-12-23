@@ -467,6 +467,14 @@ export const MODERATION_ACTIONS = [
   // rows carry who and when for good, with a fixed reason: never the hold's note.
   'hold_support_conversation',
   'lift_support_hold',
+  // An accident report's staff levers (D503): the words about who helped cleared, for someone named
+  // there who asked to be left out; the report taken out of the strip above Latest without hiding it;
+  // and how everyone is let onto the report where that helps the community, or taken off it again. The
+  // first row never carries the words, nor the last two the answer.
+  'clear_rescue_words',
+  'hide_from_strip',
+  'show_accident_outcome',
+  'hide_accident_outcome',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',
@@ -734,9 +742,9 @@ export const ACCESS_ALERT_TARGETS = CORE_ACCESS_ALERT_TARGETS;
 export const ACCESS_ALERT_KINDS = CORE_ACCESS_ALERT_KINDS;
 
 /**
- * Coalescing-queue bucket (Phase 04, decision #4; widened in A08 / D169). The first three are the
+ * Coalescing-queue bucket (Phase 04, decision #4; widened in A08 / D169). The first four are the
  * report-audience buckets: `digest` = the once-daily 8pm "all within X₁" roll-up; `favorite` /
- * `great` fire after a short per-`(user, body)` debounce. The rest are the **actor-triggered** kinds
+ * `great` / `thin` fire after a short per-`(user, body)` debounce. The rest are the **actor-triggered** kinds
  * that used to insert `notifications` directly and now settle in the queue first, so a misclick can
  * be undone before it rings anyone's phone — each carries a `trigger` the flush re-reads. The bucket
  * picks the `flushAfter` when a row is enqueued; one cron drains everything whose `flushAfter` has
@@ -746,6 +754,8 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'digest',
   'favorite',
   'great',
+  'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D502)
+  'accident', // `accident_report` — someone went through, on a favorite or within the drive (D503)
   'thumb', // `report_rated` — helpful thumbs on your report or hazard
   'corroboration', // `report_rated` — later reports agreeing with yours
   'comment', // `report_commented` — comments on your report

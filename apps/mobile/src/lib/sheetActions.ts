@@ -31,9 +31,11 @@ import {
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { uploadToStorage } from '../components/photoPipeline';
+import { withAccidentPins } from './accidentPin';
+import { saveSpotsForPost, sendSpotsForEdit } from './accidentPinActions';
 import { convex } from './convex';
 import { isPersistedUri, persistDraftPhoto } from './draftPhotos';
-import { getDraft, saveDraft, saveHazardItem } from './draftStore';
+import { getDraft, getHazardItem, saveDraft, saveHazardItem } from './draftStore';
 import { flushDrafts, isDraftFlushing, takeFlushResult } from './flushService';
 import { updateSheet } from './sheetStore';
 import { phonePlacementKnown } from './trackPoints';
@@ -75,12 +77,21 @@ function assertNotFlushing(post: PostSheet): void {
   if (postCreateSent(getDraft(post.draftId))) throw new Error(POST_SENT_COPY);
 }
 
+/** The sheet as its draft row, each accident's spot bundled when the map or the queue has it (D503). */
+function draftOf(post: PostSheet, status: 'draft' | 'pending', now: number) {
+  return withAccidentPins(
+    toPostDraft(post, status, now, getDraft(post.draftId)),
+    post,
+    getHazardItem,
+  );
+}
+
 /** Hold the sheet as a draft on the phone. Returns the sheet with its photos on durable paths. */
 export async function saveSheetAsDraft(post: PostSheet, now: number): Promise<PostSheet> {
   assertNotFlushing(post);
   const persisted = await withPersistedPhotos(post);
   assertNotFlushing(post);
-  saveDraft(toPostDraft(persisted, 'draft', now, getDraft(post.draftId)));
+  saveDraft(draftOf(persisted, 'draft', now));
   return { ...persisted, dirty: false };
 }
 
@@ -136,7 +147,8 @@ export async function postSheet(post: PostSheet, now: number): Promise<PostOutco
   const persisted = await withPersistedPhotos(post);
   const after = busy();
   if (after !== null) return { kind: 'refused', message: after };
-  saveDraft(toPostDraft(persisted, 'pending', now, getDraft(post.draftId)));
+  // The accident's spot first (D503): its own row in the hazard queue, which the Post then points at.
+  saveDraft(draftOf(saveSpotsForPost(persisted, now), 'pending', now));
   queueConfirmations(persisted, now);
   await flushDrafts();
   const result = takeFlushResult(post.draftId);
@@ -249,6 +261,8 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
         uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update), stale),
       ),
     );
+    // An edit has no bundle, so the spot where someone went in goes to the map first and this takes it (D503).
+    const attachHazardIds = (await sendSpotsForEdit(post, now)) as Id<'hazards'>[];
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of
     // either lands neither, and the sheet's "couldn't save" is always true of the whole edit.
@@ -256,6 +270,7 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
       ...content,
       reportId,
       photoIds: [...(report.keptPhotoIds as Id<'photos'>[]), ...uploaded],
+      ...(attachHazardIds.length > 0 ? { attachHazardIds } : {}),
       ...(post.mode.postId !== undefined
         ? {
             post: {

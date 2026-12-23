@@ -191,12 +191,18 @@ export function HazardSheetFrame({
  */
 export function HazardSheetChrome({
   name,
+  title = 'Report a hazard',
+  asideLabel = 'The hazard',
   placing = false,
   onClose,
   map,
   children,
 }: {
   name: string;
+  /** What the sheet is, at its top left. */
+  title?: string;
+  /** What the pane beside the map is about. */
+  asideLabel?: string;
   /** The flow is placing: a narrow frame gives the map the larger share. */
   placing?: boolean;
   onClose: () => void;
@@ -213,7 +219,7 @@ export function HazardSheetChrome({
         className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5)"
       >
         <span className="mr-(--space-5_5) shrink-0 self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase @max-3xl/hazard:mr-(--space-3)">
-          Report a hazard
+          {title}
         </span>
         <div className="relative flex min-w-0 items-center border-0 border-r border-solid border-line bg-panel px-(--space-4_5) after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg @max-3xl/hazard:px-(--space-3)">
           <span className="truncate text-row font-semibold text-fg">{name}</span>
@@ -245,7 +251,7 @@ export function HazardSheetChrome({
           <div className="relative min-h-0 flex-1">{map}</div>
         </section>
         <aside
-          aria-label="The hazard"
+          aria-label={asideLabel}
           className={cn(
             'flex w-[29.25rem] shrink-0 flex-col overflow-y-auto px-(--space-6) pt-(--space-5_5)',
             '@max-3xl/hazard:min-h-0 @max-3xl/hazard:w-full @max-3xl/hazard:flex-1 @max-3xl/hazard:px-(--space-4) @max-3xl/hazard:pt-(--space-4)',

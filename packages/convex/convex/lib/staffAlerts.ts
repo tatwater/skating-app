@@ -5,7 +5,15 @@
  * note) go in a quote block or a fact value, shown exactly as typed.
  */
 
-import { EXCERPT_EMPTY } from '@skating/core';
+import {
+  ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_SUBJECT_PREFIX,
+  type AccidentOutcome,
+  type AccidentWho,
+  accidentLead,
+  EXCERPT_EMPTY,
+  isGraveOutcome,
+} from '@skating/core';
 import {
   type HudBlock,
   hudClock,
@@ -76,6 +84,85 @@ export function safetyFlagAlert(input: {
     ],
     button: { label: 'Review the flag', path: `/admin/inbox?item=flag:${input.flagId}` },
   };
+}
+
+// ── Accident reports ────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Someone went through the ice (D503): every such report, as it is posted, to every staff member. Its
+ * facts and nothing the author wrote. How everyone is may be said here and nowhere a skater reads.
+ */
+export function accidentReportAlert(input: {
+  reportId: string;
+  lake: string;
+  subArea?: string;
+  /** About when it happened, or when they came off the ice. */
+  at: number;
+  /** They weren't sure of the time, so only the day is said. */
+  roughTime: boolean;
+  who: readonly AccidentWho[];
+  outcome?: AccidentOutcome;
+  author: string;
+  firstName: string;
+  /** Added to a report already up, rather than posted with it. */
+  added: boolean;
+}): StaffContent {
+  const place = [input.lake, input.subArea].filter(Boolean).join(' · ');
+  const grave = isGraveOutcome(input.outcome);
+  return {
+    subject:
+      input.outcome === 'died'
+        ? `Accident report, someone died: ${input.lake}`
+        : grave
+          ? `Accident report, someone badly hurt: ${input.lake}`
+          : `${ACCIDENT_SUBJECT_PREFIX}${input.lake}`,
+    channel: 'ACCIDENT REPORT',
+    tone: 'safety',
+    meta: ['SENT AT ONCE'],
+    title: accidentLead(input.who, input.firstName),
+    blocks: [
+      {
+        kind: 'lede',
+        text: `${input.added ? 'This was added or changed on a report that’s already up.' : 'The report is up.'} You can hide it, clear the words about who helped, or take it out of the strip above Latest.`,
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'Where', value: place },
+          {
+            label: 'When',
+            value: input.roughTime
+              ? `${hudDay(input.at)}, time not given`
+              : `About ${hudWhen(input.at, ET)}`,
+          },
+          {
+            label: 'How everyone is',
+            value:
+              input.outcome === undefined
+                ? 'They didn’t say'
+                : ACCIDENT_OUTCOME_LABELS[input.outcome],
+            ...(grave ? { tone: 'safety' as const } : {}),
+          },
+          { label: 'Posted by', value: input.author },
+        ],
+      },
+      {
+        kind: 'paragraph',
+        text: 'Only moderators and the author can see how everyone is. Please keep it that way.',
+      },
+    ],
+    button: { label: 'Read the report', path: `/report/${input.reportId}` },
+  };
+}
+
+/** "Sat, Jan 9": a day alone, for a time nobody was sure of. */
+function hudDay(ms: number): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: ET,
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(ms);
 }
 
 /** "1st", "2nd", "3rd", "11th". */

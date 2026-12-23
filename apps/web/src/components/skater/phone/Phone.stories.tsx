@@ -182,6 +182,7 @@ const MASCOMA: LakeHeaderProps = {
   ],
   favorite: { on: false, pending: false, onToggle: noop },
   newReport: { href: '/water/mascoma?post=new', onClick: (e) => e.preventDefault() },
+  reportAccident: { href: '/water/mascoma?post=new', onClick: (e) => e.preventDefault() },
   reportHazard: { href: '/water/mascoma?act=hazard', onClick: (e) => e.preventDefault() },
   postBounty: { href: '/water/mascoma?act=bounty', onClick: (e) => e.preventDefault() },
   directions: { href: 'https://maps.google.com', label: 'Directions', onOpen: noop },

@@ -10,6 +10,8 @@
 
 import type * as accessAlerts from "../accessAlerts.js";
 import type * as accessPoints from "../accessPoints.js";
+import type * as accidentAlerts from "../accidentAlerts.js";
+import type * as accidents from "../accidents.js";
 import type * as accountDeletion from "../accountDeletion.js";
 import type * as admin from "../admin.js";
 import type * as adminAreas from "../adminAreas.js";
@@ -106,6 +108,9 @@ import type * as ledger from "../ledger.js";
 import type * as ledgerMeters from "../ledgerMeters.js";
 import type * as ledgerRollup from "../ledgerRollup.js";
 import type * as lib_accessLimits from "../lib/accessLimits.js";
+import type * as lib_accidentAlerts from "../lib/accidentAlerts.js";
+import type * as lib_accidentNotices from "../lib/accidentNotices.js";
+import type * as lib_accidentPins from "../lib/accidentPins.js";
 import type * as lib_activityConnections from "../lib/activityConnections.js";
 import type * as lib_apiMeter from "../lib/apiMeter.js";
 import type * as lib_attempts from "../lib/attempts.js";
@@ -413,6 +418,8 @@ import type {
 declare const fullApi: ApiFromModules<{
   accessAlerts: typeof accessAlerts;
   accessPoints: typeof accessPoints;
+  accidentAlerts: typeof accidentAlerts;
+  accidents: typeof accidents;
   accountDeletion: typeof accountDeletion;
   admin: typeof admin;
   adminAreas: typeof adminAreas;
@@ -509,6 +516,9 @@ declare const fullApi: ApiFromModules<{
   ledgerMeters: typeof ledgerMeters;
   ledgerRollup: typeof ledgerRollup;
   "lib/accessLimits": typeof lib_accessLimits;
+  "lib/accidentAlerts": typeof lib_accidentAlerts;
+  "lib/accidentNotices": typeof lib_accidentNotices;
+  "lib/accidentPins": typeof lib_accidentPins;
   "lib/activityConnections": typeof lib_activityConnections;
   "lib/apiMeter": typeof lib_apiMeter;
   "lib/attempts": typeof lib_attempts;

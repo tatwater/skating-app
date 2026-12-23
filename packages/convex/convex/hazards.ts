@@ -40,7 +40,7 @@ import {
   isMinor,
   isPassageExpired,
   isPassageMarker,
-  isProvisional,
+  isUnconfirmed,
   isValidHazardShape,
   nearestLandmarkWithin,
   promotionTargetFor,
@@ -62,6 +62,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { type PinMark, pinMarkAt, shownPinMarks } from './lib/accidentPins';
 import {
   assertCanPostHazards,
   getCurrentProfile,
@@ -105,6 +106,8 @@ export const inReportHazardArgs = {
   bufferMeters: v.optional(v.number()),
   description: v.optional(v.string()),
   photoIds: v.optional(v.array(v.id('photos'))),
+  /** Someone went through the ice here, about when (D503). */
+  wentThroughAt: v.optional(v.number()),
 };
 
 /**
@@ -186,6 +189,7 @@ export async function insertHazard(
     bufferMeters?: number;
     description?: string;
     photoIds?: Id<'photos'>[];
+    wentThroughAt?: number;
     idempotencyKey?: string;
     capturedAt?: number;
     dismissedDuplicateOf?: Id<'hazards'>;
@@ -221,6 +225,15 @@ export async function insertHazard(
   const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
   const lifecycle = initialLifecycleState(now);
+  // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
+  // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
+  // still stamped inside the skate window for the D55 auto-bundle.
+  const seenAt = Math.min(args.capturedAt ?? now, now);
+  // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D503), and a
+  // crossing is the one pin that says you can go this way (D64).
+  const wentThroughAt = isPassageMarker(args.type)
+    ? undefined
+    : pinMarkAt(args.wentThroughAt, seenAt, now);
   const bbox = hazardBbox(shape, clippedFootprint);
   // The named sub-area the footprint sits in (A02/D60), measured at the footprint's bbox center — the
   // same representative point `hazardCenter` gives the weather sampler, so "which bay is this hazard
@@ -245,15 +258,13 @@ export async function insertHazard(
       ? { dismissedDuplicateOf: args.dismissedDuplicateOf }
       : {}),
     ...(originReportId !== undefined ? { originReportId } : {}),
+    ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
     ...(args.description !== undefined ? { description: args.description } : {}),
     photoIds,
     status: lifecycle.status,
     moderationStatus: 'visible',
     healingState: lifecycle.healingState,
-    // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
-    // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
-    // still stamped inside the skate window for the D55 auto-bundle.
-    firstReportedAt: Math.min(args.capturedAt ?? now, now),
+    firstReportedAt: seenAt,
     lastConfirmedAt: lifecycle.lastConfirmedAt,
     confirmCount: lifecycle.confirmCount,
     goneCount: lifecycle.goneCount,
@@ -358,6 +369,16 @@ export interface HazardView extends Doc<'hazards'> {
   freshness: ReturnType<typeof deriveHazardFreshness>;
   provisional: boolean;
   /**
+   * When someone went through the ice here (D503): this pin's own mark or the newest of those folded into
+   * it, while the report behind it is up and still says so. The stored field is never served.
+   */
+  wentThroughAt?: number;
+  /**
+   * The report that tells it. On a pin others were folded into it may not be `originReportId`, so a link
+   * to the story goes through this. Absent when the pin went up without a report.
+   */
+  wentThroughReportId?: Id<'reports'>;
+  /**
    * A **suggested crossing** past its own window (D64) — expired, and so dropped from `listForBody`.
    * Always `false` for a hazard: absence of evidence keeps a danger alive, and only a passage marker
    * inverts that. Kept on the view so a permalink can say the marker aged out rather than 404.
@@ -408,13 +429,18 @@ function toView(
    * see and quietly fall back to drawing this pin alone — losing the very union the merge produced.
    */
   visibleMemberIds?: ReadonlySet<string>,
+  /** The mark that someone went through here (`shownPinMarks`); absent shows none, whatever is stored. */
+  mark?: PinMark,
 ): HazardView {
+  const { wentThroughAt: _stored, ...row } = hazard;
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
   const lastConfirmedAt = consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt;
   return {
-    ...hazard,
+    ...row,
+    ...(mark !== undefined ? { wentThroughAt: mark.at } : {}),
+    ...(mark?.reportId !== undefined ? { wentThroughReportId: mark.reportId } : {}),
     // Weather-adjusted freshness (D56): the decay cron (§6) stores a time-independent `decayMultiplier`;
     // this query recomputes the live bucket from it + the always-current elapsed. Absent ⇒ 1 (fail-open =
     // plain base decay). Freshness itself is still never stored — only the weather *input* is.
@@ -433,7 +459,10 @@ function toView(
     // one pin type that says you can go this way. Crossings never cluster, so a passage marker's
     // consensus is always its own row: the one pin type where escalating too readily would be the
     // anti-conservative direction is structurally excluded from pooling.
-    provisional: isProvisional(confirmCount, confirmThresholdFor(isPassageMarker(hazard.type))),
+    provisional: isUnconfirmed(
+      { confirmCount, ...(mark !== undefined ? { wentThroughAt: mark.at } : {}) },
+      confirmThresholdFor(isPassageMarker(hazard.type)),
+    ),
     /**
      * Past its own 72-hour window a passage marker is **expired**: it stops rendering (D64). Carried
      * on the view rather than filtered out here, so `hazards.get` can tell a permalink holder that
@@ -625,11 +654,11 @@ export const listForBody = query({
     // one click after an operator agreed the pattern was real. The feature and the pin never race:
     // after the season boundary the sighting is hidden by the **season** axis (D63) and the feature
     // remains, which is the desired end state reached by machinery A05a already built.
-    const inScope = rows
+    const inSeason = rows
       .filter((h) => h.moderationStatus === 'visible')
-      .filter((h) => isInSeason(h.firstReportedAt, target))
-      .filter((h) => subAreaId === undefined || h.subAreaId === subAreaId);
-    return listedFor(ctx, await renderInScope(ctx, inScope, now));
+      .filter((h) => isInSeason(h.firstReportedAt, target));
+    const inScope = inSeason.filter((h) => subAreaId === undefined || h.subAreaId === subAreaId);
+    return listedFor(ctx, await renderInScope(ctx, inScope, now, inSeason));
   },
 });
 
@@ -643,6 +672,8 @@ async function renderInScope(
   ctx: QueryCtx,
   inScope: readonly Doc<'hazards'>[],
   now: number,
+  /** The lake's whole season, when `inScope` is one bay's: a pin folded in from the next bay keeps its mark. */
+  season: readonly Doc<'hazards'>[] = inScope,
 ): Promise<HazardView[]> {
   // Tombstones are pooled but not rendered: the survivor carries the warning, with the union of the
   // chain's footprints, so drawing the loser too would put a second outline over the same ice.
@@ -652,13 +683,20 @@ async function renderInScope(
   // drawn this January, and the season axis is what says so.
   const pooled = await poolConsensus(ctx, inScope);
   const visibleIds = new Set(rendered.map((h) => h._id as string));
+  const marks = await shownPinMarks(ctx, season);
   // A hidden or removed photo is no skater's to learn of, its id included (B01-5e).
   const shown = new Map<string, Id<'photos'>[]>();
   for (const h of rendered) shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
   return (
     rendered
       .map((h) =>
-        toView({ ...h, photoIds: shown.get(h._id) ?? [] }, now, pooled.get(h._id), visibleIds),
+        toView(
+          { ...h, photoIds: shown.get(h._id) ?? [] },
+          now,
+          pooled.get(h._id),
+          visibleIds,
+          marks.get(h._id),
+        ),
       )
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
       // never disappears, because assuming a danger is still there is the recoverable mistake. A
@@ -848,11 +886,19 @@ export const get = query({
     // "Unconfirmed" the moment you open it, is the app disagreeing with itself about live ice. Costs
     // one body-bounded read on a single-hazard path, which is the same read `listForBody` already
     // makes, and the pooling itself short-circuits for the singleton case.
-    const pooled = await poolConsensus(ctx, await clusterScopeFor(ctx, hazard));
+    const scope = await clusterScopeFor(ctx, hazard);
+    const pooled = await poolConsensus(ctx, scope);
+    // An archived pin is not in its own scope, and still shows its mark.
+    const marks = await shownPinMarks(
+      ctx,
+      scope.some((h) => h._id === hazard._id) ? scope : [...scope, hazard],
+    );
     const view = toView(
       { ...hazard, photoIds: await shownPhotoIds(ctx, hazard.photoIds) },
       now,
       pooled.get(hazard._id),
+      undefined,
+      marks.get(hazard._id),
     );
 
     // The drawer's one-line reconciliation (D53 amendment): a pin the operator has already promoted
@@ -1067,6 +1113,37 @@ export async function unmergeImpl(
   return actionId;
 }
 
+/** Keys asked about at once: a Post's Reports, each with one spot, at most a few. */
+const FILED_KEYS_READ = 20;
+
+/**
+ * The viewer's own pins already filed under these keys (D503), as `create` would answer each one's
+ * replay. A send whose answer was lost is found this way, so a sheet doesn't offer to move a spot that is
+ * on the map: `create` under the same key would hand back the pin where it was.
+ */
+export const filedUnder = query({
+  args: { idempotencyKeys: v.array(v.string()) },
+  handler: async (
+    ctx,
+    { idempotencyKeys },
+  ): Promise<{ idempotencyKey: string; hazardId: Id<'hazards'> }[]> => {
+    if (await signedOut(ctx)) return [];
+    const profile = await getCurrentProfile(ctx);
+    if (!profile) return [];
+    const filed: { idempotencyKey: string; hazardId: Id<'hazards'> }[] = [];
+    for (const idempotencyKey of idempotencyKeys.slice(0, FILED_KEYS_READ)) {
+      const pin = await ctx.db
+        .query('hazards')
+        .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', idempotencyKey))
+        .unique();
+      if (pin?.createdByUserId !== profile._id) continue;
+      const drawn = await resolveHazardSurvivor(ctx, pin._id);
+      filed.push({ idempotencyKey, hazardId: drawn?._id ?? pin._id });
+    }
+    return filed;
+  },
+});
+
 /**
  * The author's own hazards on a body that aren't yet attached to any report — the D55 auto-bundle
  * candidates, offered (pre-checked, dismissible) when they write the report for that skate.
@@ -1109,7 +1186,16 @@ export const listBundleCandidates = query({
         // — and if the survivor is this author's own, it is already in this list, one row up.
         .filter((h) => h.mergedIntoHazardId === undefined)
         .filter((h) => h.firstReportedAt >= from && h.firstReportedAt <= skateEndTime)
-        .map((h) => toView(h, now))
+        // None has a report yet, so a mark is its author's own word.
+        .map((h) =>
+          toView(
+            h,
+            now,
+            undefined,
+            undefined,
+            h.wentThroughAt !== undefined ? { at: h.wentThroughAt } : undefined,
+          ),
+        )
         .sort((a, b) => a.firstReportedAt - b.firstReportedAt)
     );
   },

@@ -6,17 +6,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { CellLoader } from '@/components/kit/meter';
 import { toast } from '@/components/kit/toast';
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
-import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
+import { joinAccident, openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import { releaseAllSheetPhotos } from '@/lib/sheetPhotos';
 import {
   clearStoredSheet,
+  getSheet,
   getSheetAttempt,
   resendSheet,
   restoreStoredSheet,
   setSheet,
+  updateSheet,
   usePersistedAt,
   useSheet,
   useSheetAttempt,
@@ -31,6 +34,8 @@ import { LeaveDialog, ReportSheet } from './ReportSheet';
 import { SHEET_FRAME } from './sheetFrame';
 import {
   ABANDON_KEY,
+  ACCIDENT_ANSWERED,
+  accidentAnswered,
   closedSearch,
   doorKey,
   entryRecorded,
@@ -85,6 +90,9 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
   const [sheetAsking, setSheetAsking] = useState(false);
 
+  /** The Report a door opened on *Someone went through the ice*: shown first, at that section. */
+  const [accidentAt, setAccidentAt] = useState<string | null>(null);
+
   const open = door.kind !== 'none';
   const key = doorKey(door);
   /** The door this mount already answered — what the author does to the sheet then is theirs. */
@@ -112,6 +120,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     [navigate],
   );
   const close = useCallback(() => leaveTo(false), [leaveTo]);
+  // *Save it for later* is Close said out loud: the draft stays, and it says where. When the browser
+  // wouldn't store it, the leave question asks instead, so nothing is promised that isn't kept.
+  const saveForLater = useCallback(() => {
+    if (persistedAt !== null) toast({ title: ACCIDENT_WEB_WORDS.saved });
+    leaveTo(false);
+  }, [leaveTo, persistedAt]);
 
   const discard = useCallback(() => {
     const current = sheet;
@@ -124,19 +138,21 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         sections_answered: current.reports.reduce((n, r) => n + sectionsFilled(r.sheet), 0),
       });
     }
-    writeAbandonMarker(null);
+    if (current?.mode.kind !== 'edit') writeAbandonMarker(null);
     releaseAllSheetPhotos();
     releaseAllSheetTracks();
     setSheet(null);
-    clearStoredSheet();
+    // An edit was never the stored one: a new report left for later stays where it is.
+    if (current?.mode.kind !== 'edit') clearStoredSheet();
     leaveTo(true);
   }, [attempt, capture, leaveTo, sheet]);
 
   const done = useCallback(
     (reportId: string) => {
-      writeAbandonMarker(null);
+      const editing = getSheet()?.mode.kind === 'edit';
+      if (!editing) writeAbandonMarker(null);
       setSheet(null);
-      clearStoredSheet();
+      if (!editing) clearStoredSheet();
       // Posted or saved: nothing is left to lose, whatever the last render's blocker still holds.
       void navigate({ to: '/report/$id', params: { id: reportId }, ignoreBlocker: true });
     },
@@ -186,6 +202,18 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     else blocker.proceed?.();
   }, [heldPastClose, blocker]);
 
+  /** The accident door is answered, for this entry in the browser's history (`ACCIDENT_ANSWERED`). */
+  const markAccidentAnswered = useCallback(() => {
+    void navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => prev,
+      state: (prev: Record<string, unknown>) => ({ ...prev, [ACCIDENT_ANSWERED]: true }),
+      replace: true,
+      resetScroll: false,
+      ignoreBlocker: true,
+    } as never);
+  }, [navigate]);
+
   /** The next open settles a marker: the draft came back, or it was abandoned. */
   const settleAbandon = useCallback(
     (reopenedDraftId: string | null) => {
@@ -202,6 +230,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   useEffect(() => {
     if (!open) {
       answered.current = null;
+      setAccidentAt(null);
       return;
     }
     if (!isAuthenticated || profile === undefined) return;
@@ -221,6 +250,32 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     if (door.kind !== 'skate') counted();
 
     const params = webDoorParams(door);
+    // *Someone went through the ice* over a report already being written: the section joins it, and
+    // everything in it stays. A Post on its way out takes no change, and is shown as it is.
+    const joinIfAccident = async () => {
+      if (!params.accident || postCreateSent(getSheetAttempt())) return;
+      if (accidentAnswered(navState)) {
+        const told = getSheet()?.reports.filter((r) => r.sheet.scalars.accident !== undefined);
+        const here = told?.find((r) => r.sheet.waterBodyId === params.body) ?? told?.[0];
+        setAccidentAt(here?.id ?? null);
+        return;
+      }
+      const opened = await openWebDoor(convex, params, profile?.showPutInDefault, Date.now());
+      if (answered.current !== key || opened === null) return;
+      let at: { reportId: string; added: boolean } | null = null;
+      updateSheet((post) => {
+        const { post: next, ...where } = joinAccident(post, opened);
+        at = where;
+        return next;
+      });
+      const joined = at as { reportId: string; added: boolean } | null;
+      if (joined === null) return;
+      setAccidentAt(joined.reportId);
+      markAccidentAnswered();
+      if (!joined.added) return;
+      capture('accident_section_added', { entry: 'water_body' });
+      toast({ title: ACCIDENT_WEB_WORDS.joined });
+    };
     // A sheet already open for this door is the one being written — never rebuilt under the author.
     // A sent Post is kept whatever the door: it may be live, and only a retry finds out.
     if (
@@ -230,6 +285,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       settleAbandon(sheet.draftId);
       if (door.kind === 'skate') counted();
       keptOverSkate(sheet, params.skate, postCreateSent(getSheetAttempt()));
+      void joinIfAccident();
       return;
     }
     void (async () => {
@@ -244,6 +300,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         if (door.kind === 'skate') counted();
         keptOverSkate(restored.sheet, params.skate, postCreateSent(restored.attempt));
         capture('report_draft_restored');
+        void joinIfAccident();
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         if (restored.resendArmed) {
           capture('report_post_retried', { offline: true });
@@ -264,7 +321,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         }
         return;
       }
-      settleAbandon(null);
+      // An edit leaves a kept draft where it is, so opening one isn't the draft being given up on.
+      if (door.kind !== 'edit') settleAbandon(null);
       if (params.skate !== undefined) {
         const opened = await openSkateDoor(
           convex,
@@ -297,6 +355,11 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         return;
       }
       setSheet(next);
+      if (params.accident) {
+        setAccidentAt(next.reports[0]?.id ?? null);
+        markAccidentAnswered();
+        capture('accident_section_added', { entry: 'water_body' });
+      }
     })();
   }, [
     open,
@@ -310,6 +373,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     capture,
     done,
     settleAbandon,
+    markAccidentAnswered,
     navigate,
     leaveTo,
   ]);
@@ -343,7 +407,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         size="viewer"
         // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
         // search is the page's last card, so where the page scrolls it opens at its top all the same.
+        // The accident's section, opened straight from its door, is scrolled to.
         initialFocus={() => {
+          const accident =
+            accidentAt === null
+              ? null
+              : container?.querySelector<HTMLElement>('[data-slot="accident-title"]');
+          if (accident != null) return accident;
           const start = container?.querySelector<HTMLElement>(
             '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
           );
@@ -366,11 +436,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
                 post={sheet}
                 exits={{
                   onClose: close,
+                  onSaveForLater: saveForLater,
                   onDiscard: discard,
                   onDone: done,
                   onAsking: setSheetAsking,
                 }}
                 leaveAsked={leaveAsked}
+                accidentAt={accidentAt}
               />
             ) : (
               <div className="flex size-full items-center justify-center">

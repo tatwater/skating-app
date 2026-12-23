@@ -10,6 +10,7 @@
  */
 
 import {
+  ACCIDENT_MARK,
   type BountyNear,
   describeNotification,
   NOTIFICATION_PREF_KEY_FOR,
@@ -23,6 +24,7 @@ import {
   type SkateQuality,
   skateDayWords,
   skateDoorPath,
+  thinIceMark,
 } from '@skating/core';
 import {
   bountyAnsweredEmail,
@@ -85,6 +87,18 @@ export interface NotificationEmailOptions {
 const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
+/**
+ * A report's marks, as a feed card says them: that someone went through (D503), then the thin-ice mark
+ * and its figure, "Thin ice: 1.5″" (D502).
+ */
+const markOf = (r: EmailReport): { mark?: string } => {
+  const marks = [
+    ...(r.wentThrough ? [ACCIDENT_MARK] : []),
+    ...(r.thinIce ? [thinIceMark(r.thinIce)] : []),
+  ];
+  return marks.length > 0 ? { mark: marks.join(' · ') } : {};
+};
+
 function dayKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -123,6 +137,7 @@ function previewOf(r: EmailReport, timeZone: string) {
     ...(r.where !== undefined ? { where: r.where } : {}),
     when: reportWhen(r.at, timeZone),
     ...(rating !== undefined ? { rating } : {}),
+    ...markOf(r),
     ...(r.quote !== undefined ? { quote: r.quote } : {}),
   };
 }
@@ -330,6 +345,7 @@ export function notificationEmailContent(
               ...(r.where !== undefined ? { where: r.where } : {}),
               time: digestTime(r.at, view.createdAt, tz),
               ...(rating !== undefined ? { rating } : {}),
+              ...markOf(r),
             };
           }),
         })),

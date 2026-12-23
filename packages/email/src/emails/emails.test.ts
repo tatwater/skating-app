@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderHud } from '../hud/render';
-import type { HudBlock } from '../hud/spec';
+import type { HudSpec } from '../hud/spec';
 import { hudStamp } from '../hud/stamp';
 import {
   accountLockedEmail,
@@ -32,7 +32,7 @@ import {
 } from './support';
 
 const links = { settingsUrl: 'https://x.test/s', unsubscribeUrl: 'https://x.test/u' };
-const kinds = (blocks: HudBlock[]) => blocks.map((b) => b.kind);
+const kinds = (blocks: HudSpec['blocks']) => blocks.map((b) => b.kind);
 
 describe('notification emails', () => {
   it('quote the setting’s own label in the footer, with both links', () => {
@@ -89,6 +89,45 @@ describe('notification emails', () => {
       links,
     });
     expect(e.subject).toBe('8 new reports near you on Mascoma Lake');
+  });
+
+  it('mark a thin-ice report in a digest and in a bounty’s answer, in both parts', async () => {
+    const assets = { base: 'https://x.test' };
+    const marked = /<span class="gl-bad"[^>]*>Thin ice: 1\.5″<\/span>/g;
+    const digest = await renderHud(
+      digestEmail({
+        stamp: 's',
+        lakes: [
+          {
+            name: 'Little Otter Pond',
+            href: 'h',
+            reports: [
+              { who: 'Robin', time: '1:00 PM', rating: 'GREAT', mark: 'Thin ice: 1.5″' },
+              { who: 'Sam', time: '2:00 PM' },
+            ],
+          },
+        ],
+        latestUrl: 'l',
+        label: 'L',
+        links,
+      }),
+      assets,
+    );
+    expect(digest.html.match(marked)).toHaveLength(1);
+    expect(digest.text).toContain('- Robin, 1:00 PM, GREAT, Thin ice: 1.5″\n- Sam, 2:00 PM\n');
+    const answered = await renderHud(
+      bountyAnsweredEmail({
+        stamp: 's',
+        count: 1,
+        report: { who: 'Robin', when: 'NOW', mark: 'Thin ice: 1.5″', quote: 'Smooth.' },
+        url: 'u',
+        label: 'L',
+        links,
+      }),
+      assets,
+    );
+    expect(answered.html.match(marked)).toHaveLength(1);
+    expect(answered.text).toContain('Robin — NOW\nThin ice: 1.5″\n> Smooth.');
   });
 
   it('say a skate with no lake plainly, and leave out what isn’t known', () => {

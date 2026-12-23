@@ -7,12 +7,13 @@ import {
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
   type ThicknessReadingInput,
+  thicknessBandKey,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import { readingLabel, ThicknessPanel } from './ThicknessPanel';
+import { ADD_SPOT, readingLabel, SPOT_PLACE_HINT, ThicknessPanel } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { whereClickOnWater } from './WhereCards';
 
@@ -38,7 +39,13 @@ const body: SheetBody = {
  * Drive the real reducer, so the panel is asserted against the rules and not against a spy — inside
  * the console's mode, so a where question is asserted against the mode the instrument would read.
  */
-function renderPanel({ instrument = true }: { instrument?: boolean } = {}) {
+function renderPanel({
+  instrument = true,
+  start = [],
+}: {
+  instrument?: boolean;
+  start?: ThicknessReadingInput[];
+} = {}) {
   let latest: SheetReport | undefined;
   let ctx: ReturnType<typeof useConsoleMode> | undefined;
   function Probe() {
@@ -49,7 +56,16 @@ function renderPanel({ instrument = true }: { instrument?: boolean } = {}) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
       idempotencyKey: 'k1',
-      sheet: emptySheet(NOW, 'wb1'),
+      sheet: start.reduce(
+        (sheet, value, i) =>
+          sheetReducer(sheet, {
+            type: 'select',
+            field: 'thickness',
+            key: `reading:${i + 1}`,
+            value,
+          }),
+        emptySheet(NOW, 'wb1'),
+      ),
       photos: [],
       keptPhotoIds: [],
       bundleCandidateIds: [],
@@ -123,17 +139,20 @@ describe('ThicknessPanel', () => {
   it('records a measurement in inches, the method, and the skater’s own word', () => {
     const p = renderPanel();
     click('+ A measurement');
-    // A fresh editor stores nothing until it has a figure.
-    click('Held me');
+    // A fresh editor stores nothing until something is said in it.
     expect(p.readings()).toEqual([]);
+    click('Held me');
+    // The word alone is a reading, and an estimate until a figure is measured.
+    expect(p.readings()).toEqual([{ method: 'estimated', supportable: true }]);
     type('Thickness in inches', '4.5');
     near(p.readings()[0]?.valueCm, 4.5);
+    expect(p.readings()[0]?.method).toBe('measured');
     expect(p.readings()[0]?.supportable).toBe(true);
     click(THICKNESS_METHOD_LABELS.estimated);
     expect(p.readings()[0]?.method).toBe('estimated');
     click('Held me');
     expect(p.readings()[0]?.supportable).toBeUndefined();
-    click("Didn't hold");
+    click("Didn't hold me");
     expect(p.readings()[0]?.supportable).toBe(false);
   });
 
@@ -147,6 +166,11 @@ describe('ThicknessPanel', () => {
     expect(p.readings()[0]?.maxCm).toBeUndefined();
     type('At most, in inches', '6');
     near(p.readings()[0]?.maxCm, 6);
+    // *At most* alone counts from zero: a top with no floor would be refused at Post.
+    type('At least, in inches', '');
+    expect(p.readings()[0]?.minCm).toBe(0);
+    near(p.readings()[0]?.maxCm, 6);
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('');
 
     click('Pokes');
     type('Pokes to go through', '3.4');
@@ -303,5 +327,114 @@ describe('ThicknessPanel', () => {
     );
     expect(readingLabel({ method: 'estimated', minCm: inchesToCm(4) })).toBe('4″+ measurement');
     expect(readingLabel({ method: 'poke', pokeCount: 3 })).toBe('3 pokes measurement');
+    // Unless the word is all there is.
+    expect(readingLabel({ method: 'estimated', supportable: true })).toBe('Spot that held');
+    expect(readingLabel({ method: 'estimated', supportable: false })).toBe('Spot that didn’t hold');
+  });
+
+  it('asks a quick band whether it held them, takes it back, and keeps it when the band is corrected', () => {
+    const p = renderPanel();
+    const [thin, next] = THICKNESS_BANDS;
+    expect(screen.queryByRole('group', { name: 'Did it hold you?' })).toBeNull();
+    click(THICKNESS_BAND_LABELS[thin]);
+    expect(p.chips()[0]?.value.supportable).toBeUndefined();
+    click("Didn't hold me");
+    expect(p.chips()[0]?.value.supportable).toBe(false);
+    click(THICKNESS_BAND_LABELS[next]);
+    expect(p.chips().map((c) => c.key)).toEqual([thicknessBandKey(next)]);
+    expect(p.chips()[0]?.value.supportable).toBe(false);
+    click("Didn't hold me");
+    expect(p.chips()[0]?.value.supportable).toBeUndefined();
+    // With no word given, a corrected band has none either.
+    click(THICKNESS_BAND_LABELS[thin]);
+    expect(p.chips()[0]?.value.supportable).toBeUndefined();
+  });
+
+  it('adds a spot with no number: whether it held, and where', () => {
+    const p = renderPanel();
+    click(ADD_SPOT);
+    expect(p.readings()).toEqual([]);
+    expect(screen.queryByLabelText('Thickness in inches')).toBeNull();
+    expect(screen.getByText(SPOT_PLACE_HINT)).toBeInTheDocument();
+    click('Choose on the lake');
+    expect(p.whereMode().label).toBe('New spot');
+    act(() => p.whereMode().onChange({ sector: 'N' }));
+    expect(p.readings()).toEqual([]);
+    click("Didn't hold me");
+    expect(p.readings()).toEqual([
+      { method: 'estimated', supportable: false, where: { sector: 'N' } },
+    ]);
+    expect(p.whereMode().label).toBe('Spot that didn’t hold');
+    expect(screen.queryByText(SPOT_PLACE_HINT)).toBeNull();
+    // The word is all this one is, so it can be changed and not emptied.
+    click("Didn't hold me");
+    expect(p.readings()[0]?.supportable).toBe(false);
+    click('Held me');
+    expect(p.readings()[0]?.supportable).toBe(true);
+    click('Remove');
+    expect(p.readings()).toEqual([]);
+  });
+
+  it('turns an open blank editor from a measurement to a spot, and takes a number for a spot later', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click(ADD_SPOT);
+    click(ADD_SPOT);
+    expect(screen.getAllByRole('button', { name: 'Remove' })).toHaveLength(1);
+    click("Didn't hold me");
+    click('A number');
+    type('Thickness in inches', '1.5');
+    expect(p.readings()).toHaveLength(1);
+    expect(p.readings()[0]).toMatchObject({ method: 'measured', supportable: false });
+    near(p.readings()[0]?.valueCm, 1.5);
+  });
+
+  it('forgets a number that is cleared again, and keeps the place for the next one', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('Choose on the lake');
+    act(() => p.whereMode().onChange({ sector: 'N' }));
+    type('Thickness in inches', '');
+    expect(p.readings()).toEqual([]);
+    type('Thickness in inches', '1.5');
+    expect(p.readings()).toHaveLength(1);
+    near(p.readings()[0]?.valueCm, 1.5);
+    expect(p.readings()[0]?.where).toEqual({ sector: 'N' });
+  });
+
+  it('opens a stored figure to the hundredth, so a quarter inch survives an edit', () => {
+    const note = 'By the dock';
+    const p = renderPanel({
+      start: [
+        { method: 'measured', valueCm: inchesToCm(1.25), note },
+        { method: 'measured', minCm: inchesToCm(1.96), maxCm: inchesToCm(2.75) },
+      ],
+    });
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('1.25');
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('1.96');
+    expect(screen.getByLabelText('At most, in inches')).toHaveValue('2.75');
+    // Changing something else rebuilds the reading from what is on screen, and loses nothing.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Held me' })[0] as HTMLElement);
+    near(p.readings()[0]?.valueCm, 1.25);
+    expect(p.readings()[0]).toMatchObject({ supportable: true, note });
+  });
+
+  it('reopens a spot with no number as one', () => {
+    renderPanel({ start: [{ method: 'estimated', supportable: false, where: { sector: 'N' } }] });
+    expect(screen.getByRole('button', { name: 'No number' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'North end' })).toBeInTheDocument();
+  });
+
+  it('closes a blank editor on Didn’t check', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click("Didn't check");
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(p.readings()).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { SkaterTopBarView } from '../SkaterTopBarView';
 import { pairQuads, SkaterPair, undimmed } from '../storySupport';
+import { AccidentRow } from './AccidentPanel';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView } from './GpxImport';
 import { LakeNameSearch } from './LakeNameSearch';
@@ -533,6 +534,7 @@ function ConnectPage({ onContinue }: { onContinue: () => void }) {
         photosBusy={false}
         onPhotos={fn()}
         search={<Search />}
+        accident={<AccidentRow onAdd={fn()} className="border-0" />}
         watch={
           <WatchConnect
             provider="garmin"
@@ -625,6 +627,11 @@ export const WhichLakeConnectSmallPanes: Story = {
       await expect(search.left).toBe(devices.left);
       await expect(search.right).toBe(photos.right);
       await expect(connect.bottom).toBeLessThan(box(pane).bottom);
+      // *Someone went through the ice* stays in view under the cards, which scroll above it.
+      const accident = box(q.getByRole('button', { name: /Someone went through the ice/ }));
+      await expect(accident.bottom).toBeLessThanOrEqual(box(pane).bottom);
+      const cards = box(must(pane.querySelector('[data-slot="which-lake"]')));
+      await expect(cards.bottom).toBeLessThanOrEqual(accident.top);
     }
   },
 };

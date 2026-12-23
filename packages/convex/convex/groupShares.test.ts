@@ -9,7 +9,14 @@
  * scheduler is driven by hand ({@link runDue}), each job at its time.
  */
 
-import { GROUP_SHARE_WINDOW_MS, groupShareDayOf, POST_MAX_REPORTS } from '@skating/core';
+import {
+  ACCIDENT_OUTCOMES,
+  type Accident,
+  GROUP_SHARE_WINDOW_MS,
+  groupShareDayOf,
+  POST_MAX_REPORTS,
+  THIN_ICE_TITLE,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -765,6 +772,190 @@ describe('on dev', () => {
 });
 
 // ── The send's answers and the watch ────────────────────────────────────────────────────────────
+
+describe('a report on thin ice (D502)', () => {
+  /** Share a post on Crystal then Mascoma, with these readings on Crystal, and take its one email. */
+  async function mailed(
+    iceThickness: (bay: string) => Doc<'reports'>['iceThickness'],
+    thinIceContext?: Doc<'reports'>['thinIceContext'],
+  ) {
+    const w = await world();
+    const { reportIds } = await post(w, {
+      share: true,
+      bodies: [w.crystal, w.mascoma],
+      title: 'Black ice at last',
+    });
+    await w.t.run(async (ctx) => {
+      const bay = await ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: w.crystal,
+        name: 'Loon Cove',
+        searchText: 'Loon Cove',
+        polygon: { type: 'Polygon' as const, coordinates: [] },
+        bbox: { minLat: 43.61, minLng: -72.19, maxLat: 43.63, maxLng: -72.12 },
+        centroid: { lat: 43.62, lng: -72.15 },
+        surfaceAreaSqM: 1_000_000,
+        displayScore: 0,
+        minVisibleZoom: 10,
+        createdByUserId: w.pat.id,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      await ctx.db.patch(reportIds[0] as Id<'reports'>, {
+        iceThickness: iceThickness(bay),
+        ...(thinIceContext ? { thinIceContext } : {}),
+      });
+    });
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(1);
+    return sent[0] as Sent;
+  }
+  const count = (text: string, bit: string) => text.split(bit).length - 1;
+
+  test('the email carries the warning under its lake, and the author’s subject unchanged', async () => {
+    const mail = await mailed((bay) => ({
+      readings: [
+        { method: 'measured', valueCm: 3.81, supportable: true, where: { subAreaId: bay } },
+      ],
+    }));
+    expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · Black ice at last');
+    expect(mail.html).toContain('Thin ice reported on Crystal Lake: 1.5″. Pat Lacasse was on');
+    for (const part of [mail.html, mail.text]) {
+      expect(count(part, 'Thin ice reported: 1.5″.')).toBe(1);
+      expect(part).toContain('1.5″ (measured), held');
+      expect(part).toContain('1 reading, Loon Cove');
+      expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
+    }
+    expect(mail.text.indexOf('Thin ice reported')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));
+  });
+
+  test('it says how the author went about it, from what they answered', async () => {
+    const mail = await mailed(() => ({ readings: [{ method: 'measured', valueCm: 3.81 }] }), {
+      reach: 'near_shore',
+      company: 'with_others',
+      gear: ['ice_claws', 'throw_rope'],
+    });
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain('Stayed near shore · with others · had ice claws, throw rope');
+    }
+  });
+
+  test('the author’s page knows whether the email carries the warning', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.crystal, w.mascoma] });
+    const thinIce = async () =>
+      (await w.pat.as.query(api.groupShares.forPost, { postId }))?.thinIce;
+    const read = (...inches: number[]) =>
+      w.t.run((ctx) =>
+        ctx.db.patch(reportIds[1] as Id<'reports'>, {
+          iceThickness: {
+            readings: inches.map((n) => ({ method: 'measured' as const, valueCm: n * 2.54 })),
+          },
+        }),
+      );
+    expect(await thinIce()).toBe(false);
+    await read(5);
+    expect(await thinIce()).toBe(false);
+    await read(5, 1);
+    expect(await thinIce()).toBe(true);
+    await read(2);
+    expect(await thinIce()).toBe(true);
+  });
+
+  test('with no thin reading, nothing about it', async () => {
+    const mail = await mailed((bay) => ({
+      readings: [{ method: 'measured', valueCm: 12.7, where: { subAreaId: bay } }],
+    }));
+    expect(mail.text).toContain('5″ (measured)');
+    expect(`${mail.html}${mail.text}`).not.toMatch(/thin ice|1 reading|Loon Cove/i);
+  });
+});
+
+describe('someone went through the ice (D503)', () => {
+  const ACCIDENT: Accident = {
+    who: ['companion'],
+    at: NOW - 65 * MIN,
+    whyWeak: ['snow_cover'],
+    gotOut: ['group'],
+    gotOutNote: 'They lay down and threw a rope.',
+    rescue: { text: 'The town fire department.', updatedAt: NOW },
+  };
+  /** A post on Crystal then Mascoma, waiting to go, with this accident on Mascoma. */
+  async function waiting(accident: Accident | undefined, observedFrom?: 'shore') {
+    // Each world starts at the same moment, however far the last one's jobs ran the clock.
+    vi.setSystemTime(NOW);
+    const w = await world();
+    const { reportIds } = await post(w, {
+      share: true,
+      bodies: [w.crystal, w.mascoma],
+      title: 'What we learned',
+    });
+    await w.t.run((ctx) =>
+      ctx.db.patch(reportIds[1] as Id<'reports'>, {
+        ...(accident !== undefined ? { accident } : {}),
+        ...(observedFrom !== undefined ? { observedFrom } : {}),
+      }),
+    );
+    return w;
+  }
+  async function mailed(accident: Accident | undefined) {
+    const w = await waiting(accident);
+    sent.length = 0;
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(1);
+    return sent[0] as Sent;
+  }
+
+  test('the subject says so first, and the block opens under its own lake', async () => {
+    const mail = await mailed(ACCIDENT);
+    expect(mail.subject).toBe('Accident report: Crystal Lake and Mascoma Lake · What we learned');
+    expect(mail.html).toContain(
+      'Someone in Pat’s group went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse was on two lakes on Wed, Dec 16',
+    );
+    for (const bit of [
+      'Someone in Pat’s group went through the ice around 11 AM on Wednesday.',
+      'Snow was hiding it',
+      'With help from their group',
+      'They lay down and threw a rope.',
+      'The town fire department.',
+      'Pat may add more later. The report on Gli is the latest version.',
+    ]) {
+      expect(mail.html).toContain(bit);
+      expect(mail.text.indexOf(bit)).toBeGreaterThan(mail.text.indexOf('02 · MASCOMA'));
+    }
+    // What thin ice means comes with it, though neither report measured any.
+    expect(mail.html).toContain(THIN_ICE_TITLE);
+    expect(mail.html).not.toContain('Thin ice reported');
+  });
+
+  test('how anyone is reaches nothing: every answer, and none, sends the same bytes', async () => {
+    const plain = await mailed(ACCIDENT);
+    for (const outcome of ACCIDENT_OUTCOMES) {
+      // Even with a moderator showing it on the report: an email can't be taken back.
+      const { html, text, subject } = await mailed({ ...ACCIDENT, outcome, outcomeShown: true });
+      expect(html).toBe(plain.html);
+      expect(text).toBe(plain.text);
+      expect(subject).toBe(plain.subject);
+    }
+    // Nor is it in what the send is handed, or in a log line.
+    const w = await waiting({ ...ACCIDENT, outcome: 'serious', outcomeShown: true }, 'shore');
+    const [share] = await shares(w.t);
+    const claim = await w.t.mutation(internal.groupShares.claim, {
+      shareId: share?._id as Id<'groupShares'>,
+    });
+    expect(claim?.email.sections[1]?.accident).toEqual(ACCIDENT);
+    // Where it was seen from goes too, so the byline doesn't put someone on the ice who wasn't.
+    expect(claim?.email.sections.map((s) => s.observedFrom)).toEqual([undefined, 'shore']);
+    expect(JSON.stringify(claim)).not.toMatch(/outcome|serious/);
+    expect(logged.join('\n')).not.toMatch(/outcome:|serious|hurt/);
+  });
+
+  test('without one, the subject and the words are as they were', async () => {
+    const mail = await mailed(undefined);
+    expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · What we learned');
+    expect(`${mail.html}${mail.text}`).not.toMatch(/accident|went through|What happened/i);
+    expect(mail.text).toContain('Pat Lacasse was on two lakes');
+  });
+});
 
 describe('the claim’s map and facts', () => {
   /** A post on Mascoma with everything a map can show, its put-in shown or not. */

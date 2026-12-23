@@ -48,6 +48,68 @@ describe('the support-email notice', () => {
   });
 });
 
+describe('someone went through, in the bell (D503)', () => {
+  const view = v({
+    type: 'accident_report',
+    target,
+    body: { id: 'w1', name: 'Example Pond' },
+    when: { at: NOW - 60 * MIN, skateEndTime: NOW - 30 * MIN },
+    timeZone: ZONE,
+  });
+
+  it('wears the hazard’s mark and opens the report', () => {
+    expect(notificationMark(view)).toEqual({ kind: 'icon', icon: 'hazard', tone: 'bad' });
+    expect(notificationRowHref(view)).toBe('/report/r1');
+    const [row] = notificationRows([view], new Set(), NOW, ZONE);
+    expect(row).toMatchObject({ href: '/report/r1', kind: 'accident_report' });
+    expect(row?.title).toMatch(/Example Pond/);
+  });
+
+  it('goes nowhere once the report is gone', () => {
+    expect(
+      notificationRowHref({ ...view, target: { ...target, available: false } } as never),
+    ).toBeNull();
+  });
+});
+
+describe('thin ice in the bell', () => {
+  const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+
+  it.each(['favorite_report', 'great_report_nearby', 'thin_ice_report'])(
+    'a %s with thin ice wears the hazard’s mark; without, the report’s',
+    (type) => {
+      expect(notificationMark(v({ type, target, body, count: 1, thinIce }))).toEqual({
+        kind: 'icon',
+        icon: 'hazard',
+        tone: 'bad',
+      });
+      expect(notificationMark(v({ type, target, body, count: 1 }))).toEqual({
+        kind: 'icon',
+        icon: 'report',
+      });
+    },
+  );
+
+  it('says so in words too, and opens the lake', () => {
+    const rows = notificationRows(
+      [
+        v({ type: 'thin_ice_report', target, body, count: 1, thinIce }),
+        v({ id: 'n2', type: 'favorite_report', target, body, count: 1, thinIce }),
+      ],
+      new Set(),
+      NOW,
+      ZONE,
+    );
+    expect(rows[0]).toMatchObject({ title: 'Thin ice reported on Mascoma Lake: 1.5″' });
+    expect(rows[1]).toMatchObject({
+      title: 'New report on Mascoma Lake',
+      detail: 'Thin ice: 1.5″',
+    });
+    expect(rows[0]?.href).toBe(rows[1]?.href);
+    expect(rows[0]?.href).toContain('w1');
+  });
+});
+
 describe('notificationMark', () => {
   it('shows the person for what someone did, a glyph for what happened', () => {
     const actors = { names: ['Sarah Berman'], count: 1 };

@@ -30,6 +30,8 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import { spotLeftOff } from '../../lib/accidentPinActions';
+import { openAccident, reportToWaitOn } from '../../lib/accidentSheet';
 import {
   DRAFT_SYNCING_MESSAGE,
   postSheet,
@@ -38,20 +40,29 @@ import {
 } from '../../lib/sheetActions';
 import { setOnScreenReport, setSheet, updateSheet, useSheet } from '../../lib/sheetStore';
 import { watchPostingOpen } from '../../lib/watchSkates';
+import { AccidentRow } from '../AccidentRow';
 import { LeavingNotice, useIsLeaving } from '../LeavingNotice';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { Input, TextArea } from '../ThemedInputs';
 import { useLimitToast, useToast } from '../Toast';
+import { AccidentWaitModal } from './AccidentWait';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
+import { NoteNudges } from './NoteNudges';
 import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
+
+/** The report went and the server refused its accident's spot (D503), so nobody thinks it's on the map (D3). */
+const SPOT_LEFT_OFF =
+  'Your report is up, but the spot isn’t on the map. You can see why under Waiting to send.';
 
 /** Which section a minimum-set term points at, for the *needed* mark (D189). */
 const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
+  // The accident section sits outside the sheet's counted ones (D503).
+  accidentWho: null,
   howWasIt: 'howWasIt',
   observation: 'iceAndSurface',
 };
@@ -98,6 +109,8 @@ function SheetBody({
   const [busy, setBusy] = useState<'post' | 'draft' | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  /** The Report *Post* is asking them to wait on (D503), while it asks. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
   const limitToast = useLimitToast();
   const toast = useToast();
   const [picking, setPicking] = useState<
@@ -105,7 +118,7 @@ function SheetBody({
   >(null);
   const [activeId, setActiveId] = useState<string>(post.reports[0]?.id ?? '');
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const [wordsHeight, setWordsHeight] = useState(0);
+  const [wordsEnd, setWordsEnd] = useState(0);
   const editing = post.mode.kind === 'edit';
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const held = drafts.filter(isHeldDraft).length;
@@ -162,7 +175,8 @@ function SheetBody({
     [refusals],
   );
 
-  const onPost = async () => {
+  const onPost = async (toldToWait = false) => {
+    setWaitingOn(null);
     setMessage(null);
     const now = Date.now();
     const found = postRefusals(post, now);
@@ -184,10 +198,17 @@ function SheetBody({
       toast(postingClosed);
       return;
     }
+    // Someone was badly hurt or died: the reminders once more, and never a gate (D503).
+    const wait = reportToWaitOn(post);
+    if (wait !== null && !toldToWait) {
+      setWaitingOn(wait);
+      return;
+    }
     setBusy('post');
     try {
       if (editing) {
         const reportId = await saveSheetEdit(post, now);
+        if (spotLeftOff(post)) toast(SPOT_LEFT_OFF);
         setSheet(null);
         onDone();
         router.navigate({ pathname: '/report/[id]', params: { id: reportId } });
@@ -196,9 +217,10 @@ function SheetBody({
       const outcome = await postSheet(post, now);
       refresh();
       if (outcome.kind === 'refused') {
-        setMessage(outcome.message);
+        toast(outcome.message);
         return;
       }
+      if (outcome.kind === 'posted' && spotLeftOff(post)) toast(SPOT_LEFT_OFF);
       setSheet(null);
       onDone();
       if (outcome.kind === 'posted') {
@@ -209,13 +231,14 @@ function SheetBody({
     } catch (error) {
       // A limit's refusal (a photo on the edit, B07-2) is a toast in its own words (D268).
       if (limitToast(error)) return;
-      setMessage(error instanceof Error ? error.message : String(error));
+      toast(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);
     }
   };
 
   const onSaveDraft = async () => {
+    setWaitingOn(null);
     setMessage(null);
     setBusy('draft');
     try {
@@ -294,8 +317,9 @@ function SheetBody({
     </XStack>
   );
   const header = (
-    <XStack alignItems="center" gap="2" height={44} paddingHorizontal={14}>
+    <XStack alignItems="center" gap="2" minHeight={44} paddingVertical={4} paddingHorizontal={14}>
       <Text
+        flexShrink={1}
         color="foreground"
         fontSize={14}
         fontWeight="600"
@@ -331,6 +355,8 @@ function SheetBody({
   }
   if (!active) return null;
   const filled = sectionsFilled(active.sheet);
+  // The words are the Post's: a thickness in them is this lake's only when it is the one lake.
+  const only = post.reports.length === 1 ? active : null;
   const number = ordered.findIndex((r) => r.id === active.id) + 1;
 
   return (
@@ -351,11 +377,12 @@ function SheetBody({
           onPost={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
           onSelect={(id) => {
             setActiveId(id);
-            scrollRef.current?.scrollTo({ y: wordsHeight, animated: true });
+            scrollRef.current?.scrollTo({ y: wordsEnd, animated: true });
           }}
           onAdd={onAnotherReport}
         />
-        <YStack onLayout={(e) => setWordsHeight(e.nativeEvent.layout.height + 44 + 34)}>
+        {/* Measured from the top of the page: the header and the tabs grow with large text. */}
+        <YStack onLayout={({ nativeEvent: { layout } }) => setWordsEnd(layout.y + layout.height)}>
           {!editing && offline ? (
             <XStack
               gap="2"
@@ -372,6 +399,11 @@ function SheetBody({
                 range.
               </Text>
             </XStack>
+          ) : null}
+          {/* The accident's own door (D503), on a sheet nobody has started: the same row the sections
+              have, opening the sheet on that one. */}
+          {!editing && !post.dirty && active.sheet.scalars.accident === undefined ? (
+            <AccidentRow onAdd={() => updateSheet((p) => openAccident(p, active.id))} />
           ) : null}
           {/* The words: the community's subject-line habit, then the story (D186). The Post's, not a lake's. */}
           <YStack
@@ -391,7 +423,7 @@ function SheetBody({
               maxLength={POST_TITLE_MAX_CHARS}
               onChangeText={(title) => updateSheet((p) => ({ ...p, title, dirty: true }))}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               fontWeight="600"
               fontSize={17}
             />
@@ -401,10 +433,23 @@ function SheetBody({
               onChangeText={(body) => updateSheet((p) => ({ ...p, body, dirty: true }))}
               autoFocus={post.door === 'page' && !post.dirty}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               minHeight={88}
               maxHeight={proseMaxHeight}
               fontSize={14}
+            />
+            <NoteNudges
+              text={`${post.title}\n${post.body}`}
+              scope={only?.id ?? post.draftId}
+              figureFor={only?.sheet ?? null}
+              onAddFigure={(action) =>
+                updateSheet((p) =>
+                  updateReport(p, active.id, (r) => ({
+                    ...r,
+                    sheet: sheetReducer(r.sheet, action),
+                  })),
+                )
+              }
             />
           </YStack>
         </YStack>
@@ -429,6 +474,9 @@ function SheetBody({
           key={active.id}
           report={active}
           gaps={gapsFor(active.id)}
+          accidentNeeded={refusals.some(
+            (r) => r.reportId === active.id && r.gaps.includes('accidentWho'),
+          )}
           editing={editing}
         />
 
@@ -490,6 +538,13 @@ function SheetBody({
         />
       </XStack>
 
+      <AccidentWaitModal
+        report={post.reports.find((r) => r.id === waitingOn) ?? null}
+        editing={editing}
+        onSave={() => void onSaveDraft()}
+        onPost={() => void onPost(true)}
+        onClose={() => setWaitingOn(null)}
+      />
       <BodyPicker
         open={picking !== null}
         onClose={() => setPicking(null)}
@@ -541,7 +596,7 @@ function CountBadge({
 }) {
   return (
     <XStack
-      height={24}
+      minHeight={24}
       paddingHorizontal={8}
       alignItems="center"
       gap={6}
@@ -592,7 +647,7 @@ function ReportTabs({
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <XStack
-        height={34}
+        minHeight={34}
         borderBottomWidth={1}
         borderBottomColor="border"
         backgroundColor="surface"
@@ -676,7 +731,8 @@ function ActionButton({
   return (
     <XStack
       flex={flex}
-      height={38}
+      minHeight={38}
+      paddingVertical={4}
       alignItems="center"
       justifyContent="center"
       borderRadius="xs"
@@ -695,6 +751,7 @@ function ActionButton({
         fontWeight="700"
         letterSpacing={1}
         textTransform="uppercase"
+        textAlign="center"
       >
         {label}
       </Text>

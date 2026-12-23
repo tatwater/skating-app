@@ -12,10 +12,14 @@ import { Badge } from '../../kit/badge';
  */
 
 export interface ReportClaims {
+  /** `Went through the ice` (D503): before every other mark, *Don't go* included. */
+  accidentLabel?: string | null;
   /** "Don't go", "Experienced only" — the who-claim leads (D190). */
   suitabilityLabel: string | null;
   /** The who-claim is "don't go": red, first. */
   isDontGo: boolean;
+  /** `Thin ice: 1.5″` on a card (D502). The open report says it in its banner instead. */
+  thinIceLabel?: string | null;
   /** "Good" — the how-good claim, after the who-claim. */
   qualityLabel: string | null;
   /** "From shore" — only off the ice, where it changes how a reading reads (D191). */
@@ -26,10 +30,15 @@ export interface ReportClaims {
   conflicting?: boolean;
 }
 
-/** The claims, in the order a reader needs them: who it's for, how it was, how it was seen. */
+/**
+ * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
+ * how it was, how it was seen.
+ */
 export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
   const any =
+    claims.accidentLabel != null ||
     claims.suitabilityLabel !== null ||
+    claims.thinIceLabel != null ||
     claims.qualityLabel !== null ||
     claims.vantageLabel !== null ||
     claims.sightingLabels.length > 0 ||
@@ -40,12 +49,14 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
       data-slot="claim-badges"
       className={cn('flex flex-wrap items-center gap-(--space-1_5)', className)}
     >
+      {claims.accidentLabel != null && <AccidentMark label={claims.accidentLabel} />}
       {claims.suitabilityLabel !== null &&
         (claims.isDontGo ? (
           <Badge tone="bad">{claims.suitabilityLabel}</Badge>
         ) : (
           <Badge variant="outline">{claims.suitabilityLabel}</Badge>
         ))}
+      {claims.thinIceLabel != null && <ThinIceMark label={claims.thinIceLabel} />}
       {claims.qualityLabel !== null && <Badge>{claims.qualityLabel}</Badge>}
       {claims.vantageLabel !== null && <Badge variant="outline">{claims.vantageLabel}</Badge>}
       {claims.sightingLabels.map((label) => (
@@ -55,6 +66,31 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
       ))}
       {claims.conflicting === true && <Badge variant="outline">Conflicting reports</Badge>}
     </div>
+  );
+}
+
+/**
+ * The thin-ice mark on a compact row (D502): solid amber, second only to *Don't go*'s red. Its words
+ * can run long (*through without a poke*), so in a narrow column it wraps rather than run past the edge.
+ */
+export function ThinIceMark({ label }: { label: string }) {
+  return <WarnMark label={label} attr="thin-ice-mark" />;
+}
+
+/** That someone went through (D503), in the same amber, and ahead of it wherever both are due. */
+export function AccidentMark({ label }: { label: string }) {
+  return <WarnMark label={label} attr="accident-mark" />;
+}
+
+function WarnMark({ label, attr }: { label: string; attr: string }) {
+  return (
+    <Badge
+      tone="warn"
+      data-attr={attr}
+      className="h-auto min-h-badge max-w-full shrink py-[0.25em] leading-[1.15] whitespace-normal"
+    >
+      {label}
+    </Badge>
   );
 }
 

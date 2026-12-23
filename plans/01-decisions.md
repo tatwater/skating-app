@@ -14549,3 +14549,67 @@ Garmin can't be asked. A call of more than about 32 MB can't be taken at all. Th
 fields it reads, are public.
 
 **Related:** D482, D485, D487, D491, D495, [`phase-B09`](./phases/B09-garmin-connection.md) §3.3 and §25.
+
+## D502 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
+
+**Decided (2026-12-22).** A report whose lowest reading is 2″ or less, or a pole went through in two
+pokes or fewer, or whose author says a spot didn't hold them, carries a warning beside the author's own
+words: one line, a dialog with the long text, a mark on cards and lists, and both in the group email.
+It is read from the stored readings at display time (`thinIceOf` in core), so older reports have it.
+
+Under 2″, or at two pokes or fewer, the sheet also asks how far they went, with what and with whom, all
+optional, and the report is never recommended. When no other reading was thicker, two more things hold:
+
+- **The audience is *Experienced only* or *Don't go*.** The server holds it there as it validates
+  rather than refusing, so a report from an older phone is always taken. *Great* stays available.
+- **It pushes only to people who asked for thin ice**, a new preference that is off by default and
+  covers favorites and the drive radius. It never sends *Great ice reported*. A favorite's bell row is still written, and a *Don't go* still pushes as it did.
+
+One thin spot on a thicker lake holds neither (the founder's call, the same day): people would leave
+out the inch at the inlet, which is the reading others most need. The warning shows either way.
+
+A reading may say *held* or *didn't hold* with no figure (an `estimated` reading), so a spot can be
+marked without a guess at its thickness. Readers see *held* and *didn't hold* where they saw
+*supportable* and *unsupportable*: what happened to a skater, not a property of the ice.
+
+**Why:** we take every report, because people choose better with more information, and a thin-ice report
+is read by people with none of its author's gear or eye for ice. The context has to go with it.
+
+**Cost:** the *2–3″* button starts at 2″, so an ordinary early-season report carries the warning. A
+report without it could be read as approval, so the long text says it isn't.
+
+**Related:** D3, D22, D190, D195.
+
+## D503 — "Someone went through the ice" is a section on a report and a mark on a pin, and it is told at once
+
+**Decided (2026-12-22).** A report may say that its author, or someone with them, went through: who (never
+a companion's name), about when, why it was weak there, how they got out and who helped, which can be added
+any time later. The spot is an ordinary *Thin ice* or *Thawed / rotten ice* pin that remembers it.
+
+- **It alerts, in its own words, once per accident** (`isSameAccident`), to favorites and nearby drivers,
+  on by default. It never sends *Great ice reported*. The group email's subject starts "Accident report:".
+- **Nobody waits for a moderator, and nobody is made to wait after a serious injury or a death.** They're
+  shown why they might, and can post anyway. Staff get an email as it's posted. The alert itself is decided
+  five minutes after posting, so a mistap can be undone.
+- **The group email is the standard one with a *What happened* box**, never a second email, and says who
+  went in the way the report does. It always carries the thin-ice advice above its footer, with a reading or
+  without: the ice was thin enough to go through.
+- **An accident has no date of its own.** It's the report's, so the two can't disagree.
+- **How anyone is stays with staff, unless a moderator shows it** (amended 2026-12-23). Where sharing it
+  would help the community, a moderator can let the report itself say it, giving a reason that is kept, and
+  can take it off again. It shows that one answer: if the author changes theirs, it comes off by itself.
+  No alert, card, pin or email hints at it either way, so a missing "we're okay" gives nothing away.
+- **That pin warns at full strength from the start**, amending D54: whoever went in is a better witness
+  than a skater passing by, and a false alarm costs a detour.
+- **It meets the minimum set by itself** (amending D189), since nobody should have to rate the skate they
+  fell in on. *Beginner-friendly* is the one audience it can't have.
+
+It isn't a new hazard type. A type says what is wrong with the ice, and a current or a spring is a claim
+about every season, which one bad day can't establish.
+
+**Why:** whoever skates there next, and everyone who could learn from it, had no way to hear.
+
+**Cost:** an alert and a group email can't be recalled, and a first account may be wrong. Family could work
+out who it was from the lake and the day. The founder heard both and chose the warning.
+
+**Related:** D3, D54, D55, D80, D189, D446, D502.

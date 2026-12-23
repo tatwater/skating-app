@@ -28,6 +28,8 @@ import { cacheReports } from '../lib/reportCache';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { AccessSection } from './AccessSection';
+import { AccidentRow } from './AccidentRow';
+import { AccidentHere, AccidentMark } from './AccidentStory';
 import { AlertStrip } from './AlertStrip';
 import { BountyForm } from './BountyForm';
 import { BountyList } from './BountyList';
@@ -47,6 +49,7 @@ import { RequestButtons } from './RequestLake';
 import { SeasonEmptyState, SeasonFilter, useResetBrowseSeason } from './SeasonFilter';
 import { StandingNotice } from './StandingNotice';
 import { SubAreaSpread } from './SubAreaSpread';
+import { ThinIceMark } from './ThinIce';
 import { WeatherPlacePicker } from './WeatherPlacePicker';
 import { WindExposure } from './WindExposure';
 
@@ -316,6 +319,7 @@ export function WaterBodyDetail({
           </YStack>
           {formShowing ? null : (
             <>
+              <AccidentHere waterBodyId={result.body._id} />
               {/* Report creation + bounty posting surfaced in place (D47). Both close while a
                   deletion is pending (D62 amendment); the feed below stays fully readable. */}
               {leaving ? (
@@ -331,6 +335,17 @@ export function WaterBodyDetail({
                   >
                     Add a report
                   </Button>
+                  <AccidentRow
+                    onAdd={() =>
+                      router.navigate(
+                        doorHref({
+                          body: result.body._id,
+                          name: result.body.name,
+                          accident: '1',
+                        }),
+                      )
+                    }
+                  />
                   {/* A bounty asks other people to go there — only on a lake we push (A07b). */}
                   {isActive(result.body) ? (
                     <Button variant="outlined" onPress={() => setBountyFormOpen(true)}>
@@ -599,6 +614,8 @@ function ReportFeed({
                   <Badge tone="solid">{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
                 ) : null}
               </XStack>
+              {report.accident ? <AccidentMark /> : null}
+              <ThinIceMark row={report} />
               {report.iceTypes.length > 0 ? (
                 <XStack gap="1-5" flexWrap="wrap">
                   {iceTypeKeys(report.iceTypes).map((iceType) => (

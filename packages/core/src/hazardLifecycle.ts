@@ -324,6 +324,18 @@ export function isProvisional(
 }
 
 /**
+ * {@link isProvisional} for a pin that may mark where someone went through (D503). That one counts as
+ * confirmed from the start: the person who went in is a better witness than a skater passing by, and a
+ * false alarm costs a detour.
+ */
+export function isUnconfirmed(
+  hazard: { confirmCount: number; wentThroughAt?: number },
+  confirmThreshold?: number,
+): boolean {
+  return hazard.wentThroughAt === undefined && isProvisional(hazard.confirmCount, confirmThreshold);
+}
+
+/**
  * The one-word summary of where a hazard is in its life (A08 §2.2) — what the author is told about,
  * and **only** when it changes. Derived from the stored state, never stored itself, for the same
  * reason `isProvisional` isn't: a threshold change reclassifies without a migration.

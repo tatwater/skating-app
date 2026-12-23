@@ -14,7 +14,7 @@
  * weather read for the lake writes rows and `waterBodies.timeZone` answers again.
  */
 
-import { isRegionTimeZone } from '@skating/core';
+import { GROUP_SHARE_TIME_ZONE, isRegionTimeZone } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { bodyWeatherCell } from './sampling';
@@ -37,4 +37,15 @@ export async function lakeTimeZone(
     if (zone?.timeZone !== undefined) return zone.timeZone;
   }
   return null;
+}
+
+/**
+ * The clock to tell a lake's accident by (D503): its own, or the group email's until its zone is known, so
+ * a western lake's late evening isn't told as the day after.
+ */
+export async function lakeClock(
+  ctx: Pick<QueryCtx, 'db'>,
+  body: Doc<'waterBodies'> | null,
+): Promise<string> {
+  return (body && (await lakeTimeZone(ctx, body))) ?? GROUP_SHARE_TIME_ZONE;
 }

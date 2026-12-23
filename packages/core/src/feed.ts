@@ -8,16 +8,18 @@
  * single source drives both surfaces.
  */
 
+import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import { type ChipInput, sightingsOf } from './reportFields';
 import {
-  formatSkateWindow,
   humanizeEnum,
   OBSERVED_FROM_LABELS,
   SKATE_QUALITY_LABELS,
   SUITABILITY_LABELS,
+  timeOnIce,
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
+import { type ThinIce, thinIceMark } from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -222,6 +224,10 @@ export interface FeedCardData {
   edited?: true;
   /** The readings at a glance (B03 §11) — `thicknessSummaryOf`. Absent when nothing was measured. */
   thickness?: ThicknessSummary;
+  /** The thin-ice warning (D502) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
+  thinIce?: ThinIce;
+  /** Someone went through the ice (D503). Absent when the report doesn't say so, which says nothing. */
+  wentThrough?: true;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
    * where the whole report already rides: a card is only ever built for a visible report.
@@ -463,6 +469,10 @@ export interface FeedCardView {
   sightingLabels: string[];
   /** `true` when the author said don't go — the card leads with it, in the warning treatment. */
   isDontGo: boolean;
+  /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D502). */
+  thinIceLabel: string | null;
+  /** `Went through the ice`, the first mark on the card, or `null` (D503). */
+  accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
   chips: string[];
   photoThumbUrls: string[];
@@ -598,7 +608,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     skateEndTime: data.skateEndTime,
     relativeTime: formatRelativeTime(data.skateEndTime, now),
     edited: data.edited === true,
-    durationLabel: formatSkateWindow(data.skateEndTime, data.skateStartTime),
+    durationLabel: timeOnIce(data),
     qualityLabel: data.skateQuality ? SKATE_QUALITY_LABELS[data.skateQuality] : null,
     suitabilityLabel: data.suitability ? SUITABILITY_LABELS[data.suitability] : null,
     vantageLabel:
@@ -608,6 +618,8 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
     isDontGo: data.suitability === 'dont_go',
+    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce) : null,
+    accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

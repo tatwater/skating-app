@@ -483,3 +483,8 @@ export function deletedClerkUserId(profileId: string): string {
 export function isDeletedClerkUserId(value: string): boolean {
   return value.startsWith('deleted:');
 }
+
+/** "Pat's", "James'" (a name ending in s takes the bare apostrophe). */
+export function possessive(name: string): string {
+  return /s$/i.test(name) ? `${name}’` : `${name}’s`;
+}

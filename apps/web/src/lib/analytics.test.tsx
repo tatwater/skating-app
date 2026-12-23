@@ -113,6 +113,7 @@ describe('the event contract', () => {
   const EXPECTED: Record<AnalyticsEventName, true> = {
     onboarding_completed: true,
     report_posted: true,
+    accident_section_added: true,
     report_updated: true,
     hazard_reported: true,
     existing_hazard_confirmed: true,

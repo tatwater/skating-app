@@ -24,6 +24,7 @@ import { PhoneLakeDrawer } from '../phone/PhoneLakeDrawer';
 import { reportSheetLinkState } from '../sheet/sheetHostModel';
 import { AboutTab } from './AboutTab';
 import { AccessTab } from './AccessTab';
+import { AccidentHere } from './AccidentHere';
 import { AlertStrip } from './AlertStrip';
 import { type FavoriteState, LakeHeader, type LakeHeaderProps } from './LakeHeader';
 import { LakeSidebar, LakeTabs } from './LakeSidebar';
@@ -155,6 +156,10 @@ export function LakeSidebarView({
         <>
           <ConnectedHeader lake={lake} bay={bay} nav={nav} />
           <AlertStrip waterBodyId={lake._id} />
+          <AccidentHere
+            waterBodyId={lake._id}
+            linkTo={(reportId) => nav.link(`/report/${encodeURIComponent(reportId)}`)}
+          />
         </>
       }
       body={
@@ -314,6 +319,14 @@ function ConnectedHeader({
       ? null
       : nav.link(
           newReportHref,
+          () => capture('report_sheet_opened', { entry: 'water_body' }),
+          reportSheetLinkState(),
+        ),
+    // The report sheet, opened on its *Someone went through the ice* section (D503).
+    reportAccident: leaving
+      ? null
+      : nav.link(
+          withNewReport(nav.pathname, nav.search, lakeId, { accident: true }),
           () => capture('report_sheet_opened', { entry: 'water_body' }),
           reportSheetLinkState(),
         ),

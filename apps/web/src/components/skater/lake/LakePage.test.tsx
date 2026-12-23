@@ -1,3 +1,4 @@
+import { ACCIDENT_READ } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -283,6 +284,42 @@ describe('the header', () => {
     expect(screen.queryByRole('link', { name: 'Add a report' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Report a hazard' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Post a bounty' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /went through the ice/ })).toBeNull();
+  });
+
+  it('has a quiet way to say someone went through, seeded with the lake (D503)', () => {
+    answer();
+    renderLake({ tab: 'about' });
+    const link = screen.getByRole('link', { name: 'Someone went through the ice? Report it' });
+    const href = '/water/mascoma?tab=about&post=new&postBody=mascoma&postAccident=true';
+    expect(link).toHaveAttribute('href', href);
+    fireEvent.click(link);
+    expect(fakes.push).toHaveBeenCalledWith(href, { reportSheetEntryRecorded: true });
+  });
+
+  it('says so above the tabs while an accident here is news, and links to it', () => {
+    answer({
+      'accidents:forBody': {
+        reportId: 'r-acc',
+        at: now - 3 * 3_600_000,
+        skateEndTime: now - 2 * 3_600_000,
+        timeZone: 'America/New_York',
+      },
+    });
+    renderLake();
+    const line = document.querySelector('[data-slot="lake-accident"]') as HTMLElement;
+    expect(line).toHaveTextContent(/^Someone went through the ice here/);
+    const read = within(line).getByRole('link', { name: ACCIDENT_READ });
+    expect(read).toHaveAttribute('href', '/report/r-acc');
+    fireEvent.click(read);
+    expect(fakes.push).toHaveBeenCalledWith('/report/r-acc');
+  });
+
+  it('never says that nobody has', () => {
+    answer({ 'accidents:forBody': null });
+    renderLake();
+    expect(document.querySelector('[data-slot="lake-accident"]')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/nobody (has )?went|no accidents/i);
   });
 
   it('shows the NWS alert above the tabs, in their words', () => {

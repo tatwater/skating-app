@@ -38,6 +38,7 @@
  */
 
 import type { AccessConditionReason } from './accessAlert';
+import type { AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
 import {
@@ -58,6 +59,13 @@ import {
   toLocatedChip,
 } from './reportFields';
 import { formatThicknessReading, humanizeEnum } from './reportView';
+import {
+  audienceChoices,
+  audienceFor,
+  type ThinIce,
+  type ThinIceContext,
+  thinIceOf,
+} from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -213,6 +221,10 @@ export interface ReportSheetState {
     snowDepthCm?: number;
     plowedPath?: boolean;
     thicknessScope?: ThicknessScope;
+    /** The optional answers under 2″ (D502). Kept while the readings change; sent only with a thin one. */
+    thinIceContext?: ThinIceContext;
+    /** Someone went through the ice (D503). Present once the section is added, with nobody picked yet. */
+    accident?: AccidentInput;
     notes: string;
     point?: LatLng;
     putInId?: string;
@@ -277,6 +289,43 @@ export function emptySheet(
       boolean
     >,
     extractionSeq: 0,
+  };
+}
+
+/**
+ * The sheet from *Someone went through the ice* (D503): that section open and everything else folded,
+ * so it asks for the least it can.
+ */
+export function accidentSheet(
+  openedAtMs: number,
+  waterBodyId?: string,
+  opts: { showPutIn?: boolean } = {},
+): ReportSheetState {
+  const state = emptySheet(openedAtMs, waterBodyId, opts);
+  return {
+    ...state,
+    scalars: { ...state.scalars, accident: { who: [] } },
+    touchedScalars: { accident: true },
+    collapsed: Object.fromEntries(SHEET_SECTIONS.map((s) => [s, true])) as Record<
+      SheetSection,
+      boolean
+    >,
+  };
+}
+
+/**
+ * *Now* taken off the end time when the sheet put it there itself, as the section is added: nobody said
+ * it, and with an accident in the report the time they give for that is a better answer (D503).
+ */
+export function withoutPinnedEnd(sheet: ReportSheetState): ReportSheetState {
+  const { endTime } = sheet.fields;
+  if (endTime.touched || !endTime.chips.some((chip) => chip.key === 'pinned')) return sheet;
+  return {
+    ...sheet,
+    fields: {
+      ...sheet.fields,
+      endTime: { ...endTime, chips: endTime.chips.filter((chip) => chip.key !== 'pinned') },
+    },
   };
 }
 
@@ -356,6 +405,8 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
+  | { type: 'setHeld'; key: string; held?: boolean }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
 
 /** The floor for a field when none was configured: everything is a ghost until the eval sets one (§1.4). */
@@ -583,6 +634,21 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
         return { ...field, chips, touched: true };
       });
 
+    case 'setHeld':
+      return withField(state, 'thickness', (field) => ({
+        ...field,
+        touched: true,
+        chips: field.chips.map((c) => {
+          if (c.key !== action.key) return c;
+          const { supportable: _dropped, ...rest } = c.value;
+          return {
+            ...c,
+            tier: 'solid' as const,
+            value: action.held === undefined ? rest : { ...rest, supportable: action.held },
+          };
+        }),
+      }));
+
     case 'setCollapsed':
       return { ...state, collapsed: { ...state.collapsed, [action.section]: action.collapsed } };
   }
@@ -642,11 +708,11 @@ export function thicknessBandReading(band: ThicknessBand, where?: Where): Thickn
 /**
  * The band a stored reading came from, or `null` when it is a precise reading — so an edit shows
  * the quick row the way the author left it. Exact on the edges in inches (a tenth is finer than any
- * band edge), `estimated`, no count, no word.
+ * band edge), `estimated`, no count. *Held* or *didn't hold* rides a band as it does any reading.
  */
 export function thicknessBandOf(reading: ThicknessReadingInput): ThicknessBand | null {
   if (reading.method !== 'estimated' || reading.valueCm !== undefined) return null;
-  if (reading.pokeCount !== undefined || reading.supportable !== undefined) return null;
+  if (reading.pokeCount !== undefined) return null;
   const min =
     reading.minCm === undefined ? undefined : Math.round(cmToInches(reading.minCm) * 10) / 10;
   const max =
@@ -679,6 +745,8 @@ export interface SheetSeed {
   skateQuality?: SkateQuality;
   suitability?: Suitability;
   iceThickness?: { readings: readonly ThicknessReadingInput[]; scope?: ThicknessScope };
+  thinIceContext?: ThinIceContext;
+  accident?: AccidentInput | null;
   snow?: Snow;
   conditions?: ReportConditionsInput;
   notes?: string;
@@ -738,9 +806,13 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
   if (snow?.impediment !== undefined)
     f.snowImpediment.chips = [solid(snow.impediment, snow.impediment)];
   if (snow?.drifts !== undefined) f.snowDrifts.chips = [solid(snow.drifts, snow.drifts)];
+  // The quick row holds one band, so only the first reading that is one takes it.
+  let banded = false;
   f.thickness.chips = (seed.iceThickness?.readings ?? []).map((reading, i) => {
-    const band = thicknessBandOf(reading);
-    return solid(band === null ? `reading:${i + 1}` : thicknessBandKey(band), reading);
+    const band = banded ? null : thicknessBandOf(reading);
+    if (band === null) return solid(`reading:${i + 1}`, reading);
+    banded = true;
+    return solid(thicknessBandKey(band), reading);
   });
 
   const scalars: ReportSheetState['scalars'] = {
@@ -752,6 +824,8 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(snow?.depthCm !== undefined ? { snowDepthCm: snow.depthCm } : {}),
     ...(snow?.plowedPath !== undefined ? { plowedPath: snow.plowedPath } : {}),
     ...(seed.iceThickness?.scope !== undefined ? { thicknessScope: seed.iceThickness.scope } : {}),
+    ...(seed.thinIceContext !== undefined ? { thinIceContext: seed.thinIceContext } : {}),
+    ...(seed.accident ? { accident: seed.accident } : {}),
     ...(seed.point !== undefined ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.conditions !== undefined ? { conditions: seed.conditions } : {}),
@@ -817,11 +891,37 @@ export function nextPlaceKey(
   return `${type}#${n}`;
 }
 
+/** The thin-ice warning this sheet's readings carry so far, or `null` (D502). */
+export function sheetThinIce(state: ReportSheetState): ThinIce | null {
+  return thinIceOf({ readings: selectedValues(state, 'thickness') });
+}
+
+/** The audiences the author may pick with these readings (`audienceChoices`). */
+export function sheetAudienceChoices(state: ReportSheetState): readonly Suitability[] {
+  return audienceChoices(
+    { readings: selectedValues(state, 'thickness') },
+    state.scalars.accident !== undefined,
+  );
+}
+
+/**
+ * The audience the report will be posted with. The author's own chip stays in the state as they left
+ * it, so correcting a reading upward gives their choice back.
+ */
+export function sheetAudience(state: ReportSheetState): Suitability | undefined {
+  const [chosen] = selectedValues(state, 'suitability');
+  return audienceFor(
+    chosen,
+    { readings: selectedValues(state, 'thickness') },
+    state.scalars.accident !== undefined,
+  );
+}
+
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
 export function toReportInput(state: ReportSheetState): ReportInput {
   const s = state.scalars;
   const [quality] = selectedValues(state, 'quality');
-  const [suitability] = selectedValues(state, 'suitability');
+  const suitability = sheetAudience(state);
   const [observedFrom] = selectedValues(state, 'observedFrom');
   const sightings = selectedValues(state, 'sightings');
   const [endTime] = selectedValues(state, 'endTime');
@@ -839,7 +939,8 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const notes = s.notes.trim();
   return {
     waterBodyId: state.waterBodyId ?? '',
-    skateEndTime: endTime?.ms ?? Number.NaN,
+    // Someone who only says when they went in is asked for one time, not two (D503).
+    skateEndTime: endTime?.ms ?? s.accident?.at ?? Number.NaN,
     ...(endTime !== undefined ? { skateEndPrecision: endTime.precision } : {}),
     ...(s.skateStartTime !== undefined ? { skateStartTime: s.skateStartTime } : {}),
     ...(observedFrom !== undefined ? { observedFrom } : {}),
@@ -851,6 +952,15 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(readings.length > 0
       ? { iceThickness: { readings, ...(s.thicknessScope ? { scope: s.thicknessScope } : {}) } }
       : {}),
+    ...(s.thinIceContext !== undefined && thinIceOf({ readings }) !== null
+      ? { thinIceContext: s.thinIceContext }
+      : {}),
+    // Taken out on purpose is said out loud: an edit without the field leaves the stored one alone.
+    ...(s.accident !== undefined
+      ? { accident: s.accident }
+      : state.touchedScalars.accident
+        ? { accident: null }
+        : {}),
     ...(Object.keys(snow).length > 0 ? { snow } : {}),
     ...(notes ? { notes } : {}),
     ...(s.point !== undefined ? { point: s.point } : {}),
@@ -925,6 +1035,9 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
       );
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
+    case 'howWasIt':
+      // A thin reading fills the audience in for them (D502).
+      return anySelected || sheetAudience(state) !== undefined;
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(s.passedVerdicts).length > 0;
     case 'access':
@@ -957,12 +1070,21 @@ export function sectionSummary(
   section: SheetSection,
   timeZone: string,
 ): string {
-  if (!sectionFilled(state, section)) return '';
   const s = state.scalars;
+  // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
+  // said here, where the day is changed.
+  if (section === 'endTime' && s.accident?.at !== undefined && !sectionFilled(state, section))
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    }).format(s.accident.at);
+  if (!sectionFilled(state, section)) return '';
   switch (section) {
     case 'howWasIt': {
       const [q] = selectedValues(state, 'quality');
-      const [suit] = selectedValues(state, 'suitability');
+      const suit = sheetAudience(state);
       return [q && humanizeEnum(q), suit && humanizeEnum(suit)].filter(Boolean).join(' · ');
     }
     case 'observedFrom': {

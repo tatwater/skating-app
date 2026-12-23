@@ -34,6 +34,8 @@ export type ReportSnapshot = Pick<
   | 'skateQuality'
   | 'suitability'
   | 'iceThickness'
+  | 'thinIceContext'
+  | 'accident'
   | 'snow'
   | 'conditions'
   | 'notes'
@@ -54,6 +56,8 @@ const REPORT_CONTENT_KEYS = [
   'skateQuality',
   'suitability',
   'iceThickness',
+  'thinIceContext',
+  'accident',
   'snow',
   'conditions',
   'notes',

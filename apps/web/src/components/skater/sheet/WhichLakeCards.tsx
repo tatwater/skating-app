@@ -37,6 +37,7 @@ export function WhichLakeCards({
   onPhotos,
   googlePhotos,
   search,
+  accident,
   watch,
   headingId,
 }: {
@@ -52,6 +53,11 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, the third card's body. */
   search: ReactNode;
+  /**
+   * *Someone went through the ice*, the pane's foot: the general door's way to that section. The
+   * cards scroll above it, so it's in view however short the window is.
+   */
+  accident?: ReactNode;
   /** The heading's id, so the pane around it can take its name from it. */
   headingId?: string;
   /** What fills the first card, when the slot is mounted. */
@@ -92,10 +98,10 @@ export function WhichLakeCards({
       )}
     </div>
   );
-  return (
+  const cards = (
     <div
       data-slot="which-lake"
-      className="@container/which-lake flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
+      className="@container/which-lake flex min-h-0 flex-1 flex-col gap-(--space-6) overflow-y-auto px-(--space-8) pt-(--space-6) pb-(--space-6) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5) md:[@media(max-height:46rem)]:gap-(--space-4) md:[@media(max-height:46rem)]:py-(--space-4)"
     >
       <div className="flex flex-col gap-(--space-2_5)">
         {ordinal > 1 ? (
@@ -134,6 +140,19 @@ export function WhichLakeCards({
       >
         <div className="border-0 border-t border-solid border-line pt-(--space-3)">{search}</div>
       </Card>
+    </div>
+  );
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {cards}
+      {accident == null ? null : (
+        <div
+          data-slot="which-lake-foot"
+          className="shrink-0 border-0 border-t border-solid border-line px-(--space-8) py-(--space-2) max-md:px-(--space-4)"
+        >
+          {accident}
+        </div>
+      )}
     </div>
   );
 }

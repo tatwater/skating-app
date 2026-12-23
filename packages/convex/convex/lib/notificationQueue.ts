@@ -381,7 +381,10 @@ export function enqueueModeratorDecision(
 export function recipientWants(profile: Doc<'profiles'>, type: NotificationType): boolean {
   if (!canReceiveNotifications(profile)) return false;
   if (isSeedProfile(profile)) return false;
-  return profile.notificationPrefs[NOTIFICATION_PREF_KEY_FOR[type]] === true;
+  const key = NOTIFICATION_PREF_KEY_FOR[type];
+  // A profile from before the accident alert has no value for it, and it starts on (D503). Every other
+  // kind it lacks is one it never asked for.
+  return profile.notificationPrefs[key] ?? key === 'accidentReport';
 }
 
 // ── Re-check at flush ────────────────────────────────────────────────────────────────────────────

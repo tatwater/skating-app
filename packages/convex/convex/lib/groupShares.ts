@@ -25,6 +25,7 @@
  */
 
 import {
+  accidentWithoutOutcome,
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
@@ -53,6 +54,7 @@ import {
   sharerFirstName,
   shareStates,
   sharesLeftToday,
+  thinIceOf,
   trackMiles,
 } from '@skating/core';
 import type { GroupPostInput, GroupPostSection } from '@skating/email';
@@ -424,8 +426,8 @@ function hazardPoint(geometry: Doc<'hazards'>['geometry']): LngLat | null {
 
 /** A sub-area's outer ring, when it is still listed. */
 /**
- * The names of the bays a report's chips are located in ("Black ice, north end of Malletts Bay"),
- * so the email says where each was seen, as the app does. Bounded by the report's own chips; a bay
+ * The names of the bays a report's chips and readings are located in ("Black ice, north end of
+ * Malletts Bay"), so the email says where each was, as the app does. Bounded by the report's own; a bay
  * since removed keeps no name and its chip reads without it.
  */
 async function chipBayNames(
@@ -545,12 +547,14 @@ async function sectionFor(
     const place = report.place?.town ? formatPlaceLabel(report.place) : null;
     if (name) putIn = place !== null ? `${name}, ${place}` : name;
   }
+  const thinIce = thinIceOf(report.iceThickness);
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(report.sightings !== undefined ? { sightings: report.sightings } : {}),
     iceTypes: report.iceTypes,
     surfaceTags: report.surfaceTags,
     ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
+    ...(report.thinIceContext !== undefined ? { thinIceContext: report.thinIceContext } : {}),
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),
@@ -559,6 +563,7 @@ async function sectionFor(
     ...(report.sightings ?? []),
     ...report.iceTypes,
     ...report.surfaceTags,
+    ...(report.iceThickness?.readings ?? []),
   ]);
   // Hazards the map can't show (there is no map) are named in the facts instead.
   const named =
@@ -589,7 +594,12 @@ async function sectionFor(
     ...(photos.length > GROUP_SHARE_THUMBS ? { more: photos.length - GROUP_SHARE_THUMBS } : {}),
     facts,
     reportHref: `${base}/report/${report._id}`,
+    ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(creditWords ? { credit: creditWords } : {}),
+    ...(thinIce !== null ? { thinIce } : {}),
+    // How anyone is stops here, shown on the report or not: nothing the email is built from says whether
+    // they answered, and an email can't be taken back (D503).
+    ...(report.accident !== undefined ? { accident: accidentWithoutOutcome(report.accident) } : {}),
   };
   if (drawn) {
     section.map = {
@@ -676,12 +686,14 @@ export async function claimShare(
       subject: groupShareSubject(
         sections.map((s) => ({ name: s.lake, ...(s.subArea ? { subArea: s.subArea } : {}) })),
         title,
+        sections.some((s) => s.accident !== undefined),
       ),
       author: author.displayName.trim() || 'A skater',
       first: sharerFirstName(author),
       ...(title ? { title } : {}),
       ...(body ? { body } : {}),
       timeZone: 'America/New_York',
+      now,
       sections,
     },
   };

@@ -10,6 +10,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  accidentInputOf,
   openPostSheet,
   type PostSheet,
   postSheetForEdit,
@@ -21,12 +22,15 @@ import {
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
+import { withAccidentSpot, withoutAccidentRefs } from './accidentPin';
+import { markAccidentPublished, openAccident } from './accidentSheet';
 import { resolveCachedBody } from './bodyCache';
 import { convex } from './convex';
 import { getDraft, getTrack, saveImportedTrack } from './draftStore';
 import { getSuggestedSkateWindow } from './dwellTracker';
 import { getSheet } from './sheetStore';
 import { MARK_SKATE_SHEET_OPENED, stampOpenedSheet } from './skateSheetOpened';
+import { thinIceContextOf } from './thinIceView';
 import {
   ownRecordingDoor,
   SKATE_DOOR_READ_MS,
@@ -53,6 +57,8 @@ export interface DoorParams {
    * rather than parking it — the handler has set aside whatever was open already.
    */
   share?: string;
+  /** *Someone went through the ice* (D503), on any door that starts a report: `1`. */
+  accident?: string;
   /**
    * The opening's own stamp (`doorHref` mints it): the tab keeps its last params, so the same lake's
    * *Add a report* after a Post, or *Edit report* twice on one Report, would otherwise be the door
@@ -71,6 +77,7 @@ export function doorKey(p: DoorParams): string {
     p.activity && `activity:${p.activity}`,
     p.skate && `skate:${p.skate}`,
     p.body && `body:${p.body}`,
+    p.accident && 'accident',
     p.at && `at:${p.at}`,
   ]
     .filter(Boolean)
@@ -98,6 +105,20 @@ export async function openDoor(
   showPutInDefault: boolean | undefined,
   now: number,
 ): Promise<PostSheet | SkateDoorClosed | null> {
+  const opened = await openPlainDoor(params, showPutInDefault, now);
+  // The accident's door is the same door with its section open (D503), so what the lake, the track or
+  // the phone already knew is kept.
+  const starts = !params.edit && !params.share && !params.draft;
+  return params.accident && starts && opened !== null && !('closed' in opened)
+    ? openAccident(opened)
+    : opened;
+}
+
+async function openPlainDoor(
+  params: DoorParams,
+  showPutInDefault: boolean | undefined,
+  now: number,
+): Promise<PostSheet | SkateDoorClosed | null> {
   const showPutIn = resolveShowPutInDefault(showPutInDefault);
 
   if (params.edit) {
@@ -109,7 +130,9 @@ export async function openDoor(
     const body = await convex
       .query(api.waterBodies.get, { waterBodyId: report.waterBodyId })
       .catch(() => null);
-    return postSheetForEdit(
+    const thinIceContext = thinIceContextOf(report);
+    const spot = report.accident ? await accidentPinOf(report.hazardIdsCreated) : undefined;
+    const post = postSheetForEdit(
       {
         reportId: report._id,
         waterBodyId: report.waterBodyId,
@@ -126,6 +149,7 @@ export async function openDoor(
         ...(report.skateQuality !== undefined ? { skateQuality: report.skateQuality } : {}),
         ...(report.suitability !== undefined ? { suitability: report.suitability } : {}),
         ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
+        ...(thinIceContext !== undefined ? { thinIceContext } : {}),
         ...(report.snow !== undefined ? { snow: report.snow } : {}),
         ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
@@ -134,11 +158,17 @@ export async function openDoor(
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
         photoIds: report.photoIds,
         hazardIds: report.hazardIdsCreated,
+        ...(report.accident ? { accident: accidentInputOf(report.accident) } : {}),
       },
       words ? { postId: words.postId, title: words.title, body: words.body } : null,
       now,
       randomUUID,
     );
+    if (!report.accident) return post;
+    return markAccidentPublished({
+      ...post,
+      reports: post.reports.map((r) => ({ ...r, sheet: withAccidentSpot(r.sheet, spot) })),
+    });
   }
 
   // A share's report is built and set by the share handler; a door here only ever finds it open.
@@ -149,7 +179,8 @@ export async function openDoor(
 
   if (params.draft) {
     const draft = getDraft(params.draft);
-    return draft ? postSheetFromDraft(draft, now) : null;
+    const post = draft ? postSheetFromDraft(draft, now) : null;
+    return post === null ? null : withoutAccidentRefs(post);
   }
 
   if (params.track) {
@@ -228,6 +259,19 @@ export async function openDoor(
   // (`locateTabSheet`) — a GPS fix can take seconds, or never come on an emulator, and a page that
   // waits on it is a spinner where the sheet should be.
   return openPostSheet('page', { showPutIn }, now, randomUUID);
+}
+
+/** The published report's own pin for where they went in, so its section doesn't ask again (D503). */
+async function accidentPinOf(
+  hazardIds: readonly string[],
+): Promise<{ hazardId: string } | undefined> {
+  for (const hazardId of hazardIds) {
+    const hazard = await convex
+      .query(api.hazards.get, { hazardId: hazardId as Id<'hazards'> })
+      .catch(() => null);
+    if (hazard?.wentThroughAt !== undefined) return { hazardId };
+  }
+  return undefined;
 }
 
 /**

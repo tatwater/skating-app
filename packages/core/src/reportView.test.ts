@@ -12,7 +12,9 @@ import {
   SKATE_QUALITY_LABELS,
   SKY_LABELS,
   THICKNESS_METHOD_LABELS,
+  timeOnIce,
 } from './reportView';
+import { OBSERVED_FROM } from './types';
 import { inchesToCm } from './units';
 
 describe('humanizeEnum', () => {
@@ -79,13 +81,15 @@ describe('formatThicknessReading', () => {
     ).toBe('3 pokes, 3–4″ (poke test)');
   });
 
-  it('appends supportable / unsupportable as the skater’s word', () => {
+  it('says whether it held the skater, on its own when that is all there is', () => {
     expect(
       formatThicknessReading({ valueCm: inchesToCm(4), method: 'measured', supportable: true }),
-    ).toBe('4″ (measured), supportable');
+    ).toBe('4″ (measured), held');
     expect(formatThicknessReading({ method: 'poke', pokeCount: 2, supportable: false })).toBe(
-      '2 pokes (poke test), unsupportable',
+      '2 pokes (poke test), didn’t hold',
     );
+    expect(formatThicknessReading({ method: 'estimated', supportable: true })).toBe('Held');
+    expect(formatThicknessReading({ method: 'estimated', supportable: false })).toBe('Didn’t hold');
   });
 });
 
@@ -166,6 +170,22 @@ describe('formatSkateWindow', () => {
     const end = Date.UTC(2026, 0, 5, 16, 0);
     expect(formatSkateWindow(end, end)).toBeNull();
     expect(formatSkateWindow(end, end + 60_000)).toBeNull();
+  });
+});
+
+describe('timeOnIce', () => {
+  const end = Date.UTC(2026, 0, 5, 16, 0);
+  const times = { skateEndTime: end, skateStartTime: end - 90 * 60_000 };
+
+  it('is how long they were out, for a report from the ice or one that doesn’t say', () => {
+    expect(timeOnIce(times)).toBe('1h 30m');
+    expect(timeOnIce({ ...times, observedFrom: 'on_ice' })).toBe('1h 30m');
+    expect(timeOnIce({ skateEndTime: end })).toBeNull();
+  });
+
+  it('is never said of someone who wasn’t on it', () => {
+    for (const observedFrom of OBSERVED_FROM.filter((from) => from !== 'on_ice'))
+      expect(timeOnIce({ ...times, observedFrom })).toBeNull();
   });
 });
 

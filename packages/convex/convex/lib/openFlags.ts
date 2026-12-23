@@ -81,3 +81,21 @@ export async function flagBodyId(
       return null;
   }
 }
+
+/** Whether `targetId` has an open flag, for any reason: one indexed read a status. */
+export async function hasOpenFlag(
+  ctx: QueryCtx,
+  targetType: Doc<'contentFlags'>['targetType'],
+  targetId: string,
+): Promise<boolean> {
+  for (const status of OPEN_FLAG_STATUSES) {
+    const flag = await ctx.db
+      .query('contentFlags')
+      .withIndex('by_target_status_reason', (q) =>
+        q.eq('targetType', targetType).eq('targetId', targetId).eq('status', status),
+      )
+      .first();
+    if (flag) return true;
+  }
+  return false;
+}

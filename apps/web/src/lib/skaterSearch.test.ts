@@ -30,6 +30,13 @@ describe('skaterRootSearchSchema', () => {
     expect(skaterRootSearchSchema.parse({ post: 42 })).toEqual({});
     expect(skaterRootSearchSchema.parse({ post: '' })).toEqual({});
     expect(skaterRootSearchSchema.parse({ postBody: ['a'] })).toEqual({});
+    expect(skaterRootSearchSchema.parse({ post: 'new', postAccident: true })).toEqual({
+      post: 'new',
+      postAccident: true,
+    });
+    expect(skaterRootSearchSchema.parse({ post: 'new', postAccident: 'yes' })).toEqual({
+      post: 'new',
+    });
   });
 
   it('ignores unknown params so other routes can own their own', () => {

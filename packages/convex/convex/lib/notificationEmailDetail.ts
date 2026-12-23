@@ -27,11 +27,13 @@ import {
   notesExcerpt,
   type SkateQuality,
   standingOf,
+  type ThinIce,
 } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { townAtPoint } from '../adminAreas';
 import { publicAuthor } from './authorView';
+import { markFields } from './feedCards';
 import { DOC_MAX, ReadBudget } from './readBudget';
 import { isSeedProfile } from './seedPeople';
 
@@ -89,6 +91,10 @@ export interface EmailReport {
   /** The skate's end, as the feed card dates it. */
   at: number;
   quality?: SkateQuality;
+  /** The thin-ice warning, as the feed card has it (D502). */
+  thinIce?: ThinIce;
+  /** It says someone went through the ice (D503). */
+  wentThrough?: true;
   /** The card's notes excerpt. */
   quote?: string;
 }
@@ -222,6 +228,7 @@ async function emailReport(
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
     ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
+    ...markFields(r),
     ...(quote !== undefined ? { quote } : {}),
   };
 }

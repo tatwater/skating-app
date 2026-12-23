@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  accidentPinLine,
   confirmRequestPrompt,
   hazardTypeLabel,
   NO_ALERT_IS_NOT_ALL_CLEAR,
@@ -10,9 +11,10 @@ import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
-import { toProximityHazards } from '../lib/onIce';
+import { isLocalPin, toProximityHazards, withQueuedAccidentPins } from '../lib/onIce';
 import { dismissOnIceBanner, setOnIceHazards, useOnIceMode } from '../lib/onIceMode';
 import { useMapSelection } from './MapSelectionContext';
+import { useOfflineDrafts } from './OfflineDraftsContext';
 
 /**
  * On-ice alert banner (D54 Layers 1 + 2) — the *foreground* face of on-ice alerting.
@@ -48,7 +50,12 @@ export function HazardBanner() {
     api.hazards.listForBody,
     onIceWaterBodyId ? { waterBodyId: onIceWaterBodyId as Id<'waterBodies'> } : 'skip',
   );
-  const proximityHazards = useMemo(() => toProximityHazards(hazards ?? []), [hazards]);
+  // An accident's pin warns from the moment it is on this phone (D503), with or without signal.
+  const { hazardItems } = useOfflineDrafts();
+  const proximityHazards = useMemo(
+    () => withQueuedAccidentPins(toProximityHazards(hazards ?? []), hazardItems, onIceWaterBodyId),
+    [hazards, hazardItems, onIceWaterBodyId],
+  );
 
   // Push the lake's hazards into the shared store, which re-evaluates them against the last fix — so a
   // stationary skater whose lake finishes syncing, or near whom a hazard is freshly posted, still gets
@@ -86,19 +93,26 @@ export function HazardBanner() {
       <Text color={warning ? 'dangerForeground' : 'warningForeground'} fontWeight="700">
         {headline}
       </Text>
+      {banner.wentThroughAt !== undefined ? (
+        <Text color="dangerForeground">
+          {accidentPinLine(banner.wentThroughAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}
+        </Text>
+      ) : null}
 
       {warning ? (
         <XStack gap="2">
-          <Button
-            size="md"
-            flex={1}
-            onPress={() => {
-              dismissOnIceBanner();
-              router.navigate({ pathname: '/hazard/[id]', params: { id: banner.hazardId } });
-            }}
-          >
-            Show me
-          </Button>
+          {isLocalPin(banner.hazardId) ? null : (
+            <Button
+              size="md"
+              flex={1}
+              onPress={() => {
+                dismissOnIceBanner();
+                router.navigate({ pathname: '/hazard/[id]', params: { id: banner.hazardId } });
+              }}
+            >
+              Show me
+            </Button>
+          )}
           <Button size="md" variant="quiet" onPress={dismissOnIceBanner}>
             Dismiss
           </Button>

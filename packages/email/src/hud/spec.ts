@@ -44,6 +44,8 @@ export interface HudLakeReport {
   time: string;
   /** "GOOD", "FAIR": the overall rating's word. */
   rating?: string;
+  /** A warning the report carries, in the safety color: "Thin ice: 1.5″" (D502). */
+  mark?: string;
 }
 
 export interface HudLake {
@@ -88,7 +90,8 @@ export type HudBlock =
   | { kind: 'button'; label: string; href: string }
   /** A quieter link under a button: "Comment on Pat's post in the app". */
   | { kind: 'link'; label: string; href: string }
-  | { kind: 'caution'; text: string; tone?: HudTone }
+  /** `lead` is the caution's bold start: "Thin ice reported: 1.5″." before the rest of the line. */
+  | { kind: 'caution'; lead?: string; text: string; tone?: HudTone }
   /**
    * A list of rows under column heads: the season emails' lows. Each row is numbered in a mono lane,
    * its first cell in the sans face and its last in mono, right-aligned. `split` lays a long list out
@@ -101,6 +104,8 @@ export type HudBlock =
       where?: string;
       when: string;
       rating?: string;
+      /** A warning the report carries, as {@link HudLakeReport.mark}. */
+      mark?: string;
       quote?: string;
     }
   | { kind: 'lakes'; lakes: HudLake[] }
@@ -119,6 +124,19 @@ export type HudBlock =
   /** What a map shows, by its marks' colors, and a link to explore it on Gli. */
   | { kind: 'legend'; track?: string; hazards?: string; photos?: string; link?: HudLink };
 
+/**
+ * **What happened** (D503): someone went through the ice, in a red border. `title`, `lead` and `foot`
+ * are Gli's words; every row is what the author picked (`value`) or wrote (`note`), as typed. Only a
+ * group post carries one, so it isn't a {@link HudBlock}: no staff email crosses the scheduler with it.
+ */
+export interface HudStory {
+  kind: 'story';
+  title: string;
+  lead: string;
+  rows: { label: string; value?: string; note?: string }[];
+  foot: string;
+}
+
 /** The author's calls under a section head: "Pat's call" · NOT FOR BEGINNERS · FAIR. */
 export interface HudCalls {
   label: string;
@@ -126,6 +144,21 @@ export interface HudCalls {
   who?: string;
   /** How it skated: "Fair". */
   rating?: string;
+}
+
+/**
+ * A note of ours set under everything the email came to say and above its footer: small and gray, so
+ * it never competes with the sender's words. The group post's thin-ice text (D502).
+ */
+export interface HudAside {
+  /** Whose words these are, since the rest of the email is somebody else's: "Added by Gli". */
+  label?: string;
+  title: string;
+  /** Each drawn as one run: its heading in bold, then the rest. */
+  points: { heading: string; body: string }[];
+  /** Paragraphs after the points, `lead` the bold start of one. */
+  notes: { lead?: string; text: string }[];
+  links: HudLink[];
 }
 
 export interface HudFooter {
@@ -164,7 +197,9 @@ export interface HudSpec {
    * watch-recorded skate's device ("Garmin fēnix 8"). Only with a byline.
    */
   bylineTail?: string;
-  blocks: HudBlock[];
+  blocks: (HudBlock | HudStory)[];
+  /** Said once, after the blocks and before the footer, however many blocks it is about. */
+  aside?: HudAside;
   footer: HudFooter;
   /**
    * On dev, the amber banner and the host in the footer's mark (§4): the web app's host, so a reader

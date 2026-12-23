@@ -1,6 +1,7 @@
-import { type PostDraft, type PostSheet, postSheetForEdit } from '@skating/core';
+import { type PostDraft, type PostSheet, postSheetForEdit, sheetReducer } from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { spotOf, withSpot } from './accidentSpot';
 import { createSheetPhotoDb } from './sheetPhotoDb';
 import {
   setSheetPhotoDbForTests,
@@ -68,6 +69,29 @@ async function storedSheetWithPhotos(title = 'Half written') {
   await whenSheetPhotosSettled();
   return { post, reportId, onReport, inPool };
 }
+
+describe('the answers about thin ice', () => {
+  it('come back with a stored sheet', async () => {
+    const post = openSheet();
+    const thinIceContext = { reach: 'near_shore', company: 'with_others' } as const;
+    setSheet({
+      ...post,
+      dirty: true,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'setScalar',
+          key: 'thinIceContext',
+          value: thinIceContext,
+        }),
+      })),
+    });
+    await whenSheetPhotosSettled();
+    reloadPage('user_a');
+    const restored = await restoreStoredSheet(Date.now());
+    expect(restored?.sheet.reports[0]?.sheet.scalars.thinIceContext).toEqual(thinIceContext);
+  });
+});
 
 describe('photos reach IndexedDB', () => {
   it('stores each picked photo under its draft and its owner', async () => {
@@ -663,5 +687,48 @@ describe('a restore overtaken by events', () => {
     expect(fresh).not.toBe(overtaken);
     await expect(overtaken).resolves.toBeNull();
     expect((await fresh)?.sheet.title).toBe('Mine');
+  });
+});
+
+describe('a report kept for later', () => {
+  const edit = () =>
+    postSheetForEdit(
+      { reportId: 'r', waterBodyId: 'wb1', skateEndTime: Date.now(), photoIds: [] },
+      null,
+      Date.now(),
+      mint,
+    );
+
+  it('is still there, photos and all, after an edit of another report is opened and left', async () => {
+    const { onReport } = await storedSheetWithPhotos('Tell it tomorrow');
+    setSheet(edit());
+    updateSheet((p) => ({ ...p, title: 'Fixing the old one' }));
+    await pickPhoto({ pool: true });
+    await whenSheetPhotosSettled();
+    expect(readStoredSheet(Date.now())?.sheet.title).toBe('Tell it tomorrow');
+    setSheet(null);
+    await whenSheetPhotosSettled();
+    expect(fake.rows.has(onReport.id)).toBe(true);
+
+    reloadPage('user_a');
+    const restored = await restoreStoredSheet(Date.now());
+    expect(restored?.sheet.title).toBe('Tell it tomorrow');
+    expect(restored?.sheet.reports[0]?.photos.map((ph) => ph.id)).toEqual([onReport.id]);
+  });
+
+  it('goes when its own sheet is done with', async () => {
+    await storedSheetWithPhotos();
+    setSheet(null);
+    expect(readStoredSheet(Date.now())).toBeNull();
+  });
+
+  it('brings where someone went through back with the words', async () => {
+    const spot = { coord: { lat: 43.65, lng: -72.32 }, key: 'pin-1' };
+    const post = openSheet();
+    setSheet({ ...post, dirty: true, reports: post.reports.map((r) => withSpot(r, spot)) });
+    await whenSheetPhotosSettled();
+    reloadPage('user_a');
+    const restored = await restoreStoredSheet(Date.now());
+    expect(spotOf(restored?.sheet.reports[0] as PostSheet['reports'][number])).toEqual(spot);
   });
 });

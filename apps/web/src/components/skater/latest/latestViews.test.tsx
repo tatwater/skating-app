@@ -1,7 +1,7 @@
 import type { FeedCardData, FeedFilters } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { MID_QUERY } from '@/lib/usePhoneLayout';
+import { MID_QUERY, PHONE_QUERY } from '@/lib/usePhoneLayout';
 import { CARD_PAT } from '../panels/panelFixtures';
 import { polyfillAnimate } from '../panels/panelTestMocks';
 import { FeedColumn, type FeedColumnProps } from './FeedColumn';
@@ -514,6 +514,61 @@ describe('RecommendedStrip', () => {
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 
+  it('marks thin ice on the card and on each of the lake’s other reports', () => {
+    const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+    render(
+      <RecommendedStrip
+        bundles={[
+          {
+            waterBodyId: 'wb1',
+            cards: [
+              { ...REPORT, thinIce },
+              {
+                ...REPORT,
+                reportId: 'rep2',
+                thinIce: { underTwo: false, throughout: false, found: '2″' },
+              },
+            ],
+          },
+        ]}
+        now={NOW}
+        reportHref={String}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole('link', { name: /^Recommended: .*\. Thin ice: 1\.5″$/ });
+    expect(within(card).getByText('Thin ice: 1.5″')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Also from .*Thin ice: 2″$/ })).toBeInTheDocument();
+  });
+
+  it('marks a report where someone went through, on the card and the lake’s others', () => {
+    const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+    render(
+      <RecommendedStrip
+        bundles={[
+          {
+            waterBodyId: 'wb1',
+            cards: [
+              { ...REPORT, thinIce, wentThrough: true },
+              { ...REPORT, reportId: 'rep2', wentThrough: true },
+            ],
+          },
+        ]}
+        now={NOW}
+        reportHref={String}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole('link', {
+        name: /^Recommended: .*\. Went through the ice\. Thin ice: 1\.5″$/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /^Also from .*Went through the ice$/ }),
+    ).toBeInTheDocument();
+  });
+
   it('says one report, and leaves out a quality it was not given', () => {
     render(
       <RecommendedStrip
@@ -615,6 +670,47 @@ describe('MapBanner', () => {
 });
 
 describe('LatestFrame', () => {
+  it('leads with an accident at every width: over Recommended, or atop the feed (D503)', () => {
+    const original = window.matchMedia;
+    let on: string | null = null;
+    window.matchMedia = ((query: string) => ({
+      matches: query === on,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      for (const width of [null, MID_QUERY, PHONE_QUERY]) {
+        on = width;
+        const { unmount } = render(
+          <LatestFrame
+            filters={<p>f</p>}
+            feed={<p>the feed</p>}
+            accidents={<p>someone went through</p>}
+            recommended={<p>recommended</p>}
+            aside={<p>wanted</p>}
+          />,
+        );
+        const where =
+          width === null
+            ? screen.getByRole('complementary', { name: 'Recommended and wanted' })
+            : screen.getByRole('main', { name: 'Latest' });
+        const first = within(where).getByText('someone went through');
+        expect(screen.getAllByText('someone went through')).toHaveLength(1);
+        for (const later of ['the feed', 'recommended', 'wanted']) {
+          const node = within(where).queryByText(later);
+          if (node === null) continue;
+          expect(
+            first.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ).toBeTruthy();
+        }
+        unmount();
+      }
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('lays out three named columns, and makes the feed inert under an open report', () => {
     const { rerender } = render(
       <LatestFrame

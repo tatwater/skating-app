@@ -1,0 +1,87 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`a group post with no thin ice > sparse: the same bytes as before the warning > html 1`] = `"c37096d4e2192c673aad1d6a3e30be4790d3a2f03e6873826a96a67c34ccee6a"`;
+
+exports[`a group post with no thin ice > sparse: the same bytes as before the warning > text 1`] = `
+"GLI · SHARED FROM GLI
+WED 16 DEC 2026 · 07:15–08:40 EST
+
+Crystal Lake
+
+Pat Lacasse was on Crystal Lake on Wed, Dec 16, 7:15–8:40 am
+
+01 · CRYSTAL LAKE · 07:15–08:40
+
+Pat’s call: Not for beginners · Fair
+
+ICE TYPES:  Snow ice
+
+See Pat’s report on Crystal Lake: https://skate.report/report/k57db9
+
+————————————————————————————————
+
+Pat posted this from Gli and chose to share it here. This is one skater’s report from one outing. Ice changes fast, so check it yourself before you head out.
+
+GLI · SKATE.REPORT
+"
+`;
+
+exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"3707456e04b6b211fe8f866b2c009cc11d6213fb79476ec8c801fd16deca6f9f"`;
+
+exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > text 1`] = `
+"GLI · SHARED FROM GLI
+WED 16 DEC 2026 · 07:15–11:40 EST
+
+Crystal Lake and Mascoma Lake
+
+FIRST REAL DAY
+Pat Lacasse was on two lakes on Wed, Dec 16
+
+First real day on both. Crystal was solid but snowy along the east shore, so I moved on to Mascoma, which had black ice from the Shaker Bridge launch to the islands.
+
+01 · CRYSTAL LAKE · 07:15–08:40
+
+Pat’s call: Not for beginners · Fair
+
+[Map of Crystal Lake]
+
+On the map: 1 hazard
+Explore in Gli: https://skate.report/water/w-crystal
+
+ICE TYPES:  Snow ice
+SNOW:       2″ along the east shore
+PUT-IN:     Town beach, Enfield, NH
+
+See Pat’s report on Crystal Lake: https://skate.report/report/k57db9
+
+02 · MASCOMA LAKE · SOUTH · 09:40–11:40
+
+Pat’s call: Experienced only · Good
+
+[Map of Mascoma Lake with the skate’s track]
+
+On the map: Track 6.2 mi, 2 hazards, 5 photos
+Explore in Gli: https://skate.report/water/w-mascoma
+
+[01] Photo 1 on Mascoma Lake
+[02] Photo 2 on Mascoma Lake
+[03] Photo 3 on Mascoma Lake
++2 more
+
+ICE TYPES:  Black ice
+SURFACE:    Wind-roughened after noon
+THICKNESS:  5″ (measured)
+4″ (measured)
+SNOW:       A dusting
+WEATHER:    18°F, overcast, wind 8 mph NW
+PUT-IN:     Mascoma Lake Boat Launch, Enfield, NH
+
+See Pat’s report on Mascoma Lake: https://skate.report/report/k57dc2
+
+————————————————————————————————
+
+Pat posted this from Gli and chose to share it here. This is one skater’s report from one outing. Ice changes fast, so check it yourself before you head out.
+
+GLI · SKATE.REPORT
+"
+`;

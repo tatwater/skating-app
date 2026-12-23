@@ -14,6 +14,7 @@
 
 // ── B01-3: the Bodies library ──
 import {
+  ACCIDENT_STAFF_NEWS,
   ANALYTICS_ANSWERS,
   AUTH_EMAIL_KINDS,
   CLAIM_SOURCES,
@@ -183,6 +184,7 @@ import {
   seasonWatchSettings as seasonWatchSettingsValidator,
 } from './lib/seasonWatchValidators';
 import {
+  accident,
   bbox,
   boolFlags,
   decileBlock,
@@ -203,11 +205,20 @@ import {
   snow,
   subAreaMouth,
   supportContext,
+  thinIceContext,
   weatherSinceSummary,
 } from './lib/validators';
 
 /** Per-type notification toggles; keys single-sourced to mirror `notifications.type` 1:1 (D16). */
-const notificationPrefs = boolFlags(NOTIFICATION_PREF_KEYS);
+const notificationPrefs = v.object({
+  ...boolFlags(NOTIFICATION_PREF_KEYS).fields,
+  // Off by default (D502), and a profile from before it reads as off: absent is never a claim of
+  // experience, so there is nothing to backfill.
+  thinIceReport: v.optional(v.boolean()),
+  // On by default (D503), and a profile from before it reads as on (`recipientWants`), so there is
+  // nothing to backfill here either.
+  accidentReport: v.optional(v.boolean()),
+});
 
 /** A People chained job (`lib/peopleRuns.PEOPLE_JOBS`): its run row and its progress row alike. */
 const peopleJob = v.union(
@@ -3544,6 +3555,32 @@ export default defineSchema({
     suitability: v.optional(literals(SUITABILITIES)),
     iceThickness: v.optional(iceThickness),
     /**
+     * How the author was out there on ice under 2″ (D502): how far they went, what they had, whether
+     * anyone was with them. Every part is optional, and it is kept only while the report carries the
+     * thin-ice warning (`validateReportInput`).
+     */
+    thinIceContext: v.optional(thinIceContext),
+    // Someone went through the ice (D503). Its `outcome` never reaches a reader who isn't the author or staff.
+    accident: v.optional(accident),
+    // When its one alert was sent: what a second report of the same accident is checked against. This, the
+    // next and the staff mail's are kept if the section is removed, so putting it back tells nobody twice.
+    accidentAlertedAt: v.optional(v.number()),
+    // What that alert was about, as it went: an edit since doesn't change what people were told.
+    accidentAlertedFor: v.optional(
+      v.object({
+        at: v.optional(v.number()),
+        skateEndTime: v.number(),
+        subAreaId: v.optional(v.id('waterBodySubAreas')),
+      }),
+    ),
+    // When it was settled that no alert goes: another report's covered the accident, or it was a week old.
+    accidentAlertSkippedAt: v.optional(v.number()),
+    // When the section was last added, while its alert is undecided: only the decision lined up then counts.
+    accidentAddedAt: v.optional(v.number()),
+    // What staff were mailed about it: that it was posted, then badly hurt or died, once each however often
+    // the answer changes.
+    accidentStaffMailed: v.optional(v.array(literals(ACCIDENT_STAFF_NEWS))),
+    /**
      * Snow (A10 / D194): coverage, whether it mattered, drifts, a depth. The pre-A10 `snowCoverCm`
      * was backfilled into `snow.depthCm` and dropped; the mutation args still accept the number.
      */
@@ -3667,7 +3704,31 @@ export default defineSchema({
     // Whether any report names a put-in: a put-in placed by hand is removed by its undo only while
     // nothing hangs off it, and a report filed from it counts (B01-6b, D313). `eq()` only: the
     // field is optional, and an index on it is not sparse.
-    .index('by_put_in', ['putInId']),
+    .index('by_put_in', ['putInId'])
+    // The accident alerts already sent on one lake (D503), whatever became of the report. Read with a
+    // lower bound: the field is optional, and an absent value sorts first.
+    .index('by_water_body_accident_alerted', ['waterBodyId', 'accidentAlertedAt'])
+    // How many alerts one person's reports have sent lately.
+    .index('by_author_accident_alerted', ['authorId', 'accidentAlertedAt']),
+
+  /**
+   * **What may lead Latest** (D503): one row for each report of an accident recent enough to, until when.
+   * It only says where to look: every read goes back to the report (`lib/accidentNotices`), so one taken
+   * down, flagged, or with the section taken out isn't shown, and it holds no lake for a merge to move.
+   */
+  accidentNotices: defineTable({
+    reportId: v.id('reports'),
+    /** `accidentStripUntil`, from when the section was first added. */
+    expiresAt: v.number(),
+    /** When the section was first added. */
+    createdAt: v.number(),
+    /** Staff took it out of the strip, and off its lake's page. An edit doesn't bring it back. */
+    hiddenAt: v.optional(v.number()),
+    /** Written as it runs out, so a page left open is told (`accidents.endNotice`). Nothing reads it. */
+    endedAt: v.optional(v.number()),
+  })
+    .index('by_expires', ['expiresAt'])
+    .index('by_report', ['reportId']),
 
   /**
    * **A Post: the narrative, the photo set, the ordering, and one or more Reports** (A10 / D186).
@@ -3957,6 +4018,9 @@ export default defineSchema({
     // it the first time. Also carries a nudge dismissal forward when a moderator confirms the split.
     noMergeWith: v.optional(v.array(v.id('hazards'))),
     originReportId: v.optional(v.id('reports')), // set when drawn in-report or bundled later (D55)
+    // When someone went through the ice here (D503). The pin warns in full from the start; the story is
+    // the report's, read through `originReportId`.
+    wentThroughAt: v.optional(v.number()),
     description: v.optional(v.string()),
     // Ice hazards are intensely visual and hard to describe ("folded ridges are hard to see" is a
     // recurring cause of death), so photos are the highest-value aid for the next skater. Plural
@@ -6468,6 +6532,20 @@ export default defineSchema({
      * written before D258, which falls back to `createdAt`.
      */
     latestAt: v.optional(v.number()),
+    /**
+     * The reports a `favorite`, `great`, `thin` or `accident` row counts, the newest `REPORT_NOTICE_IDS` at most
+     * (D502): the flush reads them back, so whether the ice was thin is decided by what they say when
+     * the notice goes, not when it was queued. Absent on a digest's row (its email reads the reports
+     * themselves) and on one written before this.
+     */
+    reportIds: v.optional(v.array(v.id('reports'))),
+    /**
+     * A digest row's reports with the thin-ice warning (D502), newest first, `MARK_REPORT_IDS` at most, for
+     * the mark on its lake: several, so correcting one upward leaves the mark the others still earn.
+     */
+    thinReportIds: v.optional(v.array(v.id('reports'))),
+    /** A digest row's reports of an accident (D503), kept the same way, for the mark on its lake. */
+    accidentReportIds: v.optional(v.array(v.id('reports'))),
     count: v.number(), // how many events coalesced into this pending notification
     flushAfter: v.number(), // earliest delivery time (next 8pm for digest; debounce/settle otherwise)
     createdAt: v.number(),

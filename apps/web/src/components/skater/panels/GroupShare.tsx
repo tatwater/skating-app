@@ -11,6 +11,7 @@ import { Button } from '@/components/kit/button';
 import { toast } from '@/components/kit/toast';
 import { useShareDay } from '@/lib/shareDay';
 import { cn } from '@/lib/utils';
+import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { clockLabel, dayLabel } from './panelTime';
 
 /** What `groupShares.forPost` answers: the post's newest share, the offer for another, its lakes. */
@@ -32,6 +33,8 @@ export interface GroupShareState {
     allowed: boolean;
   } | null;
   lakes: number;
+  /** The post carries the thin-ice warning, so its email will too (D502). */
+  thinIce?: boolean;
 }
 
 /** "Sends your whole post, 2 lakes," — the count only, never the lakes' names. */
@@ -80,13 +83,15 @@ export function GroupShareView({
   onCancel: () => void;
 }) {
   const { share, offer, lakes } = state;
+  // Only while it has yet to go: a sent email said what the post did then.
+  const thinNote = state.thinIce ? ` ${THIN_ICE_EMAIL_NOTE}` : '';
   if (share?.status === 'waiting') {
     const names = offer?.groups.map((g) => g.name) ?? [];
     return (
       <ShareBox
         head="Sharing to a skating group"
         corner={`Goes at ${clockLabel(share.sendAfter)}`}
-        lede={`Sends ${wholePost(lakes)} in ${countdown(share.sendAfter - now)}. Until then you can cancel, and any edit goes out with it.`}
+        lede={`Sends ${wholePost(lakes)} in ${countdown(share.sendAfter - now)}. Until then you can cancel, and any edit goes out with it.${thinNote}`}
         facts={<ShareFacts groups={names} replyTo={offer?.replyTo ?? null} />}
         action={
           share.cancelable ? (
@@ -138,7 +143,7 @@ export function GroupShareView({
     <ShareBox
       head="Share to a skating group"
       corner={`${offer.left} left today`}
-      lede={`Sends ${wholePost(lakes)} to ${listsWords(offer.states, names.length)}. Replies come to you, not to Gli.`}
+      lede={`Sends ${wholePost(lakes)} to ${listsWords(offer.states, names.length)}. Replies come to you, not to Gli.${thinNote}`}
       facts={<ShareFacts groups={names} replyTo={offer.replyTo} change />}
       action={
         <Button

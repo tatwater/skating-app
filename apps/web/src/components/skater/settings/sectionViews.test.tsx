@@ -1,4 +1,8 @@
-import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from '@skating/core';
+import {
+  NOTIFICATION_PREF_DEFAULTS,
+  NOTIFICATION_PREF_KEYS,
+  NOTIFICATION_PREF_LABELS,
+} from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +11,7 @@ import { ChangeEmailView, type ChangeEmailViewProps } from './ChangeEmail';
 import { exportLine, formatBytes } from './DataSection';
 import { bandsLabel, HomeSection, type HomeSectionProps, travelDays } from './HomeSection';
 import {
+  accidentReach,
   emailEligible,
   NOTIFICATION_GROUPS,
   NotificationsSection,
@@ -42,6 +47,66 @@ describe('notifications', () => {
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
     expect(onPrefChange).toHaveBeenCalledWith('supportEmailReceived', true);
+  });
+
+  it('asks for thin ice in the person’s own words, off to start, within the digest’s drive', () => {
+    const onPrefChange = vi.fn();
+    const view = (thinIceReport: boolean) => (
+      <NotificationsSection
+        prefs={{ ...NOTIFICATION_PREF_DEFAULTS, thinIceReport }}
+        channels={{ push: true, email: true }}
+        allRadius={60}
+        greatRadius={undefined}
+        hasHome
+        onPrefChange={onPrefChange}
+        onRadiusChange={() => {}}
+        onChannelChange={() => {}}
+      />
+    );
+    const { rerender } = render(view(NOTIFICATION_PREF_DEFAULTS.thinIceReport));
+    const toggle = screen.getByRole('switch', { name: /^I’m experienced on thin ice\./ });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('combobox', { name: 'Within' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(onPrefChange).toHaveBeenCalledWith('thinIceReport', true);
+    rerender(view(true));
+    expect(screen.getByRole('combobox', { name: 'Within' })).toHaveTextContent('60 min');
+    expect(screen.getByText('Same as the digest')).toBeInTheDocument();
+    expect(emailEligible('thinIceReport')).toBe(false);
+  });
+
+  it('says someone going through is on, first among Nearby, and which distance it uses', () => {
+    const onPrefChange = vi.fn();
+    const view = (over: { on?: boolean; hasHome?: boolean; all?: number; great?: number }) => (
+      <NotificationsSection
+        prefs={{
+          ...NOTIFICATION_PREF_DEFAULTS,
+          accidentReport: over.on ?? NOTIFICATION_PREF_DEFAULTS.accidentReport,
+        }}
+        channels={{ push: true, email: true }}
+        allRadius={over.all}
+        greatRadius={over.great}
+        hasHome={over.hasHome ?? true}
+        onPrefChange={onPrefChange}
+        onRadiusChange={() => {}}
+        onChannelChange={() => {}}
+      />
+    );
+    const { rerender } = render(view({ all: 60, great: 90 }));
+    const toggle = screen.getByRole('switch', { name: NOTIFICATION_PREF_LABELS.accidentReport });
+    // Nobody chose it: unset is on.
+    expect(toggle).toBeChecked();
+    expect(screen.getByText(accidentReach(60, 90))).toHaveTextContent(/^Within 90 min/);
+    fireEvent.click(toggle);
+    expect(onPrefChange).toHaveBeenCalledWith('accidentReport', false);
+    rerender(view({}));
+    expect(screen.getByText(accidentReach(undefined, undefined))).toHaveTextContent(
+      /^Within 60 min/,
+    );
+    rerender(view({ hasHome: false }));
+    expect(document.querySelector('[data-slot="accident-reach"]')).toBeNull();
+    rerender(view({ on: false }));
+    expect(document.querySelector('[data-slot="accident-reach"]')).toBeNull();
   });
 
   it('knows which kinds come by email', () => {

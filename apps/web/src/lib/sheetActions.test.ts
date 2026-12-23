@@ -3,13 +3,18 @@ import {
   limitRefusal,
   openPostSheet,
   type PostSheet,
+  type SheetAction,
   sheetReducer,
   unplacePhotoByHand,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { startOnAccident } from '../components/skater/sheet/accidentModel';
 import { setReportBody } from '../components/skater/sheet/sheetModel';
+import { withSpot } from './accidentSpot';
+import { ACCIDENT_WEB_WORDS } from './accidentWords';
 import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
 import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
 import { postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
@@ -68,6 +73,32 @@ function filled(): PostSheet {
     ],
   };
 }
+
+/** The same Post on 1.5″, with the optional questions answered and a friendlier audience picked. */
+function filledThin(): PostSheet {
+  const post = filled();
+  const [first] = post.reports;
+  if (first === undefined) throw new Error('no report');
+  const actions: SheetAction[] = [
+    { type: 'select', field: 'suitability', key: 'beginner_friendly', value: 'beginner_friendly' },
+    {
+      type: 'select',
+      field: 'thickness',
+      key: 'reading:1',
+      value: { method: 'measured', valueCm: 3.81 },
+    },
+    {
+      type: 'setScalar',
+      key: 'thinIceContext',
+      value: { reach: 'near_shore', gear: ['ice_claws'], company: 'with_others' },
+    },
+  ];
+  return { ...post, reports: [{ ...first, sheet: actions.reduce(sheetReducer, first.sheet) }] };
+}
+const THIN_SENT = {
+  suitability: 'experienced_only',
+  thinIceContext: { reach: 'near_shore', gear: ['ice_claws'], company: 'with_others' },
+};
 
 interface Call {
   name: string;
@@ -658,6 +689,27 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
   });
 });
 
+describe('thin ice in what is sent (D502)', () => {
+  it('a new Post carries the answers, and the audience its readings allow', async () => {
+    const { client, find } = recorder({
+      'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
+    });
+    await postSheetOnWeb(client, filledThin(), NOW);
+    const args = find('posts:create')[0]?.args as { reports: unknown[] };
+    expect(args.reports[0]).toMatchObject(THIN_SENT);
+  });
+
+  it('a saved edit carries them too', async () => {
+    const { client, find } = recorder();
+    const post = filledThin();
+    await saveSheetEditOnWeb(client, {
+      ...post,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+    });
+    expect(find('reports:update')[0]?.args).toMatchObject(THIN_SENT);
+  });
+});
+
 describe('saveSheetEditOnWeb', () => {
   it('refuses a sheet that is not an edit', async () => {
     const { client } = recorder();
@@ -885,5 +937,108 @@ describe('postSheetOnWeb — a track placement on a hidden put-in (D478)', () =>
     await postSheetOnWeb(r.client, moved, NOW);
     expect(created(r)).toEqual([expect.objectContaining({ placeOnMap: false })]);
     expect(created(r)[0]?.coord).toBeUndefined();
+  });
+});
+
+describe('where someone went through (D503)', () => {
+  const posted = () => ({ postId: 'post-1', reportIds: ['rep-1'] });
+  /** The filled Post, with someone in the water at a picked spot. */
+  function withAccident(spot: { hazardId?: string } | null = {}): PostSheet {
+    const base = filled();
+    return {
+      ...base,
+      reports: base.reports.map((r) => {
+        const told = {
+          ...r,
+          sheet: sheetReducer(r.sheet, {
+            type: 'setScalar',
+            key: 'accident',
+            value: { who: ['me'], at: NOW - 120_000, whyWeak: ['current'] },
+          }),
+        };
+        return spot === null
+          ? told
+          : withSpot(told, { coord: { lat: 43.65, lng: -72.32 }, key: mint(), ...spot });
+      }),
+    };
+  }
+  const sentReport = (find: ReturnType<typeof recorder>['find']) =>
+    (find('posts:create')[0]?.args as { reports: Record<string, unknown>[] } | undefined)
+      ?.reports[0];
+
+  it('goes on the map first, and the report takes that pin', async () => {
+    const { client, calls, find } = recorder({
+      'hazards:create': () => 'h-1',
+      'posts:create': posted,
+    });
+    const outcome = await postSheetOnWeb(client, withAccident(), NOW);
+    expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+    const order = calls.map((c) => c.name).filter((n) => /^(hazards|posts):create$/.test(n));
+    expect(order).toEqual(['hazards:create', 'posts:create']);
+    expect(find('hazards:create')[0]?.args).toMatchObject({ wentThroughAt: NOW - 120_000 });
+    expect(sentReport(find)).toMatchObject({
+      accident: { who: ['me'], whyWeak: ['current'] },
+      attachHazardIds: ['h-1'],
+    });
+  });
+
+  it('is only picked up when it’s on the map already, never drawn again', async () => {
+    const { client, find } = recorder({ 'posts:create': posted });
+    await postSheetOnWeb(client, withAccident({ hazardId: 'h-out' }), NOW);
+    expect(find('hazards:create')).toHaveLength(0);
+    expect(sentReport(find)?.attachHazardIds).toEqual(['h-out']);
+  });
+
+  it('is nothing at all when none was picked', async () => {
+    const { client, find } = recorder({ 'posts:create': posted });
+    await postSheetOnWeb(client, withAccident(null), NOW);
+    expect(find('hazards:create')).toHaveLength(0);
+    expect(sentReport(find)).not.toHaveProperty('attachHazardIds');
+  });
+
+  it('refused, it never holds the story back, and they’re told', async () => {
+    const { client, find } = recorder({
+      'hazards:create': () => {
+        throw new ConvexError('Not on this lake');
+      },
+      'posts:create': posted,
+    });
+    const outcome = await postSheetOnWeb(client, withAccident(), NOW);
+    expect(outcome).toMatchObject({ kind: 'posted', notice: ACCIDENT_WEB_WORDS.pinLeftOff });
+    expect(sentReport(find)).not.toHaveProperty('attachHazardIds');
+  });
+
+  it('with the connection gone, keeps both to try again together', async () => {
+    const { client, find } = recorder({
+      'hazards:create': () => {
+        throw new TypeError('Failed to fetch');
+      },
+      'posts:create': posted,
+    });
+    const outcome = await postSheetOnWeb(client, withAccident(), NOW);
+    expect(outcome.kind).toBe('refused');
+    expect(find('posts:create')).toHaveLength(0);
+  });
+
+  it('an edit hands the report the pin it put up, and takes the section off when it’s gone', async () => {
+    const edit = (post: PostSheet): PostSheet => ({
+      ...post,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+    });
+    const { client, find } = recorder();
+    await saveSheetEditOnWeb(client, edit(withAccident()), ['h-1']);
+    expect(find('reports:update')[0]?.args).toMatchObject({
+      accident: { who: ['me'] },
+      attachHazardIds: ['h-1'],
+    });
+    const told = withAccident(null);
+    const off = {
+      ...told,
+      reports: told.reports.map((r) => ({ ...r, sheet: startOnAccident(r.sheet, false) })),
+    };
+    await saveSheetEditOnWeb(client, edit(off));
+    // Said as gone, since an edit that said nothing would keep it.
+    expect(find('reports:update')[1]?.args).toMatchObject({ accident: null });
+    expect(find('reports:update')[1]?.args).not.toHaveProperty('attachHazardIds');
   });
 });

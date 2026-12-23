@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCIDENT_QUESTIONS,
   applyDraftMapClick,
   CAPTURE_OFFLINE_WORDS,
   type CapturedHazardOutcome,
@@ -30,6 +31,7 @@ import {
   offersShoreBand,
   photosNearPoint,
   pointDraftForType,
+  polygonBBox,
   relativeWhen,
   resizeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
@@ -46,6 +48,13 @@ import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Pressable } from 'react-native';
 import { Button, H4, Paragraph, ScrollView, Text, useTheme, XStack, YStack } from 'tamagui';
+import {
+  type AccidentAsk,
+  draftForAsk,
+  takeAccidentAsk,
+  useAccidentAsk,
+} from '../lib/accidentDraw';
+import { keepDrawnSpot } from '../lib/accidentPinActions';
 import { cachedBodyPolygon } from '../lib/bodyCache';
 import { deleteDraftPhotoFiles, persistDraftPhoto } from '../lib/draftPhotos';
 import { deleteHazardItem, getHazardItem, saveHazardItem } from '../lib/draftStore';
@@ -100,6 +109,8 @@ export function HazardCapture() {
     hazardCaptureNonce,
     hazardShoreTaps,
     setHazardShoreTaps,
+    focus,
+    setFocus,
   } = useMapSelection();
 
   const [picking, setPicking] = useState(false);
@@ -252,6 +263,68 @@ export function HazardCapture() {
     // lake — would drop its pin at the canceled photo. It and the attached-photo ids end here.
     prefillCoord.current = null;
     setSuggestedAdded([]);
+    setAccident(null);
+  }
+
+  /**
+   * **The accident section's spot** (D503): the same draw, asked for by the report sheet, which holds
+   * the type and gets the shape back. No type picker, no fix (they are home, or on shore, or should be
+   * off that ice), no photos and no nudge; *Done* files nothing, since the section has its own button
+   * for that. The ask names its lake, so this works before the lake loads, or with no signal.
+   */
+  const asked = useAccidentAsk();
+  const [accident, setAccident] = useState<AccidentAsk | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the ask is the trigger; `reset` is a new function every render.
+  useEffect(() => {
+    if (asked === null) return;
+    const ask = takeAccidentAsk();
+    if (ask === null) return;
+    reset();
+    const draft = draftForAsk(ask);
+    setAccident(ask);
+    setCapturedBodyId(ask.waterBodyId ?? null);
+    setHazardDraftType(ask.type);
+    setHazardDraft(draft);
+    setHazardDropMode(ask.shape === undefined);
+    fromSheet.current = true;
+  }, [asked]);
+  // The lake, from the phone's own copy, while nothing else has framed the map. Online the lake page
+  // does it too, and to the same place.
+  useEffect(() => {
+    if (accident?.waterBodyId === undefined || focus !== null) return;
+    const polygon = cachedBodyPolygon(accident.waterBodyId);
+    if (!polygon) return;
+    const bounds = polygonBBox(polygon);
+    setFocus({
+      lat: (bounds.minLat + bounds.maxLat) / 2,
+      lng: (bounds.minLng + bounds.maxLng) / 2,
+      bounds,
+    });
+  }, [accident, focus, setFocus]);
+  // The sheet was closed, or the section taken off, while the map was up: nothing wants the spot.
+  const wanted =
+    accident === null ||
+    openSheet?.reports.some(
+      (r) => r.id === accident.reportId && r.sheet.scalars.accident !== undefined,
+    ) === true;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reset` is a new function every render.
+  useEffect(() => {
+    if (!wanted) reset();
+  }, [wanted]);
+
+  function keepSpot() {
+    const shape = hazardDraft ? draftToShape(hazardDraft) : null;
+    if (!accident || !shape) return;
+    keepDrawnSpot(accident.reportId, shape);
+    resetDraftState();
+    returnToSheet();
+  }
+
+  /** *Cancel* goes back to the sheet that asked, with the spot as it was. */
+  function cancel() {
+    const back = accident !== null;
+    reset();
+    if (back) router.navigate('/report');
   }
 
   /** Back to the sheet that asked for this pin (the bundle prompt will offer it, D55). */
@@ -663,7 +736,9 @@ export function HazardCapture() {
   // `capturedBodyId` is part of this so Done can never be enabled when `post()` would bail on a
   // missing lake — the button being tappable must guarantee the tap actually files something.
   const postable =
-    hazardDraft !== null && draftToShape(hazardDraft) !== null && capturedBodyId !== null;
+    hazardDraft !== null &&
+    draftToShape(hazardDraft) !== null &&
+    (capturedBodyId !== null || accident !== null);
   const otherTypes = HAZARD_TYPES.filter(
     (t) => !(HAZARD_TYPE_PRESETS as readonly string[]).includes(t),
   );
@@ -789,11 +864,11 @@ export function HazardCapture() {
         >
           <XStack justifyContent="space-between" alignItems="center">
             <Text color="foreground" fontWeight="700">
-              {HAZARD_TYPE_LABELS[hazardDraftType]}
+              {accident ? ACCIDENT_QUESTIONS.where : HAZARD_TYPE_LABELS[hazardDraftType]}
             </Text>
             {/* Not while it sends (B07): the queue's copy names these photo files, and Cancel would
                 delete them under it, leaving a hazard that can never upload them. */}
-            <Button size="sm" variant="quiet" disabled={saving} onPress={reset}>
+            <Button size="sm" variant="quiet" disabled={saving} onPress={cancel}>
               Cancel
             </Button>
           </XStack>
@@ -839,6 +914,10 @@ export function HazardCapture() {
             <Paragraph color="foregroundMuted" fontSize={13}>
               {placements} {placements === 1 ? 'point' : 'points'} — tap Trace and add at least one
               more, or go back to Just a spot.
+            </Paragraph>
+          ) : accident && !isLine && !isArea ? (
+            <Paragraph color="foregroundMuted" fontSize={13}>
+              {ACCIDENT_QUESTIONS.whereHint}
             </Paragraph>
           ) : hazardDropMode ? (
             <Paragraph color="foregroundMuted" fontSize={13}>
@@ -901,7 +980,7 @@ export function HazardCapture() {
               ridges are hard to see" is a recurring cause of death (research §2/§6) — so a picture is
               the highest-value thing one skater leaves the next. Encouraged, plural, and entirely
               skippable: the pin is already valid without one. */}
-          {nearby.length > 0 ? (
+          {nearby.length > 0 && !accident ? (
             <YStack gap="1-5">
               <Text
                 color="foregroundMuted"
@@ -977,9 +1056,11 @@ export function HazardCapture() {
             >
               {banding ? 'Re-pick' : isLine ? 'Trace' : isArea ? 'Draw' : 'Move'}
             </Button>
-            <Button size="lg" disabled={addingPhotos || saving} onPress={addPhotos}>
-              {addingPhotos ? 'Adding…' : photos.length > 0 ? '📷 Add another' : '📷 Photo'}
-            </Button>
+            {accident ? null : (
+              <Button size="lg" disabled={addingPhotos || saving} onPress={addPhotos}>
+                {addingPhotos ? 'Adding…' : photos.length > 0 ? '📷 Add another' : '📷 Photo'}
+              </Button>
+            )}
             {(isLine || (isArea && !banding)) && placements > 0 ? (
               <Button size="lg" onPress={() => setHazardDraft(undoDraftPlacement(hazardDraft))}>
                 {isLine ? 'Undo point' : 'Undo corner'}
@@ -1107,7 +1188,7 @@ export function HazardCapture() {
               color={postable ? 'primaryForeground' : undefined}
               opacity={postable ? 1 : 0.5}
               disabled={!postable || saving}
-              onPress={() => post()}
+              onPress={() => (accident ? keepSpot() : post())}
             >
               {saving ? 'Posting…' : 'Done'}
             </Button>

@@ -97,7 +97,7 @@ export function FeedCard({
         card.durationLabel || legCredit ? (
           <Text color="foregroundMuted" fontSize={13}>
             {[
-              card.durationLabel ? `skated ${card.durationLabel}` : null,
+              card.durationLabel ? `on the ice ${card.durationLabel}` : null,
               legCredit ? recordedOn(legCredit) : null,
             ]
               .filter(Boolean)
@@ -119,22 +119,28 @@ export function FeedCard({
           {card.blocked ? <BlockedChip /> : null}
           {card.durationLabel ? (
             <Text color="foregroundMuted" fontSize={13}>
-              · skated {card.durationLabel}
+              · on the ice {card.durationLabel}
             </Text>
           ) : null}
         </XStack>
       )}
 
-      {card.suitabilityLabel ||
+      {card.accidentLabel ||
+      card.suitabilityLabel ||
+      card.thinIceLabel ||
       card.qualityLabel ||
       card.vantageLabel ||
       card.sightingLabels.length > 0 ||
       chips.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
+          {/* Someone went through (D503): first, whatever else the report says. */}
+          {card.accidentLabel ? <Badge tone="danger">{card.accidentLabel}</Badge> : null}
           {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment. */}
           {card.suitabilityLabel ? (
             <Badge tone={card.isDontGo ? 'danger' : 'solid'}>{card.suitabilityLabel}</Badge>
           ) : null}
+          {/* The thin-ice mark (D502), before "Great": the surface can be wonderful and the risk high. */}
+          {card.thinIceLabel ? <Badge tone="warning">{card.thinIceLabel}</Badge> : null}
           {card.qualityLabel ? <Badge tone="solid">{card.qualityLabel}</Badge> : null}
           {/* Provenance a reader needs (D191): only off the ice, where it changes how a chip reads. */}
           {card.vantageLabel ? <Badge>{card.vantageLabel}</Badge> : null}

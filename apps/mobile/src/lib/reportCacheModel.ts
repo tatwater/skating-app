@@ -10,6 +10,7 @@
  */
 
 import type { FeedCardData } from '@skating/core';
+import { withThinIce } from './thinIceView';
 
 /** Keep the N most-recently-cached reports (LRU by `cachedAt`) — bounds the on-device footprint. */
 export const MAX_CACHED_REPORTS = 200;
@@ -35,7 +36,7 @@ export function toCachedRow(data: FeedCardData, cachedAt: number): CachedReportR
 /**
  * Parse a cache row back into a `FeedCardData`, or `null` if the blob is corrupt / not an object.
  * Defensive: a schema change or a truncated write must never crash the offline read path — a bad row
- * is simply skipped.
+ * is simply skipped. A card saved before cards carried the thin-ice warning (D502) gets it here.
  */
 export function fromCachedRow(row: Pick<CachedReportRow, 'data'>): FeedCardData | null {
   try {
@@ -43,7 +44,7 @@ export function fromCachedRow(row: Pick<CachedReportRow, 'data'>): FeedCardData 
     if (!parsed || typeof parsed !== 'object') return null;
     const card = parsed as FeedCardData;
     if (typeof card.reportId !== 'string' || typeof card.waterBodyId !== 'string') return null;
-    return card;
+    return withThinIce(card);
   } catch {
     return null;
   }

@@ -11,7 +11,6 @@ import {
   groupShareSubject,
   holdsShareSlot,
   listWords,
-  possessive,
   type ShareGroupCandidate,
   shareGroupsFor,
   sharerFirstName,
@@ -20,6 +19,7 @@ import {
   stateWords,
   trackMiles,
 } from './groupShare';
+import { possessive } from './profile';
 
 describe('the window and the day', () => {
   test('a share waits ten minutes', () => {
@@ -248,6 +248,57 @@ describe('a report’s words', () => {
     expect(groupShareFacts({ iceTypes: ['black_ice'] })).toEqual([
       { label: 'Ice types', value: 'Black ice' },
     ]);
+  });
+});
+
+describe('a report on thin ice', () => {
+  const thickness = (facts: ReturnType<typeof groupShareFacts>) =>
+    facts.find((f) => f.label === 'Thickness');
+
+  test('says held or didn’t hold, how much was tested and where, and how they went about it', () => {
+    const facts = groupShareFacts(
+      {
+        iceThickness: {
+          readings: [
+            { valueCm: 3.81, method: 'measured', supportable: true, where: { sector: 'N' } },
+            { method: 'estimated', supportable: false, where: { subAreaId: 'bay1' } },
+          ],
+        },
+        thinIceContext: { reach: 'near_shore', company: 'with_others', gear: ['ice_claws'] },
+        snow: { depthCm: 1 },
+      },
+      { bay1: 'Loon Cove' },
+    );
+    expect(facts.map((f) => f.label)).toEqual(['Thickness', 'Approach', 'Snow']);
+    expect(thickness(facts)).toEqual({
+      label: 'Thickness',
+      value: '1.5″ (measured), held, north end\nDidn’t hold, Loon Cove',
+      sub: '2 readings, north end and Loon Cove',
+    });
+    expect(facts[1]?.value).toBe('Stayed near shore · with others · had ice claws');
+  });
+
+  test('a poke reading keeps its count, and leaves the approach out when nothing was said', () => {
+    const facts = groupShareFacts({
+      iceThickness: { readings: [{ method: 'poke', pokeCount: 2 }], scope: 'at_spot' },
+      thinIceContext: {},
+    });
+    expect(facts).toEqual([
+      { label: 'Thickness', value: '2 pokes (poke test)', sub: '1 reading, at one spot' },
+    ]);
+  });
+
+  test('with no thin ice, the facts are what they were before the warning', () => {
+    expect(
+      groupShareFacts({
+        iceThickness: {
+          readings: [{ valueCm: 12.7, method: 'measured', where: { sector: 'N' } }],
+          scope: 'everywhere_tested',
+        },
+        // Never stored without a thin reading; if one were, it still says nothing here.
+        thinIceContext: { reach: 'skated_it' },
+      }),
+    ).toEqual([{ label: 'Thickness', value: '5″ (measured)' }]);
   });
 });
 

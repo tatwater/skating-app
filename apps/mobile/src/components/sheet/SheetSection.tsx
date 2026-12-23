@@ -41,7 +41,8 @@ export function SheetSection({
       <XStack
         alignItems="center"
         gap={9}
-        height={40}
+        minHeight={40}
+        paddingVertical={4}
         paddingHorizontal={12}
         opacity="press:0.7"
         onPress={onToggle}
@@ -87,6 +88,7 @@ export function Eyebrow({
       letterSpacing={1.4}
       textTransform="uppercase"
       fontWeight="500"
+      flexShrink={1}
     >
       {children}
     </Text>
@@ -202,7 +204,7 @@ export function QuestionBlock({
         <XStack flex={1} />
         {extra}
         <XStack
-          height={24}
+          minHeight={24}
           paddingHorizontal={9}
           alignItems="center"
           borderRadius="xs"

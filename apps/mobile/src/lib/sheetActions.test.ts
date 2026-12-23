@@ -29,15 +29,19 @@ vi.mock('../components/photoPipeline', () => ({ uploadToStorage: async () => 'st
 vi.mock('./draftPhotos', () => ({ isPersistedUri: () => true, persistDraftPhoto: vi.fn() }));
 vi.mock('./draftStore', () => ({
   getDraft: () => null,
+  getHazardItem: () => null,
+  deleteHazardItem: vi.fn(),
   saveDraft: vi.fn(),
   saveHazardItem: vi.fn(),
 }));
 vi.mock('./flushService', () => ({
   flushDrafts: vi.fn(async () => {}),
   isDraftFlushing: () => false,
+  isHazardSending: () => false,
+  sendCapturedHazard: vi.fn(),
   takeFlushResult: () => undefined,
 }));
-vi.mock('./sheetStore', () => ({ updateSheet: vi.fn() }));
+vi.mock('./sheetStore', () => ({ getSheet: () => null, updateSheet: vi.fn() }));
 vi.mock('./trackPoints', () => ({ phonePlacementKnown: () => undefined }));
 
 import { saveSheetEdit } from './sheetActions';

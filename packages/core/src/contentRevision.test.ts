@@ -16,7 +16,7 @@ describe('describeRevisionValue', () => {
         readings: [{ method: 'measured', valueCm: 10.16, supportable: true }],
         scope: 'at_spot',
       }),
-    ).toBe('4″ (measured), supportable — at spot');
+    ).toBe('4″ (measured), held — at spot');
   });
 
   it('names a located chip with where it was', () => {
@@ -55,6 +55,27 @@ describe('describeRevisionValue', () => {
       describeRevisionValue('snow', { coverage: 'patches', depthCm: 5, impediment: undefined }),
     ).toBe('coverage: patches, depth cm: 5');
     expect(describeRevisionValue('snow', {})).toBeNull();
+  });
+
+  it('reads the thin-ice answers as readers see them (D502)', () => {
+    expect(
+      describeRevisionValue('thinIceContext', {
+        reach: 'near_shore',
+        gear: ['ice_claws', 'throw_rope'],
+        company: 'with_others',
+      }),
+    ).toBe('Stayed near shore · with others · had ice claws, throw rope');
+    expect(describeRevisionValue('thinIceContext', { gear: [] })).toBeNull();
+    // What they had with them says nothing about the ice, so changing it is not a changed claim.
+    expect(
+      diffContentBlocks({ thinIceContext: { reach: 'stepped_on' } }, { thinIceContext: undefined }),
+    ).toEqual([
+      expect.objectContaining({
+        label: 'How they were out there',
+        before: 'Stepped on it',
+        claim: false,
+      }),
+    ]);
   });
 
   it('leaves the author’s own prose alone — the underscores are the enums’, not the writing’s', () => {

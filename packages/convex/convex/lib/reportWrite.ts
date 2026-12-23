@@ -18,6 +18,7 @@
  */
 
 import {
+  accidentToStore,
   CONDITION_SOURCES,
   CORROBORATION_MAX_PER_REPORT,
   CORROBORATION_WINDOW_MS,
@@ -72,6 +73,9 @@ import {
 } from '../hazards';
 import { enqueueReportNotifications } from '../notifications';
 import { resolveReportSubAreas, stampCandidates } from '../subAreas';
+import { noteAccident } from './accidentAlerts';
+import { syncAccidentNotice } from './accidentNotices';
+import { claimFoldedMarks, followAccident } from './accidentPins';
 import { assertCanPostHazards, assertCanPostReports, requireContributor } from './auth';
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
@@ -91,7 +95,15 @@ import { seedSideOf } from './seedPeople';
 import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
-import { chipInput, iceThickness, latLng, literals, snow } from './validators';
+import {
+  accidentInput,
+  chipInput,
+  iceThickness,
+  latLng,
+  literals,
+  snow,
+  thinIceContext,
+} from './validators';
 
 /** Editable report content, shared by `create` and `update` args (the schema mirrors these). */
 export const reportContent = {
@@ -115,6 +127,11 @@ export const reportContent = {
   skateQuality: v.optional(literals(SKATE_QUALITIES)),
   suitability: v.optional(literals(SUITABILITIES)),
   iceThickness: v.optional(iceThickness),
+  // The optional answers under 2″ (D502). Absent from a client that predates them.
+  thinIceContext: v.optional(thinIceContext),
+  // Someone went through the ice (D503). On an edit, absent leaves it alone (an older app doesn't know
+  // it is there) and `null` removes it.
+  accident: v.optional(v.union(accidentInput, v.null())),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
   // `snow.depthCm` and refuses two depths that disagree. Both stay accepted forever (see `iceTypes`).
   snow: v.optional(snow),
@@ -156,6 +173,8 @@ export function toReportInput(
     skateQuality?: ReportInput['skateQuality'];
     suitability?: ReportInput['suitability'];
     iceThickness?: ReportInput['iceThickness'];
+    thinIceContext?: ReportInput['thinIceContext'];
+    accident?: ReportInput['accident'];
     snow?: ReportInput['snow'];
     snowCoverCm?: number;
     conditions?: ReportInput['conditions'];
@@ -178,6 +197,8 @@ export function toReportInput(
     skateQuality: args.skateQuality,
     suitability: args.suitability,
     iceThickness: args.iceThickness,
+    thinIceContext: args.thinIceContext,
+    accident: args.accident,
     snow: args.snow,
     snowCoverCm: args.snowCoverCm,
     conditions: args.conditions,
@@ -394,6 +415,55 @@ async function sentPinsToAttach(
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
+/** An idempotency key is a UUID, with a short suffix at most; a longer one isn't a key any client mints. */
+export const IDEMPOTENCY_KEY_MAX_CHARS = 200;
+function assertKeyLength(key: string): void {
+  if (key.length > IDEMPOTENCY_KEY_MAX_CHARS) throw new ConvexError('Idempotency key too long');
+}
+
+/**
+ * Attach the author's own pins to a Report already posted: a spot put on the map from the sheet while
+ * editing it (D503) belongs to it like one posted with it. Held to what a create holds its own to: the
+ * author's own pins on this lake, visible and on no other Report, any other left as it is; the permission
+ * to post hazards; and the same cap, which counts the ones the Report has. An id already on it changes
+ * nothing. Answers the pins it took.
+ */
+export async function attachHazardsOnEdit(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  report: Pick<Doc<'reports'>, '_id' | 'waterBodyId' | 'hazardIdsCreated'>,
+  ids: readonly Id<'hazards'>[],
+): Promise<Id<'hazards'>[]> {
+  // Bounded before any id is read, as a create's list is (B07).
+  if (ids.length > HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD)
+    throw new ConvexError('Too many hazards for one report');
+  const has = new Set(report.hazardIdsCreated);
+  const sent = [...new Set(ids)];
+  const fresh: Id<'hazards'>[] = [];
+  for (const id of sent) {
+    if (!has.has(id) && (await ctx.db.get(id))?.originReportId !== report._id) fresh.push(id);
+  }
+  if (fresh.length > 0) {
+    assertCanPostHazards(profile);
+    if (has.size + fresh.length > HAZARD_MAX_PER_REPORT)
+      throw new ConvexError('Too many hazards for one report');
+  }
+  const attached = await attachHazardsToReport(
+    ctx,
+    fresh,
+    report._id,
+    profile._id,
+    report.waterBodyId,
+  );
+  // All of them: a pin dropped just now can have been folded into one the Report already has.
+  await claimFoldedMarks(ctx, sent, {
+    _id: report._id,
+    authorId: profile._id,
+    waterBodyId: report.waterBodyId,
+  });
+  return attached;
+}
+
 /**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
@@ -422,6 +492,7 @@ export async function createReportRow(
   // by the Post's key before this runs; a Report key that already exists here is a second Post
   // trying to claim a Report the first one wrote, and is refused rather than shared.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('reports')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))
@@ -548,6 +619,8 @@ export async function createReportRow(
     ...(n.skateQuality !== undefined ? { skateQuality: n.skateQuality } : {}),
     ...(n.suitability !== undefined ? { suitability: n.suitability } : {}),
     ...(n.iceThickness !== undefined ? { iceThickness: n.iceThickness } : {}),
+    ...(n.thinIceContext !== undefined ? { thinIceContext: n.thinIceContext } : {}),
+    ...(n.accident !== undefined ? { accident: accidentToStore(n.accident, undefined, now) } : {}),
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),
@@ -574,10 +647,17 @@ export async function createReportRow(
   // at a tombstone; and it is deduped, because two hazards drawn in one report can be judged the same
   // thing, in which case the report created one hazard and should say so.
   const createdHazardIds: Id<'hazards'>[] = [];
-  for (const hazard of args.hazards ?? []) {
+  // A pin drawn here that marks where someone went through says when the report says (D503), and nothing
+  // without the section: the mark is the report's word.
+  const wentThroughAt = n.accident === undefined ? undefined : (n.accident.at ?? n.skateEndTime);
+  for (const { wentThroughAt: marked, ...hazard } of args.hazards ?? []) {
     const hazardId = await insertHazard(
       ctx,
-      { ...hazard, waterBodyId: body._id },
+      {
+        ...hazard,
+        waterBodyId: body._id,
+        ...(marked !== undefined && wentThroughAt !== undefined ? { wentThroughAt } : {}),
+      },
       profile._id,
       now,
       reportId,
@@ -593,6 +673,13 @@ export async function createReportRow(
     profile._id,
     body._id,
   );
+  // A pin already on the map takes the report's time too, now it belongs to one (D503).
+  await claimFoldedMarks(ctx, attachHazardIds, {
+    _id: reportId,
+    authorId: profile._id,
+    waterBodyId: body._id,
+  });
+  if (n.accident !== undefined) await followAccident(ctx, reportId, wentThroughAt, now);
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
@@ -691,6 +778,9 @@ export async function createReportRow(
   // Fan out Phase-04 notification candidates (favorites / nearby digest / great nearby) into the
   // coalescing queue — the cron flushes them (decision #4).
   await enqueueReportNotifications(ctx, inserted, settled);
+  // Someone went through the ice (D503): its place above Latest, its own alert, and staff told at once.
+  await syncAccidentNotice(ctx, inserted, true, now);
+  await noteAccident(ctx, inserted, profile, settled, now);
 
   // Conditions auto-fill (Phase 10 / §7a): when the reporter left conditions blank, schedule a
   // post-insert action to pull the weather AT the skate time (a mutation can't fetch). A user-entered
@@ -773,6 +863,7 @@ export async function createPost(
   // concurrent double-flush via OCC — the second call's index read conflicts with the first's
   // insert and retries, then finds the row here.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('posts')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))

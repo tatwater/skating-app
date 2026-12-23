@@ -12,6 +12,7 @@ import {
   REPORT_MAX_PHOTOS,
   REPORT_MAX_READINGS,
   REPORT_NOTES_MAX_CHARS,
+  REPORT_WIND_DIR_MAX_CHARS,
   type ReportInput,
   reportPhotosRefusal,
   SIGHTING_FROM_ICE_MESSAGE,
@@ -260,6 +261,14 @@ describe('validateReportInput — thickness readings (D22)', () => {
     expect(fieldsOf(base({ iceThickness: { readings: [{ method: 'measured' }] } }))).toContain(
       'iceThickness.readings[0]',
     );
+    // *No number* with nothing said of it either: the way out is in the words, not only the fault.
+    const blank = validateReportInput(
+      base({ iceThickness: { readings: [{ method: 'estimated' }] } }),
+      { now: NOW },
+    );
+    expect(blank.ok ? [] : blank.errors.map((e) => e.message)).toEqual([
+      'add a number, a range or whether it held you, or remove the reading',
+    ]);
   });
 
   it('rejects an invalid reading coord', () => {
@@ -797,6 +806,35 @@ describe('the caps on a Report’s lists (B07)', () => {
     expect(validateReportInput(base({ surfaceTags: glass(1, padded) }), CTX).ok).toBe(true);
   });
 
+  it('a reading’s note is capped as a chip’s is, and an edit may keep a longer one it holds', () => {
+    const noted = (...lengths: number[]) => ({
+      readings: lengths.map((n) => ({
+        method: 'measured' as const,
+        valueCm: 10,
+        note: ` ${'x'.repeat(n)} `,
+      })),
+    });
+    const max = REPORT_CHIP_NOTE_MAX_CHARS;
+    expect(validateReportInput(base({ iceThickness: noted(max, max) }), CTX).ok).toBe(true);
+    expect(fieldsOf(base({ iceThickness: noted(max, max + 1) }))).toEqual([
+      'iceThickness.readings[1].note',
+    ]);
+    const held = capsHeldBy({ iceThickness: noted(max + 9) });
+    expect(held.chipNotes.readings).toEqual([max + 9]);
+    const edit = (...lengths: number[]) =>
+      validateReportInput(base({ iceThickness: noted(...lengths) }), { now: NOW, held }).ok;
+    expect(edit(4, max + 9)).toBe(true);
+    expect(edit(max + 10)).toBe(false);
+    expect(edit(max + 9, max + 1)).toBe(false);
+  });
+
+  it('a wind direction is letters, not prose', () => {
+    expect(validateReportInput(base({ conditions: { windDir: 'NNW' } }), CTX).ok).toBe(true);
+    expect(
+      fieldsOf(base({ conditions: { windDir: 'x'.repeat(REPORT_WIND_DIR_MAX_CHARS + 1) } })),
+    ).toEqual(['conditions.windDir']);
+  });
+
   it('photos: at the cap is fine, one past says how many to keep', () => {
     expect(reportPhotosRefusal(REPORT_MAX_PHOTOS)).toBeNull();
     expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 1)).toBe(
@@ -840,6 +878,7 @@ describe('the caps on a Report’s lists (B07)', () => {
           sightings: [],
           iceTypes: [long(20).length, long(10).length],
           surfaceTags: [long(50).length],
+          readings: [],
         },
         notes: REPORT_NOTES_MAX_CHARS + 7,
       });

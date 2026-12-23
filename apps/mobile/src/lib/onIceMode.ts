@@ -20,6 +20,7 @@
  */
 
 import {
+  accidentPinLine,
   type DirectionalFix,
   hazardTypeLabel,
   NO_ALERT_IS_NOT_ALL_CLEAR,
@@ -36,6 +37,8 @@ import {
   advanceOnIceSession,
   dismissBanner,
   emptyAlertSession,
+  handOverSentPins,
+  isLocalPin,
   type RealertCadence,
   type SessionAlert,
 } from './onIce';
@@ -133,6 +136,7 @@ export function ingestOnIceFix(fix: DirectionalFix): void {
  * both directions of that are wrong. Alerting is never a browsing question.
  */
 export function setOnIceHazards(next: readonly ProximityHazard[]): void {
+  session = handOverSentPins(session, hazards, next);
   hazards = next;
   if (lastFix) ingestOnIceFix(lastFix);
   else emit();
@@ -206,15 +210,22 @@ async function fireHazardNotification(alert: SessionAlert): Promise<void> {
     // The tap lands pre-focused on the "is it still there?" confirm control (`action: 'confirm'`), so
     // the CTA names *reporting the hazard's presence* — never a bare "got it" acknowledgement. A
     // confirmed hazard asks whether it's still there; an unconfirmed one asks whether it's there at all.
+    // Where someone went through (D503) it says that instead, and asks nothing: the day is the news,
+    // and "is it still there?" would send someone over to look.
     const ask =
-      alert.kind === 'warning'
-        ? 'Tap to view — is it still there?'
-        : 'Tap to check — can you see it?';
+      alert.wentThroughAt !== undefined
+        ? accidentPinLine(alert.wentThroughAt, Intl.DateTimeFormat().resolvedOptions().timeZone)
+        : alert.kind === 'warning'
+          ? 'Tap to view — is it still there?'
+          : 'Tap to check — can you see it?';
     await Notifications.scheduleNotificationAsync({
       content: {
         title,
         body: `${lead}${ask} ${NO_ALERT_IS_NOT_ALL_CLEAR}`,
-        data: { hazardId: alert.hazardId, action: 'confirm' } satisfies HazardNotificationData,
+        // A pin this phone hasn't sent yet has no page to open.
+        data: isLocalPin(alert.hazardId)
+          ? {}
+          : ({ hazardId: alert.hazardId, action: 'confirm' } satisfies HazardNotificationData),
       },
       trigger: null,
     });

@@ -46,6 +46,7 @@ export function notificationMark(view: NotificationView): NotificationMark {
       return view.kind === 'thumb'
         ? { kind: 'person', name: view.actors.names[0] ?? 'Someone' }
         : { kind: 'icon', icon: 'report' };
+    case 'accident_report':
     case 'hazard_confirmation':
       return { kind: 'icon', icon: 'hazard', tone: 'bad' };
     case 'activity_detected':
@@ -61,6 +62,11 @@ export function notificationMark(view: NotificationView): NotificationMark {
       return { kind: 'icon', icon: view.about === 'accessAlert' ? 'flag' : 'report' };
     case 'favorite_report':
     case 'great_report_nearby':
+    case 'thin_ice_report':
+      // Thin ice wears the hazard's mark, whichever way it reached them; the words beside it say why.
+      return view.thinIce
+        ? { kind: 'icon', icon: 'hazard', tone: 'bad' }
+        : { kind: 'icon', icon: 'report' };
     case 'nearby_report_digest':
       return { kind: 'icon', icon: 'report' };
     case 'support_email_received':

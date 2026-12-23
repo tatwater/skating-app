@@ -20,6 +20,7 @@
  * Nothing here is a claim about the ice (D3): a share carries what the skater wrote.
  */
 
+import { ACCIDENT_SUBJECT_PREFIX } from './accident';
 import { haversineMeters } from './geometry';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
@@ -37,6 +38,13 @@ import {
 } from './reportView';
 import { cleanHeaderText } from './supportEmail/headers';
 import {
+  type ThinIceContext,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
+} from './thinIce';
+import {
   HAZARD_TYPE_LABELS,
   type HazardType,
   type ObservedFrom,
@@ -44,7 +52,7 @@ import {
   type SkateQuality,
   type Suitability,
 } from './types';
-import { describeWhere, whereCoversBody } from './where';
+import { describeWhere, type Where, whereCoversBody } from './where';
 import { dayKeyIn } from './zonedTime';
 
 /** How long a share waits before it sends, so the skater can still cancel it. */
@@ -171,9 +179,14 @@ export const GROUP_SHARE_SUBJECT_MAX = 200;
  * One lake: "Mascoma Lake, North Bay · Title" (the sub-area only when the report has one); two:
  * "Mascoma Lake and Crystal Lake · Title"; three or more: "Mascoma Lake, Crystal Lake and 1 more ·
  * Title"; no title, the lakes alone. A lake skated twice is named once. Clean of line breaks and
- * control characters, within {@link GROUP_SHARE_SUBJECT_MAX}.
+ * control characters, within {@link GROUP_SHARE_SUBJECT_MAX}. When someone went through the ice on any
+ * of them it starts "Accident report: " (D503), because many people read only the subject.
  */
-export function groupShareSubject(lakes: readonly ShareSubjectLake[], title?: string): string {
+export function groupShareSubject(
+  lakes: readonly ShareSubjectLake[],
+  title?: string,
+  accident = false,
+): string {
   const names: string[] = [];
   for (const lake of lakes) {
     const name = cleanHeaderText(lake.name, GROUP_SHARE_SUBJECT_MAX);
@@ -188,7 +201,10 @@ export function groupShareSubject(lakes: readonly ShareSubjectLake[], title?: st
   else where = `${names[0]}, ${names[1]} and ${names.length - 2} more`;
   const words = cleanHeaderText(title ?? '', GROUP_SHARE_SUBJECT_MAX);
   const subject = where === '' ? words : words === '' ? where : `${where} · ${words}`;
-  return cleanHeaderText(subject, GROUP_SHARE_SUBJECT_MAX);
+  return cleanHeaderText(
+    `${accident ? ACCIDENT_SUBJECT_PREFIX : ''}${subject}`,
+    GROUP_SHARE_SUBJECT_MAX,
+  );
 }
 
 /** The longest name a sender line carries before " via Gli". */
@@ -227,11 +243,6 @@ export function sharerFirstName(
   return first === '' ? 'the skater' : first;
 }
 
-/** "Pat's", "James'" (a name ending in s takes the bare apostrophe). */
-export function possessive(name: string): string {
-  return /s$/i.test(name) ? `${name}’` : `${name}’s`;
-}
-
 // ── A report's words, as the email gives them ───────────────────────────────────────────────────
 
 /** One row of a section's facts: the email's `HudFact`, without the styling it never uses here. */
@@ -240,6 +251,8 @@ export interface ShareFact {
   value: string;
   /** Quieter words after the value, with their leading space: the chip's own note (" after noon"). */
   note?: string;
+  /** A smaller line under the value: how many readings the thickness rests on, and where. */
+  sub?: string;
 }
 
 /** What a report's section reads, as stored: every field optional but the chips. */
@@ -248,7 +261,12 @@ export interface ShareReportWords {
   sightings?: readonly ChipInput<Sighting>[];
   iceTypes?: readonly ChipInput<string>[];
   surfaceTags?: readonly ChipInput<string>[];
-  iceThickness?: { readings: readonly ThicknessReading[] };
+  iceThickness?: {
+    readings: readonly (ThicknessReading & { where?: Where })[];
+    scope?: 'everywhere_tested' | 'at_spot';
+  };
+  /** How the author was out there, asked under 2″ (D502). */
+  thinIceContext?: ThinIceContext;
   snow?: Snow;
   conditions?: ReportConditions;
   /** The put-in's name, town and state, already resolved under the privacy rule ("Shaker Bridge launch, Enfield, NH"). */
@@ -327,6 +345,9 @@ function chipFact(
  * its own line, the snow, the weather, the hazards (only when no map shows them), the put-in. A
  * field the report left blank is left out, so a sparse report reads as one line or none. The
  * author's words throughout, never ours about the ice (D3).
+ *
+ * On thin ice (D502) the thickness also says how much was tested and where, and a row says how the
+ * author went about it. A report with no thin ice reads exactly as it did before the warning.
  */
 export function groupShareFacts(
   words: ShareReportWords,
@@ -350,10 +371,21 @@ export function groupShareFacts(
   );
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
   push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
+  const thin = thinIceOf(words.iceThickness) !== null;
+  // On thin ice each reading says where it was: which spot gave way is the thing to know.
   const readings = (words.iceThickness?.readings ?? [])
-    .map((r) => formatThicknessReading(r))
+    .map((r) => (thin ? thicknessReadingLine(r, bayNames) : formatThicknessReading(r)))
     .filter((r): r is string => r !== null);
-  if (readings.length > 0) push({ label: 'Thickness', value: readings.join('\n') });
+  if (readings.length > 0) {
+    const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;
+    push({
+      label: 'Thickness',
+      value: readings.join('\n'),
+      ...(tested !== null ? { sub: tested } : {}),
+    });
+  }
+  const approach = thin ? thinIceContextLine(words.thinIceContext) : null;
+  if (approach !== null) push({ label: 'Approach', value: approach });
   if (words.snow) {
     const snow = describeSnow(words.snow);
     if (snow !== null) push({ label: 'Snow', value: snow });

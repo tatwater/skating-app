@@ -1,15 +1,16 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCIDENT_COMMENT_NOTE,
   describeLocatedChip,
   describeSighting,
   describeSnow,
+  endIsAccidentTime,
+  formatCardDay,
   formatConditions,
   formatLocationLine,
   formatSeason,
   formatSkateTime,
-  formatSkateWindow,
-  formatThicknessReading,
   isLeaving,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -18,6 +19,11 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
+  timeOnIce,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
@@ -25,14 +31,18 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
+import { accidentStory } from '../lib/accidentView';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { thinIceContextOf } from '../lib/thinIceView';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
+import { AccidentMark, AccidentStorySection, useAccidentTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
 import { BlockedChip, FlagControl } from './SafetyControls';
+import { ThinIceBanner } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
 import { TrustAvatar } from './TrustDisplay';
 import { WeatherStrip } from './WeatherStrip';
@@ -116,6 +126,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     return () => setTrackPath(null);
   }, [track, setTrackPath]);
 
+  const accidentZone = useAccidentTimeZone(report?.accident ? report.waterBodyId : undefined);
+
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
     return (
@@ -131,7 +143,16 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const authorName = author?.displayName;
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const isOwn = me?._id === report.authorId;
+  const accident = accidentStory(report, {
+    authorName: author?.deleted ? undefined : authorName,
+    timeZone: accidentZone,
+    now: Date.now(),
+  });
   const readings = report.iceThickness?.readings ?? [];
+  // This report's own readings only: a Post over several lakes warns on the one that was thin.
+  const thinIce = thinIceOf(report.iceThickness);
+  const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
+  const contextLine = thinIceContextLine(thinIceContextOf(report));
   const snow = report.snow ? describeSnow(report.snow) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = [
@@ -160,10 +181,13 @@ export function ReportDetail({ reportId }: { reportId: string }) {
             : 'Report'}
         </H4>
         <Text color="foregroundMuted">
-          Off the ice {formatSkateTime(report.skateEndTime)}
+          {/* The only time given may be when someone went in, and *What happened* says that (D503). */}
+          {endIsAccidentTime(report)
+            ? formatCardDay(report.skateEndTime, accidentZone)
+            : `Off the ice ${formatSkateTime(report.skateEndTime)}`}
           {(() => {
-            const duration = formatSkateWindow(report.skateEndTime, report.skateStartTime);
-            return duration ? ` · skated ${duration}` : '';
+            const duration = timeOnIce(report);
+            return duration ? ` · on the ice ${duration}` : '';
           })()}
           {/* A past season still resolves by permalink — a link or an old notification must not 404
               (D63) — and says which winter it is from, because an old report rendering exactly like
@@ -190,15 +214,21 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         ) : null}
       </YStack>
 
+      {/* The thin-ice warning (D502), above everything the author said. */}
+      {thinIce ? <ThinIceBanner thin={thinIce} /> : null}
+
       {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment;
           then the vantage when it was not the ice (D191), and what the author saw rather than
           skated, each where it was (D210). */}
-      {report.suitability ||
+      {accident ||
+      report.suitability ||
       report.skateQuality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
       sightingLines.length > 0 ||
       report.conflicting ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
+          {/* Someone went through (D503): ahead of all of it. */}
+          {accident ? <AccidentMark /> : null}
           {report.suitability ? (
             <Badge tone={report.suitability === 'dont_go' ? 'danger' : 'solid'}>
               {SUITABILITY_LABELS[report.suitability]}
@@ -215,6 +245,15 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           ))}
           {report.conflicting ? <Badge>Conflicting reports</Badge> : null}
         </XStack>
+      ) : null}
+
+      {accident ? (
+        <AccidentStorySection
+          story={accident}
+          reportId={report._id}
+          rescue={report.accident?.rescue?.text}
+          canEdit={isOwn && report.moderationStatus === 'visible' && !isLeaving(me)}
+        />
       ) : null}
 
       {/* The words this Report was posted with (A10 / D186) — the author's, over the data. */}
@@ -256,7 +295,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         <Section label="Thickness">
           <YStack gap="0-5">
             {readings.map((reading, i) => {
-              const formatted = formatThicknessReading(reading);
+              const formatted = thicknessReadingLine(reading, report.bayNames);
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
                 <Text key={i} color="foreground">
@@ -264,6 +303,17 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 </Text>
               ) : null;
             })}
+            {/* How little the figures may stand for, then how the author was out there (D502). */}
+            {testedLine ? (
+              <Text color="foregroundMuted" fontSize={13}>
+                {testedLine}
+              </Text>
+            ) : null}
+            {contextLine ? (
+              <Text color="foregroundMuted" fontSize={13}>
+                {contextLine}
+              </Text>
+            ) : null}
           </YStack>
         </Section>
       ) : null}
@@ -458,7 +508,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         </XStack>
       ) : null}
 
-      <Comments reportId={report._id} />
+      <Comments reportId={report._id} note={accident ? ACCIDENT_COMMENT_NOTE : undefined} />
     </YStack>
   );
 }

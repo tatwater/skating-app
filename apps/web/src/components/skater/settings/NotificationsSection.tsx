@@ -34,7 +34,13 @@ export const NOTIFICATION_GROUPS: { title: string; end?: string; keys: Notificat
   },
   // The support-email notice (B06, D432): in-app only, so no email mark. The boards predate it.
   { title: 'Support', keys: ['supportEmailReceived'] },
-  { title: 'Nearby', end: 'From your home', keys: ['nearbyReportDigest', 'greatReportNearby'] },
+  // Someone going through (D503) leads: on unless it's turned off, and a favorite at any distance.
+  // Thin ice (D502) last, so it is never the first thing offered; it covers favorites too, as it says.
+  {
+    title: 'Nearby',
+    end: 'From your home',
+    keys: ['accidentReport', 'nearbyReportDigest', 'greatReportNearby', 'thinIceReport'],
+  },
 ];
 
 const TYPE_FOR = Object.fromEntries(
@@ -72,6 +78,17 @@ const NOTES: Partial<Record<NotificationPrefKey, string>> = {
   activityDetected: 'From the mobile app',
 };
 
+/** How far an accident alert reaches past the favorites: the farther distance picked here, else an hour. */
+export function accidentReach(
+  allRadius: number | undefined,
+  greatRadius: number | undefined,
+): string {
+  const picked = Math.max(allRadius ?? 0, greatRadius ?? 0);
+  return picked > 0
+    ? `Within ${picked} min, the farthest you’ve picked below. A favorite counts at any distance.`
+    : 'Within 60 min, unless you pick a distance below. A favorite counts at any distance.';
+}
+
 export interface NotificationsSectionProps {
   prefs: Record<NotificationPrefKey, boolean>;
   channels: ChannelPrefs;
@@ -107,7 +124,14 @@ export function NotificationsSection(props: NotificationsSectionProps) {
                 badge={emailEligible(key) ? <EmailMark /> : undefined}
                 explainer={NOTES[key]}
                 extra={
-                  key === 'nearbyReportDigest' && prefs[key] ? (
+                  key === 'accidentReport' && prefs[key] && props.hasHome ? (
+                    <span
+                      data-slot="accident-reach"
+                      className="text-assist text-fg2 leading-[1.45]"
+                    >
+                      {accidentReach(props.allRadius, props.greatRadius)}
+                    </span>
+                  ) : key === 'nearbyReportDigest' && prefs[key] ? (
                     <Within
                       value={props.allRadius}
                       onChange={(m) => props.onRadiusChange('all', m)}
@@ -117,6 +141,12 @@ export function NotificationsSection(props: NotificationsSectionProps) {
                       value={props.greatRadius}
                       onChange={(m) => props.onRadiusChange('great', m)}
                       note="At least as far as the digest"
+                    />
+                  ) : key === 'thinIceReport' && prefs[key] ? (
+                    <Within
+                      value={props.allRadius}
+                      onChange={(m) => props.onRadiusChange('all', m)}
+                      note="Same as the digest"
                     />
                   ) : undefined
                 }

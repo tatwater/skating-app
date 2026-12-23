@@ -1,3 +1,4 @@
+import { ACCIDENT_READ, accidentPinLine } from '@skating/core';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
@@ -227,6 +228,36 @@ describe('HazardPanel', () => {
     expect(screen.getByText(/nobody else has confirmed it yet/)).toBeInTheDocument();
     // An archived marker fetches no weather.
     expect(panelFakes.actions.get('weather:getWeatherSinceForBody')).toBeUndefined();
+  });
+
+  it('says someone went in here, first, with the way to the report that tells it (D503)', async () => {
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    seed({
+      wentThroughAt: now - 2 * DAY,
+      wentThroughReportId: 'r-told',
+      originReportId: 'r-other',
+    });
+    renderPanel();
+    expect(
+      await screen.findByText(accidentPinLine(now - 2 * DAY, 'America/New_York')),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: ACCIDENT_READ })).toHaveAttribute(
+      'href',
+      '/report/r-told',
+    );
+  });
+
+  it('says it with no link when the pin went up without a report, and nothing on any other pin', async () => {
+    fakes.queries.set('waterBodies:timeZone', null);
+    seed({ wentThroughAt: now - 2 * DAY });
+    const { unmount } = renderPanel();
+    expect(await screen.findByText(/^Someone went through the ice here/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: ACCIDENT_READ })).toBeNull();
+    unmount();
+    seed();
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Open water / lead' });
+    expect(screen.queryByText(/went through/)).toBeNull();
   });
 
   it('says the healing note for a healing hazard', async () => {

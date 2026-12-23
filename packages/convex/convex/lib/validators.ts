@@ -8,6 +8,10 @@
  */
 
 import {
+  ACCIDENT_EXITS,
+  ACCIDENT_OUTCOMES,
+  ACCIDENT_REASONS,
+  ACCIDENT_WHO,
   HAZARD_LIFECYCLE_PHASES,
   IMAGE_NOT_KEPT_REASONS,
   KEPT_IMAGE_TYPES,
@@ -17,6 +21,9 @@ import {
   SNOW_IMPEDIMENTS,
   THICKNESS_METHODS,
   THICKNESS_SCOPES,
+  THIN_ICE_COMPANIES,
+  THIN_ICE_GEAR,
+  THIN_ICE_REACHES,
   WHERE_EXTENTS,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -236,6 +243,39 @@ export const thicknessReading = v.object({
 export const iceThickness = v.object({
   readings: v.array(thicknessReading),
   scope: v.optional(literals(THICKNESS_SCOPES)),
+});
+
+/**
+ * How the author was out there, asked when a reading is under 2″ and always optional (D502, core's
+ * `ThinIceContext`). The core validator drops it from a report without the thin-ice warning.
+ */
+export const thinIceContext = v.object({
+  reach: v.optional(literals(THIN_ICE_REACHES)),
+  gear: v.optional(v.array(literals(THIN_ICE_GEAR))),
+  company: v.optional(literals(THIN_ICE_COMPANIES)),
+});
+
+const accidentAnswers = {
+  who: v.array(literals(ACCIDENT_WHO)),
+  at: v.optional(v.number()),
+  outcome: v.optional(literals(ACCIDENT_OUTCOMES)),
+  whyWeak: v.optional(v.array(literals(ACCIDENT_REASONS))),
+  whyNote: v.optional(v.string()),
+  gotOut: v.optional(v.array(literals(ACCIDENT_EXITS))),
+  gotOutNote: v.optional(v.string()),
+};
+
+/** Someone went through the ice (D503), as a client sends it: core's `AccidentInput`. */
+export const accidentInput = v.object({ ...accidentAnswers, rescue: v.optional(v.string()) });
+
+/**
+ * As stored: core's `Accident`. `outcome` is for the author and staff, and leaves every other read
+ * (`accidentForReaders`) unless a moderator set `outcomeShown`, which no client can send.
+ */
+export const accident = v.object({
+  ...accidentAnswers,
+  rescue: v.optional(v.object({ text: v.string(), updatedAt: v.number() })),
+  outcomeShown: v.optional(v.literal(true)),
 });
 
 /** Axis-aligned bounding box — the cheap prefilter before precise Turf tests (D5). */

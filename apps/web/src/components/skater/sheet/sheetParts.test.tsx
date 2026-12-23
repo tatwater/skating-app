@@ -24,6 +24,7 @@ import { dayStartOf } from './reportCalendar';
 import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
+import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -120,6 +121,38 @@ describe('SheetWords — the words and photos', () => {
     render(<Probe />);
     expect(post).toMatchObject({ title: 'Morey, first ice', body: 'Glass.', dirty: true });
     expect(document.querySelector('[data-slot="sheet-words"]')).toHaveClass('ph-no-capture');
+  });
+
+  it('nudges under the story: a promise always, a figure only when one lake could be meant', () => {
+    vi.useFakeTimers();
+    try {
+      const one = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
+      setSheet(one);
+      render(<Connected />);
+      const story = screen.getByRole('textbox', { name: 'How was it?' });
+      fireEvent.change(story, {
+        target: { value: 'About 1.5" at the ramp. Should be good to go tomorrow.' },
+      });
+      act(() => vi.advanceTimersByTime(NUDGE_DEBOUNCE_MS));
+      expect(screen.getByText(/can sound like a promise/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: NUDGE_ADD }));
+      expect(story).toHaveFocus();
+      expect(screen.getByText(NUDGE_ADDED)).toBeInTheDocument();
+
+      const two = openPostSheet('body', { waterBodyId: 'b2', bodyName: 'Halls' }, NOW, mint);
+      act(() =>
+        setSheet({
+          ...one,
+          body: 'About 1.5" at the ramp. Should be good to go tomorrow.',
+          reports: [...one.reports, ...two.reports],
+        }),
+      );
+      act(() => vi.advanceTimersByTime(NUDGE_DEBOUNCE_MS));
+      expect(screen.getByText(/can sound like a promise/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: NUDGE_ADD })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('adds photos from the device and counts them', async () => {
@@ -454,11 +487,15 @@ describe('ReportHazardButton — the stacked hazard’s mount point (5.10)', () 
 });
 
 describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
-  function Panel({ sunset }: { sunset?: number }) {
+  function Panel({ sunset, wentIn = false }: { sunset?: number; wentIn?: boolean }) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
       idempotencyKey: 'k1',
-      sheet: { ...emptySheet(Date.now(), 'b1'), collapsed: { ...emptySheet(0).collapsed } },
+      sheet: {
+        ...emptySheet(Date.now(), 'b1'),
+        collapsed: { ...emptySheet(0).collapsed },
+        ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
+      },
       photos: [],
       keptPhotoIds: [],
       bundleCandidateIds: [],
@@ -509,6 +546,12 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('preselects nothing once someone went through: that time stands for this one (D503)', () => {
+    coarsePointer();
+    render(<Panel wentIn />);
+    expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
   });
 
   it('under a finger, preselects the minute in daylight, and moves the end to the day picked', async () => {

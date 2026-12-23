@@ -1,6 +1,7 @@
 import { GROUP_SHARE_WINDOW_MS, listWords } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import { CheckboxRow } from '@/components/kit/checkbox';
+import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 
 /** What `groupShares.sheetOffer` answers for the lakes on the sheet. */
 export interface SheetShareOffer {
@@ -24,17 +25,20 @@ export function sheetShares(offer: SheetShareOffer | null | undefined, ticked: b
 /**
  * **"Also share to N groups"** (9.7, 9.8): one box above the sheet's foot, unticked each time the
  * sheet opens. Ticked, the post goes to the groups ten minutes after it lands, and *Post* reads
- * *Post and share*.
+ * *Post and share*. A post with a thin-ice reading says the email will say so (D502).
  */
 export function SheetShare({
   offer,
   checked,
   disabled,
+  thinIce = false,
   onCheckedChange,
 }: {
   offer: SheetShareOffer;
   checked: boolean;
   disabled: boolean;
+  /** One of the post's reports carries the thin-ice warning. */
+  thinIce?: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
   const names = offer.groups.map((g) => g.name);
@@ -42,6 +46,9 @@ export function SheetShare({
   const full = offer.left <= 0;
   const on = checked && !full;
   const minutes = GROUP_SHARE_WINDOW_MS / 60_000;
+  const goes = on
+    ? `Your whole post goes to ${lists} ${minutes} minutes after you post, so you can still cancel it.`
+    : `Emails your whole post to ${lists}.`;
   return (
     <div
       data-slot="sheet-share"
@@ -63,9 +70,9 @@ export function SheetShare({
         description={
           full
             ? 'You’ve shared three posts today. You can share again tomorrow.'
-            : on
-              ? `Your whole post goes to ${lists} ${minutes} minutes after you post, so you can still cancel it.`
-              : `Emails your whole post to ${lists}.`
+            : thinIce
+              ? `${goes} ${THIN_ICE_EMAIL_NOTE}`
+              : goes
         }
       />
       <span

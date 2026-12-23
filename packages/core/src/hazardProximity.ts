@@ -21,7 +21,7 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { LatLng } from './geometry';
 import { distanceToHazard, type HazardShape } from './hazardGeometry';
-import { isProvisional } from './hazardLifecycle';
+import { isUnconfirmed } from './hazardLifecycle';
 import { type HazardType, isPassageMarker } from './types';
 
 /** The minimum a hazard must expose for proximity evaluation — a cache row, not a full document. */
@@ -36,6 +36,8 @@ export interface ProximityHazard {
    */
   clippedFootprint?: Polygon | MultiPolygon;
   confirmCount: number;
+  /** When someone went through the ice there (D503). It warns in full, with nobody else's word needed. */
+  wentThroughAt?: number;
 }
 
 /** Why a hazard surfaced, which decides how loudly the UI may speak. */
@@ -44,6 +46,13 @@ export type HazardAlertKind =
   | 'warning'
   /** Not yet confirmed → the soft "can you see it?" prompt, whose answer *is* the confirmation. */
   | 'confirm_request';
+
+export function hazardAlertKind(
+  hazard: Pick<ProximityHazard, 'confirmCount' | 'wentThroughAt'>,
+  confirmThreshold?: number,
+): HazardAlertKind {
+  return isUnconfirmed(hazard, confirmThreshold) ? 'confirm_request' : 'warning';
+}
 
 export interface HazardAlert {
   hazardId: string;
@@ -105,7 +114,7 @@ export function evaluateOnIceAlert(
     alerts.push({
       hazardId: hazard.id,
       type: hazard.type,
-      kind: isProvisional(hazard.confirmCount, confirmThreshold) ? 'confirm_request' : 'warning',
+      kind: hazardAlertKind(hazard, confirmThreshold),
       distanceMeters,
     });
   }

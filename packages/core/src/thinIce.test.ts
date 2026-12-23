@@ -1,0 +1,490 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import type { ReportInput, ThicknessReadingInput } from './report';
+import { isValidThicknessReading, validateReportInput } from './report';
+import {
+  emptySheet,
+  sheetAudience,
+  sheetAudienceChoices,
+  sheetFromReport,
+  sheetReducer,
+  sheetThinIce,
+  thicknessBandKey,
+  thicknessBandReading,
+  toReportInput,
+} from './reportSheet';
+import {
+  audienceChoices,
+  audienceFor,
+  promiseIn,
+  promiseNudge,
+  THIN_ICE_LINE,
+  THIN_ICE_LINKS,
+  THIN_ICE_NOT_ALL_CLEAR,
+  THIN_ICE_POINTS,
+  THIN_ICE_QUESTIONS,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinFigureIn,
+  thinFigureNudge,
+  thinIceContextLine,
+  thinIceLead,
+  thinIceMark,
+  thinIceOf,
+} from './thinIce';
+import { SUITABILITIES } from './types';
+import { inchesToCm } from './units';
+
+const inches = (v: number, more: Partial<ThicknessReadingInput> = {}): ThicknessReadingInput => ({
+  method: 'measured',
+  valueCm: inchesToCm(v),
+  ...more,
+});
+const range = (min: number, max?: number): ThicknessReadingInput => ({
+  method: 'estimated',
+  minCm: inchesToCm(min),
+  ...(max !== undefined ? { maxCm: inchesToCm(max) } : {}),
+});
+const pokes = (pokeCount: number, more: Partial<ThicknessReadingInput> = {}) =>
+  ({ method: 'poke', pokeCount, ...more }) satisfies ThicknessReadingInput;
+const of = (...readings: ThicknessReadingInput[]) => thinIceOf({ readings });
+
+describe('thinIceOf', () => {
+  it('warns at 2″ and drops it only above', () => {
+    expect(of(inches(2))).toEqual({ underTwo: false, throughout: false, found: '2″' });
+    expect(of(inches(2.01))).toBeNull();
+    expect(of(inches(1.99))?.underTwo).toBe(true);
+    expect(of(inches(1.5))).toEqual({ underTwo: true, throughout: true, found: '1.5″' });
+    expect(of(inches(1.75))?.found).toBe('1.75″');
+  });
+
+  it('reads a range and a lower bound by its floor', () => {
+    expect(of(thicknessBandReading('under_2'))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: 'under 2″',
+    });
+    expect(of(thicknessBandReading('2_3'))).toEqual({
+      underTwo: false,
+      throughout: false,
+      found: '2–3″',
+    });
+    expect(of(thicknessBandReading('3_4'))).toBeNull();
+    expect(of(range(1.5, 2.5))).toEqual({ underTwo: true, throughout: true, found: '1.5–2.5″' });
+    expect(of(range(1))).toEqual({ underTwo: true, throughout: true, found: 'at least 1″' });
+  });
+
+  it('goes by the pokes, never the guess beside them', () => {
+    expect(of(pokes(2, { valueCm: inchesToCm(3) }))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: 'through in 2 pokes',
+    });
+    expect(of(pokes(1, { valueCm: inchesToCm(1.5) }))?.found).toBe('through in 1 poke');
+    expect(of(pokes(0))?.found).toBe('through without a poke');
+    expect(of(pokes(3))).toBeNull();
+  });
+
+  it('warns for a spot that didn’t hold, without the narrower line', () => {
+    expect(of({ method: 'estimated', supportable: false }, inches(5))).toEqual({
+      underTwo: false,
+      throughout: false,
+      found: 'a spot that didn’t hold',
+    });
+    expect(of({ method: 'estimated', supportable: true })).toBeNull();
+  });
+
+  it('leads with the thinnest of several', () => {
+    expect(of(inches(4), inches(1.25), inches(1.5), pokes(2))?.found).toBe('1.25″');
+    // A guess beside the pokes never hides a figure someone measured.
+    expect(of(pokes(2, { valueCm: inchesToCm(1) }), inches(1.5))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: '1.5″',
+    });
+    // Under two by its pokes alone: a guess doesn't make it so, nor undo it.
+    expect(of(pokes(1, { valueCm: inchesToCm(3) }), inches(2))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: '2″',
+    });
+  });
+
+  it('is thin throughout only with nothing thicker beside it', () => {
+    const throughout = (...r: ThicknessReadingInput[]) => of(...r)?.throughout;
+    expect(throughout(inches(1), inches(5))).toBe(false);
+    expect(of(inches(1), inches(5))?.underTwo).toBe(true);
+    expect(throughout(pokes(1), pokes(5))).toBe(false);
+    expect(throughout(inches(1), range(3))).toBe(false);
+    // Exactly 2″ isn't over it, nor is a range that starts there.
+    expect(throughout(inches(1), inches(2))).toBe(true);
+    expect(throughout(inches(1), thicknessBandReading('2_3'))).toBe(true);
+    // Neither is ice that gave way, a guess beside two pokes, or a spot that only held.
+    expect(throughout(inches(1), inches(4, { supportable: false }))).toBe(true);
+    expect(throughout(inches(1), pokes(2, { valueCm: inchesToCm(4) }))).toBe(true);
+    expect(throughout(inches(1), { method: 'estimated', supportable: true })).toBe(true);
+  });
+
+  it('says nothing with no readings', () => {
+    expect(thinIceOf(undefined)).toBeNull();
+    expect(of()).toBeNull();
+  });
+
+  it('never loses a warning by adding a reading', () => {
+    const reading = fc.oneof(
+      fc.double({ min: 0, max: 20, noNaN: true }).map((v) => inches(v)),
+      fc.nat(8).map((n) => pokes(n)),
+      fc.boolean().map((supportable) => ({ method: 'estimated' as const, supportable })),
+    );
+    fc.assert(
+      fc.property(fc.array(reading, { maxLength: 6 }), reading, (list, more) => {
+        const before = thinIceOf({ readings: list });
+        const after = thinIceOf({ readings: [...list, more] });
+        if (before !== null) expect(after).not.toBeNull();
+        if (before?.underTwo) expect(after?.underTwo).toBe(true);
+      }),
+    );
+  });
+
+  it('warns for every figure from 0 to 2″ and none above', () => {
+    fc.assert(
+      fc.property(fc.double({ min: 0, max: 30, noNaN: true }), (v) => {
+        fc.pre(Math.abs(v - 2) > 0.01);
+        expect(of(inches(v)) !== null).toBe(v < 2);
+      }),
+    );
+  });
+});
+
+describe('who it is for', () => {
+  it('is held to Experienced only under 2″, stated or not, and Don’t go always stands', () => {
+    const thin = { readings: [inches(1.5)] };
+    expect(audienceChoices(thin)).toEqual(['dont_go', 'experienced_only']);
+    expect(audienceFor('beginner_friendly', thin)).toBe('experienced_only');
+    expect(audienceFor('not_for_beginners', thin)).toBe('experienced_only');
+    expect(audienceFor(undefined, thin)).toBe('experienced_only');
+    expect(audienceFor('dont_go', thin)).toBe('dont_go');
+  });
+
+  it('is the author’s own for one thin spot on a thicker lake', () => {
+    const readings = [inches(5), inches(1)];
+    expect(audienceChoices({ readings })).toEqual(SUITABILITIES);
+    expect(audienceFor('beginner_friendly', { readings })).toBe('beginner_friendly');
+  });
+
+  it('is the author’s own at 2″, beside a spot that didn’t hold, and with no readings', () => {
+    for (const readings of [
+      [inches(2)],
+      [{ method: 'estimated' as const, supportable: false }],
+      [],
+    ]) {
+      expect(audienceChoices({ readings })).toEqual(SUITABILITIES);
+      expect(audienceFor('beginner_friendly', { readings })).toBe('beginner_friendly');
+      expect(audienceFor(undefined, { readings })).toBeUndefined();
+    }
+  });
+});
+
+const NOW = 1_800_000_000_000;
+const report = (over: Partial<ReportInput>): ReportInput => ({
+  waterBodyId: 'b1',
+  skateEndTime: NOW - 3_600_000,
+  ...over,
+});
+const normalized = (over: Partial<ReportInput>) => {
+  const r = validateReportInput(report(over), { now: NOW });
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  return r.normalized;
+};
+
+describe('the validator', () => {
+  it('takes a thin report from an older phone and holds its audience', () => {
+    const n = normalized({
+      skateQuality: 'great',
+      suitability: 'beginner_friendly',
+      iceThickness: { readings: [inches(1.25)] },
+    });
+    expect(n.suitability).toBe('experienced_only');
+    expect(n.skateQuality).toBe('great');
+  });
+
+  it('keeps the answers with a thin reading, tidied, and drops them without one', () => {
+    const thinIceContext = {
+      reach: 'near_shore' as const,
+      gear: ['throw_rope' as const, 'ice_claws' as const, 'ice_claws' as const],
+      company: 'with_others' as const,
+    };
+    expect(
+      normalized({ thinIceContext, iceThickness: { readings: [inches(1.5)] } }).thinIceContext,
+    ).toEqual({ reach: 'near_shore', gear: ['ice_claws', 'throw_rope'], company: 'with_others' });
+    expect(
+      normalized({ thinIceContext, iceThickness: { readings: [inches(4)] } }).thinIceContext,
+    ).toBeUndefined();
+    expect(
+      normalized({ thinIceContext: { gear: [] }, iceThickness: { readings: [inches(1)] } })
+        .thinIceContext,
+    ).toBeUndefined();
+  });
+
+  it('refuses an answer it doesn’t know', () => {
+    const r = validateReportInput(
+      report({
+        thinIceContext: {
+          reach: 'swam' as never,
+          gear: ['hope' as never],
+          company: 'a dog' as never,
+        },
+      }),
+      { now: NOW },
+    );
+    expect(r.ok ? [] : r.errors.map((e) => e.field)).toEqual([
+      'thinIceContext.reach',
+      'thinIceContext.company',
+      'thinIceContext.gear',
+    ]);
+  });
+
+  it('takes a spot marked only by whether it held, as an estimate', () => {
+    expect(isValidThicknessReading({ method: 'estimated', supportable: false })).toBe(true);
+    expect(isValidThicknessReading({ method: 'measured', supportable: false })).toBe(false);
+    expect(isValidThicknessReading({ method: 'estimated' })).toBe(false);
+  });
+});
+
+describe('the sheet', () => {
+  const thin = () =>
+    sheetReducer(emptySheet(NOW, 'b1'), { type: 'selectThicknessBand', band: 'under_2' });
+
+  it('gives the author’s own audience back when the reading is corrected', () => {
+    let s = sheetReducer(emptySheet(NOW, 'b1'), {
+      type: 'select',
+      field: 'suitability',
+      key: 'beginner_friendly',
+      value: 'beginner_friendly',
+    });
+    s = sheetReducer(s, { type: 'selectThicknessBand', band: 'under_2' });
+    expect(sheetAudience(s)).toBe('experienced_only');
+    expect(sheetAudienceChoices(s)).toEqual(['dont_go', 'experienced_only']);
+    expect(toReportInput(s).suitability).toBe('experienced_only');
+    s = sheetReducer(s, { type: 'selectThicknessBand', band: '4_6' });
+    expect(sheetThinIce(s)).toBeNull();
+    expect(toReportInput(s).suitability).toBe('beginner_friendly');
+  });
+
+  it('puts held on a band, takes it back, and keeps both through an edit', () => {
+    const key = thicknessBandKey('under_2');
+    let s = sheetReducer(thin(), { type: 'setHeld', key, held: false });
+    const readings = toReportInput(s).iceThickness?.readings ?? [];
+    expect(readings[0]?.supportable).toBe(false);
+    const again = sheetFromReport({ skateEndTime: NOW, iceThickness: { readings } }, NOW);
+    expect(again.fields.thickness.chips.map((c) => c.key)).toEqual([key]);
+    expect(again.fields.thickness.chips[0]?.value.supportable).toBe(false);
+    s = sheetReducer(s, { type: 'setHeld', key });
+    expect(toReportInput(s).iceThickness?.readings[0]).not.toHaveProperty('supportable');
+  });
+
+  it('leaves the other readings alone when one is told whether it held', () => {
+    let s = sheetReducer(thin(), {
+      type: 'select',
+      field: 'thickness',
+      key: 'reading:1',
+      value: inches(4),
+    });
+    s = sheetReducer(s, { type: 'setHeld', key: 'reading:1', held: true });
+    expect(toReportInput(s).iceThickness?.readings.map((r) => r.supportable)).toEqual([
+      undefined,
+      true,
+    ]);
+  });
+
+  it('keeps two readings of one band apart', () => {
+    const band = thicknessBandReading('2_3');
+    const s = sheetFromReport(
+      { skateEndTime: NOW, iceThickness: { readings: [band, { ...band, supportable: false }] } },
+      NOW,
+    );
+    expect(s.fields.thickness.chips.map((c) => c.key)).toEqual(['band:2_3', 'reading:2']);
+  });
+
+  it('carries the answers only with a thin reading', () => {
+    const thinIceContext = { reach: 'from_shore' as const };
+    let s = sheetReducer(thin(), {
+      type: 'setScalar',
+      key: 'thinIceContext',
+      value: thinIceContext,
+    });
+    expect(toReportInput(s).thinIceContext).toEqual(thinIceContext);
+    s = sheetReducer(s, { type: 'selectThicknessBand', band: '6_plus' });
+    expect(toReportInput(s)).not.toHaveProperty('thinIceContext');
+    expect(
+      sheetFromReport({ skateEndTime: NOW, thinIceContext }, NOW).scalars.thinIceContext,
+    ).toEqual(thinIceContext);
+  });
+});
+
+describe('the author’s answers, as readers see them', () => {
+  it('says what they said and nothing about what they left blank', () => {
+    expect(
+      thinIceContextLine({
+        reach: 'near_shore',
+        gear: ['ice_claws', 'throw_rope'],
+        company: 'alone',
+      }),
+    ).toBe('Stayed near shore · on their own · had ice claws, throw rope');
+    expect(thinIceContextLine({ company: 'with_others' })).toBe('With others');
+    expect(thinIceContextLine({ gear: [] })).toBeNull();
+    expect(thinIceContextLine(undefined)).toBeNull();
+  });
+});
+
+describe('thicknessTestedLine', () => {
+  const at = (sector: 'N' | 'S' | 'near_shore') => ({ where: { sector } });
+  it('counts, and names up to two places', () => {
+    expect(thicknessTestedLine({ readings: [at('near_shore')] })).toBe('1 reading, near shore');
+    expect(thicknessTestedLine({ readings: [at('N'), at('N'), at('S')] })).toBe(
+      '3 readings, north end and south end',
+    );
+    expect(thicknessTestedLine({ readings: [at('N'), at('S'), at('near_shore')] })).toBe(
+      '3 readings, 3 places',
+    );
+  });
+  it('falls back to the scope, then to the count', () => {
+    expect(thicknessTestedLine({ readings: [{}], scope: 'at_spot' })).toBe(
+      '1 reading, at one spot',
+    );
+    expect(thicknessTestedLine({ readings: [{}, {}], scope: 'everywhere_tested' })).toBe(
+      '2 readings, everywhere they tested',
+    );
+    expect(thicknessTestedLine({ readings: [{}, at('N')], scope: 'everywhere_tested' })).toBe(
+      '2 readings',
+    );
+    expect(thicknessTestedLine({ readings: [{}] })).toBe('1 reading');
+    expect(thicknessTestedLine(undefined)).toBeNull();
+  });
+});
+
+describe('the nudges', () => {
+  it.each([
+    ['Should be good to go tomorrow!', 'good to go tomorrow'],
+    ['it will be ready on Wednesday', 'will be ready on Wednesday'],
+    ['the bay should be good by Friday', 'should be good by'],
+    ['Totally safe to skate', 'safe to skate'],
+    ['We were good to go', 'good to go'],
+    ['Going to be safe by the weekend', 'Going to be safe'],
+    ['should be great on Saturday', 'should be great on'],
+    ['It should be good Saturday', 'should be good Saturday'],
+    ['Should be good Sat', 'Should be good Sat'],
+    ['will be good once it freezes', 'will be good once'],
+  ])('hears a promise in %j', (notes, part) => {
+    expect(promiseIn(notes)).toContain(part);
+  });
+  it.each([
+    'Not good to go yet',
+    'It isn’t safe to skate',
+    'The channel is not going to be safe this week',
+    'I don’t think it will be ready by Friday',
+    "It isn't going to be skateable",
+    'The ramp should be fine only for cars',
+    'We measured 4 inches of black ice and had a great day',
+    'The surface was good on the north side',
+  ])('hears none in %j', (notes) => {
+    expect(promiseIn(notes)).toBeNull();
+  });
+  it.each<[string, number | null]>([
+    ['about 1.5" at the ramp', 1.5],
+    ['1-1/2” at the boat ramp', 1.5],
+    ['1 1/4 inches of black ice', 1.25],
+    ['one spot was 1½ in thick, 3" elsewhere', 1.5],
+    ['3/4″ skim by the inlet', 0.75],
+    ['two readings, 2 inches and 1 inch', 1],
+    ['1.5-2" most places', 1.5],
+    ['4" of black ice', null],
+    ['12 inches', null],
+    ['1/2" of snow on top', null],
+    ['1 inch of fluffy snow over 5" of ice', null],
+    ['snow about 1", ice 4"', null],
+    ['Snow depth: 1.5" everywhere', null],
+    ['1.5" of snow ice', 1.5],
+    ['no snow 1.5" of black ice', 1.5],
+    ['bare of snow, 1.5" by the dock', 1.5],
+    ['we did 2 in the morning', null],
+    ['No numbers here', null],
+  ])('reads %j as %j', (notes, want) => {
+    expect(thinFigureIn(notes)).toBe(want);
+  });
+  it('says so without telling anyone off', () => {
+    expect(promiseNudge('good to go')).toContain('You can post it either way');
+    expect(thinFigureNudge(1.5)).toContain('1.5″');
+  });
+});
+
+describe('the words', () => {
+  const all = [
+    THIN_ICE_LINE,
+    THIN_ICE_NOT_ALL_CLEAR,
+    ...THIN_ICE_POINTS.flatMap((p) => [p.heading, p.body]),
+    ...Object.values(THIN_ICE_QUESTIONS),
+    thinIceLead({ underTwo: true, throughout: true, found: '1.5″' }),
+  ];
+  it('never call ice safe or ready, or show a decision number (D3)', () => {
+    for (const text of all) {
+      expect(text).not.toMatch(/\bsafe\b|good to go|skateable|\bready\b|D\d{2,}|§/i);
+    }
+  });
+  it('say that no warning isn’t an all-clear, and link out over https', () => {
+    expect(THIN_ICE_NOT_ALL_CLEAR).toContain('without this warning');
+    for (const l of THIN_ICE_LINKS) expect(l.url).toMatch(/^https:\/\//);
+  });
+});
+
+describe('thinIceMark', () => {
+  it('says what was found, with the spot that gave way in its short form', () => {
+    const mark = (reading: ThicknessReadingInput) => {
+      const thin = thinIceOf({ readings: [reading] });
+      return thin && thinIceMark(thin);
+    };
+    expect(mark({ method: 'measured', valueCm: inchesToCm(1.25) })).toBe('Thin ice: 1.25″');
+    expect(mark({ method: 'poke', pokeCount: 2 })).toBe('Thin ice: through in 2 pokes');
+    expect(mark({ method: 'estimated', supportable: false })).toBe('Thin ice: didn’t hold');
+  });
+});
+
+describe('thicknessReadingLine', () => {
+  const point = { coord: { lat: 43.6, lng: -72.1 }, radiusMeters: 40 };
+
+  it('says where each reading was, a spot that held or didn’t included', () => {
+    expect(
+      thicknessReadingLine({
+        method: 'measured',
+        valueCm: inchesToCm(1.25),
+        where: { sector: 'N' },
+      }),
+    ).toBe('1.25″ (measured), north end');
+    expect(
+      thicknessReadingLine(
+        { method: 'estimated', supportable: false, where: { subAreaId: 'bay' } },
+        { bay: 'Mill Bay' },
+      ),
+    ).toMatch(/^Didn’t hold, .*Mill Bay$/);
+  });
+
+  it('says part of the lake for a place with no name, never the whole of it', () => {
+    expect(
+      thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
+    ).toBe('Didn’t hold, part of the lake');
+    // A bay this page has no name for is still only a part.
+    expect(
+      thicknessReadingLine({ method: 'estimated', supportable: true, where: { subAreaId: 'x' } }),
+    ).toBe('Held, part of the lake');
+  });
+
+  it('adds no place that was not given, and drops a reading with nothing in it', () => {
+    expect(thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(4) })).toBe(
+      '4″ (measured)',
+    );
+    expect(thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(4), where: {} })).toBe(
+      '4″ (measured)',
+    );
+    expect(thicknessReadingLine({ method: 'measured', where: { sector: 'N' } })).toBeNull();
+  });
+});

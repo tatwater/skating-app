@@ -18,7 +18,8 @@ import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
  */
 export type SheetDoor =
   | { kind: 'none' }
-  | { kind: 'new'; waterBodyId?: string }
+  /** `accident`: from *Someone went through the ice*, so the sheet opens on that section (D503). */
+  | { kind: 'new'; waterBodyId?: string; accident?: true }
   | { kind: 'edit'; reportId: string }
   | { kind: 'skate'; activityId: string };
 
@@ -29,9 +30,11 @@ export function sheetDoorOf(search: SkaterRootSearch): SheetDoor {
     return skate !== undefined ? { kind: 'skate', activityId: skate } : { kind: 'none' };
   }
   if (search.post === POST_NEW) {
-    return search.postBody !== undefined
-      ? { kind: 'new', waterBodyId: search.postBody }
-      : { kind: 'new' };
+    return {
+      kind: 'new',
+      ...(search.postBody !== undefined ? { waterBodyId: search.postBody } : {}),
+      ...(search.postAccident ? { accident: true as const } : {}),
+    };
   }
   return { kind: 'edit', reportId: search.post };
 }
@@ -41,15 +44,18 @@ export function doorKey(door: SheetDoor): string {
   if (door.kind === 'none') return '';
   if (door.kind === 'edit') return `edit:${door.reportId}`;
   if (door.kind === 'skate') return `skate:${door.activityId}`;
-  return `new:${door.waterBodyId ?? ''}`;
+  return `new:${door.waterBodyId ?? ''}${door.accident ? ':accident' : ''}`;
 }
 
 /** `sheetDoors`' params for the door — the console's old `?body=` / `?edit=` shape, and a skate. */
 export function webDoorParams(door: SheetDoor): WebDoorParams {
   if (door.kind === 'edit') return { edit: door.reportId };
   if (door.kind === 'skate') return { skate: door.activityId };
-  if (door.kind === 'new' && door.waterBodyId !== undefined) return { body: door.waterBodyId };
-  return {};
+  if (door.kind === 'none') return {};
+  return {
+    ...(door.waterBodyId !== undefined ? { body: door.waterBodyId } : {}),
+    ...(door.accident ? { accident: true as const } : {}),
+  };
 }
 
 /** The old console's `/post?body=&edit=` as the root params it redirects to (D242). */
@@ -61,8 +67,14 @@ export function postRedirectSearch(old: { body?: string; edit?: string }): Skate
 /** The URL's search with the sheet's params removed — closing the sheet, whatever the page. */
 export function closedSearch<T extends Record<string, unknown>>(
   search: T,
-): Omit<T, 'post' | 'postBody' | typeof SKATE_DOOR_PARAM> {
-  const { post: _post, postBody: _body, [SKATE_DOOR_PARAM]: _skate, ...rest } = search;
+): Omit<T, 'post' | 'postBody' | 'postAccident' | typeof SKATE_DOOR_PARAM> {
+  const {
+    post: _post,
+    postBody: _body,
+    postAccident: _accident,
+    [SKATE_DOOR_PARAM]: _skate,
+    ...rest
+  } = search;
   return rest;
 }
 
@@ -77,12 +89,22 @@ export function reportSheetLinkState(): Record<typeof SHEET_ENTRY_RECORDED, true
   return { [SHEET_ENTRY_RECORDED]: true };
 }
 
+const flagged = (state: unknown, flag: string): boolean =>
+  typeof state === 'object' && state !== null && (state as Record<string, unknown>)[flag] === true;
+
 export function entryRecorded(state: unknown): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as Record<string, unknown>)[SHEET_ENTRY_RECORDED] === true
-  );
+  return flagged(state, SHEET_ENTRY_RECORDED);
+}
+
+/**
+ * The navigation-state flag the host leaves once *Someone went through the ice* has been answered (D503).
+ * The door stays in the address bar, and the browser keeps this beside it over a reload: what the author
+ * did to the section since is theirs, so the door doesn't add it a second time.
+ */
+export const ACCIDENT_ANSWERED = 'reportSheetAccidentAnswered';
+
+export function accidentAnswered(state: unknown): boolean {
+  return flagged(state, ACCIDENT_ANSWERED);
 }
 
 /**
