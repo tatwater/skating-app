@@ -15,6 +15,7 @@ import type { AddressLookup, AddressSuggestion } from './geocoder';
 import { HomeSection, type HomeSectionProps, travelDays } from './HomeSection';
 import { NotificationsSection } from './NotificationsSection';
 import { OtherSessionsSection } from './OtherSessionsSection';
+import { expectOrRuleSpacing } from './orSplitSpacing';
 import { PasskeysSection } from './PasskeysSection';
 import { PHONE_CONSENT, PhoneSection, type PhoneSectionProps } from './PhoneSection';
 import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
@@ -841,6 +842,7 @@ export const ChangeHome: Story = {
     await expect(
       within(canvasElement).getByRole('button', { name: 'Save home' }),
     ).not.toHaveAttribute('data-disabled');
+    await expectOrRuleSpacing(canvasElement);
   },
 };
 
