@@ -230,6 +230,9 @@ receiveDelivery(ctx: ActionCtx, activity: DeliveredActivity): Promise<'kept' | '
 providerLetGo(ctx: ActionCtx, provider: AccountBoundTrackProvider, externalUserId: string): Promise<void>;
 ```
 
+**Changed when the adapter was built (§25):** `providerLetGo` became `connections.noteLetGo`, which asks
+the maker before a connection goes, and the interface in §3.2 gained four things.
+
 ### §3.2 — What (a) asks of (b)
 
 A registry of adapters keyed by provider, read by (a)'s generic code, each entry optional so (a)
@@ -255,6 +258,8 @@ adapter's `completeConnect`; with no adapter registered it answers "not availabl
 shows as Couldn't connect.
 
 ### §3.3 — Where (b) could live, by Garmin's answer
+
+**Settled (D501):** the first row, in one directory that can be lifted out. See §25.
 
 | Garmin says | Where (b) lives | What it costs |
 | --- | --- | --- |
@@ -353,7 +358,7 @@ track on next open and keeps everything else.
 | Dismissed (the push's *Not now*, the phone's *Not reporting this one*, the bell row dismissed) | Nothing is deleted. The invitation is quieted (no reminder, §5.1), and the skate sorts to the bottom of *New report*'s list, still postable for its 7 days | `setPromptState('dismissed')`, unchanged |
 | Not posted within 14 days of arrival | Deleted by an hourly sweep over `pending`, `prompted` and `dismissed` delivered rows past 14 days, through an index on fields that are always present | No expiry exists |
 | Disconnected in Gli | The connection goes (let go at the maker through its adapter), and every delivered row of that maker not on a posted report is deleted, in a job | Strava's disconnect keeps tracks, rightly, since those are ours |
-| Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, through `providerLetGo` | — |
+| Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, once the maker has been asked (`connections.confirmLetGo`, §25) | — |
 | The copy that loses the dedup to our own recorder, or to an earlier copy from the same maker | Deleted as it loses (§16 answer 9); its bell rows are handed to the winner, so the bell's *Add a report* opens the copy that stayed | Kept, superseded |
 | Its report is erased (the author takes it back, or the person's erasure) | Deleted, in a job right after the erasure's tick | Unlinked and kept as `dismissed` |
 | Account deletion final | Deleted, even on a visible report (D485) | Built (#309) |
@@ -621,7 +626,7 @@ hand, by whoever is allowed to read the portal's documentation (§16 answer 10).
    documentation text.
 5. Token refresh, written only while the row holds the token it traded (as Strava's is).
 6. Deregistration at Garmin on our side's let-go, and Garmin's own deregistration and permission
-   events onto `providerLetGo`.
+   events onto `connections.noteLetGo` (§25).
 7. The credentials' names in `05-accounts-and-credentials.md` and the preflight; the founder sets the
    values on production only (§13), never in a conversation.
 
@@ -738,7 +743,8 @@ B09-1's are marked; the rest wait for their pull requests.
    line; the console too. B09-1 stores it and serves it on the report reads.
 8. **(B09-2) Text in server-drawn images**: one bundled font and its fallback, and Garmin's tag.
 9. **(B09-2) The invitation's image is deleted with its skate.**
-10. **(B09-5) The adapter's home** (§3.3), once Garmin answers.
+10. **(B09-5, D501) The adapter's home** (§3.3), and how a maker's calls and its word that someone
+    left are handled.
 
 ## §16 — The founder's answers (2026-12-21)
 
@@ -786,6 +792,9 @@ His words are quoted; where he changed an option, the quote is the ruling.
     route is never kept, only the lake, the times and the device's name.
 
 ## §17 — Facts needed from Garmin's developer documentation
+
+**Answered (2026-12-22)**, in the founder's own notes outside the repository; what Gli does with them is
+§25.
 
 None of these is guessed in the code; each is read by whoever is allowed to read the portal (§16
 answer 10) before the adapter is written. Listed by what they decide.
@@ -1238,3 +1247,82 @@ no new decision. Where an earlier section describes a screen differently, this o
 - **Lengths of time.** The watch card writes *2 h*, as the mockups do. The feed, the report page, the
   phone and the console write *2h*; the mockups' feed and report page have the space, and the review
   left those screens alone.
+
+## §25 — What B09-5's build found
+
+Built on `b09-5-garmin-adapter` (2026-12-22): the Garmin adapter, and Strava's webhook address. New
+decision: D501.
+
+**Where it lives.** Everything of Garmin's is in `packages/convex/convex/garmin/`: `api.ts` (the calls
+to Garmin), `notice.ts` (reading a call from Garmin, pure) and `index.ts` (the adapter). The app reaches
+it through the import and the entry in `lib/watchAdapters.ts` and nothing else. With the directory and
+those two lines gone, the app compiled and the connection tests passed, Garmin reading as not
+available. `packages/guards`' `garminAdapter.test.ts` holds the boundary both ways.
+
+**What the interface gained**, each for any maker:
+
+- `configured()`: a deployment without the credentials reads as not available.
+- `keepFresh`: a maker whose refresh tokens run out has each connection's tokens traded on a timer
+  (`connections.keepFresh`, booked by each store; Garmin's every 30 days), so a disconnect still reaches
+  the maker after a summer off.
+- `notices`: the secret of the maker's address, reading a call, and asking the maker how a person
+  stands. The route is `lib/watchNotifyRoute.ts`, one for every maker.
+- `undo` on a refused connect: the tokens of a sign-in that stopped after the maker had connected the
+  person.
+
+**Settled in the build.**
+
+- **Where an activity was decides, never what it was called.** Some watches have no skating mode, so
+  people record a skate as a run or a ski (the founder, 2026-12-22). Nothing in the adapter or the
+  arrival reads the type, and it isn't stored; tests hold a run, a ski and a swim on the ice to a
+  skate's own outcome. Left out are an activity typed in by hand, which has no track, and the parent of a
+  multi-part one, whose parts come by themselves.
+- **A skate from before the connect is like any other**: dropped on arrival when it ended more than
+  seven days ago, else held, postable while it is recent, and gone 14 days after it arrived.
+- **Worked through, then answered.** Answering first would mean storing an activity to look at later,
+  and one nowhere near a lake is never stored. A call that fails here is answered 500 and sent again;
+  one past 20 seconds is answered 503, each resend starting from another place in it, so a skate behind
+  many other activities is reached.
+- **Word that someone left is checked, a minute later.** It can be late, our own disconnect's included,
+  and land after they have connected again. The maker is asked with the connection's own token: still
+  sharing, and nothing changes. One that can't answer is asked three times over half an hour, then
+  taken at its word, as is one that refuses every token held. One check runs at a time for a
+  connection, and word that comes during one gets its own after it.
+- **A refused refresh token is not the person leaving.** An answer lost on the way leaves Gli holding a
+  spent token. The tokens go; the connection, its skates and new deliveries stay. Until the person
+  connects again, a disconnect can't be passed on to the maker, and the log says so.
+- **Letting go at a maker is of the person, not of one token**, so it is asked before each try whether a
+  connection holds them again, and tried five times over about ten minutes.
+- **A call is logged by counts**, so one Gli can make nothing of still shows.
+
+**The size of a call.** Measured on a throwaway local backend with made-up skates, a sample a second:
+
+| Call | Size | Answer |
+| --- | --- | --- |
+| 3 hours | 4.0 MB | 200 in 194 ms |
+| 3 hours, off any lake | 4.0 MB | 200 in 78 ms |
+| 12 hours | 16.0 MB | 200 in 186 ms |
+| 24 hours | 31.9 MB | 200 in 233 ms |
+| Eight of 3 hours | 31.7 MB | 200 in 1.1 s |
+| Nine of 3 hours | 35.6 MB | 500: out of memory |
+
+Convex sets no limit on such a request (it does on form uploads), but gives an HTTP action 64 MiB of
+memory, and past about 32 MB reading the call uses it up before any of our code runs. Such a call fails
+the same way each time it is sent, and every activity in it is lost with it. Gli can't choose how much
+one call holds. A skate of a few hours is an eighth of the limit, so this is left as it is; the runbook
+says where it would show (`docs/deployment-and-release.md`, *Switching Garmin on*). Whether the hosted
+platform refuses a large call sooner is not known.
+
+**A webhook's secret goes in the query.** On the same backend, Convex's log named the whole path of an
+HTTP action beside each line it logged, and never the query. Garmin's address therefore carries its
+secret as `?key=`. Strava's, live since 2026-12-21, had it in the path and a comment saying the log hid
+it. The founder ruled it moved now: new subscriptions use the query, the route takes both forms until
+production subscribes again with a new secret, and the steps are in `backlog/partnerships.md`.
+
+**Left as it is.** When Garmin was too busy to take a disconnect, Gli tries again over ten minutes. If
+the person signs in again in that time, and a try lands in the few seconds between Garmin connecting
+them and Gli storing it, the new sign-in is undone. They would see Garmin
+as not connected, and could connect again.
+
+**Owed.** The first real sign-in and the first real skate, on production, with everything §21 to §23 wait
+on; Strava's new subscription, then its path form out of the route.
