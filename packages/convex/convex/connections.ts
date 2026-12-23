@@ -374,7 +374,9 @@ const LET_GO_CHECK_WINDOW_MS = 45 * 60 * 1000;
 const checkPending = (row: Doc<'activityConnections'>, now: number) =>
   now - (row.deauthCheckAt ?? 0) < LET_GO_CHECK_WINDOW_MS;
 
+/** Book the one check of a connection, stamped with when. */
 async function bookCheck(ctx: MutationCtx, row: Doc<'activityConnections'>, notedAt: number) {
+  await ctx.db.patch(row._id, { deauthCheckAt: notedAt });
   await ctx.scheduler.runAfter(LET_GO_CHECK_DELAY_MS, internal.connections.confirmLetGo, {
     connectionId: row._id,
     externalUserId: row.externalUserId,
@@ -387,7 +389,7 @@ async function bookCheck(ctx: MutationCtx, row: Doc<'activityConnections'>, note
  * theirs is stamped (`deauthCheckAt`, Strava's stamp) and gets one {@link confirmLetGo}. Word that
  * comes while one is under way only moves the stamp, and that check books another as it ends
  * ({@link endCheck}): two never run at once, since both would trade the same token, and none is
- * missed. Nobody Gli holds nothing for is written or asked about.
+ * missed. A connect leaves the stamp alone, since a check from before it is still under way. Nobody Gli holds nothing for is written or asked about.
  */
 export const noteLetGo = internalMutation({
   args: { provider: maker, externalUserIds: v.array(v.string()) },
@@ -396,8 +398,10 @@ export const noteLetGo = internalMutation({
     let checks = 0;
     for (const externalUserId of new Set(externalUserIds)) {
       for (const row of await rowsHolding(ctx, provider, externalUserId)) {
-        await ctx.db.patch(row._id, { deauthCheckAt: now });
-        if (checkPending(row, now)) continue;
+        if (checkPending(row, now)) {
+          await ctx.db.patch(row._id, { deauthCheckAt: now });
+          continue;
+        }
         await bookCheck(ctx, row, now);
         checks++;
       }
@@ -406,14 +410,13 @@ export const noteLetGo = internalMutation({
   },
 });
 
-/** Internal: a check left the connection as it was: look again if there has been word since. */
+/** Internal: a check is over and the connection is still here: look again if there has been word since. */
 export const endCheck = internalMutation({
   args: { connectionId: v.id('activityConnections'), notedAt: v.number() },
   handler: async (ctx, { connectionId, notedAt }): Promise<void> => {
     const row = await ctx.db.get(connectionId);
-    // Gone, or connected again since, which clears the stamp.
     if (row?.deauthCheckAt === undefined) return;
-    if (row.deauthCheckAt > notedAt) await bookCheck(ctx, row, row.deauthCheckAt);
+    if (row.deauthCheckAt > notedAt) await bookCheck(ctx, row, Date.now());
     else await ctx.db.patch(connectionId, { deauthCheckAt: undefined });
   },
 });
@@ -438,7 +441,12 @@ export const confirmLetGo = internalAction({
   handler: async (ctx, args): Promise<'off' | 'gone' | 'stays' | 'forgotten' | 'again'> => {
     const { connectionId, externalUserId, notedAt, attempt = 1 } = args;
     const held = await ctx.runQuery(internal.connections.forTrade, { connectionId });
-    if (held === null || held.externalUserId !== externalUserId) return 'gone';
+    if (held === null) return 'gone';
+    if (held.externalUserId !== externalUserId) {
+      // Another account at the maker has taken its place, and any word since is about that one.
+      await ctx.runMutation(internal.connections.endCheck, { connectionId, notedAt });
+      return 'gone';
+    }
     const { provider } = held;
     const adapter = watchAdapterFor(provider);
     if (adapter?.notices === undefined) return 'off';

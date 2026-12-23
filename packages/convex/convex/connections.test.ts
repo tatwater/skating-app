@@ -752,6 +752,59 @@ describe('the maker says someone has let go', () => {
     expect(refresh).toHaveBeenCalledTimes(2);
   });
 
+  test('a connect doesn’t let a second check start beside one still under way', async () => {
+    const { t, skater } = await connected({ tokenExpiresAt: T0 - 1 });
+    const note = () =>
+      t.mutation(internal.connections.noteLetGo, {
+        provider: 'garmin',
+        externalUserIds: [ACCOUNT.externalUserId],
+      });
+    const checks = async () =>
+      (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).filter(
+        (j) => j.name === 'connections:confirmLetGo' && j.state.kind === 'pending',
+      ).length;
+    refresh.mockRejectedValueOnce(new Error('503'));
+    sharing.mockResolvedValue('shares');
+    await note();
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    // Its second try is ten minutes off; they connect again, and the maker sends word again.
+    await store(t, skater.id, { refreshToken: 'newer', tokenExpiresAt: T0 - 1 });
+    expect(await note()).toEqual({ checks: 0 });
+    expect(await checks()).toBe(1);
+    vi.advanceTimersByTime(LET_GO_RETRY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(refresh.mock.calls).toEqual([['refresh-1'], ['newer']]);
+    // It answers for the first word, and books the one that answers for the second.
+    expect(await checks()).toBe(1);
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(await checks()).toBe(0);
+    const [row] = await connections(t);
+    expect(row).toMatchObject({ externalUserId: ACCOUNT.externalUserId });
+    expect(row?.deauthCheckAt).toBeUndefined();
+  });
+
+  test('another account connected in its place gets its own check when the old one ends', async () => {
+    const { t, skater } = await connected();
+    const note = (externalUserId: string) =>
+      t.mutation(internal.connections.noteLetGo, {
+        provider: 'garmin',
+        externalUserIds: [externalUserId],
+      });
+    await note(ACCOUNT.externalUserId);
+    await store(t, skater.id, { externalUserId: 'garmin-user-2' });
+    vi.setSystemTime(Date.now() + 1000);
+    await note('garmin-user-2');
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(sharing).not.toHaveBeenCalled();
+    expect(await connections(t)).toHaveLength(1);
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(await connections(t)).toEqual([]);
+  });
+
   test('a check that ends with nothing new leaves the next word its own at once', async () => {
     const { t, connectionId } = await connected();
     sharing.mockResolvedValueOnce('shares');

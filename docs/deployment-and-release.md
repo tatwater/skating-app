@@ -471,8 +471,8 @@ Gli has one app at Garmin and its sign-in returns to `skate.report`, so dev test
 4. **At Garmin**, on Gli's app: the return address is `https://skate.report/garmin/callback`, exactly;
    the one permission asked for is activities; and one address,
    `https://<production's deployment>.convex.site/garmin/notify/?key=<the secret>`, takes activity
-   details, deregistrations and permission changes. If the form there won't take a `?`,
-   `…/garmin/notify/<the secret>` works too, but Convex's log then shows the secret on every line.
+   details, deregistrations and permission changes. The secret has to be the `key`: in the path, where
+   Convex's log would show it, it is refused.
 5. **Invite yourself** from your People page, connect in Settings, and sync a skate from the watch.
    The Convex log has one line for each activity, `deliveries: garmin` and what became of it, and one
    for the call it came in, `watch notify: garmin read 1, took 1, 0 let go`; never whose it was or where.
@@ -485,8 +485,8 @@ has is not the one above, or a variable is missing (either is answered as a page
 whose contents Gli doesn't take: most likely another kind of data was switched on at Garmin.
 `unreadable` is a call Gli couldn't parse; `failed` is one of ours, and the call comes again.
 **Never paste a line of a webhook route's log anywhere** (`/garmin/notify/`, `/strava/webhook/`): Convex
-prints the route's whole path, and for Strava, or Garmin's fallback form above, that is the secret. Say
-the words after it instead.
+prints the route's whole path, and Strava's first address has its secret there. Say the words after it
+instead.
 
 **If the address keeps failing, Garmin may stop calling it**, and Gli has no alert for that. Look in two
 places after the first skates, and whenever someone says theirs never came: Convex's log for errors on

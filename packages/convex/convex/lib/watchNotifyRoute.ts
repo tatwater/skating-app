@@ -5,8 +5,8 @@
  *
  * **The address is the key** (`lib/webhookAddress`): it carries a secret only the maker was given,
  * and a wrong one, a maker with no adapter, or a deployment without its credentials is answered as a
- * path nothing routes. The secret goes in the query, which Convex's log leaves out. For a maker
- * whose form takes no query, `/<maker>/notify/<secret>` works too, and shows the secret in that log.
+ * path nothing routes. The secret goes in the query, which Convex's log leaves out; in the path, where
+ * that log would show it, it is refused.
  *
  * **Worked through before it is answered.** An activity is filtered in memory and dropped unless it
  * was on or near a lake (`receiveDelivery`), so a call is never stored to be worked on later. When
@@ -32,7 +32,7 @@ import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
 import { receiveDelivery } from '../deliveries';
 import { watchAdapterFor } from './watchAdapters';
-import { notRouted, pathCarries, queryCarries } from './webhookAddress';
+import { notRouted, queryCarries } from './webhookAddress';
 
 /** Where a maker's calls arrive. */
 export const watchNotifyPrefix = (provider: WatchMakerId): string => `/${provider}/notify/`;
@@ -48,9 +48,7 @@ export async function receiveWatchNotice(
   const url = new URL(request.url);
   const notices = watchAdapterFor(provider)?.notices;
   if (notices === undefined) return notRouted(url);
-  const at = watchNotifyPrefix(provider);
-  const secret = notices.secret();
-  if (!(await queryCarries(url, at, secret)) && !(await pathCarries(url, at, secret))) {
+  if (!(await queryCarries(url, watchNotifyPrefix(provider), notices.secret()))) {
     return notRouted(url);
   }
   const until = Date.now() + WORK_MS;

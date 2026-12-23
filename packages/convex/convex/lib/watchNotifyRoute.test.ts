@@ -84,6 +84,8 @@ describe('the address', () => {
     await same(`${AT}?key=`);
     await same(AT);
     await same(`${AT}${SECRET}/more`);
+    // The right one, where Convex's log would show it.
+    await same(`${AT}${SECRET}`);
     await same(`${AT}elsewhere?key=${SECRET}`);
     expect(read).not.toHaveBeenCalled();
   });
@@ -100,9 +102,8 @@ describe('the address', () => {
     await same(hook);
   });
 
-  test('the secret goes in the query, or in the path for a form that takes none', async () => {
+  test('the secret goes in the query', async () => {
     expect((await send()).status).toBe(200);
-    expect((await send(`${AT}${SECRET}`)).status).toBe(200);
   });
 
   test('every maker has its own', () => {

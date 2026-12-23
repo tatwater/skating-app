@@ -890,7 +890,8 @@ export default defineSchema({
     /**
      * When a maker's word that this person let go last started a check there (Strava's webhook, D487;
      * a watch maker's notice, B09 §10): a second event inside the window starts none, so a repeated or
-     * forged event can't spend the app's Strava quota. Absent until the first event; cleared by a connect.
+     * forged event can't spend the app's Strava quota. Absent until the first event; cleared by a
+     * Strava connect, and as a watch maker's check ends.
      */
     deauthCheckAt: v.optional(v.number()),
   })
