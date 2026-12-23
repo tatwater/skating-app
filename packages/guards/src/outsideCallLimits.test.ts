@@ -135,7 +135,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   },
   'http.ts#POST STRAVA_WEBHOOK_PREFIX': {
     bounded:
-      'Strava’s deauthorization webhook (D487), at an address ending in its secret: one check per ' +
+      'Strava’s deauthorization webhook (D487), at an address carrying its secret: one check per ' +
       'connection per hour (three token refreshes at most), and none for an athlete we hold no ' +
       'connection for.',
     by: 'DEAUTH_CHECK_WINDOW_MS',

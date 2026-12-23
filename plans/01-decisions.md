@@ -13978,8 +13978,10 @@ holds one nobody uses. Strava's push subscription says so at once.
   in constant time (both sides hashed first). A wrong or missing secret, or the variable unset or of
   any other shape, is answered with the status and words the router gives a path it doesn't route,
   so a prober learns nothing about the secret (that the route exists shows in its timing). Nothing logs
-  the secret or the address, but Convex's own log prints the route's whole path beside each line, so
-  the secret can be read there (corrected 2026-12-22): a line of it is never pasted anywhere.
+  the secret or the address. **Amended (2026-12-23, the founder):** Convex's own log prints the
+  route's whole path beside each line, though not its query, so a new subscription's address is
+  `/strava/webhook/?key=<STRAVA_WEBHOOK_SECRET>`. The route takes the first form too until
+  production has subscribed again with a new secret.
 - **An event is a hint, never proof.** Every call with the right address is answered 200 at once
   (Strava retries anything else, three attempts in all). Only an athlete `update` whose `updates`
   hold `authorized: "false"` is read, for its `owner_id`; anything else is ignored. One mutation
