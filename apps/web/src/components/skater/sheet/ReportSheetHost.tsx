@@ -148,13 +148,19 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       if (doorKey(nextDoor) === key) return false;
       return leaveAsks({ how: 'close', sheet, attempt, persistedAt });
     },
-    // Leaving the page (a reload, or off to a watch maker's sign-in) also loses photos this browser
-    // couldn't keep; closing the sheet doesn't, since they stay in the page.
-    enableBeforeUnload: () =>
-      open && (photosNotKept || leaveAsks({ how: 'close', sheet, attempt, persistedAt })),
+    enableBeforeUnload: () => open && leaveAsks({ how: 'close', sheet, attempt, persistedAt }),
     disabled: !open,
     withResolver: true,
   });
+
+  // Photos this browser couldn't keep live only in the page, the sheet open or closed over them: so
+  // closing it asks nothing, and leaving the page (a reload, or off to a watch maker's sign-in) asks.
+  useEffect(() => {
+    if (!photosNotKept) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [photosNotKept]);
 
   // A Back or a link while Cancel's question is up: held (leaving would lose the draft) but not asked
   // again — the question already up is the one that answers it.

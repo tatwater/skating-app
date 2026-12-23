@@ -492,9 +492,14 @@ describe('the leave guard (5.31)', () => {
     h.photosNotKept = true;
     act(() => updateSheet((p) => ({ ...p, title: 'With photos' })));
     expect(leaves()).toBe(true);
-    // Closing the sheet keeps them in the page, so it asks nothing; and then nothing is at stake.
+    // Closing the sheet keeps them in the page, so it asks nothing; leaving the page still does.
     await act(() => router.navigate({ to: '/latest' } as never));
     expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    expect(leaves()).toBe(true);
+    // Posted, thrown away or stored after all: nothing is at stake.
+    h.photosNotKept = false;
+    act(() => setSheet(null));
     expect(leaves()).toBe(false);
   });
 
