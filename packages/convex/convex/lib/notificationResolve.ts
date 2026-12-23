@@ -37,6 +37,7 @@ import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { publicAuthor } from './authorView';
 import { lakeClock } from './lakeTimeZone';
+import { DOC_MAX } from './readBudget';
 
 // ── Payload parsing ──────────────────────────────────────────────────────────────────────────────
 
@@ -257,14 +258,17 @@ export function parsePayload(
 
 // ── Resolution ───────────────────────────────────────────────────────────────────────────────────
 
-/** Reports a page reads for its marks alone. At every cap at once, forty are well inside one read's limit. */
+/** Reports a page reads for its marks alone. */
 export const OTHER_REPORTS_READ = 40;
+/** And none once this little of the read is left: the lines themselves, and whatever runs beside them, come first. */
+const LEFT_FOR_THE_LINES = 8 * DOC_MAX;
 
 /** A per-page document memo: each id is read once no matter how many rows reference it. */
 class Loader {
   private readonly memo = new Map<string, Promise<unknown>>();
   private readonly clocks = new Map<string, Promise<string>>();
   private otherReports = 0;
+  private reading: Promise<unknown> = Promise.resolve();
   constructor(private readonly ctx: QueryCtx) {}
 
   get<
@@ -301,12 +305,21 @@ class Loader {
 
   /**
    * A row's report past the one it links, read only for the row's mark: at most {@link OTHER_REPORTS_READ}
-   * a page, since a digest names several for each of many lakes. Past that a mark may be missing from a
-   * line; the bell always opens, and the lake and the report still say it.
+   * a page and never past half of what a read may take, since a digest names several for each of many
+   * lakes. Past that a mark may be missing from a line; the bell always opens, and the lake and the report
+   * still say it. One at a time, though rows resolve together, so each sees what the last one took.
    */
-  async otherReport(id: string): Promise<Doc<'reports'> | null> {
-    if (!this.memo.has(`reports:${id}`) && ++this.otherReports > OTHER_REPORTS_READ) return null;
-    return this.get('reports', id);
+  otherReport(id: string): Promise<Doc<'reports'> | null> {
+    const next = this.reading.then(async () => {
+      if (this.memo.has(`reports:${id}`)) return this.get('reports', id);
+      const { bytesRead } = await this.ctx.meta.getTransactionMetrics();
+      if (this.otherReports >= OTHER_REPORTS_READ || bytesRead.remaining < LEFT_FOR_THE_LINES)
+        return null;
+      this.otherReports++;
+      return this.get('reports', id);
+    });
+    this.reading = next;
+    return next;
   }
 }
 

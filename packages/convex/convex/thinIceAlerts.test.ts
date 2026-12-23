@@ -954,49 +954,58 @@ describe('what it costs', () => {
     expect(row?.payload).toMatchObject({ count: REPORT_NOTICE_IDS, quiet: true });
   });
 
-  test('a bell full of corrected marks reads a bounded number of them, and opens', async () => {
-    const t = harness();
-    const author = await seedPerson(t, 'author');
-    const near = await seedPerson(t, 'near', { nearbyReportDigest: true });
-    const lakes = OTHER_REPORTS_READ + 2;
-    const model = await post(t, author, await seedLake(t));
-    // Copied from one posted report: one person can't post this many in a day.
-    const report = (waterBodyId: Id<'waterBodies'>, inches: number) =>
-      t.run(async (ctx) => {
-        const { _id, _creationTime, ...rest } = (await ctx.db.get(model)) as Doc<'reports'>;
-        return ctx.db.insert('reports', {
-          ...rest,
-          waterBodyId,
-          iceThickness: measured(inches),
+  test.each([
+    ['many of them', OTHER_REPORTS_READ + 2, 0],
+    // Three lakes with six near the document limit each would be past what one read may take.
+    ['enormous ones', 12, 900_000],
+  ])(
+    'a bell full of corrected marks reads a bounded number of them, and opens: %s',
+    async (_, lakes, size) => {
+      const t = harness();
+      const author = await seedPerson(t, 'author');
+      const near = await seedPerson(t, 'near', { nearbyReportDigest: true });
+      const model = await post(t, author, await seedLake(t));
+      // Copied from one posted report: one person can't post this many in a day.
+      const report = (waterBodyId: Id<'waterBodies'>, inches: number, notes = '') =>
+        t.run(async (ctx) => {
+          const { _id, _creationTime, ...rest } = (await ctx.db.get(model)) as Doc<'reports'>;
+          return ctx.db.insert('reports', {
+            ...rest,
+            waterBodyId,
+            iceThickness: measured(inches),
+            notes,
+          });
+        });
+      const bodies: object[] = [];
+      for (let i = 0; i < lakes; i++) {
+        const lake = await seedLake(t, `Pond ${i}`);
+        bodies.push({
+          waterBodyId: lake,
+          reportId: await report(lake, 5),
+          count: 2,
+          thinReportIds: [
+            await report(lake, i === 0 || i === lakes - 1 ? 1.5 : 5, 'x'.repeat(size)),
+          ],
+        });
+      }
+      await t.run(async (ctx) => {
+        await ctx.db.insert('notifications', {
+          userId: near.id,
+          type: 'nearby_report_digest',
+          payload: { bodies, totalCount: 2 * lakes, coalesceKey: 'k' },
+          createdAt: NOW,
         });
       });
-    const bodies: object[] = [];
-    for (let i = 0; i < lakes; i++) {
-      const lake = await seedLake(t, `Pond ${i}`);
-      bodies.push({
-        waterBodyId: lake,
-        reportId: await report(lake, 5),
-        count: 2,
-        thinReportIds: [await report(lake, i === 0 || i === lakes - 1 ? 1.5 : 5)],
-      });
-    }
-    await t.run(async (ctx) => {
-      await ctx.db.insert('notifications', {
-        userId: near.id,
-        type: 'nearby_report_digest',
-        payload: { bodies, totalCount: 2 * lakes, coalesceKey: 'k' },
-        createdAt: NOW,
-      });
-    });
-    const { page } = await near.as.query(api.notifications.list, {
-      paginationOpts: { numItems: 20, cursor: null },
-      knows: ['nearby_report_digest'],
-    } as never);
-    const lines = (page[0] as unknown as { bodies: { thinIce?: unknown }[] }).bodies;
-    expect(lines).toHaveLength(lakes);
-    expect(lines[0]).toHaveProperty('thinIce');
-    expect(lines[lakes - 1]).not.toHaveProperty('thinIce');
-  });
+      const { page } = await near.as.query(api.notifications.list, {
+        paginationOpts: { numItems: 20, cursor: null },
+        knows: ['nearby_report_digest'],
+      } as never);
+      const lines = (page[0] as unknown as { bodies: { thinIce?: unknown }[] }).bodies;
+      expect(lines).toHaveLength(lakes);
+      expect(lines[0]).toHaveProperty('thinIce');
+      expect(lines[lakes - 1]).not.toHaveProperty('thinIce');
+    },
+  );
 
   test('a full page of people who all asked for everything stays inside one transaction', async () => {
     // The harness holds each mutation to Convex's own limits, so a page that read too much would throw.
