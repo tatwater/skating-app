@@ -15,6 +15,7 @@ import {
   GROUP_SHARE_WINDOW_MS,
   groupShareDayOf,
   POST_MAX_REPORTS,
+  THIN_ICE_TITLE,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -817,7 +818,7 @@ describe('a report on thin ice (D500)', () => {
       ],
     }));
     expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · Black ice at last');
-    expect(mail.html).toContain('Thin ice reported on Crystal Lake: 1.5″. Pat Lacasse skated');
+    expect(mail.html).toContain('Thin ice reported on Crystal Lake: 1.5″. Pat Lacasse was on');
     for (const part of [mail.html, mail.text]) {
       expect(count(part, 'Thin ice reported: 1.5″.')).toBe(1);
       expect(part).toContain('1.5″ (measured), held');
@@ -905,7 +906,7 @@ describe('someone went through the ice (D501)', () => {
     const mail = await mailed(ACCIDENT);
     expect(mail.subject).toBe('Accident report: Crystal Lake and Mascoma Lake · What we learned');
     expect(mail.html).toContain(
-      'Someone in Pat’s group went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse skated two lakes on Wed, Dec 16',
+      'Someone in Pat’s group went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse was on two lakes on Wed, Dec 16',
     );
     for (const bit of [
       'Someone in Pat’s group went through the ice around 11 AM on Wednesday.',
@@ -918,18 +919,22 @@ describe('someone went through the ice (D501)', () => {
       expect(mail.html).toContain(bit);
       expect(mail.text.indexOf(bit)).toBeGreaterThan(mail.text.indexOf('02 · MASCOMA'));
     }
+    // What thin ice means comes with it, though neither report measured any.
+    expect(mail.html).toContain(THIN_ICE_TITLE);
+    expect(mail.html).not.toContain('Thin ice reported');
   });
 
   test('how anyone is reaches nothing: every answer, and none, sends the same bytes', async () => {
     const plain = await mailed(ACCIDENT);
     for (const outcome of ACCIDENT_OUTCOMES) {
-      const { html, text, subject } = await mailed({ ...ACCIDENT, outcome });
+      // Even with a moderator showing it on the report: an email can't be taken back.
+      const { html, text, subject } = await mailed({ ...ACCIDENT, outcome, outcomeShown: true });
       expect(html).toBe(plain.html);
       expect(text).toBe(plain.text);
       expect(subject).toBe(plain.subject);
     }
     // Nor is it in what the send is handed, or in a log line.
-    const w = await waiting({ ...ACCIDENT, outcome: 'serious' });
+    const w = await waiting({ ...ACCIDENT, outcome: 'serious', outcomeShown: true });
     const [share] = await shares(w.t);
     const claim = await w.t.mutation(internal.groupShares.claim, {
       shareId: share?._id as Id<'groupShares'>,
@@ -943,7 +948,7 @@ describe('someone went through the ice (D501)', () => {
     const mail = await mailed(undefined);
     expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · What we learned');
     expect(`${mail.html}${mail.text}`).not.toMatch(/accident|went through|What happened/i);
-    expect(mail.text).toContain('Pat Lacasse skated two lakes');
+    expect(mail.text).toContain('Pat Lacasse was on two lakes');
   });
 });
 

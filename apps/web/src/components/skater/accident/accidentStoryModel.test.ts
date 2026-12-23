@@ -1,8 +1,11 @@
 import {
+  ACCIDENT_OUTCOME_ROW,
+  ACCIDENT_OUTCOME_WORDS,
   ACCIDENT_OUTCOMES,
   type Accident,
   accidentLead,
   accidentRows,
+  accidentStoryRows,
   rescueAddedLine,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
@@ -50,5 +53,14 @@ describe('what happened, in words', () => {
     for (const outcome of ACCIDENT_OUTCOMES) {
       expect(accidentStory({ ...unsaid, outcome }, at)).toEqual(plain);
     }
+  });
+
+  it('says how everyone is first, once a moderator shows it', () => {
+    const shown: Accident = { ...ACCIDENT, outcome: 'hurt', outcomeShown: true };
+    expect(accidentStory(shown, at).rows).toEqual(accidentStoryRows(shown));
+    expect(accidentStory(shown, at).rows[0]).toEqual({
+      label: ACCIDENT_OUTCOME_ROW,
+      value: ACCIDENT_OUTCOME_WORDS.hurt,
+    });
   });
 });

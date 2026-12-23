@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_OUTCOME_ROW,
   ACCIDENT_STORY_TITLE,
   type Accident,
   accidentRows,
@@ -20,8 +21,8 @@ import { AccidentStaffActions } from './AccidentStaffActions';
 import { ACCIDENT_ADMIN_WORDS as W } from './accidentAdminWords';
 
 /**
- * *What happened*, as staff read it (D501): every answer, how everyone is among them, which no reader
- * is ever shown. An answer the author skipped says so, since here its absence is worth knowing.
+ * *What happened*, as staff read it (D501): every answer, how everyone is among them, with whether readers
+ * see that one. An answer the author skipped says so, since here its absence is worth knowing.
  */
 export function AccidentForStaffView({
   accident,
@@ -34,7 +35,7 @@ export function AccidentForStaffView({
   skateEndTime: number;
   timeZone: string;
   now: number;
-  /** The two actions. */
+  /** What staff can do about it. */
   children?: ReactNode;
 }) {
   const when = accidentWhen(
@@ -51,7 +52,7 @@ export function AccidentForStaffView({
           { label: W.who, value: whoWords(accident) },
           { label: W.when, value: when.charAt(0).toUpperCase() + when.slice(1) },
           {
-            label: W.outcome,
+            label: ACCIDENT_OUTCOME_ROW,
             value: (
               <span className="flex flex-col gap-(--space-0_5)">
                 <span className={accident.outcome === undefined ? undefined : 'text-fg'}>
@@ -59,7 +60,11 @@ export function AccidentForStaffView({
                     ? W.notSaid
                     : ACCIDENT_OUTCOME_LABELS[accident.outcome]}
                 </span>
-                <span className="text-assist text-fg3">{W.outcomeStaffOnly}</span>
+                {accident.outcome !== undefined && (
+                  <span className="text-assist text-fg3">
+                    {accident.outcomeShown === true ? W.outcomeShown : W.outcomeStaffOnly}
+                  </span>
+                )}
               </span>
             ),
           },
@@ -112,7 +117,7 @@ export function AccidentForStaff({ reportId, now }: { reportId: string; now: num
     >
       <AccidentStaffActions
         reportId={reportId}
-        canClear={told.accident.rescue !== undefined}
+        accident={told.accident}
         canStrip={told.inStrip}
         announce={(receipt) => void announce(receipt)}
       />

@@ -1,4 +1,4 @@
-# Opens without signal: the app starts, and the lake you're on is there
+# The phone app opens offline: it starts with no signal, and the lake you're on is there
 
 > **Feature — noted 2026-12-22, unscheduled.** The founder: come back to it after the mobile redesign,
 > since the app on their phone is far behind. It blocks the

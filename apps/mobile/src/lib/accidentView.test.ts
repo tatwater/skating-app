@@ -44,6 +44,14 @@ describe('what happened, as it is read', () => {
     }
   });
 
+  it('says how everyone is first, once a moderator shows it', () => {
+    const shown: Accident = { ...accident, outcome: 'hurt', outcomeShown: true };
+    expect(accidentStory({ skateEndTime: NOON, accident: shown }, args)?.rows[0]).toEqual({
+      label: 'How everyone is',
+      value: ACCIDENT_OUTCOME_LABELS.hurt,
+    });
+  });
+
   it('says only the day without a time, and stands without a name yet', () => {
     const story = accidentStory(
       { skateEndTime: NOON, accident: { who: ['me'] } },

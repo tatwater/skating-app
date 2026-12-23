@@ -1,7 +1,7 @@
 /**
  * **A post shared to a skating group** (B08 §8, §17; D446, D451): the light HUD variant, from "Pat
  * Skater via Gli" to the group, with replies to the skater. The whole post: its title and words
- * under the head, then one numbered section per lake in the order they were skated, each with its
+ * under the head, then one numbered section per lake in the order they were visited, each with its
  * own map, the skate's time, the author's calls, its facts, its photos and one link to that report.
  * The footer's caution stays (D3). Every block is left out when its data is absent, so a post with
  * no title, words, track or photos still reads whole.
@@ -14,8 +14,10 @@
  * **Someone went through the ice** (D501): the same email, with *What happened* added first in that
  * lake's section and the inbox preview leading with it. Nothing else about the email changes, so a report
  * with a track, photos and readings keeps them all. The words are core's (`accident.ts`): who of them went
- * through, where and when. How anyone is stays with staff, so it never reaches this data
- * ({@link GroupPostSection.accident} refuses it).
+ * through, where and when. What thin ice means is said above the footer as on any thin-ice report, since
+ * the ice was thin enough to go through whether or not anybody measured it. How anyone is never reaches
+ * this data ({@link GroupPostSection.accident} refuses it), even where a moderator lets the report show it:
+ * an email can't be taken back.
  */
 
 import {
@@ -86,8 +88,8 @@ export interface GroupPostSection {
   credit?: string;
   /** The report's thin-ice warning (core's `thinIceOf`), when it carries one. */
   thinIce?: ThinIce;
-  /** When someone went through the ice there: core's `accidentForReaders`, which leaves out how anyone is. */
-  accident?: Omit<Accident, 'outcome'> & { outcome?: never };
+  /** When someone went through the ice there: core's `accidentWithoutOutcome`, which leaves out how anyone is. */
+  accident?: Omit<Accident, 'outcome' | 'outcomeShown'> & { outcome?: never };
 }
 
 export interface GroupPostInput {
@@ -305,16 +307,16 @@ const NUMBER_WORDS = [
 ];
 
 /**
- * The byline: one report, "Pat Lacasse skated Tue, Dec 16, 7:15–8:40 am"; more, "Pat Lacasse
- * skated two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
- * With no time given for the skate, its day alone.
+ * The byline: one report, "Pat Lacasse was on Example Pond on Tue, Dec 16, 7:15–8:40 am"; more, "Pat
+ * Lacasse was on two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
+ * With no time given, its day alone. *Was on*, never *skated*: whoever reports may have walked or fished.
  */
 export function groupPostByline(input: GroupPostInput): string {
   const first = input.sections[0] as GroupPostSection;
   const day = dayFormat(input.timeZone).format(first.start ?? first.end);
   if (input.sections.length === 1) {
-    const skated = `${input.author} skated ${day}`;
-    return untimed(first) ? skated : `${skated}, ${sectionTime(first, input.timeZone)}`;
+    const wasOn = `${input.author} was on ${first.lake} on ${day}`;
+    return untimed(first) ? wasOn : `${wasOn}, ${sectionTime(first, input.timeZone)}`;
   }
   const lakes = new Set(input.sections.map((s) => s.lake)).size;
   const n = input.sections.length;
@@ -323,8 +325,8 @@ export function groupPostByline(input: GroupPostInput): string {
   const last = input.sections[n - 1] as GroupPostSection;
   const lastDay = dayFormat(input.timeZone).format(last.end);
   return lastDay === day
-    ? `${input.author} skated ${words} on ${day}`
-    : `${input.author} skated ${words}, ${day} to ${lastDay}`;
+    ? `${input.author} was on ${words} on ${day}`
+    : `${input.author} was on ${words}, ${day} to ${lastDay}`;
 }
 
 /**
@@ -406,7 +408,7 @@ export const THIN_ICE_ASIDE_LABEL = 'Added by Gli';
 /** Where core's rescue words end their first sentence: "… call 911 first." is the part to see. */
 const CALL_FIRST = THIN_ICE_IF_SOMEONE_GOES_IN.indexOf('. ') + 1;
 
-/** The long text about thin ice, the same for every post that carries the warning. */
+/** The long text about thin ice, the same for every post that carries the warning or an accident. */
 const THIN_ICE_ASIDE: HudAside = {
   label: THIN_ICE_ASIDE_LABEL,
   title: THIN_ICE_TITLE,
@@ -433,6 +435,8 @@ export function groupPostEmail(input: GroupPostInput): Content {
   // are credited inside their own maps).
   const credit = input.sections[0]?.credit;
   const thin = thinIcePreview(input.sections);
+  // Going through says the ice was thin, with a reading beside it or without.
+  const wentThrough = input.sections.some((s) => s.accident !== undefined);
   return {
     subject: input.subject,
     preview: [accidentPreview(input), thin, byline].filter((words) => words !== null).join(' '),
@@ -444,7 +448,7 @@ export function groupPostEmail(input: GroupPostInput): Content {
     byline,
     ...(credit ? { bylineStrong: credit } : {}),
     blocks,
-    ...(thin !== null ? { aside: THIN_ICE_ASIDE } : {}),
+    ...(thin !== null || wentThrough ? { aside: THIN_ICE_ASIDE } : {}),
     footer: { text: groupPostFooter(input.first), mark: 'GLI · SKATE.REPORT' },
   };
 }

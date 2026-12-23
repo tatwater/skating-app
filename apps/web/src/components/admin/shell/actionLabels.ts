@@ -127,6 +127,8 @@ const VERB: Record<AuditAction, string> = {
   // An accident report's two staff levers (D501).
   clear_rescue_words: 'Cleared who helped on {t}',
   hide_from_strip: 'Took {t} out of the strip above Latest',
+  show_accident_outcome: 'Showed how everyone is on {t}',
+  hide_accident_outcome: 'Stopped showing how everyone is on {t}',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted the file of {t}',
   // The skater's own button, quoted: "open" alone would read as the alert reopened, when their word

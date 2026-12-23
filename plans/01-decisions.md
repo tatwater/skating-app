@@ -14504,10 +14504,13 @@ any time later. The spot is an ordinary *Thin ice* or *Thawed / rotten ice* pin 
   shown why they might, and can post anyway. Staff get an email as it's posted. The alert itself is decided
   five minutes after posting, so a mistap can be undone.
 - **The group email is the standard one with a *What happened* box**, never a second email, and says who
-  went in the way the report does.
+  went in the way the report does. It always carries the thin-ice advice above its footer, with a reading or
+  without: the ice was thin enough to go through.
 - **An accident has no date of its own.** It's the report's, so the two can't disagree.
-- **How anyone is stays with staff.** No alert, card, pin or email hints at it, on any of these reports, so
-  a missing "we're okay" gives nothing away.
+- **How anyone is stays with staff, unless a moderator shows it** (amended 2026-12-23). Where sharing it
+  would help the community, a moderator can let the report itself say it, giving a reason that is kept, and
+  can take it off again. It shows that one answer: if the author changes theirs, it comes off by itself.
+  No alert, card, pin or email hints at it either way, so a missing "we're okay" gives nothing away.
 - **That pin warns at full strength from the start**, amending D54: whoever went in is a better witness
   than a skater passing by, and a false alarm costs a detour.
 - **It meets the minimum set by itself** (amending D189), since nobody should have to rate the skate they

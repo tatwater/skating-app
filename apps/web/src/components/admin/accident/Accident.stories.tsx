@@ -22,7 +22,7 @@ const HURT: Accident = {
 
 /**
  * What happened on an accident report, as staff read it in a flag's report: every answer, how
- * everyone is among them, and the two things staff can do short of hiding it.
+ * everyone is among them, and what staff can do short of hiding it.
  */
 const meta = {
   title: 'Admin/Inbox/Went through the ice',
@@ -38,11 +38,7 @@ const meta = {
   render: (args) => (
     <div className="w-[34rem] max-w-full bg-bg p-gutter text-fg">
       <AccidentForStaffView {...args}>
-        <AccidentStaffActionsView
-          canClear={args.accident.rescue !== undefined}
-          canStrip
-          onAct={fn(async () => true)}
-        />
+        <AccidentStaffActionsView accident={args.accident} canStrip onAct={fn(async () => true)} />
       </AccidentForStaffView>
     </div>
   ),
@@ -51,7 +47,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Everything told, both actions offered. */
+/** Everything told, every action offered. */
 export const Told: Story = {
   play: async ({ canvasElement }) => {
     const q = within(canvasElement);
@@ -71,6 +67,29 @@ export const JustWho: Story = {
     await expect(q.queryByRole('button', { name: W.clear })).toBeNull();
   },
 };
+
+/** A moderator has let readers see how everyone is, and can take it off again. */
+export const Shown: Story = {
+  args: { accident: { ...HURT, outcomeShown: true } },
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    await expect(q.getByText(W.outcomeShown)).toBeVisible();
+    await expect(q.getByRole('button', { name: W.hide })).toBeVisible();
+  },
+};
+
+/** The question asked before readers see it, at its most serious. */
+export const ShowAsk: Story = {
+  args: { accident: { ...HURT, outcome: 'serious' } },
+  play: async ({ canvasElement, userEvent }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: W.show }));
+    const page = within(document.body);
+    await waitFor(() => expect(page.getByRole('alertdialog', { name: W.show })).toBeVisible());
+    await expect(page.getByText(W.showGrave)).toBeVisible();
+  },
+};
+
+export const ShowAskLight: Story = { ...ShowAsk, globals: { surface: 'admin', mode: 'light' } };
 
 /** The question asked before the rescue words go. */
 export const ClearAsk: Story = {

@@ -355,8 +355,8 @@ function ModeratorTools({
 }
 
 /**
- * Staff's two levers on an accident report (D501), here because this is where one is read when nobody
- * has flagged it. The buttons alone: how everyone is stays on the console.
+ * Staff's levers on an accident report (D501), here because this is where one is read when nobody has
+ * flagged it. The buttons alone: how everyone is stays on the console, unless they show it to everyone.
  */
 function AccidentTools({ reportId }: { reportId: string }) {
   const { canModerate } = useRole();
@@ -366,11 +366,7 @@ function AccidentTools({ reportId }: { reportId: string }) {
   );
   if (!canModerate || !told) return null;
   return (
-    <AccidentStaffActions
-      reportId={reportId}
-      canClear={told.accident.rescue !== undefined}
-      canStrip={told.inStrip}
-    />
+    <AccidentStaffActions reportId={reportId} accident={told.accident} canStrip={told.inStrip} />
   );
 }
 

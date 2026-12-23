@@ -2,7 +2,7 @@ import {
   type Accident,
   accidentForReaders,
   accidentLead,
-  accidentRows,
+  accidentStoryRows,
   accidentWhen,
   firstName,
   rescueAddedLine,
@@ -12,8 +12,8 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import type { AccidentStoryData } from './AccidentStory';
 
 /**
- * The section in words, on the lake's own clock. The answer about how everyone is comes off here as
- * well as at the server, so a report opened by its author or by staff reads the same as anyone's.
+ * The section in words, on the lake's own clock. How everyone is comes off here as well as at the server,
+ * unless a moderator shows it, so a report opened by its author or by staff reads the same as anyone's.
  */
 export function accidentStory(
   accident: Accident,
@@ -41,7 +41,7 @@ export function accidentStory(
       report.timeZone,
       report.now,
     ),
-    rows: accidentRows(shown),
+    rows: accidentStoryRows(shown),
     rescueLine:
       shown.rescue !== undefined ? rescueAddedLine(shown.rescue.updatedAt, report.timeZone) : null,
     rescue: shown.rescue?.text ?? null,

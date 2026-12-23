@@ -1,12 +1,18 @@
-import { ACCIDENT_OUTCOME_LABELS, ACCIDENT_STORY_TITLE, type Accident } from '@skating/core';
+import {
+  ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_OUTCOME_ROW,
+  ACCIDENT_OUTCOME_WORDS,
+  ACCIDENT_STORY_TITLE,
+  type Accident,
+} from '@skating/core';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * What staff read of an accident and the two things they can do about it (D501): how everyone is
- * shows here and says it's theirs alone, and neither action promises an undo.
+ * What staff read of an accident and what they can do about it (D501): how everyone is shows here and
+ * says whether readers see it, and no action promises an undo.
  */
 
 const m = vi.hoisted(() => ({
@@ -80,18 +86,24 @@ describe('what happened, for staff', () => {
     />
   );
 
-  it('says how everyone is, and that no reader sees it', () => {
-    render(view({ ...ACCIDENT, outcome: 'serious', rescue: RESCUE }));
+  it('says how everyone is, and whether readers see it', () => {
+    const { rerender } = render(view({ ...ACCIDENT, outcome: 'serious', rescue: RESCUE }));
     expect(screen.getByRole('heading', { name: ACCIDENT_STORY_TITLE })).toBeInTheDocument();
     expect(screen.getByText(ACCIDENT_OUTCOME_LABELS.serious)).toBeInTheDocument();
     expect(screen.getByText(W.outcomeStaffOnly)).toBeInTheDocument();
     expect(screen.getByText(ACCIDENT.gotOutNote as string)).toBeInTheDocument();
     expect(screen.getByText(RESCUE.text)).toBeInTheDocument();
+    rerender(view({ ...ACCIDENT, outcome: 'serious', outcomeShown: true }));
+    expect(screen.getByText(W.outcomeShown)).toBeInTheDocument();
+    expect(screen.queryByText(W.outcomeStaffOnly)).toBeNull();
+    // Said once: the reader's own row for it isn't repeated under staff's.
+    expect(screen.getAllByText(ACCIDENT_OUTCOME_ROW)).toHaveLength(1);
   });
 
   it('says so when that was skipped, and names who only as the author or their group', () => {
     const { rerender } = render(view({ who: ['me'] }));
     expect(screen.getByText(W.notSaid)).toBeInTheDocument();
+    expect(screen.queryByText(W.outcomeStaffOnly)).toBeNull();
     expect(screen.getByText(W.author)).toBeInTheDocument();
     rerender(view({ who: ['companion'] }));
     expect(screen.getByText(W.companion)).toBeInTheDocument();
@@ -154,9 +166,13 @@ describe('read for one report', () => {
   });
 });
 
-describe('the two actions', () => {
+describe('the actions', () => {
   const actions = (canClear: boolean, canStrip = true) => (
-    <AccidentStaffActions reportId="r1" canClear={canClear} canStrip={canStrip} />
+    <AccidentStaffActions
+      reportId="r1"
+      accident={{ who: ['me'], ...(canClear ? { rescue: RESCUE } : {}) }}
+      canStrip={canStrip}
+    />
   );
   const strip = async () => {
     fireEvent.click(screen.getByRole('button', { name: W.strip }));
@@ -196,6 +212,56 @@ describe('the two actions', () => {
       ),
     );
     expect(m.toast).not.toHaveBeenCalledWith({ title: W.stripDone });
+  });
+});
+
+describe('showing how everyone is', () => {
+  const actions = (more: Partial<Accident>) => (
+    <AccidentStaffActions reportId="r1" accident={{ who: ['me'], ...more }} canStrip={false} />
+  );
+  const asked = (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    return screen.findByRole('alertdialog', { name });
+  };
+
+  it('quotes what readers will see, asks why, and sends the answer it quoted', async () => {
+    const show = lands(api.accidents.showOutcome, async () => null);
+    const { rerender } = render(actions({ outcome: 'okay' }));
+    const ask = await asked(W.show);
+    expect(ask).toHaveTextContent(ACCIDENT_OUTCOME_WORDS.okay);
+    expect(ask).not.toHaveTextContent(W.showGrave);
+    const confirm = within(ask).getByRole('button', { name: W.show });
+    expect(confirm).toBeDisabled();
+    // Changed by the author while the question is open: it still says, and sends, what was read.
+    rerender(actions({ outcome: 'died' }));
+    expect(ask).toHaveTextContent(ACCIDENT_OUTCOME_WORDS.okay);
+    fireEvent.change(within(ask).getByRole('textbox'), { target: { value: 'People are asking' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ title: W.showDone }));
+    expect(show).toHaveBeenCalledWith({
+      reportId: 'r1',
+      outcome: 'okay',
+      reason: 'People are asking',
+    });
+  });
+
+  it('reminds them of the family when it’s the worst news', async () => {
+    render(actions({ outcome: 'died' }));
+    expect(await asked(W.show)).toHaveTextContent(W.showGrave);
+  });
+
+  it('offers to take it off once it’s shown, with no reason needed', async () => {
+    const hide = lands(api.accidents.hideOutcome, async () => null);
+    render(actions({ outcome: 'hurt', outcomeShown: true }));
+    expect(screen.queryByRole('button', { name: W.show })).toBeNull();
+    const ask = await asked(W.hide);
+    fireEvent.click(within(ask).getByRole('button', { name: W.hide }));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ title: W.hideDone }));
+    expect(hide).toHaveBeenCalledWith({ reportId: 'r1' });
+  });
+
+  it('offers neither when the author didn’t say', () => {
+    expect(render(actions({})).container).toBeEmptyDOMElement();
   });
 });
 

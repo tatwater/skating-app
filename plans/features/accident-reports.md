@@ -33,6 +33,10 @@ The founder's calls so far:
 - **2026-12-23: badly hurt and died are two answers**, and moderators are the ones told who sees them.
 - **2026-12-23: the alert waits five minutes**, not two.
 - **2026-12-23: an accident has no date of its own.** It's the report's.
+- **2026-12-23: a moderator can let readers see how everyone is**, where that would help the community.
+- **2026-12-23: an accident's email carries the thin-ice advice**, measured or not.
+- **2026-12-23: every group email says the author "was on" the lake**, never "skated". Someone who walked
+  or fished is welcome to report, and the app asks only whether they were on the ice.
 
 ## What exists today (checked 2026-12-22)
 
@@ -94,7 +98,7 @@ Drafted words:
 > **About when?** A rough time is fine · Not sure
 > **How's everyone now?** We're okay · Someone was hurt · Someone was badly hurt · Someone died ·
 > Skip
-> *Only moderators see this answer.*
+> *Only moderators see this answer, unless sharing it would help the community.*
 > **Where was it?** Tap the spot. Close is fine.
 > **Why do you think it was weak there?** Thin spot I didn't see · Snow was hiding it · Current or a
 > spring · By a ridge or crack · Warm or rotten ice · Near shore or a dock · Not sure
@@ -208,6 +212,9 @@ section. Its fixed words say who went in, as the report does (**"Pat went throug
 Pat's group"**), and about when; the rest is what the author wrote. Rescue details added later won't reach the list, so the block ends **"Pat may add more
 later. The report on Gli is the latest version."**
 
+*Skating on thin ice*, marked **Added by Gli**, always comes above the footer, as on a thin-ice report. The
+red *Thin ice reported* line still needs a reading or a spot that didn't hold.
+
 ### A bad injury or a death
 
 **Nothing is held (the founder, 2026-12-22).** The report posts, goes in the strip and sends its alert
@@ -224,9 +231,9 @@ like any other accident report, and no moderator approves it first. What's diffe
 - **Staff are told at once.** Every accident report sends staff an email as it's posted, the way a
   safety ticket does (`lib/staffAlerts.ts`). For these two answers the subject says which. They can then hide
   the report, clear the rescue words or take it out of the strip.
-- **Gli never says it.** Readers never see the answer to *How's everyone now?*, on any report, so a
+- **Gli doesn't say it.** Readers don't see the answer to *How's everyone now?*, on any report, so a
   missing "we're okay" can't give it away. The alert, the strip, the pin and the email's fixed words
-  say only that someone went through and where.
+  say only that someone went through and where. The one exception is a moderator's to make, below.
 
 The app never asks for details of an injury, and never sums up accidents as a count or a record for a
 lake, since a zero would read as a good sign.
@@ -251,6 +258,18 @@ Flags work as they do now; *unsafe false report* covers an invented accident. Th
   minutes of posting stops the alert too.
 - An open flag already stops a group share. It should take a report out of the strip too.
 
+**Showing how everyone is.** Where it would help the community (people keep asking, or the family is glad
+to say), a moderator can let the report show it, first under *What happened*:
+
+- They have to give a reason, which is kept, and see the exact words readers will see. For *badly hurt* and
+  *died* they're reminded to make sure the family already knows.
+- It's only on the report. It never sends an alert or an email, and an email the author shares later leaves
+  it out too, since an email can't be taken back.
+- It covers the one answer they read. If the author changes or clears it, it comes off by itself, and a
+  moderator has to look again. If the answer changed while they were deciding, they're told.
+- It can be taken off at any time. The author isn't messaged; they see it on their own report, and the
+  sheet says it may happen.
+
 ## Data shape and migration
 
 The new report and hazard fields are optional, so they need no backfill. The new switch does. Every
@@ -268,6 +287,7 @@ accident: v.optional(v.object({
   gotOut: v.optional(v.array(literals(ACCIDENT_EXITS))),
   gotOutNote: v.optional(v.string()),                      // 1,000
   rescue: v.optional(v.object({ text: v.string(), updatedAt: v.number() })), // 500
+  outcomeShown: v.optional(v.literal(true)),               // a moderator's, never a client's
 })),
 
 // hazards
@@ -291,7 +311,7 @@ What the build has to get right:
   mark if any pin folded into it has one.
 - **The strip re-reads each report** and shows only visible ones. The notice row holds no lake, so
   merging two lakes needs no extra step.
-- **`outcome` never leaves the server** except to the author and staff. It has to be taken out of
+- **`outcome` never leaves the server** except to the author and staff, until a moderator shows it. It has to be taken out of
   every read that returns a report, not only hidden on screen.
 - **The nearby alert reuses the paged walk over profiles** (`fanOutNearbyNotifications`). Like the
   other nearby alerts it skips a lake that isn't active; favorites still hear.

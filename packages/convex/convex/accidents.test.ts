@@ -329,7 +329,7 @@ describe('what happened, for staff', () => {
   });
 });
 
-describe('the two staff levers', () => {
+describe('the two levers on a report’s words and place', () => {
   test('clearing the words about who helped: gone from the report, and from the audit row', async () => {
     const { t, lake, author, reader, mod } = await world();
     const id = await post(author, lake, {
@@ -371,6 +371,76 @@ describe('the two staff levers', () => {
     await edit(author, id, { accident: null });
     await edit(author, id, { accident: WENT_IN });
     expect(await strip(reader)).toEqual([]);
+  });
+});
+
+describe('letting readers see how everyone is', () => {
+  const HURT = { ...WENT_IN, outcome: 'hurt' as const };
+  const show = (person: Person, reportId: Id<'reports'>, more = {}) =>
+    person.as.mutation(api.accidents.showOutcome, {
+      reportId,
+      outcome: 'hurt',
+      reason: 'People keep asking, and the family is glad to say.',
+      ...more,
+    });
+  const read = async (person: Person, reportId: Id<'reports'>) =>
+    (await person.as.query(api.reports.get, { reportId }))?.accident;
+
+  test('a moderator shows it on the report, and takes it off again, each on the record', async () => {
+    const { t, lake, author, reader, mod } = await world();
+    const id = await post(author, lake, { accident: HURT });
+    expect(await read(reader, id)).toEqual(WENT_IN);
+    await show(mod, id);
+    expect(await read(reader, id)).toEqual({ ...HURT, outcomeShown: true });
+    await expect(show(mod, id)).rejects.toThrow('The report already shows it');
+    await mod.as.mutation(api.accidents.hideOutcome, { reportId: id });
+    expect(await read(reader, id)).toEqual(WENT_IN);
+    expect(await read(author, id)).toEqual(HURT);
+    await expect(mod.as.mutation(api.accidents.hideOutcome, { reportId: id })).rejects.toThrow(
+      'The report isn’t showing it',
+    );
+    const rows = await audits(t);
+    expect(rows).toMatchObject([
+      { action: 'show_accident_outcome', actorId: mod.id, targetType: 'report', targetId: id },
+      { action: 'hide_accident_outcome', actorId: mod.id, targetType: 'report', targetId: id },
+    ]);
+    expect(JSON.stringify(rows[0])).toContain('the family is glad to say');
+    expect(JSON.stringify(rows)).not.toContain('"hurt"');
+  });
+
+  test('nobody else can, the author included, and it takes a reason', async () => {
+    const { t, lake, author, reader, mod } = await world();
+    const id = await post(author, lake, { accident: HURT });
+    for (const person of [author, reader]) {
+      await expect(show(person, id)).rejects.toThrow();
+      await expect(
+        person.as.mutation(api.accidents.hideOutcome, { reportId: id }),
+      ).rejects.toThrow();
+    }
+    await expect(show(mod, id, { reason: '  ' })).rejects.toThrow('Say why sharing it helps');
+    expect(await audits(t)).toEqual([]);
+    // Nor can a report be posted or edited with it already on.
+    const forged = { ...HURT, outcomeShown: true };
+    await expect(post(author, lake, { accident: forged })).rejects.toThrow();
+    await expect(edit(author, id, { accident: forged })).rejects.toThrow();
+  });
+
+  test('an answer changed since it was read is refused, and one changed later comes off by itself', async () => {
+    const { t, lake, author, reader, mod } = await world();
+    const id = await post(author, lake, { accident: { ...HURT, outcome: 'died' } });
+    await expect(show(mod, id)).rejects.toThrow('They’ve changed their answer');
+    await edit(author, id, { accident: HURT });
+    await show(mod, id);
+    // Their other words can change under it, and so can who helped.
+    await edit(author, id, { accident: { ...HURT, whyNote: 'Snow.' } });
+    await author.as.mutation(api.accidents.setRescue, { reportId: id, rescue: 'A crew.' });
+    await edit(author, id, { notes: 'From an older app, which knows nothing of it.' });
+    expect(await read(reader, id)).toMatchObject({ outcome: 'hurt', outcomeShown: true });
+    await edit(author, id, { accident: { ...HURT, outcome: 'serious' } });
+    expect(await read(reader, id)).toEqual(WENT_IN);
+    await edit(author, id, { accident: HURT });
+    expect(await read(reader, id)).toEqual(WENT_IN);
+    expect((await reportOf(t, id)).accident).not.toHaveProperty('outcomeShown');
   });
 });
 

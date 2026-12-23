@@ -29,10 +29,12 @@ import {
   accidentRevisionLine,
   accidentRows,
   accidentShareBlock,
+  accidentStoryRows,
   accidentStrip,
   accidentStripUntil,
   accidentToStore,
   accidentWhen,
+  accidentWithoutOutcome,
   endIsAccidentTime,
   isGraveOutcome,
   isSameAccident,
@@ -192,6 +194,46 @@ describe('what is stored and who reads it', () => {
     const stored = accidentToStore({ ...FULL, outcome: 'serious' }, undefined, 1);
     expect(accidentForReaders(stored)).not.toHaveProperty('outcome');
     expect(JSON.stringify(accidentForReaders(stored))).not.toContain('serious');
+  });
+
+  it('… until a moderator shows it, and never in what an email is given', () => {
+    const stored = accidentToStore({ ...FULL, outcome: 'hurt' }, undefined, 1);
+    const shown = { ...stored, outcomeShown: true as const };
+    expect(accidentForReaders(shown)).toEqual(shown);
+    expect(accidentStoryRows(shown)).toEqual([
+      { label: 'How everyone is', value: 'Someone was hurt' },
+      ...accidentRows(stored),
+    ]);
+    expect(accidentStoryRows(stored)).toEqual(accidentRows(stored));
+    expect(accidentWithoutOutcome(shown)).toEqual(accidentWithoutOutcome(stored));
+    expect(JSON.stringify(accidentWithoutOutcome(shown))).not.toMatch(/outcome|hurt/);
+    // As a reader reads it, not as the author would say it.
+    const okay = { who: ['me' as const], outcome: 'okay' as const, outcomeShown: true as const };
+    expect(accidentStoryRows(okay)[0]?.value).toBe('Everyone’s okay');
+    // Nothing answered, whatever the mark says: no blank row.
+    expect(accidentStoryRows({ who: ['me'], outcomeShown: true })).toEqual([]);
+    expect(accidentRevisionLine(okay).match(/How everyone is/g)).toHaveLength(1);
+  });
+
+  it('keeps an answer shown only while it’s the one the moderator saw', () => {
+    const before = {
+      ...accidentToStore({ ...FULL, outcome: 'okay' }, undefined, 1),
+      outcomeShown: true as const,
+    };
+    const edited = accidentToStore({ ...FULL, outcome: 'okay', whyNote: 'Reworded.' }, before, 2);
+    expect(edited.outcomeShown).toBe(true);
+    for (const outcome of ['hurt', 'serious', 'died'] as const) {
+      const changed = accidentToStore({ ...FULL, outcome }, before, 2);
+      expect(changed).not.toHaveProperty('outcomeShown');
+      // Changing it back doesn’t show it again.
+      expect(accidentToStore({ ...FULL, outcome: 'okay' }, changed, 3)).not.toHaveProperty(
+        'outcomeShown',
+      );
+    }
+    const { outcome: _gone, ...unsaid } = FULL;
+    expect(accidentToStore(unsaid, before, 2)).not.toHaveProperty('outcomeShown');
+    // The sheet never holds it, so an edit can’t send it.
+    expect(accidentInputOf(before)).not.toHaveProperty('outcomeShown');
   });
 });
 

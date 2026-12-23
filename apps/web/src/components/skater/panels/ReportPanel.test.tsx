@@ -568,7 +568,7 @@ describe('a report of someone going through (D501)', () => {
     expect(screen.getByText(ACCIDENT_COMMENT_NOTE)).toBeInTheDocument();
     for (const said of Object.values(ACCIDENT_OUTCOME_LABELS))
       expect(document.body.textContent).not.toContain(said);
-    // Only its author can say who helped, and only staff have the two levers.
+    // Only its author can say who helped, and only staff have the levers.
     expect(document.querySelector('[data-attr="accident-rescue-edit"]')).toBeNull();
     expect(document.querySelector('[data-slot="accident-staff-actions"]')).toBeNull();
   });
@@ -653,7 +653,7 @@ describe('a report of someone going through (D501)', () => {
     expect(screen.queryByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue })).toBeNull();
   });
 
-  it('gives a moderator the two levers here too, and still not how anyone is', async () => {
+  it('gives a moderator the levers here too, and still not how anyone is', async () => {
     seedAccident({ ...told, rescue }, 'u2', 'moderator');
     fakes.queries.set('revisions:listForTarget', []);
     fakes.queries.set('accidents:forStaff', { accident: { ...told, rescue }, inStrip: true });
@@ -663,7 +663,7 @@ describe('a report of someone going through (D501)', () => {
       if (node === null) throw new Error('no staff tools yet');
       return node;
     });
-    expect(within(tools).getAllByRole('button')).toHaveLength(2);
+    expect(within(tools).getAllByRole('button')).toHaveLength(3);
     for (const said of Object.values(ACCIDENT_OUTCOME_LABELS))
       expect(document.body.textContent).not.toContain(said);
   });

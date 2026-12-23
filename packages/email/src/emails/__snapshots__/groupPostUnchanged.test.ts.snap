@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`a group post with no thin ice > sparse: the same bytes as before the warning > html 1`] = `"c82f2b9602dcb8033e759443af0dbbd513d0f0d8e7a5288a289715fef6145061"`;
+exports[`a group post with no thin ice > sparse: the same bytes as before the warning > html 1`] = `"c37096d4e2192c673aad1d6a3e30be4790d3a2f03e6873826a96a67c34ccee6a"`;
 
 exports[`a group post with no thin ice > sparse: the same bytes as before the warning > text 1`] = `
 "GLI · SHARED FROM GLI
@@ -8,7 +8,7 @@ WED 16 DEC 2026 · 07:15–08:40 EST
 
 Crystal Lake
 
-Pat Lacasse skated Wed, Dec 16, 7:15–8:40 am
+Pat Lacasse was on Crystal Lake on Wed, Dec 16, 7:15–8:40 am
 
 01 · CRYSTAL LAKE · 07:15–08:40
 
@@ -26,7 +26,7 @@ GLI · SKATE.REPORT
 "
 `;
 
-exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"796add8fcaaf9a8e304e0af0208274bceb6133409153925471c2abe3a0f7026f"`;
+exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"98173869edb12dbe1905655868609a1a8de7b0a9830dede541450a89af8decc8"`;
 
 exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > text 1`] = `
 "GLI · SHARED FROM GLI
@@ -35,7 +35,7 @@ WED 16 DEC 2026 · 07:15–11:40 EST
 Crystal Lake and Mascoma Lake
 
 FIRST REAL DAY
-Pat Lacasse skated two lakes on Wed, Dec 16
+Pat Lacasse was on two lakes on Wed, Dec 16
 
 First real day on both. Crystal was solid but snowy along the east shore, so I moved on to Mascoma, which had black ice from the Shaker Bridge launch to the islands.
 

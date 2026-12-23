@@ -25,7 +25,7 @@
  */
 
 import {
-  accidentForReaders,
+  accidentWithoutOutcome,
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
@@ -593,8 +593,9 @@ async function sectionFor(
     reportHref: `${base}/report/${report._id}`,
     ...(creditWords ? { credit: creditWords } : {}),
     ...(thinIce !== null ? { thinIce } : {}),
-    // How anyone is stops here: nothing the email is built from says whether they answered (D501).
-    ...(report.accident !== undefined ? { accident: accidentForReaders(report.accident) } : {}),
+    // How anyone is stops here, shown on the report or not: nothing the email is built from says whether
+    // they answered, and an email can't be taken back (D501).
+    ...(report.accident !== undefined ? { accident: accidentWithoutOutcome(report.accident) } : {}),
   };
   if (drawn) {
     section.map = {

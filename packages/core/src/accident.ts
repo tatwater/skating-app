@@ -5,8 +5,10 @@
  *
  * What it must never do:
  *
- * - **say how anyone is.** `outcome` is for staff; {@link accidentForReaders} takes it off every read
- *   that isn't the author's or theirs. No alert, card, pin or email line hints at it;
+ * - **say how anyone is, unless a moderator chose to.** `outcome` is for staff; {@link accidentForReaders}
+ *   takes it off every read that isn't the author's or theirs. Where sharing it would help the community a
+ *   moderator can let the report itself show it (`outcomeShown`). No alert, card, pin or email line ever
+ *   hints at it;
  * - **name the companion.** The author is asked not to, and no field holds it;
  * - **count.** A lake with no accident reports isn't a lake where nobody went through (D3), so nothing
  *   adds them up and nothing says there were none.
@@ -24,7 +26,7 @@ const DAY = 24 * HOUR;
 /** Who went in. One accident may be both: the author, and someone with them. */
 export const ACCIDENT_WHO = ['me', 'companion'] as const;
 export type AccidentWho = (typeof ACCIDENT_WHO)[number];
-/** How everyone is now. Staff read it and nobody else does. */
+/** How everyone is now. Staff read it, and nobody else until a moderator shows it. */
 export const ACCIDENT_OUTCOMES = ['okay', 'hurt', 'serious', 'died'] as const;
 export type AccidentOutcome = (typeof ACCIDENT_OUTCOMES)[number];
 /** Badly hurt, or dead: the author is asked to think about waiting, and staff hear of it by name. */
@@ -65,24 +67,40 @@ export interface AccidentInput {
 /** As stored: the rescue words carry when they were last changed. */
 export interface Accident extends Omit<AccidentInput, 'rescue'> {
   rescue?: { text: string; updatedAt: number };
+  /**
+   * A moderator chose to let readers see `outcome`. It goes with that one answer: the author changing or
+   * clearing theirs takes this off ({@link accidentToStore}), and no client can send it.
+   */
+  outcomeShown?: true;
 }
 
-/** The accident as anyone but the author and staff may read it: without how anyone is. */
-export function accidentForReaders(accident: Accident): Omit<Accident, 'outcome'> {
-  const { outcome: _staffOnly, ...rest } = accident;
+/** The accident with nothing about how anyone is, whoever may see it: all an email is ever given. */
+export function accidentWithoutOutcome(
+  accident: Accident,
+): Omit<Accident, 'outcome' | 'outcomeShown'> {
+  const { outcome: _staffOnly, outcomeShown: _shown, ...rest } = accident;
   return rest;
+}
+
+/** The accident as anyone but the author and staff may read it: how everyone is only once a moderator shows it. */
+export function accidentForReaders(accident: Accident): Accident {
+  return accident.outcomeShown === true ? accident : accidentWithoutOutcome(accident);
 }
 
 /**
  * The section as the server keeps it. The rescue words keep their date while they stay the same, so
- * *Rescue details added* moves only when they do.
+ * *Rescue details added* moves only when they do. How everyone is stays shown only while the answer a
+ * moderator chose to show is still the author's.
  */
 export function accidentToStore(
   input: AccidentInput,
   before: Accident | undefined,
   now: number,
 ): Accident {
-  const { rescue, ...rest } = input;
+  const { rescue, ...said } = input;
+  const stillShown =
+    before?.outcomeShown === true && said.outcome !== undefined && said.outcome === before.outcome;
+  const rest: Accident = { ...said, ...(stillShown ? { outcomeShown: true as const } : {}) };
   if (rescue === undefined) return rest;
   const kept = before?.rescue?.text === rescue ? before.rescue : { text: rescue, updatedAt: now };
   return { ...rest, rescue: kept };
@@ -90,7 +108,7 @@ export function accidentToStore(
 
 /** The stored accident as the sheet edits it. */
 export function accidentInputOf(accident: Accident): AccidentInput {
-  const { rescue, ...rest } = accident;
+  const { rescue, outcomeShown: _moderators, ...rest } = accident;
   return { ...rest, ...(rescue !== undefined ? { rescue: rescue.text } : {}) };
 }
 
@@ -241,6 +259,13 @@ export const ACCIDENT_OUTCOME_LABELS: Record<AccidentOutcome, string> = {
   serious: 'Someone was badly hurt',
   died: 'Someone died',
 };
+/** Beside that answer, on the report and for staff. */
+export const ACCIDENT_OUTCOME_ROW = 'How everyone is';
+/** How everyone is, as a reader sees it where a moderator shows it. */
+export const ACCIDENT_OUTCOME_WORDS: Record<AccidentOutcome, string> = {
+  ...ACCIDENT_OUTCOME_LABELS,
+  okay: 'Everyone’s okay',
+};
 export const ACCIDENT_REASON_LABELS: Record<AccidentReason, string> = {
   thin_spot: 'Thin spot I didn’t see',
   snow_cover: 'Snow was hiding it',
@@ -298,7 +323,7 @@ export const ACCIDENT_QUESTIONS = {
   atHint: 'A rough time is fine. It helps us tell one accident from another.',
   atUnsure: 'Not sure',
   outcome: 'How’s everyone now?',
-  outcomeHint: 'Only moderators see this answer.',
+  outcomeHint: 'Only moderators see this answer, unless sharing it would help the community.',
   where: 'Where was it?',
   whereHint: 'Tap the spot. Close is fine.',
   pinNow: 'Put it on the map now',
@@ -427,8 +452,8 @@ export interface AccidentRow {
   note?: string;
 }
 
-/** The section as readers get it, on a report and in the email: what the author said, and no blank for what they didn't. */
-export function accidentRows(accident: Omit<Accident, 'outcome'>): AccidentRow[] {
+/** What the author said, on a report and in the email, with no blank for what they didn't. Never how anyone is. */
+export function accidentRows(accident: Omit<Accident, 'outcome' | 'outcomeShown'>): AccidentRow[] {
   const sentence = (words: string[]) => {
     const line = words.join(', ');
     return line.charAt(0).toUpperCase() + line.slice(1);
@@ -454,13 +479,24 @@ export function accidentRows(accident: Omit<Accident, 'outcome'>): AccidentRow[]
   ];
 }
 
+/** The section as the report itself shows it: {@link accidentRows}, after how everyone is where that's shown. */
+export function accidentStoryRows(accident: Accident): AccidentRow[] {
+  const { outcome } = accidentForReaders(accident);
+  return [
+    ...(outcome !== undefined
+      ? [{ label: ACCIDENT_OUTCOME_ROW, value: ACCIDENT_OUTCOME_WORDS[outcome] }]
+      : []),
+    ...accidentRows(accident),
+  ];
+}
+
 /** The section on one line, for a moderator reading what an edit changed. Staff may see every answer. */
 export function accidentRevisionLine(accident: Accident): string {
   return [
     `Who: ${accident.who.map((w) => ACCIDENT_WHO_LABELS[w]).join(' and ')}`,
     ...(accident.at !== undefined ? [`When: ${new Date(accident.at).toISOString()}`] : []),
     ...(accident.outcome !== undefined
-      ? [`How everyone is: ${ACCIDENT_OUTCOME_LABELS[accident.outcome]}`]
+      ? [`${ACCIDENT_OUTCOME_ROW}: ${ACCIDENT_OUTCOME_LABELS[accident.outcome]}`]
       : []),
     ...accidentRows(accident).map(
       (r) => `${r.label}: ${[r.value, r.note].filter((w) => w !== undefined).join('. ')}`,
@@ -490,7 +526,7 @@ export interface AccidentShareBlock {
  * through, and when; every row is what the author wrote or picked.
  */
 export function accidentShareBlock(
-  accident: Omit<Accident, 'outcome'>,
+  accident: Omit<Accident, 'outcome' | 'outcomeShown'>,
   skate: { skateEndTime: number; timeZone: string; now: number; firstName: string },
 ): AccidentShareBlock {
   const when = {

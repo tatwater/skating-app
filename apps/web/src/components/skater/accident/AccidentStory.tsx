@@ -26,8 +26,8 @@ export interface AccidentStoryData {
 
 /**
  * *What happened* on an open report (D501): who went in, about when, and what the author said of it,
- * with no blank for what they didn't. How anyone is isn't here for anybody, the author included: that
- * answer is staff's, and the only other place it shows is the author's own sheet.
+ * with no blank for what they didn't. How everyone is isn't here for anybody, the author included, unless
+ * a moderator shows it: then it's the first row, and the same for all of them.
  */
 export function AccidentStory({
   story,

@@ -2,6 +2,7 @@ import {
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
   ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_OUTCOME_WORDS,
   ACCIDENT_QUESTIONS,
   ACCIDENT_READ,
   ACCIDENT_WAIT,
@@ -298,6 +299,21 @@ export const OpenReport: Story = {
       for (const said of Object.values(ACCIDENT_OUTCOME_LABELS)) {
         await expect(q.queryByText(said)).toBeNull();
       }
+    }
+  },
+};
+
+/** The same report once a moderator lets readers see how everyone is: the first thing it says. */
+export const OpenReportShown: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="60rem">
+      {() => <Report accident={{ ...ACCIDENT, outcome: 'okay', outcomeShown: true }} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      await expect(within(quad).getByText(ACCIDENT_OUTCOME_WORDS.okay)).toBeVisible();
     }
   },
 };

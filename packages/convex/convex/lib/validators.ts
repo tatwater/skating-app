@@ -270,11 +270,12 @@ export const accidentInput = v.object({ ...accidentAnswers, rescue: v.optional(v
 
 /**
  * As stored: core's `Accident`. `outcome` is for the author and staff, and leaves every other read
- * (`accidentForReaders`).
+ * (`accidentForReaders`) unless a moderator set `outcomeShown`, which no client can send.
  */
 export const accident = v.object({
   ...accidentAnswers,
   rescue: v.optional(v.object({ text: v.string(), updatedAt: v.number() })),
+  outcomeShown: v.optional(v.literal(true)),
 });
 
 /** Axis-aligned bounding box — the cheap prefilter before precise Turf tests (D5). */

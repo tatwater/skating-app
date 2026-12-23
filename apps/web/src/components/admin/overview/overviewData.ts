@@ -779,6 +779,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   // An accident report's two staff levers (D501).
   clear_rescue_words: 'Cleared who helped',
   hide_from_strip: 'Took report out of the strip',
+  show_accident_outcome: 'Showed how everyone is',
+  hide_accident_outcome: 'Stopped showing how everyone is',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
   author_resolve_access_alert: 'Said “It’s open” on their pinned alert',

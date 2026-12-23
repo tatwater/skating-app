@@ -18,7 +18,8 @@ import type { Id } from './_generated/dataModel';
 import { reportRedaction } from './lib/contentPurge';
 
 /**
- * **How everyone is after an accident is its author's and staff's to read, and nobody else's** (D501).
+ * **How everyone is after an accident is its author's and staff's to read, and nobody else's** (D501),
+ * until a moderator shows it, and then only on the report.
  *
  * The first test asks every public query the deployment has, as people who are neither, with arguments
  * built from its own validator and pointed at a report whose answer is the worst one. Nothing they get back
@@ -244,6 +245,20 @@ describe('how everyone is', () => {
       ])
         expect(answered.get(name) ?? '', name).toContain(reportId);
     }
+  }, 120_000);
+
+  test('once a moderator shows it, is on the report’s own reads and still on nothing else', async () => {
+    const { mod, stranger, pool, reportId } = await world();
+    await mod.as.mutation(api.accidents.showOutcome, {
+      reportId: reportId as Id<'reports'>,
+      outcome: 'serious',
+      reason: 'Example.',
+    });
+    // No card, strip, pin, bell or lake line: only the two that hand over the report's own page.
+    expect((await askAll(stranger.as, pool)).told).toEqual([
+      'reports.get',
+      'reports.listByWaterBody',
+    ]);
   }, 120_000);
 
   test('is the author’s and staff’s to read, in the report and its record', async () => {

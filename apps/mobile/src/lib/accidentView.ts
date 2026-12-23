@@ -1,7 +1,7 @@
 /**
  * **Someone went through the ice, as a reader sees it on the phone** (D501). Every word is core's; this
- * reads a report into them, and never hands on how anyone is: the server takes that off everyone
- * else's read, and the author's own page says no more than anyone's.
+ * reads a report into them, and hands on how everyone is only where a moderator shows it: the server
+ * takes it off everyone else's read, and the author's own page says no more than anyone's.
  */
 
 import {
@@ -9,7 +9,7 @@ import {
   type AccidentRow,
   accidentForReaders,
   accidentLead,
-  accidentRows,
+  accidentStoryRows,
   accidentWhen,
   firstName,
   rescueAddedLine,
@@ -18,7 +18,7 @@ import {
 /** A report as it carries the section; one from before there was one carries nothing. */
 interface MaybeAccident {
   skateEndTime: number;
-  accident?: Omit<Accident, 'outcome'>;
+  accident?: Accident;
 }
 
 export interface AccidentStory {
@@ -41,7 +41,7 @@ export function accidentStory(
   },
 ): AccidentStory | null {
   if (!report.accident) return null;
-  const accident = accidentForReaders(report.accident as Accident);
+  const accident = accidentForReaders(report.accident);
   const when = accidentWhen(
     {
       ...(accident.at !== undefined ? { at: accident.at } : {}),
@@ -54,7 +54,7 @@ export function accidentStory(
   return {
     lead: `${lead.charAt(0).toUpperCase()}${lead.slice(1)}`,
     when: `${when.charAt(0).toUpperCase()}${when.slice(1)}`,
-    rows: accidentRows(accident),
+    rows: accidentStoryRows(accident),
     ...(accident.rescue !== undefined
       ? { rescueLine: rescueAddedLine(accident.rescue.updatedAt, args.timeZone) }
       : {}),

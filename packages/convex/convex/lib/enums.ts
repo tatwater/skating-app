@@ -467,11 +467,14 @@ export const MODERATION_ACTIONS = [
   // rows carry who and when for good, with a fixed reason: never the hold's note.
   'hold_support_conversation',
   'lift_support_hold',
-  // An accident report's two staff levers (D501): the words about who helped cleared, for someone named
-  // there who asked to be left out, and the report taken out of the strip above Latest without hiding
-  // it. The first row never carries the words.
+  // An accident report's staff levers (D501): the words about who helped cleared, for someone named
+  // there who asked to be left out; the report taken out of the strip above Latest without hiding it;
+  // and how everyone is let onto the report where that helps the community, or taken off it again. The
+  // first row never carries the words, nor the last two the answer.
   'clear_rescue_words',
   'hide_from_strip',
+  'show_accident_outcome',
+  'hide_accident_outcome',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',

@@ -5,6 +5,7 @@
  */
 
 import {
+  ACCIDENT_OUTCOMES,
   type Accident,
   accidentInputOf,
   accidentStrip,
@@ -32,6 +33,7 @@ import { lakeTimeZone } from './lib/lakeTimeZone';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { signedOut } from './lib/signedIn';
+import { literals } from './lib/validators';
 import { subAreaDriveCoordFor } from './subAreas';
 import { loadFavorites } from './waterBodyFavorites';
 
@@ -261,6 +263,57 @@ export const hideFromStrip = mutation({
       targetType: 'report',
       targetId: reportId,
       reason: reasonOr(reason, 'Taken out of the strip above Latest'),
+      createdAt: now,
+    });
+    return null;
+  },
+});
+
+/**
+ * Staff let readers see how everyone is, where that would help the community, and say why: it sets
+ * aside what the author was told, so a reason is always kept. It is on the report's own page and nowhere
+ * else, and tells nobody. `outcome` is the answer whoever pressed it was reading: one the author has
+ * changed since is refused, since it may be the news a family hasn't had yet.
+ */
+export const showOutcome = mutation({
+  args: { reportId: v.id('reports'), outcome: literals(ACCIDENT_OUTCOMES), reason: v.string() },
+  handler: async (ctx, { reportId, outcome, reason }): Promise<null> => {
+    const me = await requireCapability(ctx, 'content.moderate');
+    const { accident } = await accidentReport(ctx, reportId);
+    if (accident.outcome !== outcome)
+      throw new ConvexError('They’ve changed their answer. Read it again before you show it.');
+    if (accident.outcomeShown === true) throw new ConvexError('The report already shows it');
+    if (reason.trim() === '') throw new ConvexError('Say why sharing it helps');
+    const now = Date.now();
+    await ctx.db.patch(reportId, { accident: { ...accident, outcomeShown: true }, updatedAt: now });
+    await writeAudit(ctx, {
+      actorId: me._id,
+      action: 'show_accident_outcome',
+      targetType: 'report',
+      targetId: reportId,
+      reason: typed(reason.trim()),
+      createdAt: now,
+    });
+    return null;
+  },
+});
+
+/** Staff take how everyone is off the report again. The answer stays, for its author and staff. */
+export const hideOutcome = mutation({
+  args: { reportId: v.id('reports'), reason: v.optional(v.string()) },
+  handler: async (ctx, { reportId, reason }): Promise<null> => {
+    const me = await requireCapability(ctx, 'content.moderate');
+    const { accident } = await accidentReport(ctx, reportId);
+    if (accident.outcomeShown !== true) throw new ConvexError('The report isn’t showing it');
+    const { outcomeShown: _was, ...rest } = accident;
+    const now = Date.now();
+    await ctx.db.patch(reportId, { accident: rest, updatedAt: now });
+    await writeAudit(ctx, {
+      actorId: me._id,
+      action: 'hide_accident_outcome',
+      targetType: 'report',
+      targetId: reportId,
+      reason: reasonOr(reason, 'Stopped showing how everyone is'),
       createdAt: now,
     });
     return null;

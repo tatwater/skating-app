@@ -45,8 +45,8 @@ anyone under 18, and an account cannot be created for one.
   **All reports are public** — they're shared with the community by design.
 - **If someone went through the ice** — what you write about it is part of the report and just as
   public, so please leave out anyone else's name unless they've agreed; if you're mentioned in one
-  and want to be left out, contact **support@skate.report**. Everyone's condition afterward is the one
-  answer that stays between you and Gli's moderators.
+  and want to be left out, contact **support@skate.report**. Everyone's condition afterward stays
+  between you and Gli's moderators, unless deemed beneficial to the community.
 - **Photos** — we **strip embedded metadata (EXIF) on your device before upload**. The
   only metadata we may keep is the photo's **timestamp** and **GPS coordinate**, and
   **only if you opt in** to placing that photo on the map. If you don't, the coordinate
