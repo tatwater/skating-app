@@ -419,6 +419,37 @@ describe('in place of what else the report would send', () => {
       { bodies: [{ target: { id: second }, count: 2, wentThrough: true }] },
     ]);
   });
+
+  test('two accidents on one lake: taking one report’s section off leaves the mark the other earns', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const near = await seedPerson(t, 'near', { ...OFF, nearbyReportDigest: true });
+    const [pat, sam, kim] = [
+      await seedPerson(t, 'Pat'),
+      await seedPerson(t, 'Sam'),
+      await seedPerson(t, 'Kim'),
+    ];
+    const ids: Id<'reports'>[] = [];
+    for (const [i, author] of [pat, sam, kim].entries()) {
+      vi.setSystemTime(NOW + i * MINUTE);
+      const id = await post(author, lake, author === kim ? { accident: undefined } : {});
+      await t.mutation(internal.notifications.fanOutNearbyNotifications, { reportId: id });
+      ids.push(id);
+    }
+    await flush(t);
+    const digest = async () => {
+      const { page } = await near.as.query(api.notifications.list, {
+        paginationOpts: { numItems: 20, cursor: null },
+        knows: ['nearby_report_digest'],
+      } as never);
+      return JSON.stringify(page);
+    };
+    expect(await digest()).toContain('"wentThrough":true');
+    await edit(sam, ids[1] as Id<'reports'>, { accident: null });
+    expect(await digest()).toContain('"wentThrough":true');
+    await edit(pat, ids[0] as Id<'reports'>, { accident: null });
+    expect(await digest()).not.toContain('wentThrough');
+  });
 });
 
 describe('when it is decided', () => {

@@ -6523,10 +6523,13 @@ export default defineSchema({
      * themselves) and on one written before this.
      */
     reportIds: v.optional(v.array(v.id('reports'))),
-    /** A digest row's newest report with the thin-ice warning (D502), for the mark on its lake. */
-    thinReportId: v.optional(v.id('reports')),
-    /** A digest row's newest report of an accident (D503), for the mark on its lake. */
-    accidentReportId: v.optional(v.id('reports')),
+    /**
+     * A digest row's reports with the thin-ice warning (D502), newest first, `MARK_REPORT_IDS` at most, for
+     * the mark on its lake: several, so correcting one upward leaves the mark the others still earn.
+     */
+    thinReportIds: v.optional(v.array(v.id('reports'))),
+    /** A digest row's reports of an accident (D503), kept the same way, for the mark on its lake. */
+    accidentReportIds: v.optional(v.array(v.id('reports'))),
     count: v.number(), // how many events coalesced into this pending notification
     flushAfter: v.number(), // earliest delivery time (next 8pm for digest; debounce/settle otherwise)
     createdAt: v.number(),
