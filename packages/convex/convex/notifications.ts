@@ -118,6 +118,18 @@ type NotificationType = Doc<'notificationQueue'>['type'];
 export const REPORT_NOTICE_IDS = 20;
 
 /**
+ * The reports a mark remembers, at most: the newest. More than one, so when the newest is corrected or
+ * taken down the lake keeps the mark another still earns; few, since the bell reads them back.
+ */
+export const MARK_REPORT_IDS = 5;
+
+/** Two lists of a mark's reports as one: the newer first, each once, at most {@link MARK_REPORT_IDS}. */
+const markIds = (
+  newer: readonly Id<'reports'>[] = [],
+  older: readonly Id<'reports'>[] = [],
+): Id<'reports'>[] => [...new Set([...newer, ...older])].slice(0, MARK_REPORT_IDS);
+
+/**
  * Under 2″, or through in one or two pokes, with nothing thicker in the report (D502): the line the alerts
  * turn on. The warning on a card is the wider one, so a report of 2–3″ or of 5″ with an inch at the inlet
  * carries it, and is news like any other.
@@ -157,8 +169,12 @@ export async function enqueueReportNotice(
       count: existing.count + 1,
       ...(newer ? { latestReportId: params.reportId, latestAt: params.reportAt } : {}),
       ...(isDigest
-        ? params.thinIce && (newer || existing.thinReportId === undefined)
-          ? { thinReportId: params.reportId }
+        ? params.thinIce
+          ? {
+              thinReportIds: newer
+                ? markIds([params.reportId], existing.thinReportIds)
+                : markIds(existing.thinReportIds, [params.reportId]),
+            }
           : {}
         : { reportIds: [...noticeReportIds(existing), params.reportId].slice(-REPORT_NOTICE_IDS) }),
     });
@@ -174,7 +190,7 @@ export async function enqueueReportNotice(
     latestAt: params.reportAt,
     ...(isDigest
       ? params.thinIce
-        ? { thinReportId: params.reportId }
+        ? { thinReportIds: [params.reportId] }
         : {}
       : { reportIds: [params.reportId] }),
     count: 1,
@@ -1104,8 +1120,8 @@ interface SettledNotice {
   type: NotificationType;
   reportId?: Id<'reports'>;
   count: number;
-  /** Its newest report with the warning, when that isn't `reportId`: what the bell's mark reads. */
-  thinReportId?: Id<'reports'>;
+  /** Its other reports with the warning, newest first: what the bell's mark reads after `reportId`. */
+  thinReportIds?: Id<'reports'>[];
   /** In the bell only: every report in it is thin throughout, and this person hasn't asked for those. */
   quiet?: true;
 }
@@ -1132,11 +1148,12 @@ interface SettledNotice {
  * and posting 1.5″ is a thin report. With none standing, the notice goes as it always did, and never as
  * thin ice.
  */
-async function settleReportNotice(
+function settleReportNotice(
   row: Doc<'notificationQueue'>,
   profile: Doc<'profiles'>,
-  read: (id: Id<'reports'>) => Promise<NoticeReport>,
-): Promise<SettledNotice | null> {
+  /** The reports read back, by id: every one of the row's, or the newest that fit (`readNotice`). */
+  read: ReadonlyMap<Id<'reports'>, NoticeReport>,
+): SettledNotice | null {
   const wants = recipientWants(profile, row.type);
   const asWritten: SettledNotice = {
     type: row.type,
@@ -1149,16 +1166,19 @@ async function settleReportNotice(
 
   // Newest first, by the report's own time.
   const reports: { id: Id<'reports'>; now: NoticeReport }[] = [];
-  for (const id of noticeReportIds(row)) reports.push({ id, now: await read(id) });
+  for (const id of noticeReportIds(row)) {
+    const now = read.get(id);
+    if (now !== undefined) reports.push({ id, now });
+  }
   reports.sort((a, b) => (b.now?.createdAt ?? 0) - (a.now?.createdAt ?? 0));
   const standing = reports.filter((r) => r.now?.visible);
   const judged = standing.length > 0 ? standing : reports;
   const thin = judged.filter((r) => r.now?.thin);
 
-  /** The mark's report, among those the notice counts. */
+  /** The mark's reports, among those the notice counts. */
   const markFrom = (kept: typeof reports, reportId?: Id<'reports'>) => {
-    const warned = kept.find((r) => r.now?.warned);
-    return warned !== undefined && warned.id !== reportId ? { thinReportId: warned.id } : {};
+    const warned = markIds(kept.filter((r) => r.now?.warned && r.id !== reportId).map((r) => r.id));
+    return warned.length > 0 ? { thinReportIds: warned } : {};
   };
 
   if (row.kind === 'great') {
@@ -1302,6 +1322,24 @@ async function flushRows(
     noticeReports.set(id, now);
     return now;
   }
+  /**
+   * Read back a notice's reports, newest first, while the transaction's live bytes hold another at its
+   * worst (a report can weigh 1 MiB). `false` when some didn't fit: a batch then ends before this row,
+   * which leads the next with a whole budget; a row that leads is settled on the newest that fit, so a
+   * run of giant reports can never hold it up for good.
+   */
+  async function readNotice(row: Doc<'notificationQueue'>): Promise<boolean> {
+    const ids = [...noticeReportIds(row)].reverse();
+    for (const [n, id] of ids.entries()) {
+      if (noticeReports.has(id)) continue;
+      if (n > 0) {
+        const left = (await ctx.meta.getTransactionMetrics()).bytesRead.remaining;
+        if (left < DOC_MAX + FLUSH_ROW_BYTES) return false;
+      }
+      await noticeReport(id);
+    }
+    return true;
+  }
   // A delete fetches the row it removes, so it is charged like a read. Every row the batch
   // processes ends in one (delivered or dropped), as does every digest row the pull reaches — left
   // uncharged, a full batch would sit ~250 + one digest's worth under the tally it reports.
@@ -1363,7 +1401,8 @@ async function flushRows(
     // re-checks — a declined admit's asks, each near the document limit — then ends here and goes on
     // in its continuation, rather than reading past the batch's limit, rolling back whole, and
     // falling to one row at a time.
-    // A report notice reads its reports back (D502), nearly always one another row has already read.
+    // A report notice reads its reports back (D502), nearly always one another row has already read; past
+    // the first, `readNotice` asks for each.
     if (i > 0 && row.kind !== 'digest') {
       const left = (await ctx.meta.getTransactionMetrics()).bytesRead.remaining;
       const cost = row.trigger !== undefined ? settleByteCost(row.trigger) : DOC_MAX;
@@ -1403,7 +1442,7 @@ async function flushRows(
           reportId: Id<'reports'>;
           count: number;
           at: number;
-          thinReportId?: Id<'reports'>;
+          thinReportIds?: Id<'reports'>[];
         }
       >();
       for (const r of rows) {
@@ -1419,13 +1458,16 @@ async function flushRows(
             reportId: r.latestReportId,
             count: r.count,
             at,
-            ...(r.thinReportId !== undefined ? { thinReportId: r.thinReportId } : {}),
+            ...(r.thinReportIds !== undefined ? { thinReportIds: r.thinReportIds } : {}),
           });
           continue;
         }
         seen.count += r.count;
-        if (r.thinReportId !== undefined && (at >= seen.at || seen.thinReportId === undefined)) {
-          seen.thinReportId = r.thinReportId;
+        if (r.thinReportIds !== undefined) {
+          seen.thinReportIds =
+            at >= seen.at
+              ? markIds(r.thinReportIds, seen.thinReportIds)
+              : markIds(seen.thinReportIds, r.thinReportIds);
         }
         if (at >= seen.at) {
           seen.reportId = r.latestReportId;
@@ -1477,7 +1519,11 @@ async function flushRows(
       tally('written', row.type);
       continue;
     }
-    const notice = await settleReportNotice(row, profile, noticeReport);
+    if (!(await readNotice(row)) && i > 0) {
+      stoppedEarly = true;
+      break;
+    }
+    const notice = settleReportNotice(row, profile, noticeReports);
     await remove(row);
     if (!notice) {
       dropped++;

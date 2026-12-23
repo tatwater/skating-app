@@ -65,12 +65,12 @@ type ParsedPayload =
       waterBodyId: string;
       reportId: string;
       count: number;
-      /** Its newest report with the thin-ice warning, when that isn't `reportId` (D502). */
-      thinReportId?: string;
+      /** Its other reports with the thin-ice warning, newest first (D502). */
+      thinReportIds?: string[];
     }
   | {
       kind: 'digest';
-      bodies: { waterBodyId: string; reportId: string; count: number; thinReportId?: string }[];
+      bodies: { waterBodyId: string; reportId: string; count: number; thinReportIds?: string[] }[];
       totalCount: number;
     }
   | {
@@ -196,7 +196,9 @@ export function parsePayload(
         waterBodyId: p.waterBodyId,
         reportId: p.reportId,
         count,
-        ...(isString(p.thinReportId) ? { thinReportId: p.thinReportId } : {}),
+        ...(Array.isArray(p.thinReportIds)
+          ? { thinReportIds: p.thinReportIds.filter(isString) }
+          : {}),
       };
     case 'nearby_report_digest': {
       if (!Array.isArray(p.bodies)) return null;
@@ -208,7 +210,9 @@ export function parsePayload(
           waterBodyId: b.waterBodyId,
           reportId: b.reportId,
           count: isNumber(b.count) ? b.count : 1,
-          ...(isString(b.thinReportId) ? { thinReportId: b.thinReportId } : {}),
+          ...(Array.isArray(b.thinReportIds)
+            ? { thinReportIds: b.thinReportIds.filter(isString) }
+            : {}),
         });
       }
       if (bodies.length === 0) return null;
@@ -293,17 +297,16 @@ async function bodyRef(load: Loader, id: string | undefined): Promise<Notificati
 }
 
 /**
- * `{ thinIce }` when the row's newest report, or the thin one it names, is thin as it reads now (D502):
+ * `{ thinIce }` when the row's newest report, or a thin one it names, is thin as it reads now (D502):
  * an edit is followed, a hidden report's readings are never shown, and a row from before the warning
  * has it too. The mark goes wherever a card has it, a single thin spot included; the narrower line the alerts
  * turn on is in `thinIce.throughout`, for the sentence.
  */
 async function thinIceFor(
   load: Loader,
-  ids: { reportId: string; thinReportId?: string },
+  ids: { reportId: string; thinReportIds?: readonly string[] },
 ): Promise<{ thinIce?: ThinIce }> {
-  for (const id of [ids.reportId, ids.thinReportId]) {
-    if (id === undefined) continue;
+  for (const id of [ids.reportId, ...(ids.thinReportIds ?? [])]) {
     const report = await load.get('reports', id);
     if (report?.moderationStatus !== 'visible') continue;
     const thinIce = thinIceOf(report.iceThickness);

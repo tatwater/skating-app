@@ -8,7 +8,7 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { REPORT_NOTICE_IDS } from './notifications';
+import { enqueueReportNotice, MARK_REPORT_IDS, REPORT_NOTICE_IDS } from './notifications';
 import schema from './schema';
 
 /**
@@ -778,7 +778,141 @@ describe('the digest', () => {
   });
 });
 
+describe('a mark whose newest thin report changes', () => {
+  const twoThinThenThick = async (t: T) => {
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const ids = [];
+    for (const [i, inches] of [1.5, 1, 5].entries()) {
+      vi.setSystemTime(NOW + i * 1000);
+      ids.push(await post(t, author, lake, { iceThickness: measured(inches) }));
+    }
+    return { author, lake, ids: ids as [Id<'reports'>, Id<'reports'>, Id<'reports'>] };
+  };
+
+  test('a digest keeps its lake’s mark while another report is still thin, before it goes and after', async () => {
+    const t = harness();
+    const reader = await seedPerson(t, 'reader', { nearbyReportDigest: true });
+    const { author, ids } = await twoThinThenThick(t);
+    await edit(author, ids[1], { iceThickness: measured(6) });
+    await flush(t);
+    expect((await heard(t, reader))[0]?.detail).toBe('Thin ice: 1.5″');
+    await edit(author, ids[0], { iceThickness: measured(6) });
+    expect((await heard(t, reader))[0]?.detail).toBeUndefined();
+  });
+
+  test('a favorite’s row does too', async () => {
+    const t = harness();
+    const reader = await seedPerson(t, 'reader');
+    const lake = await seedLake(t);
+    await favorite(reader, lake);
+    const author = await seedPerson(t, 'author');
+    const ids: Id<'reports'>[] = [];
+    for (const [i, inches] of [1.5, 1, 5].entries()) {
+      vi.setSystemTime(NOW + i * 1000);
+      ids.push(await post(t, author, lake, { iceThickness: measured(inches) }));
+    }
+    await flush(t);
+    await edit(author, ids[1] as Id<'reports'>, { iceThickness: measured(6) });
+    expect((await heard(t, reader))[0]?.detail).toBe('Thin ice: 1.5″');
+  });
+
+  test('two rows for one lake join their marks, the newer first', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const reader = await seedPerson(t, 'reader', { nearbyReportDigest: true });
+    const first = await post(t, author, lake, { iceThickness: measured(1.5) });
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('notificationQueue').collect()) {
+        await ctx.db.patch(row._id, { flushAfter: NOW - 1 });
+      }
+    });
+    vi.setSystemTime(NOW + 1000);
+    const second = await post(t, author, lake, { iceThickness: measured(1) });
+    await flush(t);
+    const [row] = await t.run((ctx) => ctx.db.query('notifications').collect());
+    expect(row?.payload.bodies[0].thinReportIds).toEqual([second, first]);
+    await edit(author, second, { iceThickness: measured(6) });
+    expect((await heard(t, reader))[0]?.detail).toBe('Thin ice: 1.5″');
+  });
+
+  test(`a mark remembers ${MARK_REPORT_IDS} reports at most, a late one last`, async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const reader = await seedPerson(t, 'reader');
+    const ids: Id<'reports'>[] = [];
+    for (let i = 0; i < MARK_REPORT_IDS + 1; i++) {
+      ids.push(await post(t, author, lake, { iceThickness: measured(1) }));
+    }
+    const enqueue = (reportId: Id<'reports'>, reportAt: number) =>
+      t.run((ctx) =>
+        enqueueReportNotice(ctx, {
+          userId: reader.id,
+          waterBodyId: lake,
+          reportId,
+          kind: 'digest',
+          type: 'nearby_report_digest',
+          flushAfter: NOW + 60_000,
+          now: NOW,
+          reportAt,
+          thinIce: true,
+        }),
+      );
+    const [late, ...rest] = ids as [Id<'reports'>, ...Id<'reports'>[]];
+    await enqueue(rest[0] as Id<'reports'>, NOW + 1);
+    await enqueue(late, NOW);
+    const mine = async () => (await queue(t)).find((r) => r.userId === reader.id)?.thinReportIds;
+    expect(await mine()).toEqual([rest[0], late]);
+    for (const [i, id] of rest.slice(1).entries()) await enqueue(id, NOW + 2 + i);
+    expect(await mine()).toEqual([...rest].reverse());
+  });
+});
+
 describe('what it costs', () => {
+  test('a notice about many giant reports is delivered, judged on the newest that fit', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const second = await seedPerson(t, 'second'); // one person can't post this many in a day
+    const fan = await seedPerson(t, 'fan');
+    await favorite(fan, lake);
+    const other = await seedLake(t, 'Heron Lake');
+    await favorite(fan, other);
+    // An ordinary notice first, so the giant one meets a batch already under way.
+    await post(t, author, other, { iceThickness: measured(5) });
+    const ids: Id<'reports'>[] = [];
+    for (let i = 0; i < REPORT_NOTICE_IDS; i++) {
+      vi.setSystemTime(NOW + (i + 1) * 1000);
+      ids.push(await post(t, i % 2 ? author : second, lake, { iceThickness: measured(1.5) }));
+    }
+    for (const id of ids) {
+      await t.run((ctx) => ctx.db.patch(id, { notes: 'x'.repeat(900_000) }));
+    }
+    // Only the reader's: the authors' notices of each other's reports aren't what is asked here.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('notificationQueue').collect()) {
+        if (row.userId !== fan.id) await ctx.db.delete(row._id);
+      }
+    });
+    // Past the quiet window: both are due.
+    vi.setSystemTime(NOW + 10 * 60_000);
+    // The continuations, by hand.
+    for (let i = 0; i < 5 && (await queue(t)).length > 0; i++) {
+      await t.mutation(internal.notifications.flushNotificationQueue, {});
+    }
+    expect(await queue(t)).toEqual([]);
+    const rows = (await t.run((ctx) => ctx.db.query('notifications').collect())).filter(
+      (r) => r.userId === fan.id,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.payload.waterBodyId === lake)?.payload).toMatchObject({
+      count: REPORT_NOTICE_IDS,
+      quiet: true,
+    });
+  });
+
   test('a full page of people who all asked for everything stays inside one transaction', async () => {
     // The harness holds each mutation to Convex's own limits, so a page that read too much would throw.
     const t = harness();
