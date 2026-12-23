@@ -1086,7 +1086,7 @@ schema change, no server code, no decision numbers.
 
 **Where it lives.** Web: `components/skater/settings/` (`WatchTile.tsx`, `WatchExplainer.tsx`,
 `useWatchRow.ts`, the row in `ReportingSection.tsx`), `skater/auth/WatchCallback.tsx` and
-`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesCard.tsx`,
+`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesList.tsx`,
 `watchSkateDoor.ts`, `skateSheetOpened.ts`, `useSkateCredit.ts`, the skate door in
 `ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx` (now
 `components/skater/map/TrackKey.tsx`, §24),
@@ -1326,3 +1326,47 @@ as not connected, and could connect again.
 
 **Owed.** The first real sign-in and the first real skate, on production, with everything §21 to §23 wait
 on; Strava's new subscription, then its path form out of the route.
+
+## §26 — Quick start for everyone (B09-7)
+
+Built on `b09-7-quick-start-connect` (2026-12-23), from the founder's answers to §24's open calls.
+Screens and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24
+differs, this section is current.
+
+**What changed.**
+
+- **Which lake? is headed *Quick start* for everyone**, a second report included, which keeps
+  *Report 2* over it. The report's tab still asks *Which lake?*. The first card is *From your devices*
+  for everyone, and the GPX import is a line at its foot in every state; the *From a GPX file* card is
+  gone.
+- **The card follows Settings' row.** A connected person sees their skates. Someone who can connect
+  sees the prompt to, with the maker's tile at Settings' size; *Connect* opens Settings' own explainer
+  over the sheet and leaves for the same sign-in. Anyone else sees *Garmin import coming soon*, with
+  the mark dimmed as Settings' row draws it. While the connection loads the card holds only the GPX
+  line, so nothing flashes at someone who is connected.
+- **One difference from Settings.** An invited person on a deployment that can't start a connect
+  still gets Settings' *Connect*, which answers that it isn't available yet. The card says coming
+  soon instead: it never offers a button that would only be refused.
+- **After the sign-in** the person lands in Settings, as from Settings. Their draft is kept in the
+  browser, as any closed sheet's is, and *New report* brings it back.
+- **Copy.** *No activities waiting for a report*, since some watches record a skate as a run or a ski;
+  unreported activities are deleted *after* 14 days; the photos card *Detects the lake and time if
+  available*; lengths of time on the card are the app's own *2h* and *50m*.
+
+**What the build found.**
+
+- **On a phone-width website the cards were drawn over the form.** The step took no height of its own
+  in the sheet's single column, so the cards and the words overlapped. The step now keeps its height.
+- **The explainer's *Continue* could sit below the fold.** Over the sheet there is less height than
+  over Settings, so its points now scroll and its foot stays.
+- **Two cards don't fit side by side on every screen.** They are a share of the window's height, so on
+  a short one the prompt lies down, the tile beside the words, and *Connect* stays in view at
+  1280 × 720. Where the pane is too narrow for two (a tablet's) they stack and the pane scrolls.
+- **Losing the connection to Gli looked like losing the invitation.** Offline, the card turned from the
+  person's skates to *coming soon*. It keeps its last answer now, and so does Settings' row.
+- ***Not now* didn't stop a sign-in already starting.** Press *Continue*, then *Not now* before the
+  answer came back, and the page still left. Closing the explainer now calls it off, in Settings too.
+- **Leaving for the maker could lose photos without a word.** When the browser has no room to keep a
+  draft's photos, leaving the page with them now asks first, as leaving unsaved words does.
+- **A GPX file dropped on *Drop a GPX file* went nowhere.** Only the button took it. The whole line does
+  now, and a refusal reads across the card under it.

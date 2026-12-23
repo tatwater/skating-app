@@ -84,7 +84,7 @@ import { HazardSheetHost } from '../actions/HazardSheetHost';
 import { AnotherReport, addAnotherVisit, addDifferentLake } from './AnotherReport';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { GooglePhotosSlot, missedWords } from './GooglePhotos';
-import { GpxImport, ingestMessage, seedFromTrack, trackRefusal } from './GpxImport';
+import { GpxImport, GpxImportView, ingestMessage, seedFromTrack, trackRefusal } from './GpxImport';
 import { HazardSheetFrame } from './HazardSheetFrame';
 import { useInstrumentHeld } from './instrumentLease';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
@@ -522,6 +522,26 @@ describe('GPX import (flag on)', () => {
     });
     expect(await screen.findByText('That skate is in the future.')).toBeInTheDocument();
     fireEvent.change(input, { target: { files: [] } });
+  });
+});
+
+describe('the GPX import as one row', () => {
+  it('takes a file dropped on its words, and says a refusal under them', () => {
+    const onFile = vi.fn();
+    const refused = 'That skate is in the future.';
+    render(
+      <GpxImportView
+        lead={<span>Drop a GPX file</span>}
+        busy={false}
+        error={refused}
+        onFile={onFile}
+      />,
+    );
+    const file = gpxFile();
+    fireEvent.drop(screen.getByText('Drop a GPX file'), { dataTransfer: { files: [file] } });
+    expect(onFile).toHaveBeenCalledWith(file);
+    expect(screen.getByRole('alert')).toHaveTextContent(refused);
+    expect(screen.getByRole('alert')).toHaveClass('basis-full');
   });
 });
 

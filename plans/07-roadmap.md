@@ -1134,7 +1134,7 @@ like Gli, and a skater's report can reach the group they already read.*
 - *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
-🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
+🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 #325 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
 
 A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
 Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever
@@ -1155,7 +1155,7 @@ one directory behind an interface any watch maker can use.
 - B09-2 (the invitation, the device credit and the marks, D496–D499; #318) merged and switched off: one invitation, its evening reminder and its push seen to arrive for a real held skate, on production once Garmin is on → [plan §21](./phases/B09-garmin-connection.md)
 - B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row; #319) merged and switched off: walked by eye against a real maker sign-in, on production once Garmin is on → [plan §22](./phases/B09-garmin-connection.md)
 - B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit; #320) merged and switched off, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
-- B09-6 (the screens brought into line with the final mockups, #323): the feed and the report page still write a skate's length as *2h* where the mockups have *2 h*, a founder call → [plan §24](./phases/B09-garmin-connection.md)
+- B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

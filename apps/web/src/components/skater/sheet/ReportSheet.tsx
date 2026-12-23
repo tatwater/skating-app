@@ -763,19 +763,20 @@ function WhichLake({
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
   const outlines = useBodyOutlines();
-  // Named by its own heading, which reads *Quick start* for someone whose watch is connected.
+  // Named by its own heading.
   const headingId = useId();
   return (
     <section
       aria-labelledby={headingId}
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line"
+      // On a phone the sheet is one scrolling column: the cards keep their height above the words.
+      className="flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line max-md:flex-none"
     >
       <WhichLakeCards
         headingId={headingId}
         ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpxEnabled && gpxImport !== undefined
-          ? { gpx: gpxImport({ reportId, onImported: () => {} }) }
+          ? { gpx: (lead) => gpxImport({ reportId, onImported: () => {}, lead }) }
           : {})}
         photosBusy={photosBusy}
         onPhotos={onPhotos}
@@ -792,9 +793,7 @@ function WhichLake({
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
         }
-        {...(watchSkates !== undefined
-          ? { watch: (cards) => watchSkates({ reportId, ...cards }) }
-          : {})}
+        {...(watchSkates !== undefined ? { watch: watchSkates({ reportId }) } : {})}
       />
     </section>
   );

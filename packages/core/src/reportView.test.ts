@@ -144,10 +144,6 @@ describe('formatDurationLabel', () => {
     expect(formatDurationLabel(60)).toBe('1h');
     expect(formatDurationLabel(90)).toBe('1h 30m');
     expect(formatDurationLabel(150)).toBe('2h 30m');
-    // Set apart where a screen writes them so.
-    expect(formatDurationLabel(50, ' ')).toBe('50 m');
-    expect(formatDurationLabel(120, ' ')).toBe('2 h');
-    expect(formatDurationLabel(150, ' ')).toBe('2 h 30 m');
   });
 
   it('rounds to the nearest minute and floors at zero', () => {

@@ -230,15 +230,14 @@ export function formatSkateTime(ms: number, timeZone?: string): string {
 
 /**
  * A duration in minutes as a compact label: `45m` · `1h` · `1h 30m`. Rounds to the nearest minute.
- * `gap` goes between a number and its unit, for a place that sets them apart (`45 m`, `1 h 30 m`).
  */
-export function formatDurationLabel(minutes: number, gap = ''): string {
+export function formatDurationLabel(minutes: number): string {
   const total = Math.max(0, Math.round(minutes));
   const h = Math.floor(total / 60);
   const m = total % 60;
-  if (h === 0) return `${m}${gap}m`;
-  if (m === 0) return `${h}${gap}h`;
-  return `${h}${gap}h ${m}${gap}m`;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
 }
 
 /**
