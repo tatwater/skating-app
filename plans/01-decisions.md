@@ -14513,3 +14513,30 @@ Clerk; how fast it is against the real one is unproven until a two-device walk.
 
 **Related:** D268, D484, D486, D490, [`phase-B08`](./phases/B08-email-redesign.md) §18–§21,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
+
+## D501 — Garmin's adapter is one directory in this repository; its calls are keyed in the query, worked through before they are answered, and its word that someone left is checked (B09-5, amends D487)
+
+**Decided (2026-12-22; the home, the activity types and Strava's move are the founder's).**
+
+- **Its home.** `packages/convex/convex/garmin/`, reached only through the watch makers' registry, so
+  it can move to a package or go by deleting it and its registration. In the founder's words: "its own
+  directory where we build our own internal set of functions to interface with it so it can be easily
+  relocated to an external package", with "a similar interface for other device integrations in the
+  future". A guard holds it.
+- **Where an activity was decides whether it is held, never its type**: "because they know best".
+- **A webhook's secret travels in the query** (`?key=`), since Convex's log prints an HTTP action's path
+  and not its query. Strava's address moves too, with a new secret (amends D487's form).
+- **A call is worked through before it is answered**, so nothing is stored to be looked at later. What
+  fails here is sent again.
+- **A maker's word that someone left is checked with the connection's own token a minute later**, as
+  Strava's is (D487). A refused refresh token alone ends nothing.
+- **Tokens are traded on a timer**, so a disconnect reaches the maker however long it has been.
+
+**Why:** the skater's own skates are what a wrong turn here deletes, so nothing goes on a late notice or a
+lost answer; and what Gli throws away should never have been written down.
+
+**Cost:** someone who leaves at Garmin's end stays connected here for a minute, or half an hour when
+Garmin can't be asked. A call of more than about 32 MB can't be taken at all. The Garmin code, and which
+fields it reads, are public.
+
+**Related:** D482, D485, D487, D491, D495, [`phase-B09`](./phases/B09-garmin-connection.md) §3.3 and §25.
