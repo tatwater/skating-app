@@ -27,7 +27,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
-import { STRAVA_WEBHOOK_PREFIX, webhookSecret } from './lib/stravaWebhookRoute';
+import { STRAVA_WEBHOOK_PREFIX, stravaCallback, webhookSecret } from './lib/stravaWebhookRoute';
 import { refreshConnection, stravaConfigured } from './strava';
 
 /**
@@ -258,6 +258,8 @@ interface SubscriptionView {
   pointsHere: boolean;
   /** Its callback is this deployment's route with today's secret, so events would be accepted. */
   secretMatches: boolean;
+  /** Its callback has something after the route's path, where the first form's secret was. */
+  secretInPath: boolean;
 }
 
 /** The app's subscriptions, read for the setup, or what Strava said instead. */
@@ -273,7 +275,10 @@ async function listSubscriptions(app: {
   if (!answer.ok || !Array.isArray(answer.body)) return stravaSaid(answer.status, answer.body);
   const site = siteUrl();
   const secret = webhookSecret();
-  const ours = site !== null && secret !== null ? `${site}${STRAVA_WEBHOOK_PREFIX}${secret}` : null;
+  const ours =
+    site !== null && secret !== null
+      ? [stravaCallback(site, secret), `${site}${STRAVA_WEBHOOK_PREFIX}${secret}`]
+      : [];
   const subscriptions = answer.body.flatMap((raw): SubscriptionView[] => {
     const s = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     if (typeof s.id !== 'number') return [];
@@ -297,7 +302,8 @@ async function listSubscriptions(app: {
         updatedAt: when(s.updated_at),
         callbackHost: parsed?.host ?? null,
         pointsHere,
-        secretMatches: ours !== null && callback === ours,
+        secretMatches: ours.includes(callback),
+        secretInPath: pointsHere && parsed?.pathname !== STRAVA_WEBHOOK_PREFIX,
       },
     ];
   });
@@ -306,7 +312,8 @@ async function listSubscriptions(app: {
 
 /**
  * Internal, run by hand once: subscribe this Strava app to its events, at this deployment's webhook
- * (`<CONVEX_SITE_URL>/strava/webhook/<STRAVA_WEBHOOK_SECRET>`, the secret also the `verify_token`).
+ * (`<CONVEX_SITE_URL>/strava/webhook/?key=<STRAVA_WEBHOOK_SECRET>`, the secret also the
+ * `verify_token`).
  * Strava checks the address with a `GET` before it answers. Refuses, doing nothing, while a Strava
  * variable or the secret is unset. Returns the subscription's id and the host it points at.
  */
@@ -329,7 +336,7 @@ export const subscribe = internalAction({
     if (site === null) {
       return { ok: false, refused: 'CONVEX_SITE_URL is unset here; nothing was done' };
     }
-    const callback = `${site}${STRAVA_WEBHOOK_PREFIX}${secret}`;
+    const callback = stravaCallback(site, secret);
     if (callback.length > CALLBACK_URL_MAX) {
       return {
         ok: false,
@@ -355,7 +362,8 @@ export const subscribe = internalAction({
 
 /**
  * Internal, run by hand: the app's subscription (Strava allows one), by id, dates, the host it
- * points at, whether that is this deployment's webhook, and whether it carries today's secret.
+ * points at, whether that is this deployment's webhook, whether it carries today's secret, and
+ * whether the secret is in the path, where Convex's log shows it.
  */
 export const viewSubscription = internalAction({
   args: {},

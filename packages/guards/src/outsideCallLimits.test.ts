@@ -116,6 +116,11 @@ const RULES: Readonly<Record<string, Rule>> = {
     by: 'scheduleStravaRevoke',
   },
   // B09 §4.6: the watch makers' connect and disconnect, through the one let-go step.
+  'connections.ts#begin': {
+    exempt:
+      'Calls no one: it builds the maker’s sign-in address and stores one state. The walk reaches ' +
+      'the maker’s token trades only through the adapter it asks for that address.',
+  },
   'connections.ts#complete': {
     bounded:
       'Each token exchange spends a single-use state the same signed-in person minted; a refused ' +
@@ -130,10 +135,17 @@ const RULES: Readonly<Record<string, Rule>> = {
   },
   'http.ts#POST STRAVA_WEBHOOK_PREFIX': {
     bounded:
-      'Strava’s deauthorization webhook (D487), at an address ending in its secret: one check per ' +
+      'Strava’s deauthorization webhook (D487), at an address carrying its secret: one check per ' +
       'connection per hour (three token refreshes at most), and none for an athlete we hold no ' +
       'connection for.',
     by: 'DEAUTH_CHECK_WINDOW_MS',
+  },
+  'http.ts#POST watchNotifyPrefix': {
+    bounded:
+      'A watch maker’s calls (B09 §10), at an address carrying its secret: one check per connection ' +
+      'for each person it says has let go (three tries at most), and none for a person we hold no ' +
+      'connection for.',
+    by: 'noteLetGo',
   },
   'http.ts#GET /strava/callback': {
     bounded:
