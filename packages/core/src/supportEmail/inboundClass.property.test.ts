@@ -93,7 +93,7 @@ const otherHeaders = fc.dictionary(
 /** What each marker may end up as, whatever else is there. */
 const MAY_BE: Record<string, string[]> = {
   bounce: ['bounce'],
-  bulk: ['bounce', 'bulk', 'bulkAuto'],
+  bulk: ['bounce', 'bulk', 'bulkAuto', 'autoReply'],
   autoReply: ['bounce', 'bulkAuto', 'autoReply'],
 };
 

@@ -1026,8 +1026,8 @@ in a personal mailbox. Email to the support address arrives through Resend Inbou
 webhook, is fetched as plain text, and becomes a ticket even when the sender has no account; a
 sender's address is treated as a hint and never as an identity. Staff replies carry a per-ticket
 reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
-button in the skater web app files into the same lane through the existing ticket path. Automated
-and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
+button in the skater web app files into the same lane through the existing ticket path. An
+auto-reply or a bounce never opens a ticket, Gli never answers an email by itself, and every conversation is
 cleared out at the July season switchover unless an admin keeps it for a legal reason, which no erase
 takes while the hold stands. *A skater, or anyone, writes in by email or from the app, and any staff
 member answers from one place.*

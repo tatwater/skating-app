@@ -654,6 +654,22 @@ describe('an emailed ticket', () => {
     );
   });
 
+  it('draws the email that opened a ticket whole, one a machine sent too', () => {
+    const item = {
+      ...EMAILED_AUTOMATED,
+      messages: SAM_EMAILED.messages.map((m) =>
+        m.inbound?.opening === true
+          ? { ...m, inbound: { ...m.inbound, automated: 'autoReply' as const } }
+          : m,
+      ),
+    } as TicketItem;
+    const { container } = draw({ item });
+    expect(slots(container, 'ticket-automated')).toHaveLength(0);
+    expect(container).not.toHaveTextContent('An automatic reply came back');
+    expect(container.querySelector('[data-opening]')).toHaveTextContent('Emailed in');
+    expect(slots(container, 'ticket-automated-sender')).toHaveLength(1);
+  });
+
   it('says an automated sender above Send, and Send still sends', async () => {
     const onReply = vi.fn();
     const { container } = draw({

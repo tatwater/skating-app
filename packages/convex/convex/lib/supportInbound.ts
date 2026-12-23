@@ -44,6 +44,7 @@ import {
   INBOUND_FETCH_ATTEMPTS,
   INBOUND_HOUR_MS,
   INBOUND_LEDGER_KEEP_DAYS,
+  INBOUND_LIST_TICKETS_PER_DAY,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
@@ -296,6 +297,17 @@ async function ticketDayFull(ctx: MutationCtx, now: number): Promise<boolean> {
   if (tickets.length < INBOUND_TICKETS_PER_DAY) return false;
   await alertCapped(ctx);
   return true;
+}
+
+/**
+ * Whether list mail has opened its share of the day's tickets ({@link INBOUND_LIST_TICKETS_PER_DAY}).
+ * Asked only when the day has room for everyone ({@link ticketDayFull}), so the read holds every
+ * ticket of the day and the count is exact. Staff aren't told: nothing a person wrote is waiting on it.
+ */
+async function listDayFull(ctx: MutationCtx, now: number): Promise<boolean> {
+  const since = now - INBOUND_DAY_MS;
+  const tickets = await inboundWithOutcomeSince(ctx, 'ticket', since, INBOUND_TICKETS_PER_DAY);
+  return tickets.filter((r) => r.listMail === true).length >= INBOUND_LIST_TICKETS_PER_DAY;
 }
 
 /** Every staff member told that new email is being set aside: the first time in a New York day. */
@@ -804,7 +816,7 @@ async function settle(
   email: FetchedEmail | null,
   patch:
     | { outcome: 'dropped'; dropWhy: SupportInboundDropReason }
-    | { outcome: 'ticket' | 'threaded'; ticketId: Id<'supportTickets'> },
+    | { outcome: 'ticket' | 'threaded'; ticketId: Id<'supportTickets'>; listMail?: true },
 ): Promise<void> {
   const own = row.messageId === undefined ? storedMessageId(email?.messageId) : null;
   await ctx.db.patch(row._id, { ...patch, ...(own !== null ? { messageId: own } : {}) });
@@ -825,11 +837,12 @@ async function drop(
  * **File one fetched email** — first hit wins: its token's ticket, else (with no token or tag, and a
  * sender check that didn't fail) the ticket its chain names, else a new ticket. An auto-reply or a bounce
  * never opens a ticket: it is dropped unless it found one; with one, a bounce joins and reopens a
- * resolved ticket, an auto-reply joins and reopens nothing. **List mail is never dropped for being
- * list mail**: it joins or opens a ticket as a person's does, so staff see it, except that list mail
- * which is automatic too joins as an auto-reply. A person's answer to a resolved ticket reopens it. A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's
- * email to a new ticket of its own, with a fresh token and not marked stray, and drops automated mail
- * (`threadFull`; D440). An email with no words and no attachments is dropped (`empty`).
+ * resolved ticket, an auto-reply joins and reopens nothing. **List mail joins or opens a ticket as a
+ * person's does**, so staff see it, except that list mail a machine sent joins as an auto-reply, and
+ * that only so many a day open one (`bulk` past it). A person's answer to a resolved ticket reopens it.
+ * A ticket past its day's cap drops the email (`threadFull`); a full one sends a person's email to a new
+ * ticket of its own, with a fresh token and not marked stray, and drops automated mail (`threadFull`;
+ * D440). An email with no words and no attachments is dropped (`empty`).
  *
  * Before any of it, the sender's older mail is checked again in this transaction (`round` is the
  * fetch's): with one still pending the email settles nothing and is put off, its try given back
@@ -926,7 +939,7 @@ export async function fileInbound(
 
 /**
  * How a class is filed. A list's marker says how an email was sent, not who wrote it, so list mail
- * is a person's (an answer to us can carry one), and an auto-reply only when it is marked so too.
+ * is a person's (an answer to us can carry one), and an auto-reply only when a machine sent it.
  */
 function filedAs(cls: InboundClass): 'person' | 'bounce' | 'autoReply' {
   if (cls === 'bulk') return 'person';
@@ -1049,6 +1062,8 @@ async function openTicket(
     return drop(ctx, row, email, 'senderCap');
   }
   if (await ticketDayFull(ctx, now)) return drop(ctx, row, email, 'globalCap');
+  const listMail = email?.class === 'bulk' || email?.class === 'bulkAuto';
+  if (listMail && (await listDayFull(ctx, now))) return drop(ctx, row, email, 'bulk');
 
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -1077,6 +1092,10 @@ async function openTicket(
     ticketId,
     ...f.message,
     opening: true,
+    // Sent by a machine: what the console's "This looks like an automated sender" is read from.
+    ...(email !== null && filedAs(email.class) === 'autoReply'
+      ? { automated: 'autoReply' as const }
+      : {}),
   });
   await queueSupportImages(ctx, {
     messageId,
@@ -1100,6 +1119,10 @@ async function openTicket(
     origin: 'email',
     body: opening,
   });
-  await settle(ctx, row, email, { outcome: 'ticket', ticketId });
+  await settle(ctx, row, email, {
+    outcome: 'ticket',
+    ticketId,
+    ...(listMail ? { listMail: true as const } : {}),
+  });
   return { outcome: 'ticket', ticketId };
 }

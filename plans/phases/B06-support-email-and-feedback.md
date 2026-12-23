@@ -946,9 +946,13 @@ starts with `bounce`.
 
 - Automated, **no token**: dropped (`automated`).
 - **List mail** (`precedence` of `bulk`, `junk` or `list`, or a `list-id` or `list-unsubscribe` header):
-  filed as anyone's, so an answer joins its ticket and the rest opens one where staff see it. When it is
-  also marked automatic it joins folded, as an auto-reply does. It was dropped until 2026-12-23 (D432's
-  amendment); a `bulk` drop on an older ledger row is that rule.
+  filed as anyone's, so an answer joins its ticket and the rest opens one where staff see it, at most
+  `INBOUND_LIST_TICKETS_PER_DAY` (30) of the day's 150, then dropped (`bulk`). List mail a machine sent (a
+  list's own header and an automatic marker, or a `no-reply` sender) joins folded, as an auto-reply does;
+  the ticket it opens shows it whole, and staff are told above Send that the sender looks automated. An
+  out-of-office marked as list mail is an auto-reply, so with no ticket it is dropped (`automated`). List
+  mail was all dropped until 2026-12-23 (D432's amendment); a `bulk` drop on an older ledger row is that
+  rule.
 - Automated, **with a ticket's token**, a bounce (`multipart/report`, `mailer-daemon`, empty
   return path): joins the thread as `automated: 'bounce'`, reopens the ticket, and the thread says
   "The reply to this address bounced." That is the only way staff learn a reply never arrived.
@@ -1421,7 +1425,7 @@ where D434 and D441 are also amended. Each entry says which PR builds it, by the
    line; a per-ticket plus-tagged reply-to with exact routing per deployment; an emailed ticket
    stores its sender's address, which no ticket does today: the "never stored" rule is in
    `06-data-model.md` and the code, not in D284's text).
-5. **D432 — Gli never answers an email by itself,** and automated or bulk mail never opens a
+5. **D432 — Gli never answers an email by itself,** and an auto-reply or a bounce never opens a
    ticket; the one automatic thing is the in-app notice (§6.1).
 6. **D433 — Emailed text is text.** No HTML stored or rendered and no links. Images are kept once
    their metadata is removed on the server; nothing else attached is kept.
@@ -2876,8 +2880,8 @@ in a personal mailbox. Email to the support address arrives through Resend Inbou
 webhook, is fetched as plain text, and becomes a ticket even when the sender has no account; a
 sender's address is treated as a hint and never as an identity. Staff replies carry a per-ticket
 reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
-button in the skater web app files into the same lane through the existing ticket path. Automated
-and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
+button in the skater web app files into the same lane through the existing ticket path. An
+auto-reply or a bounce never opens a ticket, Gli never answers an email by itself, and every conversation is
 cleared out at the July season switchover. *A skater, or anyone, writes in by email or from the app, and
 any staff member answers from one place.*
 
