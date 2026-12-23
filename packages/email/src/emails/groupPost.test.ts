@@ -188,14 +188,26 @@ describe("a watch's device in the byline", () => {
       sections: [{ ...(first as GroupPostSection), credit: 'Garmin fēnix 8' }, ...rest],
     };
     const spec = groupPostEmail(input);
-    expect(spec.bylineStrong).toBe('Garmin fēnix 8');
+    expect(spec.bylineTail).toBe('Garmin fēnix 8');
     const r = await renderHud({ ...spec, ref: '0000-0000' }, ASSETS);
-    expect(r.html).toMatch(/ · <strong[^>]*>Garmin fēnix 8<\/strong>/);
+    // The byline's own weight, in the text color.
+    expect(r.html).toMatch(
+      // `gl-fg` recolors it in a dark client: the inline color alone is near black on near black.
+      / · <span class="gl-fg" style="color:#[0-9a-f]{6}">Garmin fēnix 8<\/span>/i,
+    );
     expect(r.text).toContain(`${spec.byline} · Garmin fēnix 8`);
   });
 
-  it('has no strong tail without a device', () => {
-    expect(groupPostEmail(GROUP_POST_TWO_LAKES).bylineStrong).toBeUndefined();
+  it('centers the key’s line and squares on its capitals', async () => {
+    const r = await renderHud({ ...groupPostEmail(GROUP_POST_TWO_LAKES), ref: '0' }, ASSETS);
+    // `middle` centers on a lowercase x and sat low: a length from the baseline doesn't.
+    expect(r.html).toMatch(/vertical-align:3px;background-color:[^;"]+;?"/);
+    expect(r.html).toMatch(/width:8px;height:8px;vertical-align:0;/);
+    expect(r.html).not.toMatch(/margin-right:6px;[^"]*vertical-align:middle/);
+  });
+
+  it('has no tail without a device', () => {
+    expect(groupPostEmail(GROUP_POST_TWO_LAKES).bylineTail).toBeUndefined();
     expect(renderHudText(groupPostEmail(GROUP_POST_TWO_LAKES))).not.toContain(' · Garmin');
   });
 });

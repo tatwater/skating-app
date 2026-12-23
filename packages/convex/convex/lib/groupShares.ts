@@ -29,6 +29,7 @@ import {
   canActNow,
   clipPathEnds,
   deviceCredit,
+  formatPlaceLabel,
   GROUP_SHARE_WINDOW_MS,
   type GroupShareFailedWhy,
   groupShareCalls,
@@ -540,7 +541,9 @@ async function sectionFor(
       site && site.status === 'visible'
         ? resolvePutInName(site.name, site.coord, body.doc?.interiorPoint)
         : undefined;
-    if (name) putIn = report.place?.town ? `${name}, ${report.place.town}` : name;
+    // Its town and state as the feed writes them; a place with no town adds nothing.
+    const place = report.place?.town ? formatPlaceLabel(report.place) : null;
+    if (name) putIn = place !== null ? `${name}, ${place}` : name;
   }
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),

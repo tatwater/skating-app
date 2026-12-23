@@ -234,7 +234,7 @@ export function useSkaterMapData({
     [focusId, tracks, trackClock, focusWater],
   );
   // The Tracks layer's own credit line (B09 §6.4), only while it is on and a maker's skate is among
-  // its marks: *Some recorded on Garmin devices*. The read says which makers, never which marks.
+  // its marks: *Some tracks recorded on Garmin devices*. The read says which makers, never which marks.
   const trackCredit =
     focusId && spec.layers.tracks && trackFeatures.features.length > 0
       ? tracksCreditLine(tracks?.makers ?? [])

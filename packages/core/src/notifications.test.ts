@@ -248,6 +248,11 @@ describe('describeNotification', () => {
     expect(d.title).toBe('You skated on Lake Morey. Add a report?');
     expect(d.detail).toBe('Today · 9:30–11:30 AM | Garmin fēnix 8');
     expect(d.target).toEqual({ kind: 'unreported_skates', activityId: 'a1' });
+    // A push reads as one sentence; only the line differs.
+    expect(describeNotification(view, { timeZone: tz, now, surface: 'push' })).toEqual({
+      ...d,
+      detail: 'Today, 9:30–11:30 AM · Garmin fēnix 8',
+    });
     // Without a clock the line names the skate's time instead of "today".
     expect(describeNotification(view, { timeZone: tz }).detail).toMatch(
       /9:30 AM.*\| Garmin fēnix 8$/,

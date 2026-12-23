@@ -87,7 +87,7 @@ export const GROUP_POST_TWO_LAKES: GroupPostInput = {
       facts: [
         { label: 'Ice types', value: 'Snow ice' },
         { label: 'Snow', value: '2″', note: ' along the east shore' },
-        { label: 'Put-in', value: 'Town beach, Enfield' },
+        { label: 'Put-in', value: 'Town beach, Enfield, NH' },
       ],
       reportHref: `${WEB}/report/k57db9`,
     },
@@ -119,7 +119,7 @@ export const GROUP_POST_TWO_LAKES: GroupPostInput = {
         { label: 'Thickness', value: '5″ (measured)\n4″ (measured)' },
         { label: 'Snow', value: 'A dusting' },
         { label: 'Weather', value: '18°F, overcast, wind 8 mph NW' },
-        { label: 'Put-in', value: 'Shaker Bridge launch, Enfield' },
+        { label: 'Put-in', value: 'Mascoma Lake Boat Launch, Enfield, NH' },
       ],
       reportHref: `${WEB}/report/k57dc2`,
     },
@@ -296,7 +296,7 @@ export const FIXTURES = {
     skateDetectedEmail({
       stamp: '16 DEC 2026 · 12:10 EST',
       lake: 'Mascoma Lake',
-      where: 'Mascoma Lake, Enfield',
+      where: 'Mascoma Lake, Enfield, NH',
       started: 'Tue, Dec 16, 9:40 am',
       source: 'Strava',
       reportUrl: `${WEB}/water/mascoma`,
@@ -309,7 +309,7 @@ export const FIXTURES = {
     skateDetectedEmail({
       stamp: '16 DEC 2026 · 11:55 EST',
       lake: 'Mascoma Lake',
-      where: 'Mascoma Lake, Enfield',
+      where: 'Mascoma Lake, Enfield, NH',
       started: 'Today, 9:30 am',
       device: 'Garmin fēnix 8',
       map: {
@@ -328,7 +328,7 @@ export const FIXTURES = {
     skateDetectedEmail({
       stamp: '16 DEC 2026 · 19:00 EST',
       lake: 'Mascoma Lake',
-      where: 'Mascoma Lake, Enfield',
+      where: 'Mascoma Lake, Enfield, NH',
       started: 'Today, 9:30 am',
       device: 'Garmin',
       nearOnly: { day: 'today' },

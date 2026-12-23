@@ -18,7 +18,7 @@ import {
   updateReport,
 } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -763,12 +763,15 @@ function WhichLake({
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
   const outlines = useBodyOutlines();
+  // Named by its own heading, which reads *Quick start* for someone whose watch is connected.
+  const headingId = useId();
   return (
     <section
-      aria-label="Which lake?"
+      aria-labelledby={headingId}
       className="flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line"
     >
       <WhichLakeCards
+        headingId={headingId}
         ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpxEnabled && gpxImport !== undefined

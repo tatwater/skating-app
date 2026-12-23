@@ -19,7 +19,9 @@ import { cn } from '@/lib/utils';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 import { Card } from './WhichLakeCards';
 
-/** One of the person's watch skates, as `deliveries.myWatchSkates` lists it. */
+const NBSP = '\u00a0';
+
+/** One of the person's watch skates that can start a report, as `deliveries.myWatchSkates` lists it. */
 export interface WatchSkateListing {
   activityId: string;
   credit: string;
@@ -29,13 +31,12 @@ export interface WatchSkateListing {
   waterBodyId?: string;
   waterBodyName: string | null;
   path: { type: 'LineString'; coordinates: number[][] } | null;
-  state: 'postable' | 'reported';
   dismissed: boolean;
 }
 
 /**
- * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2h" (the day and times as core
- * says them for a skate), and "Yesterday · 9:30 PM – Today 1:30 AM · 4h" past midnight. The length
+ * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2 h" (the day and times as core
+ * says them for a skate), and "Yesterday · 9:30 PM – Today 1:30 AM · 4 h" past midnight. The length
  * is the watch's own moving time when it sent one, else the span; a skate with no end says its
  * start alone.
  */
@@ -55,7 +56,7 @@ export function skateWhen(
     : `${skateTimeRange(startTime, undefined, timeZone)} – ${skateDayLabel(endTime, now, timeZone)} ${skateTimeRange(endTime, undefined, timeZone)}`;
   const minutes =
     skate.elapsedSeconds !== undefined ? skate.elapsedSeconds / 60 : (endTime - startTime) / 60_000;
-  return `${day} · ${times} · ${formatDurationLabel(minutes)}`;
+  return `${day} · ${times} · ${formatDurationLabel(minutes, NBSP)}`;
 }
 
 function sameDay(a: number, b: number, timeZone: string): boolean {
@@ -64,24 +65,20 @@ function sameDay(a: number, b: number, timeZone: string): boolean {
 }
 
 /**
- * The first row that may start a report, wasn't set aside and isn't already on another Report of
- * this Post: the one the card leads with.
+ * The first row that wasn't set aside and isn't already on another Report of this Post: the one the
+ * card leads with.
  */
 export function leadSkate(
   skates: readonly WatchSkateListing[],
   inThisPost: ReadonlySet<string> = new Set(),
 ): string | null {
-  return (
-    skates.find((s) => s.state === 'postable' && !s.dismissed && !inThisPost.has(s.activityId))
-      ?.activityId ?? null
-  );
+  return skates.find((s) => !s.dismissed && !inThisPost.has(s.activityId))?.activityId ?? null;
 }
 
 /**
- * **From your watch** (the first card of *Which lake?* for someone whose watch is connected): the
- * skates their watch sent, in the server's order — the ones that can start a report, newest first,
- * any they set aside under those, then the ones already reported, marked so. *Start* puts the skate
- * on this Report; there's no delete here (a skate not posted goes by itself). The GPX import sits
+ * **From your devices** (the first card of *Which lake?* for someone whose watch is connected): the
+ * skates their watch sent that aren't reported yet, in the server's order — newest first, any they
+ * set aside under those. The first has the solid *Start*. *Start* puts the skate on this Report; there's no delete here (a skate not posted goes by itself). The GPX import sits
  * at the foot for a skate from another device. Props only; `WatchSkates` wires it.
  */
 export function WatchSkatesCard({
@@ -116,7 +113,7 @@ export function WatchSkatesCard({
         data-more-below={moreBelow ? '' : undefined}
         aria-busy={skates === undefined}
         className={cn(
-          'm-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0',
+          'm-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto border-0 border-t border-solid border-line p-0',
           // More skates than fit: the last visible one fades out, so it's plain the list scrolls.
           moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_3rem),transparent)]',
         )}
@@ -163,30 +160,20 @@ function SkateRow({
   onStart: () => void;
   shape: ReactNode;
 }) {
-  const reported = skate.state === 'reported';
   return (
     <li
       data-slot="watch-skate"
-      data-state={skate.state}
       data-lead={lead ? '' : undefined}
       data-dismissed={skate.dismissed ? '' : undefined}
       data-in-post={inThisPost ? '' : undefined}
-      className={cn(
-        // Shape | lake and device | action; the when line runs under the action too, so the day,
-        // the times and the length sit on one line wherever the card leaves room for them.
-        'grid shrink-0 grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-x-(--space-4) gap-y-(--space-1) border-0 border-b border-solid border-line px-(--space-3) py-(--space-3) last:border-b-0',
-        lead && 'bg-lift-05',
-      )}
+      className="flex shrink-0 items-center gap-(--space-3_5) border-0 border-b border-solid border-line px-(--space-2_5) py-(--space-3) last:border-b-0"
     >
-      <span className="row-span-2 flex h-9.5 w-13 items-center justify-center self-center">
-        {shape}
-      </span>
-      {/* The lake leads; the device sits beside it, and drops beneath it when the row is narrow.
-          Neither is cut short: on a phone-width row a long name wraps instead. */}
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2_5)">
+      <span className="flex h-9.5 w-13 shrink-0 items-center justify-center">{shape}</span>
+      {/* The lake, its device, then when. None is cut short: on a narrow row a long one wraps. */}
+      <div className="flex min-w-0 flex-1 flex-col gap-[0.3125rem] leading-tight">
         <span
           data-slot="watch-skate-lake"
-          className="max-w-full text-row font-medium text-fg [overflow-wrap:anywhere]"
+          className="text-row font-medium text-fg [overflow-wrap:anywhere]"
         >
           {skate.waterBodyName ?? WATCH_CARD_WORDS.unknownLake}
         </span>
@@ -194,13 +181,15 @@ function SkateRow({
         <DeviceCredit
           credit={skate.credit}
           lead="none"
-          className="max-w-full text-assist text-fg1 whitespace-normal! [overflow-wrap:anywhere]"
+          className="text-[0.75rem] font-medium tracking-[0.02em] text-fg1 whitespace-normal! [overflow-wrap:anywhere]"
         />
+        {/* A dot stays with the part before it, so a narrow row never starts a line with one. */}
+        <span data-slot="watch-skate-when" className="text-assist text-fg2">
+          {when.replaceAll(' · ', `${NBSP}· `)}
+        </span>
       </div>
-      {reported || inThisPost ? (
-        <Badge variant="outline" className="justify-self-end">
-          {reported ? WATCH_CARD_WORDS.reported : WATCH_CARD_WORDS.onThisPost}
-        </Badge>
+      {inThisPost ? (
+        <Badge variant="outline">{WATCH_CARD_WORDS.onThisPost}</Badge>
       ) : (
         <Button
           size="sm"
@@ -208,16 +197,11 @@ function SkateRow({
           loading={busy}
           disabled={disabled && !busy}
           data-attr="watch-skate-start"
-          className="justify-self-end"
           onClick={onStart}
         >
           {WATCH_CARD_WORDS.start}
         </Button>
       )}
-      {/* A dot stays with the part before it, so a narrow row never starts a line with one. */}
-      <span data-slot="watch-skate-when" className="col-span-2 col-start-2 text-assist text-fg2">
-        {when.replaceAll(' · ', '\u00a0· ')}
-      </span>
     </li>
   );
 }

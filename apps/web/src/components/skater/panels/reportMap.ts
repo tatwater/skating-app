@@ -50,3 +50,19 @@ export function photosOverlay(
     },
   };
 }
+
+/** Who the track is named for: the viewer's own, the author by first name, or neither. */
+export interface TrackKeyAuthor {
+  own: boolean;
+  /** The author's display name; `null` when there is none to give. */
+  displayName: string | null;
+  /** An erased account is never named. */
+  deleted?: boolean;
+}
+
+/** The map key's title: *Your track*, *Kate's track*, or *The skater's track* with no name to give. */
+export function trackKeyTitle({ own, displayName, deleted }: TrackKeyAuthor): string {
+  if (own) return 'Your track';
+  const first = deleted ? '' : (displayName?.trim().split(/\s+/)[0] ?? '');
+  return first === '' ? 'The skater’s track' : `${first}’s track`;
+}

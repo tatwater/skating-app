@@ -104,6 +104,15 @@ export interface MapMode {
   exitLabel?: string;
 }
 
+/**
+ * What the key says of the `track` overlay: whose line it is, and the device it was recorded on, as
+ * the server credits it. Stated by the view, since the map draws the line without knowing either.
+ */
+export interface MapTrackKey {
+  title: string;
+  credit?: string;
+}
+
 export interface MapSpec {
   /** Names the declaring view — a debugging aid on the pane's `data-map-spec`, never logic. */
   id: string;
@@ -114,6 +123,8 @@ export interface MapSpec {
   interactions: MapInteractions;
   fit: MapFit | null;
   overlays: MapOverlays;
+  /** The key's words for the `track` overlay; `null` when it isn't keyed. */
+  trackKey: MapTrackKey | null;
   mode: MapMode | null;
   dock: DockControls;
 }
@@ -166,6 +177,7 @@ export function defineMapSpec(input: MapSpecInput): MapSpec {
     interactions: { ...DEFAULT_INTERACTIONS, ...input.interactions },
     fit: input.fit ?? null,
     overlays: { ...NO_OVERLAYS, ...input.overlays },
+    trackKey: input.trackKey ?? null,
     mode: input.mode ?? null,
     dock: { ...NO_DOCK, ...input.dock },
   };
@@ -235,6 +247,8 @@ export function panelMapSpec(
     subAreaId?: string;
     hazardId?: string;
     track?: MapOverlay | null;
+    /** The track's words in the key, once the view knows whose it is. */
+    trackKey?: MapTrackKey | null;
     photos?: MapOverlay | null;
     /**
      * Frame something other than the lake, or **`null` to frame nothing yet**.
@@ -248,7 +262,7 @@ export function panelMapSpec(
     fit?: MapFit | null;
   } = {},
 ): MapSpec {
-  const { subAreaId, hazardId, track = null, photos = null, fit } = options;
+  const { subAreaId, hazardId, track = null, trackKey = null, photos = null, fit } = options;
   return defineMapSpec({
     id: 'panel',
     focus: {
@@ -259,6 +273,8 @@ export function panelMapSpec(
     layers: ALL_LAYERS,
     fit: fit === undefined ? { kind: 'body', bodyId } : fit,
     overlays: { track, photos },
+    // Nothing to key without a line.
+    trackKey: track === null ? null : trackKey,
     dock: { zoom: true, layers: true, imagery: true, legend: true },
   });
 }
@@ -336,6 +352,7 @@ export type MapSpecOp =
   | { kind: 'interaction'; interactions: MapInteractions }
   | { kind: 'fit'; fit: MapFit | null }
   | { kind: 'overlay'; name: MapOverlayName; overlay: MapOverlay | null }
+  | { kind: 'trackKey'; trackKey: MapTrackKey | null }
   | { kind: 'mode'; mode: MapMode | null }
   | { kind: 'dock'; control: DockControl; on: boolean };
 
@@ -351,6 +368,10 @@ function sameInteractions(a: MapInteractions, b: MapInteractions): boolean {
     a.requestLake === b.requestLake &&
     a.click === b.click
   );
+}
+
+function sameTrackKey(a: MapTrackKey | null, b: MapTrackKey | null): boolean {
+  return a?.title === b?.title && a?.credit === b?.credit;
 }
 
 function sameMode(a: MapMode | null, b: MapMode | null): boolean {
@@ -382,6 +403,9 @@ export function diffMapSpec(prev: MapSpec | null, next: MapSpec): MapSpecOp[] {
     if (!prev || prev.overlays[name]?.key !== overlay?.key) {
       ops.push({ kind: 'overlay', name, overlay });
     }
+  }
+  if (!prev || !sameTrackKey(prev.trackKey, next.trackKey)) {
+    ops.push({ kind: 'trackKey', trackKey: next.trackKey });
   }
   if (!prev || !sameMode(prev.mode, next.mode)) ops.push({ kind: 'mode', mode: next.mode });
   for (const control of DOCK_CONTROLS) {
@@ -417,6 +441,9 @@ export function applyMapSpecOps(base: MapSpec, ops: readonly MapSpecOp[]): MapSp
         break;
       case 'overlay':
         spec = { ...spec, overlays: { ...spec.overlays, [op.name]: op.overlay } };
+        break;
+      case 'trackKey':
+        spec = { ...spec, trackKey: op.trackKey };
         break;
       case 'mode':
         spec = { ...spec, mode: op.mode };

@@ -663,7 +663,7 @@ describe('SheetWords — the rest of the strip', () => {
     expect(document.querySelectorAll('[data-slot="photo-tile"]')).toHaveLength(0);
   });
 
-  it('offers Google Photos on an empty strip when it is mounted', () => {
+  it('offers Google Photos when it is mounted, with photos in the strip or none', async () => {
     setSheet(openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint));
     const googlePhotos = vi.fn(({ onPhotos }: { onPhotos: (d: never[]) => void }) => (
       <button type="button" onClick={() => onPhotos([])}>
@@ -677,6 +677,21 @@ describe('SheetWords — the rest of the strip', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
     expect(googlePhotos).toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Photos to add'), {
+        target: { files: [new File(['x'], 'a.jpg', { type: 'image/jpeg' })] },
+      });
+    });
+    await waitFor(() =>
+      expect(document.querySelectorAll('[data-slot="photo-tile"]')).toHaveLength(1),
+    );
+    // Still there, after the tiles and the add button.
+    const strip = document.querySelector('[data-slot="photo-strip"]') as HTMLElement;
+    const google = screen.getByRole('button', { name: 'From Google Photos' });
+    const kids = [...strip.children];
+    expect(kids.indexOf(google)).toBeGreaterThan(
+      kids.indexOf(screen.getByRole('button', { name: 'Add photos' })),
+    );
   });
 
   it('ignores a pick with no images in it', async () => {

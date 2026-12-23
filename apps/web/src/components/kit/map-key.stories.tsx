@@ -16,7 +16,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The map key: a slim bar along a map’s foot, each kind the map is drawing right now as its own mark at 12 px and a name. A map lists only what it shows, in the key’s own order. A pane that holds a key makes room for it (`MAP_FOOT_ROOM` sets `--map-foot`), so the credits and plates on the bottom edge rise above it. At phone width the row scrolls rather than wraps; while a mode has the map, the key steps back (`dim`).',
+          'The map key: a slim bar along a map’s foot, each kind the map is drawing right now as its own mark at 12 px and a name. A map lists only what it shows, in the key’s own order. A pane that holds a key makes room for it (`MAP_FOOT_ROOM` sets `--map-foot-room`), so the credits and plates on the bottom edge rise above it. At phone width the row scrolls rather than wraps; while a mode has the map, the key steps back (`dim`).',
       },
     },
   },
@@ -88,8 +88,11 @@ export const EveryKind: Story = {
     await expect(Math.abs(box.bottom - frame.bottom)).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
     await expect(Math.abs(box.width - frame.width)).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
     await expect(box.height).toBeCloseTo(resolvePx(key, '1.875rem'), 2);
-    // The pane makes the key's room: `--map-foot` is the key's height while one is drawn.
-    await expect(resolvePx(pane(canvasElement), 'var(--map-foot, 0px)')).toBeCloseTo(box.height, 2);
+    // The pane makes the key's room: `--map-foot-room` is the key's height while one is drawn.
+    await expect(resolvePx(pane(canvasElement), 'var(--map-foot-room, 0px)')).toBeCloseTo(
+      box.height,
+      2,
+    );
     // Ruled above, on the map plate; the names in the kicker caps.
     const style = getComputedStyle(key);
     await expect(style.borderTopWidth).toBe('1px');
@@ -127,7 +130,7 @@ export const Nothing: Story = {
   render: ({ kinds }) => <Pane kinds={kinds} />,
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByRole('list', { name: 'Map key' })).toBeNull();
-    await expect(resolvePx(pane(canvasElement), 'var(--map-foot, 0px)')).toBe(0);
+    await expect(resolvePx(pane(canvasElement), 'var(--map-foot-room, 0px)')).toBe(0);
   },
 };
 

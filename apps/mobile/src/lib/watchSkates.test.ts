@@ -348,8 +348,10 @@ describe('the Settings row', () => {
 
   it('names each maker’s service and words the row without a day count', () => {
     expect(WATCH_SERVICE.garmin.name).toBe('Garmin Connect™');
-    expect(WATCH_SETTINGS_WORDS.connectedBody('Garmin')).toContain('Garmin watch');
-    expect(WATCH_SETTINGS_WORDS.notConnectedBody('Garmin')).toContain('Garmin watch');
+    // One paragraph, connected or not.
+    expect(WATCH_SETTINGS_WORDS.body('Garmin')).toBe(
+      'Skates you record on your Garmin watch come into Gli, ready to start a report. Anything that isn’t on or adjacent to a lake we list, in skating season, is thrown away as it arrives. A skate only goes public if you post a report from it.',
+    );
     expect(WATCH_SETTINGS_WORDS.disconnectTitle('Garmin Connect™')).toBe(
       'Disconnect Garmin Connect™?',
     );
@@ -440,7 +442,7 @@ describe('restampDoor', () => {
 
 describe('tracksLayerCredit', () => {
   it('credits the makers while the layer draws marks', () => {
-    expect(tracksLayerCredit(3, ['garmin'])).toBe('Some recorded on Garmin devices');
+    expect(tracksLayerCredit(3, ['garmin'])).toBe('Some tracks recorded on Garmin devices');
   });
 
   it('says nothing with no marks drawn, or no maker among the tracks', () => {

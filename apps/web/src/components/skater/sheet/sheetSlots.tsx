@@ -51,6 +51,8 @@ export interface WatchSkatesSlotProps {
   gpxCard: ReactNode;
   /** The GPX import as one foot line (*Record on a different device?*). */
   gpxFoot: ReactNode;
+  /** The page around the first card; `connected` when that card is a connected watch's. */
+  page: (first: ReactNode, connected: boolean) => ReactNode;
 }
 
 /** 5.19 — a photo tile's menu (which lake, place it, this is a hazard, leave it out). */

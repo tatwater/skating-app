@@ -230,7 +230,7 @@ function PhotoStrip({
         >
           <FontAwesomeIcon icon={faPlus} />
         </button>
-        {tiles.length === 0 && !editing && googlePhotos !== undefined
+        {!editing && googlePhotos !== undefined
           ? googlePhotos({
               disabled: busy,
               onPhotos: (drafts) => addSheetPhotos(drafts, outlines),

@@ -225,6 +225,8 @@ describe('Which lake? (5.2)', () => {
     setSheet(blank());
     render(<Connected />);
     expect(screen.getByRole('heading', { name: 'Which lake?' })).toBeInTheDocument();
+    // The pane goes by its heading.
+    expect(screen.getByRole('region', { name: 'Which lake?' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'From a GPX file' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'From your photos' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Garmin' })).toBeInTheDocument();

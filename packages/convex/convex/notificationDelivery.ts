@@ -504,6 +504,7 @@ export const deliverBatch = internalAction({
         const { title, detail, target } = describeNotification(row.view, {
           timeZone: row.timeZone,
           now,
+          surface: 'push',
         });
         // A watch skate's invitation carries its two actions (*Add a report*, *Not now*).
         const invite = row.view.type === 'activity_detected' && row.view.credit !== undefined;
