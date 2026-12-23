@@ -106,6 +106,7 @@ export function readNotice(body: unknown): WatchNotice {
       return entry !== null && userId !== null ? [{ userId, entry }] : [];
     });
   return {
+    seen: Object.values(call).reduce<number>((n, entries) => n + list(entries).length, 0),
     // Mapped one at a time as they are taken, so a call's tracks aren't all held twice.
     activities: mapped(list(call.activityDetails)),
     ended: people('deregistrations').map((p) => p.userId),

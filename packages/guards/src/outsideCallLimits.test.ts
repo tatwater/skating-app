@@ -142,9 +142,10 @@ const RULES: Readonly<Record<string, Rule>> = {
   },
   'http.ts#POST watchNotifyPrefix': {
     bounded:
-      'A watch maker’s calls (B09 §10), at an address carrying its secret: one question to the ' +
-      'maker per person it says has let go, only for a connection we hold with a live token.',
-    by: 'liveToken',
+      'A watch maker’s calls (B09 §10), at an address carrying its secret: one check per connection ' +
+      'for each person it says has let go (three tries at most), and none for a person we hold no ' +
+      'connection for.',
+    by: 'noteLetGo',
   },
   'http.ts#GET /strava/callback': {
     bounded:

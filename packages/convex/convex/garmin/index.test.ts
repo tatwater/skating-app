@@ -110,22 +110,31 @@ describe('the sign-in', () => {
     expect(steps()).toEqual(['trade']);
   });
 
-  test('activities switched off is a declined connect, and the registration is undone', async () => {
+  const UNDO = { externalUserId: 'person-1', accessToken: 'access-2', refreshToken: 'refresh-2' };
+
+  test('activities switched off is a declined connect, handing back what undoes it', async () => {
     answers.permissions = [{ body: { permissions: ['HEALTH_EXPORT'] } }];
-    expect(await connect()).toEqual({ refused: 'declined' });
-    expect(steps()).toEqual(['trade', 'id', 'permissions', 'registration']);
-    expect(calls[3]?.init.method).toBe('DELETE');
+    expect(await connect()).toEqual({ refused: 'declined', undo: UNDO });
+    // The registration may be one Gli already holds, so nothing is undone from here.
+    expect(steps()).toEqual(['trade', 'id', 'permissions']);
   });
 
-  test.each([
-    ['id', { body: {} }],
-    ['id', { status: 500 }],
-    ['permissions', { body: { permissions: 'all' } }],
-  ] as const)('a failure at %s after the trade undoes the registration', async (step, answer) => {
-    answers[step] = [answer];
-    await expect(connect()).rejects.toThrow('garmin');
-    expect(steps().at(-1)).toBe('registration');
-  });
+  test.each([{ body: { permissions: 'all' } }, { status: 500 }])(
+    'a failure asking what they allow hands it back too',
+    async (answer) => {
+      answers.permissions = [answer];
+      expect(await connect()).toEqual({ refused: 'failed', undo: UNDO });
+    },
+  );
+
+  test.each([{ body: {} }, { status: 500 }])(
+    'without knowing who it is, the connect fails and nothing is undone',
+    async (answer) => {
+      answers.id = [answer];
+      await expect(connect()).rejects.toThrow('garmin');
+      expect(steps()).toEqual(['trade', 'id']);
+    },
+  );
 
   test('an answer without tokens throws, saying nothing of what it held', async () => {
     answers.trade = [{ body: { access_token: 'leaky-token' } }];
@@ -135,27 +144,37 @@ describe('the sign-in', () => {
 
 describe('letting go', () => {
   const held = { externalUserId: 'person-1', accessToken: 'access-1', refreshToken: 'refresh-1' };
+  const notHeld = async () => false;
+
+  test('stops as soon as the person is connected again, before the first try or between two', async () => {
+    await garmin.letGo(held, async () => true);
+    expect(calls).toEqual([]);
+    answers.registration = ['down'];
+    let asked = 0;
+    await garmin.letGo(held, async () => ++asked > 1);
+    expect(steps()).toEqual(['registration']);
+  });
 
   test('with the access token when it still works', async () => {
-    await garmin.letGo(held);
+    await garmin.letGo(held, notHeld);
     expect(steps()).toEqual(['registration']);
     expect(bearer(0)).toBe('Bearer access-1');
   });
 
   test('with a fresh one when it has lapsed, or there is none', async () => {
     answers.registration = [{ status: 401 }, { status: 204 }];
-    await garmin.letGo(held);
+    await garmin.letGo(held, notHeld);
     expect(steps()).toEqual(['registration', 'trade', 'registration']);
     expect(form(1)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
     expect(bearer(2)).toBe('Bearer access-2');
     calls = [];
-    await garmin.letGo({ externalUserId: 'person-1', refreshToken: 'refresh-1' });
+    await garmin.letGo({ externalUserId: 'person-1', refreshToken: 'refresh-1' }, notHeld);
     expect(steps()).toEqual(['trade', 'registration']);
   });
 
   test('tries again when Garmin is down, with the tokens it has by then', async () => {
     answers.registration = [{ status: 401 }, { status: 503 }, 'down', { status: 204 }];
-    await garmin.letGo(held);
+    await garmin.letGo(held, notHeld);
     expect(steps()).toEqual([
       'registration',
       'trade',
@@ -168,17 +187,17 @@ describe('letting go', () => {
 
   test('gives up after three tries, and at once on a refused token', async () => {
     answers.registration = ['down'];
-    await expect(garmin.letGo(held)).rejects.toThrow();
+    await expect(garmin.letGo(held, notHeld)).rejects.toThrow();
     expect(calls).toHaveLength(3);
     calls = [];
     answers.registration = [{ status: 403 }];
     answers.trade = [{ status: 400, body: { error: 'invalid_grant' } }];
-    await expect(garmin.letGo(held)).rejects.toThrow('the refresh answered 400');
+    await expect(garmin.letGo(held, notHeld)).rejects.toThrow('the refresh answered 400');
     expect(steps()).toEqual(['registration', 'trade']);
   });
 
   test('with no token at all there is nothing to do', async () => {
-    await garmin.letGo({ externalUserId: 'person-1' });
+    await garmin.letGo({ externalUserId: 'person-1' }, notHeld);
     expect(calls).toEqual([]);
   });
 });

@@ -39,6 +39,8 @@ export type FreshTokens = Pick<ConnectedAccount, 'accessToken' | 'refreshToken' 
 
 /** One call from a maker's servers, read: what it delivers, and who has let go. */
 export interface WatchNotice {
+  /** How many entries it held of any kind, for the log: what Gli took of them may be fewer. */
+  seen: number;
   /** Taken once, one at a time, so a call's tracks are never all mapped at once. */
   activities: Iterable<DeliveredActivity>;
   /** The maker's ids of people no longer connected to Gli there. */
@@ -54,14 +56,21 @@ export interface WatchAdapter {
   usesPkce: boolean;
   /** The address to send the person to, for a state the provider-neutral half minted and stored. */
   authorizeUrl(args: { state: string; redirectUri: string; codeChallenge?: string }): string;
-  /** Trade the code for tokens and the person's id at the maker; a refusal is the reason's word. */
+  /**
+   * Trade the code for tokens and the person's id at the maker; a refusal is the reason's word, with
+   * the tokens to `undo` when the maker had already connected them.
+   */
   completeConnect(args: {
     code: string;
     redirectUri: string;
     codeVerifier?: string;
-  }): Promise<ConnectedAccount | { refused: 'declined' | 'failed' }>;
-  /** Tell the maker we let go (a disconnect, an erasure). Best-effort: nothing it answers keeps a row. */
-  letGo(tokens: ConnectionTokens): Promise<void>;
+  }): Promise<ConnectedAccount | { refused: 'declined' | 'failed'; undo?: ConnectionTokens }>;
+  /**
+   * Tell the maker we let go (a disconnect, an erasure). Best-effort: nothing it answers keeps a row.
+   * `heldAgain` is asked before each try, since letting go is of the person and not of one token:
+   * once they are connected again, there is nothing to do.
+   */
+  letGo(tokens: ConnectionTokens, heldAgain: () => Promise<boolean>): Promise<void>;
   /**
    * For a maker whose refresh tokens run out: how often a connection's tokens are traded for new
    * ones, so letting go at the maker still works for someone who hasn't skated since spring. `lost`

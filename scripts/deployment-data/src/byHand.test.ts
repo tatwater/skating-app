@@ -228,7 +228,7 @@ describe('set-variables', () => {
 
   test('every credential the preflight knows reads as a secret, and the plain names don’t', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
-    // Eighteen: these, and the inbound mail key, which only its reader's module may name
+    // These, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
     expect(secrets).toHaveLength(20);
     expect(secrets).toEqual(

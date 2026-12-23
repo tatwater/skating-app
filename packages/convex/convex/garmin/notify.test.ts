@@ -154,8 +154,6 @@ const send = (t: T, body: unknown, path = HOOK, headers: Record<string, string> 
   });
 const held = (t: T) => t.run((ctx) => ctx.db.query('gpsActivities').collect());
 const connections = (t: T) => t.run((ctx) => ctx.db.query('activityConnections').collect());
-const scheduled = async (t: T) =>
-  (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).map((s) => s.name);
 const logged = () =>
   [console.log, console.warn, console.error].flatMap((f) =>
     vi.mocked(f).mock.calls.map((c) => c.join(' ')),
@@ -222,7 +220,10 @@ describe('activities', () => {
       promptState: 'pending',
     });
     expect(row?.path?.coordinates).toHaveLength(20);
-    expect(logged()).toEqual(['deliveries: garmin kept']);
+    expect(logged()).toEqual([
+      'deliveries: garmin kept',
+      'watch notify: garmin read 1, took 1, 0 let go',
+    ]);
   });
 
   test('one far from any lake, one of nobody’s and a repeat are answered 200 and not stored', async () => {
@@ -237,6 +238,17 @@ describe('activities', () => {
       'deliveries: garmin offWater',
       'deliveries: garmin unknownPerson',
       'deliveries: garmin duplicate',
+      'watch notify: garmin read 4, took 4, 0 let go',
+    ]);
+  });
+
+  test('a call of a kind Gli doesn’t take, or that it can’t map, still shows in the log', async () => {
+    const { t } = await world();
+    expect((await send(t, { activities: [{ userId: 'person-1' }] })).status).toBe(200);
+    expect((await send(t, { activityDetails: [skate(1, { samples: [] })] })).status).toBe(200);
+    expect(logged()).toEqual([
+      'watch notify: garmin read 1, took 0, 0 let go',
+      'watch notify: garmin read 1, took 0, 0 let go',
     ]);
   });
 
@@ -263,11 +275,11 @@ describe('activities', () => {
     };
     expect((await send(t, { activityDetails: [skate(1), skate(2)] })).status).toBe(500);
     expect((await held(t)).map((r) => r.providerActivityId)).toEqual(['2']);
-    expect(logged()).toContain('watch notify: garmin 1 failed');
+    expect(logged()).toContain('watch notify: garmin read 2, took 2, 0 let go, 1 failed');
     expect(logged().join()).not.toContain('person-1');
   });
 
-  test('a call too long to finish is answered in time and picked up where it got to', async () => {
+  test('a call too long to finish is answered in time, and the next takes the rest', async () => {
     const { t } = await world();
     const body = { activityDetails: [skate(1), skate(2, {}, 0.3), skate(3, {}, 0.7)] };
     vi.mocked(console.log).mockImplementationOnce(() => {
@@ -281,55 +293,53 @@ describe('activities', () => {
 });
 
 describe('letting go', () => {
-  const withSkate = async (connection: { tokenExpiresAt?: number } = {}) => {
+  const gone = { deregistrations: [{ userId: 'person-1' }] };
+  const LIVE = { tokenExpiresAt: T0 + 20 * HOUR };
+  const withSkate = async (connection: Parameters<typeof world>[0] = LIVE) => {
     const w = await world(connection);
     await send(w.t, { activityDetails: [skate(1)] });
     vi.setSystemTime(Date.now() + 60_000);
     return w;
   };
-  const gone = { deregistrations: [{ userId: 'person-1' }] };
+  const settle = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
 
-  test('a deregistration ends the connection and its unposted skates, asking no one', async () => {
+  test('is asked about a minute later, not while the call waits', async () => {
     const { t } = await withSkate();
-    expect((await send(t, gone)).status).toBe(200);
-    expect(await connections(t)).toEqual([]);
-    expect(await scheduled(t)).not.toContain('connections:letGoAtMaker');
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(await held(t)).toEqual([]);
-    expect(requests).toEqual([]);
-    // Said twice, or of someone we don't know: nothing to do.
-    expect((await send(t, gone)).status).toBe(200);
-  });
-
-  test('one that lands after a fresh connect is checked, and a person still sharing stays', async () => {
-    const { t } = await withSkate({ tokenExpiresAt: T0 + 20 * HOUR });
-    expect((await send(t, gone)).status).toBe(200);
-    expect(await connections(t)).toHaveLength(1);
-    expect(requests).toEqual(['GET permissions']);
-    // Refused at Garmin: they really have let go.
     permissions = () => new Response(null, { status: 403 });
     expect((await send(t, gone)).status).toBe(200);
-    expect(await connections(t)).toEqual([]);
-  });
-
-  test('when Garmin can’t say, the call is asked for again and the connection stays', async () => {
-    const { t } = await withSkate({ tokenExpiresAt: T0 + 20 * HOUR });
-    permissions = () => new Response(null, { status: 500 });
-    expect((await send(t, gone)).status).toBe(500);
+    expect(requests).toEqual([]);
     expect(await connections(t)).toHaveLength(1);
+    await settle(t);
+    expect(requests).toEqual(['GET permissions']);
+    expect(await connections(t)).toEqual([]);
+    expect(await held(t)).toEqual([]);
+    // Said twice, or of someone we don't know: nothing to do.
+    expect((await send(t, gone)).status).toBe(200);
+    expect(logged().at(-1)).toBe('watch notify: garmin read 1, took 0, 1 let go');
   });
 
-  test('activities switched off ends it on both sides; switched back on changes nothing', async () => {
+  test('one that lands after they connected again leaves them connected', async () => {
+    const { t } = await withSkate();
+    await send(t, gone);
+    await settle(t);
+    expect(requests).toEqual(['GET permissions']);
+    expect(await connections(t)).toHaveLength(1);
+    expect(await held(t)).toHaveLength(1);
+  });
+
+  test('activities switched off ends it on both sides; still on changes nothing', async () => {
     const { t } = await withSkate();
     const change = (list: string[]) => ({
       userPermissionsChange: [{ userId: 'person-1', permissions: list }],
     });
     await send(t, change(['ACTIVITY_EXPORT']));
-    expect(await connections(t)).toHaveLength(1);
+    await settle(t);
+    expect(requests).toEqual([]);
+    permissions = () => Response.json({ permissions: ['HEALTH_EXPORT'] });
     await send(t, change(['HEALTH_EXPORT']));
+    await settle(t);
     expect(await connections(t)).toEqual([]);
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(requests).toEqual(['DELETE registration']);
+    expect(requests).toEqual(['GET permissions', 'DELETE registration']);
     expect(await held(t)).toEqual([]);
   });
 });

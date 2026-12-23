@@ -24,18 +24,20 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import {
+  type ActionCtx,
   action,
   internalAction,
   internalMutation,
   internalQuery,
   mutation,
+  type QueryCtx,
   query,
 } from './_generated/server';
 import { scheduleLetGo, storeActivityConnection } from './lib/activityConnections';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import { literals } from './lib/validators';
-import { watchAdapterFor, watchRedirectUri } from './lib/watchAdapters';
+import { type ConnectionTokens, watchAdapterFor, watchRedirectUri } from './lib/watchAdapters';
 import { watchConnectRefusal, watchInviteOf } from './lib/watchGate';
 
 const maker = literals(ACCOUNT_BOUND_TRACK_PROVIDERS);
@@ -185,12 +187,23 @@ export const complete = action({
       console.warn(`connections: completing a ${provider} sign-in failed`);
       return { ok: false, reason: 'failed' };
     }
-    if ('refused' in account) return { ok: false, reason: account.refused };
-    const stored = await ctx.runMutation(internal.connections.storeConnection, {
-      userId: taken.userId,
-      provider,
-      ...account,
-    });
+    if ('refused' in account) {
+      if (account.undo !== undefined) await undoConnect(ctx, provider, account.undo);
+      return { ok: false, reason: account.refused };
+    }
+    let stored: { stored: boolean; words?: string };
+    try {
+      stored = await ctx.runMutation(internal.connections.storeConnection, {
+        userId: taken.userId,
+        provider,
+        ...account,
+      });
+    } catch {
+      console.warn(`connections: storing a ${provider} connection failed`);
+      const { externalUserId, accessToken, refreshToken } = account;
+      await undoConnect(ctx, provider, { externalUserId, accessToken, refreshToken });
+      return { ok: false, reason: 'failed' };
+    }
     return stored.stored
       ? { ok: true }
       : {
@@ -200,6 +213,15 @@ export const complete = action({
         };
   },
 });
+
+/** A connect that stopped after the maker had connected the person: let go there, unless Gli holds them. */
+async function undoConnect(
+  ctx: ActionCtx,
+  provider: WatchMakerId,
+  tokens: ConnectionTokens,
+): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.connections.letGoAtMaker, { provider, ...tokens });
+}
 
 /** What the settings row reads about one maker. Never a token. */
 export interface ConnectionStatus {
@@ -271,7 +293,9 @@ export const disconnect = mutation({
 /**
  * Internal: **tell the maker we let go** (a disconnect, a replaced or refused connection, an
  * erasure), through its adapter. Best-effort: the row is already gone, and nothing the maker
- * answers brings it back. Logs the maker and that it failed, never a token.
+ * answers brings it back. Letting go there ends the person's whole connection, not one token's, so
+ * nothing is done while a connection here holds them (`isHeld`). Logs the maker and that it failed,
+ * never a token.
  */
 export const letGoAtMaker = internalAction({
   args: {
@@ -280,11 +304,14 @@ export const letGoAtMaker = internalAction({
     accessToken: v.optional(v.string()),
     refreshToken: v.optional(v.string()),
   },
-  handler: async (_ctx, { provider, ...tokens }): Promise<{ ok: boolean }> => {
+  handler: async (ctx, { provider, ...tokens }): Promise<{ ok: boolean }> => {
     const adapter = watchAdapterFor(provider);
     if (adapter === null) return { ok: false };
     try {
-      await adapter.letGo(tokens);
+      const { externalUserId } = tokens;
+      await adapter.letGo(tokens, () =>
+        ctx.runQuery(internal.connections.isHeld, { provider, externalUserId }),
+      );
       return { ok: true };
     } catch {
       console.warn(`connections: letting go at ${provider} failed`);
@@ -293,23 +320,123 @@ export const letGoAtMaker = internalAction({
   },
 });
 
-/**
- * Internal: the access token of the connection a maker's id names, while it is live; `null` for no
- * connection or a lapsed token. For asking the maker whether the person has really let go
- * (`lib/watchNotifyRoute`).
- */
-export const liveToken = internalQuery({
+/** A person at a maker has one connection here (`storeConnection`); read a few, in case. */
+const rowsHolding = (ctx: QueryCtx, provider: WatchMakerId, externalUserId: string) =>
+  ctx.db
+    .query('activityConnections')
+    .withIndex('by_provider_external', (q) =>
+      q.eq('provider', provider).eq('externalUserId', externalUserId),
+    )
+    .take(5);
+
+/** Internal: whether a connection holds this person at the maker, an account on its way out aside. */
+export const isHeld = internalQuery({
   args: { provider: maker, externalUserId: v.string() },
-  handler: async (ctx, { provider, externalUserId }): Promise<string | null> => {
-    const row = await ctx.db
-      .query('activityConnections')
-      .withIndex('by_provider_external', (q) =>
-        q.eq('provider', provider).eq('externalUserId', externalUserId),
-      )
-      .first();
-    return row?.accessToken !== undefined && (row.tokenExpiresAt ?? 0) > Date.now()
-      ? row.accessToken
-      : null;
+  handler: async (ctx, { provider, externalUserId }): Promise<boolean> => {
+    for (const row of await rowsHolding(ctx, provider, externalUserId)) {
+      const status = (await ctx.db.get(row.userId))?.status;
+      if (status !== undefined && status !== 'deleting' && status !== 'deleted') return true;
+    }
+    return false;
+  },
+});
+
+/** A check of a let-go waits this long, so the maker's own side has settled (Strava's minute, D487). */
+export const LET_GO_CHECK_DELAY_MS = 60 * 1000;
+/** One the maker can't answer is tried again, this many times in all, ten minutes further apart. */
+export const LET_GO_CHECK_TRIES = 3;
+export const LET_GO_RETRY_MS = 10 * 60 * 1000;
+
+/**
+ * Internal: **the maker says these people have let go** (`lib/watchNotifyRoute`). Each connection of
+ * theirs gets one {@link confirmLetGo}; nobody Gli holds nothing for is written or asked about.
+ * `withdrawn` for people still connected there who only stopped sharing.
+ */
+export const noteLetGo = internalMutation({
+  args: { provider: maker, externalUserIds: v.array(v.string()), withdrawn: v.boolean() },
+  handler: async (ctx, { provider, externalUserIds, withdrawn }): Promise<{ checks: number }> => {
+    let checks = 0;
+    for (const externalUserId of new Set(externalUserIds)) {
+      for (const row of await rowsHolding(ctx, provider, externalUserId)) {
+        await ctx.scheduler.runAfter(LET_GO_CHECK_DELAY_MS, internal.connections.confirmLetGo, {
+          connectionId: row._id,
+          externalUserId,
+          withdrawn,
+        });
+        checks++;
+      }
+    }
+    return { checks };
+  },
+});
+
+/**
+ * Internal: **has this person really let go?** A maker sends word of it late as well as promptly, our
+ * own disconnect included, so one can land after they have connected again. The maker is asked with
+ * the connection's own token, traded for a fresh one first when it has lapsed: still sharing, and the
+ * connection stays. No longer, and it goes with every unposted skate. A maker that never answers is
+ * taken at its first word.
+ */
+export const confirmLetGo = internalAction({
+  args: {
+    connectionId: v.id('activityConnections'),
+    externalUserId: v.string(),
+    withdrawn: v.boolean(),
+    attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<'off' | 'gone' | 'stays' | 'forgotten' | 'again'> => {
+    const { connectionId, externalUserId, withdrawn, attempt = 1 } = args;
+    const held = await ctx.runQuery(internal.connections.forTrade, { connectionId });
+    if (held === null || held.externalUserId !== externalUserId) return 'gone';
+    const { provider } = held;
+    const adapter = watchAdapterFor(provider);
+    if (adapter?.notices === undefined) return 'off';
+    const again = async () => {
+      await ctx.scheduler.runAfter(LET_GO_RETRY_MS * attempt, internal.connections.confirmLetGo, {
+        ...args,
+        attempt: attempt + 1,
+      });
+      return 'again' as const;
+    };
+
+    let refreshToken = held.refreshToken;
+    let shares = false;
+    try {
+      let access = held.liveToken;
+      if (access === null && refreshToken !== null && adapter.keepFresh !== undefined) {
+        const fresh = await adapter.keepFresh.refresh(refreshToken);
+        if (fresh !== 'lost') {
+          const { liveToken: _, ...connection } = held;
+          const stored = await ctx.runMutation(internal.connections.storeFresh, {
+            ...connection,
+            ...fresh,
+            replacing: refreshToken,
+          });
+          // Traded or connected afresh in the meantime: what it holds now is asked about instead.
+          if (!stored) return attempt < LET_GO_CHECK_TRIES ? await again() : 'stays';
+          access = fresh.accessToken;
+          refreshToken = fresh.refreshToken;
+        }
+      }
+      shares = access !== null && (await adapter.notices.stillShares(access));
+    } catch {
+      console.warn(`connections: ${provider} didn't say whether someone let go`);
+      if (attempt < LET_GO_CHECK_TRIES) return await again();
+    }
+    if (shares) {
+      console.log(
+        `connections: ${provider} says someone let go still shares; the connection stays`,
+      );
+      return 'stays';
+    }
+    const { forgotten } = await ctx.runMutation(internal.deliveries.forgetConnection, {
+      provider,
+      externalUserId,
+      holding: refreshToken,
+      ...(withdrawn ? { tellMaker: true } : {}),
+    });
+    if (forgotten) return 'forgotten';
+    return attempt < LET_GO_CHECK_TRIES ? await again() : 'stays';
   },
 });
 
@@ -336,24 +463,38 @@ export const keepFresh = internalMutation({
   },
 });
 
-/** Internal: a connection as its trade needs it. */
+/** Internal: a watch maker's connection as a trade or a check needs it, its access token while live. */
 export const forTrade = internalQuery({
   args: { connectionId: v.id('activityConnections') },
   handler: async (ctx, { connectionId }) => {
     const row = await ctx.db.get(connectionId);
-    if (row === null || !isWatchMaker(row.provider) || row.refreshToken === undefined) return null;
-    const { userId, provider, externalUserId, refreshToken, scopes } = row;
-    return { userId, provider, externalUserId, refreshToken, scopes };
+    if (row === null || !isWatchMaker(row.provider)) return null;
+    const { userId, provider, externalUserId, scopes } = row;
+    const live = row.accessToken !== undefined && (row.tokenExpiresAt ?? 0) > Date.now();
+    return {
+      userId,
+      provider,
+      externalUserId,
+      scopes,
+      refreshToken: row.refreshToken ?? null,
+      liveToken: live ? (row.accessToken ?? null) : null,
+    };
   },
 });
 
-/** Internal: {@link keepFresh}'s trade at the maker. A token the maker refuses ends the connection. */
+/**
+ * Internal: {@link keepFresh}'s trade at the maker. **A refused token is not the person letting go**:
+ * the maker says that in a notice of its own, and a trade whose answer got lost on the way leaves
+ * Gli holding a spent token. So the connection stays, its skates with it, and only its dead tokens go
+ * ({@link dropTokens}).
+ */
 export const tradeTokens = internalAction({
   args: { connectionId: v.id('activityConnections') },
   handler: async (ctx, args): Promise<{ outcome: 'fresh' | 'stale' | 'lost' | 'failed' }> => {
     const held = await ctx.runQuery(internal.connections.forTrade, args);
-    if (held === null) return { outcome: 'stale' };
-    const { provider, externalUserId, refreshToken } = held;
+    if (held === null || held.refreshToken === null) return { outcome: 'stale' };
+    const { liveToken: _, refreshToken, ...connection } = held;
+    const { provider } = held;
     const trade = watchAdapterFor(provider)?.keepFresh;
     if (trade === undefined) return { outcome: 'failed' };
     let fresh: Awaited<ReturnType<typeof trade.refresh>>;
@@ -364,19 +505,34 @@ export const tradeTokens = internalAction({
       return { outcome: 'failed' };
     }
     if (fresh === 'lost') {
-      await ctx.runMutation(internal.deliveries.forgetConnection, {
-        provider,
-        externalUserId,
-        holding: refreshToken,
-      });
+      await ctx.runMutation(internal.connections.dropTokens, { ...args, refreshToken });
+      console.warn(`connections: ${provider} refused a connection's refresh token`);
       return { outcome: 'lost' };
     }
     const stored = await ctx.runMutation(internal.connections.storeFresh, {
-      ...held,
+      ...connection,
       ...fresh,
       replacing: refreshToken,
     });
     return { outcome: stored ? 'fresh' : 'stale' };
+  },
+});
+
+/**
+ * Internal: tokens the maker no longer takes, off the connection that holds them. Skates still
+ * arrive, by the person's id; what is lost is telling the maker of a disconnect, until they connect
+ * again. With no tokens there is nothing left to trade, so the daily tries stop.
+ */
+export const dropTokens = internalMutation({
+  args: { connectionId: v.id('activityConnections'), refreshToken: v.string() },
+  handler: async (ctx, { connectionId, refreshToken }): Promise<void> => {
+    const row = await ctx.db.get(connectionId);
+    if (row === null || row.refreshToken !== refreshToken) return;
+    await ctx.db.patch(connectionId, {
+      accessToken: undefined,
+      refreshToken: undefined,
+      tokenExpiresAt: undefined,
+    });
   },
 });
 

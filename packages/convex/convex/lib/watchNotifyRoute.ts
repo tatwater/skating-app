@@ -12,26 +12,26 @@
  * was on or near a lake (`receiveDelivery`), so a call is never stored to be worked on later. When
  * something of ours fails, the answer is a 500 and the maker sends the call again: an activity kept
  * the first time is then a duplicate, and nothing is lost. A call too long to finish in
- * {@link WORK_MS} is answered the same way and picked up from where it got to.
+ * {@link WORK_MS} is answered 503 and sent again too; the skates kept so far are quick the second
+ * time, while activities dropped are looked at again.
  *
  * **A call past about 32 MB fails before any of this runs.** The whole body is read at once and an
  * HTTP action has 64 MiB of memory, so Convex answers 500 itself, logging *ran out of memory* and
  * nothing of ours, each time it is sent again; every activity in the call is lost with it. A skate of
  * three hours at a sample a second is 4 MB, and one of twenty-four is 32 (local backend, 2026-12-22).
  *
- * **A person who let go is believed, unless their connection says otherwise.** The maker tells Gli
- * about a deregistration late as well as promptly, Gli's own disconnect included, so one can land
- * after the person has connected again. While the connection we hold has a live token, the maker is
- * asked with it first, and a person who still shares is left alone.
+ * **A person who let go is asked about before their connection goes** (`connections.noteLetGo`), a
+ * minute later and out of this request.
  *
- * Logs a maker and an outcome's word, never a person, a place, a time or a device.
+ * Logs a maker, counts and an outcome's word, never a person, a place, a time or a device: one line
+ * a call, so a call Gli can make nothing of still shows.
  */
 
 import type { WatchMakerId } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
-import { providerLetGo, receiveDelivery } from '../deliveries';
-import { type WatchAdapter, watchAdapterFor } from './watchAdapters';
+import { receiveDelivery } from '../deliveries';
+import { watchAdapterFor } from './watchAdapters';
 import { notRouted, pathCarries, queryCarries } from './webhookAddress';
 
 /** Where a maker's calls arrive. */
@@ -61,48 +61,37 @@ export async function receiveWatchNotice(
     console.warn(`watch notify: ${provider} unreadable`);
     return new Response(null, { status: 400 });
   }
-  if (notice === null) return notRouted(url);
+  if (notice === null) {
+    console.warn(`watch notify: ${provider} named another app`);
+    return notRouted(url);
+  }
 
   let failed = 0;
-  const attempt = async (work: () => Promise<unknown>) => {
+  let letGo = 0;
+  for (const withdrawn of [false, true]) {
+    const externalUserIds = [...(withdrawn ? notice.withdrawn : notice.ended)];
+    if (externalUserIds.length === 0) continue;
+    letGo += externalUserIds.length;
+    await ctx.runMutation(internal.connections.noteLetGo, { provider, externalUserIds, withdrawn });
+  }
+  let taken = 0;
+  for (const activity of notice.activities) {
+    if (Date.now() > until) {
+      console.warn(`watch notify: ${provider} out of time after ${taken} of ${notice.seen}`);
+      return new Response(null, { status: 503 });
+    }
+    taken++;
     try {
-      await work();
+      await receiveDelivery(ctx, activity);
     } catch {
       failed++;
     }
-  };
-  for (const userId of notice.ended) {
-    await attempt(() => letGo(ctx, provider, notices, userId, false));
   }
-  for (const userId of notice.withdrawn) {
-    await attempt(() => letGo(ctx, provider, notices, userId, true));
-  }
-  for (const activity of notice.activities) {
-    if (Date.now() > until) {
-      console.warn(`watch notify: ${provider} out of time`);
-      return new Response(null, { status: 503 });
-    }
-    await attempt(() => receiveDelivery(ctx, activity));
-  }
+  const counts = `read ${notice.seen}, took ${taken}, ${letGo} let go`;
   if (failed > 0) {
-    console.error(`watch notify: ${provider} ${failed} failed`);
+    console.error(`watch notify: ${provider} ${counts}, ${failed} failed`);
     return new Response(null, { status: 500 });
   }
+  console.log(`watch notify: ${provider} ${counts}`);
   return new Response(null, { status: 200 });
-}
-
-/** One person the maker says has let go: asked about first while we hold a live token of theirs. */
-async function letGo(
-  ctx: ActionCtx,
-  provider: WatchMakerId,
-  notices: NonNullable<WatchAdapter['notices']>,
-  externalUserId: string,
-  stillRegistered: boolean,
-): Promise<void> {
-  const live = await ctx.runQuery(internal.connections.liveToken, { provider, externalUserId });
-  if (live !== null && (await notices.stillShares(live))) {
-    console.log(`watch notify: ${provider} still connected`);
-    return;
-  }
-  await providerLetGo(ctx, provider, externalUserId, { stillRegistered });
 }

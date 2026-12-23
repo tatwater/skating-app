@@ -515,37 +515,22 @@ export const dropBellRows = internalMutation({
 });
 
 /**
- * **The maker says this person is gone** (B09 §3.1): a deregistration, or their activities no longer
- * shared. Called from the maker's own route's action. The connection goes, and so does every skate
- * of theirs not yet posted. `stillRegistered` when the maker still counts them as connected (they
- * only stopped sharing): the maker is then told we let go too, so neither side holds half of it.
+ * Internal: **the maker says this person is gone** (B09 §3.1), once `connections.confirmLetGo` has
+ * asked: the connection goes, and so does every skate of theirs not yet posted. `tellMaker` when the
+ * maker still counts them as connected (they only stopped sharing), so neither side holds half of it.
  */
-export async function providerLetGo(
-  ctx: ActionCtx,
-  provider: WatchMakerId,
-  externalUserId: string,
-  opts: { stillRegistered?: boolean } = {},
-): Promise<void> {
-  await ctx.runMutation(internal.deliveries.forgetConnection, {
-    provider,
-    externalUserId,
-    ...(opts.stillRegistered === true ? { tellMaker: true } : {}),
-  });
-}
-
-/** Internal: {@link providerLetGo}'s write, and a connection whose tokens the maker refuses. */
 export const forgetConnection = internalMutation({
   args: {
     provider: maker,
     externalUserId: v.string(),
     tellMaker: v.optional(v.boolean()),
-    /** Only while the row still holds this refresh token: a connect since is left alone. */
-    holding: v.optional(v.string()),
+    /** Only while the row still holds this refresh token (or none): a connect since is left alone. */
+    holding: v.optional(v.union(v.string(), v.null())),
   },
   handler: async (ctx, args): Promise<{ forgotten: boolean }> => {
     const connection = await connectionOf(ctx, args.provider, args.externalUserId);
     if (connection === null) return { forgotten: false };
-    if (args.holding !== undefined && connection.refreshToken !== args.holding) {
+    if (args.holding !== undefined && (connection.refreshToken ?? null) !== args.holding) {
       return { forgotten: false };
     }
     await ctx.db.delete(connection._id);

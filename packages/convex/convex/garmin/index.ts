@@ -38,10 +38,11 @@ const tokenRefused = (e: unknown) =>
   e instanceof GarminError && (e.status === 401 || e.status === 403);
 
 /** End the registration with the access token, or with a fresh one when that has lapsed. */
-async function letGo(tokens: ConnectionTokens): Promise<void> {
+async function letGo(tokens: ConnectionTokens, heldAgain: () => Promise<boolean>): Promise<void> {
   let access = tokens.accessToken;
   let refresh = tokens.refreshToken;
   for (let attempt = 0; ; attempt++) {
+    if (await heldAgain()) return;
     try {
       if (access !== undefined) {
         try {
@@ -68,6 +69,8 @@ async function letGo(tokens: ConnectionTokens): Promise<void> {
   }
 }
 
+const credentialsOf = ({ accessToken, refreshToken }: Tokens) => ({ accessToken, refreshToken });
+
 /** Whether these tokens' person still lets Gli have their activities. */
 async function stillShares(accessToken: string): Promise<boolean> {
   try {
@@ -91,20 +94,21 @@ export const garminAdapter: WatchAdapter = {
       if (e instanceof GarminError) return { refused: 'failed' };
       throw e;
     }
-    // From here the person is registered at Garmin: anything that stops the connect undoes that.
+    // From here the person is registered at Garmin: a connect that stops hands back what undoes it.
+    // Without knowing who they are there is nothing safe to undo, since the registration may be one
+    // Gli already holds; connecting again puts that right.
+    const externalUserId = await userId(tokens.accessToken);
+    const undo = { externalUserId, ...credentialsOf(tokens) };
     try {
-      const externalUserId = await userId(tokens.accessToken);
       const allowed = await permissions(tokens.accessToken);
       if (allowed.includes(ACTIVITY_PERMISSION)) {
         return { externalUserId, ...tokens, scopes: allowed };
       }
-    } catch (e) {
-      await letGo({ externalUserId: '', ...tokens }).catch(() => {});
-      throw e;
+    } catch {
+      return { refused: 'failed', undo };
     }
     // Signed in, but with activities switched off: there would be nothing to deliver.
-    await letGo({ externalUserId: '', ...tokens }).catch(() => {});
-    return { refused: 'declined' };
+    return { refused: 'declined', undo };
   },
 
   letGo,
