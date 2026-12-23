@@ -144,60 +144,53 @@ describe('the sign-in', () => {
 
 describe('letting go', () => {
   const held = { externalUserId: 'person-1', accessToken: 'access-1', refreshToken: 'refresh-1' };
-  const notHeld = async () => false;
-
-  test('stops as soon as the person is connected again, before the first try or between two', async () => {
-    await garmin.letGo(held, async () => true);
-    expect(calls).toEqual([]);
-    answers.registration = ['down'];
-    let asked = 0;
-    await garmin.letGo(held, async () => ++asked > 1);
-    expect(steps()).toEqual(['registration']);
-  });
 
   test('with the access token when it still works', async () => {
-    await garmin.letGo(held, notHeld);
+    expect(await garmin.letGo(held)).toBeNull();
     expect(steps()).toEqual(['registration']);
     expect(bearer(0)).toBe('Bearer access-1');
   });
 
   test('with a fresh one when it has lapsed, or there is none', async () => {
     answers.registration = [{ status: 401 }, { status: 204 }];
-    await garmin.letGo(held, notHeld);
+    await garmin.letGo(held);
     expect(steps()).toEqual(['registration', 'trade', 'registration']);
     expect(form(1)).toMatchObject({ grant_type: 'refresh_token', refresh_token: 'refresh-1' });
     expect(bearer(2)).toBe('Bearer access-2');
     calls = [];
-    await garmin.letGo({ externalUserId: 'person-1', refreshToken: 'refresh-1' }, notHeld);
+    await garmin.letGo({ externalUserId: 'person-1', refreshToken: 'refresh-1' });
     expect(steps()).toEqual(['trade', 'registration']);
   });
 
-  test('tries again when Garmin is down, with the tokens it has by then', async () => {
-    answers.registration = [{ status: 401 }, { status: 503 }, 'down', { status: 204 }];
-    await garmin.letGo(held, notHeld);
-    expect(steps()).toEqual([
-      'registration',
-      'trade',
-      'registration',
-      'registration',
-      'registration',
-    ]);
-    expect(bearer(4)).toBe('Bearer access-2');
-  });
+  test.each([
+    ['no answer', 'down'],
+    ['a limit', { status: 429 }],
+    ['an outage', { status: 503 }],
+  ] as const)(
+    '%s hands back the tokens to try again with, the newest there are',
+    async (_why, answer) => {
+      answers.registration = [answer];
+      expect(await garmin.letGo(held)).toEqual(held);
+      answers.registration = [{ status: 401 }, answer];
+      expect(await garmin.letGo(held)).toEqual({
+        externalUserId: 'person-1',
+        accessToken: 'access-2',
+        refreshToken: 'refresh-2',
+      });
+    },
+  );
 
-  test('gives up after three tries, and at once on a refused token', async () => {
-    answers.registration = ['down'];
-    await expect(garmin.letGo(held, notHeld)).rejects.toThrow();
-    expect(calls).toHaveLength(3);
-    calls = [];
+  test('a refusal is final: of the token, of the refresh, or of the call', async () => {
     answers.registration = [{ status: 403 }];
     answers.trade = [{ status: 400, body: { error: 'invalid_grant' } }];
-    await expect(garmin.letGo(held, notHeld)).rejects.toThrow('the refresh answered 400');
+    await expect(garmin.letGo(held)).rejects.toThrow('the refresh answered 400');
     expect(steps()).toEqual(['registration', 'trade']);
+    answers.registration = [{ status: 404 }];
+    await expect(garmin.letGo(held)).rejects.toThrow('the deregistration answered 404');
   });
 
   test('with no token at all there is nothing to do', async () => {
-    await garmin.letGo({ externalUserId: 'person-1' }, notHeld);
+    await garmin.letGo({ externalUserId: 'person-1' });
     expect(calls).toEqual([]);
   });
 });
@@ -224,8 +217,8 @@ describe('a call', () => {
     const read = (headers: Record<string, string>) =>
       garmin.notices?.read(new Headers(headers), '{"deregistrations":[{"userId":"a"}]}');
     expect(read({ 'garmin-client-id': 'app-2' })).toBeNull();
-    expect(read({ 'garmin-client-id': 'app-1' })?.ended).toEqual(['a']);
-    expect(read({})?.ended).toEqual(['a']);
+    expect(read({ 'garmin-client-id': 'app-1' })?.letGo).toEqual(['a']);
+    expect(read({})?.letGo).toEqual(['a']);
     expect(() => garmin.notices?.read(new Headers(), '{')).toThrow();
   });
 
@@ -236,13 +229,13 @@ describe('a call', () => {
     expect(garmin.notices?.secret()).toBe('a'.repeat(64));
   });
 
-  test('whether a person still shares: by their permissions, no when the token is refused', async () => {
-    const asks = () => garmin.notices?.stillShares('access-1');
-    expect(await asks()).toBe(true);
+  test('whether a person still shares: by their permissions, gone when the token is refused', async () => {
+    const asks = () => garmin.notices?.sharing('access-1');
+    expect(await asks()).toBe('shares');
     answers.permissions = [{ body: ['HEALTH_EXPORT'] }];
-    expect(await asks()).toBe(false);
+    expect(await asks()).toBe('stopped');
     answers.permissions = [{ status: 403 }];
-    expect(await asks()).toBe(false);
+    expect(await asks()).toBe('gone');
     answers.permissions = [{ status: 500 }];
     await expect(asks()).rejects.toThrow('the permissions answered 500');
   });

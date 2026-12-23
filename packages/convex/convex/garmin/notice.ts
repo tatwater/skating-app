@@ -89,13 +89,6 @@ export function deliveredActivity(raw: unknown): DeliveredActivity | null {
   };
 }
 
-function* mapped(entries: unknown[]): Generator<DeliveredActivity> {
-  for (const entry of entries) {
-    const activity = deliveredActivity(entry);
-    if (activity !== null) yield activity;
-  }
-}
-
 /** One call's body, already parsed. */
 export function readNotice(body: unknown): WatchNotice {
   const call = fields(body) ?? {};
@@ -107,15 +100,16 @@ export function readNotice(body: unknown): WatchNotice {
     });
   return {
     seen: Object.values(call).reduce<number>((n, entries) => n + list(entries).length, 0),
-    // Mapped one at a time as they are taken, so a call's tracks aren't all held twice.
-    activities: mapped(list(call.activityDetails)),
-    ended: people('deregistrations').map((p) => p.userId),
-    // Only a list that says so: one Gli can't read withdraws nothing.
-    withdrawn: people('userPermissionsChange')
-      .filter(
+    // Whatever the watch called it: a run, a ski or a swim is read like a skate, and where it was
+    // decides (`deliveries.ts`).
+    activities: list(call.activityDetails).map((entry) => () => deliveredActivity(entry)),
+    letGo: [
+      ...people('deregistrations'),
+      // Only a list that says so: one Gli can't read withdraws nothing.
+      ...people('userPermissionsChange').filter(
         ({ entry }) =>
           Array.isArray(entry.permissions) && !entry.permissions.includes(ACTIVITY_PERMISSION),
-      )
-      .map((p) => p.userId),
+      ),
+    ].map((p) => p.userId),
   };
 }

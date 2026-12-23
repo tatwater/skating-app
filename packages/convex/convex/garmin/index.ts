@@ -30,53 +30,44 @@ import { readNotice } from './notice';
 /** A connection's tokens are traded for new ones this often, well inside the refresh token's life. */
 const REFRESH_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The waits between tries at a deregistration that didn't get through. */
-const LET_GO_WAITS_MS = [1000, 5000];
-
 /** The answers that mean the access token no longer speaks for the person. */
 const tokenRefused = (e: unknown) =>
   e instanceof GarminError && (e.status === 401 || e.status === 403);
 
+/** An outage, a limit or no answer: worth another try, where a refusal is not. */
+const passing = (e: unknown) => !(e instanceof GarminError) || e.status === 429 || e.status >= 500;
+
 /** End the registration with the access token, or with a fresh one when that has lapsed. */
-async function letGo(tokens: ConnectionTokens, heldAgain: () => Promise<boolean>): Promise<void> {
-  let access = tokens.accessToken;
-  let refresh = tokens.refreshToken;
-  for (let attempt = 0; ; attempt++) {
-    if (await heldAgain()) return;
-    try {
-      if (access !== undefined) {
-        try {
-          await deregister(access);
-          return;
-        } catch (e) {
-          if (!tokenRefused(e) || refresh === undefined) throw e;
-        }
+async function letGo(tokens: ConnectionTokens): Promise<ConnectionTokens | null> {
+  let held = tokens;
+  try {
+    if (held.accessToken !== undefined) {
+      try {
+        await deregister(held.accessToken);
+        return null;
+      } catch (e) {
+        if (!tokenRefused(e) || held.refreshToken === undefined) throw e;
       }
-      if (refresh === undefined) return;
-      const fresh = await tradeRefresh(refresh);
-      access = fresh.accessToken;
-      refresh = fresh.refreshToken;
-      await deregister(access);
-      return;
-    } catch (e) {
-      const wait = LET_GO_WAITS_MS[attempt];
-      // A refused token stays refused: the person has let go at Garmin already.
-      if (wait === undefined || tokenRefused(e) || (e instanceof GarminError && e.grantRefused)) {
-        throw e;
-      }
-      await new Promise((resolve) => setTimeout(resolve, wait));
     }
+    if (held.refreshToken === undefined) return null;
+    const fresh = await tradeRefresh(held.refreshToken);
+    held = { externalUserId: tokens.externalUserId, ...credentialsOf(fresh) };
+    await deregister(fresh.accessToken);
+    return null;
+  } catch (e) {
+    if (passing(e)) return held;
+    throw e;
   }
 }
 
 const credentialsOf = ({ accessToken, refreshToken }: Tokens) => ({ accessToken, refreshToken });
 
 /** Whether these tokens' person still lets Gli have their activities. */
-async function stillShares(accessToken: string): Promise<boolean> {
+async function sharing(accessToken: string): Promise<'shares' | 'stopped' | 'gone'> {
   try {
-    return (await permissions(accessToken)).includes(ACTIVITY_PERMISSION);
+    return (await permissions(accessToken)).includes(ACTIVITY_PERMISSION) ? 'shares' : 'stopped';
   } catch (e) {
-    if (tokenRefused(e)) return false;
+    if (tokenRefused(e)) return 'gone';
     throw e;
   }
 }
@@ -133,6 +124,6 @@ export const garminAdapter: WatchAdapter = {
       if (app !== null && app !== credentials()?.id) return null;
       return readNotice(JSON.parse(body));
     },
-    stillShares,
+    sharing,
   },
 };

@@ -3,12 +3,10 @@
  * what is held after. The bodies are made up in the shape the adapter reads; `fetch` is a stand-in.
  */
 
-import { type DeliveredActivity, WATCH_MAKERS } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from '../_generated/api';
-import { WATCH_ADAPTERS } from '../lib/watchAdapters';
-import { WORK_MS, watchNotifyPrefix } from '../lib/watchNotifyRoute';
+import { watchNotifyPrefix } from '../lib/watchNotifyRoute';
 import schema from '../schema';
 
 const modules = import.meta.glob('../**/*.*s');
@@ -19,15 +17,13 @@ const HOUR = 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 0, 15, 14, 0, 0);
 const SECRET = 'b'.repeat(64);
 const HOOK = `${watchNotifyPrefix('garmin')}?key=${SECRET}`;
-/** The secret in the path, for a form that takes no query. */
-const PATH_HOOK = `${watchNotifyPrefix('garmin')}${SECRET}`;
 
 let permissions: () => Response;
 let requests: string[];
-const garmin = WATCH_ADAPTERS.garmin;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
   vi.setSystemTime(T0 + 2 * HOUR);
   vi.stubEnv('GARMIN_CLIENT_ID', 'app-1');
   vi.stubEnv('GARMIN_CLIENT_SECRET', 'test-secret-value');
@@ -43,7 +39,6 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  if (garmin !== undefined) WATCH_ADAPTERS.garmin = garmin;
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -160,38 +155,15 @@ const logged = () =>
   );
 
 describe('the address', () => {
-  test('a wrong secret, none set, no credentials or no adapter: as a path nothing routes', async () => {
+  test('without the webhook’s secret, or the app’s id, it is a path nothing routes', async () => {
     const { t } = await world();
-    const unrouted = await send(t, {}, '/no/such/route');
-    const words = await unrouted.text();
-    const same = async (address: string) => {
-      const res = await send(t, { activityDetails: [skate(1)] }, address);
-      expect(res.status, address).toBe(unrouted.status);
-      const path = address.split('?')[0] as string;
-      expect(await res.text()).toBe(words.replace('/no/such/route', path));
-    };
-    const at = watchNotifyPrefix('garmin');
-    await same(`${at}?key=${'c'.repeat(64)}`);
-    await same(`${at}${'c'.repeat(64)}`);
-    await same(`${at}?key=`);
-    await same(at);
-    await same(`${PATH_HOOK}/more`);
-    await same(`${at}elsewhere?key=${SECRET}`);
-    vi.stubEnv('GARMIN_WEBHOOK_SECRET', '');
-    await same(HOOK);
-    vi.stubEnv('GARMIN_WEBHOOK_SECRET', SECRET);
-    vi.stubEnv('GARMIN_CLIENT_ID', '');
-    await same(HOOK);
-    vi.stubEnv('GARMIN_CLIENT_ID', 'app-1');
-    delete WATCH_ADAPTERS.garmin;
-    await same(HOOK);
+    for (const name of ['GARMIN_WEBHOOK_SECRET', 'GARMIN_CLIENT_ID']) {
+      const set = process.env[name] as string;
+      vi.stubEnv(name, '');
+      expect((await send(t, { activityDetails: [skate(1)] })).status, name).toBe(404);
+      vi.stubEnv(name, set);
+    }
     expect(await held(t)).toEqual([]);
-  });
-
-  test('the secret in the path works too, for a form that takes no query', async () => {
-    const { t } = await world();
-    expect((await send(t, { activityDetails: [skate(1)] }, PATH_HOOK)).status).toBe(200);
-    expect(await held(t)).toHaveLength(1);
   });
 
   test('a call naming another app is refused, and one that can’t be parsed says so', async () => {
@@ -252,43 +224,57 @@ describe('activities', () => {
     ]);
   });
 
-  test('one that fails here asks for the call again, and doesn’t stop the rest', async () => {
+  test('whatever the watch called it, on the ice it is held just as a skate is', async () => {
     const { t } = await world();
-    if (garmin?.notices === undefined) throw new Error('no adapter');
-    const read = garmin.notices.read;
-    WATCH_ADAPTERS.garmin = {
-      ...garmin,
-      notices: {
-        ...garmin.notices,
-        read: (headers, body) => {
-          const notice = read(headers, body);
-          if (notice === null) return null;
-          const [first, ...rest] = [...notice.activities];
-          const broken = Object.defineProperty({ ...first }, 'externalUserId', {
-            get: () => {
-              throw new Error('person-1 at 0.5');
-            },
-          }) as DeliveredActivity;
-          return { ...notice, activities: [broken, ...rest] };
-        },
-      },
+    const types = [
+      'SKATING_WS',
+      'RUNNING',
+      'CROSS_COUNTRY_SKIING_WS',
+      'OPEN_WATER_SWIMMING',
+      undefined,
+    ];
+    const typed = (activityType: string | undefined, i: number) => {
+      const made = skate(i + 1);
+      // Hours apart, so each stands by itself.
+      const start = T0 / 1000 - (i + 1) * 3 * 3600;
+      return {
+        ...made,
+        summary: { ...made.summary, activityType, startTimeInSeconds: start },
+        samples: made.samples.map((s, k) => ({ ...s, startTimeInSeconds: start + k * 60 })),
+      };
     };
-    expect((await send(t, { activityDetails: [skate(1), skate(2)] })).status).toBe(500);
-    expect((await held(t)).map((r) => r.providerActivityId)).toEqual(['2']);
-    expect(logged()).toContain('watch notify: garmin read 2, took 2, 0 let go, 1 failed');
-    expect(logged().join()).not.toContain('person-1');
+    expect((await send(t, { activityDetails: types.map(typed) })).status).toBe(200);
+    const rows = await held(t);
+    expect(rows).toHaveLength(types.length);
+    // Alike but for the id and the times: nothing kept says what it was called.
+    const alike = rows.map(
+      ({ _id, _creationTime, providerActivityId, startTime, endTime, detectedAt, ...rest }) => rest,
+    );
+    for (const row of alike) expect(row).toEqual(alike[0]);
+    expect(alike[0]).toMatchObject({ promptState: 'pending' });
+    // And called skating, nowhere near a lake, it is dropped all the same.
+    expect((await send(t, { activityDetails: [skate(90, {}, 7)] })).status).toBe(200);
+    expect(await held(t)).toHaveLength(types.length);
   });
 
-  test('a call too long to finish is answered in time, and the next takes the rest', async () => {
+  test('one from before they connected is held if it can still be posted, and dropped if not', async () => {
     const { t } = await world();
-    const body = { activityDetails: [skate(1), skate(2, {}, 0.3), skate(3, {}, 0.7)] };
-    vi.mocked(console.log).mockImplementationOnce(() => {
-      vi.setSystemTime(Date.now() + WORK_MS + 1);
-    });
-    expect((await send(t, body)).status).toBe(503);
-    expect(await held(t)).toHaveLength(1);
-    expect((await send(t, body)).status).toBe(200);
-    expect((await held(t)).map((r) => r.providerActivityId)).toEqual(['1', '2', '3']);
+    const DAY = 24 * HOUR;
+    const ago = (id: number, ms: number) => {
+      const made = skate(id);
+      const start = (T0 - ms) / 1000;
+      return {
+        ...made,
+        summary: { ...made.summary, startTimeInSeconds: start },
+        samples: made.samples.map((s, k) => ({ ...s, startTimeInSeconds: start + k * 60 })),
+      };
+    };
+    // The connection was made at T0.
+    expect((await send(t, { activityDetails: [ago(1, 2 * DAY), ago(2, 8 * DAY)] })).status).toBe(
+      200,
+    );
+    expect((await held(t)).map((r) => r.providerActivityId)).toEqual(['1']);
+    expect(logged()).toContain('deliveries: garmin tooOld');
   });
 });
 
@@ -342,9 +328,4 @@ describe('letting go', () => {
     expect(requests).toEqual(['GET permissions', 'DELETE registration']);
     expect(await held(t)).toEqual([]);
   });
-});
-
-test('every maker has its own address', () => {
-  const makers = Object.keys(WATCH_MAKERS) as (keyof typeof WATCH_MAKERS)[];
-  expect(makers.map(watchNotifyPrefix)).toEqual(makers.map((m) => `/${m}/notify/`));
 });

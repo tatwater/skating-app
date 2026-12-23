@@ -41,12 +41,13 @@ export type FreshTokens = Pick<ConnectedAccount, 'accessToken' | 'refreshToken' 
 export interface WatchNotice {
   /** How many entries it held of any kind, for the log: what Gli took of them may be fewer. */
   seen: number;
-  /** Taken once, one at a time, so a call's tracks are never all mapped at once. */
-  activities: Iterable<DeliveredActivity>;
-  /** The maker's ids of people no longer connected to Gli there. */
-  ended: readonly string[];
-  /** Those still connected there who stopped sharing their activities. */
-  withdrawn: readonly string[];
+  /**
+   * One reader for each activity, `null` for one there is nothing to keep from: run one at a time, so
+   * a call's tracks are never all mapped at once, and in whatever order the route likes.
+   */
+  activities: readonly (() => DeliveredActivity | null)[];
+  /** The maker's ids of people it says have let go: disconnected there, or stopped sharing. */
+  letGo: readonly string[];
 }
 
 export interface WatchAdapter {
@@ -66,11 +67,11 @@ export interface WatchAdapter {
     codeVerifier?: string;
   }): Promise<ConnectedAccount | { refused: 'declined' | 'failed'; undo?: ConnectionTokens }>;
   /**
-   * Tell the maker we let go (a disconnect, an erasure). Best-effort: nothing it answers keeps a row.
-   * `heldAgain` is asked before each try, since letting go is of the person and not of one token:
-   * once they are connected again, there is nothing to do.
+   * Tell the maker we let go (a disconnect, an erasure), once: `null` when there is no more to do, or
+   * the tokens to try again with later, which may be newer than the ones given. Throws when the maker
+   * refuses for good. Best-effort: nothing it answers keeps a row.
    */
-  letGo(tokens: ConnectionTokens, heldAgain: () => Promise<boolean>): Promise<void>;
+  letGo(tokens: ConnectionTokens): Promise<ConnectionTokens | null>;
   /**
    * For a maker whose refresh tokens run out: how often a connection's tokens are traded for new
    * ones, so letting go at the maker still works for someone who hasn't skated since spring. `lost`
@@ -86,8 +87,11 @@ export interface WatchAdapter {
     secret(): string | null;
     /** Read one call; `null` for one that isn't meant for this app. Throws on a body it can't parse. */
     read(headers: Headers, body: string): WatchNotice | null;
-    /** Ask the maker whether the person this token is for still shares their activities. */
-    stillShares(accessToken: string): Promise<boolean>;
+    /**
+     * Ask the maker about the person this token is for: they share their activities, they are
+     * connected there but stopped, or the token no longer speaks for anyone.
+     */
+    sharing(accessToken: string): Promise<'shares' | 'stopped' | 'gone'>;
   };
 }
 

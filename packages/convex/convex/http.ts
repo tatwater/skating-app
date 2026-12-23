@@ -316,7 +316,7 @@ http.route({
 
 /**
  * Strava's deauthorization webhook (D487, `lib/stravaWebhookRoute.ts`): the subscription's
- * validation `GET` and its event `POST`, at an address ending in `STRAVA_WEBHOOK_SECRET`. Strava
+ * validation `GET` and its event `POST`, at an address carrying `STRAVA_WEBHOOK_SECRET`. Strava
  * signs nothing, so the address is the key: anything else is answered as a path this router doesn't
  * route. An event is only a hint, checked at Strava before a connection goes (`stravaWebhook.ts`).
  */

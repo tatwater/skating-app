@@ -12,8 +12,8 @@
  * was on or near a lake (`receiveDelivery`), so a call is never stored to be worked on later. When
  * something of ours fails, the answer is a 500 and the maker sends the call again: an activity kept
  * the first time is then a duplicate, and nothing is lost. A call too long to finish in
- * {@link WORK_MS} is answered 503 and sent again too; the skates kept so far are quick the second
- * time, while activities dropped are looked at again.
+ * {@link WORK_MS} is answered 503 and sent again too, each time worked through from another place in
+ * it, so a skate is reached however many other activities came with it.
  *
  * **A call past about 32 MB fails before any of this runs.** The whole body is read at once and an
  * HTTP action has 64 MiB of memory, so Convex answers 500 itself, logging *ran out of memory* and
@@ -66,28 +66,34 @@ export async function receiveWatchNotice(
     return notRouted(url);
   }
 
-  let failed = 0;
-  let letGo = 0;
-  for (const withdrawn of [false, true]) {
-    const externalUserIds = [...(withdrawn ? notice.withdrawn : notice.ended)];
-    if (externalUserIds.length === 0) continue;
-    letGo += externalUserIds.length;
-    await ctx.runMutation(internal.connections.noteLetGo, { provider, externalUserIds, withdrawn });
+  if (notice.letGo.length > 0) {
+    await ctx.runMutation(internal.connections.noteLetGo, {
+      provider,
+      externalUserIds: [...notice.letGo],
+    });
   }
+  let failed = 0;
   let taken = 0;
-  for (const activity of notice.activities) {
+  const total = notice.activities.length;
+  // From anywhere in the list and round, so a call too long for one go is covered over its resends.
+  const from = Math.floor(Math.random() * total);
+  for (let i = 0; i < total; i++) {
     if (Date.now() > until) {
-      console.warn(`watch notify: ${provider} out of time after ${taken} of ${notice.seen}`);
+      console.warn(`watch notify: ${provider} out of time after ${i} of ${total}`);
       return new Response(null, { status: 503 });
     }
-    taken++;
     try {
+      const activity = notice.activities[(from + i) % total]?.() ?? null;
+      if (activity === null) continue;
+      taken++;
       await receiveDelivery(ctx, activity);
-    } catch {
+    } catch (e) {
       failed++;
+      // The kind of error alone: its message could quote what it choked on.
+      console.error(`watch notify: ${provider} ${e instanceof Error ? e.name : 'error'}`);
     }
   }
-  const counts = `read ${notice.seen}, took ${taken}, ${letGo} let go`;
+  const counts = `read ${notice.seen}, took ${taken}, ${notice.letGo.length} let go`;
   if (failed > 0) {
     console.error(`watch notify: ${provider} ${counts}, ${failed} failed`);
     return new Response(null, { status: 500 });

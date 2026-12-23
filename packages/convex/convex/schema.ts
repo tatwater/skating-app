@@ -888,9 +888,9 @@ export default defineSchema({
     tokenExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
     /**
-     * When Strava's deauthorization webhook last started a check at Strava for this connection
-     * (D487): a second event inside the window starts none, so a repeated or forged event can't spend
-     * the app's Strava quota. Absent until the first event; cleared by a connect.
+     * When a maker's word that this person let go last started a check there (Strava's webhook, D487;
+     * a watch maker's notice, B09 §10): a second event inside the window starts none, so a repeated or
+     * forged event can't spend the app's Strava quota. Absent until the first event; cleared by a connect.
      */
     deauthCheckAt: v.optional(v.number()),
   })

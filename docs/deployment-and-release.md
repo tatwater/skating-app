@@ -474,13 +474,15 @@ Gli has one app at Garmin and its sign-in returns to `skate.report`, so dev test
    details, deregistrations and permission changes. If the form there won't take a `?`,
    `…/garmin/notify/<the secret>` works too, but Convex's log then shows the secret on every line.
 5. **Invite yourself** from your People page, connect in Settings, and sync a skate from the watch.
-   The Convex log has one line for each activity: `deliveries: garmin` and what became of it, never
-   whose it was or where.
+   The Convex log has one line for each activity, `deliveries: garmin` and what became of it, and one
+   for the call it came in, `watch notify: garmin read 1, took 1, 0 let go`; never whose it was or where.
 6. **Invite the testers.** Posting from a Garmin skate stays closed until its own switch is opened: the
    feature flag `garmin-posts-invited` for people on the invitation list, `garmin-posts` for everyone.
 
 **If nothing arrives**, look for a `watch notify: garmin` line. None at all means the address Garmin
 has is not the one above, or a variable is missing (either is answered as a page that isn't there).
+`named another app` means the client ID set here isn't the app's. `read 1, took 0` means a call came
+whose contents Gli doesn't take: most likely another kind of data was switched on at Garmin.
 `unreadable` is a call Gli couldn't parse; `failed` is one of ours, and the call comes again.
 **Never paste a line of a webhook route's log anywhere** (`/garmin/notify/`, `/strava/webhook/`): Convex
 prints the route's whole path, and for Strava, or Garmin's fallback form above, that is the secret. Say
@@ -503,8 +505,11 @@ press), since Gli can only tell Garmin while it has the variables; then unset th
 still go at their 14 days.
 
 **To take the code out**, delete `packages/convex/convex/garmin/` and its registration in
-`lib/watchAdapters.ts` (the import and the entry), run the codegen, and drop the three names from
-`scripts/deployment-data/src/variables.ts` and `plans/05-accounts-and-credentials.md`.
+`lib/watchAdapters.ts` (the import and the entry), and run the codegen: the app then compiles and says
+Garmin isn't available. What only describes it goes with it: the three names in
+`scripts/deployment-data/src/variables.ts` and its two tests, their rows in
+`plans/05-accounts-and-credentials.md`, this section, and in `packages/guards`,
+`garminAdapter.test.ts` and the Garmin rows of `webhookAddresses.test.ts`.
 
 ---
 

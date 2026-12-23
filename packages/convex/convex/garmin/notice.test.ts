@@ -31,7 +31,7 @@ const skate = (over: Record<string, unknown> = {}, summary: Record<string, unkno
   ...over,
 });
 
-const taken = (body: unknown) => [...readNotice(body).activities];
+const taken = (body: unknown) => readNotice(body).activities.flatMap((read) => read() ?? []);
 
 describe('one activity', () => {
   test('its person, id, times, points, moving time and device', () => {
@@ -172,12 +172,11 @@ describe('one call', () => {
 
   test('kinds Gli doesn’t take, and bodies that aren’t a call, hold nothing', () => {
     for (const body of [{ activities: [skate()] }, { activityDetails: {} }, [], null, 3, {}]) {
-      const notice = readNotice(body);
-      expect([...notice.activities, ...notice.ended, ...notice.withdrawn]).toEqual([]);
+      expect(readNotice(body)).toMatchObject({ activities: [], letGo: [] });
     }
   });
 
-  test('who has let go, and who only stopped sharing activities', () => {
+  test('who has let go: gone from there, or no longer sharing activities', () => {
     const notice = readNotice({
       deregistrations: [{ userId: 'gone' }, {}, null],
       userPermissionsChange: [
@@ -187,7 +186,7 @@ describe('one call', () => {
         { userId: 'unclear' },
       ],
     });
-    expect(notice.ended).toEqual(['gone']);
-    expect(notice.withdrawn).toEqual(['off', 'none']);
+    expect(notice.letGo).toEqual(['gone', 'off', 'none']);
+    expect(notice.seen).toBe(7);
   });
 });

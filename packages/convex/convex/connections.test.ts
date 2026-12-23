@@ -56,7 +56,7 @@ let letGo: ReturnType<typeof vi.fn<WatchAdapter['letGo']>>;
 
 function registerFake(usesPkce = true) {
   completeConnect = vi.fn<WatchAdapter['completeConnect']>(async () => ACCOUNT);
-  letGo = vi.fn<WatchAdapter['letGo']>(async () => {});
+  letGo = vi.fn<WatchAdapter['letGo']>(async () => null);
   WATCH_ADAPTERS.garmin = {
     configured: () => true,
     usesPkce,
@@ -448,6 +448,38 @@ describe('status and disconnect', () => {
     ).toEqual({ ok: false });
   });
 
+  test('a maker that can’t be reached is tried again, with the tokens it handed back, five times in all', async () => {
+    const t = convexTest(schema, modules);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const first = { externalUserId: 'x', accessToken: 'a', refreshToken: 'r' };
+    const newer = { externalUserId: 'x', accessToken: 'a2', refreshToken: 'r2' };
+    letGo.mockResolvedValue(newer);
+    await t.action(internal.connections.letGoAtMaker, { provider: 'garmin', ...first });
+    expect(warn).not.toHaveBeenCalled();
+    await flush(t);
+    expect(letGo.mock.calls.map((c) => c[0])).toEqual([first, newer, newer, newer, newer]);
+    expect(warn.mock.calls).toEqual([['connections: letting go at garmin failed']]);
+  });
+
+  test('with no tokens left there is no one to tell, and the log says so', async () => {
+    const t = convexTest(schema, modules);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const skater = await seed(t, 'skater');
+    await t.run((ctx) =>
+      ctx.db.insert('activityConnections', {
+        userId: skater.id,
+        provider: 'garmin',
+        externalUserId: 'x',
+        scopes: [],
+        connectedAt: T0,
+      }),
+    );
+    await skater.as.mutation(api.connections.disconnect, { provider: 'garmin' });
+    await flush(t);
+    expect(letGo).not.toHaveBeenCalled();
+    expect(warn.mock.calls.flat().join()).toContain('no tokens left');
+  });
+
   test('with no adapter, deleting a connection schedules nothing at the maker', async () => {
     delete WATCH_ADAPTERS.garmin;
     const t = convexTest(schema, modules);
@@ -590,15 +622,15 @@ describe('the maker says someone has let go', () => {
     refreshToken: 'refresh-2',
     tokenExpiresAt: T0 + 9 * DAY,
   };
-  let shares: ReturnType<typeof vi.fn<(accessToken: string) => Promise<boolean>>>;
+  let sharing: ReturnType<typeof vi.fn<NonNullable<WatchAdapter['notices']>['sharing']>>;
   let refresh: ReturnType<typeof vi.fn<NonNullable<WatchAdapter['keepFresh']>['refresh']>>;
 
   async function connected(over: Partial<ConnectedAccount> = {}) {
-    shares = vi.fn(async () => false);
+    sharing = vi.fn(async () => 'gone');
     refresh = vi.fn(async () => FRESH);
     const fake = WATCH_ADAPTERS.garmin as WatchAdapter;
     fake.keepFresh = { everyMs: 20 * DAY, refresh };
-    fake.notices = { secret: () => null, read: () => null, stillShares: shares };
+    fake.notices = { secret: () => null, read: () => null, sharing };
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const t = convexTest(schema, modules);
@@ -620,7 +652,6 @@ describe('the maker says someone has let go', () => {
     t.action(internal.connections.confirmLetGo, {
       connectionId,
       externalUserId: ACCOUNT.externalUserId,
-      withdrawn: false,
       ...(attempt !== undefined ? { attempt } : {}),
     });
 
@@ -630,10 +661,11 @@ describe('the maker says someone has let go', () => {
       t.mutation(internal.connections.noteLetGo, {
         provider: 'garmin',
         externalUserIds,
-        withdrawn: false,
       });
     expect(await note(['stranger'])).toEqual({ checks: 0 });
     expect(await note([ACCOUNT.externalUserId, ACCOUNT.externalUserId])).toEqual({ checks: 1 });
+    // Said again before the check has run: that check answers for both.
+    expect(await note([ACCOUNT.externalUserId])).toEqual({ checks: 0 });
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     const check = jobs.find((j) => j.name === 'connections:confirmLetGo');
     expect((check?.scheduledTime ?? 0) - T0).toBeGreaterThanOrEqual(LET_GO_CHECK_DELAY_MS);
@@ -641,9 +673,9 @@ describe('the maker says someone has let go', () => {
 
   test('a lapsed token is traded first, and what it says is believed either way', async () => {
     const { t, connectionId } = await connected({ tokenExpiresAt: T0 - 1 });
-    shares.mockResolvedValueOnce(true);
+    sharing.mockResolvedValueOnce('shares');
     expect(await confirm(t, connectionId)).toBe('stays');
-    expect(shares.mock.calls).toEqual([['access-2']]);
+    expect(sharing.mock.calls).toEqual([['access-2']]);
     expect((await connections(t))[0]).toMatchObject(FRESH);
     expect(await confirm(t, connectionId)).toBe('forgotten');
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -661,37 +693,67 @@ describe('the maker says someone has let go', () => {
       refreshToken: ACCOUNT.refreshToken,
     });
     expect(await confirm(bare.t, bare.connectionId)).toBe('forgotten');
-    expect(shares).not.toHaveBeenCalled();
+    expect(sharing).not.toHaveBeenCalled();
   });
 
   test('a maker that can’t say is asked again later, then taken at its first word', async () => {
     const { t, connectionId } = await connected();
-    shares.mockRejectedValue(new Error('access-1 at 503'));
+    sharing.mockRejectedValue(new Error('access-1 at 503'));
     expect(await confirm(t, connectionId)).toBe('again');
     expect(await connections(t)).toHaveLength(1);
     await flush(t);
-    expect(shares).toHaveBeenCalledTimes(LET_GO_CHECK_TRIES);
+    expect(sharing).toHaveBeenCalledTimes(LET_GO_CHECK_TRIES);
     expect(await connections(t)).toEqual([]);
+    // It never said they had gone, so it is told.
+    expect(letGo).toHaveBeenCalledTimes(1);
     expect(vi.mocked(console.warn).mock.calls.flat().join()).not.toContain('access-1');
+  });
+
+  test('one who only stopped sharing is let go of at the maker too; one gone from there isn’t', async () => {
+    const gone = await connected();
+    expect(await confirm(gone.t, gone.connectionId)).toBe('forgotten');
+    await flush(gone.t);
+    expect(letGo).not.toHaveBeenCalled();
+    const stopped = await connected();
+    sharing.mockResolvedValueOnce('stopped');
+    expect(await confirm(stopped.t, stopped.connectionId)).toBe('forgotten');
+    await flush(stopped.t);
+    expect(letGo).toHaveBeenCalledTimes(1);
+  });
+
+  test('tokens due to be traded wait while a check may be trading them', async () => {
+    const { t, connectionId } = await connected();
+    await t.mutation(internal.connections.noteLetGo, {
+      provider: 'garmin',
+      externalUserIds: [ACCOUNT.externalUserId],
+    });
+    const due = () =>
+      t.mutation(internal.connections.keepFresh, {
+        connectionId,
+        tokenExpiresAt: ACCOUNT.tokenExpiresAt,
+      });
+    expect(await due()).toEqual({ due: false });
+    vi.setSystemTime(T0 + 2 * 60 * 60 * 1000);
+    expect(await due()).toEqual({ due: true });
   });
 
   test('connected again while the maker was being asked, they are asked about afresh', async () => {
     const { t, skater, connectionId } = await connected();
     const again = { accessToken: 'new', refreshToken: 'newer', tokenExpiresAt: T0 + 9 * DAY };
-    shares.mockImplementationOnce(async () => {
+    sharing.mockImplementationOnce(async () => {
       await store(t, skater.id, again);
-      return false;
+      return 'gone';
     });
-    shares.mockResolvedValueOnce(true);
+    sharing.mockResolvedValueOnce('shares');
     expect(await confirm(t, connectionId)).toBe('again');
     vi.advanceTimersByTime(LET_GO_RETRY_MS);
     await t.finishInProgressScheduledFunctions();
-    expect(shares.mock.calls).toEqual([['access-1'], ['new']]);
+    expect(sharing.mock.calls).toEqual([['access-1'], ['new']]);
     expect((await connections(t))[0]).toMatchObject(again);
     // The last try leaves them be rather than guess.
-    shares.mockImplementationOnce(async () => {
+    sharing.mockImplementationOnce(async () => {
       await store(t, skater.id, { ...again, accessToken: 'third', refreshToken: 'third' });
-      return false;
+      return 'gone';
     });
     expect(await confirm(t, connectionId, LET_GO_CHECK_TRIES)).toBe('stays');
   });
@@ -705,7 +767,7 @@ describe('the maker says someone has let go', () => {
     });
     expect(await confirm(t, connectionId)).toBe('again');
     expect(await confirm(t, connectionId, LET_GO_CHECK_TRIES)).toBe('stays');
-    expect(shares).not.toHaveBeenCalled();
+    expect(sharing).not.toHaveBeenCalled();
   });
 
   test('another account in the row’s place, or no adapter, and nothing is asked', async () => {
@@ -717,10 +779,9 @@ describe('the maker says someone has let go', () => {
       await t.action(internal.connections.confirmLetGo, {
         connectionId,
         externalUserId: 'garmin-user-2',
-        withdrawn: false,
       }),
     ).toBe('off');
-    expect(shares).not.toHaveBeenCalled();
+    expect(sharing).not.toHaveBeenCalled();
   });
 });
 
@@ -748,7 +809,7 @@ describe('letting go only of someone Gli no longer holds', () => {
     await flush(t);
     expect(letGo.mock.calls[0]?.[0]).toEqual(undo);
 
-    // What the adapter asks before each try.
+    // Asked before each try.
     const heldAgain = () =>
       t.query(internal.connections.isHeld, {
         provider: 'garmin',
@@ -763,12 +824,11 @@ describe('letting go only of someone Gli no longer holds', () => {
       ...ACCOUNT,
     });
     expect(await heldAgain()).toBe(true);
-    letGo.mockImplementationOnce(async (_tokens, ask) => {
-      if (!(await ask())) throw new Error('should have been held');
-    });
+    letGo.mockClear();
     expect(
       await t.action(internal.connections.letGoAtMaker, { provider: 'garmin', ...undo }),
     ).toEqual({ ok: true });
+    expect(letGo).not.toHaveBeenCalled();
     // An account on its way out holds nobody: its tokens are let go of now.
     await t.run((ctx) => ctx.db.patch(b.id, { status: 'deleting' }));
     expect(await heldAgain()).toBe(false);

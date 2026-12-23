@@ -196,7 +196,12 @@ export async function scheduleLetGo(ctx: MutationCtx, row: LetGoRow): Promise<vo
     return;
   }
   if (!isWatchMaker(row.provider) || watchAdapterFor(row.provider) === null) return;
-  if (row.accessToken === undefined && row.refreshToken === undefined) return;
+  if (row.accessToken === undefined && row.refreshToken === undefined) {
+    console.warn(
+      `activityConnections: no tokens left to let go of someone at ${row.provider} with`,
+    );
+    return;
+  }
   // The tokens ride in the job's arguments, as Strava's revoke's do; let go, they grant nothing.
   await ctx.scheduler.runAfter(0, internal.connections.letGoAtMaker, {
     provider: row.provider,
