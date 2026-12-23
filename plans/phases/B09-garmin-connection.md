@@ -1393,9 +1393,9 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
 - **The search is a third card**, *From a search*, full width under the other two, with their icon
   square, heading and line, and *Search by lake name…* in the field. All three stack on a narrow pane,
   evenly spaced.
-- **_Someone went through the ice_ is the page's foot** (D503). It came in under the search while this
-  was in review. The three cards scroll above it, so it and its 911 line stay in view in a short
-  window; on a phone, where the whole sheet scrolls, it still follows the search.
+- **_Someone went through the ice_ is not on *Quick start*** (D503; the founder's ruling, 2026-12-23). A
+  row for it had come in under the search. It is asked in the form alone, under *How was it?*, and the
+  lake page's own button still opens the sheet on that section, the 911 line in view.
 - **The report sheet covers the top bar.** Its window has one gap above and below, 20 px, where its top
   edge used to clear the bar; the sides are as they were, and a phone still gives it the whole screen.
   The hazard sheet opened from a lake's page sits in the same window (`sheetFrame.ts`), so it moved too.
@@ -1409,10 +1409,10 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
   from the pane alone. The search's card grows once, at the second letter, to the height of a full
   list, and keeps it however many lakes match; the page scrolls once to bring it into view. Each
   result is one line: long names shorten, the state never does.
-- **Three cards and the foot fill a short window.** All of it fits at 1440 × 700; at 1280 × 720 the
-  search's field is the last thing in view. In a shorter window (a 1366 × 768 laptop under its
-  browser's bars) the cards scroll and the field starts below the fold, because the two cards never
-  get shorter than the watch prompt and the GPX line need.
+- **Three cards need about 610 px of pane.** With the taller window all of them are in view at
+  1280 × 720 and at 1440 × 700. In a shorter one (a 1366 × 768 laptop under its browser's bars) the pane
+  scrolls and the search's field sits at the fold, because the two cards never get shorter than the
+  watch prompt and the GPX line need.
 - **Opening the sheet could scroll past its heading.** It starts in the search's field, now the last
   thing on the page. It still does, without scrolling to it.
 - **The example skate from another sport was already a cross-country ski** in the tests, so nothing

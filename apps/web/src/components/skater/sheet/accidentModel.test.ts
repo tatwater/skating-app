@@ -1,10 +1,4 @@
-import {
-  type AccidentInput,
-  accidentSheet,
-  openPostSheet,
-  type PostSheet,
-  type ReportSheetState,
-} from '@skating/core';
+import { type AccidentInput, accidentSheet, openPostSheet, type PostSheet } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
   accidentInstant,
@@ -12,8 +6,8 @@ import {
   graveReport,
   movedWithEnd,
   patchAccident,
-  startOnAccident,
   togglePick,
+  withoutAccident,
 } from './accidentModel';
 
 const ZONE = 'America/New_York';
@@ -61,13 +55,12 @@ describe('which day a clock means', () => {
   });
 });
 
-describe('starting on the section', () => {
-  it('turns a sheet with no lake into core’s accident sheet, and back', () => {
-    const plain = openPostSheet('page', {}, NOW, () => 'id').reports[0]?.sheet as ReportSheetState;
-    const on = startOnAccident(plain, true);
+describe('taking the section off', () => {
+  it('leaves a sheet that said nothing else where any report starts', () => {
+    const on = accidentSheet(NOW, 'wb1');
     expect(on.scalars.accident).toEqual({ who: [] });
     expect(allFolded(on)).toBe(true);
-    const off = startOnAccident(on, false);
+    const off = withoutAccident(on);
     expect(off.scalars.accident).toBeUndefined();
     // Not a page of closed rows: it opens where any report does.
     expect(off.collapsed.howWasIt).toBe(false);
@@ -77,7 +70,7 @@ describe('starting on the section', () => {
   it('leaves the rest alone when the section comes off a sheet with other answers open', () => {
     const on = accidentSheet(NOW, 'wb1');
     const open = { ...on, collapsed: { ...on.collapsed, snow: false } };
-    expect(startOnAccident(open, false).collapsed).toEqual(open.collapsed);
+    expect(withoutAccident(open).collapsed).toEqual(open.collapsed);
   });
 });
 
