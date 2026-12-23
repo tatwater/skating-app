@@ -637,6 +637,7 @@ export default function SkaterMapCanvas() {
           onOpenImagery={handlers.onOpenImagery}
           depthShown={depthDrawn}
           depthBands={bands}
+          trackKey={spec.trackKey}
           onReturnToRegion={() =>
             mapRef.current?.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 })
           }

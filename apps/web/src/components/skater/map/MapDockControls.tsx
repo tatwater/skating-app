@@ -23,13 +23,15 @@ import type { LegendBand } from '@/lib/depthBands';
 import { cn } from '@/lib/utils';
 import { type MapLayerToggles, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { DepthLegend } from './DepthLegend';
-import type { DockControls } from './mapSpec';
+import type { DockControls, MapTrackKey } from './mapSpec';
+import { TrackKey } from './TrackKey';
 
 /**
  * The map's controls (boards 1.1, 1.2, 3.16, 3.25): the zoom pair, the layers menu and locate down
- * the right edge; the imagery entry and the depth legend at the bottom left; and "Back to the
- * Northeast" centered at the foot once the region has left the screen. Which of them show is the
- * view's spec (`dock`); the layer switches are the viewer's own, in `useSkaterMapStore`.
+ * the right edge; the imagery entry and, over it, the depth legend and an open report's track key in
+ * one card at the bottom left; and "Back to the Northeast" centered at the foot once the region has
+ * left the screen. Which of them show is the view's spec (`dock`, `trackKey`); the layer switches are
+ * the viewer's own, in `useSkaterMapStore`.
  */
 
 /** A square icon control on the map plate, with the one tooltip style. */
@@ -228,6 +230,8 @@ export interface MapDockControlsProps {
    * their real depths; empty or absent, it shows the ramp the contour lines are colored by.
    */
   depthBands?: readonly LegendBand[];
+  /** Whose track the open report draws, and its device: the card's top section. */
+  trackKey?: MapTrackKey | null;
   onReturnToRegion: () => void;
   lakeName: string | null;
   contourCredit: string | null;
@@ -244,6 +248,7 @@ function MapDockControls({
   onOpenImagery,
   depthShown,
   depthBands,
+  trackKey = null,
   onReturnToRegion,
   lakeName,
   contourCredit,
@@ -278,9 +283,31 @@ function MapDockControls({
           />
         )}
       </div>
-      {(imagery || legend) && (
-        <div className="absolute bottom-[calc(var(--space-4)+var(--map-foot,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3">
-          {legend && <DepthLegend bands={depthBands} />}
+      {(imagery || legend || trackKey !== null) && (
+        <div className="absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3">
+          {trackKey !== null ? (
+            // One card: whose track it is over the depth, or the track alone on a lake with none. Not
+            // on a phone, where the report's card covers the map. Capped so a long device name wraps
+            // inside it, and the card stays whole on the narrowest map beside a report (296 px).
+            <div
+              data-slot="map-legend"
+              className={cn(
+                'flex w-max max-w-[16rem] flex-col border border-solid border-line bg-plate',
+                !legend && 'max-md:hidden',
+              )}
+            >
+              <TrackKey
+                {...trackKey}
+                className={cn(
+                  'max-md:hidden',
+                  legend && 'border-0 border-b border-solid border-line',
+                )}
+              />
+              {legend && <DepthLegend bands={depthBands} className="border-0 bg-transparent" />}
+            </div>
+          ) : (
+            legend && <DepthLegend bands={depthBands} />
+          )}
           {imagery && (
             <Button
               variant="outline"
@@ -301,7 +328,7 @@ function MapDockControls({
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--space-7)+var(--map-foot,0px))] z-(--z-map-control) flex justify-center"
+        className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--space-7)+var(--map-foot-room,0px))] z-(--z-map-control) flex justify-center"
       >
         {away && (
           <Button

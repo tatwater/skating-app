@@ -83,6 +83,9 @@ const specArb: fc.Arbitrary<MapSpec> = fc.record({
     draft: overlayArb,
     samples: overlayArb,
   }),
+  trackKey: fc.option(fc.record({ title: id, credit: id }, { requiredKeys: ['title'] }), {
+    nil: null,
+  }),
   mode: fc.option(fc.record({ mode: id, line: id, step: id }, { requiredKeys: ['mode'] }), {
     nil: null,
   }),
@@ -172,6 +175,20 @@ describe('diffMapSpec / applyMapSpecOps', () => {
     expect(sameMapSpec(a, b)).toBe(true);
     expect(sameMapSpec(a, panelMapSpec('m'))).toBe(false);
   });
+
+  it('keys a track by its words, and never a line it does not draw', () => {
+    const track = { key: 'r1', data: { type: 'FeatureCollection' as const, features: [] } };
+    const trackKey = { title: 'Kate’s track', credit: 'Garmin fēnix 8' };
+    const keyed = panelMapSpec('m', { track, trackKey });
+    expect(keyed.trackKey).toEqual(trackKey);
+    expect(panelMapSpec('m', { track }).trackKey).toBeNull();
+    expect(panelMapSpec('m', { trackKey }).trackKey).toBeNull();
+    // Equal words are no change; a device that arrives late is one.
+    expect(sameMapSpec(keyed, panelMapSpec('m', { track, trackKey: { ...trackKey } }))).toBe(true);
+    expect(
+      diffMapSpec(panelMapSpec('m', { track, trackKey: { title: trackKey.title } }), keyed),
+    ).toEqual([{ kind: 'trackKey', trackKey }]);
+  });
 });
 
 describe('fitKey', () => {
@@ -213,6 +230,7 @@ describe('defineMapSpec', () => {
       interactions: { pan: true, zoom: true, select: true, requestLake: false, click: 'navigate' },
       fit: null,
       overlays: { track: null, photos: null, draft: null, samples: null },
+      trackKey: null,
       mode: null,
       dock: { zoom: false, layers: false, locate: false, imagery: false, legend: false },
     });

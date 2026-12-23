@@ -10,6 +10,7 @@ vi.mock('@/lib/analytics', async (importOriginal) => ({
 }));
 
 const { MapDockControls } = await import('./MapDockControls');
+const { personNameClass } = await import('@/components/PersonName');
 type Props = React.ComponentProps<typeof MapDockControls>;
 
 const ALL = { zoom: true, layers: true, locate: true, imagery: true, legend: true };
@@ -72,6 +73,52 @@ describe('MapDockControls', () => {
     dock({ onOpenImagery: undefined, depthShown: false });
     expect(screen.queryByRole('button', { name: /Latest imagery/ })).toBeNull();
     expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
+  });
+
+  describe('an open report’s track key', () => {
+    const TRACK = { title: 'Kate’s track', credit: 'Garmin fēnix 8' };
+    const card = () => document.querySelector<HTMLElement>('[data-slot="map-legend"]');
+    const key = () => document.querySelector<HTMLElement>('[data-slot="track-key"]');
+
+    it('heads the depth’s card, over a rule, naming the track and the device in its own case', () => {
+      dock({ trackKey: TRACK });
+      expect(key()).toHaveTextContent('Kate’s trackRecorded on Garmin fēnix 8');
+      const depth = screen.getByRole('img', { name: /Depth bands/ });
+      expect(card()?.firstElementChild).toBe(key());
+      expect(card()?.lastElementChild).toBe(depth);
+      // One card: its border and ground are the card's, and the two sections share one rule.
+      expect(card()).toHaveClass('border', 'border-line', 'bg-plate');
+      expect(depth).toHaveClass('border-0', 'bg-transparent');
+      expect(depth).not.toHaveClass('bg-plate');
+      expect(key()).toHaveClass('border-b', 'border-line');
+      const credit = key()?.querySelector('[data-slot="device-credit"]') as HTMLElement;
+      expect(credit.className).not.toMatch(/uppercase|capitalize|lowercase/);
+      // The title names a person: kept out of analytics, like every name.
+      expect(screen.getByText('Kate’s track')).toHaveClass(personNameClass);
+      // On a phone the report's card covers the map: the depth alone, as before.
+      expect(key()).toHaveClass('max-md:hidden');
+      expect(card()).not.toHaveClass('max-md:hidden');
+    });
+
+    it('is a card of its own on a lake with no depth, with no rule under it', () => {
+      dock({ trackKey: TRACK, depthShown: false, onOpenImagery: undefined });
+      expect(card()).toHaveClass('border', 'border-line', 'bg-plate', 'max-md:hidden');
+      expect(card()?.children).toHaveLength(1);
+      expect(key()).not.toHaveClass('border-b');
+      expect(screen.queryByRole('img', { name: /Depth bands/ })).toBeNull();
+    });
+
+    it('names the track alone when no device is credited', () => {
+      dock({ trackKey: { title: 'Kate’s track' } });
+      expect(key()).toHaveTextContent(/^Kate’s track$/);
+      expect(key()?.querySelector('[data-slot="device-credit"]')).toBeNull();
+    });
+
+    it('leaves the depth legend its own card when no track is open', () => {
+      dock();
+      expect(card()).toBeNull();
+      expect(screen.getByRole('img', { name: /Depth bands/ })).toHaveClass('border', 'bg-plate');
+    });
   });
 
   it('marks the locate button busy while it looks', () => {
