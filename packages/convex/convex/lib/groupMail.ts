@@ -12,10 +12,10 @@
  *   redelivery is still a duplicate; nothing is fetched. What accept lets in is spent from the
  *   group's admission budget (`admitted`), which is never given back.
  * - **Store** ({@link storeGroupMail}, from the fetch): the row re-read (still `pending`, or nothing
- *   happens), matched again by its `List-Id`, and filled with what core's `archivedEmail` kept. A
- *   match that moved moves its displayed count with it, but not its admission, so a cross-post can't
- *   reopen the group it left; and a message whose `List-Id` names a group already at its cap that
- *   day is kept as `capped` (its words dropped) instead.
+ *   happens), matched again by its headers ({@link groupByHeaders}: `List-Id`, then `Sender`), and
+ *   filled with what core's `archivedEmail` kept. A match that moved moves its displayed count with
+ *   it, but not its admission, so a cross-post can't reopen the group it left; and a message whose
+ *   headers name a group already at its cap that day is kept as `capped` (its words dropped) instead.
  * - **The watch** ({@link watchGroupMail}): a fetch that died is tried again, five minutes and the
  *   email's jitter apart, `GROUP_MAIL_FETCH_ATTEMPTS` in all, then the row is kept as `failed` (and
  *   counted so). A fetch the provider rate-limited is put off without spending a try
@@ -99,6 +99,41 @@ export function groupByListId(
   const key = listIdKey(header);
   if (key === null) return null;
   return groups.find((g) => listIdOf(g.address) === key) ?? null;
+}
+
+/**
+ * The group whose posting address the `Sender` header is, or `null`: Google Groups sends each copy
+ * of a post with its own group's address there. The whole address, in any case; never a domain or a
+ * part of one.
+ */
+export function groupBySender(
+  groups: readonly Doc<'skatingGroups'>[],
+  header: string | undefined,
+): Doc<'skatingGroups'> | null {
+  const email = header === undefined ? null : (parseEmailAddress(header)?.email ?? null);
+  if (email === null) return null;
+  return groups.find((g) => g.address === email) ?? null;
+}
+
+/**
+ * The group a fetched message's own headers name, and by which: `List-Id`, then `Sender`; `null` when
+ * neither names one, and the recipients' match stands.
+ *
+ * **Both outrank the recipients.** They say which group sent this copy; the recipients say only where
+ * its author addressed it. A post to two groups arrives as two copies with the same `to`, which would
+ * both match whichever group comes first in the table, and a group that was blind-copied is in
+ * neither `to` nor `cc`. All three are the sender's word (nothing here is authenticated), so none is
+ * safer than another to trust, and none decides more than which group an archived message is filed and
+ * counted under.
+ */
+export function groupByHeaders(
+  groups: readonly Doc<'skatingGroups'>[],
+  headers: { listId?: string; sender?: string },
+): { group: Doc<'skatingGroups'>; by: 'listId' | 'sender' } | null {
+  const byList = groupByListId(groups, headers.listId);
+  if (byList !== null) return { group: byList, by: 'listId' };
+  const bySender = groupBySender(groups, headers.sender);
+  return bySender !== null ? { group: bySender, by: 'sender' } : null;
 }
 
 // ── The day counter ──────────────────────────────────────────────────────────────────────────────
@@ -383,8 +418,8 @@ export function archivedArgOf(email: ArchivedEmail): ArchivedArg {
 export type StoreGroupMailOutcome = 'skipped' | 'stored' | 'capped' | 'echo';
 
 /**
- * **Store one fetched message**: the row still `pending` (else `skipped`), its group by `List-Id`
- * first, then the recipients' match accept made, then none; what core's `archivedEmail` kept, its
+ * **Store one fetched message**: the row still `pending` (else `skipped`), its group by its own
+ * headers first ({@link groupByHeaders}), then the recipients' match accept made, then none; what core's `archivedEmail` kept, its
  * sender key refined from the headers. A group that changed moves its day's displayed count with it
  * (never the admission accept spent: the group it left stays as full as it was). When the group it
  * moves to is already at its cap that day, it is kept as `capped` instead: its id, time and group,
@@ -408,9 +443,9 @@ export async function storeGroupMail(
     await tombstone(ctx, row);
     return 'echo';
   }
-  const byList = email !== null ? groupByListId(await allGroups(ctx), email.headers.listId) : null;
-  const groupId = byList?._id ?? row.groupId;
-  const matchedBy = byList !== null ? ('listId' as const) : row.matchedBy;
+  const named = email !== null ? groupByHeaders(await allGroups(ctx), email.headers) : null;
+  const groupId = named?.group._id ?? row.groupId;
+  const matchedBy = named?.by ?? row.matchedBy;
   if ((groupId ?? null) !== (row.groupId ?? null)) {
     const day = groupMailDayOf(row.receivedAt);
     await bumpDay(ctx, day, row.groupId ?? null, { count: -1 });
@@ -455,6 +490,68 @@ export async function storeGroupMail(
         }),
   });
   return 'stored';
+}
+
+// ── Filing stored messages again ─────────────────────────────────────────────────────────────────
+
+/**
+ * Rows one filing pass reads: at the heaviest row (~100 KB) about 3.2 MB read and, when every one of
+ * them moves, as much written.
+ */
+export const GROUP_MAIL_REFILE_PAGE = 32;
+
+/** What one pass did, or with `dryRun` would do: counts only. */
+export type RefilePass = {
+  scanned: number;
+  /** Messages no group had matched, now under the group their headers name. */
+  matched: number;
+  /** Messages under one group, now under another: a post to several, filed by its recipients. */
+  moved: number;
+  cursor: string;
+  isDone: boolean;
+};
+
+/**
+ * **Stored messages filed as {@link storeGroupMail} would file them now**, a page of them: each
+ * `stored` row whose own headers ({@link groupByHeaders}) name another group than the one it is under,
+ * or name one when it is under none. Every stored row is looked at, not only the unmatched, since a
+ * post to two groups was filed twice under one of them. A row whose group stands is left as it is, its
+ * `matchedBy` included, so a second run finds nothing.
+ *
+ * The day's displayed count moves with the message and the admission doesn't, as at the store. The
+ * group's day cap isn't asked: it is there to stop fetches, and this message is fetched already, so it
+ * is never turned into a `capped` row and never loses its words.
+ */
+export async function refilePass(
+  ctx: MutationCtx,
+  args: { cursor: string | null; dryRun: boolean; pageSize?: number },
+): Promise<RefilePass> {
+  const groups = await allGroups(ctx);
+  const page = await ctx.db
+    .query('groupMail')
+    .withIndex('by_received')
+    .paginate({ cursor: args.cursor, numItems: args.pageSize ?? GROUP_MAIL_REFILE_PAGE });
+  let matched = 0;
+  let moved = 0;
+  for (const row of page.page) {
+    if (row.status !== 'stored' || row.headers === undefined) continue;
+    const named = groupByHeaders(groups, row.headers);
+    if (named === null || named.group._id === row.groupId) continue;
+    if (row.groupId === undefined) matched++;
+    else moved++;
+    if (args.dryRun) continue;
+    const day = groupMailDayOf(row.receivedAt);
+    await bumpDay(ctx, day, row.groupId ?? null, { count: -1 });
+    await bumpDay(ctx, day, named.group._id, { count: 1 });
+    await ctx.db.patch(row._id, { groupId: named.group._id, matchedBy: named.by });
+  }
+  return {
+    scanned: page.page.length,
+    matched,
+    moved,
+    cursor: page.continueCursor,
+    isDone: page.isDone,
+  };
 }
 
 // ── Deleting ─────────────────────────────────────────────────────────────────────────────────────

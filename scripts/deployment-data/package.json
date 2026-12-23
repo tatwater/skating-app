@@ -20,6 +20,7 @@
     "census": "tsx src/cli.ts census",
     "preflight": "tsx src/cli.ts preflight",
     "export-data": "tsx src/cli.ts export-data",
+    "read-group-mail": "tsx src/cli.ts read-group-mail",
     "import-data": "tsx src/cli.ts import-data",
     "empty-production": "tsx src/cli.ts empty-production",
     "run-function": "tsx src/cli.ts run-function",
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
+    "convex-test": "0.0.72",
     "fast-check": "^4.10.2",
     "tsx": "^4.23.16",
     "vitest": "^5.1.2"

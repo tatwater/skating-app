@@ -90,7 +90,12 @@ const otherHeaders = fc.dictionary(
   },
 );
 
-const RANK = ['bounce', 'bulk', 'autoReply'];
+/** What each marker may end up as, whatever else is there. */
+const MAY_BE: Record<string, string[]> = {
+  bounce: ['bounce'],
+  bulk: ['bounce', 'bulk', 'bulkAuto', 'autoReply'],
+  autoReply: ['bounce', 'bulkAuto', 'autoReply'],
+};
 
 describe('inboundClass: a marker is never a person', () => {
   it('a marker header, however its name is cased, whatever else is there', () => {
@@ -98,9 +103,8 @@ describe('inboundClass: a marker is never a person', () => {
       fc.property(otherHeaders, headerMarker, anyValue, (others, marker, from) => {
         const headers = { ...others, [marker.name]: marker.value };
         const got = inboundClass(headers, from);
-        expect(got).not.toBe('person');
-        // Never a lower rank than the marker's own.
-        expect(RANK.indexOf(got)).toBeLessThanOrEqual(RANK.indexOf(marker.class));
+        // Never a person, and never less than the marker says.
+        expect(MAY_BE[marker.class]).toContain(got);
       }),
       { numRuns: 5_000 },
     );
@@ -110,8 +114,7 @@ describe('inboundClass: a marker is never a person', () => {
     fc.assert(
       fc.property(otherHeaders, senderMarker, (headers, sender) => {
         const got = inboundClass(headers, sender.from);
-        expect(got).not.toBe('person');
-        expect(RANK.indexOf(got)).toBeLessThanOrEqual(RANK.indexOf(sender.class));
+        expect(MAY_BE[sender.class]).toContain(got);
       }),
       { numRuns: 5_000 },
     );
@@ -153,7 +156,7 @@ describe('inboundClass never throws', () => {
     fc.assert(
       fc.property(fc.anything(), fc.anything(), (headers, from) => {
         const got = inboundClass(headers as Record<string, string>, from as string);
-        expect(['person', 'bounce', 'autoReply', 'bulk']).toContain(got);
+        expect(['person', 'bounce', 'autoReply', 'bulk', 'bulkAuto']).toContain(got);
       }),
       { numRuns: 3_000 },
     );

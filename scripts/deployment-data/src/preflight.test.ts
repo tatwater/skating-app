@@ -1,6 +1,8 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { describe, expect, test } from 'vitest';
 import {
   type CliRunner,
@@ -9,6 +11,7 @@ import {
   convexCli,
   DEPLOYMENT_CHOOSERS,
   formatPreflight,
+  gatherText,
   PROBE,
   parseNames,
   readDeployment,
@@ -354,6 +357,16 @@ describe('names from the CLI, and nothing else', () => {
     const { bin, version } = convexCli();
     expect(bin.endsWith('convex/bin/main.js')).toBe(true);
     expect(version).toMatch(/^1\.\d+\.\d+/);
+  });
+
+  test('a character cut across two chunks of output is still that character', async () => {
+    const bytes = Buffer.from('1½″ of ice');
+    const stream = new PassThrough();
+    const text = gatherText(stream);
+    for (const byte of bytes) stream.write(Buffer.of(byte));
+    stream.end();
+    await finished(stream);
+    expect(text()).toBe('1½″ of ice');
   });
 
   test('the real CLI answers --help from an empty folder without touching a deployment', async () => {

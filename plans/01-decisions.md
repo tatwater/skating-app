@@ -12018,6 +12018,15 @@ may not be theirs.
 make the notice appear in a colleague's own list; nothing is revealed to the sender, and the sender
 caps bound how often.
 
+**Amended 2026-12-23 (the founder):** list mail (a list's id, an unsubscribe header, a bulk precedence) is
+no longer dropped. The marker says how an email was sent, not who wrote it, and the reader only began
+finding those headers on 2026-12-22 (B08 §9), so a skater's answer could have been thrown away for a header
+their mail service added. An answer joins its ticket like any other, and the rest opens a ticket where staff
+see it, at most 30 a day, so newsletters never use up the room people's emails need. **Cost:** a few
+newsletters in the support lane, each marked for staff as from an automated sender when a machine sent it.
+An auto-reply or a bounce with no ticket is still dropped, one marked as list mail included; with a ticket it
+still joins folded.
+
 **Related:** D16, D167, D430, D431, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §6.1,
 §12.1.
 

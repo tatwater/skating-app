@@ -151,7 +151,7 @@ describe('inboundClass: how headers are read', () => {
     expect(inboundClass(repeated, 'sam@example.com')).toBe('bulk');
   });
 
-  it('ranks bounce over bulk over autoReply', () => {
+  it('ranks a bounce first, and tells list mail that is also automatic from list mail that isn’t', () => {
     expect(
       inboundClass(
         { 'return-path': '<>', precedence: 'bulk', 'auto-submitted': 'auto-replied' },
@@ -159,10 +159,30 @@ describe('inboundClass: how headers are read', () => {
       ),
     ).toBe('bounce');
     expect(inboundClass({ precedence: 'bulk', 'auto-submitted': 'auto-replied' }, 'x@y.z')).toBe(
-      'bulk',
+      'autoReply',
     );
-    expect(inboundClass({ 'list-id': 'x' }, 'no-reply@y.z')).toBe('bulk');
+    expect(inboundClass({ 'list-id': 'x' }, 'no-reply@y.z')).toBe('bulkAuto');
+    expect(inboundClass({ 'list-id': 'x', 'auto-submitted': 'no' }, 'sam@y.z')).toBe('bulk');
     expect(inboundClass({}, 'Mailer-Daemon@y.z')).toBe('bounce');
+  });
+
+  it('an out-of-office marked bulk is an automatic reply, not list mail a machine sent', () => {
+    for (const headers of [
+      { precedence: 'bulk', 'auto-submitted': 'auto-generated' },
+      { precedence: 'junk', 'x-auto-response-suppress': 'All' },
+      { precedence: 'bulk', 'x-autoreply': 'yes' },
+      { 'list-id': 'x', 'auto-submitted': 'auto-replied; owner-email="x@y"' },
+      { 'list-unsubscribe': '<https://x.example>', 'x-autoreply': 'yes' },
+      { 'list-unsubscribe': '<https://x.example>', 'x-autorespond': '' },
+    ]) {
+      expect(inboundClass(headers, 'sam@y.z'), JSON.stringify(headers)).toBe('autoReply');
+    }
+    for (const headers of [
+      { 'list-id': 'x', 'auto-submitted': 'auto-generated' },
+      { 'list-unsubscribe': '<https://x.example>', 'x-auto-response-suppress': 'All' },
+    ]) {
+      expect(inboundClass(headers, 'news@y.z'), JSON.stringify(headers)).toBe('bulkAuto');
+    }
   });
 
   it('never throws on junk', () => {

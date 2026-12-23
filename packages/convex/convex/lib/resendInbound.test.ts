@@ -8,6 +8,7 @@ import { INBOUND_FETCH_MAX_BYTES, MAX_IMAGE_BYTES } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   dmarcOf,
+  fetchHeaderShapes,
   fetchImageAttachment,
   fetchReceivedEmail,
   parseReceivedEmail,
@@ -268,6 +269,75 @@ describe('fetchReceivedEmail', () => {
   });
 });
 
+describe('fetchHeaderShapes', () => {
+  const SECRETS = ['pat@example.com', 'Private words', 'skaters.example.com', 'campaign'];
+
+  test('answers names and types from the same GET, and never a value or a sender’s own keys', async () => {
+    respond = () =>
+      Response.json({
+        text: 'Private words',
+        subject: 'Private words',
+        headers: {
+          Sender: 'pat@example.com',
+          list: '{"id":{"id":"skaters.example.com"},"unsubscribe":{"mail":"pat@example.com"}}',
+          references: '["<pat@example.com>","<b@example.com>"]',
+          // Its sender's own JSON: the keys are theirs, so they are only counted.
+          'x-smtpapi': '{"campaign Private words":1,"text":"x"}',
+          'content-type': { value: 'text/plain', params: { charset: 'pat@example.com' } },
+          received: ['pat@example.com'],
+          priority: null,
+        },
+      });
+    const got = await fetchHeaderShapes(ID, KEY);
+    expect(calls.map((c) => c.url)).toEqual([
+      `https://api.resend.com/emails/receiving/${ID}?html_format=cid`,
+    ]);
+    expect(got).toEqual({
+      ok: true,
+      container: 'object',
+      headers: [
+        { name: 'Sender', type: 'string' },
+        { name: 'content-type', type: 'object', keys: ['params', 'value'] },
+        { name: 'list', type: 'string', json: 'object', keys: ['id', 'unsubscribe'] },
+        { name: 'priority', type: 'other' },
+        { name: 'received', type: 'array' },
+        { name: 'references', type: 'string', json: 'array' },
+        { name: 'x-smtpapi', type: 'string', json: 'object', keys: ['text'], otherKeys: 1 },
+      ],
+      readsListId: true,
+    });
+    for (const secret of [...SECRETS, KEY]) expect(JSON.stringify(got)).not.toContain(secret);
+  });
+
+  test('says what `headers` was when it isn’t an object, and that there is no List-Id', async () => {
+    for (const [headers, container] of [
+      [[{ name: 'List-Id', value: '<x.example.com>' }], 'array'],
+      [null, 'other'],
+      ['text', 'string'],
+    ] as const) {
+      respond = () => Response.json({ headers });
+      expect(await fetchHeaderShapes(ID, KEY)).toEqual({
+        ok: true,
+        container,
+        headers: [],
+        readsListId: false,
+      });
+    }
+  });
+
+  test('fails as every fetch here does, by class', async () => {
+    expect(await fetchHeaderShapes(ID, undefined)).toEqual({ ok: false, error: 'unconfigured' });
+    expect(await fetchHeaderShapes('../x', KEY)).toEqual({ ok: false, error: 'badId' });
+    expect(calls).toHaveLength(0);
+    respond = () => new Response('', { status: 404 });
+    expect(await fetchHeaderShapes(ID, KEY)).toEqual({ ok: false, error: 'notFound' });
+    respond = () => new Response('pat@example.com');
+    expect(await fetchHeaderShapes(ID, KEY)).toEqual({ ok: false, error: 'malformed' });
+    respond = () => Response.json([]);
+    expect(await fetchHeaderShapes(ID, KEY)).toEqual({ ok: false, error: 'malformed' });
+  });
+});
+
 describe('parseReceivedEmail', () => {
   test('anything missing or mistyped reads as empty', () => {
     expect(parseReceivedEmail({})).toEqual({
@@ -307,6 +377,78 @@ describe('parseReceivedEmail', () => {
     });
     const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`h${i}`, 'v']));
     expect(Object.keys(parseReceivedEmail({ headers: many })?.headers ?? {})).toHaveLength(400);
+  });
+
+  test('the List-* headers folded into one `list`, as JSON text or an object, are each themselves again', () => {
+    // mailparser's fold, which is what the provider's answer holds as text.
+    const list = {
+      id: { name: 'Example Skaters', id: 'skaters.example.com' },
+      unsubscribe: { url: 'https://example.com/u', mail: 'leave@example.com?subject=x' },
+      'unsubscribe-post': { name: 'List-Unsubscribe=One-Click' },
+      Help: 'plain text',
+      odd: 7,
+      empty: {},
+    };
+    for (const value of [JSON.stringify(list), list]) {
+      expect(parseReceivedEmail({ headers: { list: value, date: 'd' } })?.headers).toEqual({
+        date: 'd',
+        'list-id': 'Example Skaters <skaters.example.com>',
+        'list-unsubscribe': '<https://example.com/u>, <mailto:leave@example.com?subject=x>',
+        'list-unsubscribe-post': 'List-Unsubscribe=One-Click',
+        'list-help': 'plain text',
+      });
+    }
+    // As Google Groups writes one: an id alone.
+    expect(
+      parseReceivedEmail({ headers: { list: '{"id":{"id":"skaters.example.com"}}' } })?.headers,
+    ).toEqual({ 'list-id': '<skaters.example.com>' });
+  });
+
+  test('a header under its own name wins over the fold; a `list` that is no fold is left as it came', () => {
+    expect(
+      parseReceivedEmail({
+        headers: { list: '{"id":{"id":"folded.example.com"}}', 'List-Id': '<own.example.com>' },
+      })?.headers,
+    ).toEqual({ 'list-id': '<own.example.com>' });
+    for (const list of ['just words', '{"cut short', '[1]', '{}', '{"id":{}}', '{"":{"id":"x"}}']) {
+      expect(parseReceivedEmail({ headers: { list } })?.headers, list).toEqual({ list });
+    }
+    expect(parseReceivedEmail({ headers: { list: 7 } })?.headers).toEqual({});
+    // Still bounded: in number, and in each value's length.
+    const parts = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`h${i}`, 'v']));
+    expect(
+      Object.keys(parseReceivedEmail({ headers: { list: parts } })?.headers ?? {}),
+    ).toHaveLength(400);
+    expect(
+      parseReceivedEmail({ headers: { list: { id: { id: 'x'.repeat(16_385) } } } })?.headers,
+    ).toEqual({});
+  });
+
+  test('several values sent as one JSON list are those values; References is its line of ids', () => {
+    const headers = parseReceivedEmail({
+      headers: {
+        references: '["<a@example.com>","<b@example.com>"]',
+        received: '["from one","from two"]',
+        subject: '["not","a list"]',
+        'x-mixed': '["a",1]',
+        'x-empty': '[]',
+        'x-tag': '[EXTERNAL] mail',
+        'x-json': '{"a":1}',
+      },
+    })?.headers;
+    expect(headers).toEqual({
+      references: '<a@example.com> <b@example.com>',
+      received: ['from one', 'from two'],
+      subject: '["not","a list"]',
+      'x-mixed': '["a",1]',
+      'x-empty': '[]',
+      'x-tag': '[EXTERNAL] mail',
+      'x-json': '{"a":1}',
+    });
+    // Read before the value limit cuts it, so a long chain keeps its newest ids and no JSON.
+    const ids = Array.from({ length: 1_500 }, (_, i) => `<id${i}@example.com>`);
+    const long = parseReceivedEmail({ headers: { references: JSON.stringify(ids) } })?.headers;
+    expect(long?.references).toMatch(/ <id1498@example\.com> <id1499@example\.com>$/);
   });
 
   test('headers named like an object’s own members are the email’s values, never inherited ones', () => {

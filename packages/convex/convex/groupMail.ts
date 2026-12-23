@@ -5,8 +5,9 @@
  * `GROUP_MEMBER_EMAIL` to {@link accept}; the body is read with `lib/resendInbound.fetchReceivedEmail`,
  * the one reader of the inbound key. The console's reads and writes are `machineryGroups.ts`.
  *
- * Every name here is a scheduled reference (the fetch, its watch, the clear's continuation): keep
- * them, or work in flight at a deploy never runs.
+ * Every name above is a scheduled reference (the fetch, its watch, the clear's continuation): keep
+ * them, or work in flight at a deploy never runs. {@link headerShapes} and {@link refile} are run by
+ * hand (`docs/deployment-and-release.md`, *Reading the group emails*) and nothing schedules them.
  */
 
 import {
@@ -18,7 +19,7 @@ import {
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
-import { internalAction, internalMutation } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { addToTickRun } from './cronRuns';
 import {
   type AcceptGroupMailOutcome,
@@ -30,10 +31,12 @@ import {
   clearArchivePass,
   deferGroupMailFetch,
   failGroupMail,
+  type RefilePass,
+  refilePass,
   storeGroupMail,
   watchGroupMail,
 } from './lib/groupMail';
-import { fetchReceivedEmail } from './lib/resendInbound';
+import { fetchHeaderShapes, fetchReceivedEmail, type HeaderShapesFetch } from './lib/resendInbound';
 
 /** **Accept one message, once** — the webhook's one call, with metadata only (`acceptGroupMail`). */
 export const accept = internalMutation({
@@ -128,6 +131,91 @@ export const ingest = internalAction({
     return null;
   },
 });
+
+// ── By hand ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The provider's id of a stored message: the one given, when the archive holds it as `stored`, else
+ * with none given the newest. `null` otherwise, so {@link headerShapes} can only look at group mail,
+ * never at a support email on the same account.
+ */
+export const storedEmailId = internalQuery({
+  args: { emailId: v.optional(v.string()) },
+  handler: async (ctx, { emailId }): Promise<string | null> => {
+    const row =
+      emailId === undefined
+        ? await ctx.db
+            .query('groupMail')
+            .withIndex('by_status_received', (q) => q.eq('status', 'stored'))
+            .order('desc')
+            .first()
+        : await ctx.db
+            .query('groupMail')
+            .withIndex('by_email_id', (q) => q.eq('emailId', emailId))
+            .first();
+    return row?.status === 'stored' ? row.emailId : null;
+  },
+});
+
+/**
+ * **How the mail provider shapes a group message's headers**: each header's name and the type of its
+ * value, never a value (`lib/resendInbound.fetchHeaderShapes`). For the newest stored message, or the
+ * one named. `readsListId` says whether our reader finds a `List-Id` in it.
+ */
+export const headerShapes = internalAction({
+  args: { emailId: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<HeaderShapesFetch | { ok: false; error: 'notStored' }> => {
+    const emailId = await ctx.runQuery(internal.groupMail.storedEmailId, args);
+    if (emailId === null) return { ok: false, error: 'notStored' };
+    return fetchHeaderShapes(emailId);
+  },
+});
+
+/** One page of {@link refile} (`lib/groupMail.refilePass`). A dry run unless told otherwise. */
+export const refilePage = internalMutation({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    dryRun: v.optional(v.boolean()),
+    /** A test seam. */
+    pageSize: v.optional(v.number()),
+  },
+  handler: (ctx, { cursor, dryRun, pageSize }): Promise<RefilePass> =>
+    refilePass(ctx, {
+      cursor: cursor ?? null,
+      dryRun: dryRun !== false,
+      ...(pageSize !== undefined ? { pageSize } : {}),
+    }),
+});
+
+/**
+ * **File the stored messages again**, by the headers they came with (`lib/groupMail.refilePass`), a
+ * page a transaction, and answer the whole run's counts: `matched` from no group, `moved` from one
+ * group to another. **A dry run unless `dryRun` is `false`**: it counts and writes nothing. Safe to
+ * run again: a second run finds nothing, and one cut short is finished by the next.
+ */
+export const refile = internalAction({
+  args: { dryRun: v.optional(v.boolean()), pageSize: v.optional(v.number()) },
+  handler: async (
+    ctx,
+    { dryRun = true, pageSize },
+  ): Promise<{ dryRun: boolean; scanned: number; matched: number; moved: number }> => {
+    const run = { dryRun, scanned: 0, matched: 0, moved: 0 };
+    for (let cursor: string | null = null; ; ) {
+      const pass: RefilePass = await ctx.runMutation(internal.groupMail.refilePage, {
+        cursor,
+        dryRun,
+        ...(pageSize !== undefined ? { pageSize } : {}),
+      });
+      run.scanned += pass.scanned;
+      run.matched += pass.matched;
+      run.moved += pass.moved;
+      if (pass.isDone) return run;
+      cursor = pass.cursor;
+    }
+  },
+});
+
+// ── The July clear ───────────────────────────────────────────────────────────────────────────────
 
 /** The July clear's cron name (core's `RETENTION_JOBS`). */
 export const CLEAR_JOB = 'clear group archive';

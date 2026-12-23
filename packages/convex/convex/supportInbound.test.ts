@@ -21,6 +21,7 @@ import {
   INBOUND_HOUR_MS,
   INBOUND_LEDGER_KEEP_DAYS,
   INBOUND_LEDGER_KEEP_MS,
+  INBOUND_LIST_TICKETS_PER_DAY,
   INBOUND_NEW_TICKETS_PER_SENDER_HOUR,
   INBOUND_PENDING_MAX_MS,
   INBOUND_PER_TICKET_DAY,
@@ -59,7 +60,7 @@ import {
   inboundReceivedBefore,
   inboundWithOutcomeSince,
 } from './lib/supportLookups';
-import { inboundSenders } from './lib/supportThread';
+import { inboundSenders, senderLooksAutomated } from './lib/supportThread';
 import { newAnswerAt as newAnswerAtOf, repliedAt as repliedAtOf } from './lib/supportWaiting';
 import { undoState } from './lib/undo';
 import { INBOUND_REOPEN_NO_UNDO } from './lib/undoHandlersSupport';
@@ -879,11 +880,8 @@ describe('a new ticket', () => {
     expect(opening?.body).toBe(INBOUND_TOO_LARGE_BODY);
   });
 
-  test('automated mail never opens one: list mail is always dropped, an auto-reply or bounce with no ticket too', async () => {
+  test('an auto-reply or a bounce with no ticket never opens one', async () => {
     const t = await world();
-    expect(
-      await email(t, {}, { headers: { 'list-unsubscribe': '<https://x.test/u>' } }),
-    ).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
     expect(await email(t, {}, { headers: { 'auto-submitted': 'auto-replied' } })).toMatchObject({
       outcome: 'dropped',
       dropWhy: 'automated',
@@ -896,6 +894,92 @@ describe('a new ticket', () => {
       ),
     ).toMatchObject({ outcome: 'dropped', dropWhy: 'automated' });
     expect(await tickets(t)).toEqual([]);
+  });
+
+  test.each([
+    ['an unsubscribe header', { 'list-unsubscribe': '<https://x.test/u>' }],
+    ['a list’s id', { 'list-id': '<news.example.test>' }],
+    // As the provider really sends the List-* headers: folded into one `list`, as text.
+    ['folded headers', { list: '{"unsubscribe":{"url":"https://example.com/leave"}}' }],
+    ['a bulk precedence', { precedence: 'bulk' }],
+    [
+      'a list’s id, sent by a machine',
+      { 'list-id': '<x.test>', 'auto-submitted': 'auto-generated' },
+    ],
+  ])('list mail opens a ticket, where staff see it: %s', async (_, headers) => {
+    const t = await world();
+    expect((await email(t, {}, { headers })).outcome).toBe('ticket');
+    expect(await tickets(t)).toHaveLength(1);
+  });
+
+  test.each([
+    ['a bulk precedence', { precedence: 'bulk', 'auto-submitted': 'auto-replied' }],
+    ['a list’s id', { 'list-id': '<x.test>', 'x-autoreply': 'yes' }],
+  ])('an out-of-office marked as list mail opens no ticket: %s', async (_, headers) => {
+    const t = await world();
+    expect(await email(t, {}, { headers })).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'automated',
+    });
+    expect(await tickets(t)).toEqual([]);
+  });
+
+  test('a ticket a machine’s list mail opened says so on its first message; one from a person’s mail service doesn’t', async () => {
+    const t = await world();
+    const machine = await email(
+      t,
+      { from: 'no-reply@shop.example.test' },
+      { headers: { 'list-id': '<x.test>' } },
+    );
+    const sent = await messagesOf(t, machine.ticketId as Id<'supportTickets'>);
+    expect(sent.map((m) => [m.opening, m.automated])).toEqual([[true, 'autoReply']]);
+    const ticket = (await tickets(t))[0] as Doc<'supportTickets'>;
+    expect(senderLooksAutomated(ticket, sent)).toBe(true);
+    const written = await email(t, {}, { headers: { 'list-unsubscribe': '<https://x.test/u>' } });
+    const own = await messagesOf(t, written.ticketId as Id<'supportTickets'>);
+    expect(own.map((m) => [m.opening, m.automated])).toEqual([[true, undefined]]);
+  });
+
+  test(`list mail opens ${INBOUND_LIST_TICKETS_PER_DAY} tickets a day at most, and never takes a person’s room`, async () => {
+    const t = await world();
+    const list = { headers: { 'list-id': '<x.test>' } };
+    for (let i = 0; i < INBOUND_LIST_TICKETS_PER_DAY - 1; i++) {
+      await ledgerAt(t, {
+        fromEmail: `l${i}@example.test`,
+        receivedAt: Date.now() - MIN,
+        outcome: 'ticket',
+        listMail: true,
+      });
+    }
+    // Yesterday's list mail and today's people: neither counts.
+    await ledgerAt(t, {
+      fromEmail: 'old@example.test',
+      receivedAt: Date.now() - INBOUND_DAY_MS - MIN,
+      outcome: 'ticket',
+      listMail: true,
+    });
+    await ledgerAt(t, {
+      fromEmail: 'person@example.test',
+      receivedAt: Date.now() - MIN,
+      outcome: 'ticket',
+    });
+    const last = await email(t, { from: 'a@news.example.test' }, list);
+    expect(last).toMatchObject({ outcome: 'ticket', listMail: true });
+    expect(await email(t, { from: 'b@news.example.test' }, list)).toMatchObject({
+      outcome: 'dropped',
+      dropWhy: 'bulk',
+    });
+    // A person still opens one, and an answer marked as list mail still joins its ticket.
+    const person = await email(t, { from: 'sam@example.test' });
+    expect(person.outcome).toBe('ticket');
+    expect(person.listMail).toBeUndefined();
+    const ticket = await t.run((ctx) => ctx.db.get(person.ticketId as Id<'supportTickets'>));
+    const answer = await email(
+      t,
+      { from: 'sam@example.test', to: toToken(ticket?.threadToken as string) },
+      list,
+    );
+    expect(answer.outcome).toBe('threaded');
   });
 
   test('an app ticket stores no address and no token, so no email ever finds it', async () => {
@@ -1253,7 +1337,7 @@ describe('an answer to a ticket', () => {
     expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
   });
 
-  test('a bounce joins and reopens; an auto-reply joins and reopens nothing; list mail is dropped even with a token', async () => {
+  test('a bounce joins and reopens; an auto-reply joins and reopens nothing, on a list or not; an answer marked as list mail joins as anyone’s', async () => {
     const t = await world();
     const { ticket, token } = await opened(t);
     const resolve = () =>
@@ -1273,9 +1357,26 @@ describe('an answer to a ticket', () => {
     expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
     expect((await messagesOf(t, ticket._id))[2]?.automated).toBe('bounce');
     expect((await audits(t)).map((a) => a.action)).toEqual(['reopen_ticket']);
-    const list = await email(t, { to: toToken(token) }, { headers: { precedence: 'bulk' } });
-    expect(list).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
-    expect(await messagesOf(t, ticket._id)).toHaveLength(3);
+    await resolve();
+    // An out-of-office is often marked bulk as well: it is still an automatic answer.
+    const away = await email(
+      t,
+      { to: toToken(token) },
+      { headers: { precedence: 'bulk', 'auto-submitted': 'auto-replied' } },
+    );
+    expect(away.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id))[3]?.automated).toBe('autoReply');
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('resolved');
+    // A person whose mail service adds an unsubscribe header: their answer is an answer.
+    const answer = await email(
+      t,
+      { to: toToken(token) },
+      { headers: { list: '{"unsubscribe":{"url":"https://example.com/leave"}}' } },
+    );
+    expect(answer.outcome).toBe('threaded');
+    expect((await messagesOf(t, ticket._id))[4]?.automated).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(ticket._id)))?.status).toBe('open');
+    expect(await tickets(t)).toHaveLength(1);
   });
 
   // A closed record (D458), kept for a legal reason past its account, takes mail the same way.
@@ -2332,7 +2433,7 @@ describe('a sender’s tokenless mail files in arrival order', () => {
 
   test('the wait ends when the older email settles, whatever its outcome: the answer then opens its own ticket', async () => {
     const cases: { why: string; r: Received; extra: Answer[] }[] = [
-      { why: 'bulk', r: { headers: { 'list-id': '<news.example.test>' } }, extra: limited(3) },
+      { why: 'automated', r: { headers: { 'auto-submitted': 'auto-replied' } }, extra: limited(3) },
       { why: 'empty', r: { text: '' }, extra: limited(3) },
       {
         why: 'fetchFailed',
