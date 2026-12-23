@@ -152,7 +152,7 @@ interface MapSelectionValue {
   contourCredit: string | null;
   setContourCredit: (line: string | null) => void;
   /**
-   * The Tracks layer's credit line (B09 §6.4), *Some recorded on Garmin devices*, while its marks
+   * The Tracks layer's credit line (B09 §6.4), *Some tracks recorded on Garmin devices*, while its marks
    * are drawn and a maker's skate is among them; `null` otherwise. Map → sheet, like the contours'.
    */
   tracksCredit: string | null;

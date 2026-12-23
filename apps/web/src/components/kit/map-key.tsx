@@ -34,11 +34,12 @@ type MapKeyKind =
   | 'yourTrack';
 
 /**
- * The room a map's foot controls leave for the key, on the element over both: `--map-foot` is the
- * key's height while one is drawn, so the plates and the credits that sit on the bottom edge rise
- * above it instead of under it.
+ * The room a map's foot controls leave for the key, on the element over both: `--map-foot-room` is
+ * the key's height while one is drawn, so the plates and the credits that sit on the bottom edge rise
+ * above it instead of under it. Never `--map-foot`: that is a color token, set on the root, and a
+ * `bottom` that reads a color is dropped, which sends all of them to the map's top.
  */
-const MAP_FOOT_ROOM = 'has-[[data-slot=map-key]]:[--map-foot:1.875rem]';
+const MAP_FOOT_ROOM = 'has-[[data-slot=map-key]]:[--map-foot-room:1.875rem]';
 
 /** A line's glyph, as the GL layer draws it: the track's ice, solid or dashed. */
 function LineGlyph({ dashed }: { dashed: boolean }) {

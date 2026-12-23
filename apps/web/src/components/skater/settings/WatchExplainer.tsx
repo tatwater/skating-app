@@ -80,9 +80,6 @@ export function WatchExplainer({
           <Point icon={faUser} head={EXPLAINER_HEADS.othersSee} body={e.othersSee} />
           <Point icon={faXmark} head={EXPLAINER_HEADS.stop} body={e.stop} />
         </div>
-        <p className="m-0 px-(--space-6) pt-(--space-3_5) pb-(--space-4_5) text-assist leading-[1.45] text-fg2">
-          {e.next}
-        </p>
         <div className="flex items-center gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3)">
           <span className="mr-auto max-w-[18.75rem] text-[0.6875rem] leading-[1.4] text-fg3">
             {e.trademark}
@@ -116,9 +113,10 @@ function Labeled({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
+/** One of the four. The last has no rule under it, and the space below it that the first has above. */
 function Point({ icon, head, body }: { icon: IconDefinition; head: string; body: string }) {
   return (
-    <div className="flex gap-(--space-3_5) border-0 border-b border-solid border-line py-(--space-3)">
+    <div className="flex gap-(--space-3_5) border-0 border-b border-solid border-line py-(--space-3) last:border-b-0 last:pb-(--space-5)">
       <span className="flex size-7 flex-none items-center justify-center border border-solid border-line2 text-fg1">
         <FontAwesomeIcon icon={icon} className="size-3.25" />
       </span>

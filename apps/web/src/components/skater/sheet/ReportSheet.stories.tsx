@@ -160,7 +160,6 @@ const SKATES: WatchSkateListing[] = [
         [-72.156, 43.63],
       ],
     },
-    state: 'postable',
     dismissed: false,
   },
   {
@@ -180,7 +179,6 @@ const SKATES: WatchSkateListing[] = [
         [-72.079, 43.607],
       ],
     },
-    state: 'postable',
     dismissed: false,
   },
   {
@@ -200,15 +198,14 @@ const SKATES: WatchSkateListing[] = [
         [-72.206, 43.697],
       ],
     },
-    state: 'reported',
     dismissed: false,
   },
 ];
 
 /**
- * Which lake? for someone whose watch is connected (board 3): *From your watch* leads, the skates
- * that can start a report newest first, one already reported marked, no delete; the GPX import at
- * its foot for a skate from another device.
+ * Which lake? for someone whose watch is connected (board 3): *From your devices* leads, the skates
+ * not reported yet newest first, each its lake, its device, then when, and no delete; the GPX import
+ * at its foot for a skate from another device. The page is headed *Quick start*, nothing over it.
  */
 export const WhichLakeFromYourWatch: Story = {
   globals: { mode: 'dark' },
@@ -225,18 +222,24 @@ export const WhichLakeFromYourWatch: Story = {
             photosBusy={false}
             onPhotos={fn()}
             search={<Search />}
-            watch={({ gpxFoot }) => (
-              <WatchSkatesCard
-                skates={SKATES}
-                now={NOW}
-                busyId={null}
-                onStart={fn()}
-                shapeOf={(skate) => (
-                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
-                )}
-                foot={gpxFoot}
-              />
-            )}
+            watch={({ gpxFoot, page }) =>
+              page(
+                <WatchSkatesCard
+                  skates={SKATES}
+                  now={NOW}
+                  busyId={null}
+                  onStart={fn()}
+                  shapeOf={(skate) => (
+                    <SkateShape
+                      outline={SHAPES[skate.waterBodyId ?? ''] ?? null}
+                      path={skate.path}
+                    />
+                  )}
+                  foot={gpxFoot}
+                />,
+                true,
+              )
+            }
           />
         </div>
       )}
@@ -245,15 +248,21 @@ export const WhichLakeFromYourWatch: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-theme-pair] > section')) {
       const q = within(quad);
-      const card = q.getByRole('region', { name: 'From your watch' });
+      const card = q.getByRole('region', { name: 'From your devices' });
       await expect(q.queryByRole('region', { name: 'From a GPX file' })).toBeNull();
       const rows = within(card).getAllByRole('listitem');
       await expect(rows).toHaveLength(3);
       await expect(rows[0]).toHaveAttribute('data-lead');
-      await expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(2);
-      await expect(within(rows[2] as HTMLElement).getByText('Reported')).toBeVisible();
+      await expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(3);
+      await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+      await expect(q.queryByText('First')).toBeNull();
+      // The first row has the solid Start and no ground of its own.
+      const ground = (el: Element) => getComputedStyle(el).backgroundColor;
+      await expect(ground(rows[0] as HTMLElement)).toBe(ground(rows[1] as HTMLElement));
       const credit = within(rows[0] as HTMLElement).getByText('Garmin fēnix 8');
       await expect(getComputedStyle(credit).textTransform).toBe('none');
+      await expect(getComputedStyle(credit).fontSize).toBe('12px');
+      await expect(getComputedStyle(credit).fontWeight).toBe('500');
       // At the card's usual width each row reads whole: nothing clipped sideways, the day, times
       // and length on one line, and no row cut off by the list unless the list says it scrolls.
       const list = card.querySelector<HTMLElement>('[data-slot="watch-skates"]') as HTMLElement;
@@ -308,18 +317,24 @@ export const WhichLakeFromYourWatchLongList: Story = {
             photosBusy={false}
             onPhotos={fn()}
             search={<Search />}
-            watch={({ gpxFoot }) => (
-              <WatchSkatesCard
-                skates={MANY_SKATES}
-                now={NOW}
-                busyId={null}
-                onStart={fn()}
-                shapeOf={(skate) => (
-                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
-                )}
-                foot={gpxFoot}
-              />
-            )}
+            watch={({ gpxFoot, page }) =>
+              page(
+                <WatchSkatesCard
+                  skates={MANY_SKATES}
+                  now={NOW}
+                  busyId={null}
+                  onStart={fn()}
+                  shapeOf={(skate) => (
+                    <SkateShape
+                      outline={SHAPES[skate.waterBodyId ?? ''] ?? null}
+                      path={skate.path}
+                    />
+                  )}
+                  foot={gpxFoot}
+                />,
+                true,
+              )
+            }
           />
         </div>
       )}
@@ -341,9 +356,9 @@ export const WhichLakeFromYourWatchLongList: Story = {
 };
 
 /**
- * From your watch on a narrow card (a small window, or the sheet's two cards side by side on a
- * laptop): each row still names its lake and device in full, the device dropping beneath the lake
- * rather than squeezing it out, and the GPX button dropping beneath its words.
+ * From your devices on a narrow card (a small window, or the sheet's two cards side by side on a
+ * laptop): each row still names its lake, its device and its times in full, wrapping where one runs
+ * long, and the GPX button drops beneath its words.
  */
 export const WhichLakeFromYourWatchNarrow: Story = {
   globals: { mode: 'dark' },

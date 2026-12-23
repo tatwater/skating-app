@@ -160,10 +160,10 @@ export interface HudSpec {
   /** A line under the title, light variant only: the byline. */
   byline?: string;
   /**
-   * Words the byline ends on, set strong after a dot: a watch-recorded skate's device ("Garmin
-   * fēnix 8"). Only with a byline.
+   * Words the byline ends on, after a dot, at the byline's weight in the text color: a
+   * watch-recorded skate's device ("Garmin fēnix 8"). Only with a byline.
    */
-  bylineStrong?: string;
+  bylineTail?: string;
   blocks: HudBlock[];
   footer: HudFooter;
   /**

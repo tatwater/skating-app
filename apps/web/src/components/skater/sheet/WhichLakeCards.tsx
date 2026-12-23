@@ -19,9 +19,11 @@ import { WATCH_CARD_WORDS } from '@/lib/watchWords';
  *   half's); today the photos land on the Post and the lake is still asked.
  * - **Garmin** ships later (D24): one disabled row under the GPX card, marked *Coming soon*, with
  *   its official mark.
- * - **From your watch**, for someone whose watch is connected: the `watch` slot takes the GPX card's
- *   place with the skates their watch sent, and the GPX import moves to its foot (*Record on a
- *   different device?*). The slot decides; for anyone not connected it hands back the GPX card.
+ * - **From your devices**, for someone whose watch is connected: the `watch` slot takes the GPX
+ *   card's place with the skates their watch sent, and the GPX import moves to its foot (*Record on a
+ *   different device?*). The slot decides; for anyone not connected it hands back the GPX card. Their
+ *   first Report's page is headed *Quick start*, with no line over it; a second Report's, and
+ *   everyone else's, still asks *Which lake?*.
  *
  * The cards take about two thirds of the pane's height, the search directly under them (Review 4).
  * Props only; `ReportSheet` wires it.
@@ -35,6 +37,7 @@ export function WhichLakeCards({
   googlePhotos,
   search,
   watch,
+  headingId,
 }: {
   /** 1 for the Post's first Report ("First"), 2+ for another ("Report 2"). */
   ordinal: number;
@@ -48,11 +51,18 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
+  /** The heading's id, so the pane around it can take its name from it. */
+  headingId?: string;
   /**
    * The watch's card, when the slot is mounted: given the GPX card (for someone with no watch
-   * connected) and the GPX import as a foot line (for someone with one), it returns the first card.
+   * connected) and the GPX import as a foot line (for someone with one), it returns the `page` with
+   * its first card, saying whether that card is a connected watch's.
    */
-  watch?: (cards: { gpxCard: ReactNode; gpxFoot: ReactNode }) => ReactNode;
+  watch?: (cards: {
+    gpxCard: ReactNode;
+    gpxFoot: ReactNode;
+    page: (first: ReactNode, connected: boolean) => ReactNode;
+  }) => ReactNode;
 }) {
   const gpxImport = gpxEnabled ? (
     (gpx ?? (
@@ -108,25 +118,30 @@ export function WhichLakeCards({
       <div className="ml-auto shrink-0">{gpxImport}</div>
     </div>
   );
-  return (
+  const page = (first: ReactNode, connected: boolean) => (
     <div
       data-slot="which-lake"
       className="flex min-h-0 flex-1 flex-col gap-(--space-6) px-(--space-8) pt-(--space-6) pb-(--space-8) max-md:gap-(--space-3) max-md:px-(--space-4) max-md:pt-(--space-4_5) max-md:pb-(--space-3_5)"
     >
       <div className="flex flex-col gap-(--space-2_5)">
-        <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
-          {ordinal > 1 ? `Report ${ordinal}` : 'First'}
-        </span>
-        <h2 className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp">
-          Which lake?
+        {connected && ordinal === 1 ? null : (
+          <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
+            {ordinal > 1 ? `Report ${ordinal}` : 'First'}
+          </span>
+        )}
+        <h2
+          id={headingId}
+          className="m-0 text-disp-lg leading-none font-semibold tracking-kick text-fg uppercase max-md:text-disp"
+        >
+          {connected && ordinal === 1 ? WATCH_CARD_WORDS.quickStart : 'Which lake?'}
         </h2>
       </div>
       <div className="grid h-2/3 min-h-0 grid-cols-2 gap-(--space-6) max-md:h-auto max-md:grid-cols-1 max-md:gap-(--space-2_5)">
-        {watch !== undefined ? watch({ gpxCard, gpxFoot }) : gpxCard}
+        {first}
         <Card
           icon={faCamera}
           title="From your photos"
-          sub="A photo taken on the water picks its lake, and its time sets when you were there"
+          sub="Automatically detects the lake and time"
         >
           <PhotoDrop busy={photosBusy} onPhotos={onPhotos} googlePhotos={googlePhotos} />
         </Card>
@@ -134,6 +149,7 @@ export function WhichLakeCards({
       {search}
     </div>
   );
+  return watch !== undefined ? watch({ gpxCard, gpxFoot, page }) : page(gpxCard, false);
 }
 
 /** One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. */

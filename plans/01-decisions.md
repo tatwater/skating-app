@@ -14461,7 +14461,7 @@ subset (Chinese, Japanese) shows the mark without its model.
 source and SHA-256; everything that draws one imports `GARMIN_MARKS` from `@skating/core`, and a
 guard holds the module to the files. Every web and console surface that shows a watch skate names
 its device after the author (`DeviceCredit`), and the Tracks layer, while on with a maker's skate
-among its marks, adds *Some recorded on Garmin devices* to the map's credits; its read says which
+among its marks, adds *Some tracks recorded on Garmin devices* to the map's credits; its read says which
 makers, never which marks.
 
 **Why:** the server's map images draw the tag, and the server can't import from the website, so it
