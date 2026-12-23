@@ -25,8 +25,10 @@ import {
 } from '@/lib/sheetStore';
 import { releaseAllSheetTracks } from '@/lib/sheetTracks';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
+import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
+import { SHEET_FRAME } from './sheetFrame';
 import {
   ABANDON_KEY,
   closedSearch,
@@ -339,14 +341,18 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       <DialogContent
         ref={setContainer}
         size="viewer"
-        // The words are where a report starts (5.1), or the lake search before a lake (5.2).
-        initialFocus={() =>
-          container?.querySelector<HTMLElement>(
+        // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
+        // search is the page's last card, so where the page scrolls it opens at its top all the same.
+        initialFocus={() => {
+          const start = container?.querySelector<HTMLElement>(
             '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
-          ) ?? true
-        }
+          );
+          if (start == null) return true;
+          start.focus({ preventScroll: true });
+          return false;
+        }}
         data-slot="report-sheet-frame"
-        className="top-18 right-8 bottom-5 left-8 overflow-hidden bg-bg max-md:inset-0"
+        className={cn(SHEET_FRAME, 'overflow-hidden bg-bg')}
       >
         <DialogTitle className="sr-only">
           {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}

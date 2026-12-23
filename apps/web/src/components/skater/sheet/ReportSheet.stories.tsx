@@ -5,7 +5,9 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
+import { cn } from '@/lib/utils';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
+import { SkaterTopBarView } from '../SkaterTopBarView';
 import { pairQuads, SkaterPair, undimmed } from '../storySupport';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView } from './GpxImport';
@@ -13,6 +15,7 @@ import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveDialog, SectionMeter } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
+import { SHEET_FRAME } from './sheetFrame';
 import { SheetContainerProvider } from './sheetSlots';
 import { WatchConnect, WatchSoon } from './WatchConnect';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
@@ -116,9 +119,13 @@ export const WhichLake: Story = {
     await expect(getComputedStyle(card).borderRadius).toBe('0px');
     const grid = card.parentElement as HTMLElement;
     const pane = grid.parentElement as HTMLElement;
-    const share = grid.getBoundingClientRect().height / pane.getBoundingClientRect().height;
-    await expect(share).toBeGreaterThan(0.5);
-    await expect(share).toBeLessThan(0.75);
+    // The two cards take what the heading and the search's card leave, up to two thirds.
+    const { paddingTop, paddingBottom } = getComputedStyle(pane);
+    const room = pane.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
+    await expect(grid.getBoundingClientRect().height).toBeCloseTo(
+      Math.min((room * 2) / 3, room - 240),
+      0,
+    );
     const search = q.getByRole('region', { name: 'From a search' });
     await expect(within(search).getByText('Find any lake we track by name')).toBeVisible();
     await expect(
@@ -178,6 +185,46 @@ export const WhichLakeComingSoon: Story = {
         card.getByRole('button', { name: 'Choose a file' }),
       ]);
     }
+  },
+};
+
+/**
+ * The sheet's window over a skater page: as far from the top of the screen as from the bottom, so it
+ * covers the top bar, with what's left of the bar behind the scrim.
+ */
+export const OverTheTopBar: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <div className="h-screen bg-bg">
+      <SkaterTopBarView
+        active="latest"
+        onNavigate={fn()}
+        onNewReport={fn()}
+        search={null}
+        notifications={null}
+        avatar={null}
+      />
+      <Dialog open>
+        <DialogContent size="viewer" className={cn(SHEET_FRAME, 'flex overflow-hidden bg-bg')}>
+          <DialogTitle className="sr-only">New report</DialogTitle>
+          <ConnectPage onContinue={fn()} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = canvasElement.ownerDocument;
+    const sheet = await within(page.body).findByRole('dialog', { name: 'New report' });
+    const box = sheet.getBoundingClientRect();
+    const below = page.documentElement.clientHeight - box.bottom;
+    await expect(box.top).toBeCloseTo(below, 0);
+    const bar = must(canvasElement.querySelector('[data-slot="skater-top-bar"]'));
+    const barBox = bar.getBoundingClientRect();
+    await expect(box.top).toBeLessThan(barBox.bottom);
+    // Over the bar it is the sheet, and in the gap above, the scrim: never the bar.
+    const at = (y: number) => page.elementFromPoint(box.left + box.width / 2, y);
+    await expect(sheet.contains(at(box.top + 4))).toBe(true);
+    await expect(at(box.top / 2)?.closest('[data-slot="skater-top-bar"]') ?? null).toBeNull();
   },
 };
 

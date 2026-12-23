@@ -22,6 +22,7 @@ import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/s
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { ReportSheetHost } from './ReportSheetHost';
+import { SHEET_FRAME } from './sheetFrame';
 import { ABANDON_KEY, reportSheetLinkState } from './sheetHostModel';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
@@ -108,6 +109,7 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         data-mode={post.mode.kind}
         data-leave-asked={leaveAsked ? '' : undefined}
       >
+        <input data-attr="which-lake-search" aria-label="Find a lake by name" />
         <button type="button" onClick={exits.onClose}>
           Close
         </button>
@@ -286,6 +288,29 @@ describe('opening', () => {
     renderAt('/?post=new');
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
     expect(h.openWebDoor).not.toHaveBeenCalled();
+  });
+
+  it('sits in the window it shares with the hazard sheet, over the top bar', async () => {
+    setSheet(freshSheet());
+    renderAt('/?post=new');
+    const frame = (await screen.findByTestId('sheet')).closest('[role="dialog"]');
+    expect(frame).toHaveClass(...SHEET_FRAME.split(' '));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+  });
+
+  it('starts in the lake search without scrolling the page down to it', async () => {
+    setSheet(freshSheet());
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    try {
+      renderAt('/?post=new');
+      const field = await screen.findByRole('textbox', { name: 'Find a lake by name' });
+      await waitFor(() => expect(field).toHaveFocus());
+      const asks = focus.mock.calls.filter((_, n) => focus.mock.contexts[n] === field);
+      expect(asks).toEqual([[{ preventScroll: true }]]);
+    } finally {
+      focus.mockRestore();
+    }
   });
 });
 

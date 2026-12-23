@@ -56,7 +56,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
   const open = term.length >= 2;
   useEffect(() => {
     if (!open) return;
-    // Taller than the room there is (a phone with its keyboard up), it keeps the field at the top.
+    // Where it's taller than the room there is, this keeps the field in view over the list's end.
     rootRef.current?.scrollIntoView?.({
       block: 'nearest',
       behavior: reducedMotion.getSnapshot() ? 'auto' : 'smooth',
@@ -114,9 +114,9 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
         <InputGroupKbd>/</InputGroupKbd>
       </InputGroup>
       {open ? (
-        <div data-slot="lake-name-results" className={RESULTS_HEIGHT}>
+        <div id={listId} data-slot="lake-name-results" className={RESULTS_HEIGHT}>
           {rows.length > 0 ? (
-            <ul id={listId} aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
+            <ul aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
               {rows.map((hit, i) => (
                 <li
                   key={hit._id}

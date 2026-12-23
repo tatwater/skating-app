@@ -1375,7 +1375,7 @@ differs, this section is current.
 
 Built on `b09-8-tiles-and-search-card` (2026-12-23), from the founder's look at §26. Web screens
 and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24 and §26
-differ, this section is current.
+differ, this section is current; so it is for §1's line that the *Coming soon* rows stay as they were.
 
 **What changed.**
 
@@ -1387,6 +1387,9 @@ differ, this section is current.
   and place for the line, at every size.
 - **The search is a third card**, *From a search*, full width under the other two, with their icon
   square, heading and line. All three stack on a narrow pane, evenly spaced.
+- **The report sheet covers the top bar.** Its window has one gap above and below, 20 px, where its top
+  edge used to clear the bar; the sides are as they were, and a phone still gives it the whole screen.
+  The hazard sheet opened from a lake's page sits in the same window (`sheetFrame.ts`), so it moved too.
 - **Copy.** *Activities you recorded on lakes we track*; *Disconnect in Settings anytime*, since the
   explainer also opens over the report sheet.
 
@@ -1396,8 +1399,11 @@ differ, this section is current.
   for whatever was under them, so each letter typed would have resized them. Their height now comes
   from the pane alone. The search's card grows once, at the second letter, to the height of a full
   list, and keeps it however many lakes match; the page scrolls once to bring it into view.
-- **On a short window the search's card starts at the fold.** At 1280 × 720 the pane scrolls a little
-  so that the watch prompt keeps its whole tile and its button; the search's heading and field are in
-  view, the card's lower edge isn't.
+- **Three cards need about 610 px of pane.** With the taller window all of them fit at 1280 × 720 and
+  at 1440 × 700. In a shorter one (a 1366 × 768 laptop under its browser's bars) the pane scrolls and
+  the search's field sits at the fold, because the two cards never get shorter than the watch prompt
+  and the GPX line need.
+- **Opening the sheet could scroll past its heading.** It starts in the search's field, now the last
+  thing on the page. It still does, without scrolling to it.
 - **The example skate from another sport was already a cross-country ski** in the tests, so nothing
   there changed.

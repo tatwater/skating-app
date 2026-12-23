@@ -13,6 +13,7 @@ import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
+import { SHEET_FRAME } from './sheetFrame';
 import { useSheetBody } from './useSheetBody';
 
 export interface HazardSheetFrameProps {
@@ -123,9 +124,7 @@ export function HazardSheetFrame({
         className={cn(
           'overflow-hidden bg-bg',
           // A phone has no room to inset it: the frame takes the screen either way.
-          stacked
-            ? 'top-3.5 right-4.5 bottom-3.5 left-4.5 max-md:inset-0'
-            : 'top-18 right-8 bottom-5 left-8 max-md:inset-0',
+          stacked ? 'top-3.5 right-4.5 bottom-3.5 left-4.5 max-md:inset-0' : SHEET_FRAME,
         )}
       >
         <DialogTitle className="sr-only">Report a hazard</DialogTitle>

@@ -380,33 +380,34 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(await screen.findByText(/No lake by that name/)).toBeInTheDocument();
   });
 
-  it('brings itself into view once when it opens, gently unless motion is reduced', async () => {
+  it('brings itself into view once when it opens, gently unless motion is reduced', () => {
+    vi.useFakeTimers();
     h.queries.set('waterBodies:searchByName', []);
     const into = vi.fn();
     const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
     Element.prototype.scrollIntoView = into;
     try {
       render(<LakeNameSearch onPick={vi.fn()} />);
-      const box = screen.getByRole('searchbox');
-      fireEvent.change(box, { target: { value: 'm' } });
-      await new Promise((r) => setTimeout(r, NAME_SEARCH_DEBOUNCE_MS + 50));
+      const type = (value: string) => {
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+        act(() => vi.advanceTimersByTime(NAME_SEARCH_DEBOUNCE_MS));
+      };
+      type('m');
       expect(into).not.toHaveBeenCalled();
-      fireEvent.change(box, { target: { value: 'ma' } });
-      await screen.findByText(/No lake by that name/);
+      type('ma');
+      expect(screen.getByText(/No lake by that name/)).toBeInTheDocument();
       expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', behavior: 'smooth' });
       // Typing on doesn't move the page again.
-      fireEvent.change(box, { target: { value: 'mas' } });
-      await new Promise((r) => setTimeout(r, NAME_SEARCH_DEBOUNCE_MS + 50));
+      type('mas');
       expect(into).toHaveBeenCalledTimes(1);
       // Cleared and started over with motion reduced, it goes straight there.
       vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced') }));
-      fireEvent.change(box, { target: { value: '' } });
-      await waitFor(() => expect(screen.queryByText(/No lake by that name/)).toBeNull());
-      fireEvent.change(box, { target: { value: 'ma' } });
-      await waitFor(() =>
-        expect(into).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'auto' }),
-      );
+      type('');
+      expect(screen.queryByText(/No lake by that name/)).toBeNull();
+      type('ma');
+      expect(into).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'auto' });
     } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
       if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had);
       else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
