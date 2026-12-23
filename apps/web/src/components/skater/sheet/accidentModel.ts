@@ -2,14 +2,12 @@
 
 import {
   type AccidentInput,
-  accidentSheet,
   instantForClockAtOrBefore,
   isGraveOutcome,
   type PostSheet,
   type ReportSheetState,
   type SheetReport,
   sheetReducer,
-  withoutPinnedEnd,
 } from '@skating/core';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { OPEN_BY_DEFAULT, openGaps } from './sheetModel';
@@ -71,20 +69,8 @@ export function allFolded(sheet: ReportSheetState): boolean {
   return Object.values(sheet.collapsed).every(Boolean);
 }
 
-/**
- * The section on or off a sheet that has nothing else yet (*Which lake?*): on, it is core's accident
- * sheet, with everything else folded; off, a report starts where any report does.
- */
-export function startOnAccident(sheet: ReportSheetState, on: boolean): ReportSheetState {
-  if (on) {
-    const { scalars, touchedScalars, collapsed } = accidentSheet(sheet.openedAtMs);
-    return {
-      ...withoutPinnedEnd(sheet),
-      scalars: { ...sheet.scalars, accident: scalars.accident },
-      touchedScalars: { ...sheet.touchedScalars, ...touchedScalars },
-      collapsed,
-    };
-  }
+/** The section off a sheet. With nothing else answered, a report starts where any report does. */
+export function withoutAccident(sheet: ReportSheetState): ReportSheetState {
   const without = sheetReducer(sheet, { type: 'setScalar', key: 'accident', value: undefined });
   return allFolded(without) ? openGaps(without, OPEN_BY_DEFAULT) : without;
 }

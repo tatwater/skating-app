@@ -31,7 +31,6 @@ import { BOARD_NOW, CARD_SARAH, POST_ANA } from '../panels/panelFixtures';
 import { ReportPanelView } from '../panels/ReportPanelView';
 import { StoryRouter } from '../panels/storyRouter';
 import { NotificationsSection } from '../settings/NotificationsSection';
-import { AccidentRow, AccidentStarted } from '../sheet/AccidentPanel';
 import { AccidentWaitDialog } from '../sheet/AccidentWaitDialog';
 import { pairQuads, SkaterPair } from '../storySupport';
 import {
@@ -195,23 +194,6 @@ export const WaitDialog: Story = {
       await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
     }
   },
-};
-
-/** *Which lake?*, before there is one: the row, and the 911 line once it's on. */
-export const WhichLake: Story = {
-  args: {} as never,
-  render: () => (
-    <SkaterPair>
-      {() => (
-        <Sheet>
-          <div className="flex flex-col gap-(--space-6)">
-            <AccidentRow onAdd={fn()} />
-            <AccidentStarted onRemove={fn()} />
-          </div>
-        </Sheet>
-      )}
-    </SkaterPair>
-  ),
 };
 
 /** The first mark on a card, before *Don't go* and before thin ice. */

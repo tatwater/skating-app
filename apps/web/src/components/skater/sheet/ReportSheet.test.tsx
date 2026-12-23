@@ -1116,18 +1116,29 @@ describe('someone went through the ice (D503)', () => {
     expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();
   });
 
-  it('can be said before there’s a lake, and the 911 line doesn’t wait for one', () => {
-    setSheet(blank());
+  it('is asked in the form alone: Quick start has no row of its own, with the section on or off', () => {
+    const addName = `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`;
+    for (const start of [blank(), wentIn({ who: [] }, blank())]) {
+      setSheet(start);
+      const { unmount } = render(<Connected />);
+      const pane = screen.getByRole('region', { name: 'Quick start' });
+      expect(within(pane).queryByText(ACCIDENT_QUESTIONS.row)).toBeNull();
+      expect(within(pane).queryByText(ACCIDENT_QUESTIONS.emergency)).toBeNull();
+      // Out of reach with the rest of the form until there's a lake.
+      expect(screen.queryByRole('button', { name: addName })).toBeNull();
+      unmount();
+    }
+    setSheet(withLake(openSheet()));
     render(<Connected />);
-    fireEvent.click(
-      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
-    );
-    const said = document.querySelector('[data-slot="accident-started"]') as HTMLElement;
-    expect(within(said).getByText(ACCIDENT_QUESTIONS.emergency)).toBeInTheDocument();
-    expect(first().sheet.scalars.accident).toEqual({ who: [] });
-    expect(h.capture).toHaveBeenCalledWith('accident_section_added', { entry: 'which_lake' });
-    fireEvent.click(within(said).getByRole('button', { name: /^Remove/ }));
-    expect(first().sheet.scalars.accident).toBeUndefined();
+    expect(screen.getAllByRole('button', { name: addName })).toHaveLength(1);
+  });
+
+  it('starts at the section once a lake is picked, when the door had none to give', () => {
+    setSheet(wentIn({ who: [] }, blank()));
+    render(<Connected accidentAt={first().id} />);
+    expect(screen.queryByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toBeNull();
+    act(() => setSheet(withLake(getSheet() as PostSheet)));
+    expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();
   });
 
   it('for the hardest answer asks once at Post, and Post it now posts', async () => {

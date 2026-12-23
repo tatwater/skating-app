@@ -63,10 +63,9 @@ import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
-import { AccidentRow, AccidentStarted } from './AccidentPanel';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
-import { graveReport, startOnAccident } from './accidentModel';
+import { graveReport } from './accidentModel';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
@@ -165,12 +164,8 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
   const phone = useIsPhone();
 
   const [activeId, setActiveId] = useState(post.reports[0]?.id ?? '');
-  // The section to start at: the door's, or the row pressed on *Which lake?*.
-  const [leadAt, setLeadAt] = useState<string | null>(accidentAt);
   useEffect(() => {
-    if (accidentAt === null) return;
-    setActiveId(accidentAt);
-    setLeadAt(accidentAt);
+    if (accidentAt !== null) setActiveId(accidentAt);
   }, [accidentAt]);
   const spot = useAccidentSpot(post);
   /** *You might want to wait a little* is up; answered once, it isn't asked again on a retry. */
@@ -424,19 +419,6 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
               reportId={active.id}
               photosBusy={photosBusy}
               onPhotos={(files) => void addPhotosFromCards(files)}
-              accident={active.sheet.scalars.accident !== undefined}
-              onAccident={(on) => {
-                if (on) {
-                  capture('accident_section_added', { entry: 'which_lake' });
-                  setLeadAt(active.id);
-                }
-                updateSheet((p) =>
-                  updateReport(p, active.id, (r) => ({
-                    ...r,
-                    sheet: startOnAccident(r.sheet, on),
-                  })),
-                );
-              }}
             />
           ) : phone ? (
             <PhoneInstrumentStrip
@@ -483,7 +465,7 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
                       spot,
                       canPin,
                       needsWho: needsAccidentWho(refusals, active.id),
-                      lead: leadAt === active.id && !waitingForLake,
+                      lead: accidentAt === active.id && !waitingForLake,
                     }}
                   />
                 </div>
@@ -854,16 +836,11 @@ function WhichLake({
   reportId,
   photosBusy,
   onPhotos,
-  accident,
-  onAccident,
 }: {
   ordinal: number;
   reportId: string;
   photosBusy: boolean;
   onPhotos: (files: File[]) => void;
-  /** *Someone went through the ice* is on this Report already. */
-  accident: boolean;
-  onAccident: (on: boolean) => void;
 }) {
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
@@ -897,16 +874,6 @@ function WhichLake({
           <LakeNameSearch
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
-        }
-        accident={
-          accident ? (
-            <AccidentStarted onRemove={() => onAccident(false)} />
-          ) : (
-            <AccidentRow
-              onAdd={() => onAccident(true)}
-              className="border-0 border-t max-md:mt-(--space-2)"
-            />
-          )
         }
         {...(watchSkates !== undefined ? { watch: watchSkates({ reportId }) } : {})}
       />

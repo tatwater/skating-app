@@ -4,7 +4,7 @@ import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must, rootPx } from '../../kit/storyKit';
-import { KATE, SkaterPair } from '../storySupport';
+import { KATE, SkaterPair, undimmed } from '../storySupport';
 import { AboutView } from './AboutView';
 import { AccountSection } from './AccountSection';
 import { AddressField } from './AddressField';
@@ -888,7 +888,7 @@ export const Notifications: Story = {
   ),
 };
 
-/** 7.9: reports and tracks — Strava connected (its own lockup), Garmin coming soon. */
+/** 7.9: reports and tracks — Strava connected (its own lockup), no word on Garmin yet. */
 export const ReportsAndTracks: Story = {
   args: {} as never,
   render: () => (
@@ -954,13 +954,14 @@ export const ConnectStrava: Story = {
       await expect(Math.abs(box.width / box.height - 87.16 / 16.919)).toBeLessThan(0.05);
       await expect(box.height).toBeLessThan(button.getBoundingClientRect().height);
       await expect(within(q).queryByRole('img', { name: 'Connect with Strava' })).toBeNull();
+      await tilesMatch(q);
     }
   },
 };
 
 /**
- * 7.9, not invited to Strava yet (the Strava gate): it reads coming soon, just as Garmin does, with
- * no button.
+ * 7.9, invited to neither: both read coming soon with no button, each under the tile it has in every
+ * other state.
  */
 export const StravaComingSoon: Story = {
   args: {} as never,
@@ -986,6 +987,11 @@ export const StravaComingSoon: Story = {
       const w = within(q);
       await expect(w.getAllByText('Coming soon')).toHaveLength(2);
       await expect(w.queryByRole('button', { name: 'Connect with Strava' })).toBeNull();
+      // The words are dim; the tiles aren't.
+      await expect(getComputedStyle(w.getByText('Strava')).color).toBe(
+        getComputedStyle(w.getByText('Garmin Connect™')).color,
+      );
+      await tilesMatch(q);
     }
   },
 };
@@ -1035,7 +1041,10 @@ function GarminFrame({ view }: { view: WatchRowProps['view'] }) {
   );
 }
 
-/** The two tiles, Strava's and the maker's: the same square, side by side in their rows. */
+/**
+ * The two tiles, Strava's and the maker's: the same square, one above the other, and neither dimmed or
+ * recolored by its row, whatever its state.
+ */
 async function tilesMatch(q: HTMLElement) {
   const strava = must(q.querySelector<HTMLElement>('[data-slot="strava-tile"]'));
   const garmin = must(q.querySelector<HTMLElement>('[data-slot="watch-tile"]'));
@@ -1046,11 +1055,31 @@ async function tilesMatch(q: HTMLElement) {
   await expect(Math.abs(b.width - b.height)).toBeLessThan(0.5);
   await expect(Math.abs(a.width - b.width)).toBeLessThan(0.5);
   await expect(Math.abs(a.left - b.left)).toBeLessThan(0.5);
+  await expect(b.width).toBe(44);
+  await expect(undimmed(garmin)).toBe(true);
+  // Strava's is a filled tile too: its white mark whole on its orange, no outline, in every state.
+  const mark = must(strava.querySelector<SVGSVGElement>('[data-slot="strava-mark"]'));
+  await expect(undimmed(mark)).toBe(true);
+  await expect(getComputedStyle(must(mark.querySelector('path'))).fill).toBe('rgb(255, 255, 255)');
+  const drawn = getComputedStyle(strava);
+  await expect(drawn.backgroundColor).toBe('rgb(252, 82, 0)');
+  await expect(drawn.borderTopWidth).toBe('0px');
+  await expect(drawn.borderTopLeftRadius).toBe('15.625%');
+  const m = mark.getBoundingClientRect();
+  await expect(Math.abs(m.width / m.height - 17.08 / 24)).toBeLessThan(0.01);
+  await expect(m.top > a.top && m.bottom < a.bottom).toBe(true);
+  // Each tile starts level with its row's name.
+  for (const tile of [strava, garmin]) {
+    const name = must(tile.nextElementSibling?.firstElementChild);
+    await expect(
+      Math.abs(name.getBoundingClientRect().top - tile.getBoundingClientRect().top),
+    ).toBeLessThan(1);
+  }
 }
 
 /**
- * 7.9, invited to connect Garmin (board 1, ready): Strava and Garmin Connect as matching square
- * tiles, Garmin's with its own rounded corners, and *Connect*.
+ * 7.9, invited to connect Garmin (board 1, ready): Strava and Garmin Connect as matching filled
+ * tiles, and *Connect*.
  */
 export const GarminReady: Story = {
   args: {} as never,
@@ -1135,6 +1164,12 @@ export const GarminExplainer: Story = {
     const title = w.getByRole('heading', { name: 'Bring your watch’s skates into Gli' });
     await waitFor(() => expect(title).toBeVisible());
     await expect(getComputedStyle(title).textTransform).toBe('none');
+    // The explainer's pair keeps its own, larger size.
+    for (const tile of dialog.querySelectorAll(
+      '[data-slot="gli-tile"], [data-slot="watch-tile"]',
+    )) {
+      await expect(tile.getBoundingClientRect().width).toBe(88);
+    }
     for (const head of [
       'What we get',
       'What we throw away',
@@ -1177,7 +1212,7 @@ export const GarminDisconnect: Story = {
   },
 };
 
-/** 7.9, not invited to Garmin: today's row, unchanged, and Strava's mark in its small box. */
+/** 7.9, not invited to Garmin: the row waits, under the tile and the name it keeps once it's open. */
 export const GarminComingSoon: Story = {
   args: {} as never,
   render: () => <GarminFrame view={{ kind: 'soon' }} />,
@@ -1186,9 +1221,8 @@ export const GarminComingSoon: Story = {
       const w = within(q);
       await expect(w.getByText('Not available yet')).toBeVisible();
       await expect(w.getByText('Coming soon')).toBeVisible();
-      await expect(w.queryByText('Garmin Connect™')).toBeNull();
-      await expect(q.querySelector('[data-slot="strava-tile"]')).toBeNull();
-      await expect(q.querySelector('[data-slot="watch-tile"]')).toBeNull();
+      await expect(getComputedStyle(w.getByText('Garmin Connect™')).textTransform).toBe('none');
+      await tilesMatch(q);
     }
   },
 };

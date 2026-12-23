@@ -19,7 +19,7 @@ import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.f
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
-import { LakeNameSearch } from './LakeNameSearch';
+import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { dayStartOf } from './reportCalendar';
 import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
@@ -413,6 +413,40 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(await screen.findByText(/No lake by that name/)).toBeInTheDocument();
   });
 
+  it('brings itself into view once when it opens, gently unless motion is reduced', () => {
+    vi.useFakeTimers();
+    h.queries.set('waterBodies:searchByName', []);
+    const into = vi.fn();
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Element.prototype.scrollIntoView = into;
+    try {
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      const type = (value: string) => {
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+        act(() => vi.advanceTimersByTime(NAME_SEARCH_DEBOUNCE_MS));
+      };
+      type('m');
+      expect(into).not.toHaveBeenCalled();
+      type('ma');
+      expect(screen.getByText(/No lake by that name/)).toBeInTheDocument();
+      expect(into).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', behavior: 'smooth' });
+      // Typing on doesn't move the page again.
+      type('mas');
+      expect(into).toHaveBeenCalledTimes(1);
+      // Cleared and started over with motion reduced, it goes straight there.
+      vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('reduced') }));
+      type('');
+      expect(screen.queryByText(/No lake by that name/)).toBeNull();
+      type('ma');
+      expect(into).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'auto' });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   it('leaves / alone while the author is typing elsewhere', async () => {
     const user = userEvent.setup();
     render(
@@ -653,6 +687,30 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(start).toBeDefined();
     expect(start as number).toBeLessThan(end?.ms as number);
     expect((end?.ms as number) - (start as number)).toBeLessThan(25 * 3600_000);
+  });
+});
+
+describe('WhichLakeCards — three ways to a lake', () => {
+  it('gives the search a card of its own, headed and described like the other two', () => {
+    render(
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled={false}
+        photosBusy={false}
+        onPhotos={vi.fn()}
+        search={<input aria-label="Find a lake by name" />}
+      />,
+    );
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual([
+      'From your devices',
+      'From your photos',
+      'From a search',
+    ]);
+    const card = screen.getByRole('region', { name: 'From a search' });
+    expect(within(card).getByRole('heading', { level: 3, name: 'From a search' })).toBeVisible();
+    expect(within(card).getByText('Find any lake we track by name')).toBeVisible();
+    expect(within(card).getByRole('textbox', { name: 'Find a lake by name' })).toBeVisible();
+    expect(screen.getByText('Activities you recorded on lakes we track')).toBeVisible();
   });
 });
 

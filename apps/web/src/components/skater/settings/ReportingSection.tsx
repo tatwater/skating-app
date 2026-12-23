@@ -31,7 +31,7 @@ import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { FormLine } from '../auth/SystemStage';
 import type { StravaState } from './AccountSection';
-import { GarminMark, MarkBox, StravaMark, StravaWordmark } from './brandMarks';
+import { StravaWordmark } from './brandMarks';
 import { PaneHead, ToggleGroupRows, ToggleRow } from './SettingsParts';
 import { WatchExplainer } from './WatchExplainer';
 import { StravaTile, WatchMakerTile } from './WatchTile';
@@ -64,8 +64,8 @@ export interface ReportingSectionProps {
   /** "Sharing to skating groups": where replies go, and the change (absent while leaving). */
   groupReplies?: ReactNode;
   /**
-   * A watch maker's row (B09 §8). Absent, or `soon`, it is today's *Coming soon* row; anyone not
-   * invited and not connected sees only that.
+   * A watch maker's row (B09 §8). Absent, or `soon`, it is the *Coming soon* row, under the same tile
+   * and name; anyone not invited and not connected sees only that.
    */
   watch?: WatchRowProps;
   /** A story's frame, for the dialogs; the page otherwise. */
@@ -96,13 +96,14 @@ const SKATES_TO_STRAVA =
  * leaving, because it governs tracks that outlive the account), and the connected accounts. Strava
  * pushes only; its lockup is Strava's own and its button ours around Strava's unaltered wordmark
  * (D489), neither louder than Gli.
- * A watch maker (B09 §8) reads *Coming soon* to anyone not invited and not connected, as it always
- * has; to an invited person it is its own app's tile, *Connect* (the explainer first), and once
- * connected *Disconnect* (a question first). While a maker draws its tile, Strava's mark takes the
- * matching square (the founder's ruling); otherwise the page is exactly as it was.
+ * A watch maker (B09 §8) reads *Coming soon* to anyone not invited and not connected; an invited
+ * person gets *Connect* (the explainer first), and once connected *Disconnect* (a question first).
+ * Each service has one mark whatever its state: the maker's own app tile, and Strava's to match (the
+ * founder's ruling).
  */
 export function ReportingSection(props: ReportingSectionProps) {
   const watchShown = props.watch !== undefined && props.watch.view.kind !== 'soon';
+  const maker = props.watch?.provider ?? 'garmin';
   return (
     <>
       <PaneHead title="Reports and tracks">
@@ -137,8 +138,7 @@ export function ReportingSection(props: ReportingSectionProps) {
       <Section title="Connected accounts">
         <div className="flex flex-col border-0 border-line border-t border-solid [&>*:last-child]:border-b-0">
           <Account
-            mark={watchShown ? <StravaTile /> : <StravaMark />}
-            tile={watchShown}
+            mark={<StravaTile />}
             name="Strava"
             state={
               props.strava === 'connected'
@@ -193,8 +193,8 @@ export function ReportingSection(props: ReportingSectionProps) {
             <WatchRow {...props.watch} container={props.container} />
           ) : (
             <Account
-              mark={<GarminMark />}
-              name="Garmin"
+              mark={<WatchMakerTile provider={maker} />}
+              name={WATCH_SCREEN_COPY[maker].appName}
               state="Not available yet"
               soon
               action={
@@ -305,7 +305,6 @@ function WatchRow({
   return (
     <Account
       mark={<WatchMakerTile provider={provider} />}
-      tile
       name={copy.appName}
       state={state}
       dataAttr={`settings-watch-${provider}`}
@@ -387,9 +386,12 @@ function DisconnectWidth({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * One service's row: its tile, as tall as the name and state beside it, what it does, its button.
+ * `soon` dims the name and nothing else: a tile is drawn as its owner draws it in every state.
+ */
 function Account({
   mark,
-  tile = false,
   name,
   state,
   soon = false,
@@ -400,8 +402,6 @@ function Account({
 }: {
   after?: ReactNode;
   mark: ReactNode;
-  /** The mark is a whole tile of its own (88 px), drawn as it is rather than in the small box. */
-  tile?: boolean;
   name: string;
   state: string;
   soon?: boolean;
@@ -413,13 +413,9 @@ function Account({
     <div
       data-slot="connected-account"
       data-attr={dataAttr}
-      className={
-        tile
-          ? 'flex items-start gap-(--space-4) border-0 border-line border-b border-solid py-(--space-4)'
-          : 'flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)'
-      }
+      className="flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)"
     >
-      {tile ? mark : <MarkBox soon={soon}>{mark}</MarkBox>}
+      {mark}
       <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
         <span className={soon ? 'font-medium text-body text-fg2' : 'font-medium text-body text-fg'}>
           {name}

@@ -63,7 +63,7 @@ export function WatchExplainer({
               className="relative mt-[2.75rem] h-0 w-16 border-0 border-t border-dashed border-line2 after:absolute after:top-[-0.25rem] after:left-1/2 after:-ml-1 after:size-[0.4375rem] after:bg-acc after:content-['']"
             />
             <Labeled label={copy.appName}>
-              <WatchMakerTile provider={provider} />
+              <WatchMakerTile provider={provider} large />
             </Labeled>
           </div>
           <DialogTitle className="px-(--space-10) pt-(--space-4_5) text-center text-[1.3125rem] leading-[1.25] font-semibold tracking-normal normal-case [text-wrap:balance]">

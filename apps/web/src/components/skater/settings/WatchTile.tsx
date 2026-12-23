@@ -5,13 +5,13 @@ import { WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { StravaMark } from './brandMarks';
 
 /**
- * The marks a connected-account row and the explainer draw at the size of a maker's app tile
- * (88 px, the boards' size for Garmin Connect's tile):
+ * The tiles Strava and a watch maker are drawn as, a pair wherever they meet. They are the only mark
+ * either has here, the same in every state, for everyone: a row that is still coming dims its words,
+ * never its tile (the founder's ruling).
  *
  * - **A maker's own tile**, its file from `assets/brands/` whole and unaltered, the rounded corners
  *   drawn into it.
- * - **Strava's square**, square-cornered and ruled like every account mark, with Strava's own mark
- *   scaled whole in its middle: the founder's ruling that Strava matches the maker's tile.
+ * - **Strava's**, its white mark whole on its own orange, with the maker's tile's corners.
  * - **Gli's own**, for the explainer's pair: the white logo on the app icon's ground.
  */
 
@@ -19,27 +19,37 @@ const MAKER_TILES: Record<WatchMakerId, string> = {
   garmin: garminConnectTile,
 };
 
-/** The tile size, in rem (88 px). */
-const TILE = 'size-[5.5rem]';
+/** A tile's size (44 px), in Settings' rows and on the report sheet. */
+const TILE = 'size-11';
+/** The explainer's pair, which stands alone over its words (88 px). */
+const TILE_LARGE = 'size-22';
 
-export function WatchMakerTile({ provider }: { provider: WatchMakerId }) {
+export function WatchMakerTile({
+  provider,
+  large = false,
+}: {
+  provider: WatchMakerId;
+  /** The explainer's size. */
+  large?: boolean;
+}) {
   return (
     <img
       src={MAKER_TILES[provider]}
       alt={WATCH_SCREEN_COPY[provider].appPlain}
       data-slot="watch-tile"
-      className={`${TILE} block flex-none`}
+      className={`${large ? TILE_LARGE : TILE} block flex-none`}
     />
   );
 }
 
+/** Its corners are the maker's tile's own, by proportion: 75 of that file's 480 px. */
 export function StravaTile() {
   return (
     <span
       data-slot="strava-tile"
-      className={`${TILE} flex flex-none items-center justify-center border border-solid border-line2`}
+      className={`${TILE} flex flex-none items-center justify-center rounded-[15.625%] bg-[#FC5200]`}
     >
-      <StravaMark width={26} height={37} />
+      <StravaMark height={26} />
     </span>
   );
 }
@@ -49,7 +59,7 @@ export function GliTile() {
   return (
     <span
       data-slot="gli-tile"
-      className={`${TILE} flex flex-none items-center justify-center rounded-[1.25rem] bg-[#0B1016]`}
+      className={`${TILE_LARGE} flex flex-none items-center justify-center rounded-[1.25rem] bg-[#0B1016]`}
     >
       <img src={logoWhite} alt="Gli" className="h-[1.6rem] w-auto" />
     </span>

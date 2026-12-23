@@ -90,6 +90,7 @@ import { useInstrumentHeld } from './instrumentLease';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
+import { SHEET_FRAME } from './sheetFrame';
 import { SheetContainerProvider } from './sheetSlots';
 
 /**
@@ -159,6 +160,7 @@ describe('HazardSheetFrame', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Report a hazard' });
     expect(within(dialog).getAllByText('Mascoma Lake').length).toBeGreaterThan(0);
     expect(within(dialog).getByText('hazard questions')).toBeInTheDocument();
+    expect(dialog).toHaveClass(...SHEET_FRAME.split(' '));
     expect(h.flow).toMatchObject({ waterBodyId: 'mascoma', stacked: false, onClose });
     await waitFor(() => expect(instrumentOf().loaded).toBe(true));
 

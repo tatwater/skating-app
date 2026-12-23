@@ -34,8 +34,8 @@ import {
   accidentInstant,
   movedWithEnd,
   patchAccident,
-  startOnAccident,
   togglePick,
+  withoutAccident,
 } from './accidentModel';
 import { SheetChip } from './SheetChip';
 import { SheetHint, StatusSquare, SubLabel } from './SheetPanel';
@@ -86,20 +86,15 @@ export function AccidentPanel(props: AccidentPanelProps) {
 export function AccidentRow({
   onAdd,
   pinStays = false,
-  className,
 }: {
   onAdd: () => void;
   /** The section was taken off after its spot went on the map. */
   pinStays?: boolean;
-  className?: string;
 }) {
   return (
     <div
       data-slot="accident-row"
-      className={cn(
-        'flex flex-col justify-center border-0 border-b border-solid border-line',
-        className,
-      )}
+      className="flex flex-col justify-center border-0 border-b border-solid border-line"
     >
       <div className="flex min-h-11 items-center gap-(--space-3)">
         <span className="min-w-0 flex-1 text-row leading-body text-fg1">
@@ -119,31 +114,6 @@ export function AccidentRow({
           <SheetHint>{ACCIDENT_WEB_WORDS.pinStays}</SheetHint>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** On *Which lake?*, once it's on: the 911 line, which can't wait for a lake. The rest follows one. */
-export function AccidentStarted({ onRemove }: { onRemove: () => void }) {
-  return (
-    <div
-      data-slot="accident-started"
-      className="flex flex-col gap-(--space-2_5) border-0 border-s-(length:--stroke-note) border-solid border-warn ps-(--space-3)"
-    >
-      <div className="flex items-center gap-(--space-3)">
-        <span className="min-w-0 flex-1 text-row leading-body font-semibold text-fg">
-          {ACCIDENT_QUESTIONS.row}
-        </span>
-        <Button
-          size="xs"
-          data-attr="accident-remove"
-          aria-label={`${ACCIDENT_QUESTIONS.remove}: ${ACCIDENT_QUESTIONS.row}`}
-          onClick={onRemove}
-        >
-          {ACCIDENT_QUESTIONS.remove}
-        </Button>
-      </div>
-      <Emergency />
     </div>
   );
 }
@@ -212,7 +182,7 @@ function AccidentSection({
             onClick={() =>
               setReport((r) => ({
                 ...dropUnsentSpot(r),
-                sheet: startOnAccident(r.sheet, false),
+                sheet: withoutAccident(r.sheet),
               }))
             }
           >

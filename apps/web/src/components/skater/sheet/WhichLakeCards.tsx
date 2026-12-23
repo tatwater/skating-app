@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCamera, faImage, faRoute } from '@fortawesome/sharp-light-svg-icons';
+import { faCamera, faImage, faMagnifyingGlass, faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { type ReactNode, useRef, useState } from 'react';
 import { Badge } from '@/components/kit/badge';
@@ -12,8 +12,8 @@ const QUICK_START = 'Quick start';
 
 /**
  * The *Which lake?* step (5.2/5.3, 5.17), headed **Quick start** for everyone: until a Report has its
- * lake, the instrument is two ways in that answer it from what the author already has, and a search
- * under them. A second Report's page says which one it is (*Report 2*) over the heading.
+ * lake, the instrument is three ways to answer it, each its own card: two from what the author
+ * already has, and a search under them. A second Report's page says which one it is (*Report 2*) over the heading.
  *
  * - **From your devices** — the `watch` slot fills the card (a connected watch's skates, the prompt to
  *   connect one, or that it's coming soon). The GPX import is the card's own foot, not the slot's, so
@@ -21,10 +21,12 @@ const QUICK_START = 'Quick start';
  *   behind the `gpx-import` flag (D239, D240): flag off, it stands inert and says so.
  * - **From your photos** — a photo taken on the water picks its lake (the sort is the second
  *   half's); today the photos land on the Post and the lake is still asked.
+ * - **From a search** — the lake by its name, for when neither has it: the full width, under both.
  *
- * Side by side, the cards take about two thirds of the pane's height, the search directly under them
- * (Review 4). Where the pane is too narrow for two (a phone, a tablet), they stack, each as tall as it
- * needs, and the pane scrolls.
+ * Side by side, the first two take what the search's card leaves, up to two thirds of the pane's
+ * height (Review 4), and never less than what they hold needs. Their height is the pane's alone, so
+ * it stays put when the search finds something: its card grows downward and the pane scrolls. Where
+ * the pane is too narrow for two (a phone, a tablet), all three stack, each as tall as it needs.
  * Props only; `ReportSheet` wires it.
  */
 export function WhichLakeCards({
@@ -35,7 +37,6 @@ export function WhichLakeCards({
   onPhotos,
   googlePhotos,
   search,
-  accident,
   watch,
   headingId,
 }: {
@@ -49,10 +50,8 @@ export function WhichLakeCards({
   onPhotos: (files: File[]) => void;
   /** The Google Photos button, when mounted. */
   googlePhotos?: ReactNode;
-  /** The lake search, under the cards. */
+  /** The lake search, the third card's body. */
   search: ReactNode;
-  /** *Someone went through the ice*, under the search: the general door's way to that section. */
-  accident?: ReactNode;
   /** The heading's id, so the pane around it can take its name from it. */
   headingId?: string;
   /** What fills the first card, when the slot is mounted. */
@@ -111,7 +110,10 @@ export function WhichLakeCards({
           {QUICK_START}
         </h2>
       </div>
-      <div className="grid shrink-0 grid-cols-1 gap-(--space-2_5) @min-[40rem]/which-lake:h-2/3 @min-[40rem]/which-lake:min-h-0 @min-[40rem]/which-lake:shrink @min-[40rem]/which-lake:grid-cols-2 @min-[40rem]/which-lake:gap-(--space-6)">
+      {/* 15rem is the heading, the search's card at rest and the gaps between; the least the
+          two need is the watch prompt over the GPX line, which is less as they widen: the
+          card's own line stops wrapping, then the GPX button joins its words. */}
+      <div className="grid shrink-0 grid-cols-1 gap-(--space-6) max-md:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-15rem)] @min-[40rem]/which-lake:min-h-[22.875rem] @min-[46rem]/which-lake:min-h-[21.875rem] @min-[50rem]/which-lake:min-h-[19.375rem] @min-[40rem]/which-lake:grid-cols-2">
         <Card
           icon={faRoute}
           title={WATCH_CARD_WORDS.title}
@@ -124,8 +126,14 @@ export function WhichLakeCards({
           <PhotoDrop busy={photosBusy} onPhotos={onPhotos} googlePhotos={googlePhotos} />
         </Card>
       </div>
-      {search}
-      {accident}
+      <Card
+        icon={faMagnifyingGlass}
+        title="From a search"
+        sub="Find any lake we track by name"
+        className="shrink-0"
+      >
+        <div className="border-0 border-t border-solid border-line pt-(--space-3)">{search}</div>
+      </Card>
     </div>
   );
 }
@@ -137,17 +145,22 @@ function Card({
   sub,
   children,
   foot,
+  className,
 }: {
   icon: typeof faRoute;
   title: string;
   sub: string;
   children?: ReactNode;
   foot?: ReactNode;
+  className?: string;
 }) {
   return (
     <section
       aria-label={title}
-      className="flex min-h-0 flex-col gap-(--space-4) border border-solid border-line2 p-(--space-5)"
+      className={cn(
+        'flex min-h-0 flex-col gap-(--space-4) border border-solid border-line2 p-(--space-5)',
+        className,
+      )}
     >
       <div className="flex items-start gap-(--space-3_5)">
         <span className="flex size-9 shrink-0 items-center justify-center bg-fg1 text-bg">

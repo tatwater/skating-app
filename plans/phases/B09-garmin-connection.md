@@ -1370,3 +1370,50 @@ differs, this section is current.
   draft's photos, leaving the page with them now asks first, as leaving unsaved words does.
 - **A GPX file dropped on *Drop a GPX file* went nowhere.** Only the button took it. The whole line does
   now, and a refusal reads across the card under it.
+
+## §27 — One mark per brand, and a card for the search (B09-8)
+
+Built on `b09-8-tiles-and-search-card` (2026-12-23), from the founder's look at §26. Web screens
+and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24 and §26
+differ, this section is current; so it is for §1's line that the *Coming soon* rows stay as they were.
+
+**What changed.**
+
+- **One mark per brand, whatever the person's state.** Settings' two rows draw a Strava tile and
+  Garmin Connect's tile for everyone, coming soon included, and the waiting row is named *Garmin
+  Connect™* like the open one. A coming-soon row dims its words, never its tile. The small Garmin
+  wordmark and the ruled box it sat in are gone from the repo.
+- **The two tiles are a pair, at 44 px.** Strava's is filled now, its mark in white on its orange with
+  the Garmin tile's corners, where it was an outlined square (`apps/web/src/assets/brands/README.md`).
+  Each stands level with its row's name and state. The explainer before Garmin's sign-in keeps its
+  larger pair.
+- **The watch box on *Quick start* has one layout:** the tile and *Garmin Connect™* side by side, a line
+  under them, then *Connect*. *Garmin import coming soon* is the same without the button. It no longer
+  turns on its side in a short window; its gaps close up instead.
+- **The search is a third card**, *From a search*, full width under the other two, with their icon
+  square, heading and line, and *Search by lake name…* in the field. All three stack on a narrow pane,
+  evenly spaced.
+- **_Someone went through the ice_ is not on *Quick start*** (D503; the founder's ruling, 2026-12-23). A
+  row for it had come in under the search. It is asked in the form alone, under *How was it?*, and the
+  lake page's own button still opens the sheet on that section, the 911 line in view.
+- **The report sheet covers the top bar.** Its window has one gap above and below, 20 px, where its top
+  edge used to clear the bar; the sides are as they were, and a phone still gives it the whole screen.
+  The hazard sheet opened from a lake's page sits in the same window (`sheetFrame.ts`), so it moved too.
+- **Copy.** *Activities you recorded on lakes we track*; *Disconnect in Settings anytime*, since the
+  explainer also opens over the report sheet.
+
+**What the build found.**
+
+- **The list had to stop pushing the page around.** The two cards were a share of the pane that shrank
+  for whatever was under them, so each letter typed would have resized them. Their height now comes
+  from the pane alone. The search's card grows once, at the second letter, to the height of a full
+  list, and keeps it however many lakes match; the page scrolls once to bring it into view. Each
+  result is one line: long names shorten, the state never does.
+- **Three cards need about 610 px of pane.** With the taller window all of them are in view at
+  1280 × 720 and at 1440 × 700. In a shorter one (a 1366 × 768 laptop under its browser's bars) the pane
+  scrolls and the search's field sits at the fold, because the two cards never get shorter than the
+  watch prompt and the GPX line need.
+- **Opening the sheet could scroll past its heading.** It starts in the search's field, now the last
+  thing on the page. It still does, without scrolling to it.
+- **The example skate from another sport was already a cross-country ski** in the tests, so nothing
+  there changed.

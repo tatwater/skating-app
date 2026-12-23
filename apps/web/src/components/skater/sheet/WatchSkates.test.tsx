@@ -458,8 +458,10 @@ describe('WatchSkates (the slot)', () => {
     h.answers.set('connections:status', { ...connected, connected: false, ...over });
     mount();
     expect(screen.getByText(SOON)).toBeVisible();
-    expect(screen.getByRole('img', { name: 'Garmin' })).toBeVisible();
-    expect(screen.queryByRole('img', { name: 'Garmin Connect' })).toBeNull();
+    // The prompt's own tile and name, without its button.
+    expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeVisible();
+    expect(screen.getByText('Garmin Connect™')).toBeVisible();
+    expect(screen.queryByText(PROMPT)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });
 
