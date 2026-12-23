@@ -269,7 +269,14 @@ export function CommentThread({
 }
 
 /** Container: reads the thread for a report and wires create/edit/remove + flag/moderate. */
-export function Comments({ reportId }: { reportId: string }) {
+export function Comments({
+  reportId,
+  note,
+}: {
+  reportId: string;
+  /** Said over the box to someone who may write in it (`ACCIDENT_COMMENT_NOTE`). */
+  note?: string | undefined;
+}) {
   const rid = reportId as Id<'reports'>;
   const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
   const me = useQuery(api.profiles.current, {});
@@ -290,6 +297,7 @@ export function Comments({ reportId }: { reportId: string }) {
       <Text color="foregroundMuted" fontSize={11} letterSpacing={1.5} textTransform="uppercase">
         Comments
       </Text>
+      {note !== undefined && canComment ? <Text color="foregroundMuted">{note}</Text> : null}
       <CommentThread
         // Unknown is never "none" (B07-2).
         nodes={nodes}

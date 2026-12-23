@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  ACCIDENT_QUESTIONS,
   deselectEveryPlace,
   humanizeEnum,
   ICE_TYPES,
@@ -44,6 +45,7 @@ import {
   sheetAudience,
   sheetAudienceChoices,
   sheetReducer,
+  sheetThinIce,
   sightingAllowedFrom,
   sightingsMakePins,
   THIN_ICE_QUESTIONS,
@@ -57,6 +59,7 @@ import { Textarea } from '@/components/kit/textarea';
 import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { AccessPanel } from './AccessPanel';
+import { AccidentPanel, type AccidentPanelProps } from './AccidentPanel';
 import { EndTimePanel } from './EndTimePanel';
 import { HazardsPanel } from './HazardsPanel';
 import { ChipRow, SheetChip } from './SheetChip';
@@ -82,12 +85,15 @@ export function ReportPanels({
   body,
   gaps,
   editing,
+  accident,
 }: {
   report: SheetReport;
   /** The Report's lake, read once by the console and handed down (one body, one subscription set). */
   body: SheetBody | null;
   gaps: SectionProps['gaps'];
   editing: boolean;
+  /** What the accident section needs from the sheet around it (D503). */
+  accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'lead' | 'canPin'>;
 }) {
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const id = report.id;
@@ -113,6 +119,13 @@ export function ReportPanels({
   return (
     <div data-slot="sheet-sections" className="flex flex-col">
       <HowWasIt {...props} />
+      <AccidentPanel
+        report={report}
+        setReport={setReport}
+        dispatch={dispatch}
+        timeZone={timeZone}
+        {...accident}
+      />
       <ObservedFromPanel {...props} />
       <EndTimePanel {...props} />
       <IceAndSurface {...props} />
@@ -159,10 +172,11 @@ export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
 }
 
 /**
- * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D502): the other two are drawn
- * unavailable with the reason under them, and what will be posted is what is lit. The author's own
- * answer stays in the sheet, so correcting the reading gives it back. *How good it was* is theirs
- * whatever the thickness.
+ * *Who is it for?* With nothing over 2″ it is *Experienced only* or *Don't go* (D502), and after
+ * someone went through it is anything but *Beginner friendly* (D503): the rest are drawn unavailable
+ * with the reason under them, and what will be posted is what is lit. The author's own answer stays
+ * in the sheet, so correcting the reading (or taking the section off) gives it back. *How good it
+ * was* is theirs whatever the ice did.
  */
 function Audience({
   sheet,
@@ -190,6 +204,9 @@ function Audience({
     );
   }
   const audience = sheetAudience(sheet);
+  // Thin ice all over holds it tighter than an accident does, so where both are true it says why.
+  const byThickness = sheetThinIce(sheet)?.throughout === true;
+  const reason = byThickness ? THIN_ICE_QUESTIONS.audience : ACCIDENT_QUESTIONS.audience;
   return (
     <div className="flex flex-col gap-(--space-2)">
       <div className="flex flex-wrap gap-(--space-1_5)">
@@ -201,14 +218,18 @@ function Audience({
               label={SUITABILITY_LABELS[s]}
               {...(lit ? { tier: 'solid' as const } : {})}
               {...(choices.includes(s) ? {} : { unavailable: true, describedBy: reasonId })}
-              // *Experienced only* is where it rests, so only *Don't go* can be taken back.
-              onClick={() => (lit && s === 'dont_go' ? deselect(s) : select(s))}
+              // On thin ice *Experienced only* is where it rests, so only *Don't go* can be taken
+              // back. After an accident nothing is assumed, and each answer goes as it came.
+              onClick={() => {
+                if (!lit || (byThickness && s !== 'dont_go')) return select(s);
+                for (const own of selectedValues(sheet, 'suitability')) deselect(own);
+              }}
             />
           );
         })}
       </div>
       <p id={reasonId} className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
-        {THIN_ICE_QUESTIONS.audience}
+        {reason}
       </p>
     </div>
   );

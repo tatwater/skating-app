@@ -14,8 +14,8 @@ import {
   type ThinIceContext,
 } from '@skating/core';
 import { useId } from 'react';
-import { SheetChip } from './SheetChip';
-import { SheetHint, SubLabel } from './SheetPanel';
+import { AnswerRow } from './AnswerRow';
+import { SheetHint } from './SheetPanel';
 
 /**
  * The questions asked under 2″ (D502): how far they went, with what, and with whom. Every one can be
@@ -86,38 +86,5 @@ export function ThinIceQuestions({
         onPick={(o) => set({ company: context.company === o ? undefined : o })}
       />
     </section>
-  );
-}
-
-/** One question and its chips, named for a reader as a group. */
-function AnswerRow<T extends string>({
-  question,
-  options,
-  labels,
-  chosen,
-  onPick,
-}: {
-  question: string;
-  options: readonly T[];
-  labels: Record<T, string>;
-  chosen: (option: T) => boolean;
-  onPick: (option: T) => void;
-}) {
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset's own box and legend fight the chip row.
-    <div role="group" aria-label={question} className="flex flex-col gap-2">
-      <SubLabel>{question}</SubLabel>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((option) => (
-          <SheetChip
-            key={option}
-            compact
-            label={labels[option]}
-            {...(chosen(option) ? { tier: 'solid' as const } : {})}
-            onClick={() => onPick(option)}
-          />
-        ))}
-      </div>
-    </div>
   );
 }

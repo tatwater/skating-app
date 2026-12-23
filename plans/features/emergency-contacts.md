@@ -196,7 +196,7 @@ ice that stranded you.
 
 ### The app may not open at all without signal
 
-**Written up on its own in [`opens-without-signal.md`](./opens-without-signal.md)** (2026-12-22), with the
+**Written up on its own in [`mobile-opens-offline.md`](./mobile-opens-offline.md)** (2026-12-22), with the
 check to run and the likely fix. The founder will test it once the app on their phone is current.
 
 `resolveEntryRoute` answers `loading` until the profile arrives from the server, and

@@ -158,6 +158,10 @@ const BODY_GROUP_BY_VERB: Readonly<Record<string, BodyHistoryGroup>> = {
   // What skaters posted, and the flags on it (`author_delete`, `erase` and `overturn_verdict` by
   // their target: `CONTENT_VERBS`).
   purge_photo: 'record',
+  clear_rescue_words: 'record',
+  hide_from_strip: 'record',
+  show_accident_outcome: 'record',
+  hide_accident_outcome: 'record',
   leave_hidden: 'record',
   resolve_flag: 'record',
   dismiss_flag: 'record',
@@ -188,6 +192,10 @@ const PERSON_GROUP_BY_VERB: Readonly<Record<string, PersonHistoryGroup>> = {
   overturn_verdict: 'record',
   erase: 'record',
   purge_photo: 'record',
+  clear_rescue_words: 'record',
+  hide_from_strip: 'record',
+  show_accident_outcome: 'record',
+  hide_accident_outcome: 'record',
   leave_hidden: 'record',
   resolve_flag: 'record',
   dismiss_flag: 'record',

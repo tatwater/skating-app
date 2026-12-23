@@ -84,9 +84,10 @@ export function ReportCard({
 }: ReportCardProps) {
   const card = buildFeedCardView(report, now);
   const link = navLinkProps(href, () => onOpen());
-  // The label stands in for everything inside the link, so the thin-ice mark is said in it too.
+  // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
+    card.accidentLabel,
     card.thinIceLabel,
   ]
     .filter((part) => part !== null)
@@ -273,9 +274,9 @@ function BlockBody({
   credit: string | undefined;
 }) {
   const secondary = hideBody ? null : card.locationSecondary;
-  const skated =
+  const howLong =
     card.durationLabel !== null
-      ? `Skated ${card.durationLabel}`
+      ? `On the ice ${card.durationLabel}`
       : report.observedFrom === 'shore'
         ? 'Watched from shore'
         : null;
@@ -295,13 +296,13 @@ function BlockBody({
         {showAuthor ? (
           <span className="flex items-center gap-(--space-2) text-assist text-fg2">
             <Byline card={card} credit={credit} compact />
-            {card.durationLabel !== null && <span>· skated {card.durationLabel}</span>}
+            {card.durationLabel !== null && <span>· on the ice {card.durationLabel}</span>}
           </span>
         ) : (
           // One run of text, as the row's place line: a narrow column wraps it, never clips it.
-          <span data-slot="report-skated" className="text-assist text-fg2">
-            {skated}
-            {skated !== null && (credit?.trim() ?? '') !== '' && ' · '}
+          <span data-slot="report-time-on-ice" className="text-assist text-fg2">
+            {howLong}
+            {howLong !== null && (credit?.trim() ?? '') !== '' && ' · '}
             <DeviceCredit credit={credit} lead="recordedOn" />
           </span>
         )}

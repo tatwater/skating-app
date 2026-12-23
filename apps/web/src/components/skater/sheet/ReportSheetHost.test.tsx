@@ -1,4 +1,4 @@
-import { type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
+import { accidentSheet, type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -8,10 +8,13 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
 import {
   bindSheetOwner,
+  getSheet,
   getSheetAttempt,
   setSheet,
   setSheetAttempt,
@@ -92,11 +95,14 @@ vi.mock('./ReportSheet', async (importOriginal) => {
       post,
       exits,
       leaveAsked,
+      accidentAt,
     }: {
       leaveAsked?: boolean;
+      accidentAt?: string | null;
       post: PostSheet;
       exits: {
         onClose: () => void;
+        onSaveForLater: () => void;
         onDiscard: () => void;
         onDone: (id: string) => void;
         onAsking: (asking: boolean) => void;
@@ -107,9 +113,13 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         data-draft={post.draftId}
         data-mode={post.mode.kind}
         data-leave-asked={leaveAsked ? '' : undefined}
+        data-accident-at={accidentAt ?? undefined}
       >
         <button type="button" onClick={exits.onClose}>
           Close
+        </button>
+        <button type="button" onClick={exits.onSaveForLater}>
+          Save for later
         </button>
         <button type="button" onClick={exits.onDiscard}>
           Discard
@@ -133,7 +143,8 @@ function browserAt(url: string) {
   return createBrowserHistory();
 }
 
-function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
+/** `reload`: the browser's own entry as the page left it, its state with it, as a reload finds it. */
+function renderAt(url: string, kind: 'memory' | 'browser' | 'reload' = 'memory') {
   const root = createRootRoute({
     validateSearch: skaterRootSearchSchema,
     component: () => (
@@ -151,7 +162,12 @@ function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
       page('/latest', 'Latest'),
       page('/report/$id', 'The report'),
     ]),
-    history: kind === 'memory' ? createMemoryHistory({ initialEntries: [url] }) : browserAt(url),
+    history:
+      kind === 'memory'
+        ? createMemoryHistory({ initialEntries: [url] })
+        : kind === 'browser'
+          ? browserAt(url)
+          : createBrowserHistory(),
   });
   render(<RouterProvider router={router} />);
   return router;
@@ -835,4 +851,170 @@ describe('abandonment', () => {
     expect(getSheetAttempt()).toBeNull();
     bindSheetOwner('user_1');
   });
+});
+
+describe('Someone went through the ice, as the door (D503)', () => {
+  const door = '/?post=new&postBody=b1&postAccident=true';
+  const accidentDoor = () =>
+    h.openWebDoor.mockImplementation(async (_c, params: { body?: string; accident?: true }) => {
+      const sheet = freshSheet(params.body);
+      return params.accident
+        ? {
+            ...sheet,
+            reports: sheet.reports.map((r) => ({
+              ...r,
+              sheet: accidentSheet(Date.now(), r.sheet.waterBodyId),
+            })),
+          }
+        : sheet;
+    });
+  const added = () => h.capture.mock.calls.filter((c) => c[0] === 'accident_section_added');
+  const sheet = () => screen.getByTestId('sheet');
+
+  it('opens a new report at that section, and counts where from', async () => {
+    accidentDoor();
+    renderAt(door);
+    await waitFor(() =>
+      expect(sheet()).toHaveAttribute('data-accident-at', getSheet()?.reports[0]?.id),
+    );
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b1', accident: true });
+    expect(added()).toEqual([['accident_section_added', { entry: 'water_body' }]]);
+  });
+
+  it('joins a report already being written, which keeps everything, and says so', async () => {
+    accidentDoor();
+    const kept = { ...freshSheet('b1'), title: 'A long day', dirty: true };
+    setSheet(kept);
+    renderAt(door);
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.joined }));
+    expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'A long day' });
+    expect(getSheet()?.reports).toHaveLength(1);
+    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
+    expect(sheet()).toHaveAttribute('data-accident-at', kept.reports[0]?.id);
+  });
+
+  it('joins one a reload brings back', async () => {
+    accidentDoor();
+    const kept = { ...freshSheet('b1'), title: 'Half written', dirty: true };
+    setSheet(kept);
+    await whenSheetPhotosSettled();
+    reloadPage('user_1');
+    renderAt(door);
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.joined }));
+    expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'Half written' });
+    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
+  });
+
+  it('is answered once: a reload doesn’t put back a section taken out, or a lake changed since', async () => {
+    accidentDoor();
+    renderAt(door, 'browser');
+    await screen.findByTestId('sheet');
+    // They picked the wrong lake, and nobody went in after all.
+    act(() =>
+      updateSheet((post) => ({
+        ...freshSheet('b2'),
+        draftId: post.draftId,
+        title: 'A quiet day',
+        dirty: true,
+      })),
+    );
+    await act(() => whenSheetPhotosSettled());
+    cleanup();
+    reloadPage('user_1');
+    renderAt(door, 'reload');
+    await screen.findByTestId('sheet');
+    await act(async () => {});
+    expect(getSheet()).toMatchObject({ title: 'A quiet day' });
+    expect(getSheet()?.reports).toHaveLength(1);
+    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toBeUndefined();
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('a reload still opens at the section while it’s there', async () => {
+    accidentDoor();
+    renderAt(door, 'browser');
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((post) => ({ ...post, title: 'Half written', dirty: true })));
+    await act(() => whenSheetPhotosSettled());
+    cleanup();
+    reloadPage('user_1');
+    renderAt(door, 'reload');
+    await waitFor(() =>
+      expect(sheet()).toHaveAttribute('data-accident-at', getSheet()?.reports[0]?.id),
+    );
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('goes to the section that’s there already, with nothing to say', async () => {
+    accidentDoor();
+    const base = freshSheet('b1');
+    setSheet({
+      ...base,
+      dirty: true,
+      reports: base.reports.map((r) => ({ ...r, sheet: accidentSheet(Date.now(), 'b1') })),
+    });
+    renderAt(door);
+    await waitFor(() => expect(sheet()).toHaveAttribute('data-accident-at', base.reports[0]?.id));
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(added()).toEqual([]);
+  });
+});
+
+describe('Save it for later (D503)', () => {
+  const told = () => ({ ...freshSheet('b1'), title: 'Tell it tomorrow', dirty: true });
+  const settled = async () => {
+    await screen.findByTestId('sheet');
+    await act(() => whenSheetPhotosSettled());
+  };
+
+  it('closes, says where the draft is, and New report brings it back', async () => {
+    const kept = told();
+    setSheet(kept);
+    const router = renderAt('/?post=new');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+    expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.saved });
+    await act(() => router.navigate({ to: '/latest', search: { post: 'new' } } as never));
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
+  });
+
+  it('outlives an edit of another report, saved or thrown away', async () => {
+    h.openWebDoor.mockImplementation(async (_c, params: { edit?: string }) => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: params.edit },
+    }));
+    const kept = told();
+    setSheet(kept);
+    const router = renderAt('/?post=new');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+    for (const leave of ['Discard', 'Done']) {
+      await act(() => router.navigate({ to: '/', search: { post: 'r1' } } as never));
+      await waitFor(() => expect(sheetMode()).toBe('edit'));
+      fireEvent.click(screen.getByRole('button', { name: leave }));
+      await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+    }
+    expect(h.capture.mock.calls.some((c) => c[0] === 'report_sheet_abandoned')).toBe(false);
+    await act(() => router.navigate({ to: '/', search: { post: 'new' } } as never));
+    await waitFor(() =>
+      expect(screen.getByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId),
+    );
+  });
+
+  it('promises nothing when this browser wouldn’t keep it: the leave asks instead', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    setSheet(told());
+    renderAt('/?post=new');
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    expect(h.toast).not.toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.saved });
+    vi.restoreAllMocks();
+  });
+
+  const sheetMode = () => screen.queryByTestId('sheet')?.getAttribute('data-mode');
 });

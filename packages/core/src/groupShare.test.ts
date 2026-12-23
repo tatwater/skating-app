@@ -11,7 +11,6 @@ import {
   groupShareSubject,
   holdsShareSlot,
   listWords,
-  possessive,
   type ShareGroupCandidate,
   shareGroupsFor,
   sharerFirstName,
@@ -20,6 +19,7 @@ import {
   stateWords,
   trackMiles,
 } from './groupShare';
+import { possessive } from './profile';
 
 describe('the window and the day', () => {
   test('a share waits ten minutes', () => {

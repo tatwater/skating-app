@@ -325,3 +325,28 @@ describe('DeleteComment', () => {
     expect(screen.getByRole('button', { name: /Delete comment/ })).toBeEnabled();
   });
 });
+
+describe('a note over the box (D503)', () => {
+  const view = (viewer: { displayName: string; username: string } | null) => (
+    <CommentThreadView
+      nodes={NODES}
+      viewer={viewer as never}
+      note="Read this first."
+      now={now}
+      onCreate={vi.fn()}
+      onEdit={vi.fn()}
+      onRemove={vi.fn()}
+    />
+  );
+
+  it('is read by someone about to write, once, and not by someone who can’t', () => {
+    const { rerender } = render(view(author('Pat Lacasse')));
+    const note = screen.getByText('Read this first.');
+    expect(
+      note.compareDocumentPosition(screen.getByPlaceholderText('Add a comment…')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    rerender(view(null));
+    expect(screen.queryByText('Read this first.')).toBeNull();
+  });
+});

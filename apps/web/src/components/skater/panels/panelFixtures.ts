@@ -59,7 +59,7 @@ export const HAZARD_THIN: HazardPanelData = {
 export const REPORT_PAT: ReportPanelData = {
   reportId: 'r1',
   title: 'Mascoma South',
-  when: 'Today · off the ice 11:40 AM · skated 2h',
+  when: 'Today · off the ice 11:40 AM · on the ice 2h',
   author: { displayName: 'Pat Lacasse', username: 'placasse' },
   authorBlocked: false,
   claims: {
@@ -100,7 +100,7 @@ export const REPORT_THIN: ReportPanelData = {
   ...REPORT_PAT,
   reportId: 'r7',
   title: 'Crystal Lake',
-  when: 'Today · off the ice 10:05 AM · skated 40m',
+  when: 'Today · off the ice 10:05 AM · on the ice 40m',
   author: { displayName: 'Ana Morales', username: 'amorales' },
   claims: {
     suitabilityLabel: 'Experienced only',

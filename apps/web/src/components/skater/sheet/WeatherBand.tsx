@@ -100,7 +100,7 @@ export function WeatherBand({
         })}
       </ul>
       <div className="flex h-8 items-center gap-3 border-border border-t px-4 font-mono text-[10.5px]">
-        <span className="text-foreground-muted uppercase tracking-[0.1em]">While you skated</span>
+        <span className="text-foreground-muted uppercase tracking-[0.1em]">While you were out</span>
         <span className="text-foreground text-[11px]">{summary.temperature}</span>
         {summary.wind ? <span className="text-foreground text-[11px]">{summary.wind}</span> : null}
         <span className="text-foreground text-[11px]">{summary.sky}</span>

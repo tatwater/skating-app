@@ -19,8 +19,10 @@ import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
+import { accidentCandidateIds, accidentSpotOf } from '../../lib/accidentPin';
 import { getTrack } from '../../lib/draftStore';
 import { HazardBundlePrompt } from '../HazardBundlePrompt';
+import { spotRow } from './AccidentSpot';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
@@ -110,6 +112,10 @@ export function HazardsSection({
   }, [passed, others, anchor]);
 
   const bundle = bundledIds(report);
+  // The accident's pin is the section's (D503), so it isn't asked about here. Keyed on the ids: its
+  // server one arrives with a flush, not with the sheet.
+  const spotKey = accidentCandidateIds(accidentSpotOf(sheet), spotRow(report)).join(',');
+  const exclude = useMemo(() => (spotKey === '' ? [] : spotKey.split(',')), [spotKey]);
   const onCandidates = useCallback(
     (ids: string[]) =>
       setReport(
@@ -166,6 +172,7 @@ export function HazardsSection({
           skateEndTime={end.ms}
           skateStartTime={sheet.scalars.skateStartTime}
           selectedIds={bundle}
+          exclude={exclude}
           onToggle={(hazardId, checked) =>
             setReport((r) => ({
               ...r,

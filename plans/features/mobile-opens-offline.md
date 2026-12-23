@@ -1,4 +1,4 @@
-# Opens without signal: the app starts, and the lake you're on is there
+# The phone app opens offline: it starts with no signal, and the lake you're on is there
 
 > **Feature — noted 2026-12-22, unscheduled.** The founder: come back to it after the mobile redesign,
 > since the app on their phone is far behind. It blocks the
@@ -22,6 +22,10 @@ signal gets nothing on the screen, for as long as there is no signal:
 So the map, on-ice mode and offline reports are all behind a door that needs signal. It should only
 happen from cold: an app that was already open when the signal went keeps its profile. A phone that
 died and restarted, or an app Android closed to save memory, is from cold.
+
+The *Report* tab waits on the same answer a second time, so opening the door isn't enough: until it is
+fixed there too, nobody can start a report from cold with no signal. That includes *Someone went through
+the ice* (D503), which is the one most likely to be written on a lake with no bars.
 
 **How to check** (a current build, on the Pixel, two minutes):
 

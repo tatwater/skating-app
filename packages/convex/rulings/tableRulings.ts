@@ -603,6 +603,7 @@ export const TABLE_RULINGS = {
   ),
 
   // ── Reports, hazards and the conversation ──────────────────────────────────────────────────────
+  accidentNotices: leave('what may lead Latest: rows that point at people’s reports'),
   reports: leave('a person’s report'),
   posts: leave('a person’s post'),
   contentRevisions: leave('a person’s earlier words'),

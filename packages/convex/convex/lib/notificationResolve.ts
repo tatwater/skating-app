@@ -36,6 +36,7 @@ import {
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { publicAuthor } from './authorView';
+import { lakeClock } from './lakeTimeZone';
 import { DOC_MAX } from './readBudget';
 
 // ── Payload parsing ──────────────────────────────────────────────────────────────────────────────
@@ -69,9 +70,16 @@ type ParsedPayload =
       /** Its other reports with the thin-ice warning, newest first (D502). */
       thinReportIds?: string[];
     }
+  | { kind: 'accident'; waterBodyId: string; reportId: string }
   | {
       kind: 'digest';
-      bodies: { waterBodyId: string; reportId: string; count: number; thinReportIds?: string[] }[];
+      bodies: {
+        waterBodyId: string;
+        reportId: string;
+        count: number;
+        thinReportIds?: string[];
+        accidentReportIds?: string[];
+      }[];
       totalCount: number;
     }
   | {
@@ -201,6 +209,9 @@ export function parsePayload(
           ? { thinReportIds: p.thinReportIds.filter(isString) }
           : {}),
       };
+    case 'accident_report':
+      if (!isString(p.waterBodyId) || !isString(p.reportId)) return null;
+      return { kind: 'accident', waterBodyId: p.waterBodyId, reportId: p.reportId };
     case 'nearby_report_digest': {
       if (!Array.isArray(p.bodies)) return null;
       const bodies: Extract<ParsedPayload, { kind: 'digest' }>['bodies'] = [];
@@ -213,6 +224,9 @@ export function parsePayload(
           count: isNumber(b.count) ? b.count : 1,
           ...(Array.isArray(b.thinReportIds)
             ? { thinReportIds: b.thinReportIds.filter(isString) }
+            : {}),
+          ...(Array.isArray(b.accidentReportIds)
+            ? { accidentReportIds: b.accidentReportIds.filter(isString) }
             : {}),
         });
       }
@@ -252,6 +266,7 @@ const LEFT_FOR_THE_LINES = 8 * DOC_MAX;
 /** A per-page document memo: each id is read once no matter how many rows reference it. */
 class Loader {
   private readonly memo = new Map<string, Promise<unknown>>();
+  private readonly clocks = new Map<string, Promise<string>>();
   private otherReports = 0;
   private reading: Promise<unknown> = Promise.resolve();
   constructor(private readonly ctx: QueryCtx) {}
@@ -276,6 +291,16 @@ class Loader {
       this.memo.set(key, pending);
     }
     return pending as Promise<Doc<T> | null>;
+  }
+
+  /** The clock on one lake (`lakeClock`), read once however many rows are about it. */
+  clockOf(waterBodyId: string): Promise<string> {
+    let pending = this.clocks.get(waterBodyId);
+    if (!pending) {
+      pending = this.get('waterBodies', waterBodyId).then((body) => lakeClock(this.ctx, body));
+      this.clocks.set(waterBodyId, pending);
+    }
+    return pending;
   }
 
   /**
@@ -338,6 +363,20 @@ async function thinIceFor(
     if (report?.moderationStatus !== 'visible') continue;
     const thinIce = thinIceOf(report.iceThickness);
     if (thinIce) return { thinIce };
+  }
+  return {};
+}
+
+/** `{ wentThrough }` when a digest lake's newest report, or one it names, is still of an accident (D503). */
+async function wentThroughFor(
+  load: Loader,
+  ids: { reportId: string; accidentReportIds?: readonly string[] },
+): Promise<{ wentThrough?: true }> {
+  for (const id of [ids.reportId, ...(ids.accidentReportIds ?? [])]) {
+    const report = id === ids.reportId ? await load.get('reports', id) : await load.otherReport(id);
+    if (report?.moderationStatus === 'visible' && report.accident !== undefined) {
+      return { wentThrough: true };
+    }
   }
   return {};
 }
@@ -474,6 +513,26 @@ async function resolveOne(
         ...(await thinIceFor(load, payload)),
       };
     }
+    case 'accident': {
+      const report = await load.get('reports', payload.reportId);
+      const accident = report?.accident;
+      return {
+        ...base,
+        type: 'accident_report',
+        // Taken down, or the section taken out: the row stays, and opens nothing.
+        target: {
+          id: payload.reportId,
+          available: report?.moderationStatus === 'visible' && accident !== undefined,
+        },
+        body: await bodyRef(load, payload.waterBodyId),
+        ...(report?.subAreaName !== undefined ? { subAreaName: report.subAreaName } : {}),
+        when: {
+          ...(accident?.at !== undefined ? { at: accident.at } : {}),
+          skateEndTime: report?.skateEndTime ?? row.createdAt,
+        },
+        timeZone: await load.clockOf(payload.waterBodyId),
+      };
+    }
     case 'digest': {
       const bodies: Extract<NotificationView, { type: 'nearby_report_digest' }>['bodies'] = [];
       for (const entry of payload.bodies) {
@@ -483,6 +542,7 @@ async function resolveOne(
           target: { id: entry.reportId, available: report?.moderationStatus === 'visible' },
           count: entry.count,
           ...(await thinIceFor(load, entry)),
+          ...(await wentThroughFor(load, entry)),
         });
       }
       return { ...base, type: 'nearby_report_digest', bodies, totalCount: payload.totalCount };

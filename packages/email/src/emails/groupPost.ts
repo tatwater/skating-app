@@ -1,7 +1,7 @@
 /**
  * **A post shared to a skating group** (B08 §8, §17; D446, D451): the light HUD variant, from "Pat
  * Skater via Gli" to the group, with replies to the skater. The whole post: its title and words
- * under the head, then one numbered section per lake in the order they were skated, each with its
+ * under the head, then one numbered section per lake in the order they were visited, each with its
  * own map, the skate's time, the author's calls, its facts, its photos and one link to that report.
  * The footer's caution stays (D3). Every block is left out when its data is absent, so a post with
  * no title, words, track or photos still reads whole.
@@ -10,10 +10,26 @@
  * the author's words and photos; what that means is said once, above the footer; and the inbox
  * preview leads with it, because many people never open the email. The subject stays the author's,
  * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off.
+ *
+ * **Someone went through the ice** (D503): the same email, with *What happened* added first in that
+ * lake's section and the inbox preview leading with it. Nothing else about the email changes, so a report
+ * with a track, photos and readings keeps them all. The words are core's (`accident.ts`): who of them went
+ * through, where and when. What thin ice means is said above the footer as on any thin-ice report, since
+ * the ice was thin enough to go through whether or not anybody measured it. How anyone is never reaches
+ * this data ({@link GroupPostSection.accident} refuses it), even where a moderator lets the report show it:
+ * an email can't be taken back.
  */
 
 import {
+  ACCIDENT_WHO,
+  type Accident,
+  type AccidentWho,
+  accidentShareBlock,
+  accidentWent,
+  accidentWhen,
+  endIsAccidentTime,
   listWords,
+  type ObservedFrom,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
@@ -24,9 +40,10 @@ import {
   type ThinIce,
   thinIceLead,
 } from '@skating/core';
-import type { HudAside, HudBlock, HudFact, HudSpec, HudThumb } from '../hud/spec';
+import type { HudAside, HudFact, HudSpec, HudThumb } from '../hud/spec';
 
 type Content = Omit<HudSpec, 'ref' | 'dev'>;
+type Block = HudSpec['blocks'][number];
 
 /** A drawn map: the stored PNG's address and its size in CSS pixels. */
 export interface GroupPostMap {
@@ -46,6 +63,8 @@ export interface GroupPostSection {
   start?: number;
   /** When they got off. */
   end: number;
+  /** Where the author saw it from. Absent is on the ice. */
+  observedFrom?: ObservedFrom;
   /** The author's calls: who it's for ("Experienced only") and how it skated ("Good"). */
   calls: { who?: string; rating?: string };
   /** The map image, when one was drawn. */
@@ -72,6 +91,8 @@ export interface GroupPostSection {
   credit?: string;
   /** The report's thin-ice warning (core's `thinIceOf`), when it carries one. */
   thinIce?: ThinIce;
+  /** When someone went through the ice there: core's `accidentWithoutOutcome`, which leaves out how anyone is. */
+  accident?: Omit<Accident, 'outcome' | 'outcomeShown'> & { outcome?: never };
 }
 
 export interface GroupPostInput {
@@ -87,6 +108,8 @@ export interface GroupPostInput {
   body?: string;
   /** The zone the times are told in. */
   timeZone: string;
+  /** As the email is written: a day within the week is its weekday ("on Saturday"), an older one its date. */
+  now: number;
   /** In skate order; never empty. */
   sections: GroupPostSection[];
 }
@@ -197,17 +220,39 @@ export function legendWords(section: GroupPostSection): {
   };
 }
 
-function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: number): HudBlock[] {
-  const blocks: HudBlock[] = [
+/** No time was given for the skate, only for when someone went in: that is said there, and not as this. */
+const untimed = (section: GroupPostSection): boolean =>
+  endIsAccidentTime({
+    ...(section.accident ? { accident: section.accident } : {}),
+    ...(section.start !== undefined ? { skateStartTime: section.start } : {}),
+    skateEndTime: section.end,
+  });
+
+function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: number): Block[] {
+  const blocks: Block[] = [
     {
       kind: 'section',
       head: sectionHead(n, section),
-      time: sectionClock(section, input.timeZone),
+      ...(untimed(section) ? {} : { time: sectionClock(section, input.timeZone) }),
       ...(section.calls.who !== undefined || section.calls.rating !== undefined
         ? { calls: { label: `${upperFirst(possessive(input.first))} call`, ...section.calls } }
         : {}),
     },
   ];
+  if (section.accident) {
+    const story = accidentShareBlock(section.accident, {
+      skateEndTime: section.end,
+      timeZone: input.timeZone,
+      now: input.now,
+      firstName: input.first,
+    });
+    blocks.push({
+      kind: 'story',
+      ...story,
+      lead: upperFirst(story.lead),
+      foot: upperFirst(story.foot),
+    });
+  }
   if (section.thinIce) {
     blocks.push({
       kind: 'caution',
@@ -265,14 +310,17 @@ const NUMBER_WORDS = [
 ];
 
 /**
- * The byline: one report, "Pat Lacasse skated Tue, Dec 16, 7:15–8:40 am"; more, "Pat Lacasse
- * skated two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
+ * The byline: one report, "Pat Lacasse was on Example Pond on Tue, Dec 16, 7:15–8:40 am"; more, "Pat
+ * Lacasse was on two lakes on Tue, Dec 16" (or "… two lakes, Mon, Dec 15 to Tue, Dec 16" over two days).
+ * With no time given, its day alone. *Was on*, never *skated*: whoever reports may have walked or fished.
+ * Someone who saw it from shore, or is passing it along, is never said to have been on it.
  */
 export function groupPostByline(input: GroupPostInput): string {
   const first = input.sections[0] as GroupPostSection;
   const day = dayFormat(input.timeZone).format(first.start ?? first.end);
   if (input.sections.length === 1) {
-    return `${input.author} skated ${day}, ${sectionTime(first, input.timeZone)}`;
+    const saw = `${input.author} ${sawWords(first)} ${day}`;
+    return untimed(first) ? saw : `${saw}, ${sectionTime(first, input.timeZone)}`;
   }
   const lakes = new Set(input.sections.map((s) => s.lake)).size;
   const n = input.sections.length;
@@ -280,16 +328,32 @@ export function groupPostByline(input: GroupPostInput): string {
   const words = lakes === n ? what : `${what} ${NUMBER_WORDS[n] ?? n} times`;
   const last = input.sections[n - 1] as GroupPostSection;
   const lastDay = dayFormat(input.timeZone).format(last.end);
+  // One of them seen another way leaves only what is true of them all.
+  const did = input.sections.every(onTheIce) ? 'was on' : 'reported on';
   return lastDay === day
-    ? `${input.author} skated ${words} on ${day}`
-    : `${input.author} skated ${words}, ${day} to ${lastDay}`;
+    ? `${input.author} ${did} ${words} on ${day}`
+    : `${input.author} ${did} ${words}, ${day} to ${lastDay}`;
 }
 
-/** The status line: "TUE 16 DEC 2026", "07:15–11:40 EST". */
+const onTheIce = (section: GroupPostSection) =>
+  section.observedFrom === undefined || section.observedFrom === 'on_ice';
+
+/** What the author did there, up to the day: "was on Example Pond on". */
+function sawWords(section: GroupPostSection): string {
+  if (section.observedFrom === 'shore') return `saw ${section.lake} from shore on`;
+  if (section.observedFrom === 'secondhand') return `passed along a report on ${section.lake} from`;
+  return `was on ${section.lake} on`;
+}
+
+/**
+ * The status line: "TUE 16 DEC 2026", "07:15–11:40 EST". A lake with no time for its skate leaves the span
+ * out, since it has no edge to give; every other lake's head says its own.
+ */
 export function groupPostMeta(input: GroupPostInput): string[] {
   const starts = input.sections.map((s) => s.start ?? s.end);
   const startAt = Math.min(...starts);
   const endAt = Math.max(...input.sections.map((s) => s.end));
+  if (input.sections.some(untimed)) return [stampParts(startAt, input.timeZone)];
   const hasStart = input.sections.some((s) => s.start !== undefined);
   const clock = sectionClock(
     { ...(hasStart ? { start: startAt } : {}), end: endAt },
@@ -312,6 +376,33 @@ function lakesKicker(input: GroupPostInput): string {
 /** The most lakes the preview names before it counts the rest, as the subject does. */
 const PREVIEW_LAKES = 2;
 
+/** Lakes as a list, each once: "A and B", "A, B and 2 more". */
+function previewLakes(sections: readonly GroupPostSection[]): string {
+  const lakes = [...new Set(sections.map((s) => s.lake))];
+  const more = lakes.length - PREVIEW_LAKES;
+  return listWords(more > 0 ? [...lakes.slice(0, PREVIEW_LAKES), `${more} more`] : lakes);
+}
+
+/**
+ * What the inbox preview opens on when someone went through: "Pat went through the ice on Example Pond
+ * around noon on Saturday.", or the lakes alone when it happened on several. `null` with none.
+ */
+export function accidentPreview(
+  input: Pick<GroupPostInput, 'sections' | 'timeZone' | 'now' | 'first'>,
+): string | null {
+  const wet = input.sections.filter((s) => s.accident !== undefined);
+  const [first] = wet;
+  if (first?.accident === undefined) return null;
+  const who: AccidentWho[] = ACCIDENT_WHO.filter((w) =>
+    wet.some((s) => s.accident?.who.includes(w)),
+  );
+  const went = upperFirst(accidentWent(who, input.first, `on ${previewLakes(wet)}`));
+  if (new Set(wet.map((s) => s.lake)).size > 1) return `${went}.`;
+  const { at } = first.accident;
+  const when = { ...(at !== undefined ? { at } : {}), skateEndTime: first.end };
+  return `${went} ${accidentWhen(when, input.timeZone, input.now)}.`;
+}
+
 /**
  * What the inbox preview opens on when a lake's ice is thin: "Thin ice reported: 1.5″." for a post
  * of one report; with more, which lake it was ("Thin ice reported on Loon Pond: 1.5″."), or the
@@ -324,27 +415,33 @@ export function thinIcePreview(sections: readonly GroupPostSection[]): string | 
   if (sections.length === 1) return thinIceLead(first.thinIce);
   if (thin.length === 1)
     return `${THIN_ICE_MARK} reported on ${first.lake}: ${first.thinIce.found}.`;
-  const lakes = [...new Set(thin.map((s) => s.lake))];
-  const more = lakes.length - PREVIEW_LAKES;
-  const named = more > 0 ? [...lakes.slice(0, PREVIEW_LAKES), `${more} more`] : lakes;
-  return `${THIN_ICE_MARK} reported on ${listWords(named)}.`;
+  return `${THIN_ICE_MARK} reported on ${previewLakes(thin)}.`;
 }
 
 /** Whose words the long text is: the post goes out under its author's name, and this part isn't theirs. */
 export const THIN_ICE_ASIDE_LABEL = 'Added by Gli';
 
-/** The long text about thin ice, the same for every post that carries the warning. */
+/** Where core's rescue words end their first sentence: "… call 911 first." is the part to see. */
+const CALL_FIRST = THIN_ICE_IF_SOMEONE_GOES_IN.indexOf('. ') + 1;
+
+/** The long text about thin ice, the same for every post that carries the warning or an accident. */
 const THIN_ICE_ASIDE: HudAside = {
   label: THIN_ICE_ASIDE_LABEL,
   title: THIN_ICE_TITLE,
   points: [...THIN_ICE_POINTS],
-  notes: [THIN_ICE_IF_SOMEONE_GOES_IN, THIN_ICE_NOT_ALL_CLEAR],
+  notes: [
+    {
+      lead: THIN_ICE_IF_SOMEONE_GOES_IN.slice(0, CALL_FIRST),
+      text: THIN_ICE_IF_SOMEONE_GOES_IN.slice(CALL_FIRST + 1),
+    },
+    { text: THIN_ICE_NOT_ALL_CLEAR },
+  ],
   links: THIN_ICE_LINKS.map((l) => ({ label: l.label, href: l.url })),
 };
 
 /** The group post as a spec, for the library to render. */
 export function groupPostEmail(input: GroupPostInput): Content {
-  const blocks: HudBlock[] = [];
+  const blocks: Block[] = [];
   if (input.body) blocks.push({ kind: 'paragraph', text: input.body });
   input.sections.forEach((section, i) => {
     blocks.push(...sectionBlocks(input, section, i + 1));
@@ -354,9 +451,11 @@ export function groupPostEmail(input: GroupPostInput): Content {
   // are credited inside their own maps).
   const credit = input.sections[0]?.credit;
   const thin = thinIcePreview(input.sections);
+  // Going through says the ice was thin, with a reading beside it or without.
+  const wentThrough = input.sections.some((s) => s.accident !== undefined);
   return {
     subject: input.subject,
-    preview: thin !== null ? `${thin} ${byline}` : byline,
+    preview: [accidentPreview(input), thin, byline].filter((words) => words !== null).join(' '),
     variant: 'light',
     channel: 'SHARED FROM GLI',
     meta: groupPostMeta(input),
@@ -365,7 +464,7 @@ export function groupPostEmail(input: GroupPostInput): Content {
     byline,
     ...(credit ? { bylineTail: credit } : {}),
     blocks,
-    ...(thin !== null ? { aside: THIN_ICE_ASIDE } : {}),
+    ...(thin !== null || wentThrough ? { aside: THIN_ICE_ASIDE } : {}),
     footer: { text: groupPostFooter(input.first), mark: 'GLI · SKATE.REPORT' },
   };
 }

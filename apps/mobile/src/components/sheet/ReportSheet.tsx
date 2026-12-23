@@ -30,6 +30,8 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import { spotLeftOff } from '../../lib/accidentPinActions';
+import { openAccident, reportToWaitOn } from '../../lib/accidentSheet';
 import {
   DRAFT_SYNCING_MESSAGE,
   postSheet,
@@ -38,10 +40,12 @@ import {
 } from '../../lib/sheetActions';
 import { setOnScreenReport, setSheet, updateSheet, useSheet } from '../../lib/sheetStore';
 import { watchPostingOpen } from '../../lib/watchSkates';
+import { AccidentRow } from '../AccidentRow';
 import { LeavingNotice, useIsLeaving } from '../LeavingNotice';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { Input, TextArea } from '../ThemedInputs';
 import { useLimitToast, useToast } from '../Toast';
+import { AccidentWaitModal } from './AccidentWait';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
 import { NoteNudges } from './NoteNudges';
@@ -49,10 +53,16 @@ import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
 
+/** The report went and the server refused its accident's spot (D503), so nobody thinks it's on the map (D3). */
+const SPOT_LEFT_OFF =
+  'Your report is up, but the spot isn’t on the map. You can see why under Waiting to send.';
+
 /** Which section a minimum-set term points at, for the *needed* mark (D189). */
 const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
+  // The accident section sits outside the sheet's counted ones (D503).
+  accidentWho: null,
   howWasIt: 'howWasIt',
   observation: 'iceAndSurface',
 };
@@ -99,6 +109,8 @@ function SheetBody({
   const [busy, setBusy] = useState<'post' | 'draft' | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  /** The Report *Post* is asking them to wait on (D503), while it asks. */
+  const [waitingOn, setWaitingOn] = useState<string | null>(null);
   const limitToast = useLimitToast();
   const toast = useToast();
   const [picking, setPicking] = useState<
@@ -163,7 +175,8 @@ function SheetBody({
     [refusals],
   );
 
-  const onPost = async () => {
+  const onPost = async (toldToWait = false) => {
+    setWaitingOn(null);
     setMessage(null);
     const now = Date.now();
     const found = postRefusals(post, now);
@@ -185,10 +198,17 @@ function SheetBody({
       toast(postingClosed);
       return;
     }
+    // Someone was badly hurt or died: the reminders once more, and never a gate (D503).
+    const wait = reportToWaitOn(post);
+    if (wait !== null && !toldToWait) {
+      setWaitingOn(wait);
+      return;
+    }
     setBusy('post');
     try {
       if (editing) {
         const reportId = await saveSheetEdit(post, now);
+        if (spotLeftOff(post)) toast(SPOT_LEFT_OFF);
         setSheet(null);
         onDone();
         router.navigate({ pathname: '/report/[id]', params: { id: reportId } });
@@ -197,9 +217,10 @@ function SheetBody({
       const outcome = await postSheet(post, now);
       refresh();
       if (outcome.kind === 'refused') {
-        setMessage(outcome.message);
+        toast(outcome.message);
         return;
       }
+      if (outcome.kind === 'posted' && spotLeftOff(post)) toast(SPOT_LEFT_OFF);
       setSheet(null);
       onDone();
       if (outcome.kind === 'posted') {
@@ -210,13 +231,14 @@ function SheetBody({
     } catch (error) {
       // A limit's refusal (a photo on the edit, B07-2) is a toast in its own words (D268).
       if (limitToast(error)) return;
-      setMessage(error instanceof Error ? error.message : String(error));
+      toast(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);
     }
   };
 
   const onSaveDraft = async () => {
+    setWaitingOn(null);
     setMessage(null);
     setBusy('draft');
     try {
@@ -378,6 +400,11 @@ function SheetBody({
               </Text>
             </XStack>
           ) : null}
+          {/* The accident's own door (D503), on a sheet nobody has started: the same row the sections
+              have, opening the sheet on that one. */}
+          {!editing && !post.dirty && active.sheet.scalars.accident === undefined ? (
+            <AccidentRow onAdd={() => updateSheet((p) => openAccident(p, active.id))} />
+          ) : null}
           {/* The words: the community's subject-line habit, then the story (D186). The Post's, not a lake's. */}
           <YStack
             gap="1"
@@ -447,6 +474,9 @@ function SheetBody({
           key={active.id}
           report={active}
           gaps={gapsFor(active.id)}
+          accidentNeeded={refusals.some(
+            (r) => r.reportId === active.id && r.gaps.includes('accidentWho'),
+          )}
           editing={editing}
         />
 
@@ -508,6 +538,13 @@ function SheetBody({
         />
       </XStack>
 
+      <AccidentWaitModal
+        report={post.reports.find((r) => r.id === waitingOn) ?? null}
+        editing={editing}
+        onSave={() => void onSaveDraft()}
+        onPost={() => void onPost(true)}
+        onClose={() => setWaitingOn(null)}
+      />
       <BodyPicker
         open={picking !== null}
         onClose={() => setPicking(null)}

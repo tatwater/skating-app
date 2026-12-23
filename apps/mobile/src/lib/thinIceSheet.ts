@@ -5,6 +5,7 @@
  */
 
 import {
+  ACCIDENT_QUESTIONS,
   type ChipTier,
   cmToInches,
   inchesToCm,
@@ -18,6 +19,7 @@ import {
   selectedValues,
   sheetAudience,
   sheetAudienceChoices,
+  THIN_ICE_QUESTIONS,
   type ThicknessBand,
   type ThicknessMethod,
   type ThicknessReadingInput,
@@ -44,19 +46,31 @@ export interface AudienceOption {
 
 /** Are the readings holding the audience to *Experienced only* or *Don't go*? */
 export function audienceHeld(sheet: ReportSheetState): boolean {
-  return sheetAudienceChoices(sheet).length < SUITABILITIES.length;
+  return !sheetAudienceChoices(sheet).includes('not_for_beginners');
+}
+
+/**
+ * Why a choice in the row is struck through, or `null`. After an accident only *Beginner-friendly* is
+ * (D503); thin ice holds it tighter, so its reason is the one given when both are true.
+ */
+export function audienceReason(sheet: ReportSheetState): string | null {
+  if (audienceHeld(sheet)) return THIN_ICE_QUESTIONS.audience;
+  return sheetAudienceChoices(sheet).length < SUITABILITIES.length
+    ? ACCIDENT_QUESTIONS.audience
+    : null;
 }
 
 /** Did the readings move the author off an audience they had picked? Said where the reading is. */
 export function audienceMoved(sheet: ReportSheetState): boolean {
   const [picked] = selectedValues(sheet, 'suitability');
-  return picked !== undefined && picked !== sheetAudience(sheet);
+  return audienceHeld(sheet) && picked !== undefined && picked !== sheetAudience(sheet);
 }
 
 /**
  * The *Who is it for?* row. Under 2″ it lights what the report will be posted with, stated or not,
  * and the other two stay in sight so the reason beside them makes sense. The author's own chip stays
- * in the sheet, so correcting the reading gives their choice back.
+ * in the sheet, so correcting the reading gives their choice back. After an accident the same is true
+ * of *Beginner-friendly* alone, which is kept as *Not for beginners*; no pick stays no pick.
  */
 export function audienceOptions(sheet: ReportSheetState): AudienceOption[] {
   const choices = sheetAudienceChoices(sheet);
@@ -67,9 +81,15 @@ export function audienceOptions(sheet: ReportSheetState): AudienceOption[] {
     const picked = own === 'solid' || own === 'extracted';
     const select: SheetAction = { type: 'select', field: 'suitability', key: value, value };
     const deselect: SheetAction = { type: 'deselect', field: 'suitability', key: value };
-    if (!held) return { value, tier: own, available: true, action: picked ? deselect : select };
     if (!choices.includes(value)) return { value, tier: undefined, available: false, action: null };
     const lit = audience === value;
+    if (!held)
+      return {
+        value,
+        tier: lit && !picked ? 'solid' : own,
+        available: true,
+        action: picked ? deselect : select,
+      };
     return {
       value,
       tier: lit ? (picked ? own : 'solid') : own,

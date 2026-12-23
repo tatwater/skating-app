@@ -77,7 +77,9 @@ export function EndTimePanel({ report, body, dispatch, gaps, timeZone }: Section
   const preselect = row.preselected !== undefined ? row.chips[row.preselected] : undefined;
   const preMs = preselect?.ms;
   const prePrecision = preselect?.precision;
-  const untouched = chosen === undefined && !sheet.fields.endTime.touched;
+  // Not once someone went through (D503): the time they say that happened stands for this one.
+  const untouched =
+    chosen === undefined && !sheet.fields.endTime.touched && sheet.scalars.accident === undefined;
   useEffect(() => {
     if (!mobile || !untouched || preMs === undefined || prePrecision === undefined) return;
     dispatch(

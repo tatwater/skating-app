@@ -48,6 +48,30 @@ describe('the support-email notice', () => {
   });
 });
 
+describe('someone went through, in the bell (D503)', () => {
+  const view = v({
+    type: 'accident_report',
+    target,
+    body: { id: 'w1', name: 'Example Pond' },
+    when: { at: NOW - 60 * MIN, skateEndTime: NOW - 30 * MIN },
+    timeZone: ZONE,
+  });
+
+  it('wears the hazard’s mark and opens the report', () => {
+    expect(notificationMark(view)).toEqual({ kind: 'icon', icon: 'hazard', tone: 'bad' });
+    expect(notificationRowHref(view)).toBe('/report/r1');
+    const [row] = notificationRows([view], new Set(), NOW, ZONE);
+    expect(row).toMatchObject({ href: '/report/r1', kind: 'accident_report' });
+    expect(row?.title).toMatch(/Example Pond/);
+  });
+
+  it('goes nowhere once the report is gone', () => {
+    expect(
+      notificationRowHref({ ...view, target: { ...target, available: false } } as never),
+    ).toBeNull();
+  });
+});
+
 describe('thin ice in the bell', () => {
   const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
 

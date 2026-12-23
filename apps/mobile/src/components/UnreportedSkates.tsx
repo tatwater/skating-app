@@ -9,6 +9,7 @@ import { AppState } from 'react-native';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
 import { offersExpireAt, skatesToReport } from '../lib/watchSkates';
+import { AccidentRow } from './AccidentRow';
 import { Section } from './detailUi';
 import { NewWaterPrompt } from './NewWaterPrompt';
 import { useToast } from './Toast';
@@ -111,6 +112,19 @@ export function UnreportedSkates() {
         {entries.map((entry) => {
           if (entry.kind === 'watch') {
             const skate = entry.skate;
+            const open = (accident: boolean) => {
+              // A dismissed skate stays dismissed until it's posted: opening it to look
+              // isn't taking the invitation back.
+              if (!skate.dismissed) {
+                void setPromptState({
+                  activityId: skate.activityId as Id<'gpsActivities'>,
+                  promptState: 'prompted',
+                }).catch(() => {});
+              }
+              router.navigate(
+                doorHref({ skate: skate.activityId, ...(accident ? { accident: '1' } : {}) }),
+              );
+            };
             return (
               <YStack key={skate.activityId} gap="1-5">
                 <Text color="foreground">
@@ -124,17 +138,7 @@ export function UnreportedSkates() {
                   <Button
                     size="sm"
                     disabled={busy === skate.activityId}
-                    onPress={() => {
-                      // A dismissed skate stays dismissed until it's posted: opening it to look
-                      // isn't taking the invitation back.
-                      if (!skate.dismissed) {
-                        void setPromptState({
-                          activityId: skate.activityId as Id<'gpsActivities'>,
-                          promptState: 'prompted',
-                        }).catch(() => {});
-                      }
-                      router.navigate(doorHref({ skate: skate.activityId }));
-                    }}
+                    onPress={() => open(false)}
                   >
                     Report this skate
                   </Button>
@@ -149,10 +153,27 @@ export function UnreportedSkates() {
                     </Button>
                   )}
                 </XStack>
+                <AccidentRow onAdd={() => open(true)} />
               </YStack>
             );
           }
           const row = entry.skate;
+          const open = (accident: boolean) => {
+            // Mark `prompted` as we hand off — the transition the stop-card could never make,
+            // because at stop time the track usually hasn't flushed and has no server id yet.
+            void setPromptState({
+              activityId: row.activityId as Id<'gpsActivities'>,
+              promptState: 'prompted',
+            }).catch(() => {});
+            router.navigate(
+              doorHref({
+                body: row.waterBodyId as string,
+                ...(row.waterBodyName ? { name: row.waterBodyName } : {}),
+                activity: row.activityId,
+                ...(accident ? { accident: '1' } : {}),
+              }),
+            );
+          };
           return (
             <YStack key={row.activityId} gap="1-5">
               <Text color="foreground">
@@ -162,21 +183,7 @@ export function UnreportedSkates() {
                 <Button
                   size="sm"
                   disabled={busy === row.activityId || !row.waterBodyId}
-                  onPress={() => {
-                    // Mark `prompted` as we hand off — the transition the stop-card could never make,
-                    // because at stop time the track usually hasn't flushed and has no server id yet.
-                    void setPromptState({
-                      activityId: row.activityId as Id<'gpsActivities'>,
-                      promptState: 'prompted',
-                    }).catch(() => {});
-                    router.navigate(
-                      doorHref({
-                        body: row.waterBodyId as string,
-                        ...(row.waterBodyName ? { name: row.waterBodyName } : {}),
-                        activity: row.activityId,
-                      }),
-                    );
-                  }}
+                  onPress={() => open(false)}
                 >
                   Report this skate
                 </Button>
@@ -189,7 +196,9 @@ export function UnreportedSkates() {
                   Not reporting this one
                 </Button>
               </XStack>
-              {row.waterBodyId ? null : adding === row.activityId ? (
+              {row.waterBodyId ? (
+                <AccidentRow onAdd={() => open(true)} />
+              ) : adding === row.activityId ? (
                 // The D14 / D108 case: a skate on water the corpus doesn't have. This is the surface
                 // the plan said to wire rather than write — the prompt takes exactly this server
                 // activity id, offers the ranked matches first (a dormant or removed lake included),

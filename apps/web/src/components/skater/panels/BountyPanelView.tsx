@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
-import { ThinIceMark } from '../cards/ReportChips';
+import { AccidentMark, ThinIceMark } from '../cards/ReportChips';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
 
@@ -31,6 +31,8 @@ export interface BountyCandidate {
   when: string;
   /** "Good" — the author's claim. */
   qualityLabel: string | null;
+  /** Someone went through (D503): before anything else said of it. */
+  accidentLabel?: string | null;
   /** "Thin ice: 1.5″", when its readings carry the warning (D502). */
   thinIceLabel?: string | null;
   isOwn: boolean;
@@ -148,8 +150,11 @@ export function BountyPanelView({
                   >
                     <PersonName>{c.authorName}</PersonName> · {c.when}
                   </Link>
-                  {(c.qualityLabel !== null || c.thinIceLabel != null) && (
+                  {(c.qualityLabel !== null ||
+                    c.accidentLabel != null ||
+                    c.thinIceLabel != null) && (
                     <span className="flex flex-wrap items-center gap-(--space-2)">
+                      {c.accidentLabel != null && <AccidentMark label={c.accidentLabel} />}
                       {c.thinIceLabel != null && <ThinIceMark label={c.thinIceLabel} />}
                       {c.qualityLabel !== null && <Badge>{c.qualityLabel}</Badge>}
                     </span>

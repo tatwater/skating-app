@@ -1122,6 +1122,21 @@ describe('bounties.getDetail', () => {
     expect(asRequester?.fulfillingReports[0]?._id).toBe(reportId);
     expect(asRequester?.fulfillingReports[0]?.isOwn).toBe(false); // the report is the author's
 
+    // Its marks, as a card wears them (D502, D503): absent, then both.
+    expect(asRequester?.fulfillingReports[0]).not.toHaveProperty('wentThrough');
+    await t.run((ctx) =>
+      ctx.db.patch(reportId, {
+        accident: { who: ['me'], outcome: 'serious' },
+        iceThickness: { readings: [{ method: 'measured', valueCm: 2.54 }] },
+      }),
+    );
+    const marked = await requester.as.query(api.bounties.getDetail, { bountyId });
+    expect(marked?.fulfillingReports[0]).toMatchObject({
+      wentThrough: true,
+      thinIce: { throughout: true },
+    });
+    expect(JSON.stringify(marked)).not.toContain('serious');
+
     const asAuthor = await author.as.query(api.bounties.getDetail, { bountyId });
     expect(asAuthor?.isRequester).toBe(false);
     expect(asAuthor?.fulfillingReports[0]?.isOwn).toBe(true); // author viewing their own report

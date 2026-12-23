@@ -35,6 +35,7 @@ export function WhichLakeCards({
   onPhotos,
   googlePhotos,
   search,
+  accident,
   watch,
   headingId,
 }: {
@@ -50,6 +51,8 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
+  /** *Someone went through the ice*, under the search: the general door's way to that section. */
+  accident?: ReactNode;
   /** The heading's id, so the pane around it can take its name from it. */
   headingId?: string;
   /** What fills the first card, when the slot is mounted. */
@@ -122,6 +125,7 @@ export function WhichLakeCards({
         </Card>
       </div>
       {search}
+      {accident}
     </div>
   );
 }

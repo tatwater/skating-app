@@ -147,7 +147,7 @@ export const Keyboard: Story = {
                 where={
                   <>
                     <PlaceGlyph />
-                    <span>Today · off the ice 11:40 AM · skated 2h</span>
+                    <span>Today · off the ice 11:40 AM · on the ice 2h</span>
                   </>
                 }
               />

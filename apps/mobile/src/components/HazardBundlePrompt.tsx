@@ -67,12 +67,15 @@ export function HazardBundlePromptView({
   );
 }
 
+const NONE: readonly string[] = [];
+
 /** Container: looks up the author's unattached hazards for this body + skate window. */
 export function HazardBundlePrompt({
   waterBodyId,
   skateEndTime,
   skateStartTime,
   selectedIds,
+  exclude = NONE,
   onToggle,
   onCandidates,
 }: {
@@ -80,6 +83,8 @@ export function HazardBundlePrompt({
   skateEndTime: number;
   skateStartTime?: number;
   selectedIds: readonly string[];
+  /** Not offered: the accident section carries its own pin (D503). */
+  exclude?: readonly string[];
   onToggle: (hazardId: string, checked: boolean) => void;
   /** Reports the candidate set upward so the form can pre-check them (D55: pre-checked, opt-out). */
   onCandidates: (hazardIds: string[]) => void;
@@ -112,7 +117,10 @@ export function HazardBundlePrompt({
       ),
     [candidates, waterBodyId, skateEndTime, skateStartTime],
   );
-  const all = useMemo(() => [...(candidates ?? []), ...queued], [candidates, queued]);
+  const all = useMemo(
+    () => [...(candidates ?? []), ...queued].filter((c) => !exclude.includes(c._id)),
+    [candidates, queued, exclude],
+  );
 
   const candidateKey = all.map((c) => c._id).join(',');
   // `candidateKey` is the stable content signature of the candidate set, so this only re-runs when

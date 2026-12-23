@@ -1,4 +1,4 @@
-import { type FeedFilters, LATEST_HEADS_WAIT_MS } from '@skating/core';
+import { ACCIDENT_STRIP_TITLE, type FeedFilters, LATEST_HEADS_WAIT_MS } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,6 +74,7 @@ beforeEach(() => {
   fakes.queries.set('weatherDiscovery:status', { available: true, asOfDayMs: Date.now() });
   fakes.queries.set('bounties:listOpen', []);
   fakes.queries.set('posts:listFavoritePosts', []);
+  fakes.queries.set('accidents:strip', []);
 });
 
 /** The last navigation, with its `search` updater applied to `prev`. */
@@ -567,5 +568,61 @@ describe('LatestPage · on the map (4.4)', () => {
     const { unmount } = page({ view: 'map' });
     unmount();
     expect(useSkaterMapStore.getState().specs.view).toBeNull();
+  });
+});
+
+describe('Went through the ice, above the rest (D503)', () => {
+  const ACCIDENT_CARD = {
+    ...REPORT,
+    waterBodyId: 'wb-example',
+    bodyName: 'Example Pond',
+    subAreaName: undefined,
+    author: { username: 'pexample', displayName: 'Pat Example' },
+    wentThrough: true,
+  };
+  const strip = () => document.querySelector('[data-slot="latest-accidents"]');
+  beforeEach(() => window.localStorage.clear());
+
+  it('leads with the card, and takes its report out of the list below', () => {
+    fakes.queries.set('accidents:strip', [ACCIDENT_CARD]);
+    page();
+    expect(screen.getByRole('heading', { name: ACCIDENT_STRIP_TITLE })).toBeInTheDocument();
+    expect(screen.queryByText('Mascoma South, first real day')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: /^Went through the ice: Example Pond/ }));
+    expect(lastNavigation()).toMatchObject({ to: '/latest', search: { report: 'rep1' } });
+  });
+
+  it('hidden, it’s out of the strip on this device and back in its place in the list', () => {
+    fakes.queries.set('accidents:strip', [ACCIDENT_CARD]);
+    const { unmount } = page();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide: Example Pond' }));
+    expect(strip()).toBeNull();
+    expect(screen.getByText('Mascoma South, first real day')).toBeInTheDocument();
+    unmount();
+    page();
+    expect(strip()).toBeNull();
+  });
+
+  it('says nothing at all when there’s nothing to show', () => {
+    page();
+    expect(strip()).toBeNull();
+    expect(document.body.textContent).not.toMatch(/went through|nobody|no accidents/i);
+  });
+
+  it('never praises the same lake beside it, hidden here or not', () => {
+    fakes.queries.set('accidents:strip', [ACCIDENT_CARD]);
+    fakes.queries.set('reports:recommended', [
+      { waterBodyId: 'wb-example', cards: [{ ...REPORT, reportId: 'rec1' }] },
+    ]);
+    page();
+    expect(screen.queryByRole('heading', { name: 'Recommended' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide: Example Pond' }));
+    expect(screen.queryByRole('heading', { name: 'Recommended' })).toBeNull();
+  });
+
+  it('is asked for only once the reader is known to be signed in', () => {
+    fakes.isAuthenticated = false;
+    page();
+    expect(fakes.calls.some((c) => c.name === 'accidents:strip')).toBe(false);
   });
 });

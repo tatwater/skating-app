@@ -258,6 +258,16 @@ describe('the light variant’s blocks', () => {
 });
 
 describe('on a phone', () => {
+  it('a button that wraps reads as one label: 40 px of padding and line, not a 40 px line', async () => {
+    const { html } = await render(FIXTURES.groupPost);
+    const link = html.match(/<a href="[^"]*" class="gl-btn" style="([^"]*)"/)?.[1] ?? '';
+    const px = (rule: RegExp) => Number(link.match(rule)?.[1]);
+    const line = px(/line-height:(\d+)px/);
+    expect(line).toBeLessThan(24);
+    expect(line + 2 * px(/padding:(\d+)px 0/)).toBe(40);
+    expect(link).toContain('display:inline-block');
+  });
+
   it('shows three photos at most, counting the rest, and spaces the chips so they wrap', async () => {
     const items = [1, 2, 3, 4, 5].map((n) => ({ n, src: `https://x.test/${n}.jpg`, alt: `P${n}` }));
     const { html, text } = await renderHud(

@@ -536,14 +536,15 @@ export async function redactAgedContent(
 /**
  * The free text on one report, or `null` if there is none left to clear.
  *
- * Five places, and four are the easy ones to miss: every thickness reading carries its own `note`
+ * Six places, and five are the easy ones to miss: every thickness reading carries its own `note`
  * ("through the ridge, water in the hole"), and since A10 so does every located ice, surface or
  * sighting chip — prose in nested arrays rather than a column. (`sightings[].note` was the one
  * this function missed until the B03 build's agent S flagged it, 2026-11-07 — the same seam, added
  * by D210 after this function was written.) The readings and the chips themselves stay, `where`
  * included: a measurement is the single most valuable thing in a report, and a sector or a bay is
  * a location label, not the person. (`where.name` stays for the same reason — it names a point on
- * the lake, the way `subAreaName` does.)
+ * the lake, the way `subAreaName` does.) An accident (D503) keeps what was picked, and loses what was
+ * written: the two notes, and who helped, which may name someone who isn't leaving.
  */
 export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>> | null {
   const readings = report.iceThickness?.readings ?? [];
@@ -552,12 +553,18 @@ export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>>
   const hasIceNotes = report.iceTypes.some((c) => c.note !== undefined);
   const hasSurfaceNotes = report.surfaceTags.some((c) => c.note !== undefined);
   const hasSightingNotes = sightings.some((c) => c.note !== undefined);
+  const { whyNote, gotOutNote, rescue, ...picked } = report.accident ?? {};
+  const accident =
+    report.accident === undefined ? undefined : { ...picked, who: report.accident.who };
+  const hasAccidentWords =
+    whyNote !== undefined || gotOutNote !== undefined || rescue !== undefined;
   if (
     report.notes === undefined &&
     !hasReadingNotes &&
     !hasIceNotes &&
     !hasSurfaceNotes &&
-    !hasSightingNotes
+    !hasSightingNotes &&
+    !hasAccidentWords
   )
     return null;
   return {
@@ -579,5 +586,6 @@ export function reportRedaction(report: Doc<'reports'>): Partial<Doc<'reports'>>
     ...(hasSightingNotes
       ? { sightings: sightings.map(({ note: _dropped, ...rest }) => rest) }
       : {}),
+    ...(hasAccidentWords ? { accident } : {}),
   };
 }

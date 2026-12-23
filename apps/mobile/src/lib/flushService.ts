@@ -43,6 +43,7 @@ import {
   trackRetention,
 } from '@skating/core';
 import { uploadToStorage } from '../components/photoPipeline';
+import { spotPinIds } from './accidentPin';
 import { convex } from './convex';
 import { deleteDraftPhotoFiles } from './draftPhotos';
 import {
@@ -59,6 +60,7 @@ import {
   saveHazardItem,
   saveTrack,
 } from './draftStore';
+import { getSheet } from './sheetStore';
 import { settleStravaPush } from './stravaPushAnswer';
 import { announceToast, limitToastKey } from './toastQueue';
 import { queuedPlacementKnown } from './trackPoints';
@@ -190,13 +192,20 @@ function effects(): PostFlushEffects {
  * What a Post draft's bundled local hazard is at flush (D55 offline, A10 §9.1): the row is flushed
  * now if it hasn't landed, then read again — sent, still waiting, refused, or deleted by the
  * author (core's `queuedHazardResolution` says which, and `flushPost` what each means for the Post).
+ * An edit asks the same of its accident's spot (`saveSheetEdit`).
+ *
+ * **The spot where someone went in never holds its story back** (D503): refused, it stays on *Waiting to
+ * send* with the server's words, the report goes without it, and the sheet says so (`spotLeftOff`).
  */
-async function resolveQueuedHazard(localId: string): Promise<HazardRefResolution> {
+export async function resolveQueuedHazard(localId: string): Promise<HazardRefResolution> {
   const queued = getHazardItem(localId);
   if (queued?.kind === 'hazard' && queued.hazardId === undefined && isHazardItemFlushable(queued)) {
     await flushOneHazard(localId);
   }
-  return queuedHazardResolution(getHazardItem(localId));
+  const item = getHazardItem(localId);
+  const resolution = queuedHazardResolution(item);
+  const isSpot = item?.kind === 'hazard' && item.wentThroughAt !== undefined;
+  return resolution.kind === 'refused' && isSpot ? { kind: 'gone' } : resolution;
 }
 
 /** The recorded-track adapter (Phase 08) — ingest, then the optional Strava courtesy copy. */
@@ -289,6 +298,7 @@ function hazardEffects(): HazardFlushEffects {
         ...(input.description !== undefined ? { description: input.description } : {}),
         photoIds: input.photoIds as Id<'photos'>[],
         capturedAt: input.capturedAt,
+        ...(input.wentThroughAt !== undefined ? { wentThroughAt: input.wentThroughAt } : {}),
         ...(input.dismissedDuplicateOf !== undefined
           ? { dismissedDuplicateOf: input.dismissedDuplicateOf as Id<'hazards'> }
           : {}),
@@ -534,11 +544,15 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
 /**
  * Drop the flushed hazards no Post draft bundles any more (A10 §9.1). A flushed hazard's row is
  * kept — `done`, with its server id — while a draft still points at it by local id, the way a
- * flushed track's row is kept for the report it belongs to; this is the other half of that rule.
+ * flushed track's row is kept for the report it belongs to; this is the other half of that rule. The
+ * open sheet's accident spot (D503) holds its row the same way before there is a draft.
  */
 function sweepFlushedHazards(): void {
   try {
-    const referenced = referencedHazardLocalIds(listDrafts());
+    const referenced = new Set([
+      ...referencedHazardLocalIds(listDrafts()),
+      ...spotPinIds(getSheet()),
+    ]);
     for (const item of removableHazardItems(listHazardItems(), referenced)) {
       deleteHazardItem(item.id);
     }
@@ -586,7 +600,24 @@ function applyTrackRetention(now: number): void {
  * new entry point cannot miss it. A second caller joins the flush already running and gets its
  * result. One that arrives just after it settled finds the row `done` and is handed its server id.
  */
-const flushOneHazard = createKeyedSingleFlight(flushHazardNow);
+const flushOneHazard = createKeyedSingleFlight(async (id: string) => {
+  sendingHazards.add(id);
+  try {
+    return await flushHazardNow(id);
+  } finally {
+    sendingHazards.delete(id);
+  }
+});
+
+const sendingHazards = new Set<string>();
+
+/**
+ * Is this hazard's row going out right now? Its checkpoints would write over a change made meanwhile,
+ * so the accident's pin (D503), the one queued hazard whose facts can still change, is left alone.
+ */
+export function isHazardSending(id: string): boolean {
+  return sendingHazards.has(id);
+}
 
 async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   const fresh = getHazardItem(id);
@@ -616,7 +647,8 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
  * successful one is settled by `flushOneHazard`.
  *
  * Unlike report drafts there's no edit-during-flush race to guard: a queued hazard is immutable once
- * captured (the capture bar is gone by then), so there's nothing for an edit to clobber.
+ * captured (the capture bar is gone by then), so there's nothing for an edit to clobber. The one that
+ * can still change, an accident's pin (D503), is left alone while it sends (`isHazardSending`).
  */
 async function flushHazardQueue(now: number): Promise<void> {
   for (const { id } of flushableHazardItems(listHazardItems(), now)) {

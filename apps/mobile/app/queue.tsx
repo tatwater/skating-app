@@ -1,5 +1,6 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import {
+  ACCIDENT_MARK,
   formatSkateTime,
   type HazardQueueItem,
   hazardTypeLabel,
@@ -194,7 +195,13 @@ function HazardItemRow({
   onResend: () => void;
 }) {
   const pending = isHazardItemFlushable(item);
-  const title = item.kind === 'hazard' ? hazardTypeLabel(item.type) : 'Hazard confirmation';
+  // An accident's pin (D503) says what it is, so it isn't deleted for an ordinary one.
+  const title =
+    item.kind !== 'hazard'
+      ? 'Hazard confirmation'
+      : item.wentThroughAt !== undefined
+        ? `${hazardTypeLabel(item.type)} · ${ACCIDENT_MARK.toLowerCase()}`
+        : hazardTypeLabel(item.type);
   return (
     <YStack
       gap="2"

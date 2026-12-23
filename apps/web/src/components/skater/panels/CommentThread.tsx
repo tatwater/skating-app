@@ -81,6 +81,8 @@ export interface CommentThreadViewProps {
   onCreate: (body: string, parentId?: string) => Promise<void>;
   onEdit: (commentId: string, body: string) => Promise<void>;
   onRemove: (commentId: string) => Promise<void>;
+  /** A line over the compose box, for someone about to write (D503). */
+  note?: string;
   /** Flag and moderator controls, injected so the thread stays Convex-free. */
   renderActions?: (node: CommentNodeData) => ReactNode;
 }
@@ -97,6 +99,7 @@ export function CommentThreadView({
   onCreate,
   onEdit,
   onRemove,
+  note,
   renderActions,
 }: CommentThreadViewProps) {
   return (
@@ -128,6 +131,7 @@ export function CommentThreadView({
       {viewer !== null && (
         <Compose
           viewer={viewer}
+          {...(note !== undefined ? { note } : {})}
           submitLabel="Post"
           placeholder="Add a comment…"
           onSubmit={(body) => onCreate(body)}
@@ -289,6 +293,7 @@ function AuthorName({ author, name }: { author: CommentAuthor | null; name: stri
 /** The compose box: a face (top level), the boxed field, the action. */
 function Compose({
   viewer,
+  note,
   initial = '',
   submitLabel,
   placeholder,
@@ -297,6 +302,7 @@ function Compose({
   onCancel,
 }: {
   viewer?: CommentViewer;
+  note?: string;
   initial?: string;
   submitLabel: string;
   placeholder: string;
@@ -324,6 +330,11 @@ function Compose({
 
   return (
     <div data-slot="comment-compose" className="flex flex-col gap-(--space-2)">
+      {note !== undefined && (
+        <p data-slot="comment-note" className="m-0 text-assist leading-body text-fg1">
+          {note}
+        </p>
+      )}
       <div className="flex items-end gap-(--space-2_5)">
         {viewer !== undefined && (
           <Avatar
@@ -446,7 +457,15 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
  * The live thread: `comments.listByReport`, `create`, `update`, `remove`. Flag on anyone else's
  * comment; a moderator's takedown beside it.
  */
-export function Comments({ reportId, now }: { reportId: string; now: number }) {
+export function Comments({
+  reportId,
+  now,
+  note,
+}: {
+  reportId: string;
+  now: number;
+  note?: string;
+}) {
   const analytics = useAnalytics();
   const rid = reportId as Id<'reports'>;
   const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
@@ -474,6 +493,7 @@ export function Comments({ reportId, now }: { reportId: string; now: number }) {
             }
           : null
       }
+      {...(note !== undefined ? { note } : {})}
       onCreate={async (body, parentId) => {
         await create({
           reportId: rid,

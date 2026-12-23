@@ -1,8 +1,16 @@
+import {
+  ACCIDENT_COMMENT_NOTE,
+  ACCIDENT_MARK,
+  ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_QUESTIONS,
+  accidentLead,
+} from '@skating/core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { fakes, resetFakes } from '../testMocks';
@@ -19,6 +27,12 @@ vi.mock('@tanstack/react-router', () => panelRouter);
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
+}));
+
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
 }));
 
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
@@ -170,6 +184,15 @@ describe('ReportPanel', () => {
     expect(await screen.findByRole('button', { name: /Back to Latest/ })).toBeInTheDocument();
   });
 
+  it('says how long someone who was out there was on the ice', async () => {
+    seed({ observedFrom: 'on_ice' });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+    expect(document.querySelector('[data-slot="card-head"]')).toHaveTextContent(
+      /off the ice .* · on the ice 2h · edited/,
+    );
+  });
+
   it('draws the report from the reader’s side, frames the survivor lake with the path and pins', async () => {
     seed();
     fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });
@@ -180,7 +203,9 @@ describe('ReportPanel', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Back to Mascoma Lake/ })).toBeInTheDocument();
     const head = document.querySelector('[data-slot="card-head"]') as HTMLElement;
-    expect(head).toHaveTextContent(/off the ice .* · skated 2h · edited/);
+    // Seen from shore: how long they watched is never said as time on the ice.
+    expect(head).toHaveTextContent(/off the ice .* · edited/);
+    expect(head).not.toHaveTextContent('on the ice');
     expect(screen.getByText('Black ice to the islands')).toBeInTheDocument();
     expect(screen.getByText('Conflicting reports')).toBeInTheDocument();
     expect(screen.getByText('From shore')).toBeInTheDocument();
@@ -498,5 +523,148 @@ describe('ReportPanelView', () => {
     );
     await screen.findByRole('dialog');
     expect(screen.getByText('Deleted user').closest('a')).toBeNull();
+  });
+});
+
+describe('a report of someone going through (D503)', () => {
+  const told = {
+    who: ['companion'],
+    at: end - HOUR,
+    outcome: 'serious',
+    whyWeak: ['current'],
+    whyNote: 'The brook comes in right there.',
+  };
+  const rescue = { text: 'Example Fire Department came out.', updatedAt: end + HOUR };
+  const seedAccident = (
+    accident: Record<string, unknown> = told,
+    viewer = 'u2',
+    role = 'member',
+  ) => {
+    seed({ accident, createdAt: end + HOUR, thinIce: undefined });
+    fakes.queries.set('profiles:publicByIds', {
+      u1: { displayName: 'Pat Example', username: 'pexample' },
+    });
+    fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+    fakes.queries.set('profiles:current', {
+      _id: viewer,
+      status: 'active',
+      displayName: 'Sam',
+      role,
+    });
+  };
+
+  it('tells it over everything else, and never how anyone is', async () => {
+    seedAccident({ ...told, rescue });
+    renderPanel();
+    const story = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-slot="accident-story"]');
+      if (node === null) throw new Error('no story yet');
+      return node;
+    });
+    expect(story).toHaveTextContent(accidentLead(['companion'], 'Pat'));
+    expect(story).toHaveTextContent('The brook comes in right there.');
+    expect(story).toHaveTextContent(/Rescue details added/);
+    expect(screen.getByText(ACCIDENT_MARK)).toBeInTheDocument();
+    expect(screen.getByText(ACCIDENT_COMMENT_NOTE)).toBeInTheDocument();
+    for (const said of Object.values(ACCIDENT_OUTCOME_LABELS))
+      expect(document.body.textContent).not.toContain(said);
+    // Only its author can say who helped, and only staff have the levers.
+    expect(document.querySelector('[data-attr="accident-rescue-edit"]')).toBeNull();
+    expect(document.querySelector('[data-slot="accident-staff-actions"]')).toBeNull();
+  });
+
+  it('says nothing of accidents on any other report, and asks for no clock', async () => {
+    seed();
+    renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(document.querySelector('[data-slot="accident-story"]')).toBeNull();
+    expect(screen.queryByText(ACCIDENT_COMMENT_NOTE)).toBeNull();
+    expect(fakes.calls.some((c) => c.name === 'waterBodies:timeZone')).toBe(false);
+  });
+
+  it('lets the author add who helped, change it, and take it back', async () => {
+    seedAccident(told, 'u1');
+    const { rerender } = renderPanel();
+    await userEvent.click(
+      await screen.findByRole('button', { name: ACCIDENT_QUESTIONS.rescueLater }),
+    );
+    const box = screen.getByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue });
+    expect(box).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.type(box, '  A neighbor with a ladder.  ');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const setRescue = fakes.mutations.get('accidents:setRescue');
+    expect(setRescue).toHaveBeenCalledWith({
+      reportId: 'r1',
+      rescue: 'A neighbor with a ladder.',
+    });
+    // Closed, and the keyboard back where it was.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: ACCIDENT_QUESTIONS.rescueLater })).toHaveFocus(),
+    );
+
+    seedAccident({ ...told, rescue }, 'u1');
+    rerender(
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>,
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: `Change it: ${ACCIDENT_QUESTIONS.rescue}` }),
+    );
+    const again = screen.getByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue });
+    expect(again).toHaveValue(rescue.text);
+    await userEvent.clear(again);
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(setRescue).toHaveBeenLastCalledWith({ reportId: 'r1', rescue: null });
+  });
+
+  it('keeps the words when they didn’t save, says so in a toast, and Cancel lets them go', async () => {
+    seedAccident(told, 'u1');
+    fakes.mutations.set(
+      'accidents:setRescue',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new ConvexError('This report has been moderated'))
+        .mockRejectedValue(new TypeError('Failed to fetch')),
+    );
+    renderPanel();
+    await userEvent.click(
+      await screen.findByRole('button', { name: ACCIDENT_QUESTIONS.rescueLater }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue }), 'Sam');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith({
+        title: 'This report has been moderated',
+        tone: 'bad',
+      }),
+    );
+    expect(screen.getByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue })).toHaveValue('Sam');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenLastCalledWith({
+        title: ACCIDENT_WEB_WORDS.rescueFailed,
+        tone: 'bad',
+      }),
+    );
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('textbox', { name: ACCIDENT_QUESTIONS.rescue })).toBeNull();
+  });
+
+  it('gives a moderator the levers here too, and still not how anyone is', async () => {
+    seedAccident({ ...told, rescue }, 'u2', 'moderator');
+    fakes.queries.set('revisions:listForTarget', []);
+    fakes.queries.set('accidents:forStaff', { accident: { ...told, rescue }, inStrip: true });
+    renderPanel();
+    const tools = await waitFor(() => {
+      const node = document.querySelector<HTMLElement>('[data-slot="accident-staff-actions"]');
+      if (node === null) throw new Error('no staff tools yet');
+      return node;
+    });
+    expect(within(tools).getAllByRole('button')).toHaveLength(3);
+    for (const said of Object.values(ACCIDENT_OUTCOME_LABELS))
+      expect(document.body.textContent).not.toContain(said);
   });
 });

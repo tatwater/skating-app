@@ -10,6 +10,7 @@
  */
 
 import {
+  ACCIDENT_MARK,
   type BountyNear,
   describeNotification,
   NOTIFICATION_PREF_KEY_FOR,
@@ -86,9 +87,17 @@ export interface NotificationEmailOptions {
 const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
-/** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D502). */
-const markOf = (r: EmailReport): { mark?: string } =>
-  r.thinIce ? { mark: thinIceMark(r.thinIce) } : {};
+/**
+ * A report's marks, as a feed card says them: that someone went through (D503), then the thin-ice mark
+ * and its figure, "Thin ice: 1.5″" (D502).
+ */
+const markOf = (r: EmailReport): { mark?: string } => {
+  const marks = [
+    ...(r.wentThrough ? [ACCIDENT_MARK] : []),
+    ...(r.thinIce ? [thinIceMark(r.thinIce)] : []),
+  ];
+  return marks.length > 0 ? { mark: marks.join(' · ') } : {};
+};
 
 function dayKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {

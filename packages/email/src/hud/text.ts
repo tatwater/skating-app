@@ -12,6 +12,7 @@ import {
   type HudAside,
   type HudBlock,
   type HudSpec,
+  type HudStory,
 } from './spec';
 
 /** The terms' `**bold**` as plain words: the text part can't draw bold, and shows no marks. */
@@ -23,7 +24,7 @@ const RULE = '—'.repeat(32);
 const bylineText = (spec: HudSpec): string =>
   spec.bylineTail ? `${spec.byline} · ${spec.bylineTail}` : (spec.byline ?? '');
 
-function block(b: HudBlock): string {
+function block(b: HudBlock | HudStory): string {
   switch (b.kind) {
     case 'lede':
     case 'paragraph':
@@ -129,6 +130,15 @@ function block(b: HudBlock): string {
       if (b.link) lines.push(`${b.link.label}: ${b.link.href}`);
       return lines.join('\n');
     }
+    case 'story':
+      return [
+        `${b.title.toUpperCase()}\n${b.lead}`,
+        ...b.rows.map(
+          (r) =>
+            `${r.label.toUpperCase()}: ${[r.value, r.note].filter((w) => w !== undefined).join('\n')}`,
+        ),
+        b.foot,
+      ].join('\n\n');
   }
 }
 
@@ -137,7 +147,7 @@ function asideText(a: HudAside): string {
   return [
     [a.title.toUpperCase(), ...(a.label ? [a.label] : [])].join('\n'),
     a.points.map((p) => `- ${p.heading}. ${p.body}`).join('\n'),
-    ...a.notes,
+    ...a.notes.map((n) => (n.lead ? `${n.lead} ${n.text}` : n.text)),
     a.links.map((l) => `${l.label}: ${l.href}`).join('\n'),
   ]
     .filter((part) => part !== '')

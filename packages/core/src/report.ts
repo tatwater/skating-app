@@ -22,6 +22,7 @@
  * contract, not in the schema.
  */
 
+import { type AccidentInput, validateAccident } from './accident';
 import { isValidCoord, type LatLng } from './geometry';
 import { landmarkAsksAreSamePlace } from './landmarks';
 import {
@@ -125,6 +126,11 @@ export interface ReportInput {
   iceThickness?: { readings: ThicknessReadingInput[]; scope?: ThicknessScope };
   /** How the author was out there, asked under 2″ and always optional (D502). */
   thinIceContext?: ThinIceContext;
+  /**
+   * Someone went through the ice (D503). On an edit, absent leaves what is stored alone, since an older
+   * app doesn't know the section is there, and `null` removes it.
+   */
+  accident?: AccidentInput | null;
   snow?: Snow;
   /** @deprecated The pre-A10 single number; normalized into `snow.depthCm`. Older clients only. */
   snowCoverCm?: number;
@@ -186,6 +192,7 @@ export interface NormalizedReport {
   iceThickness?: { readings: NormalizedThicknessReading[]; scope?: ThicknessScope };
   /** Present only with something said, on a report that carries the thin-ice warning. */
   thinIceContext?: ThinIceContext;
+  accident?: AccidentInput;
   snow?: Snow;
   conditions?: NormalizedConditions;
   notes?: string;
@@ -755,6 +762,9 @@ export function validateReportInput(
   }
 
   const thinIceContext = validateThinIceContext(input.thinIceContext, errors);
+  const accident = input.accident
+    ? validateAccident(input.accident, input.skateEndTime, errors)
+    : undefined;
 
   const snow = validateSnow(input.snow, input.snowCoverCm, errors);
 
@@ -795,11 +805,12 @@ export function validateReportInput(
   if (sightings.length > 0) normalized.sightings = sightings;
   if (input.skateQuality !== undefined) normalized.skateQuality = input.skateQuality;
   const readingsKept = { readings: normalizedReadings };
-  const audience = audienceFor(input.suitability, readingsKept);
+  const audience = audienceFor(input.suitability, readingsKept, accident !== undefined);
   if (audience !== undefined) normalized.suitability = audience;
   // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them.
   if (thinIceContext !== undefined && thinIceOf(readingsKept) !== null)
     normalized.thinIceContext = thinIceContext;
+  if (accident !== undefined) normalized.accident = accident;
   // Drop an empty thickness section — an `iceThickness: { readings: [] }` carries no information.
   if (normalizedReadings.length > 0) {
     normalized.iceThickness = { readings: normalizedReadings };
@@ -817,8 +828,14 @@ export function validateReportInput(
 
 // ── The minimum set (D189) ─────────────────────────────────────────────────────────────────────
 
-/** The four terms of the minimum set, in the order the sheet asks for them. */
-export const MINIMUM_SET_TERMS = ['body', 'endTime', 'howWasIt', 'observation'] as const;
+/** The terms of the minimum set, in the order the sheet asks for them. */
+export const MINIMUM_SET_TERMS = [
+  'body',
+  'endTime',
+  'accidentWho',
+  'howWasIt',
+  'observation',
+] as const;
 export type MinimumSetTerm = (typeof MINIMUM_SET_TERMS)[number];
 
 /**
@@ -826,6 +843,9 @@ export type MinimumSetTerm = (typeof MINIMUM_SET_TERMS)[number];
  * (either axis — quality or suitability), and one observation — an ice or surface chip, a thickness
  * reading, a hazard, or, for a report from shore, a sighting. Engine-independent: prose alone never
  * posts, whoever or whatever filled the rest.
+ *
+ * An accident (D503) counts as both of the last two, so nobody rates the skate they fell in on; what it
+ * needs is who went in.
  *
  * Returns the missing terms (empty ⇒ may post). A pure check the sheet reducer runs on every
  * change and `posts.create` runs once, on create only — `update` never calls this, so a
@@ -842,6 +862,7 @@ export interface MinimumSetReport {
   sightings?: readonly ChipInput<Sighting>[];
   /** @deprecated pre-D210; `sightingsOf` reads either. */
   sighting?: Sighting;
+  accident?: { who: readonly unknown[] } | null;
 }
 
 /**
@@ -909,6 +930,10 @@ export function minimumSetGaps(report: MinimumSetReport, hazardCount: number): M
   const gaps: MinimumSetTerm[] = [];
   if (!report.waterBodyId) gaps.push('body');
   if (!Number.isFinite(report.skateEndTime) || report.skateEndTime <= 0) gaps.push('endTime');
+  if (report.accident) {
+    if (report.accident.who.length === 0) gaps.push('accidentWho');
+    return gaps;
+  }
   if (report.skateQuality === undefined && report.suitability === undefined) gaps.push('howWasIt');
   const observed =
     chipKeys(report.iceTypes).length > 0 ||
@@ -935,6 +960,7 @@ export function minimumSetMessage(gaps: readonly MinimumSetTerm[]): string {
   const parts: string[] = [];
   if (gaps.includes('body')) parts.push('a water body');
   if (gaps.includes('endTime')) parts.push('when you got off the ice');
+  if (gaps.includes('accidentWho')) parts.push('who went through the ice');
   if (gaps.includes('howWasIt')) parts.push('how it was');
   if (gaps.includes('observation'))
     parts.push('one thing you saw — an ice or surface chip, a thickness, or a hazard');

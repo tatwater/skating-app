@@ -25,6 +25,7 @@
  */
 
 import {
+  accidentWithoutOutcome,
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
@@ -593,8 +594,12 @@ async function sectionFor(
     ...(photos.length > GROUP_SHARE_THUMBS ? { more: photos.length - GROUP_SHARE_THUMBS } : {}),
     facts,
     reportHref: `${base}/report/${report._id}`,
+    ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(creditWords ? { credit: creditWords } : {}),
     ...(thinIce !== null ? { thinIce } : {}),
+    // How anyone is stops here, shown on the report or not: nothing the email is built from says whether
+    // they answered, and an email can't be taken back (D503).
+    ...(report.accident !== undefined ? { accident: accidentWithoutOutcome(report.accident) } : {}),
   };
   if (drawn) {
     section.map = {
@@ -681,12 +686,14 @@ export async function claimShare(
       subject: groupShareSubject(
         sections.map((s) => ({ name: s.lake, ...(s.subArea ? { subArea: s.subArea } : {}) })),
         title,
+        sections.some((s) => s.accident !== undefined),
       ),
       author: author.displayName.trim() || 'A skater',
       first: sharerFirstName(author),
       ...(title ? { title } : {}),
       ...(body ? { body } : {}),
       timeZone: 'America/New_York',
+      now,
       sections,
     },
   };

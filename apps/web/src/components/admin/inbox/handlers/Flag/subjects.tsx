@@ -92,6 +92,8 @@ export type ReportSubjectProps = {
   /** *Try again* for a failed weather or *Around it* read. */
   retry?: Retry;
   map?: ReactNode;
+  /** *What happened*, for a report that someone went through (D503); empty for any other. */
+  accident?: ReactNode;
   timeZone?: string;
 };
 
@@ -108,11 +110,13 @@ export function ReportSubject({
   onCompare,
   retry,
   map,
+  accident,
   timeZone,
 }: ReportSubjectProps) {
   return (
     <SubjectRow map={map} data-subject="report">
       <ReportCore report={report} safety={safety} timeZone={timeZone} />
+      {accident}
       {weather !== undefined && <ClaimWeather weather={weather} {...retry} />}
       {around !== undefined && (
         <AroundLine
@@ -170,9 +174,12 @@ export function PostSubject({
   post,
   safety,
   down = false,
+  accidentOf,
   timeZone,
 }: {
   post: PostSubjectData;
+  /** *What happened*, for each of its reports (D503). */
+  accidentOf?: (reportId: string) => ReactNode;
   safety: boolean;
   /** Hidden or removed: words the server held back say so. */
   down?: boolean;
@@ -195,6 +202,7 @@ export function PostSubject({
             className="flex flex-col gap-(--space-2) border-0 border-s-(length:--stroke-hair) border-solid border-line ps-(--space-3)"
           >
             <ReportCore report={r} safety={safety} timeZone={timeZone} compact />
+            {accidentOf?.(r.reportId)}
           </li>
         ))}
       </ol>

@@ -5,7 +5,14 @@
  * the call puts the server's words in a toast as well, and the piece's own handling still runs.
  */
 
-import { type LimitRefusal, limitRefusalIn } from '@skating/core';
+import {
+  flushErrorMessage,
+  type LimitRefusal,
+  limitRefusalIn,
+  SERVER_TROUBLE_WORDS,
+  serverFailureIn,
+} from '@skating/core';
+import { ConvexError } from 'convex/values';
 import { toast } from '../components/kit/toast';
 
 /** Toast a refusal the server answered with rather than threw (the address field's). */
@@ -20,6 +27,18 @@ export function toastLimitRefusal(error: unknown): boolean {
   const refusal = limitRefusalIn(error);
   if (refusal === null) return false;
   toastRefusal(refusal);
+  return true;
+}
+
+/**
+ * Toast whatever the server said no with (D268): a limit in its own words, any other refusal in the
+ * server's, a failure inside it as one. `false` when it never answered, for the caller's own words.
+ */
+export function toastServerRefusal(error: unknown): boolean {
+  if (toastLimitRefusal(error)) return true;
+  if (serverFailureIn(error)) toast({ title: SERVER_TROUBLE_WORDS, tone: 'bad' });
+  else if (error instanceof ConvexError) toast({ title: flushErrorMessage(error), tone: 'bad' });
+  else return false;
   return true;
 }
 

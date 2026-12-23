@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
+import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory';
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
@@ -15,8 +16,8 @@ import { CardHead, CardRule, CardSection } from './InsetCard';
 
 /**
  * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
- * warning when its readings carry one (D502), this lake's and no other's; their words; what
- * they saw, section by section; the weather since; the other lakes of the same post; the photos;
+ * warning when its readings carry one (D502), this lake's and no other's; what happened, when
+ * someone went through (D503); their words; what they saw, section by section; the weather since; the other lakes of the same post; the photos;
  * then the comments. Every value is already in words (imperial, D25) — the container formats them
  * with core's `reportDisplay` helpers so this stays a fixture-renderable view.
  */
@@ -24,7 +25,7 @@ export interface ReportPanelData {
   reportId: string;
   /** "Mascoma South" — the finest name the report carries; the bay when there is one. */
   title: string;
-  /** "Today · off the ice 11:40 AM · skated 2 h", plus the season and *edited* when they apply. */
+  /** "Today · off the ice 11:40 AM · on the ice 2h", plus the season and *edited* when they apply. */
   when: string;
   author: {
     displayName: string;
@@ -35,6 +36,8 @@ export interface ReportPanelData {
   /** In the viewer's block set: the name dims and says so; the report is never hidden (D3). */
   authorBlocked: boolean;
   claims: ReportClaims;
+  /** *What happened*, when someone went through (D503); `null` when the report doesn't say so. */
+  accident?: AccidentStoryData | null;
   /** The warning this report's own readings carry (`thinIceOf`), or `null`: which says nothing (D3). */
   thinIce: ThinIce | null;
   /** The post's words (A10 / D186): the author's, over the data. */
@@ -72,6 +75,7 @@ export function ReportPanelView({
   weather,
   share,
   comments,
+  onSaveRescue,
 }: {
   data: ReportPanelData;
   /** The weather-since strip; the container builds it so the view stays Convex-free. */
@@ -79,6 +83,8 @@ export function ReportPanelView({
   /** The author's "Share to a skating group" block, above the comments. */
   share?: ReactNode;
   comments?: ReactNode;
+  /** The author's own accident report: change who helped. */
+  onSaveRescue?: (rescue: string | null) => Promise<boolean>;
 }) {
   return (
     <>
@@ -109,6 +115,12 @@ export function ReportPanelView({
           thin={data.thinIce}
           // Edge to edge of the card, its text in line with the rest: every bit of width it can have.
           className="-mx-(--card-pad) ps-[calc(var(--card-pad)-var(--stroke-note))] pe-(--card-pad)"
+        />
+      )}
+      {data.accident != null && (
+        <AccidentStory
+          story={data.accident}
+          {...(onSaveRescue !== undefined ? { onSaveRescue } : {})}
         />
       )}
       {(data.postTitle !== undefined || data.postBody !== undefined) && (

@@ -28,6 +28,11 @@ export const skaterRootSearchSchema = z.object({
     .min(1)
     .optional()
     .catch(() => undefined),
+  /** Beside `?post=new`: the sheet opens on *Someone went through the ice* (D503). */
+  postAccident: z
+    .literal(true)
+    .optional()
+    .catch(() => undefined),
   /** The held-skate door (core's `SKATE_DOOR_PARAM`; `skateDoorPath` builds its address). */
   [SKATE_DOOR_PARAM]: z
     .string()

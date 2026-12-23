@@ -453,11 +453,15 @@ describe('ReportHazardButton — the stacked hazard’s mount point (5.10)', () 
 });
 
 describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
-  function Panel({ sunset }: { sunset?: number }) {
+  function Panel({ sunset, wentIn = false }: { sunset?: number; wentIn?: boolean }) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
       idempotencyKey: 'k1',
-      sheet: { ...emptySheet(Date.now(), 'b1'), collapsed: { ...emptySheet(0).collapsed } },
+      sheet: {
+        ...emptySheet(Date.now(), 'b1'),
+        collapsed: { ...emptySheet(0).collapsed },
+        ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
+      },
       photos: [],
       keptPhotoIds: [],
       bundleCandidateIds: [],
@@ -508,6 +512,12 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('preselects nothing once someone went through: that time stands for this one (D503)', () => {
+    coarsePointer();
+    render(<Panel wentIn />);
+    expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
   });
 
   it('under a finger, preselects the minute in daylight, and moves the end to the day picked', async () => {
