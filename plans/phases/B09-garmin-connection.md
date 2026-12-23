@@ -1286,7 +1286,8 @@ available. `packages/guards`' `garminAdapter.test.ts` holds the boundary both wa
 - **Word that someone left is checked, a minute later.** It can be late, our own disconnect's included,
   and land after they have connected again. The maker is asked with the connection's own token: still
   sharing, and nothing changes. One that can't answer is asked three times over half an hour, then
-  taken at its word.
+  taken at its word, as is one that refuses every token held. One check runs at a time for a
+  connection, and word that comes during one gets its own after it.
 - **A refused refresh token is not the person leaving.** An answer lost on the way leaves Gli holding a
   spent token. The tokens go; the connection, its skates and new deliveries stay. Until the person
   connects again, a disconnect can't be passed on to the maker, and the log says so.
@@ -1318,8 +1319,9 @@ secret as `?key=`. Strava's, live since 2026-12-21, had it in the path and a com
 it. The founder ruled it moved now: new subscriptions use the query, the route takes both forms until
 production subscribes again with a new secret, and the steps are in `backlog/partnerships.md`.
 
-**Left as it is.** Someone who disconnects while Garmin is failing, and signs in again within seconds,
-could have the new sign-in undone by a retry that lands before Gli has stored it. They would see Garmin
+**Left as it is.** When Garmin was too busy to take a disconnect, Gli tries again over ten minutes. If
+the person signs in again in that time, and a try lands in the few seconds between Garmin connecting
+them and Gli storing it, the new sign-in is undone. They would see Garmin
 as not connected, and could connect again.
 
 **Owed.** The first real sign-in and the first real skate, on production, with everything §21 to §23 wait

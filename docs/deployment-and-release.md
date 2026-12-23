@@ -501,7 +501,8 @@ only at Garmin.
 between the two, calls are refused and sent again later.
 
 **To switch it off**, take each person's connection down first (Settings › *Disconnect*, theirs to
-press), since Gli can only tell Garmin while it has the variables; then unset the three. Held skates
+press), since Gli can only tell Garmin while it has the variables. Wait ten minutes, which is how long it goes
+on trying when Garmin is busy, then unset the three. Held skates
 still go at their 14 days.
 
 **To take the code out**, delete `packages/convex/convex/garmin/` and its registration in

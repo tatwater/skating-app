@@ -22,13 +22,14 @@
 import { isWatchMaker, WATCH_WORDS as W, WATCH_MAKERS, type WatchMakerId } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import {
   type ActionCtx,
   action,
   internalAction,
   internalMutation,
   internalQuery,
+  type MutationCtx,
   mutation,
   type QueryCtx,
   query,
@@ -312,7 +313,10 @@ export const letGoAtMaker = internalAction({
   },
   handler: async (ctx, { provider, attempt = 1, ...tokens }): Promise<{ ok: boolean }> => {
     const adapter = watchAdapterFor(provider);
-    if (adapter === null) return { ok: false };
+    if (adapter === null) {
+      console.warn(`connections: letting go at ${provider} failed, with no way to reach it here`);
+      return { ok: false };
+    }
     const { externalUserId } = tokens;
     if (await ctx.runQuery(internal.connections.isHeld, { provider, externalUserId })) {
       return { ok: true };
@@ -363,11 +367,27 @@ export const LET_GO_CHECK_DELAY_MS = 60 * 1000;
 export const LET_GO_CHECK_TRIES = 3;
 export const LET_GO_RETRY_MS = 10 * 60 * 1000;
 
+/** Past a check's last try: a stamp older than this is of one that never finished. */
+const LET_GO_CHECK_WINDOW_MS = 45 * 60 * 1000;
+
+/** Whether a check of this connection is booked, running or waiting to try again. */
+const checkPending = (row: Doc<'activityConnections'>, now: number) =>
+  now - (row.deauthCheckAt ?? 0) < LET_GO_CHECK_WINDOW_MS;
+
+async function bookCheck(ctx: MutationCtx, row: Doc<'activityConnections'>, notedAt: number) {
+  await ctx.scheduler.runAfter(LET_GO_CHECK_DELAY_MS, internal.connections.confirmLetGo, {
+    connectionId: row._id,
+    externalUserId: row.externalUserId,
+    notedAt,
+  });
+}
+
 /**
  * Internal: **the maker says these people have let go** (`lib/watchNotifyRoute`). Each connection of
- * theirs gets one {@link confirmLetGo}, and none while one is still to run (`deauthCheckAt`, Strava's
- * stamp): the check asks how things stand then, which covers both. Nobody Gli holds nothing for is
- * written or asked about.
+ * theirs is stamped (`deauthCheckAt`, Strava's stamp) and gets one {@link confirmLetGo}. Word that
+ * comes while one is under way only moves the stamp, and that check books another as it ends
+ * ({@link endCheck}): two never run at once, since both would trade the same token, and none is
+ * missed. Nobody Gli holds nothing for is written or asked about.
  */
 export const noteLetGo = internalMutation({
   args: { provider: maker, externalUserIds: v.array(v.string()) },
@@ -376,16 +396,25 @@ export const noteLetGo = internalMutation({
     let checks = 0;
     for (const externalUserId of new Set(externalUserIds)) {
       for (const row of await rowsHolding(ctx, provider, externalUserId)) {
-        if (now - (row.deauthCheckAt ?? 0) < LET_GO_CHECK_DELAY_MS) continue;
         await ctx.db.patch(row._id, { deauthCheckAt: now });
-        await ctx.scheduler.runAfter(LET_GO_CHECK_DELAY_MS, internal.connections.confirmLetGo, {
-          connectionId: row._id,
-          externalUserId,
-        });
+        if (checkPending(row, now)) continue;
+        await bookCheck(ctx, row, now);
         checks++;
       }
     }
     return { checks };
+  },
+});
+
+/** Internal: a check left the connection as it was: look again if there has been word since. */
+export const endCheck = internalMutation({
+  args: { connectionId: v.id('activityConnections'), notedAt: v.number() },
+  handler: async (ctx, { connectionId, notedAt }): Promise<void> => {
+    const row = await ctx.db.get(connectionId);
+    // Gone, or connected again since, which clears the stamp.
+    if (row?.deauthCheckAt === undefined) return;
+    if (row.deauthCheckAt > notedAt) await bookCheck(ctx, row, row.deauthCheckAt);
+    else await ctx.db.patch(connectionId, { deauthCheckAt: undefined });
   },
 });
 
@@ -394,24 +423,32 @@ export const noteLetGo = internalMutation({
  * own disconnect included, so one can land after they have connected again. The maker is asked with
  * the connection's own token, traded for a fresh one first when it has lapsed: still sharing, and the
  * connection stays. No longer, and it goes with every unposted skate, at the maker too unless they
- * have already gone from there. A maker that never answers is taken at its first word.
+ * have already gone from there. A maker that never answers is taken at its first word, and so is one
+ * that refuses every token held: the refusal alone would end nothing ({@link tradeTokens}), but here
+ * the maker has said they left as well.
  */
 export const confirmLetGo = internalAction({
   args: {
     connectionId: v.id('activityConnections'),
     externalUserId: v.string(),
+    /** The stamp this check answers for. */
+    notedAt: v.number(),
     attempt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<'off' | 'gone' | 'stays' | 'forgotten' | 'again'> => {
-    const { connectionId, externalUserId, attempt = 1 } = args;
+    const { connectionId, externalUserId, notedAt, attempt = 1 } = args;
     const held = await ctx.runQuery(internal.connections.forTrade, { connectionId });
     if (held === null || held.externalUserId !== externalUserId) return 'gone';
     const { provider } = held;
     const adapter = watchAdapterFor(provider);
     if (adapter?.notices === undefined) return 'off';
+    const stays = async () => {
+      await ctx.runMutation(internal.connections.endCheck, { connectionId, notedAt });
+      return 'stays' as const;
+    };
     /** Look again later, or on the last try leave the connection as it is. */
     const again = async () => {
-      if (attempt >= LET_GO_CHECK_TRIES) return 'stays' as const;
+      if (attempt >= LET_GO_CHECK_TRIES) return await stays();
       await ctx.scheduler.runAfter(LET_GO_RETRY_MS * attempt, internal.connections.confirmLetGo, {
         ...args,
         attempt: attempt + 1,
@@ -419,10 +456,12 @@ export const confirmLetGo = internalAction({
       return 'again' as const;
     };
 
-    let { refreshToken, liveToken: access } = held;
+    let { refreshToken } = held;
     let answer: 'shares' | 'stopped' | 'gone' | 'silent' = 'gone';
     try {
-      if (access === null && refreshToken !== null && adapter.keepFresh !== undefined) {
+      if (held.liveToken !== null) answer = await adapter.notices.sharing(held.liveToken);
+      // Lapsed, or refused before its time: a fresh one says for certain.
+      if (answer === 'gone' && refreshToken !== null && adapter.keepFresh !== undefined) {
         const fresh = await adapter.keepFresh.refresh(refreshToken);
         if (fresh !== 'lost') {
           const { liveToken: _, ...connection } = held;
@@ -433,11 +472,10 @@ export const confirmLetGo = internalAction({
           });
           // Traded or connected afresh in the meantime: what it holds now is asked about instead.
           if (!stored) return await again();
-          access = fresh.accessToken;
           refreshToken = fresh.refreshToken;
+          answer = await adapter.notices.sharing(fresh.accessToken);
         }
       }
-      if (access !== null) answer = await adapter.notices.sharing(access);
     } catch {
       console.warn(`connections: ${provider} didn't say whether someone let go`);
       if (attempt < LET_GO_CHECK_TRIES) return await again();
@@ -447,7 +485,7 @@ export const confirmLetGo = internalAction({
       console.log(
         `connections: ${provider} says someone let go still shares; the connection stays`,
       );
-      return 'stays';
+      return await stays();
     }
     const { forgotten } = await ctx.runMutation(internal.deliveries.forgetConnection, {
       provider,
@@ -461,8 +499,6 @@ export const confirmLetGo = internalAction({
 
 /** How long after a trade that didn't come off the next is tried. */
 const KEEP_FRESH_RETRY_MS = 24 * 60 * 60 * 1000;
-/** Past the last try of a let-go's check: the two trade the same token, so they never overlap. */
-const LET_GO_CHECK_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * Internal: **a connection's tokens are due to be traded** (booked by `storeActivityConnection`).
@@ -477,7 +513,8 @@ export const keepFresh = internalMutation({
     const row = await ctx.db.get(args.connectionId);
     if (row === null || row.tokenExpiresAt !== args.tokenExpiresAt) return { due: false };
     await ctx.scheduler.runAfter(KEEP_FRESH_RETRY_MS, internal.connections.keepFresh, args);
-    if (Date.now() - (row.deauthCheckAt ?? 0) < LET_GO_CHECK_WINDOW_MS) return { due: false };
+    // A check of a let-go trades the same token, so the two never overlap.
+    if (checkPending(row, Date.now())) return { due: false };
     await ctx.scheduler.runAfter(0, internal.connections.tradeTokens, {
       connectionId: args.connectionId,
     });

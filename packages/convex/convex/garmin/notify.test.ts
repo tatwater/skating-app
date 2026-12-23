@@ -35,6 +35,7 @@ beforeEach(() => {
   permissions = () => Response.json({ permissions: ['ACTIVITY_EXPORT'] });
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? 'GET'} ${url.split('/').pop()}`);
+    if (url.endsWith('/token')) return Response.json({ error: 'invalid_grant' }, { status: 400 });
     return url.endsWith('/permissions') ? permissions() : new Response(null, { status: 204 });
   });
 });
@@ -296,7 +297,7 @@ describe('letting go', () => {
     expect(requests).toEqual([]);
     expect(await connections(t)).toHaveLength(1);
     await settle(t);
-    expect(requests).toEqual(['GET permissions']);
+    expect(requests).toEqual(['GET permissions', 'POST token']);
     expect(await connections(t)).toEqual([]);
     expect(await held(t)).toEqual([]);
     // Said twice, or of someone we don't know: nothing to do.

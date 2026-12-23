@@ -652,6 +652,7 @@ describe('the maker says someone has let go', () => {
     t.action(internal.connections.confirmLetGo, {
       connectionId,
       externalUserId: ACCOUNT.externalUserId,
+      notedAt: Date.now(),
       ...(attempt !== undefined ? { attempt } : {}),
     });
 
@@ -664,7 +665,7 @@ describe('the maker says someone has let go', () => {
       });
     expect(await note(['stranger'])).toEqual({ checks: 0 });
     expect(await note([ACCOUNT.externalUserId, ACCOUNT.externalUserId])).toEqual({ checks: 1 });
-    // Said again before the check has run: that check answers for both.
+    // Said again while that check is under way: no second beside it.
     expect(await note([ACCOUNT.externalUserId])).toEqual({ checks: 0 });
     const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     const check = jobs.find((j) => j.name === 'connections:confirmLetGo');
@@ -678,7 +679,8 @@ describe('the maker says someone has let go', () => {
     expect(sharing.mock.calls).toEqual([['access-2']]);
     expect((await connections(t))[0]).toMatchObject(FRESH);
     expect(await confirm(t, connectionId)).toBe('forgotten');
-    expect(refresh).toHaveBeenCalledTimes(1);
+    // Refused with that one, a fresh one is asked with before it is believed.
+    expect(sharing.mock.calls).toEqual([['access-2'], ['access-2'], ['access-2']]);
     expect(await connections(t)).toEqual([]);
     expect(await confirm(t, connectionId)).toBe('gone');
   });
@@ -707,6 +709,72 @@ describe('the maker says someone has let go', () => {
     // It never said they had gone, so it is told.
     expect(letGo).toHaveBeenCalledTimes(1);
     expect(vi.mocked(console.warn).mock.calls.flat().join()).not.toContain('access-1');
+  });
+
+  test('word that comes while a check is under way gets one of its own after it', async () => {
+    const { t } = await connected({ tokenExpiresAt: T0 + 9 * DAY });
+    const note = () =>
+      t.mutation(internal.connections.noteLetGo, {
+        provider: 'garmin',
+        externalUserIds: [ACCOUNT.externalUserId],
+      });
+    sharing.mockResolvedValueOnce('shares');
+    refresh.mockResolvedValueOnce('lost');
+    await note();
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS - 2000);
+    expect(await note()).toEqual({ checks: 0 });
+    // Two seconds on, the maker still says they share; a minute after that it has caught up.
+    vi.advanceTimersByTime(2001);
+    await t.finishInProgressScheduledFunctions();
+    expect(await connections(t)).toHaveLength(1);
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    expect(sharing).toHaveBeenCalledTimes(2);
+    expect(await connections(t)).toEqual([]);
+  });
+
+  test('word again while a check waits to try once more starts no second one', async () => {
+    const { t } = await connected({ tokenExpiresAt: T0 - 1 });
+    const note = () =>
+      t.mutation(internal.connections.noteLetGo, {
+        provider: 'garmin',
+        externalUserIds: [ACCOUNT.externalUserId],
+      });
+    refresh.mockRejectedValueOnce(new Error('503'));
+    await note();
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    vi.advanceTimersByTime(LET_GO_RETRY_MS - LET_GO_CHECK_DELAY_MS);
+    expect(await note()).toEqual({ checks: 0 });
+    vi.advanceTimersByTime(LET_GO_CHECK_DELAY_MS + 1);
+    await t.finishInProgressScheduledFunctions();
+    // One trade failed, one came off, and no other beside them.
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  test('a check that ends with nothing new leaves the next word its own at once', async () => {
+    const { t, connectionId } = await connected();
+    sharing.mockResolvedValueOnce('shares');
+    const note = () =>
+      t.mutation(internal.connections.noteLetGo, {
+        provider: 'garmin',
+        externalUserIds: [ACCOUNT.externalUserId],
+      });
+    await note();
+    vi.setSystemTime(Date.now() + 1000);
+    expect(await confirm(t, connectionId)).toBe('stays');
+    expect((await connections(t))[0]?.deauthCheckAt).toBeUndefined();
+    expect(await note()).toEqual({ checks: 1 });
+  });
+
+  test('a token refused before its time is traded, and the fresh one asked with', async () => {
+    const { t, connectionId } = await connected();
+    sharing.mockResolvedValueOnce('gone').mockResolvedValueOnce('stopped');
+    expect(await confirm(t, connectionId)).toBe('forgotten');
+    expect(sharing.mock.calls).toEqual([['access-1'], ['access-2']]);
+    await flush(t);
+    // Still connected there, so the maker is told, with the tokens that work.
+    expect(letGo.mock.calls[0]?.[0]).toMatchObject({ accessToken: 'access-2' });
   });
 
   test('one who only stopped sharing is let go of at the maker too; one gone from there isn’t', async () => {
@@ -779,6 +847,7 @@ describe('the maker says someone has let go', () => {
       await t.action(internal.connections.confirmLetGo, {
         connectionId,
         externalUserId: 'garmin-user-2',
+        notedAt: T0,
       }),
     ).toBe('off');
     expect(sharing).not.toHaveBeenCalled();
