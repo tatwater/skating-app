@@ -11,15 +11,26 @@
  * than by a cookie). Both steps ask the gate again (`lib/watchGate`): an account on its way out, a
  * minor, and while the maker is by invitation, anyone not invited, are refused.
  *
- * With no adapter registered for a maker (until B09-5), `begin` answers "not available" and nothing
- * is ever sent anywhere.
+ * With no adapter registered for a maker, or no credentials for it on this deployment, `begin`
+ * answers "not available" and nothing is ever sent anywhere.
+ *
+ * **Kept fresh** (`keepFresh`): a maker's refresh token can run out while someone isn't skating, and
+ * with it the way to let go of them there. Each store of a connection's tokens books their next
+ * trade, so there is no sweep and no cron.
  */
 
-import { WATCH_WORDS as W, WATCH_MAKERS, type WatchMakerId } from '@skating/core';
+import { isWatchMaker, WATCH_WORDS as W, WATCH_MAKERS, type WatchMakerId } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { action, internalAction, internalMutation, mutation, query } from './_generated/server';
+import {
+  action,
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from './_generated/server';
 import { scheduleLetGo, storeActivityConnection } from './lib/activityConnections';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
@@ -194,7 +205,7 @@ export const complete = action({
 export interface ConnectionStatus {
   provider: WatchMakerId;
   brand: string;
-  /** An adapter is registered: a connect can begin at all. */
+  /** An adapter is registered and has its credentials: a connect can begin at all. */
   available: boolean;
   connected: boolean;
   connectedAt: number | null;
@@ -280,4 +291,106 @@ export const letGoAtMaker = internalAction({
       return { ok: false };
     }
   },
+});
+
+/**
+ * Internal: the access token of the connection a maker's id names, while it is live; `null` for no
+ * connection or a lapsed token. For asking the maker whether the person has really let go
+ * (`lib/watchNotifyRoute`).
+ */
+export const liveToken = internalQuery({
+  args: { provider: maker, externalUserId: v.string() },
+  handler: async (ctx, { provider, externalUserId }): Promise<string | null> => {
+    const row = await ctx.db
+      .query('activityConnections')
+      .withIndex('by_provider_external', (q) =>
+        q.eq('provider', provider).eq('externalUserId', externalUserId),
+      )
+      .first();
+    return row?.accessToken !== undefined && (row.tokenExpiresAt ?? 0) > Date.now()
+      ? row.accessToken
+      : null;
+  },
+});
+
+/** How long after a trade that didn't come off the next is tried. */
+const KEEP_FRESH_RETRY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Internal: **a connection's tokens are due to be traded** (booked by `storeActivityConnection`).
+ * Names the tokens by when they lapse, so a job for tokens since replaced, or for a connection that
+ * has gone, does nothing. Books its own next try before it starts, so a trade that fails or never
+ * finishes is tried again tomorrow; one that comes off replaces the tokens, and that try finds them
+ * gone.
+ */
+export const keepFresh = internalMutation({
+  args: { connectionId: v.id('activityConnections'), tokenExpiresAt: v.number() },
+  handler: async (ctx, args): Promise<{ due: boolean }> => {
+    const row = await ctx.db.get(args.connectionId);
+    if (row === null || row.tokenExpiresAt !== args.tokenExpiresAt) return { due: false };
+    await ctx.scheduler.runAfter(KEEP_FRESH_RETRY_MS, internal.connections.keepFresh, args);
+    await ctx.scheduler.runAfter(0, internal.connections.tradeTokens, {
+      connectionId: args.connectionId,
+    });
+    return { due: true };
+  },
+});
+
+/** Internal: a connection as its trade needs it. */
+export const forTrade = internalQuery({
+  args: { connectionId: v.id('activityConnections') },
+  handler: async (ctx, { connectionId }) => {
+    const row = await ctx.db.get(connectionId);
+    if (row === null || !isWatchMaker(row.provider) || row.refreshToken === undefined) return null;
+    const { userId, provider, externalUserId, refreshToken, scopes } = row;
+    return { userId, provider, externalUserId, refreshToken, scopes };
+  },
+});
+
+/** Internal: {@link keepFresh}'s trade at the maker. A token the maker refuses ends the connection. */
+export const tradeTokens = internalAction({
+  args: { connectionId: v.id('activityConnections') },
+  handler: async (ctx, args): Promise<{ outcome: 'fresh' | 'stale' | 'lost' | 'failed' }> => {
+    const held = await ctx.runQuery(internal.connections.forTrade, args);
+    if (held === null) return { outcome: 'stale' };
+    const { provider, externalUserId, refreshToken } = held;
+    const trade = watchAdapterFor(provider)?.keepFresh;
+    if (trade === undefined) return { outcome: 'failed' };
+    let fresh: Awaited<ReturnType<typeof trade.refresh>>;
+    try {
+      fresh = await trade.refresh(refreshToken);
+    } catch {
+      console.warn(`connections: refreshing at ${provider} failed`);
+      return { outcome: 'failed' };
+    }
+    if (fresh === 'lost') {
+      await ctx.runMutation(internal.deliveries.forgetConnection, {
+        provider,
+        externalUserId,
+        holding: refreshToken,
+      });
+      return { outcome: 'lost' };
+    }
+    const stored = await ctx.runMutation(internal.connections.storeFresh, {
+      ...held,
+      ...fresh,
+      replacing: refreshToken,
+    });
+    return { outcome: stored ? 'fresh' : 'stale' };
+  },
+});
+
+/** Internal: a trade's new tokens, written only while the row holds the one it traded. */
+export const storeFresh = internalMutation({
+  args: {
+    userId: v.id('profiles'),
+    provider: maker,
+    externalUserId: v.string(),
+    accessToken: v.string(),
+    refreshToken: v.string(),
+    tokenExpiresAt: v.number(),
+    scopes: v.array(v.string()),
+    replacing: v.string(),
+  },
+  handler: async (ctx, args): Promise<boolean> => (await storeActivityConnection(ctx, args)).stored,
 });

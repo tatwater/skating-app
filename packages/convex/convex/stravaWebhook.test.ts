@@ -2,7 +2,8 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { deauthorizedAthlete, STRAVA_WEBHOOK_PREFIX, sameSecret } from './lib/stravaWebhookRoute';
+import { deauthorizedAthlete, STRAVA_WEBHOOK_PREFIX } from './lib/stravaWebhookRoute';
+import { sameSecret } from './lib/webhookAddress';
 import schema from './schema';
 import {
   DEAUTH_CHECK_DELAY_MS,

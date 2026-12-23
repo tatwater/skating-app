@@ -1,9 +1,9 @@
 /**
  * **A watch maker's deliveries** (B09 §4): what becomes of each activity a maker's server sends.
  *
- * The provider-neutral half: a maker's adapter (`lib/watchAdapters`, B09-5) receives or fetches an
- * activity, maps it onto core's `DeliveredActivity`, and calls {@link receiveDelivery} from the
- * same action. Everything after that is here, for every maker alike.
+ * The provider-neutral half: a maker's adapter (`lib/watchAdapters`) reads an activity and maps it onto
+ * core's `DeliveredActivity`, and the route it came in by (`lib/watchNotifyRoute`) calls
+ * {@link receiveDelivery} from the same action. Everything after that is here, for every maker alike.
  *
  * **Filtered in memory, before any write** (B09 §2.1 item 5, §4.1). The person, the key, the season
  * window and the two on-water tests are asked in one query that is handed 24 sampled points, never
@@ -63,6 +63,7 @@ import {
   rankSampleBodies,
   trackRefusal,
 } from './gpsActivities';
+import { scheduleLetGo } from './lib/activityConnections';
 import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { deleteDeliveredSkate } from './lib/deliveredSkates';
@@ -514,25 +515,41 @@ export const dropBellRows = internalMutation({
 });
 
 /**
- * **The maker says this person is gone** (B09 §3.1): a deregistration, or a permission withdrawn.
- * Called by the maker's adapter from its own route's action. The connection goes (nothing is sent
- * back to the maker, which already knows), and so does every skate of theirs not yet posted.
+ * **The maker says this person is gone** (B09 §3.1): a deregistration, or their activities no longer
+ * shared. Called from the maker's own route's action. The connection goes, and so does every skate
+ * of theirs not yet posted. `stillRegistered` when the maker still counts them as connected (they
+ * only stopped sharing): the maker is then told we let go too, so neither side holds half of it.
  */
 export async function providerLetGo(
   ctx: ActionCtx,
   provider: WatchMakerId,
   externalUserId: string,
+  opts: { stillRegistered?: boolean } = {},
 ): Promise<void> {
-  await ctx.runMutation(internal.deliveries.forgetConnection, { provider, externalUserId });
+  await ctx.runMutation(internal.deliveries.forgetConnection, {
+    provider,
+    externalUserId,
+    ...(opts.stillRegistered === true ? { tellMaker: true } : {}),
+  });
 }
 
-/** Internal: {@link providerLetGo}'s write. */
+/** Internal: {@link providerLetGo}'s write, and a connection whose tokens the maker refuses. */
 export const forgetConnection = internalMutation({
-  args: { provider: maker, externalUserId: v.string() },
+  args: {
+    provider: maker,
+    externalUserId: v.string(),
+    tellMaker: v.optional(v.boolean()),
+    /** Only while the row still holds this refresh token: a connect since is left alone. */
+    holding: v.optional(v.string()),
+  },
   handler: async (ctx, args): Promise<{ forgotten: boolean }> => {
     const connection = await connectionOf(ctx, args.provider, args.externalUserId);
     if (connection === null) return { forgotten: false };
+    if (args.holding !== undefined && connection.refreshToken !== args.holding) {
+      return { forgotten: false };
+    }
     await ctx.db.delete(connection._id);
+    if (args.tellMaker === true) await scheduleLetGo(ctx, connection);
     await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
       userId: connection.userId,
       provider: args.provider,

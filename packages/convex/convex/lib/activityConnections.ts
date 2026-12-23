@@ -159,12 +159,22 @@ export async function storeActivityConnection(
   }
   // A connect starts the webhook's window afresh (D487): an athlete who removes Gli, connects again
   // and removes it again is checked the second time too. A refresh leaves it as it was.
+  let connectionId = existing?._id;
   if (existing) {
     await ctx.db.patch(existing._id, {
       ...fields,
       ...(args.replacing === undefined ? { deauthCheckAt: undefined } : {}),
     });
-  } else await ctx.db.insert('activityConnections', fields);
+  } else connectionId = await ctx.db.insert('activityConnections', fields);
+  // A watch maker's tokens are traded for new ones before they run out (B09 §10), each store booking
+  // the next.
+  const trade = isWatchMaker(args.provider) ? watchAdapterFor(args.provider)?.keepFresh : undefined;
+  if (trade !== undefined && connectionId !== undefined) {
+    await ctx.scheduler.runAfter(trade.everyMs, internal.connections.keepFresh, {
+      connectionId,
+      tokenExpiresAt: args.tokenExpiresAt,
+    });
+  }
   return { stored: true };
 }
 

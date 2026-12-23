@@ -1,7 +1,7 @@
 /**
- * **Connecting a watch maker, and the invitation list in front of it** (B09 §4.6, §9). No maker's
- * adapter exists until B09-5, so these tests register a fake one in `WATCH_ADAPTERS` and take it
- * out after; the "not available" test runs with none.
+ * **Connecting a watch maker, and the invitation list in front of it** (B09 §4.6, §9). These
+ * tests register a fake adapter in `WATCH_ADAPTERS`; the real one's, and the route run
+ * end to end, are in `garmin/`. The "not available" test runs with none.
  */
 
 import { createHash } from 'node:crypto';
@@ -52,6 +52,7 @@ function registerFake(usesPkce = true) {
   completeConnect = vi.fn<WatchAdapter['completeConnect']>(async () => ACCOUNT);
   letGo = vi.fn<WatchAdapter['letGo']>(async () => {});
   WATCH_ADAPTERS.garmin = {
+    configured: () => true,
     usesPkce,
     authorizeUrl: ({ state, redirectUri, codeChallenge }) =>
       `https://maker.test/authorize?state=${state}&redirect=${encodeURIComponent(redirectUri)}${
@@ -152,6 +153,19 @@ describe('begin', () => {
       W.notAvailable('Garmin'),
     );
     expect(await states(t)).toEqual([]);
+  });
+
+  test('nor is it with an adapter but no credentials on this deployment', async () => {
+    if (WATCH_ADAPTERS.garmin) WATCH_ADAPTERS.garmin.configured = () => false;
+    const t = convexTest(schema, modules);
+    const skater = await seed(t, 'skater');
+    await invite(t, skater.id);
+    await expect(skater.as.mutation(api.connections.begin, { provider: 'garmin' })).rejects.toThrow(
+      W.notAvailable('Garmin'),
+    );
+    expect(await skater.as.query(api.connections.status, { provider: 'garmin' })).toMatchObject({
+      available: false,
+    });
   });
 
   test('mints a single-use state with a PKCE verifier and answers the maker’s address', async () => {
@@ -447,6 +461,111 @@ describe('status and disconnect', () => {
     await skater.as.mutation(api.connections.disconnect, { provider: 'garmin' });
     const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     expect(scheduled.map((s) => s.name)).toEqual(['deliveries:dropUnposted']);
+  });
+});
+
+describe('keeping a connection’s tokens fresh', () => {
+  // Under the 24.8 days a test timer can wait; the real backend's scheduler has no such limit.
+  const EVERY = 20 * 24 * 60 * 60 * 1000;
+  const DAY = 24 * 60 * 60 * 1000;
+  let refresh: ReturnType<typeof vi.fn<NonNullable<WatchAdapter['keepFresh']>['refresh']>>;
+  let trades = 0;
+
+  async function connected() {
+    trades = 1;
+    refresh = vi.fn(async () => {
+      trades++;
+      return {
+        accessToken: `access-${trades}`,
+        refreshToken: `refresh-${trades}`,
+        tokenExpiresAt: Date.now() + DAY,
+      };
+    });
+    if (WATCH_ADAPTERS.garmin) WATCH_ADAPTERS.garmin.keepFresh = { everyMs: EVERY, refresh };
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = convexTest(schema, modules);
+    const skater = await seed(t, 'skater');
+    await invite(t, skater.id);
+    await store(t, skater.id);
+    return { t, skater };
+  }
+  const store = (t: T, userId: Id<'profiles'>, over: Partial<ConnectedAccount> = {}) =>
+    t.mutation(internal.connections.storeConnection, {
+      userId,
+      provider: 'garmin',
+      ...ACCOUNT,
+      ...over,
+    });
+  /** Let `ms` pass, then whatever came due and what that booked for at once. */
+  async function pass(t: T, ms: number) {
+    vi.advanceTimersByTime(ms);
+    for (let i = 0; i < 4; i++) {
+      await t.finishInProgressScheduledFunctions();
+      vi.advanceTimersByTime(1);
+    }
+    await t.finishInProgressScheduledFunctions();
+  }
+
+  test('they are traded when due, and again each time after, once each', async () => {
+    const { t } = await connected();
+    await pass(t, EVERY - DAY);
+    expect(refresh).not.toHaveBeenCalled();
+    await pass(t, DAY);
+    expect(refresh.mock.calls).toEqual([['refresh-1']]);
+    const connectedAt = (await connections(t))[0]?.connectedAt;
+    expect((await connections(t))[0]).toMatchObject({
+      accessToken: 'access-2',
+      refreshToken: 'refresh-2',
+      externalDisplayName: 'Ada',
+      connectedAt,
+    });
+    // The retry it had booked finds its tokens replaced.
+    await pass(t, DAY);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await pass(t, EVERY - DAY);
+    expect(refresh.mock.calls).toEqual([['refresh-1'], ['refresh-2']]);
+  });
+
+  test('a trade that fails is tried again the next day', async () => {
+    const { t } = await connected();
+    refresh.mockRejectedValueOnce(new Error('refresh-1 at 503'));
+    await pass(t, EVERY);
+    expect((await connections(t))[0]?.refreshToken).toBe('refresh-1');
+    expect(vi.mocked(console.warn).mock.calls.flat().join()).not.toContain('refresh-1');
+    await pass(t, DAY);
+    expect((await connections(t))[0]?.refreshToken).toBe('refresh-2');
+  });
+
+  test('a token the maker refuses ends the connection', async () => {
+    const { t } = await connected();
+    refresh.mockResolvedValueOnce('lost');
+    await pass(t, EVERY);
+    expect(await connections(t)).toEqual([]);
+    expect(letGo).not.toHaveBeenCalled();
+  });
+
+  test('a connect while the trade is out is left alone, whatever the maker answers', async () => {
+    const { t, skater } = await connected();
+    const again = { accessToken: 'new', refreshToken: 'newer', tokenExpiresAt: T0 + 90 * DAY };
+    refresh.mockImplementationOnce(async () => {
+      await store(t, skater.id, again);
+      return 'lost';
+    });
+    await pass(t, EVERY);
+    expect((await connections(t))[0]).toMatchObject(again);
+  });
+
+  test('disconnected, or without the maker’s credentials, there is nothing to trade', async () => {
+    const { t, skater } = await connected();
+    if (WATCH_ADAPTERS.garmin) WATCH_ADAPTERS.garmin.configured = () => false;
+    await pass(t, EVERY);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(await connections(t)).toHaveLength(1);
+    if (WATCH_ADAPTERS.garmin) WATCH_ADAPTERS.garmin.configured = () => true;
+    await skater.as.mutation(api.connections.disconnect, { provider: 'garmin' });
+    await pass(t, 2 * EVERY);
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 

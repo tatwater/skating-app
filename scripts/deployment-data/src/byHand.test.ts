@@ -230,7 +230,7 @@ describe('set-variables', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
     // Eighteen: these, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
-    expect(secrets).toHaveLength(18);
+    expect(secrets).toHaveLength(20);
     expect(secrets).toEqual(
       expect.arrayContaining([
         'CLERK_SECRET_KEY',
@@ -238,6 +238,8 @@ describe('set-variables', () => {
         'CLOUDFLARE_ANALYTICS_TOKEN',
         'EXPO_ACCESS_TOKEN',
         'FLY_API_TOKEN',
+        'GARMIN_CLIENT_SECRET',
+        'GARMIN_WEBHOOK_SECRET',
         'GEOAPIFY_API_KEY',
         'GOOGLE_PHOTOS_CLIENT_SECRET',
         'OPEN_METEO_PROXY_KEY',
@@ -256,6 +258,7 @@ describe('set-variables', () => {
       'R2_BUCKET',
       'FLY_APP',
       'FLY_REGION',
+      'GARMIN_CLIENT_ID',
       'GROUP_MEMBER_EMAIL',
       'POSTHOG_PROJECT_ID',
     ]) {

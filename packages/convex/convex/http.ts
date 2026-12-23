@@ -31,12 +31,14 @@ import { type ActionCtx, httpAction } from './_generated/server';
 import { sendAuthEmail } from './lib/authEmailRoute';
 import { ClerkWebhookError, type ClerkWebhookEvent, verifyClerkWebhook } from './lib/clerkWebhook';
 import { EMAIL_IMAGE_PATH, preflightEmailImage, serveEmailImage } from './lib/emailImageRoute';
+import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import {
   receiveStravaEvent,
   STRAVA_WEBHOOK_PREFIX,
   validateStravaWebhook,
 } from './lib/stravaWebhookRoute';
 import { receiveResendInbound } from './lib/supportInboundRoute';
+import { receiveWatchNotice, watchNotifyPrefix } from './lib/watchNotifyRoute';
 import { OAUTH_STATE_TTL_SECONDS, stravaAuthorizeUrl } from './strava';
 
 const http = httpRouter();
@@ -328,5 +330,18 @@ http.route({
   method: 'POST',
   handler: httpAction(receiveStravaEvent),
 });
+
+/**
+ * What a watch maker's servers send (B09 §10, `lib/watchNotifyRoute.ts`): each maker's own address,
+ * carrying its secret. A maker with no adapter, or no credentials on this deployment, is answered
+ * as a path this router doesn't route.
+ */
+for (const provider of ACCOUNT_BOUND_TRACK_PROVIDERS) {
+  http.route({
+    pathPrefix: watchNotifyPrefix(provider),
+    method: 'POST',
+    handler: httpAction((ctx, request) => receiveWatchNotice(ctx, request, provider)),
+  });
+}
 
 export default http;
