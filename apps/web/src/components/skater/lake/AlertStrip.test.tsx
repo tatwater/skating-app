@@ -1,5 +1,5 @@
 import type { NwsAlert } from '@skating/core';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,9 +24,12 @@ beforeAll(polyfillAnimate);
 
 let cut = false;
 const resized: Array<() => void> = [];
+/** Every observer's `disconnect`, so a test can say the strip let go of its own. */
+const disconnect = vi.fn();
 beforeEach(() => {
   cut = false;
   resized.length = 0;
+  disconnect.mockClear();
   vi.spyOn(alertMeasure, 'cut').mockImplementation(() => cut);
   vi.spyOn(globalThis, 'ResizeObserver').mockImplementation(function (
     this: unknown,
@@ -35,7 +38,7 @@ beforeEach(() => {
     return {
       observe: () => resized.push(() => callback([], {} as ResizeObserver)),
       unobserve: () => {},
-      disconnect: () => {},
+      disconnect,
     } as unknown as ResizeObserver;
   } as never);
 });
@@ -76,7 +79,11 @@ describe('AlertStripView', () => {
     const clamped = strip().querySelectorAll('[data-clamp]');
     // The event-and-area line and the headline.
     expect(clamped).toHaveLength(2);
-    for (const el of clamped) expect(el).toHaveClass('line-clamp-2');
+    for (const el of clamped) {
+      expect(el).toHaveClass('line-clamp-2');
+      // A run with no break in it wraps into the clamp, never past the column's edge unseen.
+      expect(el).toHaveClass('[overflow-wrap:anywhere]');
+    }
   });
 
   it('draws the first two of many and says how many there are', () => {
@@ -138,10 +145,80 @@ describe('AlertStripView', () => {
     expect(screen.getByRole('button', { name: 'Read more' })).toBeInTheDocument();
   });
 
+  it('keeps its button under an open dialog, and gives the focus to the strip when nothing is left to read', async () => {
+    const user = userEvent.setup();
+    cut = true;
+    render(<AlertStripView alerts={[alert('a')]} />);
+    await user.click(screen.getByRole('button', { name: 'Read more' }));
+    const dialog = await screen.findByRole('dialog', { name: ALERTS_TITLE });
+    // The column widens behind the dialog and the line fits: the button stays for the way back.
+    await widthChanges(false);
+    expect(screen.getByRole('button', { name: 'Read more', hidden: true })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Nothing more to read: the button goes, and the focus is the strip's, never the page's.
+    await waitFor(() => expect(strip()).toHaveFocus());
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('gives the focus back to its button when there is still more to read', async () => {
+    const user = userEvent.setup();
+    cut = true;
+    render(<AlertStripView alerts={[alert('a')]} />);
+    const more = screen.getByRole('button', { name: 'Read more' });
+    await user.click(more);
+    await screen.findByRole('dialog', { name: ALERTS_TITLE });
+    // It fits for a moment behind the dialog, and is cut again before the dialog closes.
+    await widthChanges(false);
+    await widthChanges(true);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(more).toHaveFocus());
+  });
+
+  it('keeps its button while it holds the focus, and lets it go when the focus moves on', async () => {
+    cut = true;
+    render(<AlertStripView alerts={[alert('a')]} />);
+    const more = screen.getByRole('button', { name: 'Read more' });
+    act(() => more.focus());
+    await widthChanges(false);
+    expect(more).toBeInTheDocument();
+    expect(more).toHaveFocus();
+    // The window loses the focus: the button is blurred, and is still the active element.
+    fireEvent.blur(more);
+    expect(more).toBeInTheDocument();
+    expect(more).toHaveFocus();
+    // The focus moves on: nothing holds the button, and there is nothing more to read.
+    act(() => more.blur());
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('asks again when a face loads and reflows it, and stops listening once it goes', () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    try {
+      const { unmount } = render(<AlertStripView alerts={[alert('a')]} />);
+      expect(screen.queryByRole('button')).toBeNull();
+      cut = true;
+      act(() => {
+        fonts.dispatchEvent(new Event('loadingdone'));
+      });
+      expect(screen.getByRole('button', { name: 'Read more' })).toBeInTheDocument();
+      unmount();
+      const asked = vi.mocked(alertMeasure.cut).mock.calls.length;
+      fonts.dispatchEvent(new Event('loadingdone'));
+      expect(vi.mocked(alertMeasure.cut).mock.calls.length).toBe(asked);
+    } finally {
+      Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
   it('stops listening when it goes', () => {
     const { unmount } = render(<AlertStripView alerts={[alert('a')]} />);
     expect(resized).toHaveLength(1);
+    expect(disconnect).not.toHaveBeenCalled();
     unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
     // A late tell from a dead observer changes nothing, and throws nothing.
     expect(() => widthChanges(true)).not.toThrow();
   });
@@ -179,12 +256,24 @@ describe('anyLineCut', () => {
   it('is true when a clamped line’s words run past its box', () => {
     vi.restoreAllMocks();
     expect(anyLineCut(root(line(38, 38), line(76, 38)))).toBe(true);
+    // The least a cut can be: three lines' words in two lines' box, at 16 px and at 28 px.
+    expect(anyLineCut(root(line(61, 41)))).toBe(true);
+    expect(anyLineCut(root(line(107, 71)))).toBe(true);
   });
 
   it('is false when every clamped line fits, to the pixel a rounding can add', () => {
     vi.restoreAllMocks();
     expect(anyLineCut(root(line(38, 38), line(39, 38)))).toBe(false);
     expect(anyLineCut(root())).toBe(false);
+  });
+
+  it('is false for the pixels a large face stands over its line', () => {
+    vi.restoreAllMocks();
+    // Measured in Chromium at a 28 px and a 32 px root: whole lines, two pixels over their boxes.
+    expect(anyLineCut(root(line(37, 36), line(73, 71), line(67, 66)))).toBe(false);
+    expect(anyLineCut(root(line(42, 41), line(83, 81), line(77, 75)))).toBe(false);
+    // And a box with no height (a hidden column) has nothing cut.
+    expect(anyLineCut(root(line(0, 0)))).toBe(false);
   });
 
   it('asks only the clamped lines', () => {

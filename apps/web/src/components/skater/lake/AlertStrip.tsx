@@ -30,12 +30,16 @@ export const NWS_FOOT =
 export const ALERTS_TITLE = 'Weather alerts';
 
 /**
- * How many alerts the strip draws. They arrive most severe first, so these are the worst of them;
- * the rest are a press away, and the button says how many there are.
+ * How many alerts the strip draws. They arrive most severe first, so none left out is more severe
+ * than these (alerts of one severity come in the order of their NWS ids, which says nothing of
+ * which matters more); the rest are a press away, and the button says how many there are.
  */
 export const ALERTS_IN_STRIP = 2;
 
 /** Lines an alert's own line, and its headline, may each take in the strip. */
+const STRIP_LINE_COUNT = 2;
+
+/** The clamp to {@link STRIP_LINE_COUNT} lines: a whole class name, so Tailwind finds it. */
 const STRIP_LINES = 'line-clamp-2';
 
 /** The button's words: every alert when some aren't drawn, the rest of the words otherwise. */
@@ -46,10 +50,16 @@ export function alertsMoreLabel(count: number): string {
 /**
  * Whether any clamped line under `root` is cut: its words run past the lines it was given. Asked of
  * the rendered elements, since how much fits depends on the column's width and the face.
+ *
+ * **Half a line, never a pixel.** A cut hides one whole line or more, and the box shows at most
+ * {@link STRIP_LINE_COUNT}, so half a line is the least a cut can be mistaken for. Less than that
+ * is the face: its letters stand a little taller than the line they sit on, by one pixel at a
+ * 16 px root and by two at 28 px, where an allowance of one pixel read two whole lines as cut.
  */
 export function anyLineCut(root: HTMLElement): boolean {
   return [...root.querySelectorAll<HTMLElement>('[data-clamp]')].some(
-    (el) => el.scrollHeight > el.clientHeight + 1,
+    (el) =>
+      el.scrollHeight - el.clientHeight > Math.max(1, el.clientHeight / (2 * STRIP_LINE_COUNT)),
   );
 }
 
@@ -63,12 +73,17 @@ export const alertMeasure = { cut: anyLineCut };
  * headline is theirs, never paraphrased. Renders nothing when there's no active alert — almost
  * always, and that is the point.
  *
- * **The strip is bounded; the alerts aren't.** It sits in the sidebar's header, which doesn't
- * scroll, so a flood watch that names thirty zones (or a state with a dozen alerts out) would push
- * the tabs off the screen. So it draws the {@link ALERTS_IN_STRIP} most severe, each line cut to
- * two lines, and whenever anything is left out — an alert, or the end of a line — a button under
+ * **The strip is bounded; the alerts aren't.** It sits in the sidebar's header, above the body
+ * that scrolls, so a flood watch that names thirty zones (or a state with a dozen alerts out) would
+ * push the tabs off the screen. So it draws the {@link ALERTS_IN_STRIP} most severe, each line cut
+ * to two lines, and whenever anything is left out — an alert, or the end of a line — a button under
  * the list opens every alert in full, uncut. Cutting a line is not paraphrasing it: the words
  * shown are still theirs, and the button says how many alerts there are.
+ *
+ * **The button never goes from under a reader.** What is left out changes while the page is open
+ * (the column widens, an alert ends), so the button can lose its reason while its dialog is open or
+ * while it holds the focus. It stays for as long as either lasts; and a dialog that closes with
+ * nothing left to read gives the focus to the strip, never to the page.
  */
 export function AlertStripView({
   alerts,
@@ -89,9 +104,13 @@ function AlertStripDrawn({
   alerts: readonly NwsAlert[];
   container?: HTMLElement | null;
 }) {
+  const strip = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  // The button holds the focus.
+  const [held, setHeld] = useState(false);
 
   const measure = useCallback(() => {
     if (list.current !== null) setCut(alertMeasure.cut(list.current));
@@ -116,14 +135,19 @@ function AlertStripDrawn({
     };
   }, [measure]);
 
-  const more = alerts.length > ALERTS_IN_STRIP || cut;
+  // Something is left out of the strip: an alert, or the end of a line.
+  const rest = alerts.length > ALERTS_IN_STRIP || cut;
+  const more = rest || open || held;
   return (
     <section
+      ref={strip}
+      // Where the focus goes when the dialog closes and its button has gone.
+      tabIndex={-1}
       aria-label="National Weather Service alerts"
       data-slot="lake-alerts"
-      className="border-0 border-b border-solid border-line px-gutter py-(--space-4)"
+      className="border-0 border-b border-solid border-line px-gutter py-(--space-4) outline-none"
     >
-      <Dialog>
+      <Dialog open={open} onOpenChange={setOpen}>
         <Note tone="warn" className="flex flex-col gap-(--space-2) text-fg1">
           <span className="flex items-center gap-(--space-2) text-kick font-semibold tracking-kick text-warn uppercase">
             <FontAwesomeIcon
@@ -140,7 +164,14 @@ function AlertStripDrawn({
           </ul>
           {more && (
             <span className="text-assist">
-              <DialogTrigger data-attr="lake-alerts-more" render={<WarningLineAction />}>
+              <DialogTrigger
+                data-attr="lake-alerts-more"
+                onFocus={() => setHeld(true)}
+                // A window that loses the focus blurs the button and leaves it the active
+                // element: still held, or it would be gone when the reader comes back.
+                onBlur={(event) => setHeld(document.activeElement === event.currentTarget)}
+                render={<WarningLineAction />}
+              >
                 {alertsMoreLabel(alerts.length)}
               </DialogTrigger>
             </span>
@@ -151,6 +182,8 @@ function AlertStripDrawn({
           {...(container !== undefined ? { container } : {})}
           // The words, not the Close under them: the arrow keys scroll a long list from here.
           initialFocus={body}
+          // Back to the button; to the strip when nothing is left to read and the button goes.
+          finalFocus={rest ? true : strip}
           data-slot="lake-alerts-dialog"
           className="w-sheet-md"
         >
@@ -178,18 +211,28 @@ function AlertStripDrawn({
   );
 }
 
-/** One alert: the event and its area, then NWS's headline. `clamped` cuts each to the strip's lines. */
+/**
+ * One alert: the event and its area, then NWS's headline. `clamped` cuts each to the strip's lines.
+ * A run with no break in it wraps: clipped at the column's edge it would be cut with no line past
+ * the clamp, so nothing would say there is more.
+ */
 function AlertItem({ alert, clamped = false }: { alert: NwsAlert; clamped?: boolean }) {
   const clamp = clamped ? { 'data-clamp': '' } : {};
   return (
     <li className="flex flex-col gap-(--space-1)">
-      <strong {...clamp} className={cn('font-medium text-fg', clamped && STRIP_LINES)}>
+      <strong
+        {...clamp}
+        className={cn('font-medium text-fg [overflow-wrap:anywhere]', clamped && STRIP_LINES)}
+      >
         {formatAlertLine(alert)}
       </strong>
       {alert.headline ? (
         <span
           {...clamp}
-          className={cn('text-assist text-fg1 [text-wrap:pretty]', clamped && STRIP_LINES)}
+          className={cn(
+            'text-assist text-fg1 [overflow-wrap:anywhere] [text-wrap:pretty]',
+            clamped && STRIP_LINES,
+          )}
         >
           {alert.headline}
         </span>

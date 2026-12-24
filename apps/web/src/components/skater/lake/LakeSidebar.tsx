@@ -6,8 +6,12 @@ import { cn } from '@/lib/utils';
 
 import { LAKE_TAB_LABELS, LAKE_TABS, type LakeTab } from './lakeSearch';
 
-/** The least the body keeps at `md` and up: the tab row and a few rows under it (14 rem). */
-const BODY_MIN = 'md:min-h-56';
+/**
+ * The least the body keeps at `md` and up (10 rem): the tab row and a row or two under it, enough
+ * to see that it's there and scroll it. No more, since every rem kept here is one the header's last
+ * lines (an alert's button, an accident's line) lose on a laptop's window.
+ */
+const BODY_MIN = 'md:min-h-40';
 
 /** The header's box: its content's height, giving way (and scrolling) only to keep `BODY_MIN`. */
 const HEAD =

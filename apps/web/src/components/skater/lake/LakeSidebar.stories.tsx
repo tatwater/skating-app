@@ -464,6 +464,10 @@ export const WeatherAlert: Story = {
     const quad = darkQuad(canvasElement);
     const alerts = within(quad).getByRole('region', { name: 'National Weather Service alerts' });
     await expect(alerts).toHaveTextContent('Winter Storm Warning');
+    // Its words fit their two lines, so there is nothing more to press. Asked of a real layout,
+    // in the face itself: its letters stand a pixel over their line, which is not a cut.
+    await document.fonts.ready;
+    await waitFor(() => expect(within(alerts).queryByRole('button')).toBeNull());
     // Above the tabs: the alert comes before the tab row in the document.
     const tabs = within(quad).getByRole('tablist');
     await expect(
@@ -570,7 +574,7 @@ export const WeatherAlertsMany: Story = {
     const head = slot(quad, 'lake-sidebar-head');
     await expect(head.scrollHeight).toBeLessThanOrEqual(head.clientHeight);
     await expect(slot(quad, 'lake-sidebar-main').getBoundingClientRect().height).toBeGreaterThan(
-      resolvePx(quad, '14rem'),
+      resolvePx(quad, '10rem'),
     );
     // Every alert, whole, a press away.
     const more = within(alerts).getByRole('button', { name: 'Read all 5 alerts' });
@@ -583,6 +587,8 @@ export const WeatherAlertsMany: Story = {
     await expect(within(dialog).getByText(/^Coastal Flood Advisory issued/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(within(quad).queryByRole('dialog')).toBeNull());
+    // And the reader is back on the button they pressed.
+    await waitFor(() => expect(more).toHaveFocus());
   },
 };
 
@@ -611,7 +617,7 @@ export const ShortWindow: Story = {
     const head = slot(quad, 'lake-sidebar-head');
     const main = slot(quad, 'lake-sidebar-main');
     // The body keeps exactly its least height, and ends where the column ends.
-    const least = resolvePx(quad, '14rem');
+    const least = resolvePx(quad, '10rem');
     await waitFor(() =>
       expect(Math.abs(main.getBoundingClientRect().height - least)).toBeLessThanOrEqual(
         JUNCTION_TOLERANCE_PX,
