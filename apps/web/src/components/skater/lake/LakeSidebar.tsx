@@ -6,11 +6,25 @@ import { cn } from '@/lib/utils';
 
 import { LAKE_TAB_LABELS, LAKE_TABS, type LakeTab } from './lakeSearch';
 
+/** The least the body keeps at `md` and up: the tab row and a few rows under it (14 rem). */
+const BODY_MIN = 'md:min-h-56';
+
+/** The header's box: its content's height, giving way (and scrolling) only to keep `BODY_MIN`. */
+const HEAD =
+  'shrink-0 md:min-h-0 md:shrink md:overflow-x-hidden md:overflow-y-auto md:[scrollbar-width:thin]';
+
 /**
  * The sidebar column: a header that stays and the body that scrolls. `label` names the region for a
  * screen reader. It fills the
  * skater layout's 27.5 rem view column, beside the region map (`MapFrame`); below `md` it takes
  * the width.
+ *
+ * **The body always keeps some height** (`md` and up). The header is as tall as what it holds — the
+ * lake's name and actions, the weather alerts, an accident's line, a standing notice — and on a
+ * short window that could leave the body no height at all: nothing to scroll, the tabs off the
+ * bottom. So the body never drops under `BODY_MIN`, and a header that can't fit above it scrolls in
+ * its own box instead. On a phone the column is the drawer's, which grows to full by a drag, and
+ * its head is where a finger drags the sheet: nothing changes there.
  */
 export function LakeSidebar({
   label,
@@ -36,8 +50,14 @@ export function LakeSidebar({
         className,
       )}
     >
-      {header}
-      {body}
+      {header != null && (
+        <div data-slot="lake-sidebar-head" className={HEAD}>
+          {header}
+        </div>
+      )}
+      <div data-slot="lake-sidebar-main" className={cn('flex min-h-0 flex-1 flex-col', BODY_MIN)}>
+        {body}
+      </div>
     </aside>
   );
 }
