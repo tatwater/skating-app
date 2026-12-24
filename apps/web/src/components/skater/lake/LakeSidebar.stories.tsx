@@ -1,4 +1,4 @@
-import type { FeedCardData } from '@skating/core';
+import type { FeedCardData, NwsAlert } from '@skating/core';
 import {
   COARSE_OUTLINE_TOLERANCE_M,
   coarseOutline,
@@ -10,6 +10,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { JUNCTION_TOLERANCE_PX, resolvePx } from '../../kit/measure';
 import { Section } from '../../kit/section-slug';
 import { must } from '../../kit/storyKit';
 import { MASCOMA_RINGS, NEARBY_RINGS, type Ring } from '../map/mapStoryData';
@@ -463,6 +464,10 @@ export const WeatherAlert: Story = {
     const quad = darkQuad(canvasElement);
     const alerts = within(quad).getByRole('region', { name: 'National Weather Service alerts' });
     await expect(alerts).toHaveTextContent('Winter Storm Warning');
+    // Its words fit their two lines, so there is nothing more to press. Asked of a real layout,
+    // in the face itself: its letters stand a pixel over their line, which is not a cut.
+    await document.fonts.ready;
+    await waitFor(() => expect(within(alerts).queryByRole('button')).toBeNull());
     // Above the tabs: the alert comes before the tab row in the document.
     const tabs = within(quad).getByRole('tablist');
     await expect(
@@ -471,6 +476,169 @@ export const WeatherAlert: Story = {
     // A favorite's star is gold.
     const star = within(quad).getByRole('button', { name: 'Remove this lake from favorites' });
     await expect(star).toHaveAttribute('aria-pressed', 'true');
+  },
+};
+
+/**
+ * A wet week, as the Weather Service wrote it on 23 December 2026: five alerts on one lake, the
+ * first naming thirty-odd forecast zones. Whole, this strip was taller than the column.
+ */
+const FLOOD_ALERTS: NwsAlert[] = [
+  {
+    id: 'f1',
+    event: 'Flood Watch',
+    severity: 'Severe',
+    areaDesc:
+      'Northern Oxford; Northern Franklin; Central Somerset; Southern Oxford; Southern Franklin; Southern Somerset; Interior York; Central Interior Cumberland; Androscoggin; Kennebec; Interior Waldo; Coastal York; Coastal Cumberland; Sagadahoc; Lincoln; Knox; Coastal Waldo; Interior Cumberland Highlands; Northern Coos; Southern Coos; Northern Grafton; Northern Carroll; Southern Grafton; Southern Carroll; Sullivan; Merrimack; Belknap; Strafford; Cheshire; Eastern Hillsborough; Interior Rockingham; Coastal Rockingham; Western And Central Hillsborough',
+    headline:
+      'Flood Watch issued December 23 at 2:41PM EST until December 25 at 7:00PM EST by NWS Gray ME',
+    zones: [],
+    states: [],
+  },
+  {
+    id: 'f2',
+    event: 'Flood Warning',
+    severity: 'Severe',
+    areaDesc: 'Grafton, NH',
+    headline:
+      'Flood Warning issued December 23 at 10:51PM EST until December 25 at 11:16PM EST by NWS Gray ME',
+    zones: [],
+    states: [],
+  },
+  {
+    id: 'f3',
+    event: 'Flood Warning',
+    severity: 'Severe',
+    areaDesc: 'Belknap, NH; Grafton, NH',
+    headline:
+      'Flood Warning issued December 23 at 10:53PM EST until December 26 at 6:45AM EST by NWS Gray ME',
+    zones: [],
+    states: [],
+  },
+  {
+    id: 'f4',
+    event: 'Flood Warning',
+    severity: 'Severe',
+    areaDesc: 'Cumberland, ME; Oxford, ME; Carroll, NH',
+    headline:
+      'Flood Warning issued December 23 at 10:50PM EST until December 26 at 12:04PM EST by NWS Gray ME',
+    zones: [],
+    states: [],
+  },
+  {
+    id: 'f5',
+    event: 'Coastal Flood Advisory',
+    severity: 'Minor',
+    areaDesc:
+      'Coastal York; Coastal Cumberland; Sagadahoc; Lincoln; Knox; Coastal Waldo; Coastal Rockingham',
+    headline:
+      'Coastal Flood Advisory issued December 23 at 2:48PM EST until December 24 at 1:00PM EST by NWS Gray ME',
+    zones: [],
+    states: [],
+  },
+];
+
+const alertsRegion = (quad: HTMLElement) =>
+  within(quad).getByRole('region', { name: 'National Weather Service alerts' });
+const slot = (quad: HTMLElement, name: string) =>
+  must(quad.querySelector<HTMLElement>(`[data-slot="${name}"]`));
+
+/**
+ * 1.12, many — five alerts and a thirty-zone watch: the strip draws the two most severe, each line
+ * cut to two lines, and the rest wait behind one button that opens every alert in full.
+ */
+export const WeatherAlertsMany: Story = {
+  name: 'Weather alerts, many',
+  render: () => (
+    <SkaterPair height="48rem">
+      {(_, c) => (
+        <LakeFrame
+          header={<LakeHeader {...MASCOMA_HEADER} />}
+          alert={<AlertStripView alerts={FLOOD_ALERTS} container={c} />}
+        >
+          <ReportsBody container={c} />
+        </LakeFrame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const alerts = alertsRegion(quad);
+    await expect(within(alerts).getAllByRole('listitem')).toHaveLength(2);
+    // The watch's zones are cut to two lines, by the browser's own clamp.
+    const line = must(alerts.querySelector<HTMLElement>('strong[data-clamp]'));
+    await waitFor(() => expect(line.scrollHeight).toBeGreaterThan(line.clientHeight + 1));
+    const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight);
+    await expect(line.clientHeight).toBeLessThanOrEqual(2 * lineHeight + 1);
+    // So the header fits with room under it: it doesn't scroll, and the tabs' body has its height.
+    const head = slot(quad, 'lake-sidebar-head');
+    await expect(head.scrollHeight).toBeLessThanOrEqual(head.clientHeight);
+    await expect(slot(quad, 'lake-sidebar-main').getBoundingClientRect().height).toBeGreaterThan(
+      resolvePx(quad, '10rem'),
+    );
+    // Every alert, whole, a press away.
+    const more = within(alerts).getByRole('button', { name: 'Read all 5 alerts' });
+    await userEvent.click(more);
+    const dialog = await within(quad).findByRole('dialog', { name: 'Weather alerts' });
+    await expect(within(dialog).getAllByRole('listitem')).toHaveLength(5);
+    const whole = within(dialog).getByText(/^Flood Watch — Northern Oxford/);
+    await expect(whole).toHaveTextContent(/Western And Central Hillsborough$/);
+    await expect(whole.scrollHeight).toBeLessThanOrEqual(whole.clientHeight + 1);
+    await expect(within(dialog).getByText(/^Coastal Flood Advisory issued/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(within(quad).queryByRole('dialog')).toBeNull());
+    // And the reader is back on the button they pressed.
+    await waitFor(() => expect(more).toHaveFocus());
+  },
+};
+
+/**
+ * A short window with a full header (alerts on a lake): the header can't fit above the body's
+ * least height, so the header scrolls in its own box and the tabs stay on the screen, their body
+ * still scrolling. Before, the body had no height at all and nothing in the column scrolled.
+ */
+export const ShortWindow: Story = {
+  name: 'Short window',
+  render: () => (
+    <SkaterPair height="30rem">
+      {(_, c) => (
+        <LakeFrame
+          header={<LakeHeader {...MASCOMA_HEADER} />}
+          alert={<AlertStripView alerts={FLOOD_ALERTS} container={c} />}
+        >
+          <ReportsBody container={c} />
+        </LakeFrame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const sidebar = slot(quad, 'lake-sidebar');
+    const head = slot(quad, 'lake-sidebar-head');
+    const main = slot(quad, 'lake-sidebar-main');
+    // The body keeps exactly its least height, and ends where the column ends.
+    const least = resolvePx(quad, '10rem');
+    await waitFor(() =>
+      expect(Math.abs(main.getBoundingClientRect().height - least)).toBeLessThanOrEqual(
+        JUNCTION_TOLERANCE_PX,
+      ),
+    );
+    await expect(
+      Math.abs(main.getBoundingClientRect().bottom - sidebar.getBoundingClientRect().bottom),
+    ).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
+    await expect(within(quad).getByRole('tablist')).toBeVisible();
+    // The header gave way, and scrolls to its end: the alerts' button comes into view.
+    await expect(head.scrollHeight).toBeGreaterThan(head.clientHeight);
+    await expect(getComputedStyle(head).overflowY).toBe('auto');
+    const more = within(quad).getByRole('button', { name: 'Read all 5 alerts' });
+    more.scrollIntoView({ block: 'nearest' });
+    await waitFor(() => expect(head.scrollTop).toBeGreaterThan(0));
+    await expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      head.getBoundingClientRect().bottom + JUNCTION_TOLERANCE_PX,
+    );
+    // And the tabs' body still scrolls under it.
+    const viewport = must(main.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]'));
+    await expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
   },
 };
 
