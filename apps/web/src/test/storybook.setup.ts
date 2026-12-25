@@ -64,7 +64,23 @@ const touch: RealTouch = {
     let y = window.innerHeight - 1;
     while (y > 0 && !el.contains(document.elementFromPoint(x, y))) y -= 4;
     if (y <= 0) throw new Error(`No part of <${el.localName}> is on screen to swipe.`);
-    await commands.swipe({ x: x / window.innerWidth, y: y / window.innerHeight, by });
+    // A finger the page never felt move is this harness failing, not the page: said here, by name,
+    // before a story reads it as a box that wouldn't scroll.
+    let moves = 0;
+    const onMove = () => {
+      moves += 1;
+    };
+    window.addEventListener('touchmove', onMove, { capture: true, passive: true });
+    try {
+      await commands.swipe({ x: x / window.innerWidth, y: y / window.innerHeight, by });
+    } finally {
+      window.removeEventListener('touchmove', onMove, { capture: true });
+    }
+    if (moves === 0) {
+      throw new Error(
+        'The swipe never reached the page: it heard no touchmove. The harness failed.',
+      );
+    }
   },
 };
 globalThis.__kitRealTouch = touch;
