@@ -501,13 +501,14 @@ function isWellFormed(shape: HazardShape): boolean {
 }
 
 /**
- * The shape to file for one already saved on a phone, or `null` when nothing honest can be made of
- * it. A valid shape is itself. An area with no size, which an earlier build let a skater post, is the
- * **band along what they drew** (or the circle, where every corner is one spot): the same water its
- * area would have warned about, so a hazard someone stood beside is never lost to the newer rule (D3).
+ * The shape to file for one already drawn, or `null` when nothing honest can be made of it. A valid
+ * shape is itself. An area with no size, which an earlier build let a skater post, is the **band along
+ * what they drew** (or the circle, where every corner is one spot): the same water its area would have
+ * warned about, so a hazard someone stood beside is never lost to the newer rule (D3).
  *
- * Only for what is already waiting to send. Something being drawn now is refused instead
- * (`draftToShape`), while the person is there to put the corner right.
+ * For what nobody is there to correct: a hazard waiting to send, one arriving at the server from an
+ * older build, a stored pin being promoted. Something being drawn now is refused instead
+ * (`draftToShape`), while the person can still put the corner right.
  */
 export function storableShape(shape: HazardShape): HazardShape | null {
   if (isValidHazardShape(shape)) return shape;

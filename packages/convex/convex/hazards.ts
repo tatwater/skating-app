@@ -27,7 +27,6 @@ import {
   DUPLICATE_MATCH_METERS,
   DUPLICATE_MAX_CLUSTER_SPREAD_M,
   type deriveHazardFreshness,
-  FLAT_AREA_REFUSAL,
   freshnessWithMultiplier,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_DEFAULT_RADIUS_M,
@@ -37,7 +36,6 @@ import {
   hazardFootprint,
   hazardPlaceLine,
   initialLifecycleState,
-  isFlatArea,
   isInSeason,
   isMinor,
   isPassageExpired,
@@ -52,6 +50,7 @@ import {
   seasonEndMs,
   seasonOf,
   seasonStartMs,
+  storableShape,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -153,8 +152,14 @@ export const hazardCreateArgs = {
  * Build the stored shape from mutation args, filling the type-aware default when the client omitted a
  * size. Defaulting server-side matters for the offline path: a draft captured on the ice by an old
  * client build still lands with a sane footprint rather than a zero-radius point nobody can see.
+ *
+ * An area with no size comes back as the band or circle it drew as (`storableShape`). The apps ask
+ * for a third corner while someone is drawing, but a build from before that rule may hold one in its
+ * offline queue, and refused it could only be deleted: a hazard someone stood beside, lost (D3).
+ * Everything that reads a sent hazard's shape reads it from here, so what is stored, measured and
+ * matched is one shape.
  */
-function toShape(args: {
+export function toShape(args: {
   type: Doc<'hazards'>['type'];
   geometryKind: Doc<'hazards'>['geometryKind'];
   geometry: unknown;
@@ -169,11 +174,12 @@ function toShape(args: {
       radiusMeters: args.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[args.type],
     };
   }
-  return {
+  const sent: HazardShape = {
     geometryKind: args.geometryKind,
     geometry,
     bufferMeters: args.bufferMeters ?? HAZARD_DEFAULT_BUFFER_M[args.type],
   };
+  return storableShape(sent) ?? sent;
 }
 
 /**
@@ -210,10 +216,7 @@ export async function insertHazard(
   if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
   const shape = toShape(args);
-  if (!isValidHazardShape(shape)) {
-    // These words reach a skater: an app from before the rule queues such an area, and shows them.
-    throw new ConvexError(isFlatArea(shape) ? FLAT_AREA_REFUSAL : 'Invalid hazard geometry');
-  }
+  if (!isValidHazardShape(shape)) throw new ConvexError('Invalid hazard geometry');
 
   if (args.description !== undefined && args.description.length > HAZARD_MAX_DESCRIPTION_LEN) {
     throw new ConvexError('Hazard description is too long');

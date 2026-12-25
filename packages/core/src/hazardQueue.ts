@@ -459,9 +459,9 @@ export async function flushHazardItem(
     }
 
     // 2. Re-validate the geometry before spending any uploads on it. A shape the server will reject
-    //    is permanently broken, not a network problem. One an earlier build saved and the server now
-    //    refuses for having no size goes as the band it drew as (`storableShape`): parking it would
-    //    keep it off the map, and hold any report that bundles it.
+    //    is permanently broken, not a network problem. An area with no size, which an earlier build
+    //    could save, goes as the band it drew as (`storableShape`), as the server would file it:
+    //    parking it would keep it off the map, and hold any report that bundles it.
     const shape = storableShape(h.shape);
     if (shape === null) throw new PermanentFlushError('This hazard’s shape is incomplete.');
     if (shape !== h.shape) await save({ shape });

@@ -205,7 +205,7 @@ describe('flushHazardItem — hazards', () => {
     expect(eff.createHazard).not.toHaveBeenCalled();
   });
 
-  // Saved by a build that let two corners and a repeat be an area. The server refuses one now, and a
+  // Saved by a build that let two corners and a repeat be an area. It isn't a valid area now, and a
   // parked hazard is off the map and holds the report that bundles it.
   it('sends an area with no size as the band it drew as, never parked', async () => {
     const { eff, persisted } = effects();

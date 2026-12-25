@@ -22,6 +22,7 @@ import {
   isPubliclyVisible,
   isValidHazardShape,
   MAX_BODY_FEATURE_NOTE_LENGTH,
+  storableShape,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -525,12 +526,6 @@ function featureHazardShape(shape: FeatureShape): HazardShape {
       };
 }
 
-/** The hazards' own gate, in a moderator's words. A pin stored before the rule can fail it too. */
-function assertFeatureGeometry(shape: HazardShape): void {
-  if (isValidHazardShape(shape)) return;
-  throw new ConvexError(isFlatArea(shape) ? FLAT_AREA_REFUSAL : 'Invalid body-feature geometry');
-}
-
 /** How many positions a GeoJSON geometry holds, every ring and line counted. */
 function positionCount(coords: unknown): number {
   if (!Array.isArray(coords)) return 0;
@@ -555,7 +550,12 @@ function checkedShape(
     throw new ConvexError(`A known feature's shape is at most ${MAX_FEATURE_POSITIONS} points`);
   }
   const hazardShape = featureHazardShape(shape);
-  assertFeatureGeometry(hazardShape);
+  if (!isValidHazardShape(hazardShape)) {
+    // Said to someone at the drawing, who can put the third corner right.
+    throw new ConvexError(
+      isFlatArea(hazardShape) ? FLAT_AREA_REFUSAL : 'Invalid body-feature geometry',
+    );
+  }
   const bbox = hazardBbox(hazardShape);
   if (!bboxIntersects(bbox, bodyBox)) {
     throw new ConvexError('A known feature has to be on its lake');
@@ -664,18 +664,32 @@ export async function insertBodyFeature(
 ): Promise<Id<'bodyFeatures'>> {
   // Reuse the hazard footprint math so a feature's bbox is computed identically to a hazard's — a
   // promoted ridge must not shift or resize just because it changed tables.
-  const shape = featureHazardShape(args);
+  const { geometryKind, geometry, radiusMeters, bufferMeters, ...rest } = args;
+  const sent = featureHazardShape({
+    geometryKind,
+    geometry,
+    ...(radiusMeters !== undefined ? { radiusMeters } : {}),
+    ...(bufferMeters !== undefined ? { bufferMeters } : {}),
+  });
 
   // Same single gate hazards use. `create` takes raw GeoJSON from an admin, and a malformed ring or a
   // MultiLineString would otherwise reach `turf/buffer` and throw mid-mutation or store a junk bbox.
-  assertFeatureGeometry(shape);
+  // An area with no size gets here only from a pin or a pattern stored before the rule (`create`
+  // refuses one drawn now), and a moderator promoting it has no drawing to correct: it becomes the
+  // band or circle it draws as, as a pin sent that way does.
+  const shape = storableShape(sent);
+  if (shape === null) throw new ConvexError('Invalid body-feature geometry');
 
   const bbox = hazardBbox(shape);
   // The bay the feature sits in (A09) — the hazard rule, by the footprint's center. Re-stamped by
   // `subAreas.restampParent` on a redraw, like the hazard it may have been promoted from.
   const subArea = await resolveSubAreaForPoint(ctx, args.waterBodyId, hazardCenter({ bbox }));
   return ctx.db.insert('bodyFeatures', {
-    ...args,
+    ...rest,
+    geometryKind: shape.geometryKind,
+    geometry: shape.geometry as Doc<'bodyFeatures'>['geometry'],
+    ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
+    ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
     bbox,
     active: true,
     createdAt: Date.now(),

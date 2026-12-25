@@ -1,4 +1,4 @@
-import { FLAT_AREA_REFUSAL, MAX_BODY_FEATURE_NOTE_LENGTH } from '@skating/core';
+import { FLAT_AREA_REFUSAL, hazardBbox, MAX_BODY_FEATURE_NOTE_LENGTH } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -477,7 +477,8 @@ describe('bodyFeatures.promote', () => {
   // unreachable by permalink and unconfirmable. Both were wrong, and for the same reason — confirming
   // "the ridge is here right now" is a different statement from "ridges form here", and only the first
   // is confirmable at all. The pin is exactly the thing that should still take votes.
-  test('a pin stored with no size isn’t made a standing feature, and loses nothing by the refusal', async () => {
+  // Stored before the rule. A moderator promoting it has no drawing to correct, so it isn't refused.
+  test('a pin stored with no size is promoted as the band it draws as', async () => {
     const t = harness();
     const admin = await seedUser(t, 'admin', 'admin');
     const waterBodyId = await seedBody(t);
@@ -491,10 +492,31 @@ describe('bodyFeatures.promote', () => {
       }),
     );
     const before = await t.run((ctx) => ctx.db.get(hazardId));
-    await expect(
-      admin.as.mutation(api.bodyFeatures.promote, { hazardId, type: 'delta', reason: 'recurs' }),
-    ).rejects.toThrow(FLAT_AREA_REFUSAL);
-    expect(await t.run((ctx) => ctx.db.get(hazardId))).toEqual(before);
+    const featureId = await admin.as.mutation(api.bodyFeatures.promote, {
+      hazardId,
+      type: 'delta',
+      reason: 'recurs',
+    });
+    const feature = await t.run((ctx) => ctx.db.get(featureId));
+    expect(feature).toMatchObject({
+      active: true,
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: FLAT_AREA.coordinates[0] },
+      bufferMeters: 10,
+      promotedFromHazardId: hazardId,
+    });
+    expect(feature?.bbox).toEqual(
+      hazardBbox({
+        geometryKind: 'line',
+        geometry: { type: 'LineString', coordinates: FLAT_AREA.coordinates[0] ?? [] },
+        bufferMeters: 10,
+      }),
+    );
+    // The pin itself keeps the shape it was stored with.
+    expect(await t.run((ctx) => ctx.db.get(hazardId))).toEqual({
+      ...before,
+      promotedToFeatureId: featureId,
+    });
   });
 
   test('a promoted hazard is still gettable and still confirmable', async () => {
