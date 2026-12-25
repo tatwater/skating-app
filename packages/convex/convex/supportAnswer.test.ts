@@ -228,7 +228,7 @@ describe('support.addNote', () => {
     ).rejects.toThrow('Requires moderator role');
   });
 
-  test('the rule: a skater, a decided ticket and the staffer’s own ticket are refused', async () => {
+  test('the rule: a skater and a decided ticket are refused; the staffer’s own ticket is theirs (D505)', async () => {
     const w = await world();
     const ticketId = await w.ticket();
     await expect(
@@ -241,7 +241,7 @@ describe('support.addNote', () => {
     const own = await w.ticket(w.admin);
     await expect(
       w.admin.as.mutation(api.support.addNote, { ticketId: own, body: 'n' }),
-    ).rejects.toThrow('You filed this, so another staff member decides it.');
+    ).resolves.toMatchObject({ ticketId: own });
     await w.colleague.as.mutation(api.support.resolve, { ticketId });
     await expect(w.admin.as.mutation(api.support.addNote, { ticketId, body: 'n' })).rejects.toThrow(
       'This has already been decided.',
@@ -273,7 +273,7 @@ describe('support.addNote', () => {
     expect((await w.message(out.messageId))?.removedAt).toBeTypeOf('number');
   });
 
-  test('support.removeNote: a forward removal, its undo puts the note back; a reply and the filer are refused', async () => {
+  test('support.removeNote: a forward removal, its undo puts the note back; a reply is refused, the filer is not (D505)', async () => {
     const w = await world();
     const ticketId = await w.ticket();
     const note = await w.admin.as.mutation(api.support.addNote, { ticketId, body: 'Checked' });
@@ -299,7 +299,7 @@ describe('support.addNote', () => {
     const onOwn = await w.colleague.as.mutation(api.support.addNote, { ticketId: own, body: 'n' });
     await expect(
       w.admin.as.mutation(api.support.removeNote, { messageId: onOwn.messageId }),
-    ).rejects.toThrow('You filed this, so another staff member decides it.');
+    ).resolves.toMatchObject({ ticketId: own, messageId: onOwn.messageId });
   });
 
   test('a removed note’s own undo is refused in words, offer and run alike', async () => {
@@ -748,28 +748,24 @@ describe('support.resolve and support.reopen', () => {
     expect((await w.itemOf(ticketId))?.status).toBe('decided');
   });
 
-  test('a ticket the staffer filed: every support undo refused to them, offered to a colleague', async () => {
+  test('a ticket the staffer filed: every support undo is offered to them as to a colleague (D505)', async () => {
     const w = await world();
     stubMail();
     const ticketId = await w.ticket(w.admin);
     const note = await w.colleague.as.mutation(api.support.addNote, { ticketId, body: 'n' });
     const reply = await w.colleague.as.mutation(api.support.reply, { ticketId, body: 'r' });
     const resolve = await w.colleague.as.mutation(api.support.resolve, { ticketId });
-    for (const actionId of [note.actionId, reply.actionId]) {
-      expect(await w.offer(w.admin, actionId)).toEqual({
-        state: 'unavailable',
-        why: 'You filed this, so another staff member decides it.',
-      });
-      await expect(w.admin.as.mutation(api.undo.run, { actionId })).rejects.toThrow(
-        'You filed this',
-      );
-    }
-    // The resolve's undo (a reopen): the same rule, as `support.reopen` would refuse it.
-    await expect(w.admin.as.mutation(api.support.reopen, { ticketId })).rejects.toThrow(
-      'You filed this',
-    );
-    expect(await w.offer(w.admin, resolve.actionId)).toMatchObject({ state: 'unavailable' });
+    // The resolve's undo (a reopen): offered, as `support.reopen` itself is theirs.
+    expect((await w.offer(w.admin, resolve.actionId)).state).toBe('available');
     expect((await w.offer(w.colleague, resolve.actionId)).state).toBe('available');
+    await w.admin.as.mutation(api.undo.run, { actionId: resolve.actionId });
+    expect((await w.tk(ticketId))?.status).toBe('open');
+    for (const actionId of [note.actionId, reply.actionId]) {
+      expect((await w.offer(w.admin, actionId)).state).toBe('available');
+      await w.admin.as.mutation(api.undo.run, { actionId });
+    }
+    expect((await w.message(note.messageId))?.removedAt).toBeTypeOf('number');
+    expect((await w.message(reply.messageId))?.status).toBe('canceled');
   });
 });
 

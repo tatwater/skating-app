@@ -429,7 +429,9 @@ in its slot of the ten. From then on the route answers its empty 404. It is perm
 (`delete_support_image`, "Deleted an emailed image") names the staffer and the message, never the
 file, and its undo refuses: "A deleted image can’t be brought back." The refusals are coded and
 reach a toast: `support_image_gone` ("This image is already gone."), `support_message_gone`,
-`support_ticket_gone`, and the own-address refusal.
+`support_ticket_gone`, and the own-address refusal. *Amended 2026-12-25 (D505): a delete on a
+conversation from the staff member's own address is no longer refused; the legal-hold refusal
+(`support_conversation_held`) is the one a delete can still meet in place.*
 
 | Reason | What staff read |
 | --- | --- |
@@ -452,8 +454,8 @@ deployed before its backend draws neither. The cleaner's EXIF orientation is sto
 (`orientation`, optional), and for 5–8 the served width and height are swapped. The view never
 serves a storage id, an attachment id, the original filename or a claim's times. `can.deleteImage`
 is the Inbox's one rule for the write, the same rule `support.deleteImage` asks before its own
-checks. The console draws Delete from it, and the own-address refusal is said once, in place, with
-the other refusals. `whyOfFetch` is an exhaustive switch over the fetch's outcomes.
+checks. The console draws Delete from it, and a refusal is said once, in place, with
+the other refusals (the legal hold's; the own-address one left this verb with D505). `whyOfFetch` is an exhaustive switch over the fetch's outcomes.
 
 - **Where.** The images sit under the message's words (after the quoted fold, never inside it),
   above "N attachments weren’t kept:". An email with no words keeps core's "only attachments" line,
@@ -840,8 +842,9 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   instant a recipient was fixed reads the one before; recipients fixed at one instant are ordered by
   when their replies were written, then by id.
 - Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
-  reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
-  `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
+  erase it or keep it for a legal reason (`ownAddressRefusal`, D289 read by address, coded
+  `support_own_address`). Until 2026-12-25 they didn't reply to, note, resolve or reopen it either;
+  since D505 every answer is theirs. No reply goes to an address at our own domain. No staff or operator mail
   goes to the support address in any tagged form (`operatorAlerts.atSupportAddress`).
 
 **As built (B06-5, 2026-12-14).** `senderLooksAutomated` is narrower than the B06-4 line above:
@@ -1681,7 +1684,8 @@ this one is right.
    emailed answers do not alert. *Restated more exactly the same day, with no pending-count row:
    §7 item 1 and D436.*
 3. A staff member whose own account address is an emailed ticket's sender does not answer or
-   resolve it (D289's rule, read by address).
+   resolve it (D289's rule, read by address). *Amended 2026-12-25 (D505): they answer and resolve
+   it like any other; only its Erase and legal hold stay another admin's.*
 4. The automatic reopen offers no undo: nobody on staff did it, and Resolve is right there.
 5. The over-cap refusal's words live on the server and the refusal carries a code, so the toast
    shows the server's own words (D268); the Settings form's failure becomes a toast in the same PR.

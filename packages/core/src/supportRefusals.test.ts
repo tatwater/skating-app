@@ -65,7 +65,7 @@ describe('what the console’s support writes say when they refuse (B06, answers
 
   it('says the own-address refusal in its own words, never “You filed this”', () => {
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address).toBe(
-      'This came from your own email address, so another staff member handles it.',
+      'This came from your own email address.',
     );
     expect(SUPPORT_STAFF_REFUSAL_MESSAGES.support_reply_own_domain).toContain('Nothing was sent.');
   });

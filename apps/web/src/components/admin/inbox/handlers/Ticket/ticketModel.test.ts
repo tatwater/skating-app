@@ -8,6 +8,8 @@ import {
   APP_AUTOMATED,
   APP_WITH_EMAIL,
   BEFORE_EMAIL_FIELDS,
+  BEING_ERASED,
+  BEING_ERASED_TICKET,
   EMAILED_ANSWERS,
   EMAILED_AUTOMATED,
   EMAILED_BANNED,
@@ -315,7 +317,7 @@ describe('the levers, from can alone', () => {
       liftHold: false,
       refusals: [],
     });
-    expect(leversOf(OWN_TICKET)).toEqual({
+    expect(leversOf(BEING_ERASED_TICKET)).toEqual({
       modes: [],
       resolve: false,
       reopen: false,
@@ -323,7 +325,18 @@ describe('the levers, from can alone', () => {
       erase: false,
       hold: false,
       liftHold: false,
-      refusals: ['You filed this ticket, so another staff member answers it.'],
+      refusals: [BEING_ERASED],
+    });
+    // A ticket the viewing admin filed: every answer drawn, its Erase and hold not, nothing said.
+    expect(leversOf(OWN_TICKET)).toEqual({
+      modes: ['reply', 'note'],
+      resolve: true,
+      reopen: false,
+      deleteImage: false,
+      erase: false,
+      hold: false,
+      liftHold: false,
+      refusals: [],
     });
     expect(leversOf(RESOLVED)).toMatchObject({ modes: [], resolve: false, reopen: true });
     expect(leversOf(NOTES_ONLY).modes).toEqual(['note']);
@@ -340,8 +353,7 @@ describe('the levers, from can alone', () => {
   });
 
   it('draws an image’s Delete where allowed, and says its refusal once with the rest', () => {
-    const OWN =
-      'You emailed this ticket from your own address, so another staff member handles it.';
+    const OWN = 'This came from your own email address.';
     expect(leversOf({ can: { reopen: null, deleteImage: null } })).toMatchObject({
       reopen: true,
       deleteImage: true,
@@ -357,6 +369,19 @@ describe('the levers, from can alone', () => {
       hold: false,
       liftHold: false,
       refusals: [OWN],
+    });
+    // An admin's own conversation: every answer drawn, its Erase and hold not, and nothing said.
+    expect(
+      leversOf({ can: { reply: null, note: null, resolve: null, erase: OWN, hold: OWN } }),
+    ).toEqual({
+      modes: ['reply', 'note'],
+      resolve: true,
+      reopen: false,
+      deleteImage: false,
+      erase: false,
+      hold: false,
+      liftHold: false,
+      refusals: [],
     });
     // Alone (a resolved ticket's), it is said too.
     expect(leversOf({ can: { reopen: null, deleteImage: OWN } }).refusals).toEqual([OWN]);

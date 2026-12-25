@@ -89,7 +89,7 @@ async function itemOf(t: T, sourceId: string) {
 }
 
 describe('a deciding mutation on a source with no Inbox item', () => {
-  test('support.resolve: the filer is refused, another resolves onto a decided item, and a second resolve is refused', async () => {
+  test('support.resolve: the filer may answer and close their own (D505), and the row says it was theirs', async () => {
     const w = await world();
     const ticket = await w.t.run((ctx) =>
       ctx.db.insert('supportTickets', {
@@ -101,13 +101,32 @@ describe('a deciding mutation on a source with no Inbox item', () => {
       }),
     );
     expect(await noItems(w.t)).toEqual([]);
-    await expect(w.me.as.mutation(api.support.resolve, { ticketId: ticket })).rejects.toThrow(
-      OWN_FILING_REFUSAL,
-    );
-    // The refusal rolled its filing back with it.
-    expect(await noItems(w.t)).toEqual([]);
-    await w.other.mutation(api.support.resolve, { ticketId: ticket });
+    await w.me.as.mutation(api.support.addNote, { ticketId: ticket, body: 'Mine' });
+    const resolved = await w.me.as.mutation(api.support.resolve, { ticketId: ticket });
     expect(await itemOf(w.t, ticket)).toMatchObject({ status: 'decided', decision: 'resolved' });
+    const row = await w.t.run((ctx) => ctx.db.get(resolved.actionId));
+    expect(row?.metadata).toMatchObject({ ownConversation: true });
+    // The reopen is theirs too, forward or as the resolve's undo.
+    await w.me.as.mutation(api.support.reopen, { ticketId: ticket });
+    expect((await w.t.run((ctx) => ctx.db.get(ticket)))?.status).toBe('open');
+  });
+
+  test('support.resolve: another resolves the filer’s onto a decided item, without the mark, and a second resolve is refused', async () => {
+    const w = await world();
+    const ticket = await w.t.run((ctx) =>
+      ctx.db.insert('supportTickets', {
+        userId: w.me.id,
+        category: 'bug',
+        body: 'x',
+        status: 'open',
+        createdAt: NOW - 1000,
+      }),
+    );
+    expect(await noItems(w.t)).toEqual([]);
+    const resolved = await w.other.mutation(api.support.resolve, { ticketId: ticket });
+    expect(await itemOf(w.t, ticket)).toMatchObject({ status: 'decided', decision: 'resolved' });
+    const row = await w.t.run((ctx) => ctx.db.get(resolved.actionId));
+    expect(row?.metadata).not.toHaveProperty('ownConversation');
     await expect(w.other.mutation(api.support.resolve, { ticketId: ticket })).rejects.toThrow(
       DECIDED_REFUSAL,
     );

@@ -44,8 +44,9 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  * shape, for the refusals email brought — staff-facing, so the console's toast shows the words:
  *
  * - `support_own_address` — the ticket was emailed from this staff member's own account address, so
- *   another staff member answers, resolves or reopens it (D289's own-filing rule, read by address).
- *   Its own words, not "You filed this": nobody filed an email from the console.
+ *   its Erase and its legal hold are another admin's (D289's own-filing rule, read by address, as
+ *   D505 left it: every other answer is theirs). The sentence says only whose it is. Its own words,
+ *   not "You filed this": nobody filed an email from the console.
  * - `support_reply_own_domain` — the reply would go to an address at our own domain, which would
  *   only loop back into the Inbox. Email in never opens a ticket from our own domain, so this is a
  *   ticket that should not exist; the reply is refused all the same.
@@ -103,9 +104,9 @@ export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[numbe
  * **What the console says in place, before anything is written** (B06): the same refusals as the
  * Inbox item serves them in `can`, so the lever a write would refuse is never drawn. Beside the
  * write's words so the two can't drift: the write's own-domain refusal is this sentence and that
- * nothing was sent, which is true of a send that was refused and not of one never tried. Only the
- * two send refusals have a before-send form: the image codes refuse a delete of something already
- * gone, which no lever is drawn for.
+ * nothing was sent, which is true of a send that was refused and not of one never tried. Only
+ * these two have a form said before a press (the own-address one for an Erase or a legal hold,
+ * D505): the image codes refuse a delete of something already gone, which no lever is drawn for.
  */
 export const SUPPORT_STAFF_BEFORE_SEND: Readonly<
   Record<
@@ -113,7 +114,7 @@ export const SUPPORT_STAFF_BEFORE_SEND: Readonly<
     string
   >
 > = {
-  support_own_address: 'This came from your own email address, so another staff member handles it.',
+  support_own_address: 'This came from your own email address.',
   support_reply_own_domain:
     'This address is one of ours, so a reply would only land back in the Inbox.',
 };

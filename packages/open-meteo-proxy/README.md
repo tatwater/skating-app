@@ -66,6 +66,9 @@ pnpm convex-dev env set OPEN_METEO_PROXY_KEY <the same key>
 pnpm convex-dev env set OPEN_METEO_PROXY_URL https://open-meteo-proxy.<subdomain>.workers.dev
 ```
 
+On production both go on the Convex dashboard, in the same order (the key is a secret), and the
+preflight fails while either is unset (D504).
+
 The key never goes in `wrangler.toml`, the repo or a log.
 
 ## Roll back

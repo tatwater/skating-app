@@ -18,7 +18,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { countKept, imageTotals } from './lib/emailImageTotals';
 import { fileMember, readCount, SUPPORT_WAITING_KEY, ticketSource } from './lib/inboxItems';
-import { OWN_FILING_REFUSAL } from './lib/inboxRules';
+import { OWN_TICKET_REFUSAL } from './lib/inboxRules';
 import { appealsBudget, readWaitingAppeals } from './lib/peopleFigures';
 import { mayBeAppeal } from './lib/supportAppeal';
 import { ERASE_AHEAD, eraseSetOf, eraseSetPass } from './lib/supportErase';
@@ -685,8 +685,9 @@ describe('an admin’s Erase of a support conversation', () => {
     );
     const filed = await w.ticket({ userId: w.admin.id, clerkUserId: w.admin.subject });
     expect(await refusal(w.admin.as.mutation(api.supportErase.erase, { ticketId: filed }))).toBe(
-      OWN_FILING_REFUSAL,
+      OWN_TICKET_REFUSAL,
     );
+    expect(OWN_TICKET_REFUSAL).toBe('You filed this.');
     // Nothing was marked by any refusal.
     const marked = await w.t.run(async (ctx) =>
       (await ctx.db.query('supportTickets').collect()).filter((r) => r.erasingAt !== undefined),

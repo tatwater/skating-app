@@ -8808,7 +8808,10 @@ modifications should not go through the Inbox"*.
 staff changes (file, then approve) would split the audit trail of one act across two rows and two
 people.
 
-**Related:** D37, D216, D217, D269, [`phase-B01`](./phases/B01-admin-console.md) §7 (2026-11-20).
+**Amended 2026-12-25 (D505):** a support conversation is the exception: a staff member answers and
+closes their own, and only its Erase and legal hold stay another admin's. Asks and flags are as above.
+
+**Related:** D37, D216, D217, D269, D505, [`phase-B01`](./phases/B01-admin-console.md) §7 (2026-11-20).
 
 ## D290 — Winter region-wide sets in on 10 of the last 14 nights, and can end (A06i)
 
@@ -10415,7 +10418,9 @@ proven**. Open-Meteo's terms suggest Cloudflare Workers for shared platforms; th
 (100,000 requests a day) covers the app's ~1,000–2,100 a day in season. The free tier stays
 non-commercial (L13, D158): whether launch needs the paid key is open.
 
-**Related:** D74, D158, D345, D349, D350, L13,
+**Amended 2026-12-24 (D504):** on production the Worker is required, not "when one is configured".
+
+**Related:** D74, D158, D345, D349, D350, D504, L13,
 [`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.
 
 ## D356 — One state rule for every Machinery reading: red needs a person, amber retries on its own (B01-8e)
@@ -14619,3 +14624,53 @@ about every season, which one bad day can't establish.
 out who it was from the lake and the day. The founder heard both and chose the warning.
 
 **Related:** D3, D54, D55, D80, D189, D446, D502.
+
+## D504 — Production reaches Open-Meteo through the Worker, and the preflight fails without it (amends D355)
+
+**Decided (2026-12-24, the founder's ruling on production's 429s).** `OPEN_METEO_PROXY_URL` and
+`OPEN_METEO_PROXY_KEY` are required on production and owed on dev in the preflight
+(`scripts/deployment-data/src/variables.ts`), in the group that holds the routing and place-search
+keys; both were optional. The rest of D355 stands: unset is still a direct request, and unsetting
+the address is still the rollback, which the preflight reports as a failure for as long as it lasts.
+
+**Why:** the cutover set neither. The preflight listed both as *off*, and no step of the runbook
+named them, so production asked Open-Meteo directly from 2026-12-21. On 12-23 and 12-24 the gap
+repair (10:00 UTC) and the season watch (11:30 UTC) were refused with HTTP 429, *Daily API request
+limit exceeded*, 0 of 10,000 left, while production's own meter read about 1,060 requests (1,450
+weighted) a day: what dev met on 2026-11-28. Both were set on 12-24. The preflight sorts a variable
+by what happens without it, and without these the weather jobs fail on any day other deployments'
+traffic spends the shared address's limit. That is `ORS_API_KEY`'s level, not phone push's. The
+register (`05` § 2a) already called both owed; the preflight now agrees with it.
+
+**Related:** D158, D355, [`deployment-and-release.md`](../docs/deployment-and-release.md) step 1.4.
+
+## D505 — A staff member answers and closes their own support conversation like any other (amends D289)
+
+**Decided (2026-12-25, the founder's ruling).** D289's own-filing rule no longer applies to a
+support conversation, whether the staff member filed it from the app or emailed it from their own
+account address.
+
+- **Every answer is theirs:** reply, note (and its removal), resolve, reopen, an image's delete, and
+  each one's undo, for any staff member who answers support, moderators included (D429).
+- **Its Erase and its legal hold stay another admin's** (`lib/inboxRules.OWN_TICKET_KEPT`): those two
+  act on the record of a conversation, which is the case the rule still guards.
+- **A resolve of their own says so**: its audit row carries `metadata.ownConversation`, and History
+  and the Overview's feed read *Resolved their own support ticket*, so a self-close is told apart
+  from a conversation someone else answered. No other row is marked. An emailed one is marked only
+  when its sender check passed (D430): an email that merely claims a staff member's address is never
+  recorded as theirs.
+- **The refusals say only whose it is**, where one is left: *This came from your own email address.*
+  and, for one filed from the app, *You filed this.* Neither is said in place, since Erase and the
+  hold are levers a refused admin is simply not drawn.
+- **Asks and flags are untouched.** D289 holds for every other Inbox item.
+
+**Why:** a support conversation has no decision in it, so answering or closing your own decides
+nothing of anyone else's, which is what D289 guards. And the rule could deadlock: production had
+one staff member on 2026-12-24, whose own test email nobody could close.
+
+**Cost:** with one admin, that admin's own conversation can't be erased or held by anyone until a
+second admin exists. The Erase and hold refusal reads the address alone, passed check or not (the
+rule as B06 built it), so the same holds for an email that forges that admin's address.
+
+**Related:** D269, D283, D289, D429, D458,
+[`phase-B06`](./phases/B06-support-email-and-feedback.md).

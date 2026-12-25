@@ -13,6 +13,7 @@ import {
   APP_AUTOMATED,
   APP_WITH_EMAIL,
   BEFORE_EMAIL_FIELDS,
+  BEING_ERASED_TICKET,
   CANCEL_REFUSED,
   COLLEAGUE_SETTLING,
   EMAILED_ANSWERS,
@@ -21,7 +22,7 @@ import {
   EMAILED_EXCERPT,
   EMAILED_FAILED,
   EMAILED_FAILED_HINT,
-  EMAILED_IMAGES_OWN_ADDRESS,
+  EMAILED_IMAGES_DELETE_REFUSED,
   EMAILED_IMAGES_PENDING,
   EMAILED_MATCH_GONE,
   EMAILED_NO_HINT,
@@ -374,10 +375,21 @@ describe('the person', () => {
 
 describe('the levers, from can alone', () => {
   it('says a refusal once in place, never as a button', () => {
-    const { container } = draw({ item: OWN_TICKET });
+    const { container } = draw({ item: BEING_ERASED_TICKET });
     expect(slots(container, 'ticket-refusal')).toHaveLength(1);
     expect(within(container).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
     expect(within(container).queryByRole('toolbar')).toBeNull();
+  });
+
+  it('answers a ticket the viewing admin filed like anyone’s, with no Erase and no hold', () => {
+    const { container } = draw({ item: OWN_TICKET });
+    expect(slots(container, 'ticket-refusal')).toHaveLength(0);
+    expect(
+      within(container).getByRole('textbox', { name: /^Your (reply|note)$/ }),
+    ).toBeInTheDocument();
+    expect(within(container).getByRole('button', { name: /Resolve/ })).toBeInTheDocument();
+    expect(within(container).queryByRole('button', { name: /Erase this conversation/ })).toBeNull();
+    expect(within(container).queryByRole('button', { name: /Keep for a legal reason/ })).toBeNull();
   });
 
   it('draws the dock without Resolve where only resolve is refused', () => {
@@ -739,12 +751,12 @@ describe('an emailed ticket', () => {
     expect(container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(1);
     unmount();
     // Refused for this viewer: no Delete, the refusal said once in place.
-    const own = draw({ item: EMAILED_IMAGES_OWN_ADDRESS, onDeleteImage });
-    expect([...own.container.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(
+    const held = draw({ item: EMAILED_IMAGES_DELETE_REFUSED, onDeleteImage });
+    expect([...held.container.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(
       1,
     );
-    expect(own.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
-    expect(slots(own.container, 'ticket-refusal')).toHaveLength(1);
+    expect(held.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
+    expect(slots(held.container, 'ticket-refusal')).toHaveLength(1);
   });
 
   it('keeps a message’s author and words out of analytics', () => {

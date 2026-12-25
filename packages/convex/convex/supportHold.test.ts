@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
+import { OWN_TICKET_REFUSAL } from './lib/inboxRules';
 import { ticketByThreadToken } from './lib/supportLookups';
 import { undoState } from './lib/undo';
 import schema from './schema';
@@ -167,6 +168,7 @@ async function world() {
   const drain = () => t.finishAllScheduledFunctions(vi.runAllTimers);
   return {
     t,
+    person,
     admin,
     mod,
     skater,
@@ -250,6 +252,24 @@ describe('placing a legal hold', () => {
     const own = await w.emailed({ fromEmail: 'admin@example.test' });
     expect(await refusal(w.place(own))).toEqual(coded('support_own_address'));
     expect(await w.records()).toHaveLength(1);
+  });
+
+  test('a conversation the admin filed from the app is another admin’s to keep and to release (D505)', async () => {
+    const w = await world();
+    const other = await w.person('other', 'admin', { email: 'other@example.test' });
+    const filed = await w.ticket({ userId: w.admin.id, clerkUserId: w.admin.subject });
+    // Said before a press, and refused at the write, in the ticket's own short sentence.
+    expect((await w.item(filed)).can.hold).toBe(OWN_TICKET_REFUSAL);
+    expect(await refusal(w.place(filed))).toBe(OWN_TICKET_REFUSAL);
+    expect(await w.records()).toHaveLength(0);
+    // Another admin keeps it; the filer can't release it, and the other admin can.
+    await w.place(filed, NOTE, other.as);
+    expect((await w.item(filed)).can.liftHold).toBe(OWN_TICKET_REFUSAL);
+    expect(await refusal(w.lift(filed))).toBe(OWN_TICKET_REFUSAL);
+    expect((await w.row(filed))?.legalHold).toBe('held');
+    expect(await w.lift(filed, undefined, other.as)).toMatchObject({ ticketId: filed });
+    // Every answer on it stays the filer's.
+    expect((await w.item(filed)).can).toMatchObject({ reply: null, note: null, resolve: null });
   });
 
   test('the Inbox draws Keep or Lift from the one rule, and the hold and its note show to staff', async () => {

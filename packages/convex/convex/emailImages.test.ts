@@ -1717,6 +1717,14 @@ describe('staff delete a kept image: for good, in its place a listing, and audit
     expect((await t.run((ctx) => ctx.db.get(message.ticketId)))?.status).toBe('resolved');
   });
 
+  test('on an email from the staffer’s own address too: every answer of it is theirs (D505)', async () => {
+    const { t, first } = await keptTwo();
+    // Emailed from Sam's address, and Sam is on staff.
+    await person(t, 'sam', 'moderator');
+    await del(t.withIdentity({ subject: 'sam' }), first.imageId);
+    expect((await onlyMessage(t)).images).toHaveLength(1);
+  });
+
   test('a file the storage won’t delete: a doomed tombstone still counts it until the sweep does', async () => {
     const { t, first, mod } = await keptTwo();
     const before = await totals(t);
@@ -1736,14 +1744,8 @@ describe('staff delete a kept image: for good, in its place a listing, and audit
     expect((await files(t)).some((f) => f._id === first.storageId)).toBe(false);
   });
 
-  test('refused, coded, when its message or its ticket is gone, or it came from the staffer’s own address', async () => {
+  test('refused, coded, when its message or its ticket is gone', async () => {
     const { t, message, first, second, mod } = await keptTwo();
-    // Emailed from Sam's address: Sam on staff hands it to someone else.
-    await person(t, 'sam', 'moderator');
-    expect(await refusal(del(t.withIdentity({ subject: 'sam' }), first.imageId))).toEqual({
-      code: 'support_own_address',
-      message: 'This came from your own email address, so another staff member handles it.',
-    });
     // The ticket gone (with its message left, as no real path leaves it).
     const ticket = await t.run((ctx) => ctx.db.get(message.ticketId));
     await t.run((ctx) => ctx.db.delete(message.ticketId));
