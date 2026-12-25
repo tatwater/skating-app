@@ -14674,3 +14674,27 @@ rule as B06 built it), so the same holds for an email that forges that admin's a
 
 **Related:** D269, D283, D289, D429, D458,
 [`phase-B06`](./phases/B06-support-email-and-feedback.md).
+
+## D506 — A hazard area with no size is filed as the band it drew as, and a link's id is checked before it's used
+
+**Decided (2026-12-25).** An area whose corners make no ground, under 1 m² (two corners and a repeat, or
+three along a line), is not an area, and nothing stores it as one.
+
+- **Whoever is drawing is told**, on the web, the phone and in the console: it needs three corners that
+  aren't in a line.
+- **One already drawn is never refused for it.** A hazard from an older phone build's offline queue, one
+  inside a Post, a sighting's pin and a stored pin being promoted become the band along what was drawn, or
+  a circle where every corner is one spot (`storableShape`). A refusal there would leave the skater only
+  *Delete*, and lose a warning about ice someone stood beside (D3).
+- **The first read of a lake, report, hazard or bounty link takes any text as its id** and answers "not
+  there" for one that names nothing, so a link cut short shows the page's *not found*. The page's other
+  reads wait for that answer.
+- **A launch photo says whether this viewer may remove it** (`canRemove`), by the rule the removal itself
+  uses, and never says whose photo it is.
+
+**Why:** the web's drawing tool let such an area be posted, and a mistyped link crashed the page and
+filed an error.
+
+**Cost:** those pages make one more round trip before their later reads start.
+
+**Related:** D3, D51, D88.
