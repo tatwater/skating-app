@@ -72,7 +72,12 @@ import { loadLiveAlertsForBody } from './accessAlerts';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessLimits';
 import { meterOrsDirections, ORS_DIRECTIONS_PROVIDER, recordApiCall } from './lib/apiMeter';
 import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
-import { hasCapability, requireCapability, requireContributor } from './lib/auth';
+import {
+  currentContributor,
+  hasCapability,
+  requireCapability,
+  requireContributor,
+} from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { linkAuditRow, queueLibraryRefresh, refreshBodyLibrary } from './lib/bodyLibrary';
 import { ACCESS_ALERT_TARGETS, ACCESS_AMENITIES, APPROACH_KINDS } from './lib/enums';
@@ -856,6 +861,31 @@ export const attachPhoto = mutation({
   },
 });
 
+/** Whether `profile` takes a photo down as a moderator, whoever uploaded it. */
+const moderatesPhotos = (profile: Doc<'profiles'>): boolean =>
+  profile.role === 'moderator' || profile.role === 'admin';
+
+/**
+ * Why `profile` (a contributor already) may not detach this photo, or `null` when they may. The one
+ * rule behind both `detachPhoto`, which throws it, and `listPhotos`' `canRemove`, which offers *Remove*
+ * only where it would work.
+ */
+async function detachRefusal(
+  ctx: QueryCtx,
+  profile: Doc<'profiles'>,
+  row: Doc<'accessPhotos'>,
+): Promise<string | null> {
+  if (moderatesPhotos(profile)) return null;
+  if (row.uploaderId !== profile._id) {
+    return 'Only the uploader or a moderator can remove this photo';
+  }
+  // An uploader can't drop evidence (D248, B01-5e): a photo flagged or under a decision stays
+  // attached while it is held. A moderator's detach still goes — the photo row stays, and no
+  // deleter takes a held photo (`photoHeld` in `deletePhotoAndBlobs`).
+  const photo = await ctx.db.get(row.photoId);
+  return photo && (await photoHeld(ctx, photo)) ? PHOTO_HELD_DETACH : null;
+}
+
 /**
  * Detach a photo. The uploader may remove their own; a moderator may remove anyone's.
  *
@@ -871,22 +901,12 @@ export const detachPhoto = mutation({
     const row = await ctx.db.get(accessPhotoId);
     if (!row) throw new ConvexError('Photo attachment not found');
 
-    const isUploader = row.uploaderId === profile._id;
-    const isModerator = profile.role === 'moderator' || profile.role === 'admin';
-    if (!isUploader && !isModerator) {
-      throw new ConvexError('Only the uploader or a moderator can remove this photo');
-    }
-    // An uploader can't drop evidence (D248, B01-5e): a photo flagged or under a decision stays
-    // attached while it is held. A moderator's detach still goes — the photo row stays, and no
-    // deleter takes a held photo (`photoHeld` in `deletePhotoAndBlobs`).
-    if (!isModerator) {
-      const photo = await ctx.db.get(row.photoId);
-      if (photo && (await photoHeld(ctx, photo))) throw new ConvexError(PHOTO_HELD_DETACH);
-    }
+    const refusal = await detachRefusal(ctx, profile, row);
+    if (refusal !== null) throw new ConvexError(refusal);
 
     await ctx.db.delete(accessPhotoId);
 
-    if (isModerator && !isUploader) {
+    if (moderatesPhotos(profile) && row.uploaderId !== profile._id) {
       await writeAudit(ctx, {
         actorId: profile._id,
         action: 'remove',
@@ -928,6 +948,9 @@ async function loadAccessPhotoRows(
  * deliberate difference rather than an omission. A report's photos inherit its moderation status
  * because they document a claim about ice; a picture of a gravel pull-off is public infrastructure and
  * has no private referent to protect. The same reasoning that put these under redact-don't-erase.
+ *
+ * `canRemove` says whether *this viewer's* `detachPhoto` would go through, by the same rule
+ * (`detachRefusal`). Only the answer is sent: whose photo it is stays here.
  */
 export const listPhotos = query({
   args: {
@@ -943,8 +966,16 @@ export const listPhotos = query({
     );
     // Joined by photo id, never by position (B01-5e): the resolver skips a photo that isn't visible
     // or is gone, so the i-th result is not the i-th row — and *Detach* must name the right one.
-    const attachmentOf = new Map(rows.map((r) => [r.photoId as string, r._id]));
-    return resolved.map((photo) => ({ ...photo, accessPhotoId: attachmentOf.get(photo.photoId) }));
+    const rowOf = new Map(rows.map((r) => [r.photoId as string, r]));
+    const viewer = await currentContributor(ctx);
+    return Promise.all(
+      resolved.map(async (photo) => {
+        const row = rowOf.get(photo.photoId);
+        const canRemove =
+          viewer !== null && row !== undefined && (await detachRefusal(ctx, viewer, row)) === null;
+        return { ...photo, accessPhotoId: row?._id, canRemove };
+      }),
+    );
   },
 });
 

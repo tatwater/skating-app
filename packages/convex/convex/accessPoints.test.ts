@@ -720,6 +720,109 @@ describe('access-point photos (Workstream 4 / D88)', () => {
     expect(await t.run((ctx) => ctx.db.get(photoId))).not.toBeNull();
   });
 
+  describe('canRemove', () => {
+    /** One launch, one photo, and everyone who might look at it. */
+    async function launch(opts: { held?: boolean } = {}) {
+      // Convex's real per-transaction limits, enforced: what passes here fits a deployment.
+      const t = convexTest({ schema, modules, transactionLimits: true });
+      const { putInId } = await seedVisiblePutIn(t);
+      const uploader = await seedUploader(t, 'skater');
+      const other = await seedUploader(t, 'other');
+      const mod = await seedUploader(t, 'mod', 'moderator');
+      const admin = await seedUploader(t, 'admin', 'moderator');
+      await t.run((ctx) => ctx.db.patch(admin.id, { role: 'admin' }));
+      const photoId = await seedPhoto(t, uploader.id);
+      await uploader.as.mutation(api.accessPoints.attachPhoto, {
+        targetType: 'put_in',
+        putInId,
+        photoId,
+      });
+      if (opts.held) {
+        await t.run((ctx) =>
+          ctx.db.insert('contentFlags', {
+            targetType: 'photo',
+            targetId: photoId,
+            flaggerId: other.id,
+            reason: 'other',
+            status: 'open',
+            createdAt: Date.now(),
+          }),
+        );
+      }
+      const leaving = (id: Id<'profiles'>) =>
+        t.run((ctx) => ctx.db.patch(id, { deletionRequestedAt: Date.now() }));
+      const suspend = (id: Id<'profiles'>) =>
+        t.run((ctx) => ctx.db.patch(id, { status: 'suspended' }));
+      return { t, putInId, uploader, other, mod, admin, leaving, suspend };
+    }
+    type World = Awaited<ReturnType<typeof launch>>;
+    type Viewer = Pick<World['uploader']['as'], 'query' | 'mutation'>;
+
+    const cases: Array<
+      [who: string, canRemove: boolean, viewer: (w: World) => Viewer | Promise<Viewer>, held?: true]
+    > = [
+      ['the uploader', true, (w) => w.uploader.as],
+      ['another skater', false, (w) => w.other.as],
+      ['a moderator', true, (w) => w.mod.as],
+      ['an admin', true, (w) => w.admin.as],
+      ['a signed-out visitor', false, (w) => w.t],
+      ['someone with no profile yet', false, (w) => w.t.withIdentity({ subject: 'newcomer' })],
+      ['the uploader, while a flag holds the photo', false, (w) => w.uploader.as, true],
+      ['a moderator, while a flag holds the photo', true, (w) => w.mod.as, true],
+      [
+        'an uploader on their way out',
+        false,
+        (w) => w.leaving(w.uploader.id).then(() => w.uploader.as),
+      ],
+      ['a moderator on their way out', false, (w) => w.leaving(w.mod.id).then(() => w.mod.as)],
+      ['a suspended uploader', false, (w) => w.suspend(w.uploader.id).then(() => w.uploader.as)],
+    ];
+
+    test.each(cases)(
+      'for %s is %s, and detaching agrees',
+      async (_who, canRemove, viewer, held) => {
+        const w = await launch(held ? { held } : {});
+        const as = await viewer(w);
+        const [photo] = await as.query(api.accessPoints.listPhotos, {
+          targetType: 'put_in',
+          putInId: w.putInId,
+        });
+        expect(photo?.canRemove).toBe(canRemove);
+        // The answer, and nothing about whose photo it is.
+        expect(JSON.stringify(photo)).not.toContain(w.uploader.id);
+
+        const went = await as
+          .mutation(api.accessPoints.detachPhoto, {
+            accessPhotoId: photo?.accessPhotoId as Id<'accessPhotos'>,
+          })
+          .then(
+            () => true,
+            () => false,
+          );
+        expect(went).toBe(canRemove);
+        expect(await w.t.run((ctx) => ctx.db.query('accessPhotos').collect())).toHaveLength(
+          canRemove ? 0 : 1,
+        );
+      },
+    );
+
+    test('is each photo’s own, at a launch two people photographed', async () => {
+      const w = await launch();
+      const photoId = await seedPhoto(w.t, w.other.id);
+      await w.other.as.mutation(api.accessPoints.attachPhoto, {
+        targetType: 'put_in',
+        putInId: w.putInId,
+        photoId,
+      });
+      const seen = await w.other.as.query(api.accessPoints.listPhotos, {
+        targetType: 'put_in',
+        putInId: w.putInId,
+      });
+      expect(seen).toHaveLength(2);
+      for (const p of seen) expect(p.canRemove).toBe(p.photoId === photoId);
+    });
+  });
+
   /**
    * ⚠ The A06d kickoff's data-loss finding, pinned.
    *
