@@ -47,7 +47,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import type { HudContent } from './hudMail';
 import { inboxBatch, leaveMember, ticketSource } from './inboxItems';
-import { capabilityRefusal, DECIDED_REFUSAL, OWN_FILING_REFUSAL } from './inboxRules';
+import { capabilityRefusal, DECIDED_REFUSAL } from './inboxRules';
 import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { isSeedProfile } from './seedPeople';
@@ -332,8 +332,9 @@ export function supportReplyMessage(input: {
 // ── Who may answer (B06) ───────────────────────────────────────────────────────────────────────
 
 /**
- * **D289 read by address** (B06): a staff member whose own mirrored account address sent an emailed
- * ticket doesn't reply to, note, resolve or reopen it — another staff member does. Compared
+ * **D289 read by address** (B06), as D505 left it: a staff member whose own mirrored account address
+ * sent an emailed ticket doesn't erase it, or keep or release it for a legal reason — another admin
+ * does. Every other verb is theirs. Compared
  * trimmed and lowercased, so a difference of case or a stray space is the same address. Reading the
  * ticket is never refused. `null` for an app ticket (D289 reads its filer), a staff member with no mirrored
  * address, or another sender. The staff member's address is keyed by the one rule every account's
@@ -351,6 +352,21 @@ export function ownAddressRefusal(
     : null;
 }
 
+/**
+ * **Whether a support conversation is the viewer's own** (D289, D505): they filed it from the app, or
+ * it was emailed from their own account address. Their own is theirs to answer and close, and the
+ * resolve's audit row says it was (`lib/supportWrites.resolveTicketImpl`).
+ */
+export function isOwnConversation(
+  viewer: Pick<Doc<'profiles'>, '_id' | 'email'>,
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail' | 'userId'>,
+): boolean {
+  return (
+    (ticket.userId !== undefined && ticket.userId === viewer._id) ||
+    ownAddressRefusal(viewer, ticket) !== null
+  );
+}
+
 /** A coded staff refusal (D268), its words core's. */
 export function staffRefusal(code: SupportStaffRefusalCode): ConvexError<{
   code: SupportStaffRefusalCode;
@@ -359,17 +375,18 @@ export function staffRefusal(code: SupportStaffRefusalCode): ConvexError<{
   return new ConvexError({ code, message: SUPPORT_STAFF_REFUSAL_MESSAGES[code] });
 }
 
-/** The refusals an undo gives that are coded as their forward writes throw them. */
+/**
+ * The refusals an undo gives that are coded as their forward writes throw them. The own-address
+ * refusal was one until D505: no undo gives it now.
+ */
 const UNDO_CODED = [
-  'support_own_address',
   'support_conversation_erasing',
 ] as const satisfies readonly SupportStaffRefusalCode[];
 
 /**
- * A support refusal's error: the own-address refusal (`support_own_address`) and a conversation an
- * admin's Erase is still erasing (`support_conversation_erasing`) coded, as their forward writes throw
- * them, so the toast knows them from the words alone; every older one as the plain sentence it has
- * always been.
+ * A support refusal's error: a conversation an admin's Erase is still erasing
+ * (`support_conversation_erasing`) coded, as its forward writes throw it, so the toast knows it from
+ * the words alone; every older one as the plain sentence it has always been.
  */
 export function supportRefusalError(
   refused: string,
@@ -734,9 +751,11 @@ function messageStateRefusal(
  * **The one rule for a support undo — the offer and the run ask it** (B01-5f), in the Inbox rule's
  * order (`lib/inboxRules.whoRefusal`): the capability (`inbox.support`, a write, so refused to a
  * staffer on their way out); for the ticket's own state verbs, a decided ticket for a resolve and an
- * open one for a reopen; a ticket the viewer filed (D289), or emailed from their own address (B06);
- * then the message as it stands. The ticket's
- * own filer is its `userId` — the filer its Inbox member carries (`lib/inboxItems.ticketFacts`).
+ * open one for a reopen; then the message as it stands.
+ *
+ * **Their own conversation refuses no undo** (D505): every verb undone here is one the forward write
+ * gives a ticket's own filer or sender (`lib/inboxRules.OWN_TICKET_KEPT` names the ones it doesn't,
+ * and none of those is undone through this rule).
  */
 export function supportUndoRefusal(
   viewer: Pick<
@@ -755,10 +774,6 @@ export function supportUndoRefusal(
   const decided = ticket.status === 'resolved';
   if (verb === 'resolve' && decided) return DECIDED_REFUSAL;
   if (verb === 'reopen' && !decided) return TICKET_OPEN_REFUSAL;
-  if (ticket.userId !== undefined && ticket.userId === viewer._id) return OWN_FILING_REFUSAL;
-  // The same rule read by address (B06): an emailed ticket from the viewer's own account address.
-  const ownAddress = ownAddressRefusal(viewer, ticket);
-  if (ownAddress !== null) return ownAddress;
   if (verb === 'resolve' || verb === 'reopen') return null;
   if (facts.message && facts.message.ticketId !== ticket._id) return MESSAGE_GONE_REFUSAL;
   return messageStateRefusal(verb, facts.message, facts.now);

@@ -340,8 +340,7 @@ describe('the levers, from can alone', () => {
   });
 
   it('draws an image’s Delete where allowed, and says its refusal once with the rest', () => {
-    const OWN =
-      'You emailed this ticket from your own address, so another staff member handles it.';
+    const OWN = 'This came from your own email address.';
     expect(leversOf({ can: { reopen: null, deleteImage: null } })).toMatchObject({
       reopen: true,
       deleteImage: true,
@@ -357,6 +356,19 @@ describe('the levers, from can alone', () => {
       hold: false,
       liftHold: false,
       refusals: [OWN],
+    });
+    // An admin's own conversation: every answer drawn, its Erase and hold not, and nothing said.
+    expect(
+      leversOf({ can: { reply: null, note: null, resolve: null, erase: OWN, hold: OWN } }),
+    ).toEqual({
+      modes: ['reply', 'note'],
+      resolve: true,
+      reopen: false,
+      deleteImage: false,
+      erase: false,
+      hold: false,
+      liftHold: false,
+      refusals: [],
     });
     // Alone (a resolved ticket's), it is said too.
     expect(leversOf({ can: { reopen: null, deleteImage: OWN } }).refusals).toEqual([OWN]);

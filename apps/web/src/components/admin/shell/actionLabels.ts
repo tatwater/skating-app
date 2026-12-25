@@ -218,6 +218,23 @@ export function isInboundReopen(row: {
   );
 }
 
+/** A resolve of the staff member's own conversation (D505): said as theirs, never as an answer. */
+export const OWN_RESOLVE_WORDS = 'Resolved their own support ticket';
+
+/**
+ * Whether an audit row is a staff member closing a conversation they sent themselves: a
+ * `resolve_ticket` whose metadata says `ownConversation` (the server's own mark on that row).
+ */
+export function isOwnResolve(row: { action: AuditAction; metadata?: unknown }): boolean {
+  if (row.action !== 'resolve_ticket') return false;
+  const meta = row.metadata;
+  return (
+    typeof meta === 'object' &&
+    meta !== null &&
+    (meta as { ownConversation?: unknown }).ownConversation === true
+  );
+}
+
 /** What an Erase's audit row records of what it took (the server's `supportErase.erase`). */
 type EraseMeta = {
   scope?: unknown;
@@ -291,8 +308,8 @@ export function liftWords(metadata: unknown, plain: string): string {
 }
 
 /**
- * A row's sentence, reading the row: the automatic reopen in its own words, an Erase by what it took,
- * every other by its verb.
+ * A row's sentence, reading the row: the automatic reopen in its own words, a resolve of the staff
+ * member's own conversation as theirs, an Erase by what it took, every other by its verb.
  */
 export function rowLabel(row: {
   action: AuditAction;
@@ -301,6 +318,7 @@ export function rowLabel(row: {
   metadata?: unknown;
 }): string {
   if (isInboundReopen(row)) return INBOUND_REOPEN_WORDS;
+  if (isOwnResolve(row)) return OWN_RESOLVE_WORDS;
   if (row.action === 'erase_support_conversation') return eraseWords(row.metadata);
   if (row.action === 'lift_support_hold') {
     return liftWords(row.metadata, actionLabel(row.action, row.targetType));

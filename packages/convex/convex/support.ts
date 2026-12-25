@@ -56,7 +56,6 @@ import { noteNewSupportTicket } from './lib/supportDigest';
 import { keptImageOf, SUPPORT_IMAGE_LANE } from './lib/supportEmailImages';
 import { isClosedRecord, isErasing, isLegallyHeld, ticketOrigin } from './lib/supportLookups';
 import {
-  assertNotOwnAddress,
   bodyRefusal,
   clientKeyRefusal,
   INBOUND_KEPT_REFUSAL,
@@ -311,7 +310,7 @@ export const addNote = mutation({
     const now = Date.now();
     const keyRefused = clientKeyRefusal(clientKey);
     if (keyRefused !== null) throw new ConvexError(keyRefused);
-    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
+    const { item } = await ticketAndItem(ctx, ticketId, now);
     // The same request again (a Send pressed twice): the first write's answer, nothing written.
     const earlier = await messageByClientKey(ctx, {
       ticketId,
@@ -328,8 +327,6 @@ export const addNote = mutation({
       );
     }
     await assertInboxVerb(ctx, actor, item, 'note');
-    // D289 read by address (B06): an email from this staffer's own account address is another's.
-    assertNotOwnAddress(actor, ticket);
     const refused = bodyRefusal('note', body);
     if (refused !== null) throw new ConvexError(refused);
     const messageId = await insertStaffMessage(ctx, {
@@ -395,7 +392,6 @@ export const reply = mutation({
       );
     }
     await assertInboxVerb(ctx, actor, item, 'reply');
-    assertNotOwnAddress(actor, ticket);
     const refused = bodyRefusal('reply', body);
     if (refused !== null) throw new ConvexError(refused);
     const profile = ticket.userId ? await ctx.db.get(ticket.userId) : null;
@@ -514,19 +510,20 @@ export const cancelReply = mutation({
 
 /**
  * Resolve a ticket — any staff member, moderators included (D429). Stamps `resolvedBy`/`resolvedAt`
- * and closes it; audited.
+ * and closes it; audited. **Their own too** (D505): a ticket the staff member filed, or emailed from
+ * their own address, is theirs to answer and close like any other, and the resolve's audit row says
+ * it was their own.
  */
 export const resolve = mutation({
   args: { ticketId: v.id('supportTickets') },
   handler: async (ctx, { ticketId }): Promise<SupportWriteResult> => {
     const actor = await requireCapability(ctx, 'inbox.support');
     const now = Date.now();
-    // The Inbox's one rule (B01-5): a decided ticket takes no second resolve (D283), and no staffer
-    // resolves a ticket they filed themselves (D289) — the same answer the item's `can` gives. A ticket
-    // the backfill hasn't reached is filed first, so it gets that answer too.
-    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
+    // The Inbox's one rule (B01-5): a decided ticket takes no second resolve (D283) — the same answer
+    // the item's `can` gives. A ticket the backfill hasn't reached is filed first, so it gets that
+    // answer too. Their own filing or address refuses no answer of theirs (D505).
+    const { item } = await ticketAndItem(ctx, ticketId, now);
     await assertInboxVerb(ctx, actor, item, 'resolve');
-    assertNotOwnAddress(actor, ticket);
     const actionId = await resolveTicketImpl(ctx, actor, { ticketId, now });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, {});
   },
@@ -538,9 +535,8 @@ export const reopen = mutation({
   handler: async (ctx, { ticketId }): Promise<SupportWriteResult> => {
     const actor = await requireCapability(ctx, 'inbox.support');
     const now = Date.now();
-    const { ticket, item } = await ticketAndItem(ctx, ticketId, now);
+    const { item } = await ticketAndItem(ctx, ticketId, now);
     await assertInboxVerb(ctx, actor, item, 'reopen');
-    assertNotOwnAddress(actor, ticket);
     const actionId = await reopenTicketImpl(ctx, actor, { ticketId, now });
     return answer(ctx, actor, { itemId: item._id, ticketId, actionId }, {});
   },
@@ -572,7 +568,6 @@ export const deleteImage = mutation({
     if (isLegallyHeld(ticket)) throw staffRefusal('support_conversation_held');
     // The Inbox's rule, as the item's `can.deleteImage` asks it: a resolved ticket's images too.
     await assertInboxVerb(ctx, actor, item, 'deleteImage');
-    assertNotOwnAddress(actor, ticket);
     await deleteKeptImage(ctx, SUPPORT_IMAGE_LANE, kept, now);
     const actionId = await writeAudit(ctx, {
       actorId: actor._id,

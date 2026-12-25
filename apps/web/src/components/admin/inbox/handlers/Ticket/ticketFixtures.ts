@@ -699,10 +699,13 @@ const OWN_ADDRESS = SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address;
 /** As the item says it in place, before anything is written. */
 const OWN_DOMAIN = SUPPORT_STAFF_BEFORE_SEND.support_reply_own_domain;
 
-/** It came from the viewer's own address: every lever refused in one sentence, said once. */
+/**
+ * It came from the viewing admin's own address: every answer is theirs, as on anyone's; its Erase
+ * and its legal hold are another admin's, so neither lever is drawn and nothing is said in place.
+ */
 export const EMAILED_OWN_ADDRESS = {
   ...SAM_EMAILED,
-  can: { reply: OWN_ADDRESS, note: OWN_ADDRESS, resolve: OWN_ADDRESS },
+  can: { reply: null, note: null, resolve: null, erase: OWN_ADDRESS, hold: OWN_ADDRESS },
 } as TicketItem;
 
 /** Its address is one of ours: Reply refused in place; the note and Resolve stay. */
@@ -895,12 +898,12 @@ export const EMAILED_NAMED_LONG = {
 // re-exported for the Ticket stories and tests that name them here.
 export { FIVE_IMAGES, HEIC_PHOTO, keptImage, LONG_IMAGE_NAME, SHORE_JPEG, TURNED_WEBP };
 
-/** The viewer's own address refused, as the item says it before a press. */
-const OWN_ADDRESS_IMAGES = {
-  reply: OWN_ADDRESS,
-  note: OWN_ADDRESS,
-  resolve: OWN_ADDRESS,
-  deleteImage: OWN_ADDRESS,
+/** An image's Delete refused, as the item says it before a press: kept for a legal reason. */
+const DELETE_REFUSED_IMAGES = {
+  reply: null,
+  note: null,
+  resolve: null,
+  deleteImage: SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held,
 };
 
 /** Sam's emailed ticket, its opening email carrying `facts` (images, pending, dropped files). */
@@ -955,8 +958,11 @@ export const EMAILED_LONG_IMAGE_NAME = samWith({
 });
 /** The image whose capture time makes the longest line a tile carries. */
 export const EMAILED_LONGEST_TAKEN = samWith({ images: [LONGEST_TAKEN] });
-/** From the viewer's own address: Delete refused in place, in the same sentence as the rest. */
-export const EMAILED_IMAGES_OWN_ADDRESS = samWith({ images: [SHORE_JPEG] }, OWN_ADDRESS_IMAGES);
+/** Kept for a legal reason: Delete refused in place, said once. */
+export const EMAILED_IMAGES_DELETE_REFUSED = samWith(
+  { images: [SHORE_JPEG] },
+  DELETE_REFUSED_IMAGES,
+);
 /** An email with no words, only images: core's line says so, and the images are under it. */
 export const EMAILED_IMAGES_ONLY = samWith(
   { images: [SHORE_JPEG, FIVE_IMAGES[0] as EmailImage] },

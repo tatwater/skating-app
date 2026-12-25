@@ -21,7 +21,7 @@ import {
   EMAILED_EXCERPT,
   EMAILED_FAILED,
   EMAILED_FAILED_HINT,
-  EMAILED_IMAGES_OWN_ADDRESS,
+  EMAILED_IMAGES_DELETE_REFUSED,
   EMAILED_IMAGES_PENDING,
   EMAILED_MATCH_GONE,
   EMAILED_NO_HINT,
@@ -739,12 +739,12 @@ describe('an emailed ticket', () => {
     expect(container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(1);
     unmount();
     // Refused for this viewer: no Delete, the refusal said once in place.
-    const own = draw({ item: EMAILED_IMAGES_OWN_ADDRESS, onDeleteImage });
-    expect([...own.container.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(
+    const held = draw({ item: EMAILED_IMAGES_DELETE_REFUSED, onDeleteImage });
+    expect([...held.container.querySelectorAll('[data-email-image-control="image"]')]).toHaveLength(
       1,
     );
-    expect(own.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
-    expect(slots(own.container, 'ticket-refusal')).toHaveLength(1);
+    expect(held.container.querySelectorAll('[data-email-image-control="delete"]')).toHaveLength(0);
+    expect(slots(held.container, 'ticket-refusal')).toHaveLength(1);
   });
 
   it('keeps a message’s author and words out of analytics', () => {

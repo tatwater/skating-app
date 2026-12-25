@@ -36,8 +36,8 @@ import {
   EMAILED_FIVE_LARGE,
   EMAILED_HEIC,
   EMAILED_HUGE_PNG,
+  EMAILED_IMAGES_DELETE_REFUSED,
   EMAILED_IMAGES_ONLY,
-  EMAILED_IMAGES_OWN_ADDRESS,
   EMAILED_IMAGES_PENDING,
   EMAILED_IMAGES_RESOLVED,
   EMAILED_LONG_IMAGE_NAME,
@@ -978,11 +978,15 @@ export const DeleteRefused: Story = {
   },
 };
 
-/** From the viewer's own address: no Delete, and the refusal said once in place with the rest. */
-export const OwnAddress: Story = {
+/** Kept for a legal reason: no Delete, and the refusal said once in place. */
+export const DeleteNotOffered: Story = {
   render: () =>
     pair(() => (
-      <StoryTicketInspector item={EMAILED_IMAGES_OWN_ADDRESS} onWrite={onWrite} imageSource={ONE} />
+      <StoryTicketInspector
+        item={EMAILED_IMAGES_DELETE_REFUSED}
+        onWrite={onWrite}
+        imageSource={ONE}
+      />
     )),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
@@ -992,7 +996,7 @@ export const OwnAddress: Story = {
         expect(within(tile).getByRole('button', { name: 'Show' })).toBeVisible();
         expect(slots(q, 'ticket-refusal')).toHaveLength(1);
         expect(slot(q, 'ticket-refusal')).toHaveTextContent(
-          SUPPORT_STAFF_REFUSAL_MESSAGES.support_own_address,
+          SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held,
         );
       });
     }

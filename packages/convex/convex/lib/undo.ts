@@ -750,9 +750,9 @@ export async function runUndo(
     case 'overtaken':
       throw new ConvexError('Something changed this since; open its history to see what');
     case 'unavailable':
-      // Every refusal as the plain sentence it has always been — but the support lane's own-address
-      // refusal (B06) is coded (`support_own_address`), as its forward write throws it, so the toast
-      // knows it from the words alone.
+      // Every refusal as the plain sentence it has always been — but the support lane's coded ones
+      // (B06: a conversation being erased) are coded here too, as their forward writes throw them,
+      // so the toast knows them from the words alone.
       throw supportRefusalError(state.why);
   }
   const trimmed = reason?.trim() ?? '';

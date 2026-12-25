@@ -56,7 +56,7 @@ const modules = import.meta.glob('./**/*.*s');
 const SUPPORT = 'support+dev@skate.report';
 const SUPPORT_FROM = 'Gli Support <support@skate.report>';
 const NOW = Date.parse('2026-12-14T15:00:00Z');
-const OWN_ADDRESS = 'This came from your own email address, so another staff member handles it.';
+const OWN_ADDRESS = 'This came from your own email address.';
 
 const PREFS = {
   activityDetected: true,
@@ -1304,7 +1304,7 @@ describe('inboundSenders and senderLooksAutomated (pure)', () => {
 
 // ── Who may not answer ──────────────────────────────────────────────────────────────────────────
 
-describe('a staff member whose own address sent the email doesn’t answer it', () => {
+describe('a staff member answers a conversation from their own address like any other (D505)', () => {
   async function own() {
     const w = await world();
     // Their mirrored address differs from the ticket's only in case and spacing.
@@ -1313,52 +1313,67 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
     return { ...w, mod, ticketId };
   }
 
-  const coded = (code: string, message: string) => (err: unknown) =>
-    err instanceof ConvexError &&
-    (err.data as { code?: string }).code === code &&
-    (err.data as { message?: string }).message === message;
-
-  test('reply, note and resolve are refused, coded; reading is not', async () => {
+  test('reply, note, resolve and reopen are all theirs, and the item says so before a press', async () => {
     const w = await own();
-    for (const run of [
-      () => w.mod.as.mutation(api.support.reply, { ticketId: w.ticketId, body: 'Hi' }),
-      () => w.mod.as.mutation(api.support.addNote, { ticketId: w.ticketId, body: 'Hm' }),
-      () => w.mod.as.mutation(api.support.resolve, { ticketId: w.ticketId }),
-    ]) {
-      const err = await run().catch((e: unknown) => e);
-      expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
-    }
     const read = await w.mod.as.query(api.inbox.item, { ref: `ticket:${w.ticketId}` });
-    expect(read.item?.kind).toBe('ticket');
-    expect(await w.messages(w.ticketId)).toHaveLength(1);
+    if (read.item?.kind !== 'ticket') throw new Error('not a ticket');
+    expect(read.item.can).toMatchObject({ reply: null, note: null, resolve: null });
+    await expect(
+      w.mod.as.mutation(api.support.addNote, { ticketId: w.ticketId, body: 'Hm' }),
+    ).resolves.toMatchObject({ messageId: expect.any(String) });
+    await expect(
+      w.mod.as.mutation(api.support.reply, { ticketId: w.ticketId, body: 'Hi' }),
+    ).resolves.toMatchObject({ status: 'settling' });
+    await w.mod.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    expect((await w.ticket(w.ticketId)).status).toBe('resolved');
+    await w.mod.as.mutation(api.support.reopen, { ticketId: w.ticketId });
+    expect((await w.ticket(w.ticketId)).status).toBe('open');
   });
 
-  test('reopen is refused too, and the undo rule says the same', async () => {
+  test('their resolve says it was their own; another staff member’s carries no such mark', async () => {
     const w = await own();
-    await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
-    const err = await w.mod.as
-      .mutation(api.support.reopen, { ticketId: w.ticketId })
-      .catch((e: unknown) => e);
-    expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
+    const theirs = await w.mod.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    await w.admin.as.mutation(api.support.reopen, { ticketId: w.ticketId });
+    const anothers = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
     await w.t.run(async (ctx) => {
-      const viewer = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
-      const ticket = await ctx.db.get(w.ticketId);
-      expect(supportUndoRefusal(viewer, 'reopen', { ticket, now: Date.now() })).toBe(OWN_ADDRESS);
+      const mine = (await ctx.db.get(theirs.actionId)) as Doc<'moderationActions'>;
+      expect(mine.actorId).toBe(w.mod.id);
+      expect(mine.metadata).toMatchObject({ ownConversation: true, prev: { status: 'open' } });
+      const row = (await ctx.db.get(anothers.actionId)) as Doc<'moderationActions'>;
+      expect(row.metadata).not.toHaveProperty('ownConversation');
     });
   });
 
-  test('an undo inside the write refuses them coded, and every other undo refusal stays plain', async () => {
+  test('every undo is theirs too: a resolve another staff member made, a note’s removal, a reply’s cancel', async () => {
+    const w = await own();
+    const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    await w.t.run(async (ctx) => {
+      const viewer = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+      const ticket = await ctx.db.get(w.ticketId);
+      expect(supportUndoRefusal(viewer, 'reopen', { ticket, now: Date.now() })).toBeNull();
+    });
+    await w.mod.as.mutation(api.undo.run, { actionId: resolved.actionId });
+    expect((await w.ticket(w.ticketId)).status).toBe('open');
+    // Another staff member's reply, still settling: its cancel is theirs as well.
+    const written = await w.admin.as.mutation(api.support.reply, {
+      ticketId: w.ticketId,
+      body: 'Hi',
+    });
+    await expect(
+      w.mod.as.mutation(api.support.cancelReply, { messageId: written.messageId }),
+    ).resolves.toMatchObject({ messageId: written.messageId });
+  });
+
+  test('an undo refusal inside the write stays the plain sentence it always was', async () => {
     const w = await own();
     await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
-    // Undoing the resolve (a reopen) from their own address: the same coded words as the forward write.
-    const err = await w.t
-      .run(async (ctx) => {
-        const actor = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
-        await reopenTicketImpl(ctx, actor, { ticketId: w.ticketId, now: Date.now(), asUndo: true });
-      })
-      .catch((e: unknown) => e);
-    expect(coded('support_own_address', OWN_ADDRESS)(err)).toBe(true);
-    // Undoing a resolve that is already decided again: the old plain refusal, uncoded.
+    // Undoing the resolve (a reopen) from their own address goes through.
+    await w.t.run(async (ctx) => {
+      const actor = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+      await reopenTicketImpl(ctx, actor, { ticketId: w.ticketId, now: Date.now(), asUndo: true });
+    });
+    await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
+    // Undoing a reopen onto a ticket decided again: the old plain refusal, uncoded.
     const plain = await w.t
       .run(async (ctx) => {
         const actor = (await ctx.db.get(w.admin.id)) as Doc<'profiles'>;
@@ -1373,35 +1388,7 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
     expect((plain as ConvexError<string>).data).toBe(DECIDED_REFUSAL);
   });
 
-  test('an undo through the public functions carries the code: `undo.run` and `support.cancelReply`', async () => {
-    const w = await own();
-    // Another staff member resolved it; undoing that from their own address is refused, coded.
-    const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
-    const undo = await w.mod.as
-      .mutation(api.undo.run, { actionId: resolved.actionId })
-      .catch((e: unknown) => e);
-    expect(coded('support_own_address', OWN_ADDRESS)(undo)).toBe(true);
-    await w.admin.as.mutation(api.support.reopen, { ticketId: w.ticketId });
-    // Another staff member's reply, still settling; its cancel from their own address, coded too.
-    const written = await w.admin.as.mutation(api.support.reply, {
-      ticketId: w.ticketId,
-      body: 'Hi',
-    });
-    const cancel = await w.mod.as
-      .mutation(api.support.cancelReply, { messageId: written.messageId })
-      .catch((e: unknown) => e);
-    expect(coded('support_own_address', OWN_ADDRESS)(cancel)).toBe(true);
-    // Every other refusal on the way is the plain sentence it always was: a reply already sent.
-    vi.setSystemTime(written.sendAfter + 1);
-    await w.t.action(internal.support.sendReply, { messageId: written.messageId });
-    const late = await w.admin.as
-      .mutation(api.support.cancelReply, { messageId: written.messageId })
-      .catch((e: unknown) => e);
-    expect(late).toBeInstanceOf(ConvexError);
-    expect(typeof (late as { data: unknown }).data).toBe('string');
-  });
-
-  test('a viewer built from parts must name its address: it type-checks only then, and is refused', async () => {
+  test('a viewer built from parts must name its address: it type-checks only then', async () => {
     const w = await own();
     const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });
     await w.t.run(async (ctx) => {
@@ -1418,22 +1405,19 @@ describe('a staff member whose own address sent the email doesn’t answer it', 
       const partial: UndoViewer = parts;
       expect(partial.role).toBe('moderator');
       const named: UndoViewer = { ...parts, email: mod.email };
-      expect(await undoState(ctx, named, row, 'one', 'write')).toEqual({
-        state: 'unavailable',
-        why: OWN_ADDRESS,
+      expect(await undoState(ctx, named, row, 'one', 'write')).toMatchObject({
+        state: 'available',
       });
     });
   });
 
-  test('another staff member answers it; an app ticket and another sender are untouched by the rule', async () => {
+  test('whose address it is, is still read: the rule its Erase and legal hold keep', async () => {
     const w = await own();
-    await expect(
-      w.admin.as.mutation(api.support.reply, { ticketId: w.ticketId, body: 'Hi' }),
-    ).resolves.toMatchObject({ status: 'settling' });
-    const other = await w.emailedTicket({ fromEmail: 'kim@example.test', threadToken: token(2) });
-    await expect(
-      w.mod.as.mutation(api.support.addNote, { ticketId: other, body: 'Fine' }),
-    ).resolves.toMatchObject({ messageId: expect.any(String) });
+    await w.t.run(async (ctx) => {
+      const viewer = (await ctx.db.get(w.mod.id)) as Doc<'profiles'>;
+      const ticket = (await ctx.db.get(w.ticketId)) as Doc<'supportTickets'>;
+      expect(ownAddressRefusal(viewer, ticket)).toBe(OWN_ADDRESS);
+    });
     expect(
       ownAddressRefusal({ email: 'pat@example.test' }, { fromEmail: 'pat@example.test' }),
     ).toBe(null);
@@ -1451,7 +1435,7 @@ describe('one key for an account’s own address', () => {
     (err.data as { code?: string }).code === 'support_own_address' &&
     (err.data as { message?: string }).message === OWN_ADDRESS;
 
-  test('a mixed-case, space-padded mirror refuses the ticket email in filed from it', async () => {
+  test('a mixed-case, space-padded mirror is the sender of the ticket email in filed from it', async () => {
     const w = await world();
     const mod = await w.person('mod_lee', 'moderator');
     await w.t.mutation(internal.profiles.applyClerkMirrors, {
@@ -1465,8 +1449,10 @@ describe('one key for an account’s own address', () => {
       messageId: '<own-padded@mail.example.test>',
     });
     if (filed.outcome !== 'ticket') throw new Error('not filed');
+    // Its Erase is the write the address still refuses (D505), coded.
+    await w.t.run((ctx) => ctx.db.patch(mod.id, { role: 'admin' }));
     const err = await mod.as
-      .mutation(api.support.addNote, { ticketId: filed.ticketId, body: 'Hm' })
+      .mutation(api.supportErase.erase, { ticketId: filed.ticketId })
       .catch((e: unknown) => e);
     expect(coded(err)).toBe(true);
     // The rule and the stored key never disagree, whatever the spelling: refused exactly when the

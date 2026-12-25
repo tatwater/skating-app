@@ -10,11 +10,15 @@
  * 1. **The capability** (D217) — the verb's, as `requireCapability` words it; a write is refused to a
  *    staffer on their way out, as `requireContributor` words it.
  * 2. **A decided item** (D283) — every verb but a ticket's *Reopen*.
- * 3. **Their own filing** (D289) — any member the viewer filed: another staffer decides it.
+ * 3. **Their own filing** (D289) — any member the viewer filed: another staffer decides it. A support
+ *    ticket is the exception (D505): a conversation decides nothing of anyone's, so its filer
+ *    answers, notes, resolves and reopens it like any other; only its Erase and its legal hold stay
+ *    another admin's ({@link OWN_TICKET_KEPT}).
  * 4. **Their own content** (D269) — a flag about them or their content (`lib/ownContent`).
  * 5. **The verb's own preconditions** — from the facts the item's read (and the write) hold: an admit
  *    with no catalog match, a bay not yet drawn, content already down, an alert its author took down,
- *    a ticket emailed from the viewer's own address or a reply that would go to our own domain.
+ *    a ticket emailed from the viewer's own address (its Erase and legal hold only, D505) or a reply
+ *    that would go to our own domain.
  *
  * A row's `can` (the list) asks 1–4, which need no reads beyond the item and one filer probe; the
  * item's (`inbox.item`) adds 5 from the facts it reads anyway. A seed-origin ask is never an item, so
@@ -64,6 +68,13 @@ export const ALERT_PINNED_ALREADY = 'This alert is already pinned.';
 export const ALERT_RETRACTED_NO_PIN = 'This alert has been retracted, so it can’t be pinned.';
 /** D289: no staffer decides an ask or a flag they filed. */
 export const OWN_FILING_REFUSAL = 'You filed this, so another staff member decides it.';
+/** A support ticket's own filer, on the verbs D505 leaves refused: said as whose it is, no more. */
+export const OWN_TICKET_REFUSAL = 'You filed this.';
+/**
+ * **What a staff member still doesn't do to their own support conversation** (D505): erase it, or
+ * keep or release it for a legal reason. Every other verb is theirs, filed or emailed.
+ */
+export const OWN_TICKET_KEPT: ReadonlySet<InboxVerb> = new Set(['erase', 'hold', 'liftHold']);
 /**
  * A decision whose reach over the viewer's own asks couldn't be checked inside the read's budget
  * (D289, PR #170): never decided unseen.
@@ -282,8 +293,8 @@ export type InboxRuleFacts = {
   record?: RecordFacts;
   /**
    * A support ticket emailed from the viewer's own account address (B06, D289 read by address): the
-   * sentence its reply, note, resolve and reopen refuse with (`lib/supportThread.ownAddressRefusal`,
-   * the writes' own), else `null`.
+   * sentence its Erase and its legal hold refuse with (`lib/supportThread.ownAddressRefusal`, the
+   * writes' own), else `null`. Every other verb is theirs (D505).
    */
   ownAddress?: string | null;
   /**
@@ -552,6 +563,8 @@ export function whoRefusal(
       verb === 'liftHold');
   if (item.status === 'decided' && !decidedOk) return DECIDED_REFUSAL;
   if (item.status === 'open' && verb === 'reopen') return 'This ticket is still open.';
+  // Their own support conversation is theirs but for its Erase and legal hold (D505).
+  if (filed && item.kind === 'ticket') return OWN_TICKET_KEPT.has(verb) ? OWN_TICKET_REFUSAL : null;
   if (filed) return OWN_FILING_REFUSAL;
   if (item.kind === 'flag' || item.kind === 'access') {
     const own = ownContentRefusal(viewer, item.subjectUserId);
@@ -598,23 +611,20 @@ export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): str
       if (!facts.hasOverlap) return NO_OVERLAP_REFUSAL;
       if (facts.mergeUnmerging) return UNMERGING_REFUSAL;
       return facts.mergeListsRefusal ?? null;
-    // A ticket's verbs (B06), in the writes' order: the viewer's own address, then a reply's address.
-    // Past its account, a conversation kept for a legal reason is a closed record (D458).
+    // A ticket's verbs (B06), in the writes' order. Their own address refuses only its Erase and
+    // legal hold (D505). Past its account, a conversation kept for a legal reason is a closed
+    // record (D458).
     case 'reply':
       return (
-        facts.ownAddress ??
         (facts.legalHold === 'accountGone'
           ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_account_gone
           : null) ??
         facts.replyOwnDomain ??
         null
       );
-    case 'note':
-    case 'resolve':
-    case 'reopen':
-      return facts.ownAddress ?? null;
     // Kept for a legal reason (D458): no Erase, and no image deleted, admins' included.
     case 'deleteImage':
+      return facts.legalHold ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held : null;
     case 'erase':
       return (
         facts.ownAddress ??

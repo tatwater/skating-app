@@ -12,6 +12,7 @@ import type { MutationCtx } from '../_generated/server';
 import { writeAudit } from './audit';
 import { decideItem, fileMember, ticketSource } from './inboxItems';
 import {
+  isOwnConversation,
   SUPPORT_REASONS,
   type SupportUndoVerb,
   supportRefusalError,
@@ -40,7 +41,7 @@ async function assertSupportUndo(
     ...(messageId ? { message } : {}),
     now,
   });
-  // The own-address refusal (B06) arrives coded, as the forward write's does; every other as before.
+  // A coded refusal (B06: a conversation being erased) arrives coded, as the forward write's does.
   if (refused !== null) throw supportRefusalError(refused);
   if (!ticket) throw new ConvexError(TICKET_GONE_REFUSAL);
   return { ticket, message };
@@ -61,7 +62,12 @@ export async function resolveTicketImpl(
     targetType: 'supportTicket',
     targetId: args.ticketId,
     reason: SUPPORT_REASONS.resolve_ticket,
-    metadata: { prev: { status: ticket.status }, reasonDefaulted: true },
+    metadata: {
+      prev: { status: ticket.status },
+      reasonDefaulted: true,
+      // Closed by whoever sent it (D505): told apart from a conversation someone else answered.
+      ...(isOwnConversation(actor, ticket) ? { ownConversation: true } : {}),
+    },
     createdAt: args.now,
   });
   await ctx.db.patch(args.ticketId, {

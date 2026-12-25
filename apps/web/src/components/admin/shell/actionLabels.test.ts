@@ -5,7 +5,9 @@ import {
   eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
+  isOwnResolve,
   liftWords,
+  OWN_RESOLVE_WORDS,
   rowLabel,
 } from './actionLabels';
 
@@ -92,6 +94,25 @@ describe('actorWords', () => {
 
   it('falls back to the username when no display name is set', () => {
     expect(actorWords({ displayName: '  ', username: 'rtremblay' }, 'hide')).toBe('rtremblay');
+  });
+});
+
+describe('a resolve of the staff member’s own conversation', () => {
+  const resolve = { action: 'resolve_ticket', targetType: 'supportTicket', actor: null } as const;
+  const own = { prev: { status: 'open' }, reasonDefaulted: true, ownConversation: true };
+
+  it('is the resolve_ticket the server marked, said as theirs', () => {
+    expect(isOwnResolve({ ...resolve, metadata: own })).toBe(true);
+    expect(rowLabel({ ...resolve, metadata: own })).toBe(OWN_RESOLVE_WORDS);
+    expect(OWN_RESOLVE_WORDS).toBe('Resolved their own support ticket');
+  });
+
+  it('is never another verb, or a resolve without the mark', () => {
+    expect(isOwnResolve(resolve)).toBe(false);
+    expect(isOwnResolve({ ...resolve, metadata: null })).toBe(false);
+    expect(isOwnResolve({ ...resolve, metadata: { ownConversation: 'yes' } })).toBe(false);
+    expect(isOwnResolve({ action: 'reopen_ticket', metadata: own })).toBe(false);
+    expect(rowLabel(resolve)).toBe(actionLabel('resolve_ticket', 'supportTicket'));
   });
 });
 

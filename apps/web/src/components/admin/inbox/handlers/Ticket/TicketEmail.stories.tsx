@@ -437,19 +437,17 @@ export const AutomatedSender: Story = {
   },
 };
 
-/** It came from the viewer's own address: the refusal said once, no dock and no Resolve. */
+/** It came from the viewing admin's own address: answered like any other, with no Erase drawn. */
 export const OwnAddress: Story = {
   render: () => inspector(EMAILED_OWN_ADDRESS),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {
-        const refusals = slots(q, 'ticket-refusal');
-        expect(refusals).toHaveLength(1);
-        expect(refusals[0]).toHaveTextContent(
-          'This came from your own email address, so another staff member handles it.',
-        );
-        expect(within(q).queryByRole('textbox', { name: /^Your (reply|note)$/ })).toBeNull();
-        expect(within(q).queryByRole('button', { name: /Resolve/ })).toBeNull();
+        expect(slots(q, 'ticket-refusal')).toHaveLength(0);
+        expect(within(q).getByRole('textbox', { name: /^Your (reply|note)$/ })).toBeVisible();
+        expect(within(q).getByRole('button', { name: /Resolve/ })).toBeVisible();
+        expect(within(q).queryByRole('button', { name: /Erase this conversation/ })).toBeNull();
+        expect(within(q).queryByRole('button', { name: /Keep for a legal reason/ })).toBeNull();
       });
     }
   },

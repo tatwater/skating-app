@@ -840,8 +840,9 @@ blocked, but the reply box says "This looks like an automated sender" above the 
   instant a recipient was fixed reads the one before; recipients fixed at one instant are ordered by
   when their replies were written, then by id.
 - Who may not answer: a staff member whose own mirrored address sent an emailed ticket doesn't
-  reply, note, resolve or reopen it (`ownAddressRefusal`, D289 read by address, coded
-  `support_own_address`). No reply goes to an address at our own domain. No staff or operator mail
+  erase it or keep it for a legal reason (`ownAddressRefusal`, D289 read by address, coded
+  `support_own_address`). Until 2026-12-25 they didn't reply to, note, resolve or reopen it either;
+  since D505 every answer is theirs. No reply goes to an address at our own domain. No staff or operator mail
   goes to the support address in any tagged form (`operatorAlerts.atSupportAddress`).
 
 **As built (B06-5, 2026-12-14).** `senderLooksAutomated` is narrower than the B06-4 line above:
@@ -1681,7 +1682,8 @@ this one is right.
    emailed answers do not alert. *Restated more exactly the same day, with no pending-count row:
    §7 item 1 and D436.*
 3. A staff member whose own account address is an emailed ticket's sender does not answer or
-   resolve it (D289's rule, read by address).
+   resolve it (D289's rule, read by address). *Amended 2026-12-25 (D505): they answer and resolve
+   it like any other; only its Erase and legal hold stay another admin's.*
 4. The automatic reopen offers no undo: nobody on staff did it, and Resolve is right there.
 5. The over-cap refusal's words live on the server and the refusal carries a code, so the toast
    shows the server's own words (D268); the Settings form's failure becomes a toast in the same PR.

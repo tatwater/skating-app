@@ -8808,7 +8808,10 @@ modifications should not go through the Inbox"*.
 staff changes (file, then approve) would split the audit trail of one act across two rows and two
 people.
 
-**Related:** D37, D216, D217, D269, [`phase-B01`](./phases/B01-admin-console.md) §7 (2026-11-20).
+**Amended 2026-12-25 (D505):** a support conversation is the exception: a staff member answers and
+closes their own, and only its Erase and legal hold stay another admin's. Asks and flags are as above.
+
+**Related:** D37, D216, D217, D269, D505, [`phase-B01`](./phases/B01-admin-console.md) §7 (2026-11-20).
 
 ## D290 — Winter region-wide sets in on 10 of the last 14 nights, and can end (A06i)
 
@@ -14640,3 +14643,31 @@ traffic spends the shared address's limit. That is `ORS_API_KEY`'s level, not ph
 register (`05` § 2a) already called both owed; the preflight now agrees with it.
 
 **Related:** D158, D355, [`deployment-and-release.md`](../docs/deployment-and-release.md) step 1.4.
+
+## D505 — A staff member answers and closes their own support conversation like any other (amends D289)
+
+**Decided (2026-12-25, the founder's ruling).** D289's own-filing rule no longer applies to a
+support conversation, whether the staff member filed it from the app or emailed it from their own
+account address.
+
+- **Every answer is theirs:** reply, note (and its removal), resolve, reopen, an image's delete, and
+  each one's undo, for any staff member who answers support, moderators included (D429).
+- **Its Erase and its legal hold stay another admin's** (`lib/inboxRules.OWN_TICKET_KEPT`): those two
+  act on the record of a conversation, which is the case the rule still guards.
+- **A resolve of their own says so**: its audit row carries `metadata.ownConversation`, and History
+  reads *Resolved their own support ticket*, so a self-close is told apart from a conversation
+  someone else answered. No other row is marked.
+- **The refusals say only whose it is**, where one is left: *This came from your own email address.*
+  and, for one filed from the app, *You filed this.* Neither is said in place, since Erase and the
+  hold are levers a refused admin is simply not drawn.
+- **Asks and flags are untouched.** D289 holds for every other Inbox item.
+
+**Why:** a support conversation has no decision in it, so answering or closing your own decides
+nothing of anyone else's, which is what D289 guards. And the rule could deadlock: production had
+one staff member on 2026-12-24, whose own test email nobody could close.
+
+**Cost:** with one admin, that admin's own conversation can't be erased or held by anyone until a
+second admin exists.
+
+**Related:** D269, D283, D289, D429, D458,
+[`phase-B06`](./phases/B06-support-email-and-feedback.md).

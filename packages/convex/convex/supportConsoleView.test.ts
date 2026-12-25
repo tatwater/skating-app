@@ -587,25 +587,36 @@ describe('the reply dock’s facts', () => {
 // ── The levers ───────────────────────────────────────────────────────────────────────────────
 
 describe('a lever the write would refuse is refused in the item, in the write’s words', () => {
-  test('a ticket from the viewer’s own address: reply, note and resolve, then reopen', async () => {
+  test('a ticket from the viewer’s own address: every answer is theirs; its Erase and legal hold are another admin’s (D505)', async () => {
     const w = await world();
     const mod = await w.person('mod', 'moderator', { email: ' PAT@Example.TEST' });
     const id = await w.emailedTicket();
-    const mine = await w.item(id, mod.as);
-    expect(mine.can).toEqual({
-      reply: OWN_ADDRESS,
-      note: OWN_ADDRESS,
-      resolve: OWN_ADDRESS,
+    // A moderator's levers on their own are the ones they have on anyone's.
+    expect((await w.item(id, mod.as)).can).toEqual({
+      reply: null,
+      note: null,
+      resolve: null,
       erase: ADMIN_ONLY,
       hold: HOLD_ADMIN_ONLY,
     });
-    // The write says exactly the same.
-    const err = await mod.as
-      .mutation(api.support.reply, { ticketId: id, body: 'Hi' })
+    await mod.as.mutation(api.support.addNote, { ticketId: id, body: 'Mine' });
+    // An admin's own: Erase and the legal hold refused in the write's words, everything else theirs.
+    const boss = await w.person('boss', 'admin', { email: 'boss@example.test' });
+    const theirs = await w.emailedTicket({ fromEmail: 'boss@example.test', threadToken: token(3) });
+    const mine = await w.item(theirs, boss.as);
+    expect(mine.can).toEqual({
+      reply: null,
+      note: null,
+      resolve: null,
+      erase: OWN_ADDRESS,
+      hold: OWN_ADDRESS,
+    });
+    const err = await boss.as
+      .mutation(api.supportErase.erase, { ticketId: theirs })
       .catch((e: unknown) => e);
-    expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.reply);
-    // Anyone else on staff may.
-    expect((await w.item(id)).can).toEqual({
+    expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.erase);
+    // Another admin may.
+    expect((await w.item(theirs)).can).toEqual({
       reply: null,
       note: null,
       resolve: null,
@@ -614,7 +625,7 @@ describe('a lever the write would refuse is refused in the item, in the write’
     });
     await w.admin.as.mutation(api.support.resolve, { ticketId: id });
     expect((await w.item(id, mod.as)).can).toEqual({
-      reopen: OWN_ADDRESS,
+      reopen: null,
       erase: ADMIN_ONLY,
       hold: HOLD_ADMIN_ONLY,
     });
@@ -648,9 +659,9 @@ describe('a lever the write would refuse is refused in the item, in the write’
       message: OWN_DOMAIN_SENT,
     });
     expect(OWN_DOMAIN_SENT).toBe(`${view.can.reply} Nothing was sent.`);
-    // Our own address first, as the write asks it first.
+    // From the viewer's own address too: their reply is theirs (D505), so the own domain answers.
     const mod = await w.person('mod', 'moderator', { email: 'someone@skate.report' });
-    expect((await w.item(ours, mod.as)).can.reply).toBe(OWN_ADDRESS);
+    expect((await w.item(ours, mod.as)).can.reply).toBe(OWN_DOMAIN);
   });
 });
 
@@ -752,14 +763,8 @@ describe('an emailed message’s kept images', () => {
       erase: null,
       hold: null,
     });
-    // A moderator may delete, as an admin may — but not on an email from their own address,
-    // said before a click in the write's own words.
-    const mine = await w.item(id, mod.as);
-    expect(mine.can.deleteImage).toBe(OWN_ADDRESS);
-    const err = await mod.as
-      .mutation(api.support.deleteImage, { imageId })
-      .catch((e: unknown) => e);
-    expect((err as ConvexError<{ message: string }>).data.message).toBe(mine.can.deleteImage);
+    // A moderator may delete, as an admin may — on an email from their own address too (D505).
+    expect((await w.item(id, mod.as)).can.deleteImage).toBeNull();
     // Resolved, it is still drawn: deleting an image decides nothing.
     await w.admin.as.mutation(api.support.resolve, { ticketId: id });
     expect((await w.item(id)).can).toEqual({
@@ -769,14 +774,12 @@ describe('an emailed message’s kept images', () => {
       hold: null,
     });
     expect((await w.item(id, mod.as)).can).toEqual({
-      reopen: OWN_ADDRESS,
-      deleteImage: OWN_ADDRESS,
+      reopen: null,
+      deleteImage: null,
       erase: ADMIN_ONLY,
       hold: HOLD_ADMIN_ONLY,
     });
-    const other = await w.person('other', 'moderator', { email: 'other@example.test' });
-    expect((await w.item(id, other.as)).can.deleteImage).toBeNull();
-    await other.as.mutation(api.support.deleteImage, { imageId });
+    await mod.as.mutation(api.support.deleteImage, { imageId });
     // Gone, the item draws no Delete again, and the image is listed in its place.
     const after = await w.item(id);
     expect(after.can).toEqual({ reopen: null, erase: null, hold: null });
