@@ -9022,6 +9022,13 @@ line's comment names it, and where the earlier words can be read). That account 
 the route compares versions — and every change after this one is a new version, on the next free
 date when one was already published that day.
 
+**Amended 2026-12-25 — the end counts only when it's reached, and a phone can reach it.** Opening the
+full-screen reader used to land on the last section and unlock the box at once, at every size; it opens at
+the top now. On a phone the text couldn't be scrolled by a swipe in Chrome, and in Safari its end never
+counted at the common widths; both can be read to the end now. An acceptance stored with
+`reachedEndVia: 'fullscreen'` before this ships doesn't show that the text was scrolled. Nobody is asked
+again for it (the founder's ruling): one other person was on production.
+
 **Related:** D3, D45, D37, D294, D296, D297, D298, Q10, L1, B03 §9.
 
 ## D296 — Know Before You Go: seven questions at sign-up and again each season, keyed to the Ice Watch's opening
