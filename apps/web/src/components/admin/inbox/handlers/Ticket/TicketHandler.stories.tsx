@@ -9,6 +9,7 @@ import type { DecidedState } from '../../../inspector/InspectorFrame';
 import { StoryTicketInspector, type StoryWrite } from './ticketBoard';
 import { forgetTicketDrafts } from './ticketDrafts';
 import {
+  BEING_ERASED_TICKET,
   CANCEL_REFUSED,
   COLLEAGUE_SETTLING,
   EVERY_STATE,
@@ -320,9 +321,26 @@ export const Resolved: Story = {
   },
 };
 
-/** The viewer filed it: the refusal said once, no lever. */
+/** The viewing admin filed it: answered like anyone's, with no Erase and no hold offered. */
 export const OwnTicket: Story = {
   render: () => inspector(OWN_TICKET),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        const s = within(q);
+        expect(s.getByRole('textbox', { name: /^Your (reply|note)$/ })).toBeVisible();
+        expect(s.getByRole('button', { name: /Resolve/ })).toBeVisible();
+        expect(q.querySelectorAll('[data-slot="ticket-refusal"]')).toHaveLength(0);
+        expect(s.queryByRole('button', { name: /Erase this conversation/ })).toBeNull();
+        expect(s.queryByRole('button', { name: /Keep for a legal reason/ })).toBeNull();
+      });
+    }
+  },
+};
+
+/** An Erase is running on it: the refusal said once, no lever. */
+export const BeingErased: Story = {
+  render: () => inspector(BEING_ERASED_TICKET),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
       await waitFor(() => {

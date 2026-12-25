@@ -104,9 +104,9 @@ export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[numbe
  * **What the console says in place, before anything is written** (B06): the same refusals as the
  * Inbox item serves them in `can`, so the lever a write would refuse is never drawn. Beside the
  * write's words so the two can't drift: the write's own-domain refusal is this sentence and that
- * nothing was sent, which is true of a send that was refused and not of one never tried. Only the
- * two send refusals have a before-send form: the image codes refuse a delete of something already
- * gone, which no lever is drawn for.
+ * nothing was sent, which is true of a send that was refused and not of one never tried. Only
+ * these two have a form said before a press (the own-address one for an Erase or a legal hold,
+ * D505): the image codes refuse a delete of something already gone, which no lever is drawn for.
  */
 export const SUPPORT_STAFF_BEFORE_SEND: Readonly<
   Record<

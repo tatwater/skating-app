@@ -10,8 +10,8 @@
  *   did it and Resolve is right there, so it offers no undo ({@link INBOUND_REOPEN_NO_UNDO}).
  *
  * **The offer and the run share one refusal** (`lib/supportThread.supportUndoRefusal`) in one order:
- * the capability, the ticket's own state for its state verbs, the staffer's own filing (D289), then the
- * message as it stands. A note's or a reply's row names its ticket, which every other message also
+ * the capability, an Erase running on the ticket, the ticket's own state for its state verbs, then
+ * the message as it stands. Whose conversation it is refuses no undo (D505). A note's or a reply's row names its ticket, which every other message also
  * names, so it isn't overtaken by them (`overtakenByTarget: false`): its refusal reads its own message
  * instead.
  */

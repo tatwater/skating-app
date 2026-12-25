@@ -14655,8 +14655,10 @@ account address.
 - **Its Erase and its legal hold stay another admin's** (`lib/inboxRules.OWN_TICKET_KEPT`): those two
   act on the record of a conversation, which is the case the rule still guards.
 - **A resolve of their own says so**: its audit row carries `metadata.ownConversation`, and History
-  reads *Resolved their own support ticket*, so a self-close is told apart from a conversation
-  someone else answered. No other row is marked.
+  and the Overview's feed read *Resolved their own support ticket*, so a self-close is told apart
+  from a conversation someone else answered. No other row is marked. An emailed one is marked only
+  when its sender check passed (D430): an email that merely claims a staff member's address is never
+  recorded as theirs.
 - **The refusals say only whose it is**, where one is left: *This came from your own email address.*
   and, for one filed from the app, *You filed this.* Neither is said in place, since Erase and the
   hold are levers a refused admin is simply not drawn.
@@ -14667,7 +14669,8 @@ nothing of anyone else's, which is what D289 guards. And the rule could deadlock
 one staff member on 2026-12-24, whose own test email nobody could close.
 
 **Cost:** with one admin, that admin's own conversation can't be erased or held by anyone until a
-second admin exists.
+second admin exists. The Erase and hold refusal reads the address alone, passed check or not (the
+rule as B06 built it), so the same holds for an email that forges that admin's address.
 
 **Related:** D269, D283, D289, D429, D458,
 [`phase-B06`](./phases/B06-support-email-and-feedback.md).

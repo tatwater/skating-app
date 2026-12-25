@@ -58,7 +58,9 @@ import {
   eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
+  isOwnResolve,
   liftWords,
+  OWN_RESOLVE_WORDS,
 } from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
@@ -923,11 +925,13 @@ export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
       ...(row.via !== undefined ? { via: row.via } : {}),
       action: isInboundReopen(row)
         ? INBOUND_REOPEN_WORDS
-        : row.action === 'erase_support_conversation'
-          ? eraseWords(row.metadata, actionWords(row.action))
-          : row.action === 'lift_support_hold'
-            ? liftWords(row.metadata, actionWords(row.action))
-            : actionWords(row.action),
+        : isOwnResolve(row)
+          ? OWN_RESOLVE_WORDS
+          : row.action === 'erase_support_conversation'
+            ? eraseWords(row.metadata, actionWords(row.action))
+            : row.action === 'lift_support_hold'
+              ? liftWords(row.metadata, actionWords(row.action))
+              : actionWords(row.action),
       target: {
         type: row.targetType,
         id: row.targetId,

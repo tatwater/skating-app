@@ -1344,6 +1344,19 @@ describe('a staff member answers a conversation from their own address like any 
     });
   });
 
+  test('an email that only claims their address is never recorded as their own', async () => {
+    const w = await own();
+    // Anyone can type a From (D430): without a passed sender check the address proves nothing.
+    for (const emailAuth of ['fail', 'unknown', undefined] as const) {
+      const forged = await w.emailedTicket({ emailAuth });
+      const closed = await w.mod.as.mutation(api.support.resolve, { ticketId: forged });
+      await w.t.run(async (ctx) => {
+        const row = (await ctx.db.get(closed.actionId)) as Doc<'moderationActions'>;
+        expect(row.metadata).not.toHaveProperty('ownConversation');
+      });
+    }
+  });
+
   test('every undo is theirs too: a resolve another staff member made, a note’s removal, a reply’s cancel', async () => {
     const w = await own();
     const resolved = await w.admin.as.mutation(api.support.resolve, { ticketId: w.ticketId });

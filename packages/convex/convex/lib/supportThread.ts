@@ -354,17 +354,19 @@ export function ownAddressRefusal(
 
 /**
  * **Whether a support conversation is the viewer's own** (D289, D505): they filed it from the app, or
- * it was emailed from their own account address. Their own is theirs to answer and close, and the
- * resolve's audit row says it was (`lib/supportWrites.resolveTicketImpl`).
+ * it was emailed from their own account address and the sender check passed. Their own is theirs to
+ * answer and close, and the resolve's audit row says it was (`lib/supportWrites.resolveTicketImpl`).
+ *
+ * Narrower than {@link ownAddressRefusal} on purpose. That one refuses on the address alone, the
+ * cautious side for a lever; this one is written into the record, and an email whose `From` anyone
+ * could have typed (D430) is never recorded as a staff member's own.
  */
 export function isOwnConversation(
   viewer: Pick<Doc<'profiles'>, '_id' | 'email'>,
-  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail' | 'userId'>,
+  ticket: Pick<Doc<'supportTickets'>, 'origin' | 'fromEmail' | 'userId' | 'emailAuth'>,
 ): boolean {
-  return (
-    (ticket.userId !== undefined && ticket.userId === viewer._id) ||
-    ownAddressRefusal(viewer, ticket) !== null
-  );
+  if (ticket.userId !== undefined && ticket.userId === viewer._id) return true;
+  return ticket.emailAuth === 'pass' && ownAddressRefusal(viewer, ticket) !== null;
 }
 
 /** A coded staff refusal (D268), its words core's. */

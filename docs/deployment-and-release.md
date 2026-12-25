@@ -1070,7 +1070,9 @@ the preflight.*
     request, never quietly direct. The cutover set neither, production asked Open-Meteo directly
     from Convex's shared addresses, and its gap repair and season watch were refused on 2026-12-23
     and 12-24 (HTTP 429, the daily limit, at about a seventh of it by production's own meter). This
-    step's preflight fails without them since.
+    step's preflight fails without them since. The preflight reads names, never values: an address
+    left blank is still listed and still routes direct, so the proof is the next *repair weather
+    archive gaps* run on Machinery › Weather, not the preflight's pass.
   - **Strava: the same app as dev's** (*the founder's choice, 2026-12-20*). Strava allows one API
     app per account, so `STRAVA_CLIENT_ID` (with `set-variables` or on the dashboard) and
     `STRAVA_CLIENT_SECRET` (on the dashboard) on production are dev's app's id and secret. The app

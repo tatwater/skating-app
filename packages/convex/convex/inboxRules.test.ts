@@ -17,6 +17,8 @@ import {
   DECIDED_REFUSAL,
   inboxCan,
   OWN_FILING_REFUSAL,
+  OWN_TICKET_KEPT,
+  OWN_TICKET_REFUSAL,
   preconditionCode,
   preconditionRefusal,
   verbsOf,
@@ -106,9 +108,27 @@ describe('who may act (rules 1–4)', () => {
     );
   });
 
-  test('an item the viewer filed refuses every verb (D289); admins are bound too', () => {
+  test('an ask or a flag the viewer filed refuses every verb (D289); admins are bound too', () => {
     for (const verb of VERBS.filter((v) => v !== 'reopen')) {
       expect(whoRefusal(viewer('admin'), item(), verb, true)).toBe(OWN_FILING_REFUSAL);
+    }
+  });
+
+  test('a ticket the viewer filed is theirs to answer; only its Erase and its hold are not (D505)', () => {
+    const admin = viewer('admin');
+    const open = item({ kind: 'ticket' });
+    for (const verb of ['reply', 'note', 'resolve', 'deleteImage'] as const) {
+      expect(whoRefusal(admin, open, verb, true)).toBeNull();
+      expect(whoRefusal(viewer('moderator'), open, verb, true)).toBeNull();
+    }
+    const decided = item({ kind: 'ticket', status: 'decided' });
+    expect(whoRefusal(admin, decided, 'reopen', true)).toBeNull();
+    expect(whoRefusal(admin, decided, 'deleteImage', true)).toBeNull();
+    // The whole kept set, named: dropping a verb from it fails here.
+    expect([...OWN_TICKET_KEPT].sort()).toEqual(['erase', 'hold', 'liftHold']);
+    for (const verb of OWN_TICKET_KEPT) {
+      expect(whoRefusal(admin, open, verb, true)).toBe(OWN_TICKET_REFUSAL);
+      expect(whoRefusal(admin, open, verb, false)).toBeNull();
     }
   });
 

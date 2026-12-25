@@ -12,7 +12,7 @@
  * **Answering one** (B01-5f, D284): a staffer adds a staff-only note, replies by email, resolves or
  * reopens — four writes behind `inbox.support`, each through the Inbox's one rule (`lib/inboxRules`:
  * what the item's `can` offers is what the write enforces, in its order: the capability, a decided
- * ticket, the staffer's own filing), each audited with the verb's default reason (never the text) and
+ * ticket; the staffer's own filing refuses none of the four, D505), each audited with the verb's default reason (never the text) and
  * answering as every Inbox decision does: its item, its audit row and the undo it offers. A reply is
  * stored `settling` and sent by `sendReply` once its window (`SETTLE_MS`) has run, re-reading the row;
  * `cancelReply` is its undo inside the window, through the undo engine. There is no assignee and no
@@ -453,8 +453,8 @@ export const reply = mutation({
 
 /**
  * Remove a staff note (B01-5f): soft-removed, its words kept for its undo, which puts it back. The
- * support undo's one rule decides it (`lib/supportThread.supportUndoRefusal`: the capability, the
- * staffer's own ticket, a note already removed) — the same answer the thread's `remove` gives.
+ * support undo's one rule decides it (`lib/supportThread.supportUndoRefusal`: the capability, an
+ * Erase running on the ticket, a note already removed) — the same answer the thread's `remove` gives.
  */
 export const removeNote = mutation({
   args: { messageId: v.id('supportMessages') },
@@ -545,8 +545,9 @@ export const reopen = mutation({
 /**
  * **Delete an emailed image a ticket kept** (B06-6) — any staff member, moderators included, on an
  * open or a resolved ticket (an image is no decision: the Inbox's rule for `deleteImage` passes a
- * decided ticket, as the item's `can.deleteImage` says before a click), never on one emailed from
- * their own address. Permanent: its file is deleted in this write
+ * decided ticket, as the item's `can.deleteImage` says before a click), on their own conversation
+ * as on anyone's (D505), never on one kept for a legal reason. Permanent: its file is deleted in
+ * this write
  * (the mechanism's `lib/emailImages.deleteKeptImage`, with the support lane's binding; a delete that
  * fails leaves a tombstone the sweep retries),
  * the message lists it "Deleted by staff" in its place, and the staff route answers its empty 404

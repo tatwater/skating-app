@@ -66,7 +66,8 @@ export const NOT_A_NOTE = 'Only a note is removed; a reply is canceled while it 
 export const SENT_REFUSAL = 'Sent replies can’t be unsent.';
 export const UNSENT_REFUSAL = 'This reply wasn’t sent, so there is nothing to cancel.';
 export const CANCELED_REFUSAL = 'This reply was already canceled.';
-export const OWN_FILING = 'You filed this ticket, so another staff member answers it.';
+/** An Erase is running on the conversation: nothing more is written to it, an undo included. */
+export const BEING_ERASED = SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_erasing;
 
 /** What a reply's `cancel` says in each state: `null` only while it settles. */
 const cancelOf = (status: NonNullable<TicketMessage['reply']>['status']): string | null =>
@@ -221,13 +222,13 @@ export const COLLEAGUE_SETTLING = {
 export const CANCEL_REFUSED = {
   ...ROB_APPEAL,
   messages: [
-    { ...MATT_NOTE, remove: OWN_FILING },
+    { ...MATT_NOTE, remove: BEING_ERASED },
     {
       ...SETTLING_REPLY,
       author: ref(SARAH),
       reply: {
         ...(SETTLING_REPLY.reply as NonNullable<TicketMessage['reply']>),
-        cancel: OWN_FILING,
+        cancel: BEING_ERASED,
       },
     },
   ],
@@ -329,14 +330,19 @@ export const RESOLVED = {
   },
 } as unknown as TicketItem;
 
-/** The viewer filed the ticket themselves (D289): every verb refused in one sentence, said once. */
+/**
+ * The viewing admin filed the ticket themselves: every answer is theirs, as on anyone's; its Erase
+ * and its legal hold are another admin's, so neither lever is drawn and nothing is said in place.
+ */
 export const OWN_TICKET = {
   ...ROB_APPEAL,
-  can: {
-    reply: 'You filed this ticket, so another staff member answers it.',
-    note: 'You filed this ticket, so another staff member answers it.',
-    resolve: 'You filed this ticket, so another staff member answers it.',
-  },
+  can: { ...OPEN_CAN, erase: 'You filed this.', hold: 'You filed this.' },
+} as TicketItem;
+
+/** An Erase is running on it: every verb refused in one sentence, said once. */
+export const BEING_ERASED_TICKET = {
+  ...ROB_APPEAL,
+  can: { reply: BEING_ERASED, note: BEING_ERASED, resolve: BEING_ERASED },
 } as TicketItem;
 
 /** A viewer who may answer but not resolve: the dock, no Resolve, the refusal said. */
@@ -898,14 +904,6 @@ export const EMAILED_NAMED_LONG = {
 // re-exported for the Ticket stories and tests that name them here.
 export { FIVE_IMAGES, HEIC_PHOTO, keptImage, LONG_IMAGE_NAME, SHORE_JPEG, TURNED_WEBP };
 
-/** An image's Delete refused, as the item says it before a press: kept for a legal reason. */
-const DELETE_REFUSED_IMAGES = {
-  reply: null,
-  note: null,
-  resolve: null,
-  deleteImage: SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held,
-};
-
 /** Sam's emailed ticket, its opening email carrying `facts` (images, pending, dropped files). */
 function samWith(
   facts: Partial<NonNullable<TicketMessage['inbound']>>,
@@ -958,11 +956,6 @@ export const EMAILED_LONG_IMAGE_NAME = samWith({
 });
 /** The image whose capture time makes the longest line a tile carries. */
 export const EMAILED_LONGEST_TAKEN = samWith({ images: [LONGEST_TAKEN] });
-/** Kept for a legal reason: Delete refused in place, said once. */
-export const EMAILED_IMAGES_DELETE_REFUSED = samWith(
-  { images: [SHORE_JPEG] },
-  DELETE_REFUSED_IMAGES,
-);
 /** An email with no words, only images: core's line says so, and the images are under it. */
 export const EMAILED_IMAGES_ONLY = samWith(
   { images: [SHORE_JPEG, FIVE_IMAGES[0] as EmailImage] },
@@ -1041,6 +1034,17 @@ export const SAM_HELD = {
     erase: 'This conversation is kept for a legal reason. An admin has to lift the hold first.',
     liftHold: null,
   },
+} as TicketItem;
+/** Kept, with an image: the panel and the lift as on any kept one, and the image's Delete refused. */
+export const EMAILED_IMAGES_DELETE_REFUSED = {
+  ...samWith(
+    { images: [SHORE_JPEG] },
+    {
+      ...SAM_HELD.can,
+      deleteImage: SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held,
+    },
+  ),
+  ticket: SAM_HELD.ticket,
 } as TicketItem;
 /** Kept by an admin no longer here: the byline names nobody. */
 export const SAM_HELD_FORMER_ADMIN = {

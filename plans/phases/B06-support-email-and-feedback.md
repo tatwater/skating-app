@@ -429,7 +429,9 @@ in its slot of the ten. From then on the route answers its empty 404. It is perm
 (`delete_support_image`, "Deleted an emailed image") names the staffer and the message, never the
 file, and its undo refuses: "A deleted image can’t be brought back." The refusals are coded and
 reach a toast: `support_image_gone` ("This image is already gone."), `support_message_gone`,
-`support_ticket_gone`, and the own-address refusal.
+`support_ticket_gone`, and the own-address refusal. *Amended 2026-12-25 (D505): a delete on a
+conversation from the staff member's own address is no longer refused; the legal-hold refusal
+(`support_conversation_held`) is the one a delete can still meet in place.*
 
 | Reason | What staff read |
 | --- | --- |
@@ -452,8 +454,8 @@ deployed before its backend draws neither. The cleaner's EXIF orientation is sto
 (`orientation`, optional), and for 5–8 the served width and height are swapped. The view never
 serves a storage id, an attachment id, the original filename or a claim's times. `can.deleteImage`
 is the Inbox's one rule for the write, the same rule `support.deleteImage` asks before its own
-checks. The console draws Delete from it, and the own-address refusal is said once, in place, with
-the other refusals. `whyOfFetch` is an exhaustive switch over the fetch's outcomes.
+checks. The console draws Delete from it, and a refusal is said once, in place, with
+the other refusals (the legal hold's; the own-address one left this verb with D505). `whyOfFetch` is an exhaustive switch over the fetch's outcomes.
 
 - **Where.** The images sit under the message's words (after the quoted fold, never inside it),
   above "N attachments weren’t kept:". An email with no words keeps core's "only attachments" line,

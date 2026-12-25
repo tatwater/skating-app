@@ -8,6 +8,8 @@ import {
   APP_AUTOMATED,
   APP_WITH_EMAIL,
   BEFORE_EMAIL_FIELDS,
+  BEING_ERASED,
+  BEING_ERASED_TICKET,
   EMAILED_ANSWERS,
   EMAILED_AUTOMATED,
   EMAILED_BANNED,
@@ -315,7 +317,7 @@ describe('the levers, from can alone', () => {
       liftHold: false,
       refusals: [],
     });
-    expect(leversOf(OWN_TICKET)).toEqual({
+    expect(leversOf(BEING_ERASED_TICKET)).toEqual({
       modes: [],
       resolve: false,
       reopen: false,
@@ -323,7 +325,18 @@ describe('the levers, from can alone', () => {
       erase: false,
       hold: false,
       liftHold: false,
-      refusals: ['You filed this ticket, so another staff member answers it.'],
+      refusals: [BEING_ERASED],
+    });
+    // A ticket the viewing admin filed: every answer drawn, its Erase and hold not, nothing said.
+    expect(leversOf(OWN_TICKET)).toEqual({
+      modes: ['reply', 'note'],
+      resolve: true,
+      reopen: false,
+      deleteImage: false,
+      erase: false,
+      hold: false,
+      liftHold: false,
+      refusals: [],
     });
     expect(leversOf(RESOLVED)).toMatchObject({ modes: [], resolve: false, reopen: true });
     expect(leversOf(NOTES_ONLY).modes).toEqual(['note']);

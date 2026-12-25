@@ -572,6 +572,19 @@ describe('the audit feed', () => {
     expect(staff?.action).toBe('Reopened ticket');
   });
 
+  it('says a resolve of the staff member’s own conversation as theirs', () => {
+    const [own, plain] = feedFromActions([
+      row({
+        action: 'resolve_ticket',
+        targetType: 'supportTicket',
+        metadata: { prev: { status: 'open' }, reasonDefaulted: true, ownConversation: true },
+      }),
+      row({ id: 'b', action: 'resolve_ticket', targetType: 'supportTicket' }),
+    ]);
+    expect(own?.action).toBe('Resolved their own support ticket');
+    expect(plain?.action).toBe('Resolved ticket');
+  });
+
   it('says what an Erase took, keeping the feed’s own words for a plain one', () => {
     const [plain, held] = feedFromActions([
       row({ action: 'erase_support_conversation', targetType: 'supportTicket' }),
