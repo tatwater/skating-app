@@ -27,6 +27,7 @@ import {
   DUPLICATE_MATCH_METERS,
   DUPLICATE_MAX_CLUSTER_SPREAD_M,
   type deriveHazardFreshness,
+  FLAT_AREA_REFUSAL,
   freshnessWithMultiplier,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_DEFAULT_RADIUS_M,
@@ -36,6 +37,7 @@ import {
   hazardFootprint,
   hazardPlaceLine,
   initialLifecycleState,
+  isFlatArea,
   isInSeason,
   isMinor,
   isPassageExpired,
@@ -208,7 +210,10 @@ export async function insertHazard(
   if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
   const shape = toShape(args);
-  if (!isValidHazardShape(shape)) throw new ConvexError('Invalid hazard geometry');
+  if (!isValidHazardShape(shape)) {
+    // These words reach a skater: an app from before the rule queues such an area, and shows them.
+    throw new ConvexError(isFlatArea(shape) ? FLAT_AREA_REFUSAL : 'Invalid hazard geometry');
+  }
 
   if (args.description !== undefined && args.description.length > HAZARD_MAX_DESCRIPTION_LEN) {
     throw new ConvexError('Hazard description is too long');

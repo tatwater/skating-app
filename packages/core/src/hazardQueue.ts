@@ -30,7 +30,7 @@ import {
   SERVER_FAILURE_TRIES,
 } from './draftQueue';
 import type { LatLng } from './geometry';
-import { type HazardShape, isValidHazardShape } from './hazardGeometry';
+import { type HazardShape, storableShape } from './hazardGeometry';
 import type { HazardVerdict } from './hazardLifecycle';
 import { limitRefusalIn, photosLeftOutWords } from './rateLimits';
 import type { HazardType } from './types';
@@ -459,10 +459,12 @@ export async function flushHazardItem(
     }
 
     // 2. Re-validate the geometry before spending any uploads on it. A shape the server will reject
-    //    is permanently broken, not a network problem.
-    if (!isValidHazardShape(h.shape)) {
-      throw new PermanentFlushError('This hazard’s shape is incomplete.');
-    }
+    //    is permanently broken, not a network problem. One an earlier build saved and the server now
+    //    refuses for having no size goes as the band it drew as (`storableShape`): parking it would
+    //    keep it off the map, and hold any report that bundles it.
+    const shape = storableShape(h.shape);
+    if (shape === null) throw new PermanentFlushError('This hazard’s shape is incomplete.');
+    if (shape !== h.shape) await save({ shape });
 
     // 3. Photos, checkpointing each id the instant it lands so a partial failure keeps what uploaded.
     //    **A photo limit never holds the hazard** (B07-2, D3): from the first photo a limit refuses,
@@ -515,7 +517,7 @@ export async function flushHazardItem(
       waterBodyId,
       idempotencyKey: h.idempotencyKey,
       type: h.type,
-      shape: h.shape,
+      shape,
       ...(h.description !== undefined ? { description: h.description } : {}),
       photoIds,
       capturedAt: h.capturedAt,

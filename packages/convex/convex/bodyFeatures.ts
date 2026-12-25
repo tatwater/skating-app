@@ -14,9 +14,11 @@
 
 import {
   bboxIntersects,
+  FLAT_AREA_REFUSAL,
   HAZARD_MAX_VERTICES,
   type HazardShape,
   hazardBbox,
+  isFlatArea,
   isPubliclyVisible,
   isValidHazardShape,
   MAX_BODY_FEATURE_NOTE_LENGTH,
@@ -523,6 +525,12 @@ function featureHazardShape(shape: FeatureShape): HazardShape {
       };
 }
 
+/** The hazards' own gate, in a moderator's words. A pin stored before the rule can fail it too. */
+function assertFeatureGeometry(shape: HazardShape): void {
+  if (isValidHazardShape(shape)) return;
+  throw new ConvexError(isFlatArea(shape) ? FLAT_AREA_REFUSAL : 'Invalid body-feature geometry');
+}
+
 /** How many positions a GeoJSON geometry holds, every ring and line counted. */
 function positionCount(coords: unknown): number {
   if (!Array.isArray(coords)) return 0;
@@ -547,7 +555,7 @@ function checkedShape(
     throw new ConvexError(`A known feature's shape is at most ${MAX_FEATURE_POSITIONS} points`);
   }
   const hazardShape = featureHazardShape(shape);
-  if (!isValidHazardShape(hazardShape)) throw new ConvexError('Invalid body-feature geometry');
+  assertFeatureGeometry(hazardShape);
   const bbox = hazardBbox(hazardShape);
   if (!bboxIntersects(bbox, bodyBox)) {
     throw new ConvexError('A known feature has to be on its lake');
@@ -660,7 +668,7 @@ export async function insertBodyFeature(
 
   // Same single gate hazards use. `create` takes raw GeoJSON from an admin, and a malformed ring or a
   // MultiLineString would otherwise reach `turf/buffer` and throw mid-mutation or store a junk bbox.
-  if (!isValidHazardShape(shape)) throw new ConvexError('Invalid body-feature geometry');
+  assertFeatureGeometry(shape);
 
   const bbox = hazardBbox(shape);
   // The bay the feature sits in (A09) — the hazard rule, by the footprint's center. Re-stamped by

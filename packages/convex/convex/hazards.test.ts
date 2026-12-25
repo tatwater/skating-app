@@ -1,4 +1,4 @@
-import { LIMITS, seasonOf, seasonStartMs } from '@skating/core';
+import { FLAT_AREA_REFUSAL, LIMITS, seasonOf, seasonStartMs } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
@@ -117,6 +117,19 @@ async function seedBody(t: ReturnType<typeof convexTest>) {
 
 const POINT = { type: 'Point' as const, coordinates: [0.5, 0.5] };
 
+/** Two corners and a repeat: closed, uncrossed, and no size at all. */
+const FLAT_AREA = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [0.5, 0.5],
+      [0.501, 0.5],
+      [0.501, 0.5],
+      [0.5, 0.5],
+    ],
+  ],
+};
+
 function createArgs(waterBodyId: Id<'waterBodies'>, overrides = {}) {
   return {
     waterBodyId,
@@ -179,6 +192,52 @@ describe('hazards.create', () => {
     ).rejects.toThrow(/Invalid hazard geometry/);
   });
 
+  // What the web's area tool could send before it asked for three corners. An older app shows a
+  // refusal's words as they come, so they say what to do.
+  test('refuses an area with no size, in words a skater can use', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const area = (geometry: unknown) =>
+      user.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, {
+          geometryKind: 'polygon',
+          geometry,
+          radiusMeters: undefined,
+          bufferMeters: 10,
+        }),
+      );
+
+    await expect(area(FLAT_AREA)).rejects.toThrow(FLAT_AREA_REFUSAL);
+    await expect(
+      area({
+        type: 'Polygon',
+        coordinates: [
+          [
+            [0.5, 0.5],
+            [0.501, 0.501],
+            [0.502, 0.502],
+            [0.5, 0.5],
+          ],
+        ],
+      }),
+    ).rejects.toThrow(FLAT_AREA_REFUSAL);
+    expect(await t.run((ctx) => ctx.db.query('hazards').collect())).toHaveLength(0);
+    await area({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0.5, 0.5],
+          [0.501, 0.5],
+          [0.501, 0.501],
+          [0.5, 0.5],
+        ],
+      ],
+    });
+    expect(await t.run((ctx) => ctx.db.query('hazards').collect())).toHaveLength(1);
+  });
+
   test('requires authentication', async () => {
     const t = harness();
     const waterBodyId = await seedBody(t);
@@ -207,6 +266,84 @@ describe('hazards.create', () => {
     await expect(
       author.as.mutation(api.hazards.create, createArgs(waterBodyId, { photoIds: [photoId] })),
     ).rejects.toThrow(/not owned/);
+  });
+});
+
+describe('an area with no size stored before the rule', () => {
+  /** Stored as the old gate let it be: only the write checks a shape, so nothing here goes near it. */
+  async function stored() {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { idempotencyKey: 'sent-before' }),
+    );
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        geometryKind: 'polygon',
+        geometry: FLAT_AREA,
+        radiusMeters: undefined,
+        bufferMeters: 10,
+      }),
+    );
+    const vote = async (name: string, verdict: 'still_there' | 'fully_healed') => {
+      const { as } = await seedUser(t, name);
+      await as.mutation(api.hazardConfirmations.confirm, {
+        hazardId,
+        verdict,
+        via: 'app_open_nearby',
+      });
+    };
+    return { t, author, waterBodyId, hazardId, vote };
+  }
+
+  test('still draws, opens, and takes votes until it’s cleared', async () => {
+    const { t, author, waterBodyId, hazardId, vote } = await stored();
+    const listed = await author.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => [h._id, h.geometry])).toEqual([[hazardId, FLAT_AREA]]);
+    const view = await author.as.query(api.hazards.get, { hazardId });
+    expect(view).toMatchObject({ _id: hazardId, geometry: FLAT_AREA });
+
+    await vote('first', 'still_there');
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.confirmCount).toBe(1);
+    await vote('second', 'fully_healed');
+    await vote('third', 'fully_healed');
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.status).toBe('archived');
+  });
+
+  test('can be taken down by a moderator, and by its author', async () => {
+    const { t, hazardId } = await stored();
+    const mod = await seedUser(t, 'mod', { role: 'moderator' });
+    await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: hazardId,
+      status: 'hidden',
+      reason: 'not an area',
+    });
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.moderationStatus).toBe('hidden');
+
+    const other = await stored();
+    await other.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: other.hazardId });
+    const gone = await other.t.run((ctx) => ctx.db.get(other.hazardId));
+    expect(gone?.authorDeletedAt).toBeDefined();
+  });
+
+  test('answers the phone that sent it and never heard back', async () => {
+    const { author, waterBodyId, hazardId } = await stored();
+    // Sent once, its answer lost: the same key again, shaped as that phone still has it.
+    const flat = {
+      geometryKind: 'polygon',
+      geometry: FLAT_AREA,
+      radiusMeters: undefined,
+      bufferMeters: 10,
+    };
+    expect(
+      await author.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, { ...flat, idempotencyKey: 'sent-before' }),
+      ),
+    ).toBe(hazardId);
   });
 });
 

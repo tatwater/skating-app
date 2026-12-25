@@ -43,6 +43,32 @@ describe('sightingHazardShape (D210) — the pin a located open or skim sighting
     ).toBe('polygon');
   });
 
+  it('a place with no water to speak of pins nothing, so its Report still files', () => {
+    const [lng, lat] = [-72.05, 44.7];
+    const speck = (m: number): Polygon => {
+      const d = m / 111_320;
+      return {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [lng, lat],
+            [lng + d, lat],
+            [lng + d, lat + d],
+            [lng, lat + d],
+            [lng, lat],
+          ],
+        ],
+      };
+    };
+    const seen = (m: number) =>
+      sightingHazardShape(
+        { type: 'open', where: { subAreaId: 'bay' } },
+        { ...ctx, bays: { bay: speck(m) } },
+      );
+    expect(seen(0.5)).toBeNull();
+    expect(seen(50)?.type).toBe('open_water');
+  });
+
   it('a tapped point is its own circle', () => {
     const coord = { lat: 44.7, lng: -72.05 };
     expect(

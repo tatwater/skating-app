@@ -123,6 +123,9 @@ describe('a new feature', () => {
       ],
     };
     expect(saveBlocker(withTraced(d, bowtie))).toMatch(/can’t cross itself/);
+    const [first = [], second = []] = RING.coordinates[0] ?? [];
+    const flat = { type: 'Polygon' as const, coordinates: [[first, second, second, first]] };
+    expect(saveBlocker(withTraced(d, flat))).toMatch(/three corners that aren’t in a line/);
   });
 
   it('a shape past the position cap waits, by its count', () => {

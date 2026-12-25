@@ -1,4 +1,4 @@
-import { MAX_BODY_FEATURE_NOTE_LENGTH } from '@skating/core';
+import { FLAT_AREA_REFUSAL, MAX_BODY_FEATURE_NOTE_LENGTH } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
@@ -111,6 +111,19 @@ async function seedLineHazard(t: ReturnType<typeof convexTest>, waterBodyId: Id<
     bufferMeters: 15,
   });
 }
+
+/** Two corners and a repeat: closed, uncrossed, and no size at all. */
+const FLAT_AREA = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [0.5, 0.5],
+      [0.501, 0.5],
+      [0.501, 0.5],
+      [0.5, 0.5],
+    ],
+  ],
+};
 
 describe('bodyFeatures.create', () => {
   test('creates an active feature with a derived bbox', async () => {
@@ -293,6 +306,21 @@ describe('bodyFeatures.create checks the shape as a redraw does (D313)', () => {
     ).rejects.toThrow(/Invalid body-feature geometry/);
   });
 
+  test('refuses an outline with no size', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin', 'admin');
+    const waterBodyId = await seedBody(t);
+    await expect(
+      admin.as.mutation(api.bodyFeatures.create, {
+        waterBodyId,
+        type: 'delta',
+        geometryKind: 'polygon',
+        geometry: FLAT_AREA,
+        reason: 'Authored by hand: Delta.',
+      }),
+    ).rejects.toThrow(FLAT_AREA_REFUSAL);
+  });
+
   test('refuses a note past its cap', async () => {
     const t = harness();
     const admin = await seedUser(t, 'admin', 'admin');
@@ -449,6 +477,26 @@ describe('bodyFeatures.promote', () => {
   // unreachable by permalink and unconfirmable. Both were wrong, and for the same reason — confirming
   // "the ridge is here right now" is a different statement from "ridges form here", and only the first
   // is confirmable at all. The pin is exactly the thing that should still take votes.
+  test('a pin stored with no size isn’t made a standing feature, and loses nothing by the refusal', async () => {
+    const t = harness();
+    const admin = await seedUser(t, 'admin', 'admin');
+    const waterBodyId = await seedBody(t);
+    const hazardId = await seedHazard(t, waterBodyId);
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        geometryKind: 'polygon',
+        geometry: FLAT_AREA,
+        radiusMeters: undefined,
+        bufferMeters: 10,
+      }),
+    );
+    const before = await t.run((ctx) => ctx.db.get(hazardId));
+    await expect(
+      admin.as.mutation(api.bodyFeatures.promote, { hazardId, type: 'delta', reason: 'recurs' }),
+    ).rejects.toThrow(FLAT_AREA_REFUSAL);
+    expect(await t.run((ctx) => ctx.db.get(hazardId))).toEqual(before);
+  });
+
   test('a promoted hazard is still gettable and still confirmable', async () => {
     const t = harness();
     const admin = await seedUser(t, 'admin', 'admin');

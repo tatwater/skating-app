@@ -4,6 +4,7 @@
  * body refused and a removed one editable; and the import's class claims.
  */
 
+import { FLAT_AREA_REFUSAL } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
@@ -527,6 +528,40 @@ describe('bodyFeatures.updateShape', () => {
       actionId: (await lastAction(t, 'update_body_feature_shape'))._id,
     });
     expect(await t.run((ctx) => ctx.db.get(featureId))).toMatchObject({ geometryKind: 'line' });
+  });
+
+  test('an outline with no size: refused, and one stored before the rule can be redrawn', async () => {
+    const t = harness();
+    const { admin, featureId } = await seedFeature(t);
+    const ring = (...corners: [number, number][]) => ({
+      type: 'Polygon' as const,
+      coordinates: [[...corners, corners[0] as [number, number]]],
+    });
+    const flat = ring([-72, 44], [-71.999, 44], [-71.999, 44]);
+    const redraw = (geometry: ReturnType<typeof ring>) =>
+      admin.as.mutation(api.bodyFeatures.updateShape, {
+        bodyFeatureId: featureId,
+        geometryKind: 'polygon',
+        geometry,
+        reason: 'r',
+      });
+    await expect(redraw(flat)).rejects.toThrow(FLAT_AREA_REFUSAL);
+    await t.run((ctx) =>
+      ctx.db.patch(featureId, {
+        geometryKind: 'polygon',
+        geometry: flat,
+        radiusMeters: undefined,
+      }),
+    );
+    const real = ring([-72, 44], [-71.999, 44], [-71.999, 44.001]);
+    await redraw(real);
+    // Its undo would put the sizeless one back: refused, in the same words, and the redraw stays.
+    await expect(
+      admin.as.mutation(api.undo.run, {
+        actionId: (await lastAction(t, 'update_body_feature_shape'))._id,
+      }),
+    ).rejects.toThrow(FLAT_AREA_REFUSAL);
+    expect(await t.run((ctx) => ctx.db.get(featureId))).toMatchObject({ geometry: real });
   });
 
   test('refused: too many points, off its lake, no reason, a member, a demoted feature, a merged-away lake', async () => {

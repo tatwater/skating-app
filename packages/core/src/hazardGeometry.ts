@@ -18,7 +18,7 @@ import buffer from '@turf/buffer';
 import { feature, featureCollection, point } from '@turf/helpers';
 import intersect from '@turf/intersect';
 import truncate from '@turf/truncate';
-import type { Feature, LineString, MultiPolygon, Point, Polygon } from 'geojson';
+import type { Feature, LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import {
   type BBox,
   distanceToPolygonMeters,
@@ -353,6 +353,16 @@ export const HAZARD_MAX_SIZE_M = 5_000;
  */
 export const HAZARD_MAX_VERTICES = 500;
 
+/**
+ * The least ground an area covers, in square meters. Under it the "area" is a line: two corners and a
+ * repeat, or three along one bearing. Its halo would draw a band nobody said was a band.
+ */
+export const HAZARD_MIN_AREA_SQ_M = 1;
+
+/** What a person is told when their area is refused for having none ({@link isFlatArea}). */
+export const FLAT_AREA_REFUSAL =
+  'That area has no size. It needs three corners that aren’t in a line.';
+
 /** Finite, in-range, and actually a number — cheap guards that keep NaN out of the footprint math. */
 function isSaneSize(value: unknown, { min }: { min: number }): boolean {
   return (
@@ -386,6 +396,47 @@ function isSaneCoord(position: readonly number[]): boolean {
  * must survive `hazardFootprint`, `hazardBbox` and `distanceToHazard` without throwing.
  */
 export function isValidHazardShape(shape: HazardShape): boolean {
+  return isWellFormed(shape) && !enclosesNothing(shape.geometry);
+}
+
+/**
+ * Whether the one thing wrong with a shape is that its area has no size: said apart, because the
+ * person who drew it can be told what to do about it ({@link FLAT_AREA_REFUSAL}).
+ */
+export function isFlatArea(shape: HazardShape): boolean {
+  return isWellFormed(shape) && enclosesNothing(shape.geometry);
+}
+
+/**
+ * An areal geometry with next to no ground in it. Judged by its largest part, never by each: the
+ * wedge a sighting pins (`sightingHazardShape`) is clipped from a shoreline, which leaves slivers
+ * beside the real water, and refusing one for a sliver would refuse the report it came with.
+ */
+function enclosesNothing(geometry: HazardShape['geometry']): boolean {
+  if (geometry.type !== 'Polygon' && geometry.type !== 'MultiPolygon') return false;
+  const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  return parts.every(([outer = []]) => flatSquareMeters(outer) < HAZARD_MIN_AREA_SQ_M);
+}
+
+/**
+ * The ground a ring covers, measured flat from its first corner. Not `surfaceAreaSqM`: on a sphere
+ * three corners in a line a few kilometers long bow into thousands of square meters, and a line is
+ * the very thing being looked for.
+ */
+function flatSquareMeters(ring: readonly Position[]): number {
+  const [lng0 = 0, lat0 = 0] = ring[0] ?? [];
+  const perLat = 111_320;
+  const perLng = perLat * Math.cos((lat0 * Math.PI) / 180);
+  let twice = 0;
+  for (const [i, [lng = 0, lat = 0]] of ring.entries()) {
+    const [nextLng = 0, nextLat = 0] = ring[i + 1] ?? [lng0, lat0];
+    twice += (lng - lng0) * (nextLat - lat0) - (nextLng - lng0) * (lat - lat0);
+  }
+  return (Math.abs(twice) * perLng * perLat) / 2;
+}
+
+/** The structure alone: everything Turf would throw on, whatever ground an area covers. */
+function isWellFormed(shape: HazardShape): boolean {
   switch (shape.geometryKind) {
     case 'point_radius':
       return (
@@ -447,6 +498,32 @@ export function isValidHazardShape(shape: HazardShape): boolean {
       return positions <= HAZARD_MAX_VERTICES;
     }
   }
+}
+
+/**
+ * The shape to file for one already saved on a phone, or `null` when nothing honest can be made of
+ * it. A valid shape is itself. An area with no size, which an earlier build let a skater post, is the
+ * **band along what they drew** (or the circle, where every corner is one spot): the same water its
+ * area would have warned about, so a hazard someone stood beside is never lost to the newer rule (D3).
+ *
+ * Only for what is already waiting to send. Something being drawn now is refused instead
+ * (`draftToShape`), while the person is there to put the corner right.
+ */
+export function storableShape(shape: HazardShape): HazardShape | null {
+  if (isValidHazardShape(shape)) return shape;
+  // Every client draws one ring. A `MultiPolygon` has no single line to be.
+  if (shape.geometry.type !== 'Polygon' || !isFlatArea(shape)) return null;
+  const ring = shape.geometry.coordinates[0] as Position[];
+  const width = Math.max(shape.bufferMeters ?? 0, MIN_FOOTPRINT_M);
+  const band: HazardShape = {
+    geometryKind: 'line',
+    geometry: { type: 'LineString', coordinates: ring },
+    bufferMeters: width,
+  };
+  if (isValidHazardShape(band)) return band;
+  // The ring is well formed, so all a line can still lack is a second place to go.
+  const [lng, lat] = ring[0] as [number, number];
+  return pointRadiusShape({ lat, lng }, width);
 }
 
 /** A stored position as a point: two finite numbers on the globe, else `null`. */
