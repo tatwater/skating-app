@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { EntryScreen } from './EntryScreen';
-import { readingRoot, TermsReader } from './TermsReader';
+import { endShown, readingRoot, TermsReader } from './TermsReader';
 
 /** Every observer the reader makes, with its root, so a test can say what it saw. */
 class Watcher {
@@ -27,14 +27,19 @@ class Watcher {
   takeRecords() {
     return [];
   }
-  /** The end marker, wholly inside this observer's root. */
-  see() {
-    const target = this.targets[0] as Element;
-    this.callback(
-      [{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver,
-    );
+  /** The end marker inside this observer's root: all of it, or `ratio` of it. */
+  see(ratio = 1) {
+    this.callback([sighting(ratio)], this as unknown as IntersectionObserver);
   }
+}
+
+/** What an observer says of an 11 px marker with `ratio` of it on screen. */
+function sighting(ratio: number, size = { width: 350, height: 11 }): IntersectionObserverEntry {
+  return {
+    isIntersecting: ratio > 0,
+    intersectionRatio: ratio,
+    boundingClientRect: size,
+  } as IntersectionObserverEntry;
 }
 
 /** The layout's resize notices, fired by hand when the test flips the layout. */
@@ -58,8 +63,8 @@ class Layout {
 
 /**
  * jsdom lays nothing out: each box's scroll sizes come from the layout the test picks. On a desk the
- * reader's window scrolls and the page doesn't; on a phone the window lets go of its height (it
- * scrolls nothing) and the page scrolls.
+ * reader's window scrolls and the page doesn't; on a phone the window is no box at all, which
+ * measures nothing, and the page scrolls.
  */
 let layout: 'desk' | 'phone' = 'desk';
 function sizes(el: HTMLElement): { scrollHeight: number; clientHeight: number } {
@@ -67,7 +72,7 @@ function sizes(el: HTMLElement): { scrollHeight: number; clientHeight: number } 
   if (slot === 'scroll-area-viewport') {
     return layout === 'desk'
       ? { scrollHeight: 4000, clientHeight: 300 }
-      : { scrollHeight: 4000, clientHeight: 4000 };
+      : { scrollHeight: 0, clientHeight: 0 };
   }
   if (slot === 'entry-body') {
     return layout === 'desk'
@@ -135,6 +140,20 @@ describe('readingRoot', () => {
   });
 });
 
+describe('endShown', () => {
+  it('counts the marker, and one a rounded pixel short of whole', () => {
+    // Safari rested at 97 to 98.9% of it, on a page scrolled as far as it goes.
+    for (const ratio of [1, 0.989, 0.97, 0.91]) expect(endShown(sighting(ratio))).toBe(true);
+  });
+
+  it('never counts part of a line, one off screen, or one that was never laid out', () => {
+    for (const ratio of [0.85, 0.5, 0.01, 0]) expect(endShown(sighting(ratio))).toBe(false);
+    // An empty box in view is reported as wholly in view.
+    expect(endShown(sighting(1, { width: 0, height: 0 }))).toBe(false);
+    expect(endShown(sighting(1, { width: 350, height: 0 }))).toBe(false);
+  });
+});
+
 describe('where the inline end is watched', () => {
   it('watches nothing on a phone-width mount until the page is known: never the window', () => {
     layout = 'phone';
@@ -143,7 +162,17 @@ describe('where the inline end is watched', () => {
     expect(Watcher.all).toEqual([]);
   });
 
-  it('watches the page on a phone, never the window that clips nothing', () => {
+  it('unlocks on a sliver short of the whole marker, never on half of it', () => {
+    layout = 'phone';
+    const onEnd = vi.fn();
+    render(inScreen(onEnd));
+    act(() => watching()[0]?.see(0.5));
+    expect(onEnd).not.toHaveBeenCalled();
+    act(() => watching()[0]?.see(0.97));
+    expect(onEnd).toHaveBeenCalledOnce();
+  });
+
+  it('watches the page on a phone, never the window, which is no box there', () => {
     layout = 'phone';
     render(inScreen(() => {}));
     expect(watching().map((w) => w.root)).toEqual([slot('entry-body')]);
@@ -163,6 +192,10 @@ describe('where the inline end is watched', () => {
     expect(onEnd).not.toHaveBeenCalled();
     act(() => Layout.resize());
     expect(watching().map((w) => w.root)).toEqual([slot('entry-body')]);
+    // Its last word can still land after the page took over: about the window, so it counts no more
+    // than before.
+    act(() => desk[0]?.see());
+    expect(onEnd).not.toHaveBeenCalled();
     // Scrolled to the end of the page: that counts.
     act(() => watching()[0]?.see());
     expect(onEnd).toHaveBeenCalledOnce();

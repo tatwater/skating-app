@@ -7,6 +7,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // extensionless import (`src/test/configImports.test.ts`).
 import { alias, storybookPlugins } from './.storybook/vite.config.ts';
 import { parkPointer } from './src/test/pointer.commands.ts';
+import { swipe } from './src/test/swipe.commands.ts';
 
 /**
  * Web tests (D40), three projects under one `vitest run`:
@@ -159,7 +160,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            commands: { parkPointer },
+            commands: { parkPointer, swipe },
             instances: [{ browser: 'chromium' }],
           },
         },

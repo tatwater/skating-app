@@ -2,12 +2,15 @@ import { configure } from 'storybook/test';
 import { beforeEach } from 'vitest';
 import { commands, userEvent } from 'vitest/browser';
 
-import type { RealKeyboard, RealPointer } from '../components/kit/storyKit';
+import type { RealKeyboard, RealPointer, RealTouch } from '../components/kit/storyKit';
+import type { Swipe } from './swipe.commands';
 
 declare module 'vitest/browser' {
   interface BrowserCommands {
     /** Move the real pointer off the page (`pointer.commands.ts`). */
     parkPointer: () => Promise<void>;
+    /** Drag a real finger across the story (`swipe.commands.ts`). */
+    swipe: (gesture: Swipe) => Promise<void>;
   }
 }
 
@@ -51,3 +54,17 @@ const keyboard: RealKeyboard = {
   },
 };
 globalThis.__kitRealKeyboard = keyboard;
+
+/** The real finger, for the few stories that test what a swipe moves (`realTouch()` in `storyKit`). */
+const touch: RealTouch = {
+  swipe: async (el, by) => {
+    const { left, width } = el.getBoundingClientRect();
+    const x = left + width / 2;
+    // The lowest point of `el` a finger could land on: on screen, and nothing drawn over it.
+    let y = window.innerHeight - 1;
+    while (y > 0 && !el.contains(document.elementFromPoint(x, y))) y -= 4;
+    if (y <= 0) throw new Error(`No part of <${el.localName}> is on screen to swipe.`);
+    await commands.swipe({ x: x / window.innerWidth, y: y / window.innerHeight, by });
+  },
+};
+globalThis.__kitRealTouch = touch;
