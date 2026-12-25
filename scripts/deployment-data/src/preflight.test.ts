@@ -91,11 +91,14 @@ describe('the preflight', () => {
         'GARMIN_CLIENT_ID',
         'GARMIN_CLIENT_SECRET',
         'GARMIN_WEBHOOK_SECRET',
-        'OPEN_METEO_PROXY_KEY',
-        'OPEN_METEO_PROXY_URL',
         'STRAVA_WEBHOOK_SECRET',
       ].sort(),
     );
+    // The Worker's pair is required on production (D504): direct, Open-Meteo's limit is others' to spend.
+    for (const name of ['OPEN_METEO_PROXY_URL', 'OPEN_METEO_PROXY_KEY']) {
+      expect(VARIABLES[name]?.production, name).toBe('required');
+      expect(VARIABLES[name]?.dev, name).toBe('launch');
+    }
     // On dev nothing is owed that production requires less of, but the bucket and app it names itself.
     for (const name of at('dev', 'required')) {
       expect(['required', 'launch'], name).toContain(VARIABLES[name]?.production);
@@ -120,6 +123,25 @@ describe('the preflight', () => {
     expect(comparePreflight([], 'production').missing.map((m) => m.name)).toContain(
       'DEPLOYMENT_TIER',
     );
+  });
+
+  test('production fails without the Open-Meteo Worker’s pair, and dev lists it as owed', () => {
+    const direct = required('production').filter((n) => !n.startsWith('OPEN_METEO_PROXY_'));
+    const result = formatPreflight(comparePreflight(direct, 'production'), 'production');
+    expect(result.ok).toBe(false);
+    expect(result.lines).toContain(
+      '  MISSING  OPEN_METEO_PROXY_URL: Open-Meteo through the Worker; direct without it, from addresses whose daily limit others spend',
+    );
+    expect(result.lines).toContain('  MISSING  OPEN_METEO_PROXY_KEY: the Worker’s shared key');
+    // The address alone is still missing its key, and says so twice: required, and half a pair.
+    const half = comparePreflight([...direct, 'OPEN_METEO_PROXY_URL'], 'production');
+    expect(half.missing.map((m) => m.name)).toEqual(['OPEN_METEO_PROXY_KEY']);
+    expect(half.warnings).toEqual([
+      'OPEN_METEO_PROXY_URL set without OPEN_METEO_PROXY_KEY; they work together',
+    ]);
+    const dev = formatPreflight(comparePreflight(required('dev'), 'dev'), 'dev');
+    expect(dev.ok).toBe(true);
+    expect(dev.lines).toContain('  OWED     OPEN_METEO_PROXY_KEY: the Worker’s shared key');
   });
 
   test('warns on an unknown name and a half-set group', () => {

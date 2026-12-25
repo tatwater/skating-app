@@ -108,6 +108,16 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
   R2_ENDPOINT: v('required', 'launch', 'the R2 account’s endpoint', 'r2'),
   FLY_API_TOKEN: v('required', 'launch', 'starts the imagery cut Machines', 'fly'),
   FLY_IMAGE: v('required', 'launch', 'the pinned cutter image', 'fly'),
+  // Open-Meteo through the app's own Worker (D355, D504). Unset, a request goes direct from Convex's
+  // addresses, which every deployment on Convex shares and Open-Meteo counts its free limit by:
+  // production's first three days ran that way, and on two of them the limit was gone by 10:00 UTC.
+  OPEN_METEO_PROXY_URL: v(
+    'required',
+    'launch',
+    'Open-Meteo through the Worker; direct without it, from addresses whose daily limit others spend',
+    'openMeteoProxy',
+  ),
+  OPEN_METEO_PROXY_KEY: v('required', 'launch', 'the Worker’s shared key', 'openMeteoProxy'),
 
   // Owed by launch. The bucket and app are stated, never left to their defaults (production's
   // names). Required on dev: an unset name there would default to production's, which dev refuses.
@@ -160,13 +170,6 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'optional',
     'phone push with a token (the phone app waits for 2027)',
   ),
-  OPEN_METEO_PROXY_URL: v(
-    'optional',
-    'optional',
-    'Open-Meteo through the Worker; direct without it',
-    'openMeteoProxy',
-  ),
-  OPEN_METEO_PROXY_KEY: v('optional', 'optional', 'the Worker’s shared key', 'openMeteoProxy'),
   // Strava's deauthorization webhook (D487): its address carries this secret. Production's, once the
   // founder sets it and subscribes; unset, the route answers as if absent, and a removal at Strava is
   // learned at the next push as before. Useless without the app's id and secret, which it needs.

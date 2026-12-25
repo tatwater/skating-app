@@ -10415,7 +10415,9 @@ proven**. Open-Meteo's terms suggest Cloudflare Workers for shared platforms; th
 (100,000 requests a day) covers the app's ~1,000–2,100 a day in season. The free tier stays
 non-commercial (L13, D158): whether launch needs the paid key is open.
 
-**Related:** D74, D158, D345, D349, D350, L13,
+**Amended 2026-12-24 (D504):** on production the Worker is required, not "when one is configured".
+
+**Related:** D74, D158, D345, D349, D350, D504, L13,
 [`phase-B01`](./phases/B01-admin-console.md) *Open-Meteo through a Worker*.
 
 ## D356 — One state rule for every Machinery reading: red needs a person, amber retries on its own (B01-8e)
@@ -14619,3 +14621,22 @@ about every season, which one bad day can't establish.
 out who it was from the lake and the day. The founder heard both and chose the warning.
 
 **Related:** D3, D54, D55, D80, D189, D446, D502.
+
+## D504 — Production reaches Open-Meteo through the Worker, and the preflight fails without it (amends D355)
+
+**Decided (2026-12-24, the founder's ruling on production's 429s).** `OPEN_METEO_PROXY_URL` and
+`OPEN_METEO_PROXY_KEY` are required on production and owed on dev in the preflight
+(`scripts/deployment-data/src/variables.ts`), in the group that holds the routing and place-search
+keys; both were optional. The rest of D355 stands: unset is still a direct request, and unsetting
+the address is still the rollback, which the preflight reports as a failure for as long as it lasts.
+
+**Why:** the cutover set neither. The preflight listed both as *off*, and no step of the runbook
+named them, so production asked Open-Meteo directly from 2026-12-21. On 12-23 and 12-24 the gap
+repair (10:00 UTC) and the season watch (11:30 UTC) were refused with HTTP 429, *Daily API request
+limit exceeded*, 0 of 10,000 left, while production's own meter read about 1,060 requests (1,450
+weighted) a day: what dev met on 2026-11-28. Both were set on 12-24. The preflight sorts a variable
+by what happens without it, and without these the weather jobs fail on any day other deployments'
+traffic spends the shared address's limit. That is `ORS_API_KEY`'s level, not phone push's. The
+register (`05` § 2a) already called both owed; the preflight now agrees with it.
+
+**Related:** D158, D355, [`deployment-and-release.md`](../docs/deployment-and-release.md) step 1.4.
