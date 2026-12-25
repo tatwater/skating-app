@@ -878,10 +878,15 @@ function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Doc<'haza
  * another lands on the live one, not on nothing. That is the same courtesy `resolveSurvivor` gives a
  * merged water body, and it matters more here — the link in an on-ice notification is the one a skater
  * taps while standing on the ice.
+ *
+ * Takes a string: it reads the id in a `/hazard/$id` link, so a mistyped one is `null` and not a
+ * refused call (as `waterBodies.get`).
  */
 export const get = query({
-  args: { hazardId: v.id('hazards') },
-  handler: async (ctx, { hazardId }): Promise<HazardDetailView | null> => {
+  args: { hazardId: v.string() },
+  handler: async (ctx, args): Promise<HazardDetailView | null> => {
+    const hazardId = ctx.db.normalizeId('hazards', args.hazardId);
+    if (hazardId === null) return null;
     const hazard = await resolveHazardSurvivor(ctx, hazardId);
     if (!isUserVisibleHazard(hazard)) return null;
     const now = Date.now();

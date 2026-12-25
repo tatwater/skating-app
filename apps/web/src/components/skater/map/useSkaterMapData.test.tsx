@@ -11,6 +11,8 @@ import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const named = new Set<string>();
+/** The reads really sent, by name: the ones not skipped. */
+const asked = new Set<string>();
 const results = new Map<string, unknown>();
 const tileAnswers = new Map<string, { rows: MapRow[]; truncated: boolean }>();
 const subscribedTiles = new Set<string>();
@@ -34,7 +36,9 @@ vi.mock('convex/react', () => ({
   useQuery: (ref: unknown, args: unknown) => {
     const name = getFunctionName(ref as never);
     named.add(name);
-    return args === 'skip' ? undefined : results.get(name);
+    if (args === 'skip') return undefined;
+    asked.add(name);
+    return results.get(name);
   },
   useQueries: (record: Record<string, { query: unknown }>) => {
     subscribedTiles.clear();
@@ -89,6 +93,7 @@ const NOW = Date.UTC(2026, 0, 15, 17);
 
 beforeEach(() => {
   named.clear();
+  asked.clear();
   results.clear();
   tileAnswers.clear();
   subscribedTiles.clear();
@@ -146,6 +151,57 @@ describe('useSkaterMapData', () => {
     );
     expect(view.result.current.offscreen).toBe(true);
     expect(subscribedTiles.size).toBe(0);
+  });
+});
+
+describe('the focused lake’s own reads', () => {
+  const OWN = [
+    'putIns:listForBody',
+    'landmarks:listForBody',
+    'hazards:listForBody',
+    'bodyFeatures:listForBody',
+    'gpsActivities:listTracksForBody',
+  ];
+  const pin = {
+    _id: 'h1',
+    waterBodyId: 'w1',
+    type: 'open_water',
+    geometryKind: 'point_radius',
+    geometry: { type: 'Point', coordinates: [-73.2, 44.5] },
+    radiusMeters: 30,
+    freshness: 'fresh',
+    provisional: false,
+  };
+  const open = () =>
+    renderHook(() =>
+      useSkaterMapData({
+        query: { viewport: VIEW, zoom: 12 },
+        spec: lakeMapSpec('w1'),
+        now: NOW,
+      }),
+    );
+
+  it('wait for the lake, whose hazards the viewport draws meanwhile (D3)', () => {
+    results.set('hazards:listInViewport', { hazards: [pin], truncated: false });
+    const view = open();
+    expect(asked.has('waterBodies:get')).toBe(true);
+    for (const name of OWN) expect(asked.has(name), name).toBe(false);
+    expect(view.result.current.hazardFeatures.features.length).toBeGreaterThan(0);
+
+    results.set('waterBodies:get', {
+      available: true,
+      body: { ...row('w1'), _id: 'w1', polygon: square },
+    });
+    view.rerender();
+    for (const name of OWN) expect(asked.has(name), name).toBe(true);
+    // Asked and not yet answered: the pin still stands.
+    expect(view.result.current.hazardFeatures.features.length).toBeGreaterThan(0);
+  });
+
+  it('are never sent for a lake the link got wrong', () => {
+    results.set('waterBodies:get', null);
+    open();
+    for (const name of OWN) expect(asked.has(name), name).toBe(false);
   });
 });
 

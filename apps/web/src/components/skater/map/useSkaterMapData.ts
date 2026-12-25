@@ -157,13 +157,17 @@ export function useSkaterMapData({
   const focusRead = useQuery(api.waterBodies.get, focusArgs);
   // A merged body reads as its survivor; a removed one reads as unavailable, and frames nothing.
   const focusBody = focusRead?.available ? focusRead.body : undefined;
-  const putIns = useQuery(api.putIns.listForBody, focusArgs);
-  const landmarks = useQuery(api.landmarks.listForBody, focusArgs);
-  const hazards = useQuery(api.hazards.listForBody, focusArgs);
-  const bodyFeatures = useQuery(api.bodyFeatures.listForBody, focusArgs);
+  // The id is the link's own and may be mistyped, which only `get` answers with `null`: the rest wait
+  // for the lake, or the server refuses the call and the page crashes. Until then the viewport's
+  // hazards stand in for the lake's own (`mergeHazards`), so none is missing for the wait (D3).
+  const foundArgs = focusRead ? focusArgs : 'skip';
+  const putIns = useQuery(api.putIns.listForBody, foundArgs);
+  const landmarks = useQuery(api.landmarks.listForBody, foundArgs);
+  const hazards = useQuery(api.hazards.listForBody, foundArgs);
+  const bodyFeatures = useQuery(api.bodyFeatures.listForBody, foundArgs);
   const tracks = useQuery(
     api.gpsActivities.listTracksForBody,
-    visible && focusId && spec.layers.tracks ? { waterBodyId: focusId } : 'skip',
+    spec.layers.tracks ? foundArgs : 'skip',
   );
 
   // Every lake in view draws its hazards, not just the open one (D3): the viewport read, bounded by

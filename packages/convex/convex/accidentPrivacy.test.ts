@@ -208,7 +208,10 @@ async function world() {
       targetId: reportId,
       username: 'pat',
       handle: 'pat',
+      // The reads a link opens take their id as a string, so it's given by name.
       reportId,
+      waterBodyId: lake,
+      ...(ids.hazards !== undefined ? { hazardId: ids.hazards } : {}),
       id: reportId,
     },
   };

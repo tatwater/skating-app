@@ -1032,11 +1032,16 @@ export const chainPages = {
  * survivor water body, and the **visible** candidate reports that have auto-attached — each with its author
  * and an `isOwn` flag so the client knows whether the requester may thumb it (self-rating can't fulfill).
  * `isRequester` gates the cancel + fulfillment affordances. Returns `null` if the bounty is gone.
+ *
+ * Takes a string: it reads the id in a `/bounty/$id` link, so a mistyped one is `null` and not a
+ * refused call (as `waterBodies.get`).
  */
 export const getDetail = query({
-  args: { bountyId: v.id('bounties') },
-  handler: async (ctx, { bountyId }) => {
+  args: { bountyId: v.string() },
+  handler: async (ctx, args) => {
     if (await signedOut(ctx)) return null;
+    const bountyId = ctx.db.normalizeId('bounties', args.bountyId);
+    if (bountyId === null) return null;
     const bounty = await ctx.db.get(bountyId);
     if (!bounty) return null;
     const now = Date.now();
