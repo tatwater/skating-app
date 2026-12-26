@@ -182,7 +182,7 @@ export function GlobalSearch({
   const fresh: SearchGroup[] | null = showRecents
     ? buildRecentGroup(sent, resolvePicks(sent, recentRows), cards ?? [], now)
     : settled
-      ? buildResultGroups(water ?? [], skaters ?? [], cards ?? [], now)
+      ? buildResultGroups(term, water ?? [], skaters ?? [], cards ?? [], now)
       : null;
 
   // Stale while loading: the last answer stays up until the next one lands, so the plate never

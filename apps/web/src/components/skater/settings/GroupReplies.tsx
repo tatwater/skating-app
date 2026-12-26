@@ -31,7 +31,7 @@ import {
   UNCHECKED_WORDS,
   Unchecked,
 } from './clerkState';
-import { Actions } from './SettingsParts';
+import { Actions, EmailText } from './SettingsParts';
 import { emailChangeRefusal } from './useChangeEmail';
 
 export const GROUP_REPLIES_HEADING = 'Sharing to skating groups';
@@ -94,9 +94,13 @@ export function GroupRepliesView(props: GroupRepliesViewProps) {
             <span className="text-body text-fg">Replies to your group posts go to</span>
             <span
               data-slot="group-replies-address"
-              className="font-(family-name:--family-mono) text-assist text-fg"
+              className="font-(family-name:--family-mono) text-assist text-fg wrap-anywhere"
             >
-              {props.address ?? 'The address you sign in with'}
+              {props.address === null ? (
+                'The address you sign in with'
+              ) : (
+                <EmailText address={props.address} />
+              )}
             </span>
             <span className="text-assist leading-body text-fg3">{EXPLAINER}</span>
           </div>

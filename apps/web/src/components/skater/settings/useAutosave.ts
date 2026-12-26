@@ -12,10 +12,14 @@ export const AUTOSAVE_DELAY_MS = 700;
  *
  * The value is the person's from the first keystroke: a server echo arriving mid-edit never
  * overwrites it. A save that lands after a newer keystroke doesn't mark the field saved.
+ *
+ * `onFailed` hears each failure of the words the field still holds, the save on the way out of the
+ * page included. One a newer keystroke has already overtaken isn't news: that one saves next.
  */
 export function useAutosave(
   initial: string,
   save: (value: string) => Promise<unknown>,
+  onFailed?: (error: unknown) => void,
   delayMs: number = AUTOSAVE_DELAY_MS,
 ): { value: string; setValue: (next: string) => void; status: InputStatus; flush: () => void } {
   const [value, setLocal] = useState(initial);
@@ -27,6 +31,8 @@ export function useAutosave(
   const inFlight = useRef(0);
   const saveRef = useRef(save);
   saveRef.current = save;
+  const failedRef = useRef(onFailed);
+  failedRef.current = onFailed;
 
   /**
    * Is there nothing to send? Only when the value is the saved one *and* no older save is still
@@ -50,9 +56,11 @@ export function useAutosave(
         saved.current = sending;
         if (latest.current === sending) setStatus('saved');
       },
-      () => {
+      (error: unknown) => {
         inFlight.current -= 1;
-        if (latest.current === sending) setStatus('failed');
+        if (latest.current !== sending) return;
+        setStatus('failed');
+        failedRef.current?.(error);
       },
     );
   }, [settled]);
@@ -80,7 +88,9 @@ export function useAutosave(
     () => () => {
       if (timer.current === null) return;
       clearTimeout(timer.current);
-      if (!settled()) void saveRef.current(latest.current).catch(() => {});
+      if (!settled()) {
+        void saveRef.current(latest.current).catch((error: unknown) => failedRef.current?.(error));
+      }
     },
     [settled],
   );

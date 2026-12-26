@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 
 import { Sheet, SheetContent, SheetHeader } from '../../kit/sheet';
 import {
+  CARD_FOOT,
   CardEscapeProvider,
   CardInDrawerProvider,
   type InsetCardProps,
@@ -62,7 +63,7 @@ export function PanelDrawer({
   const host = useContext(DrawerTargetContext);
   const { popupRef, registerEscape, onOpenChange } = useCardMechanics(onClose, returnKey);
   return (
-    <Sheet open onOpenChange={onOpenChange}>
+    <Sheet open ownsAddress onOpenChange={onOpenChange}>
       <SheetContent
         ref={popupRef}
         container={container ?? host}
@@ -94,7 +95,7 @@ export function PanelDrawer({
         {foot !== undefined && (
           <div
             data-slot="panel-drawer-foot"
-            className="flex shrink-0 items-center gap-(--space-2) border-t border-solid border-line px-gutter py-(--space-3)"
+            className={cn(CARD_FOOT, 'border-line px-gutter py-(--space-3)')}
           >
             {foot}
           </div>

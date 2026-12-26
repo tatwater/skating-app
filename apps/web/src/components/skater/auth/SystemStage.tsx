@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { cloneElement, type ReactElement, type ReactNode } from 'react';
 import logoBlack from '@/assets/gli-black-duotone.svg';
 import logoWhite from '@/assets/gli-white-duotone.svg';
 import { cn } from '@/lib/utils';
@@ -12,7 +12,19 @@ import { RegionBackdrop, RegionCredit } from '../RegionBackdrop';
  * `data-surface` states the surface here because these routes sit outside `SkaterShell`. The corners
  * come after the column in the DOM, so the tab order runs through the form first.
  */
-export function SystemStage({ corner, children }: { corner?: ReactNode; children: ReactNode }) {
+export function SystemStage({
+  corner,
+  home,
+  children,
+}: {
+  corner?: ReactNode;
+  /**
+   * The logo's way home, as the element that navigates (`<Link to="/" />`): someone a shared link
+   * brought here can find out what Gli is. Left out, the logo is only a logo.
+   */
+  home?: ReactElement<{ className?: string; children?: ReactNode }>;
+  children: ReactNode;
+}) {
   return (
     <div
       data-surface="skater"
@@ -23,7 +35,15 @@ export function SystemStage({ corner, children }: { corner?: ReactNode; children
         {children}
       </main>
       <div className="row-start-1 flex items-center px-bar-x">
-        <StageLogo />
+        {home ? (
+          // As tall as the bar's row, so a thumb finds it.
+          cloneElement(home, {
+            className: 'flex h-full items-center outline-none focus-visible:shadow-focus',
+            children: <StageLogo />,
+          })
+        ) : (
+          <StageLogo />
+        )}
       </div>
       <div className="row-start-3 flex flex-wrap items-end justify-between gap-2 px-bar-x pb-[1.375rem]">
         <div>{corner}</div>
@@ -84,12 +104,14 @@ export function SystemCard({
         wide && 'max-w-[30rem]',
       )}
     >
-      <div className="flex flex-col gap-[1.375rem] px-[2.25rem] py-[2rem]">{children}</div>
+      <div className="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">
+        {children}
+      </div>
       {foot != null && (
         // The row wraps by its own width. Words that run long (`data-slot="foot-words"`) keep a
         // readable measure (10rem) beside the way out, and when the row can't hold that they take the
         // line above it, whole; short words ("New to Gli?") keep their own width and stay beside it.
-        <div className="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&>[data-slot=foot-words]]:min-w-0 [&>[data-slot=foot-words]]:flex-[1_1_10rem]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] max-[22rem]:px-[1.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&>[data-slot=foot-words]]:min-w-0 [&>[data-slot=foot-words]]:flex-[1_1_10rem]">
           {foot}
         </div>
       )}

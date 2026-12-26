@@ -1,5 +1,5 @@
 import { useClerk, useSignIn } from '@clerk/tanstack-react-start';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { classifySsoError, failed, OK } from './authFlow';
 import type { AuthMethods } from './CodeFlow';
 import { strategyOf } from './socialProviders';
@@ -30,21 +30,29 @@ import { type AuthCard, SSO_COMPLETE_PATH, ssoCallbackUrl } from './ssoPaths';
  * nothing is going to happen, which is `sso_failed` at once. A retry inside the same press isn't
  * made: the fresh attempt only arrives on the next render, and the next press uses it.
  *
+ * **`ready` says when a press can leave**: Clerk has loaded and that first reset is done. The card
+ * holds a press made sooner until then (`CodeFlow`), or it would go out on the stale attempt.
+ *
  * `hold` keeps the attempt as it is: the sign-in card while it consumes a headless sign-in token.
  */
 export function useSocialStart(
   from: AuthCard,
   hold = false,
-): Pick<AuthMethods, 'social' | 'restart'> {
+): Pick<AuthMethods, 'social' | 'restart' | 'ready'> {
   const { signIn } = useSignIn();
   const { loaded } = useClerk();
   const checked = useRef(false);
+  const [ready, setReady] = useState(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as Clerk's attempt arrives
   useEffect(() => {
     if (hold || !loaded || checked.current) return;
     checked.current = true;
-    if (signIn.id) void (async () => signIn.reset())().catch(() => undefined);
+    void (async () => {
+      if (signIn.id) await signIn.reset();
+    })()
+      .catch(() => undefined)
+      .finally(() => setReady(true));
   }, [loaded, hold]);
 
   return useMemo(
@@ -59,8 +67,9 @@ export function useSocialStart(
         return isLeaving(signIn.firstFactorVerification) ? OK : failed('sso_failed');
       },
       restart: () => signIn.reset(),
+      ready,
     }),
-    [signIn, from],
+    [signIn, from, ready],
   );
 }
 

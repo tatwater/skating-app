@@ -139,7 +139,7 @@ type MapModeBarProps = Omit<ComponentProps<'div'>, 'children'> & {
   step?: ReactNode;
   /** Leaves the mode. The Esc cap becomes a button; the pane binds Escape to the same call. */
   onExit?: () => void;
-  /** The exit button's name. */
+  /** The exit button's name — and, where there's no Esc to press, its visible word. */
   exitLabel?: string;
 };
 
@@ -163,9 +163,13 @@ function MapModeBar({
         // The mock's 3 px wash ring and 22 px glow (drawing values, px) — as the go bar wears them.
         'shadow-[0_0_0_3px_var(--acc-wash),0_0_22px_var(--acc-glow)]',
         'font-(family-name:--family-sans) leading-none whitespace-nowrap',
+        // Under a finger the bar grows for a real button and an instruction of two lines, which on a
+        // phone take the width under the mode and its way out.
+        'pointer-coarse:py-(--space-1_5) pointer-coarse:max-md:inset-x-(--space-3)',
+        'pointer-coarse:max-md:flex-wrap pointer-coarse:max-md:gap-y-(--space-1)',
         className,
       )}
-      style={{ top: MODE_TOP, height: MODE_HEIGHT, ...style }}
+      style={{ top: MODE_TOP, minHeight: MODE_HEIGHT, ...style }}
       {...props}
     >
       <span
@@ -177,7 +181,7 @@ function MapModeBar({
       {children != null && (
         <span
           data-slot="map-mode-bar-line"
-          className="min-w-0 truncate text-row leading-none text-fg"
+          className="min-w-0 truncate text-row leading-none text-fg pointer-coarse:line-clamp-2 pointer-coarse:leading-snug pointer-coarse:whitespace-normal pointer-coarse:max-md:order-last pointer-coarse:max-md:w-full pointer-coarse:max-md:pb-(--space-1)"
         >
           {children}
         </span>
@@ -200,9 +204,18 @@ function MapModeBar({
             aria-label={exitLabel}
             aria-keyshortcuts="Escape"
             onClick={onExit}
-            className="hit inline-flex cursor-pointer rounded-key outline-none focus-visible:shadow-focus"
+            className={cn(
+              'hit inline-flex cursor-pointer items-center rounded-key outline-none focus-visible:shadow-focus',
+              'pointer-coarse:h-btn-sm pointer-coarse:rounded-control pointer-coarse:px-(--space-3) pointer-coarse:inset-ring pointer-coarse:inset-ring-line2',
+            )}
           >
             <Kbd aria-hidden>Esc</Kbd>
+            <span
+              aria-hidden="true"
+              className="hidden text-kick leading-none font-semibold tracking-head text-fg uppercase pointer-coarse:inline"
+            >
+              {exitLabel}
+            </span>
           </button>
         )}
       </span>
@@ -441,7 +454,11 @@ type MapHoverPlateProps = Omit<ComponentProps<'div'>, 'title'> & {
   caption?: ReactNode;
   /** How far up and right of the point the plate's corner sits, px (clear of the mark). */
   offset?: number;
+  /** What's drawn over the map (its zoom pair, its key), in the pane's px: the plate keeps off it. */
+  clearOf?: () => readonly PlateBox[];
 };
+
+type PlateBox = { left: number; top: number; right: number; bottom: number };
 
 /**
  * Which way a plate must flip to stay inside its pane: `x` past the right edge (and there is more
@@ -463,35 +480,90 @@ function plateFlip(
   };
 }
 
+/** Between a plate that had to move and what it moved for, px. */
+const PLATE_GAP = 8;
+
+/**
+ * Which way the plate goes, and how far it must then move so all of it can be read: in from an edge
+ * flipping couldn't clear, off the controls down the map's right side, and up from what lies along
+ * its foot. Pure, as `plateFlip` is; a plate that fits as it is moves by nothing.
+ */
+function platePlace(
+  at: { x: number; y: number },
+  plate: { width: number; height: number },
+  pane: { width: number; height: number },
+  offset: number,
+  boxes: readonly PlateBox[] = [],
+): { flip: { x: boolean; y: boolean }; dx: number; dy: number } {
+  const { y } = plateFlip(at, plate, pane, offset);
+  const restTop = y ? at.y + offset : at.y - offset - plate.height;
+  if (pane.width <= 0) return { flip: { x: false, y }, dx: 0, dy: 0 };
+  // Lifting it off the foot can bring it up beside the controls, so the sides are read again.
+  let top = restTop;
+  let flipX = false;
+  let restLeft = 0;
+  let left = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const beside = boxes.filter((b) => b.top < top + plate.height && b.bottom > top);
+    const right = beside.reduce(
+      (edge, b) => (b.left > pane.width / 2 ? Math.min(edge, b.left - PLATE_GAP) : edge),
+      pane.width,
+    );
+    flipX = plateFlip(at, plate, { width: right, height: 0 }, offset).x;
+    restLeft = flipX ? at.x - offset - plate.width : at.x + offset;
+    left = restLeft;
+    if (left + plate.width > right + 0.5) {
+      left = right - plate.width - (right === pane.width ? PLATE_GAP : 0);
+    }
+    if (left < 0) left = Math.min(PLATE_GAP, Math.max(0, right - plate.width));
+    if (y) break;
+    for (const b of beside) {
+      if (b.left > pane.width / 2 || b.left >= left + plate.width || b.right <= left) continue;
+      top = Math.min(top, Math.max(0, b.top - PLATE_GAP - plate.height));
+    }
+    if (top === restTop) break;
+  }
+  return { flip: { x: flipX, y }, dx: left - restLeft, dy: top - restTop };
+}
+
 /** The one hover plate on a board. The pane hands it the hovered mark's point. */
 function MapHoverPlate({
   at,
   title,
   caption,
   offset = 12,
+  clearOf,
   className,
   style,
   children,
   ...props
 }: MapHoverPlateProps) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [flip, setFlip] = useState({ x: false, y: false });
+  const [{ flip, dx, dy }, setPlace] = useState({ flip: { x: false, y: false }, dx: 0, dy: 0 });
   const x = at?.x ?? 0;
   const y = at?.y ?? 0;
-  // Measured unflipped each time the point moves, then flipped if it overflows — before paint.
+  // Measured each time the point moves, then flipped and moved if it overflows — before paint.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measured when the point or the words change.
   useLayoutEffect(() => {
     const el = ref.current;
     const pane = el?.offsetParent as HTMLElement | null | undefined;
     if (!el || !pane) return;
-    const next = plateFlip(
+    const next = platePlace(
       { x, y },
       { width: el.offsetWidth, height: el.offsetHeight },
       { width: pane.clientWidth, height: pane.clientHeight },
       offset,
+      clearOf?.(),
     );
-    setFlip((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
-  }, [x, y, offset, title, caption, children]);
+    setPlace((prev) =>
+      prev.flip.x === next.flip.x &&
+      prev.flip.y === next.flip.y &&
+      prev.dx === next.dx &&
+      prev.dy === next.dy
+        ? prev
+        : next,
+    );
+  }, [x, y, offset, clearOf, title, caption, children]);
   if (at === null) return null;
   return (
     <div
@@ -500,7 +572,7 @@ function MapHoverPlate({
       data-flip-x={flip.x ? '' : undefined}
       data-flip-y={flip.y ? '' : undefined}
       className={cn(
-        'pointer-events-none absolute z-(--z-plate) flex w-max max-w-[20rem] flex-col gap-(--space-1_5)',
+        'pointer-events-none absolute z-(--z-plate) flex w-max max-w-[min(20rem,calc(100%-1rem))] flex-col gap-(--space-1_5)',
         'px-(--space-2_5) py-(--space-2)',
         !flip.y && '-translate-y-full',
         flip.x && '-translate-x-full',
@@ -508,8 +580,8 @@ function MapHoverPlate({
         className,
       )}
       style={{
-        left: flip.x ? at.x - offset : at.x + offset,
-        top: flip.y ? at.y + offset : at.y - offset,
+        left: (flip.x ? at.x - offset : at.x + offset) + dx,
+        top: (flip.y ? at.y + offset : at.y - offset) + dy,
         ...style,
       }}
       {...props}
@@ -524,14 +596,15 @@ function MapHoverPlate({
       )}
       <span
         data-slot="map-hover-plate-body"
-        className="text-row leading-none font-medium whitespace-nowrap text-fg"
+        // A name too long for the plate wraps; one that fits takes the line it always has.
+        className="-my-[0.1875em] text-row leading-snug font-medium text-pretty text-fg"
       >
         {children}
       </span>
       {caption != null && (
         <span
           data-slot="map-hover-plate-caption"
-          className="text-assist leading-none whitespace-nowrap text-fg3"
+          className="-my-[0.1875em] text-assist leading-snug text-pretty text-fg3"
         >
           {caption}
         </span>
@@ -648,6 +721,7 @@ export {
   type MapZoomProps,
   metersPerPixel,
   plateFlip,
+  platePlace,
   type ScaleStop,
   scaleStop,
 };

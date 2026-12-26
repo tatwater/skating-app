@@ -6,6 +6,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 import { Kbd } from './kbd';
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
 
 /**
  * The kit's DropdownMenu: shadcn's Dropdown Menu on Base UI's Menu, re-skinned to the boards'
@@ -27,7 +28,10 @@ import { Kbd } from './kbd';
  *   `DropdownMenuCaret` (FontAwesome Sharp Regular's angle-down).
  */
 
-const DropdownMenu = MenuPrimitive.Root;
+function DropdownMenu(props: MenuPrimitive.Root.Props & OverlayBackProps) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(<MenuPrimitive.Root {...root} />);
+}
 
 /** The control that opens the menu. Pass `render={<Button … />}` for the button look. */
 function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
@@ -73,6 +77,8 @@ function DropdownMenuContent({
           data-slot="dropdown-menu-content"
           className={cn(
             'grid grid-cols-[auto_minmax(0,1fr)_auto] content-start',
+            // Live even in a container that passes presses through (a map's overlay layer).
+            'data-open:pointer-events-auto',
             'max-h-(--available-height) min-w-[max(var(--anchor-width),12rem)] overflow-y-auto py-(--space-1) outline-none',
             'rounded-container border border-solid border-line2 bg-plate-solid shadow-plate',
             'font-(family-name:--family-sans) text-assist leading-none font-medium tracking-normal normal-case',

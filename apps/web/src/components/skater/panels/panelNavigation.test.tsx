@@ -179,6 +179,29 @@ describe('focus return', () => {
     expect(sidebar).toHaveAttribute('tabindex', '-1');
   });
 
+  it.each([
+    ['half off the edge, and the page keeps its place', 280, 0],
+    ['out of sight, and is scrolled to', 900, 1],
+  ])('focuses a row that’s %s', (_, top, scrolls) => {
+    render(
+      <div data-scroll-restoration-id="latest-feed">
+        <a href="/report/r1" data-panel-trigger="report:r1">
+          row
+        </a>
+      </div>,
+    );
+    const row = document.querySelector('a') as HTMLElement;
+    const feed = row.parentElement as HTMLElement;
+    feed.getBoundingClientRect = () => new DOMRect(0, 0, 300, 300);
+    row.getBoundingClientRect = () => new DOMRect(0, top, 300, 80);
+    row.scrollIntoView = vi.fn();
+    const focus = vi.spyOn(row, 'focus');
+    restoreFocus({ opener: null, key: 'report:r1' }, { schedule: sync });
+    expect(document.activeElement).toBe(row);
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(row.scrollIntoView).toHaveBeenCalledTimes(scrolls);
+  });
+
   it('settles on the page when nothing better arrives', () => {
     render(
       <main data-slot="skater-page" tabIndex={-1}>

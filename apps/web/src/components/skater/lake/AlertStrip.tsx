@@ -57,8 +57,11 @@ export function alertsMoreLabel(count: number): string {
  * 16 px root and by two at 28 px, where an allowance of one pixel read two whole lines as cut.
  */
 export function anyLineCut(root: HTMLElement): boolean {
+  const drawn = root.clientHeight > 0;
   return [...root.querySelectorAll<HTMLElement>('[data-clamp]')].some(
     (el) =>
+      // Not drawn at all: a phone's one line leaves the rest out (`ONE_LINE`).
+      (drawn && el.clientHeight === 0) ||
       el.scrollHeight - el.clientHeight > Math.max(1, el.clientHeight / (2 * STRIP_LINE_COUNT)),
   );
 }
@@ -79,6 +82,11 @@ export const alertMeasure = { cut: anyLineCut };
  * to two lines, and whenever anything is left out — an alert, or the end of a line — a button under
  * the list opens every alert in full, uncut. Cutting a line is not paraphrasing it: the words
  * shown are still theirs, and the button says how many alerts there are.
+ *
+ * **On a phone, or a screen too short for more, it is one line**: the amber mark, the most severe
+ * alert's own first words, and the button, with the whole strip a press. A paragraph of alert there
+ * left no room for the lake (the tabs were off the screen); a line can't be missed and costs a row.
+ * The same elements, laid flat by CSS, so nothing about an alert depends on a breakpoint's JS.
  *
  * **The button never goes from under a reader.** What is left out changes while the page is open
  * (the column widens, an alert ends), so the button can lose its reason while its dialog is open or
@@ -145,25 +153,42 @@ function AlertStripDrawn({
       tabIndex={-1}
       aria-label="National Weather Service alerts"
       data-slot="lake-alerts"
-      className="border-0 border-b border-solid border-line px-gutter py-(--space-4) outline-none"
+      className={cn(
+        'border-0 border-b border-solid border-line px-gutter py-(--space-4) outline-none max-md:px-(--space-5)',
+        '[@media(width<48rem)_or_(height<30rem)]:py-(--space-2) max-md:[@media(height<37.5rem)]:py-(--space-1)',
+      )}
     >
       <Dialog open={open} onOpenChange={setOpen}>
-        <Note tone="warn" className="flex flex-col gap-(--space-2) text-fg1">
-          <span className="flex items-center gap-(--space-2) text-kick font-semibold tracking-kick text-warn uppercase">
+        <Note
+          tone="warn"
+          className={cn(
+            'relative flex flex-col gap-(--space-2) text-fg1',
+            '[@media(width<48rem)_or_(height<30rem)]:min-h-10 [@media(width<48rem)_or_(height<30rem)]:bg-warn-wash [@media(width<48rem)_or_(height<30rem)]:pe-(--space-2_5) [@media(width<48rem)_or_(height<30rem)]:flex-row [@media(width<48rem)_or_(height<30rem)]:items-center [@media(width<48rem)_or_(height<30rem)]:py-(--space-1)',
+          )}
+        >
+          <span className="flex shrink-0 items-center gap-(--space-2) text-kick font-semibold tracking-kick text-warn uppercase">
             <FontAwesomeIcon
               icon={faTriangleExclamation}
               aria-hidden="true"
               className="h-[1.1em]"
             />
-            {ALERTS_TITLE}
+            <span className="[@media(width<48rem)_or_(height<30rem)]:sr-only">{ALERTS_TITLE}</span>
           </span>
-          <ul ref={list} className="m-0 flex list-none flex-col gap-(--space-2) p-0">
-            {alerts.slice(0, ALERTS_IN_STRIP).map((alert) => (
-              <AlertItem key={alert.id} alert={alert} clamped />
+          <ul
+            ref={list}
+            className="m-0 flex min-w-0 list-none flex-col gap-(--space-2) p-0 [@media(width<48rem)_or_(height<30rem)]:flex-1"
+          >
+            {alerts.slice(0, ALERTS_IN_STRIP).map((alert, i) => (
+              <AlertItem
+                key={alert.id}
+                alert={alert}
+                clamped
+                {...(i > 0 ? { className: '[@media(width<48rem)_or_(height<30rem)]:hidden' } : {})}
+              />
             ))}
           </ul>
           {more && (
-            <span className="text-assist">
+            <span className="shrink-0 text-assist">
               <DialogTrigger
                 data-attr="lake-alerts-more"
                 onFocus={() => setHeld(true)}
@@ -171,12 +196,16 @@ function AlertStripDrawn({
                 // element: still held, or it would be gone when the reader comes back.
                 onBlur={(event) => setHeld(document.activeElement === event.currentTarget)}
                 render={<WarningLineAction />}
+                // The whole strip presses it, where the strip is one line.
+                className="[@media(width<48rem)_or_(height<30rem)]:static [@media(width<48rem)_or_(height<30rem)]:before:inset-0"
               >
-                {alertsMoreLabel(alerts.length)}
+                <MoreWords count={alerts.length} />
               </DialogTrigger>
             </span>
           )}
-          <span className="text-assist text-fg2">{NWS_FOOT}</span>
+          <span className="text-assist text-fg2 [@media(width<48rem)_or_(height<30rem)]:hidden">
+            {NWS_FOOT}
+          </span>
         </Note>
         <DialogContent
           {...(container !== undefined ? { container } : {})}
@@ -212,17 +241,54 @@ function AlertStripDrawn({
 }
 
 /**
+ * The button's words ({@link alertsMoreLabel}), shorter where the strip is one line: there *alerts*
+ * goes without saying, and the second of two is one of those not drawn, so it's counted.
+ */
+function MoreWords({ count }: { count: number }) {
+  if (count === ALERTS_IN_STRIP) {
+    return (
+      <>
+        <span className="[@media(width<48rem)_or_(height<30rem)]:hidden">
+          {alertsMoreLabel(count)}
+        </span>
+        <span className="hidden [@media(width<48rem)_or_(height<30rem)]:inline">
+          Read all {count}
+        </span>
+      </>
+    );
+  }
+  if (count < ALERTS_IN_STRIP) return alertsMoreLabel(count);
+  return (
+    <>
+      Read all {count}{' '}
+      <span className="[@media(width<48rem)_or_(height<30rem)]:hidden">alerts</span>
+    </>
+  );
+}
+
+/**
  * One alert: the event and its area, then NWS's headline. `clamped` cuts each to the strip's lines.
  * A run with no break in it wraps: clipped at the column's edge it would be cut with no line past
  * the clamp, so nothing would say there is more.
  */
-function AlertItem({ alert, clamped = false }: { alert: NwsAlert; clamped?: boolean }) {
+function AlertItem({
+  alert,
+  clamped = false,
+  className,
+}: {
+  alert: NwsAlert;
+  clamped?: boolean;
+  className?: string;
+}) {
   const clamp = clamped ? { 'data-clamp': '' } : {};
   return (
-    <li className="flex flex-col gap-(--space-1)">
+    <li className={cn('flex flex-col gap-(--space-1)', className)}>
       <strong
         {...clamp}
-        className={cn('font-medium text-fg [overflow-wrap:anywhere]', clamped && STRIP_LINES)}
+        className={cn(
+          'font-medium text-fg [overflow-wrap:anywhere]',
+          clamped && [STRIP_LINES, '[@media(width<48rem)_or_(height<30rem)]:line-clamp-1'],
+        )}
       >
         {formatAlertLine(alert)}
       </strong>
@@ -231,7 +297,7 @@ function AlertItem({ alert, clamped = false }: { alert: NwsAlert; clamped?: bool
           {...clamp}
           className={cn(
             'text-assist text-fg1 [overflow-wrap:anywhere] [text-wrap:pretty]',
-            clamped && STRIP_LINES,
+            clamped && [STRIP_LINES, '[@media(width<48rem)_or_(height<30rem)]:hidden'],
           )}
         >
           {alert.headline}

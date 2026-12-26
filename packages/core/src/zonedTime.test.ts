@@ -6,6 +6,8 @@ import {
   isIanaTimeZone,
   isRegionTimeZone,
   wallClockInstant,
+  YEAR_SAID_AFTER_DAYS,
+  yearIfOld,
   zonedInstantOnDayOf,
   zonedParts,
 } from './zonedTime';
@@ -187,5 +189,80 @@ describe('isRegionTimeZone — a lake’s zone is a region’s (D478)', () => {
     for (const z of ['UTC', 'GMT', 'Etc/GMT+5', 'Etc/UTC', 'EST', '+05:00', 'Not/AZone', '']) {
       expect(isRegionTimeZone(z)).toBe(false);
     }
+  });
+});
+
+describe('yearIfOld', () => {
+  const DAY = 86_400_000;
+  const words = (ms: number, now: number, timeZone: string) =>
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      ...yearIfOld(ms, now, timeZone),
+    }).format(ms);
+  const zones = fc.constantFrom(NY, 'UTC', 'America/Los_Angeles', 'Pacific/Kiritimati');
+  /** An instant on a calendar day of `zone`, any time of it: `day` counts from 1 January 1970. */
+  const onDay = (day: number, share: number, zone: string) => {
+    const start = dayKeyStart(day * DAY, zone);
+    return start + Math.floor(share * (dayKeyStart((day + 1) * DAY, zone) - start - 1));
+  };
+  const share = fc.double({ min: 0, max: 1, noNaN: true });
+  const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d) / DAY;
+  // Any day of forty years, with the days around New Year and a leap day drawn often.
+  const days = fc.oneof(
+    fc.integer({ min: day(2010, 1, 1), max: day(2050, 1, 1) }),
+    fc
+      .tuple(fc.integer({ min: 2010, max: 2049 }), fc.integer({ min: -2, max: 2 }))
+      .chain(([y, off]) => fc.constantFrom(day(y, 1, 1) + off, day(y, 3, 1) + off)),
+  );
+
+  it('tells last winter’s Dec 24 from yesterday’s', () => {
+    const christmas = Date.UTC(2026, 11, 25, 17);
+    expect(words(christmas - DAY, christmas, NY)).toBe('Dec 24');
+    expect(words(Date.UTC(2025, 11, 24, 17), christmas, NY)).toBe('Dec 24, 2025');
+    // This winter's own New Year is not one.
+    expect(words(Date.UTC(2026, 11, 20, 17), Date.UTC(2027, 1, 1, 17), NY)).toBe('Dec 20');
+    // A leap day.
+    expect(words(Date.UTC(2028, 1, 29, 17), Date.UTC(2028, 2, 9, 17), NY)).toBe('Feb 29');
+    expect(words(Date.UTC(2028, 1, 29, 17), Date.UTC(2028, 11, 9, 17), NY)).toBe('Feb 29, 2028');
+  });
+
+  it('turns on the calendar day alone, whatever the time of either', () => {
+    fc.assert(
+      fc.property(
+        days,
+        fc.integer({ min: -3, max: 3 }),
+        share,
+        share,
+        zones,
+        (today, off, a, b, zone) => {
+          const ago = YEAR_SAID_AFTER_DAYS + off;
+          const { year } = yearIfOld(onDay(today - ago, a, zone), onDay(today, b, zone), zone);
+          expect(year).toBe(off > 0 ? 'numeric' : undefined);
+        },
+      ),
+    );
+  });
+
+  it('never leaves out the year of a day the words could place in a later year', () => {
+    fc.assert(
+      fc.property(days, fc.integer({ min: 0, max: 1500 }), share, zones, (today, ago, a, zone) => {
+        const now = onDay(today, a, zone);
+        const said = words(onDay(today - ago, a, zone), now, zone);
+        if (/, \d{4}$/.test(said)) return;
+        // Yearless, it's the latest day so far that these words name.
+        for (let later = today - ago + 1; later <= today; later += 1)
+          expect(words(later * DAY + DAY / 2, later * DAY + DAY / 2, 'UTC')).not.toBe(said);
+      }),
+      { numRuns: 40 },
+    );
+  });
+
+  it('gives a day ahead of now no year, and reads the runtime’s zone by default', () => {
+    expect(yearIfOld(Date.UTC(2027, 11, 1), Date.UTC(2026, 11, 1), 'UTC')).toEqual({});
+    const now = Date.UTC(2026, 11, 25, 12);
+    expect(yearIfOld(now - 400 * DAY, now)).toEqual({ year: 'numeric' });
+    expect(yearIfOld(now - DAY, now)).toEqual({});
   });
 });

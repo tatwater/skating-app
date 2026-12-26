@@ -3,13 +3,7 @@ import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import {
-  type PostSheet,
-  type SheetReport,
-  selectedChips,
-  sheetReducer,
-  updateReport,
-} from '@skating/core';
+import { type PostSheet, type SheetReport, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { type ReactNode, useRef, useState } from 'react';
@@ -19,6 +13,7 @@ import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import { getSheet, updateSheet } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
+import { authoredEndMs } from './endGuess';
 import { dayKey } from './photoSort';
 import { setReportBody } from './sheetModel';
 import type { GpxImportSlotProps } from './sheetSlots';
@@ -27,16 +22,6 @@ import type { GpxImportSlotProps } from './sheetSlots';
 export function ingestMessage(error: unknown): string {
   if (error instanceof ConvexError && typeof error.data === 'string') return error.data;
   return "Couldn't import that track. Check your connection and try again.";
-}
-
-/**
- * The end time the *author* gave, if any. A phone's daylight preselect of "now" is the sheet's
- * doing (`defaulted`), not an answer: it neither refuses a track from another day nor stands
- * against the track's exact times.
- */
-function authoredEndMs(report: SheetReport): number | undefined {
-  const [chip] = selectedChips(report.sheet, 'endTime');
-  return chip === undefined || chip.defaulted === true ? undefined : chip.value.ms;
 }
 
 /**

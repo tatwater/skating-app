@@ -107,7 +107,7 @@ export function PhotoSorter({
     if (!fresh.some((p) => p.coord !== undefined)) return;
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     void (async () => {
-      const lakes = new Map<string, SortLake | null>();
+      const lakes = new Map<string, SortLake | null | undefined>();
       for (const p of fresh) {
         if (p.coord === undefined) continue;
         const key = coordKey(p.coord);
@@ -118,7 +118,8 @@ export function PhotoSorter({
           });
           lakes.set(key, found ? { waterBodyId: found.waterBodyId, name: found.name } : null);
         } catch {
-          lakes.set(key, null);
+          // No answer isn't "no lake": it waits for the author, with nothing guessed from it.
+          lakes.set(key, undefined);
         }
       }
       if (!mounted.current) return;
@@ -127,6 +128,17 @@ export function PhotoSorter({
         (p) => (p.coord !== undefined ? (lakes.get(coordKey(p.coord)) ?? null) : null),
         timeZone,
       );
+      // Where no lake is, the photo isn't another lake's, so its time may say whose it is.
+      const nowhere = new Set(
+        fresh.flatMap((p) =>
+          p.coord !== undefined && lakes.get(coordKey(p.coord)) === null ? [p.id] : [],
+        ),
+      );
+      if (nowhere.size > 0) {
+        const mark = (p: DraftPhoto) =>
+          (nowhere.has(p.id) ? { ...p, coordUnlisted: true } : p) as DraftPhoto;
+        updateSheet((p) => ({ ...p, photos: (p.photos ?? []).map(mark) }), { quiet: true });
+      }
       if (tabs.length === 0) return;
       let first: string | null = null;
       updateSheet((current) => {

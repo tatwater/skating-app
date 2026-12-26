@@ -1,0 +1,770 @@
+import {
+  openPostSheet,
+  type PostSheet,
+  type SheetReport,
+  sheetReducer,
+  timelineModel,
+  updateReport,
+} from '@skating/core';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
+import { MapModeBar } from '@/components/kit/map-controls';
+import { must, phoneScreen, settled } from '@/components/kit/storyKit';
+import { cn } from '@/lib/utils';
+import { HazardFlowView } from '../actions/HazardFlowView';
+import {
+  applyAreaCorners,
+  chooseDrawKind,
+  chooseType,
+  startDraft,
+} from '../actions/hazardFlowModel';
+import { AnotherReport } from './AnotherReport';
+import type { ConsoleMode } from './ConsoleMode';
+import { DayCalendar } from './DayCalendar';
+import { DraftQuestion } from './DraftQuestion';
+import { goToFirstGap } from './firstGap';
+import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
+import { PlacingFrameView } from './PlacingFrame';
+import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
+import { SheetPanel } from './SheetPanel';
+import { PhotoTile, type Tile } from './SheetWords';
+import { SHEET_CLIP, SHEET_COLUMN, SHEET_FRAME } from './sheetFrame';
+import { SheetSlotsProvider } from './sheetSlots';
+import { Timeline } from './Timeline';
+import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
+import type { SheetBody } from './useSheetBody';
+import { WhereCards } from './WhereCards';
+import { WhichLakeCards } from './WhichLakeCards';
+
+/**
+ * The New report sheet's own frame on a phone's screen, worked by a finger: its top, its foot, its
+ * questions and the lake it opens to answer one on. Measured at 320 px across, the narrowest in use,
+ * and on a phone on its side; `ReportSheet.test.tsx` has what they do.
+ */
+const meta = {
+  title: 'Skater/New report on a phone',
+  tags: ['!dev'],
+  globals: { surface: 'skater', mode: 'light' },
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+/** Saturday 16 January 2027, 11:52 AM in New Hampshire: the boards' "today". */
+const NOW = Date.UTC(2027, 0, 16, 16, 52);
+const FINGER = 36;
+const inside = (root: ParentNode, selector: string) =>
+  must(root.querySelector<HTMLElement>(selector));
+const slot = (name: string) => inside(document, `[data-slot="${name}"]`);
+const attr = (name: string) => inside(document, `[data-attr="${name}"]`);
+
+/** Wholly on the screen, and nothing over its middle. */
+async function reachable(el: HTMLElement) {
+  const box = el.getBoundingClientRect();
+  await expect(box.left).toBeGreaterThanOrEqual(0);
+  await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+  await expect(box.top).toBeGreaterThanOrEqual(0);
+  await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
+  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  await expect(top !== null && el.contains(top)).toBe(true);
+}
+const noSideways = () =>
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+const LAKES = ['Mascoma Lake', 'Upper Kezar and Massabesic Reservoir', 'Goose Pond'];
+function post(lakes: number): PostSheet {
+  const first = openPostSheet('body', { waterBodyId: 'b0', bodyName: LAKES[0] }, NOW, () => 'r0');
+  const reports = LAKES.slice(0, lakes).map((bodyName, i) => ({
+    ...(first.reports[0] as SheetReport),
+    id: `r${i}`,
+    bodyName,
+  }));
+  return reports.reduce<PostSheet>(
+    (p, r) =>
+      updateReport(p, r.id, (x) => ({
+        ...x,
+        sheet: sheetReducer(x.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms: NOW, precision: 'minute' },
+        }),
+      })),
+    { ...first, reports },
+  );
+}
+
+/** The top and the foot as the sheet stacks them on a phone, over a column of its questions. */
+function Frame({
+  lakes = 1,
+  foot,
+  phone = true,
+}: {
+  lakes?: number;
+  foot?: Partial<FootProps>;
+  phone?: boolean;
+}) {
+  const [active, setActive] = useState('r0');
+  return (
+    <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
+      <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
+        <SheetTop
+          phone={phone}
+          ordered={post(lakes).reports}
+          activeId={active}
+          refusals={[]}
+          editing={false}
+          inert={false}
+          saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
+          onSelect={setActive}
+          onRemove={fn()}
+          onClose={fn()}
+        />
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="min-h-svh shrink-0" />
+          <SheetFoot
+            meter={<SectionMeter answered={3} needed={0} />}
+            editing={false}
+            sharing={false}
+            sent={false}
+            posting={false}
+            offline={false}
+            message={null}
+            onCancel={fn()}
+            onPost={fn()}
+            {...foot}
+          />
+        </div>
+      </div>
+    </SheetSlotsProvider>
+  );
+}
+type FootProps = Parameters<typeof SheetFoot>[0];
+
+/** Post and Cancel are on the screen from the start, whatever the foot has to say (D1). */
+const footStory = (foot: Partial<FootProps>, size: [number, number]): Story => ({
+  render: () => <Frame foot={foot} />,
+  play: async () => {
+    await phoneScreen(...size);
+    for (const name of ['sheet-cancel', 'sheet-post', 'sheet-close']) await reachable(attr(name));
+    await expect(attr('sheet-post').getBoundingClientRect().height).toBeGreaterThanOrEqual(FINGER);
+    await noSideways();
+  },
+});
+export const Foot = footStory({}, [320, 568]);
+export const FootOffline = footStory({ offline: true }, [320, 568]);
+export const FootRefused = footStory(
+  { sharing: true, message: 'Say when you got off the ice, and one thing about the ice.' },
+  [320, 568],
+);
+export const FootEditing = footStory({ editing: true }, [320, 568]);
+
+/** On its side a phone is short: the foot takes one row, and the questions keep most of the height. */
+export const FootOnItsSide: Story = {
+  render: () => <Frame />,
+  play: async () => {
+    await phoneScreen(844, 390);
+    await reachable(attr('sheet-post'));
+    const [cancel, words] = [attr('sheet-cancel'), slot('sheet-foot-meter')];
+    await expect(words.getBoundingClientRect().bottom).toBeGreaterThan(
+      cancel.getBoundingClientRect().top,
+    );
+    await expect(slot('sheet-foot').getBoundingClientRect().height).toBeLessThan(80);
+  },
+};
+
+/**
+ * One lake: the title, whether it's kept and Close share one row, uncut (D4, D6). Several: the tabs take their
+ * own row, which scrolls to the open one and keeps the plus at its end (D5).
+ */
+export const Top: Story = {
+  render: () => <Frame />,
+  play: async () => {
+    await phoneScreen(320, 568);
+    const saved = inside(slot('sheet-saved'), '[aria-hidden="true"].truncate');
+    await expect(saved.textContent).toBe('Saved');
+    await expect(saved.scrollWidth).toBeLessThanOrEqual(saved.clientWidth);
+    await expect(document.querySelector('[data-slot="sheet-tabs"]')).toBeNull();
+  },
+};
+export const TopWithThreeLakes: Story = {
+  render: () => <Frame lakes={3} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const c = within(canvasElement);
+    const plus = c.getByRole('button', { name: 'Another report' });
+    await reachable(plus);
+    const row = inside(slot('sheet-tabs'), '[role="tablist"]');
+    await expect(row.scrollWidth).toBeGreaterThan(row.clientWidth);
+    const last = c.getByRole('tab', { name: /Goose Pond/ });
+    last.click();
+    const remove = await c.findByRole('button', { name: 'Remove Goose Pond from the report' });
+    await waitFor(() =>
+      expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(
+        plus.getBoundingClientRect().left,
+      ),
+    );
+    await reachable(remove);
+    await expect(remove.getBoundingClientRect().width).toBeGreaterThanOrEqual(FINGER);
+    await noSideways();
+    // The menu under the plus fits the screen too.
+    await userEvent.click(plus);
+    const menu = await waitFor(() => slot('dropdown-menu-content'));
+    await settled(menu);
+    await expect(menu.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+/** A tablet held up keeps the two panes, and Close with them: the lakes' tabs give way first. */
+export const TopOnATablet: Story = {
+  render: () => <Frame lakes={2} phone={false} />,
+  play: async () => {
+    await phoneScreen(768, 1024);
+    await reachable(attr('sheet-close'));
+    await reachable(attr('sheet-another-report'));
+    const saved = inside(slot('sheet-saved'), '[aria-hidden="true"].whitespace-nowrap');
+    await expect(saved).toBeVisible();
+    await expect(saved.textContent).toBe('Saved');
+    await noSideways();
+  },
+};
+
+const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
+/** Skates at each end of the day and across it, and one with no start yet. */
+const SKATES: readonly (readonly [number | undefined, number | undefined])[] = [
+  [undefined, undefined],
+  [at(14), at(16, 6)],
+  [at(7, 30), at(9)],
+  [at(18, 30), at(20)],
+  [at(7), at(19, 30)],
+  [undefined, at(16)],
+];
+
+/** An hour is narrower than its name on a tablet: every word on the ruler is still its own. */
+export const TheRulerOnATablet: Story = {
+  render: () => (
+    <div className="w-[22rem]">
+      {SKATES.map(([startMs, endMs]) => (
+        <Timeline
+          key={`${startMs}-${endMs}`}
+          model={timelineModel({
+            timeZone: 'America/New_York',
+            nowMs: at(20, 22),
+            ...(startMs !== undefined ? { startMs } : {}),
+            ...(endMs !== undefined ? { endMs } : {}),
+            sun: { sunriseMs: at(7, 20), sunsetMs: at(16, 16) },
+          })}
+          onSetStart={fn()}
+          onSetEnd={fn()}
+        />
+      ))}
+    </div>
+  ),
+  play: async () => {
+    await phoneScreen(768, 1024);
+    const rulers = [...document.querySelectorAll('fieldset')];
+    await expect(rulers).toHaveLength(SKATES.length);
+    for (const ruler of rulers) {
+      const words = [...ruler.querySelectorAll('span')]
+        .filter((el) => el.childElementCount === 0 && el.textContent !== '' && el.checkVisibility())
+        .map((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          return { text: el.textContent, box: text.getBoundingClientRect() };
+        });
+      await expect(words.length).toBeGreaterThan(6);
+      const over = words.flatMap((a, i) =>
+        words
+          .slice(i + 1)
+          .filter(
+            (b) =>
+              a.box.left < b.box.right &&
+              b.box.left < a.box.right &&
+              // Lines of type sit a pixel or two into each other's box, never into its letters.
+              a.box.top + 3 < b.box.bottom &&
+              b.box.top + 3 < a.box.bottom,
+          )
+          .map((b) => `${a.text} over ${b.text}`),
+      );
+      await expect(over).toEqual([]);
+      for (const { box } of words) {
+        await expect(box.left).toBeGreaterThanOrEqual(0);
+        await expect(box.right).toBeLessThanOrEqual(22 * 16);
+      }
+    }
+  },
+};
+
+/** *When*'s day is as tall as the chips beside it, and so is each day it opens (an edit always has one). */
+export const TheDay: Story = {
+  render: () => (
+    <DayCalendar dayStartMs={Date.UTC(2027, 0, 14)} nowMs={NOW} timeZone="UTC" onPick={fn()} />
+  ),
+  play: async () => {
+    await phoneScreen(320, 568);
+    await expect(attr('sheet-day').getBoundingClientRect().height).toBeGreaterThanOrEqual(FINGER);
+    await userEvent.click(attr('sheet-day'));
+    await waitFor(() =>
+      expect(attr('sheet-day-cell').getBoundingClientRect().height).toBeGreaterThanOrEqual(40),
+    );
+    await expect(attr('sheet-day-cell').getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await noSideways();
+  },
+};
+
+/** Two answers with long names, both whole and both within the question (D2). */
+const leaveStory = (editing: boolean): Story => ({
+  render: () => <LeaveDialog open editing={editing} sent={false} onKeep={fn()} onLeave={fn()} />,
+  play: async () => {
+    await phoneScreen(320, 568);
+    const dialog = await waitFor(() => slot('leave-dialog'));
+    await settled(dialog);
+    const box = dialog.getBoundingClientRect();
+    for (const name of ['leave-confirm', 'leave-keep']) {
+      const button = attr(name);
+      await reachable(button);
+      const b = button.getBoundingClientRect();
+      await expect(b.left).toBeGreaterThanOrEqual(box.left);
+      await expect(b.right).toBeLessThanOrEqual(box.right);
+      // A pixel for the rounding of its borders.
+      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    }
+  },
+});
+export const Leave = leaveStory(false);
+export const LeaveAnEdit = leaveStory(true);
+
+/** Every answer of a question is inside it, whole, and tall enough for a finger where there is one. */
+async function answersFit(size: [number, number], dialog: string, answers: readonly string[]) {
+  await phoneScreen(...size);
+  await settled(await waitFor(() => slot(dialog)));
+  const box = slot(dialog).getBoundingClientRect();
+  for (const name of answers) {
+    const button = attr(name);
+    await reachable(button);
+    const b = button.getBoundingClientRect();
+    await expect(b.left).toBeGreaterThanOrEqual(box.left);
+    await expect(b.right).toBeLessThanOrEqual(box.right);
+    await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    if (size[0] < 768) await expect(b.height).toBeGreaterThanOrEqual(FINGER);
+  }
+  await noSideways();
+}
+
+/** *New report* on another lake with one begun: long names wrap, and every answer is on the screen. */
+function draftStory(lakes: number, lake: string | null, size: [number, number]): Story {
+  return {
+    render: () => {
+      const started = post(lakes);
+      const reports = started.reports.map((r, i) => ({
+        ...r,
+        sheet: { ...r.sheet, waterBodyId: `b${i}` },
+      }));
+      return <DraftQuestion post={{ ...started, reports }} lake={lake} onAnswer={fn()} />;
+    },
+    play: () =>
+      answersFit(size, 'draft-question', [
+        'draft-question-close',
+        'draft-question-keep',
+        ...(lake !== null ? ['draft-question-add'] : []),
+      ]),
+  };
+}
+export const DraftOnAnotherLake = draftStory(1, 'Lake Morey', [320, 568]);
+/** The lake asked for couldn't be read, so there's nothing to add. */
+export const DraftOnAnotherLakeOffline = draftStory(1, null, [320, 568]);
+export const DraftOnTwoLakes = draftStory(2, LAKES[1] as string, [320, 568]);
+export const DraftOnAnotherLakeOnItsSide = draftStory(2, 'Lake Morey', [844, 390]);
+export const DraftOnAnotherLakeOnALaptop = draftStory(1, LAKES[1] as string, [1440, 900]);
+
+/** *Post* with a hazard on the lake begun and never posted. */
+const unfinishedStory = (size: [number, number]): Story => ({
+  render: () => (
+    <UnfinishedHazardDialog
+      hazard={{ key: 'd1', label: 'Pressure ridge' }}
+      lake={LAKES[1]}
+      onFinish={fn()}
+      onPost={fn()}
+      onKeep={fn()}
+    />
+  ),
+  play: () =>
+    answersFit(size, 'unfinished-hazard-dialog', [
+      'unfinished-hazard-post',
+      'unfinished-hazard-finish',
+    ]),
+});
+export const HazardLeftUnposted = unfinishedStory([320, 568]);
+export const HazardLeftUnpostedOnItsSide = unfinishedStory([844, 390]);
+export const HazardLeftUnpostedOnALaptop = unfinishedStory([1440, 900]);
+
+const LAKE = {
+  waterBodyId: 'b0',
+  name: 'Mascoma Lake',
+  // No outline: the map is WebGL's, and what's measured here is the frame around it.
+  polygon: null,
+  silhouette: null,
+  frame: null,
+  bays: [],
+  landmarks: [],
+  putIns: [
+    {
+      id: 'p',
+      coord: { lat: 43.65, lng: -72.3 },
+      name: 'Shaker Village State Boat Launch and Beach',
+      kind: 'putIn',
+    },
+  ],
+  parking: [],
+  hazards: [],
+  recentCards: [],
+  sunAt: () => null,
+  timeZone: 'America/New_York',
+} as unknown as SheetBody;
+const PUT_IN: ConsoleMode = {
+  kind: 'putIn',
+  placed: { pinId: 'p' },
+  onPickPin: fn(),
+  onPickShore: fn(),
+  onClear: fn(),
+};
+function Placing({ children }: { children?: ReactNode }) {
+  return (
+    <>
+      {children}
+      <PlacingFrameView
+        mode={PUT_IN}
+        report={post(1).reports[0] as SheetReport}
+        body={LAKE}
+        container={null}
+        onClose={fn()}
+      />
+    </>
+  );
+}
+
+/** The lake a question opens: all of the screen, with every way to answer and to leave on it (D3). */
+const placingStory = (size: [number, number], leastMap: number, press: number): Story => ({
+  render: () => <Placing />,
+  play: async () => {
+    await phoneScreen(...size);
+    const frame = await waitFor(() => slot('placing-frame'));
+    await settled(frame);
+    const box = frame.getBoundingClientRect();
+    await expect([box.left, box.top, box.width, box.height]).toEqual([0, 0, ...size]);
+    for (const name of ['placing-cancel', 'placing-clear', 'placing-done']) {
+      await reachable(attr(name));
+      await expect(attr(name).getBoundingClientRect().height).toBeGreaterThanOrEqual(press);
+    }
+    // What is left between the question and the foot is the lake's.
+    const foot = slot('placing-foot').getBoundingClientRect();
+    const head = inside(frame, 'h2').parentElement?.parentElement as HTMLElement;
+    await expect(foot.top - head.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(leastMap);
+  },
+});
+export const PlacingOnTheLake = placingStory([320, 568], 300, FINGER);
+/** A phone on its side is wide enough to have the kit's ordinary buttons. */
+export const PlacingOnItsSide = placingStory([844, 390], 200, 30);
+
+/**
+ * The sheet's frame never scrolls, whatever is brought into view inside it: its title and Close would
+ * go off the top, with nothing a finger could drag to bring them back. A question's words for a screen
+ * reader, far down the column, were enough to make it try.
+ */
+export const TheFrameStaysPut: Story = {
+  render: () => (
+    <Dialog open>
+      <DialogContent
+        size="viewer"
+        data-slot="report-sheet-frame"
+        data-phone=""
+        className={cn(SHEET_FRAME, SHEET_CLIP, 'bg-bg')}
+      >
+        <DialogTitle className="m-0 shrink-0">New report</DialogTitle>
+        <div data-slot="sheet-column" className={SHEET_COLUMN}>
+          <div className="min-h-[200svh] shrink-0" />
+          <WhereCards
+            cards={['Black ice', 'Snow'].map((label) => ({
+              id: label,
+              label,
+              where: undefined,
+              onChange: fn(),
+            }))}
+            body={LAKE}
+            open
+            onClose={fn()}
+            activeId={null}
+            onActivate={fn()}
+          />
+          <div data-slot="the-end" className="min-h-[50svh] shrink-0" />
+        </div>
+      </DialogContent>
+    </Dialog>
+  ),
+  play: async () => {
+    await phoneScreen(390, 844);
+    const frame = await waitFor(() => slot('report-sheet-frame'));
+    await settled(frame);
+    // Nothing in it is laid out past its foot, so there is nowhere for it to go.
+    await expect(frame.scrollHeight).toBeLessThanOrEqual(frame.clientHeight);
+    slot('the-end').scrollIntoView({ block: 'end' });
+    await expect(slot('sheet-column').scrollTop).toBeGreaterThan(0);
+    await expect(frame.scrollTop).toBe(0);
+    // And it wouldn't, were something to be.
+    const stray = document.createElement('div');
+    stray.style.cssText = 'position: absolute; top: 300vh; height: 1px; width: 1px';
+    frame.append(stray);
+    stray.scrollIntoView();
+    await expect(frame.scrollTop).toBe(0);
+    stray.remove();
+  },
+};
+
+const KEPT: Tile = {
+  photo: { id: 'ph', fullUri: '', thumbUri: '', placeOnMap: false },
+  reportId: 'r0',
+  n: 1,
+  preview: null,
+  kept: true,
+  withheld: false,
+};
+const removed = fn();
+const tile = () => <PhotoTile tile={KEPT} many={false} editing onRemove={removed} menu={null} />;
+
+/** Editing a post: a photo's Remove shows without a hover, which a finger hasn't got (D16). */
+export const RemovingAPhoto: Story = {
+  render: tile,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const remove = within(canvasElement).getByRole('button', { name: 'Remove this photo' });
+    await waitFor(() => expect(getComputedStyle(remove).opacity).toBe('1'));
+    await reachable(remove);
+    await expect(remove.getBoundingClientRect().width).toBeGreaterThanOrEqual(28);
+  },
+};
+/** With a mouse it waits for one, as before. */
+export const RemovingAPhotoWithAMouse: Story = {
+  render: tile,
+  play: async ({ canvasElement }) => {
+    const remove = within(canvasElement).getByRole('button', { name: 'Remove this photo' });
+    await expect(getComputedStyle(remove).opacity).toBe('0');
+    await expect(remove.getBoundingClientRect().width).toBe(16);
+  },
+};
+
+/** *Quick start*: the search is up where it can be used at once, and Tab meets the cards as they're seen. */
+export const QuickStart: Story = {
+  render: () => (
+    <div data-phone className="flex h-screen flex-col overflow-y-auto">
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled={false}
+        photosBusy={false}
+        onPhotos={fn()}
+        search={<input type="search" aria-label="Find a lake by name" />}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const cards = () => within(canvasElement).getAllByRole('region');
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName('From a search'));
+    await expect(cards().map((c) => c.getAttribute('aria-label'))).toEqual([
+      'From a search',
+      'From your devices',
+      'From your photos',
+    ]);
+    const boxes = cards().map((c) => c.getBoundingClientRect());
+    for (const [i, box] of boxes.entries()) {
+      if (i > 0) await expect(box.top).toBeGreaterThan(must(boxes[i - 1]).bottom);
+    }
+    await reachable(within(canvasElement).getByRole('searchbox', { name: 'Find a lake by name' }));
+    await noSideways();
+  },
+};
+
+const TWO = [
+  { id: 'a', preview: null },
+  { id: 'b', preview: null },
+];
+/** Photos that named no lake: the card they were added from says they're in, and leads to the search. */
+export const QuickStartWithPhotos: Story = {
+  render: () => (
+    <div data-phone className="flex h-screen flex-col overflow-y-auto">
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled={false}
+        photosBusy={false}
+        photosAdded={[...TWO, ...TWO.map((p) => ({ ...p, id: `${p.id}2` }))]}
+        onPhotos={fn()}
+        search={
+          <input type="search" aria-label="Find a lake by name" data-attr="which-lake-search" />
+        }
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const next = await waitFor(() => attr('which-lake-photos-next'));
+    const card = must(next.closest<HTMLElement>('section'));
+    await expect(within(card).getByRole('status')).toHaveTextContent('4 photos added');
+    await expect(slot('photos-added').getBoundingClientRect().right).toBeLessThanOrEqual(
+      card.getBoundingClientRect().right,
+    );
+    next.scrollIntoView({ block: 'center' });
+    await reachable(next);
+    await expect(next.getBoundingClientRect().height).toBeGreaterThanOrEqual(FINGER);
+    await noSideways();
+    await userEvent.click(next);
+    const field = within(canvasElement).getByRole('searchbox', { name: 'Find a lake by name' });
+    await expect(field).toHaveFocus();
+    await reachable(field);
+  },
+};
+
+const SOMEWHERE = { lat: 43.62, lng: -72.15 };
+/** Two corners down, on a phone on its side: what to do is all there, and so are the ways to do it. */
+export const DrawingAHazardOnItsSide: Story = {
+  render: () => (
+    <div className="h-svh">
+      <HazardSheetChrome
+        name="Mascoma Lake"
+        placing
+        onClose={fn()}
+        map={
+          <MapModeBar mode="Drawing an area" step="3 corners" className={PHONE_MODE_BAR}>
+            Tap the next corner, or Done
+          </MapModeBar>
+        }
+      >
+        <HazardFlowView
+          draft={applyAreaCorners(
+            chooseDrawKind(chooseType(startDraft('b0', true), 'thin_ice'), 'area'),
+            [SOMEWHERE, { ...SOMEWHERE, lat: 43.63 }],
+          )}
+          photos={[]}
+          lostPhotos={0}
+          nudge={null}
+          error={null}
+          submitting={false}
+          onChooseType={fn()}
+          onClearType={fn()}
+          onChooseDrawKind={fn()}
+          onStopPlacing={fn()}
+          onUndo={fn()}
+          onFlipShore={fn()}
+          onResize={fn()}
+          onNoteChange={fn()}
+          onAddPhotos={fn()}
+          onRemovePhoto={fn()}
+          onConfirmNearby={fn()}
+          onFileDistinct={fn()}
+          onPost={fn()}
+          onCancel={fn()}
+        />
+      </HazardSheetChrome>
+    </div>
+  ),
+  play: async () => {
+    await phoneScreen(844, 390);
+    const line = slot('map-mode-bar-line');
+    await waitFor(() => expect(line.getBoundingClientRect().height).toBeLessThan(30));
+    await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
+    await reachable(line);
+    for (const name of ['hazard-undo', 'hazard-done']) await reachable(attr(name));
+  },
+};
+
+/** The questions between the sheet's top and its foot, `gapAt` of them asked and folded away. */
+function Refused({ phone, gapAt }: { phone: boolean; gapAt: number }) {
+  const [refused, setRefused] = useState(false);
+  const column = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refused && column.current !== null) return goToFirstGap(column.current);
+  }, [refused]);
+  const questions = (
+    <div className="px-(--space-4)">
+      <div className="h-60" />
+      {Array.from({ length: 10 }, (_, i) => `Question ${i + 1}`).map((label, i) => (
+        <SheetPanel
+          key={label}
+          label={label}
+          summary=""
+          collapsed={!(refused && i === gapAt)}
+          gap={refused && i === gapAt}
+          onToggle={fn()}
+        >
+          <div className="h-30" />
+        </SheetPanel>
+      ))}
+    </div>
+  );
+  const foot = (
+    <SheetFoot
+      meter={null}
+      editing={false}
+      sharing={false}
+      sent={false}
+      posting={false}
+      offline={false}
+      message={refused ? 'Before this can post, add when you got off the ice.' : null}
+      onCancel={fn()}
+      onPost={() => setRefused(true)}
+    />
+  );
+  return (
+    <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
+      <div className="h-13 shrink-0" />
+      <div ref={column} data-slot="sheet-column" className={SHEET_COLUMN}>
+        <div className="flex min-h-0 flex-1 flex-col in-data-phone:min-h-fit">
+          <div
+            data-scrolls={phone ? undefined : ''}
+            className="min-h-0 flex-1 overflow-y-auto in-data-phone:overflow-visible"
+          >
+            {questions}
+          </div>
+          {foot}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * *Post* with an answer missing, pressed from the end of the sheet: the question is up, open, and
+ * clear of the top and the foot — the last one too, which has nothing under it until it's open.
+ */
+function refusedStory(phone: boolean, size: [number, number], gapAt: number): Story {
+  return {
+    render: () => <Refused phone={phone} gapAt={gapAt} />,
+    play: async ({ canvasElement }) => {
+      await phoneScreen(...size);
+      const scroller = () => (phone ? slot('sheet-column') : inside(document, '[data-scrolls]'));
+      await waitFor(() => expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight));
+      scroller().scrollTop = scroller().scrollHeight;
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Post' }));
+      const row = () =>
+        within(canvasElement).getByRole('button', { name: `Question ${gapAt + 1} Needed` });
+      const answers = () =>
+        inside(must(row().closest('[data-gap]')), '[data-slot="collapsible-content"]');
+      await expect(row()).toHaveFocus();
+      await waitFor(() => expect(answers().getBoundingClientRect().height).toBeGreaterThan(130));
+      await waitFor(async () => {
+        const top = scroller().getBoundingClientRect().top;
+        await expect(row().getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+        await expect(answers().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          slot('sheet-foot').getBoundingClientRect().top,
+        );
+      });
+      await reachable(row());
+    },
+  };
+}
+export const PostNeedsAnAnswer = refusedStory(true, [320, 568], 3);
+export const PostNeedsTheLastAnswer = refusedStory(true, [320, 568], 9);
+export const PostNeedsAnAnswerOnALaptop = refusedStory(false, [1024, 500], 3);
+export const PostNeedsTheLastAnswerOnALaptop = refusedStory(false, [1024, 500], 9);

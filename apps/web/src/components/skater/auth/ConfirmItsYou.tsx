@@ -78,7 +78,7 @@ const BODY = 'gap-[1.375rem] pt-[1.375rem] pb-[0.375rem]';
  *   the caller hears Clerk's own cancel error, which every Settings flow already takes quietly.
  * - **Keyboard and readers** as the sign-in card: focus goes to the code's first slot as the code
  *   goes out, the slots are named *Code*, paste and the phone's one-time-code autofill fill all six,
- *   and Enter checks a full code.
+ *   and the sixth digit checks the code by itself, as at sign-in.
  */
 export function ConfirmItsYouDialog({
   request,
@@ -198,7 +198,7 @@ export function ConfirmFlow({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: on each way, and each request to refocus
   useEffect(() => {
-    if (isCode(way)) focusCodeField(codeRef.current);
+    if (isCode(way)) focusCodeField(codeRef.current, code !== '' && code === refused);
     else if (way?.kind === 'passkey') passkeyRef.current?.focus();
   }, [way, focusTick]);
 
@@ -480,6 +480,7 @@ export function ConfirmFlow({
                 value={code}
                 disabled={busy === 'verify' || busy === 'finish'}
                 need={failure !== null ? FAILURE_COPY[failure] : null}
+                refused={refused}
                 onValueChange={(next) => {
                   setCode(next);
                   if (next !== refused) setFailure(null);

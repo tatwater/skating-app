@@ -441,7 +441,13 @@ function StripDemo() {
       >
         {/* The form's own width inside the sheet, where three tiles and the add button fill a row. */}
         <div className="w-[26.25rem] max-w-full p-(--space-6)">
-          <SheetWords post={post} ordered={post.reports} editing={false} activeReport={report} />
+          <SheetWords
+            post={post}
+            ordered={post.reports}
+            editing={false}
+            activeReport={report}
+            timeZone="UTC"
+          />
         </div>
       </SheetSlotsProvider>
     </ConvexProviderWithAuth>

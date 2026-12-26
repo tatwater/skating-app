@@ -56,6 +56,8 @@ describe('BootScreen', () => {
       'aria-busy',
       'true',
     );
+    // A phone has no such list: there it holds the bare map's place.
+    expect(screen.getByRole('complementary').closest('.max-md\\:hidden')).not.toBeNull();
   });
 
   it("draws the lake sidebar's own skeleton when one is chosen", () => {

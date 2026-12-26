@@ -1,0 +1,242 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+  useRouterState,
+} from '@tanstack/react-router';
+import { act, render, waitFor } from '@testing-library/react';
+import { useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { LatestFrame } from '@/components/skater/latest/LatestFrame';
+import { SkaterFrame } from '@/components/skater/SkaterFrame';
+
+import { GIVE_UP_MS, keepPagePlaces, SETTLED_MS } from './pageScroll';
+
+/**
+ * Through the real router, restoring scroll as the app has it do, over the app's own frame. The feed
+ * is what a page streams in: it's drawn when the test says its data has come.
+ */
+let arrived = true;
+const watchers = new Set<() => void>();
+const feedArrives = (next: boolean) =>
+  act(async () => {
+    arrived = next;
+    for (const tell of watchers) tell();
+  });
+
+function Latest() {
+  const drawn = useSyncExternalStore(
+    (tell) => {
+      watchers.add(tell);
+      return () => watchers.delete(tell);
+    },
+    () => arrived,
+  );
+  return drawn ? <div data-testid="feed" data-scroll-restoration-id="latest-feed" /> : null;
+}
+
+/** Latest's own columns, whose feed lists what `?q=` asks for. */
+function Listing() {
+  const q = useRouterState({ select: (s) => (s.location.search as { q?: string }).q });
+  return <LatestFrame filters="Filters" aside="Wanted" feed="Posts" listing={q ? `q=${q}` : ''} />;
+}
+
+/** The slow page's data, held until the test lets it go. */
+let letSlowIn = () => {};
+
+function app() {
+  const root = createRootRoute({
+    component: function Frame() {
+      const page = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
+      return (
+        <SkaterFrame topBar={null} page={page}>
+          <Outlet />
+        </SkaterFrame>
+      );
+    },
+  });
+  const page = (path: string, component: () => React.ReactNode, loader?: () => Promise<void>) =>
+    createRoute({ getParentRoute: () => root, path, component, loader });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      page('/latest', Latest),
+      page('/about', () => <p>About</p>),
+      page('/listing', Listing),
+      // A card on its own address, with the page it was opened from drawn again behind it.
+      page('/report', () => (
+        <section>
+          <Latest />
+        </section>
+      )),
+      page(
+        '/slow',
+        () => <p>Slow</p>,
+        () =>
+          new Promise<void>((done) => {
+            letSlowIn = done;
+          }),
+      ),
+    ]),
+    history: createMemoryHistory({ initialEntries: ['/latest'] }),
+    scrollRestoration: true,
+    defaultPendingMs: 60_000,
+  });
+  const stop = keepPagePlaces(router);
+  return { router, stop };
+}
+
+let current: ReturnType<typeof app>;
+const main = () => document.querySelector('main') as HTMLElement;
+const feed = () => document.querySelector<HTMLElement>('[data-testid="feed"]');
+
+/** The skater scrolls: the browser says so, which is how the router knows. */
+function scroll(el: HTMLElement | null, top: number) {
+  if (el === null) throw new Error('nothing to scroll');
+  el.dispatchEvent(new Event('wheel', { bubbles: true }));
+  el.scrollTop = top;
+  el.dispatchEvent(new Event('scroll'));
+}
+const go = async (href: string) => {
+  await act(async () => current.router.history.push(href));
+  await waitFor(() => expect(current.router.state.status).toBe('idle'));
+};
+const step = async (by: number) => {
+  await act(async () => current.router.history.go(by));
+  await waitFor(() => expect(current.router.state.status).toBe('idle'));
+};
+
+beforeEach(async () => {
+  arrived = true;
+  sessionStorage.clear();
+  vi.stubGlobal('scrollTo', vi.fn());
+  current = app();
+  render(<RouterProvider router={current.router as never} />);
+  await waitFor(() => expect(feed()).not.toBeNull());
+});
+afterEach(() => {
+  current.stop();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('a page’s place', () => {
+  it('starts at the top when it’s opened, and is where it was on Back and Forward', async () => {
+    scroll(main(), 118);
+    await go('/about');
+    expect(main().scrollTop).toBe(0);
+    scroll(main(), 300);
+    await step(-1);
+    expect(main().scrollTop).toBe(118);
+    await step(1);
+    expect(main().scrollTop).toBe(300);
+  });
+
+  it('is kept by an overlay’s entry, a search param, and the way back from each', async () => {
+    scroll(main(), 118);
+    scroll(feed(), 700);
+    const holds = () => expect([main().scrollTop, feed()?.scrollTop]).toEqual([118, 700]);
+    await act(async () =>
+      current.router.history.push('/latest', { overlayEntry: 'chrome' } as never),
+    );
+    holds();
+    await step(-1);
+    holds();
+    await go('/latest?report=r1');
+    holds();
+    await go('/latest?report=r1&post=new');
+    holds();
+    await step(-2);
+    holds();
+  });
+
+  it('is the list’s own: a search starts at its top, and Back finds the last list where it was', async () => {
+    await go('/listing');
+    const list = () => document.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]');
+    scroll(list(), 700);
+    // Something else in the address lists the same posts, and moves nothing.
+    await go('/listing?report=r1');
+    expect(list()?.scrollTop).toBe(700);
+    await go('/listing?q=ice');
+    expect(list()?.scrollTop).toBe(0);
+    scroll(list(), 250);
+    await go('/listing?q=snow');
+    expect(list()?.scrollTop).toBe(0);
+    await step(-1);
+    expect(list()?.scrollTop).toBe(250);
+    await step(-1);
+    expect(list()?.scrollTop).toBe(700);
+  });
+
+  it('stays put while the next page is still loading', async () => {
+    scroll(main(), 118);
+    await act(async () => current.router.history.push('/slow'));
+    expect(current.router.state.location.pathname).toBe('/slow');
+    expect(main().scrollTop).toBe(118);
+    await act(async () => letSlowIn());
+    await waitFor(() => expect(document.body).toHaveTextContent('Slow'));
+    expect(main().scrollTop).toBe(0);
+  });
+
+  it('is found again when what it scrolls arrives after the page has drawn', async () => {
+    scroll(feed(), 700);
+    await go('/about');
+    arrived = false;
+    await step(-1);
+    expect(feed()).toBeNull();
+    await feedArrives(true);
+    await waitFor(() => expect(feed()?.scrollTop).toBe(700));
+  });
+
+  it('is kept behind a card opened from it, which draws the page again', async () => {
+    scroll(feed(), 700);
+    arrived = false;
+    await go('/report');
+    expect(feed()).toBeNull();
+    await feedArrives(true);
+    await waitFor(() => expect(feed()?.scrollTop).toBe(700));
+  });
+
+  it('isn’t lost by leaving before the page has filled', async () => {
+    scroll(feed(), 700);
+    await go('/about');
+    arrived = false;
+    await step(-1);
+    await step(1);
+    await step(-1);
+    await feedArrives(true);
+    await waitFor(() => expect(feed()?.scrollTop).toBe(700));
+  });
+
+  it('is the skater’s once they move it, however much is still to come', async () => {
+    scroll(main(), 118);
+    await go('/about');
+    await step(-1);
+    scroll(main(), 40);
+    await feedArrives(false);
+    await feedArrives(true);
+    expect(main().scrollTop).toBe(40);
+  });
+
+  it.each([
+    ['once nothing new has been drawn for a while', SETTLED_MS],
+    ['after long enough, though the page never settles', GIVE_UP_MS],
+  ])('is let go %s', async (_, ms) => {
+    scroll(main(), 118);
+    await go('/about');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => current.router.history.back());
+    await act(async () => {});
+    expect(main().scrollTop).toBe(118);
+    for (let t = 0; t < ms; t += SETTLED_MS / 2) {
+      if (ms === GIVE_UP_MS) await feedArrives(!arrived);
+      await act(async () => vi.advanceTimersByTime(SETTLED_MS / 2));
+    }
+    main().scrollTop = 0;
+    await feedArrives(!arrived);
+    expect(main().scrollTop).toBe(0);
+  });
+});

@@ -1186,6 +1186,51 @@ so there is no Garmin connection to restore, before the lake or after.
 core's `caretLabel` — the settled caret's own rule, in the lake's zone — in a fixed box of tabular
 figures; each caret is a slider with arrow, page and Home/End steps and an `aria-valuetext`.
 
+### 8.10 The phone round: everything a laptop does, on a phone (D507)
+
+The founder (2026-12-25), before advertising the web app to the whole community: a phone must show and
+do everything a laptop can, on every skater page. Staff pages were out of scope. Agents walked each route
+in Playwright from 320 to 1440 px wide, in Chromium and in WebKit, comparing what each width shows and
+lets a person do; others fixed what they found; fresh ones, who had seen none of it, tested again.
+
+**What was out of reach, and is built:** marking a place on the map while writing a report (`PlacingFrame`,
+a full-screen map, where the sheet used to say "on a wider screen"), a put-in or lot, and a photo's spot;
+drawing and adjusting a hazard by touch; the winter and summer imagery; Settings, now a list whose sections
+are pages; reading a card with its spot still on the map above it.
+
+**What a phone changes everywhere.** Touch sizes come from tokens, on the skater's pages only: 44 px
+buttons, 16 px text in fields, so iOS doesn't zoom in. A phone on its side counts as one, by its height and
+its pointer. Back closes what is open before it leaves a page: every kit overlay shares one history entry (`lib/backStack.ts`). Popups, dialogs
+and toasts keep clear of the tab bar.
+
+**The founder's calls on the day:** no list of lakes in view on a phone (filters will take its place); New
+report starts with search, then devices, then photos on a phone; New report fills in the lake being looked
+at, at every width, and a draft already begun wins; photos open full screen in a viewer rather than a tab.
+
+**Bugs it found on a laptop too:** a card's Flag and Delete dialogs opened under the map; a photo with a
+place could be put on the wrong lake; a hazard page drew itself again without end; a lake id that names no
+lake crashed New report, and a stored draft holding one crashed it on every load; and *Remove* was drawn on
+everyone's launch photos, over the middle of the picture. The last round of testers found four more: Back
+while drawing a hazard area crashed the app; *Add a report* on one lake opened an unfinished report about
+another without a word; a hazard begun inside a report and never posted left no sign that it hadn't gone;
+and photos taken at another lake joined the report that was open and set its end time, on a phone.
+
+The last tester's walk found three more, at every width: search filled its page with inactive namesakes
+before it ranked the active lakes (now read apart, from the library's rows, `activeBodiesNamed`); a report
+with no title or story said no day; and no date said its year, so last winter's *Dec 24* read as
+yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails too).
+
+**Words typed and not sent** (a comment, a support message, feedback, a lake request's note) are kept in memory for the tab, for
+the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
+
+**Known and left:** the same draft open in two tabs keeps only the last one's words; a hazard or a put-in
+can be placed off the lake, since neither the page nor the server measures it; and Chromium can, about once
+in sixty random runs of presses, leave the address on another page than the screen (an address replaced
+within a few milliseconds of a Back).
+
+**Only a real phone can prove:** the keyboard over a field, autofill of an emailed code, swipe-back, pinch
+in the photo viewer, and Google and Apple's own sign-in pages.
+
 ---
 
 ## 9. The onboarding and the season check (added 2026-11-24)

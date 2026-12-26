@@ -4,7 +4,6 @@ import {
   type BountyDetail,
   bountyCards,
   dayKicker,
-  expiresLabel,
   plural,
   profileSubLine,
   shortDay,
@@ -21,20 +20,14 @@ describe('dates', () => {
     expect(dayKicker(NOW - 3 * DAY, NOW)).toBe('Wednesday');
     expect(dayKicker(NOW - 7 * DAY, NOW)).toBe('January 9');
     expect(dayKicker(NOW + 2 * DAY, NOW)).toBe('January 18');
+    expect(dayKicker(NOW - 366 * DAY, NOW)).toBe('January 15, 2026');
     expect(dayKicker(Date.UTC(2027, 0, 16, 9), Date.UTC(2027, 0, 16, 18), 'UTC')).toBe('Today');
   });
 
   it('formats short days', () => {
-    expect(shortDay(new Date(2026, 11, 28).getTime())).toBe('Dec 28');
-    expect(shortDay(Date.UTC(2026, 11, 28, 12), 'UTC')).toBe('Dec 28');
-  });
-
-  it('counts down an expiry in days, then hours', () => {
-    expect(expiresLabel(NOW + 5 * DAY, NOW)).toBe('Expires in 5 days');
-    expect(expiresLabel(NOW + DAY + 1, NOW)).toBe('Expires in 1 day');
-    expect(expiresLabel(NOW + 3 * 3_600_000, NOW)).toBe('Expires in 3 hours');
-    expect(expiresLabel(NOW + 60_000, NOW)).toBe('Expires in 1 hour');
-    expect(expiresLabel(NOW - 1, NOW)).toBe('Expiring');
+    expect(shortDay(new Date(2026, 11, 28).getTime(), NOW)).toBe('Dec 28');
+    expect(shortDay(Date.UTC(2026, 11, 28, 12), NOW, 'UTC')).toBe('Dec 28');
+    expect(shortDay(Date.UTC(2025, 11, 28, 12), NOW, 'UTC')).toBe('Dec 28, 2025');
   });
 
   it('pluralizes', () => {

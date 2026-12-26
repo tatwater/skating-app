@@ -7,7 +7,8 @@
  *   the water — named for the landmark it lands near (`whereClickOnWater`).
  * - **put-in** (5.15): a launch or lot within reach of the click wins (snap), else the shore takes
  *   it as *somewhere else*.
- * - **place**: a photo's spot is the click.
+ * - **lot**: the lot within reach of the press, or nothing.
+ * - **place**: a photo's spot is the click. **look** takes none.
  *
  * The map is the pointer's shortcut; every launch, bay and sector here is also a chip beside it.
  */
@@ -29,23 +30,27 @@ import { patchWhere } from './WherePicker';
 /** How near a launch a click has to land to choose it, px — the old silhouette's reach. */
 export const PIN_SNAP_PX = 14;
 
+/** The same under a finger, which covers what it presses. */
+export const PIN_SNAP_TOUCH_PX = 22;
+
 /** The ring around the lake's origin for this frame, or `null` when it can't fit. */
 export function instrumentRing(projection: Projection, origin: LatLng | null): CompassRing | null {
   if (origin === null) return null;
   return compassRing(projection, origin, { labelOffset: 16 });
 }
 
-/** The nearest pin within `PIN_SNAP_PX` of a screen point, or `null`. */
+/** The nearest pin within `reach` px of a screen point, or `null`. */
 export function snapPin(
   pins: readonly InstrumentPin[],
   projection: Pick<Projection, 'toXY'>,
   xy: [number, number],
+  reach = PIN_SNAP_PX,
 ): InstrumentPin | null {
   let best: { pin: InstrumentPin; d: number } | null = null;
   for (const pin of pins) {
     const [x, y] = projection.toXY([pin.coord.lng, pin.coord.lat]);
     const d = Math.hypot(x - xy[0], y - xy[1]);
-    if (d <= PIN_SNAP_PX && (best === null || d < best.d)) best = { pin, d };
+    if (d <= reach && (best === null || d < best.d)) best = { pin, d };
   }
   return best?.pin ?? null;
 }
@@ -56,6 +61,8 @@ export interface PickContext {
   origin: LatLng | null;
   pins: readonly InstrumentPin[];
   landmarks: readonly SheetLandmark[];
+  /** How near a pin a press has to land to mean it, px: more under a finger. */
+  reach?: number;
 }
 
 /** Feed one click to the open mode. A click with no mode open is nobody's. */
@@ -78,10 +85,16 @@ export function pickOnInstrument(mode: ConsoleMode | null, coord: LatLng, ctx: P
     return;
   }
   if (mode.kind === 'putIn') {
-    const pin = ctx.projection && xy ? snapPin(ctx.pins, ctx.projection, xy) : null;
+    const pin = ctx.projection && xy ? snapPin(ctx.pins, ctx.projection, xy, ctx.reach) : null;
     if (pin) mode.onPickPin(pin.id, pin.kind);
     else mode.onPickShore(coord);
     return;
   }
-  mode.onPlace(coord);
+  if (mode.kind === 'lot') {
+    // A press that misses every lot says nothing: unlike a put-in, a lot is one the lake lists.
+    const pin = ctx.projection && xy ? snapPin(ctx.pins, ctx.projection, xy, ctx.reach) : null;
+    if (pin?.kind === 'parking') mode.onPickPin(pin.id);
+    return;
+  }
+  if (mode.kind === 'place') mode.onPlace(coord);
 }

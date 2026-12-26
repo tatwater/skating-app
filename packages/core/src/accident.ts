@@ -16,7 +16,7 @@
 
 import { possessive } from './profile';
 import type { HazardType } from './types';
-import { dayKeyIn } from './zonedTime';
+import { dayKeyIn, yearIfOld } from './zonedTime';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -387,11 +387,20 @@ export const accidentLead = (who: readonly AccidentWho[], firstName: string): st
 const parts = (ms: number, timeZone: string, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('en-US', { timeZone, ...options }).format(ms);
 
-/** `Saturday`, or `Sat, Jan 9` once a weekday alone could be two of them. */
+/** `Sat, Jan 9`, or `Sat, Jan 9, 2027` once that could be two winters'. */
+const dateWords = (ms: number, timeZone: string, now: number): string =>
+  parts(ms, timeZone, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...yearIfOld(ms, now, timeZone),
+  });
+
+/** `Saturday`, or its date once a weekday alone could be two of them. */
 function dayWords(ms: number, timeZone: string, now: number): string {
   return now - ms < 6 * DAY
     ? parts(ms, timeZone, { weekday: 'long' })
-    : parts(ms, timeZone, { weekday: 'short', month: 'short', day: 'numeric' });
+    : dateWords(ms, timeZone, now);
 }
 
 /** Someone's account of a time is loose, so it is said to the quarter hour: `around noon`, `around 2:15 PM`. */
@@ -441,9 +450,8 @@ export function endIsAccidentTime(report: {
 }
 
 /** On the pin itself, which outlives the week: always the date. */
-export function accidentPinLine(wentThroughAt: number, timeZone: string): string {
-  const day = parts(wentThroughAt, timeZone, { weekday: 'short', month: 'short', day: 'numeric' });
-  return `Someone went through the ice here on ${day}.`;
+export function accidentPinLine(wentThroughAt: number, timeZone: string, now: number): string {
+  return `Someone went through the ice here on ${dateWords(wentThroughAt, timeZone, now)}.`;
 }
 
 export interface AccidentRow {
@@ -507,8 +515,8 @@ export function accidentRevisionLine(accident: Accident): string {
 }
 
 /** `Rescue details added Jan 11`, in place of marking the report *Edited*. */
-export const rescueAddedLine = (updatedAt: number, timeZone: string): string =>
-  `Rescue details added ${parts(updatedAt, timeZone, { month: 'short', day: 'numeric' })}`;
+export const rescueAddedLine = (updatedAt: number, timeZone: string, now: number): string =>
+  `Rescue details added ${parts(updatedAt, timeZone, { month: 'short', day: 'numeric', ...yearIfOld(updatedAt, now, timeZone) })}`;
 
 /** The last line of the email's block: rescue details added later never reach the list. */
 export const accidentEmailFoot = (firstName: string): string =>

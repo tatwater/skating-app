@@ -19,6 +19,7 @@ import { useEffect, useMemo } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { isLake, type LakeRead, useLakeReads } from './useLakeReads';
 
 /** A known launch or lot, as the picker and the map want it. */
 export interface SheetAccessPoint {
@@ -57,18 +58,18 @@ export interface SheetBody {
   timeZone: string;
 }
 
+const NO_LAKE: string[] = [];
+
 /**
  * Everything one Report panel needs of its body: the outline, the bays, the landmarks, the launches
  * and lots, the live hazards, the recent cards. The web twin of mobile's `useSheetBody` — same shape, from the
  * same queries, minus the offline caches a browser has no equivalent of. A body-less sheet (a Post
- * whose lake has not been picked yet) gets `null`.
+ * whose lake has not been picked yet) gets `null`; an id that is no lake's, a lake with nothing on it.
  */
 export function useSheetBody(waterBodyId: string | undefined): SheetBody | null {
-  const skip = waterBodyId === undefined;
-  const bodyResult = useQuery(
-    api.waterBodies.get,
-    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
-  );
+  const reads = useLakeReads(waterBodyId === undefined ? NO_LAKE : [waterBodyId]);
+  const bodyResult: LakeRead = waterBodyId === undefined ? undefined : reads[waterBodyId];
+  const skip = !isLake(bodyResult);
   // The lake's own zone (D478), from its own query: only the sheet subscribes, never a lake page.
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
@@ -98,7 +99,8 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
 
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
-    const body = bodyResult?.available ? bodyResult.body : null;
+    const body =
+      bodyResult && !(bodyResult instanceof Error) && bodyResult.available ? bodyResult.body : null;
     const polygon = (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ?? null;
     const interior = (body?.interiorPoint ?? undefined) as LatLng | undefined;
     const frame = polygon ? sectorFrame(polygon, interior) : null;

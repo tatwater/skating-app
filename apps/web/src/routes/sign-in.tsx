@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ChipLink } from '../components/skater/auth/ChipLink';
+import { EarlyPress } from '../components/skater/auth/earlyPress';
 import { SignInFlow } from '../components/skater/auth/SignInFlow';
 import { SystemStage } from '../components/skater/auth/SystemStage';
 
@@ -11,10 +12,16 @@ export const Route = createFileRoute('/sign-in')({ component: SignInPage });
 
 function SignInPage() {
   return (
-    <SystemStage corner={<ChipLink link={<Link to="/about" />}>About Gli</ChipLink>}>
-      <SignInFlow
-        otherLink={<ChipLink link={<Link to="/sign-up" />}>Create an account</ChipLink>}
-      />
-    </SystemStage>
+    <>
+      <EarlyPress />
+      <SystemStage
+        home={<Link to="/" />}
+        corner={<ChipLink link={<Link to="/about" />}>About Gli</ChipLink>}
+      >
+        <SignInFlow
+          otherLink={<ChipLink link={<Link to="/sign-up" />}>Create an account</ChipLink>}
+        />
+      </SystemStage>
+    </>
   );
 }

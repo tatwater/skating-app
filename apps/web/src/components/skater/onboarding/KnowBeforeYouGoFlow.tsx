@@ -311,10 +311,11 @@ export function SeasonCard({
         {rows.map((row) => (
           <div
             key={row.label}
-            className="flex min-h-[2.875rem] items-center gap-3 border-0 border-line border-b border-solid text-[0.90625rem] text-fg1 last:border-b-0"
+            // The narrowest phones haven’t the width for both: each value goes under its label.
+            className="flex min-h-[2.875rem] items-center gap-3 border-0 border-line border-b border-solid text-[0.90625rem] text-fg1 last:border-b-0 @max-[24rem]/entry:flex-col @max-[24rem]/entry:items-start @max-[24rem]/entry:gap-1 @max-[24rem]/entry:py-2.5"
           >
             <dt>{row.label}</dt>
-            <dd className="m-0 ml-auto whitespace-nowrap font-(family-name:--family-mono) font-medium text-[0.75rem] text-fg leading-none">
+            <dd className="m-0 ml-auto whitespace-nowrap font-(family-name:--family-mono) font-medium text-[0.75rem] text-fg leading-none @max-[24rem]/entry:ml-0 @max-[24rem]/entry:whitespace-normal @max-[24rem]/entry:leading-snug">
               {row.value}
             </dd>
           </div>

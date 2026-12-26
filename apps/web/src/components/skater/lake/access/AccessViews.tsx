@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { Button, buttonVariants } from '@/components/kit/button';
 import { Field, FieldLabel } from '@/components/kit/input';
+import { PhotoThumbButton, PhotoViewer } from '@/components/kit/photo-viewer';
 import {
   Popover,
   PopoverClose,
@@ -41,6 +42,7 @@ import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { cn } from '@/lib/utils';
 
+import { usePhotoViewer } from '../../usePhotoViewer';
 import { TermList } from '../AboutTab';
 import type {
   AccessAlertModel,
@@ -210,11 +212,21 @@ export function AccessAlertBox({
 export interface AccessPhotoModel {
   id: string;
   thumbUrl: string | null;
+  /** The full photo; `null` when only its thumbnail is left. */
+  url: string | null;
+  /** The server would let this viewer take it down: their own, or any for a moderator. */
+  canRemove: boolean;
 }
 
 /**
+ * A photo's tile, and *Add*'s. Big enough to tell one dirt road from another, and for a press on the
+ * photo to land on the photo: *Remove* takes a press well outside its corner, and asks nothing.
+ */
+const TILE = 'h-21 w-28';
+
+/**
  * Photos of a launch — "is this the right dirt road?" Infrastructure, not conditions, so they
- * outlive the season. The Add tile picks files; up to {@link MAX_ACCESS_PHOTOS} per access point.
+ * outlive the season. One opens full size, under the launch's own name. The Add tile picks files; up to {@link MAX_ACCESS_PHOTOS} per access point.
  */
 export function AccessPhotoStrip({
   name,
@@ -233,33 +245,50 @@ export function AccessPhotoStrip({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const room = photos.length < MAX_ACCESS_PHOTOS;
+  // One whose thumbnail file is gone has nothing to press, so it isn't counted; it can be removed.
+  const shown = photos.flatMap((photo) =>
+    photo.thumbUrl === null
+      ? []
+      : [{ id: photo.id, thumb: photo.thumbUrl, src: photo.url ?? photo.thumbUrl, caption: name }],
+  );
+  const { open, viewer } = usePhotoViewer(shown);
   return (
     <div data-slot="access-photos" className="flex flex-col gap-(--space-2)">
-      <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase">
+      <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase max-md:leading-snug">
         Photos — {name}
       </span>
-      <ul className="m-0 flex list-none flex-wrap gap-(--space-1_5) p-0">
-        {photos.map((photo) => (
-          <li
-            key={photo.id}
-            className="relative h-14 w-18 border border-solid border-line bg-raise"
-          >
-            {photo.thumbUrl && (
-              <img src={photo.thumbUrl} alt={`At ${name}`} className="size-full object-cover" />
-            )}
-            {onRemove && (
-              <Button
-                variant="bare"
-                size="icon-xs"
-                aria-label="Remove photo"
-                className="absolute top-0 right-0 bg-panel"
-                onClick={() => onRemove(photo.id)}
-              >
-                <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
-              </Button>
-            )}
-          </li>
-        ))}
+      {/* The gap is as wide as *Remove* reaches, so none of it is over the next photo. */}
+      <ul className="m-0 flex list-none flex-wrap gap-(--space-3) p-0">
+        {photos.map((photo) => {
+          const index = shown.findIndex((s) => s.id === photo.id);
+          const thumb = shown[index];
+          return (
+            <li key={photo.id} className={cn('relative', TILE)}>
+              {thumb ? (
+                <PhotoThumbButton
+                  photo={thumb}
+                  index={index}
+                  count={shown.length}
+                  onOpen={open}
+                  attr="access-photo"
+                />
+              ) : (
+                <div className="size-full border border-solid border-line bg-raise" />
+              )}
+              {onRemove && photo.canRemove && (
+                <Button
+                  variant="bare"
+                  size="icon-xs"
+                  aria-label="Remove photo"
+                  className="absolute top-0 right-0 bg-panel"
+                  onClick={() => onRemove(photo.id)}
+                >
+                  <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+                </Button>
+              )}
+            </li>
+          );
+        })}
         {onAdd && room && (
           <li>
             <button
@@ -269,7 +298,8 @@ export function AccessPhotoStrip({
               disabled={uploading}
               onClick={() => input.current?.click()}
               className={cn(
-                'flex h-14 w-18 cursor-pointer flex-col items-center justify-center gap-(--space-1) rounded-control',
+                TILE,
+                'flex cursor-pointer flex-col items-center justify-center gap-(--space-1) rounded-control',
                 'border border-dashed border-line2 bg-transparent text-fg2 outline-none',
                 'text-kick leading-none font-semibold tracking-label uppercase',
                 'hover:text-fg focus-visible:shadow-focus disabled:cursor-progress',
@@ -293,6 +323,7 @@ export function AccessPhotoStrip({
           </li>
         )}
       </ul>
+      <PhotoViewer photos={shown} {...viewer} />
       {!room && (
         <p className="m-0 text-assist text-fg3">
           {MAX_ACCESS_PHOTOS} photos is the limit for one access point.
@@ -317,7 +348,7 @@ export function DirectionsLink({
   directions: PutInCardModel['directions'];
   onOpen: () => void;
 } & Container) {
-  return (
+  const link = (
     <Tooltip>
       <TooltipTrigger
         render={
@@ -342,6 +373,16 @@ export function DirectionsLink({
       </TooltipTrigger>
       <TooltipContent {...portal(container)}>{directions.tip}</TooltipContent>
     </Tooltip>
+  );
+  if (directions.approximate !== true) return link;
+  return (
+    <div className="flex flex-col gap-(--space-1_5)">
+      {link}
+      {/* Someone is about to drive there: a finger hears this without a hover. */}
+      <p className="m-0 hidden text-assist text-fg3 pointer-coarse:block">
+        The spot is approximate.
+      </p>
+    </div>
   );
 }
 

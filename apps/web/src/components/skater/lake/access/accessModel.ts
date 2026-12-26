@@ -33,6 +33,8 @@ type AccessAlertRow = AccessData['alerts'][number];
 /** How many put-in cards draw at first (the board's six); more come as the list scrolls. */
 export const PUT_INS_PAGE = 6;
 
+const APPROXIMATE_TIP = ' — the spot is approximate';
+
 /** Amenity words, as the old access section said them. */
 export const AMENITY_LABELS: Readonly<Record<string, string>> = {
   toilets: 'Toilets',
@@ -87,6 +89,8 @@ export interface PutInCardModel {
     target: 'parking' | 'put_in';
     label: string;
     tip: string;
+    /** The spot is a best guess: said under the button where there's no hover to read the tip with. */
+    approximate?: true;
   };
 }
 
@@ -136,9 +140,8 @@ export function directionsFor(
     label: toParking ? 'Directions to parking' : 'Directions to the put-in',
     tip: toParking
       ? `Opens ${app} with this put-in’s parking as the destination`
-      : `Opens ${app} with this put-in as the destination${
-          approximate ? ' — the spot is approximate' : ''
-        }`,
+      : `Opens ${app} with this put-in as the destination${approximate ? APPROXIMATE_TIP : ''}`,
+    ...(approximate ? { approximate: true as const } : {}),
   };
 }
 
@@ -264,7 +267,8 @@ export function derivedPutIns(
           href: directionsUrl(m.coord, platform),
           target: 'put_in' as const,
           label: 'Directions to the put-in',
-          tip: `Opens ${app} with this spot as the destination — the spot is approximate`,
+          tip: `Opens ${app} with this spot as the destination${APPROXIMATE_TIP}`,
+          approximate: true as const,
         },
       };
     });

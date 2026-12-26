@@ -11,6 +11,8 @@ import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
+import { PostPhotoHost } from '../cards/PostPhotos';
+import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -157,7 +159,7 @@ export function ProfilePage({
     );
 
   return (
-    <>
+    <PostPhotoHost>
       <ProfileView
         model={model}
         now={now}
@@ -178,7 +180,9 @@ export function ProfilePage({
               onCancel={(id) => {
                 setCanceling(id);
                 cancelBounty({ bountyId: id as Id<'bounties'> })
-                  .catch(() => {})
+                  .catch((error: unknown) =>
+                    toastSaveRefusal(error, 'Your bounty wasn’t canceled. Try again in a moment.'),
+                  )
                   .finally(() => setCanceling(null));
               }}
             />
@@ -228,6 +232,6 @@ export function ProfilePage({
           />
         </>
       )}
-    </>
+    </PostPhotoHost>
   );
 }

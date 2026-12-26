@@ -21,14 +21,22 @@ import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { dayStartOf } from './reportCalendar';
-import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT } from './SheetWords';
+import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
-const h = vi.hoisted(() => ({ capture: vi.fn(), queries: new Map<string, unknown>() }));
+const h = vi.hoisted(() => ({
+  capture: vi.fn(),
+  queries: new Map<string, unknown>(),
+  phone: false,
+}));
+vi.mock('./sheetLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./sheetLayout')>()),
+  useSheetPhone: () => h.phone,
+}));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
 vi.mock('convex/react', () => ({
   // Signed in: the gated reads (B07-2) ask at once.
@@ -49,6 +57,7 @@ beforeEach(() => {
   reloadPage('user_1');
   h.capture.mockReset();
   h.queries.clear();
+  h.phone = false;
 });
 
 describe('DayCalendar (5.6/5.7)', () => {
@@ -95,13 +104,52 @@ describe('DayCalendar (5.6/5.7)', () => {
   });
 });
 
+describe('the title’s hint', () => {
+  const at = (bodyName?: string, ms?: number) => {
+    const report = openPostSheet('body', {}, NOW, () => 'r').reports[0] as SheetReport;
+    const sheet =
+      ms === undefined
+        ? report.sheet
+        : sheetReducer(report.sheet, {
+            type: 'select',
+            field: 'endTime',
+            key: 'chosen',
+            value: { ms, precision: 'minute' },
+          });
+    return { ...report, sheet, ...(bodyName === undefined ? {} : { bodyName }) };
+  };
+
+  it('names the report’s own lake, and its day there once that’s known', () => {
+    expect(titleHint([at('Caspian Lake')], 'America/New_York')).toBe('Title — Caspian Lake');
+    // 11 PM on the 16th there, already the 17th in UTC.
+    const late = Date.UTC(2027, 0, 17, 4);
+    expect(titleHint([at('Caspian Lake', late)], 'America/New_York')).toBe(
+      'Title — Caspian Lake 1/16',
+    );
+  });
+
+  it('names no lake before there is one, nor one of several', () => {
+    const plain = 'Title — the lake and the day';
+    expect(titleHint([at()], 'UTC')).toBe(plain);
+    expect(titleHint([at('Caspian Lake'), at('Goose Pond')], 'UTC')).toBe(plain);
+  });
+});
+
 describe('SheetWords — the words and photos', () => {
   function Connected({ editing = false }: { editing?: boolean }) {
     const post = useSheet();
     if (post === null) return null;
     const first = post.reports[0];
     if (first === undefined) return null;
-    return <SheetWords post={post} ordered={post.reports} editing={editing} activeReport={first} />;
+    return (
+      <SheetWords
+        post={post}
+        ordered={post.reports}
+        editing={editing}
+        activeReport={first}
+        timeZone="UTC"
+      />
+    );
   }
 
   it('writes the title and the story into the Post, and keeps them out of analytics', () => {
@@ -487,12 +535,22 @@ describe('ReportHazardButton — the stacked hazard’s mount point (5.10)', () 
 });
 
 describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
-  function Panel({ sunset, wentIn = false }: { sunset?: number; wentIn?: boolean }) {
+  function Panel({
+    sunset,
+    wentIn = false,
+    lake = 'b1',
+    photoEnd,
+  }: {
+    sunset?: number;
+    wentIn?: boolean;
+    lake?: string | null;
+    photoEnd?: number | null;
+  }) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
       idempotencyKey: 'k1',
       sheet: {
-        ...emptySheet(Date.now(), 'b1'),
+        ...emptySheet(Date.now(), lake ?? undefined),
         collapsed: { ...emptySheet(0).collapsed },
         ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
       },
@@ -518,6 +576,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         gaps={new Set()}
         editing={false}
         timeZone={NH}
+        photoEnd={photoEnd}
       />
     );
   }
@@ -552,6 +611,48 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     coarsePointer();
     render(<Panel wentIn />);
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
+  });
+
+  const ends = () => selectedValues((latest as SheetReport).sheet, 'endTime').map((v) => v.ms);
+
+  it('under a finger, guesses nothing until there is a lake', () => {
+    coarsePointer();
+    render(<Panel lake={null} />);
+    expect(ends()).toEqual([]);
+  });
+
+  it('under a finger, a photo’s own time wins over the guess, and never over the author', () => {
+    coarsePointer();
+    const taken = NOW - 27 * 3_600_000;
+    const { rerender } = render(<Panel />);
+    expect(ends()).toEqual([Math.floor(NOW / 60_000) * 60_000]);
+    rerender(<Panel photoEnd={taken} />);
+    expect(ends()).toEqual([taken]);
+    // Two days of them, and nobody can say.
+    rerender(<Panel photoEnd={null} />);
+    expect(ends()).toEqual([]);
+    rerender(<Panel photoEnd={taken} />);
+    expect(ends()).toEqual([taken]);
+    // Reset puts the chips back rather than the same time again.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(ends()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /· now/ }));
+    const chose = ends();
+    rerender(<Panel photoEnd={taken - 60_000} />);
+    expect(ends()).toEqual(chose);
+  });
+
+  it('the guess goes when the lake turns out to be in the dark', () => {
+    coarsePointer();
+    const { rerender } = render(<Panel />);
+    expect(ends()).toHaveLength(1);
+    rerender(<Panel sunset={NOW - 3 * 3_600_000} />);
+    expect(ends()).toEqual([]);
+  });
+
+  it('on a desk, a photo’s time is left to the author', () => {
+    render(<Panel photoEnd={NOW - 3_600_000} />);
+    expect(ends()).toEqual([]);
   });
 
   it('under a finger, preselects the minute in daylight, and moves the end to the day picked', async () => {
@@ -712,6 +813,30 @@ describe('WhichLakeCards — three ways to a lake', () => {
     expect(within(card).getByRole('textbox', { name: 'Find a lake by name' })).toBeVisible();
     expect(screen.getByText('Activities you recorded on lakes we track')).toBeVisible();
   });
+
+  it('puts the search first on a phone, in the document too, and keeps what it holds across the width', () => {
+    h.phone = true;
+    const cards = () => (
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled={false}
+        photosBusy={false}
+        onPhotos={vi.fn()}
+        search={<input aria-label="Find a lake by name" />}
+      />
+    );
+    const order = () =>
+      screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')?.replace('From ', ''));
+    const { rerender } = render(cards());
+    expect(order()).toEqual(['a search', 'your devices', 'your photos']);
+    const field = screen.getByRole('textbox', { name: 'Find a lake by name' });
+    fireEvent.change(field, { target: { value: 'masc' } });
+    h.phone = false;
+    rerender(cards());
+    expect(order()).toEqual(['your devices', 'your photos', 'a search']);
+    expect(screen.getByRole('textbox', { name: 'Find a lake by name' })).toBe(field);
+    expect(field).toHaveValue('masc');
+  });
 });
 
 describe('WhichLakeCards — the photo drop', () => {
@@ -743,7 +868,15 @@ describe('SheetWords — the rest of the strip', () => {
     const post = useSheet();
     const first = post?.reports[0];
     if (post === null || first === undefined) return null;
-    return <SheetWords post={post} ordered={post.reports} editing={editing} activeReport={first} />;
+    return (
+      <SheetWords
+        post={post}
+        ordered={post.reports}
+        editing={editing}
+        activeReport={first}
+        timeZone="UTC"
+      />
+    );
   }
 
   it('in an edit, adds new photos to the Report and removes one again', async () => {

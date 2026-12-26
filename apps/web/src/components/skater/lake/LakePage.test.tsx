@@ -10,6 +10,11 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 const nav = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock('convex/react', () => convexReact);
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (original) => ({
+  ...(await original<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
+}));
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ history: { push: fakes.push, replace: nav.replace } }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
@@ -256,7 +261,7 @@ describe('the header', () => {
     });
   });
 
-  it('records an unfavorite, and swallows a refused toggle', async () => {
+  it('records an unfavorite, and says a toggle that didn’t save', async () => {
     answer({ 'waterBodyFavorites:isFavorite': true });
     const toggle = vi
       .fn()
@@ -276,6 +281,26 @@ describe('the header', () => {
       fireEvent.click(star);
     });
     expect(fakes.capture).toHaveBeenCalledTimes(3); // opened, tab viewed, unfavorited
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'That didn’t save, so this lake is still in your favorites. Try again in a moment.',
+      tone: 'bad',
+    });
+  });
+
+  it('says a favorite that wasn’t added', async () => {
+    answer();
+    fakes.mutations.set(
+      'waterBodyFavorites:toggle',
+      vi.fn().mockRejectedValue(new Error('offline')),
+    );
+    renderLake();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add this lake to favorites' }));
+    });
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'This lake wasn’t added to your favorites. Try again in a moment.',
+      tone: 'bad',
+    });
   });
 
   it('closes every composer while an account deletion is pending', () => {

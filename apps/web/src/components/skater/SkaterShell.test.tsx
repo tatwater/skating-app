@@ -58,11 +58,13 @@ vi.mock('./phone/PhoneChrome', async () => {
 const phone = vi.hoisted(() => ({ value: false }));
 vi.mock('@/lib/usePhoneLayout', () => ({ useIsPhone: () => phone.value }));
 
+import { useChromeStore } from '@/stores/chromeStore';
 import { NotFoundRoute, SkaterShell, useAppOpenSync } from './SkaterShell';
 
 beforeEach(() => {
   resetFakes();
   phone.value = false;
+  useChromeStore.setState({ overlay: null });
   document.documentElement.removeAttribute('data-surface');
 });
 
@@ -81,6 +83,20 @@ describe('SkaterShell', () => {
     expect(screen.getByText('offline plate')).toBeInTheDocument();
     unmount();
     expect(document.documentElement).toHaveAttribute('data-surface', 'admin');
+  });
+
+  it('names the page’s scroller for the page drawn in it, so a new page starts at its top', () => {
+    fakes.location = { ...fakes.location, pathname: '/latest' };
+    const { rerender } = render(<SkaterShell>page</SkaterShell>);
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('data-scroll-restoration-id', 'page:/latest');
+    main.scrollTop = 118;
+    rerender(<SkaterShell>the same page</SkaterShell>);
+    expect(main.scrollTop).toBe(118);
+    fakes.location = { ...fakes.location, pathname: '/about' };
+    rerender(<SkaterShell>another</SkaterShell>);
+    expect(main).toHaveAttribute('data-scroll-restoration-id', 'page:/about');
+    expect(main.scrollTop).toBe(0);
   });
 
   it('docks the analytics ask below the page, never over it: the page gives it its own room', () => {

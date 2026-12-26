@@ -13,7 +13,8 @@ import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
-import { SHEET_FRAME } from './sheetFrame';
+import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
+import { useSheetPhone } from './sheetLayout';
 import { useSheetBody } from './useSheetBody';
 
 export interface HazardSheetFrameProps {
@@ -36,6 +37,14 @@ export interface HazardSheetFrameProps {
 }
 
 /**
+ * The mode bar on a phone held either way. On its side the map is a narrow pane on a wide screen, and
+ * what to do was cut to its first words beside the mode's name: it takes the width under it there, as
+ * the kit gives it on a phone held up. Exported for its story.
+ */
+export const PHONE_MODE_BAR =
+  'flex-wrap gap-y-(--space-1) *:data-[slot=map-mode-bar-line]:order-last *:data-[slot=map-mode-bar-line]:w-full *:data-[slot=map-mode-bar-line]:pb-(--space-1)';
+
+/**
  * Report a hazard in **the New report sheet's frame** (B03 §5/§6; Review 2: "the map on the left,
  * only the hazard's questions on the right") — one composition for both doors:
  *
@@ -47,9 +56,9 @@ export interface HazardSheetFrameProps {
  * contract) arrives through `onMapState`: the mode bar, the draft drawn over the map, the click
  * fed to the flow while it is placing. The right is J's flow, its questions only.
  *
- * **One Esc per screen**: the frame's dialog takes the first Esc (a nested dialog stacks above the
- * report's) and leaves through the flow's own way out, so the draft and the map's listening mode
- * end together. A sub-mode inside is left by a click.
+ * **One Esc per screen**: with something being drawn, the flow takes Esc and puts the drawing down.
+ * Otherwise the frame's dialog does (a nested dialog stacks above the report's), and leaves through
+ * the flow's own way out, as Close does at any time.
  */
 export function HazardSheetFrame({
   waterBodyId,
@@ -61,6 +70,7 @@ export function HazardSheetFrame({
   seedPhotos,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
+  const phone = useSheetPhone();
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [mapState, setMapState] = useState<HazardFlowMapState | null>(null);
@@ -74,19 +84,21 @@ export function HazardSheetFrame({
 
   // While the flow is placing, a narrow frame gives the map more of the column.
   const placing = useHazardDraftStore((s) => s.draft?.placing === true);
-  // A seed lands once the flow's draft is this lake's (the flow resets a draft from another lake).
+  // A seed lands once the flow's draft is this lake's, and only once: a draft that comes back with
+  // the photo already on it isn't given it again.
   const ready = useHazardDraftStore((s) => s.bound && s.draft?.waterBodyId === waterBodyId);
   const seeded = useRef(false);
   useEffect(() => {
     if (!ready || seeded.current || !seedPhotos || seedPhotos.length === 0) return;
     seeded.current = true;
     const store = useHazardDraftStore.getState();
-    store.setPhotoFiles([...store.photoFiles, ...seedPhotos]);
+    const added = seedPhotos.filter((file) => !store.photoFiles.includes(file));
+    store.setPhotoFiles([...store.photoFiles, ...added]);
   }, [ready, seedPhotos]);
 
   // Every way out runs once: the flow's leave (which closes this) and a direct close race on Esc.
   const exitRef = useRef<() => void>(onClose);
-  exitRef.current = mapState?.onExitMode ?? onClose;
+  exitRef.current = mapState?.onLeave ?? onClose;
 
   const input: InstrumentInput = useMemo(
     () => ({
@@ -110,6 +122,7 @@ export function HazardSheetFrame({
   return (
     <Dialog
       open
+      ownsAddress={!stacked}
       disablePointerDismissal
       onOpenChange={(next, details) => {
         if (!next && details.reason === 'escape-key') exitRef.current();
@@ -122,9 +135,12 @@ export function HazardSheetFrame({
         data-slot="hazard-sheet"
         data-stacked={stacked ? '' : undefined}
         className={cn(
-          'overflow-hidden bg-bg',
+          SHEET_CLIP,
+          'bg-bg',
           // A phone has no room to inset it: the frame takes the screen either way.
           stacked ? 'top-3.5 right-4.5 bottom-3.5 left-4.5 max-md:inset-0' : SHEET_FRAME,
+          // Nor has one on its side, where the gaps would come out of 390 px of height.
+          'pointer-coarse:[@media(height<31.25rem)]:inset-0',
         )}
       >
         <DialogTitle className="sr-only">Report a hazard</DialogTitle>
@@ -151,9 +167,16 @@ export function HazardSheetFrame({
                 {mapState?.mode ? (
                   <MapModeBar
                     mode={mapState.mode.mode}
+                    {...(phone ? { className: PHONE_MODE_BAR } : {})}
                     step={mapState.mode.step}
-                    onExit={mapState.onExitMode}
-                    exitLabel={mapState.mode.exitLabel ?? 'Close'}
+                    // On a phone the pane has its own Done and there's no Esc to press: a button
+                    // here only squeezed the line that says what to do.
+                    {...(phone
+                      ? {}
+                      : {
+                          onExit: mapState.onExitMode,
+                          exitLabel: mapState.mode.exitLabel ?? 'Done',
+                        })}
                   >
                     {mapState.mode.line}
                   </MapModeBar>
@@ -187,7 +210,8 @@ export function HazardSheetFrame({
  * **Narrow** (the frame under 48 rem — a phone, row 9): one column, measured on the frame itself
  * (a container query), so it holds stacked or standalone. The map on top — more of the column while
  * the flow is placing, the question pane still below it, since the line's Undo and Done live there —
- * and the questions full-width under it. The lake's name rides the top bar's tab alone.
+ * and the questions full-width under it. The lake's name rides the top bar alone, under the title
+ * rather than beside it: beside it, the name was cut to a few letters on a small phone.
  */
 export function HazardSheetChrome({
   name,
@@ -216,13 +240,15 @@ export function HazardSheetChrome({
     >
       <div
         data-slot="hazard-sheet-top"
-        className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5)"
+        className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) @max-3xl/hazard:pl-(--space-4)"
       >
-        <span className="mr-(--space-5_5) shrink-0 self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase @max-3xl/hazard:mr-(--space-3)">
-          {title}
-        </span>
-        <div className="relative flex min-w-0 items-center border-0 border-r border-solid border-line bg-panel px-(--space-4_5) after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg @max-3xl/hazard:px-(--space-3)">
-          <span className="truncate text-row font-semibold text-fg">{name}</span>
+        <div className="flex min-w-0 @max-3xl/hazard:flex-col @max-3xl/hazard:justify-center @max-3xl/hazard:gap-(--space-1)">
+          <span className="mr-(--space-5_5) shrink-0 self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase @max-3xl/hazard:mr-0 @max-3xl/hazard:self-start">
+            {title}
+          </span>
+          <div className="relative flex min-w-0 items-center border-0 border-r border-solid border-line bg-panel px-(--space-4_5) after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg @max-3xl/hazard:border-r-0 @max-3xl/hazard:bg-transparent @max-3xl/hazard:px-0 @max-3xl/hazard:after:hidden">
+            <span className="truncate text-row font-semibold text-fg">{name}</span>
+          </div>
         </div>
         <div className="ml-auto flex shrink-0 items-center pr-(--space-3_5) pl-(--space-2)">
           <Button size="sm" data-attr="hazard-sheet-close" onClick={onClose}>
@@ -243,7 +269,7 @@ export function HazardSheetChrome({
             placing ? '@max-3xl/hazard:h-[58%]' : '@max-3xl/hazard:h-[40%]',
           )}
         >
-          <div className="flex h-14 shrink-0 items-center border-0 border-b border-solid border-line px-(--space-6) @max-3xl/hazard:hidden">
+          <div className="flex h-14 shrink-0 items-center border-0 border-b border-solid border-line px-(--space-6) @max-3xl/hazard:hidden pointer-coarse:[@media(height<31.25rem)]:hidden">
             <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
               {name}
             </h2>
@@ -253,10 +279,12 @@ export function HazardSheetChrome({
         <aside
           aria-label={asideLabel}
           className={cn(
-            'flex w-[29.25rem] shrink-0 flex-col overflow-y-auto px-(--space-6) pt-(--space-5_5)',
+            'relative flex w-[29.25rem] shrink-0 flex-col overflow-y-auto px-(--space-6) pt-(--space-5_5)',
             '@max-3xl/hazard:min-h-0 @max-3xl/hazard:w-full @max-3xl/hazard:flex-1 @max-3xl/hazard:px-(--space-4) @max-3xl/hazard:pt-(--space-4)',
             // The flow's foot (Cancel, Post hazard) rests at the pane's foot, as the report's does.
             '[&>[data-slot=hazard-flow]]:min-h-full [&_[data-slot=hazard-flow-foot]]:sticky [&_[data-slot=hazard-flow-foot]]:bottom-0 [&_[data-slot=hazard-flow-foot]]:mt-auto [&_[data-slot=hazard-flow-foot]]:bg-bg [&_[data-slot=hazard-flow-foot]]:pb-(--space-4)',
+            // One column: the foot covers what scrolls behind it to the pane's edges, brackets included.
+            '@max-3xl/hazard:[&_[data-slot=hazard-flow-foot]]:z-1 @max-3xl/hazard:[&_[data-slot=hazard-flow-foot]]:-mx-(--space-4) @max-3xl/hazard:[&_[data-slot=hazard-flow-foot]]:px-(--space-4)',
           )}
         >
           {children}

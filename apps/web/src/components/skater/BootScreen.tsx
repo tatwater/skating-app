@@ -95,7 +95,8 @@ function BootTopBar() {
  * The map pages' shape: the sidebar beside the map, on the same grid `MapFrame` lays out,
  * so the seam between them is already where it will be. The map's half stays **empty** rather than
  * wearing a skeleton — a wash the size of a map would be a picture of a lake, and nothing here
- * knows anything about any lake (D3). Below `md` the sidebar is the page, as it is on a phone.
+ * knows anything about any lake (D3). Below `md` a lake's sidebar is the page, and Explore is as
+ * bare as the map it opens on: a phone draws no list.
  */
 function BootMapPage({ drawer }: { drawer: boolean }) {
   return (
@@ -104,7 +105,9 @@ function BootMapPage({ drawer }: { drawer: boolean }) {
         {drawer ? (
           <LakeSidebarSkeleton />
         ) : (
-          <InViewListView model={{ rows: null, hiddenCount: 0 }} onOpen={noop} />
+          <div className="contents max-md:hidden">
+            <InViewListView model={{ rows: null, hiddenCount: 0 }} onOpen={noop} />
+          </div>
         )}
       </div>
       <div data-slot="boot-map" className="hidden h-full min-h-0 min-w-0 bg-bg md:block" />

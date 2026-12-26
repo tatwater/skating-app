@@ -1,6 +1,7 @@
 import { useAuth } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
 import { deviceTimeZone, timezoneToSync } from '@skating/core';
+import { useRouterState } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect } from 'react';
 import { useIsPhone } from '@/lib/usePhoneLayout';
@@ -38,11 +39,14 @@ export function SkaterShell({
   useSearchOwnerBinding();
   // One bar's overlays at a time: the chrome store controls both bars' copies (row 9).
   const phone = useIsPhone();
+  // The matches change with what's drawn; the location changes as soon as a link is pressed.
+  const page = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
   return (
     <SheetHostContext.Provider value={sheetHost}>
       {/* Above both skins: the breakpoint swaps the menus, never the Feedback draft or its dialog. */}
       <FeedbackHost>
         <SkaterFrame
+          page={page}
           topBar={phone ? null : <SkaterTopBar />}
           phoneChrome={<PhoneChrome live={phone} />}
           overlay={<OfflineOverPage />}

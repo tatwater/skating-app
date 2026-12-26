@@ -275,8 +275,8 @@ function FeedEmpty({
           <EmptyPlate
             line={
               none
-                ? 'No reports yet, and no lake has had a run of cold nights this season. Reports show up here, newest first, as skaters post them with New report in the top bar.'
-                : 'No reports yet. They show up here, newest first, as skaters post them with New report in the top bar.'
+                ? 'No reports yet, and no lake has had a run of cold nights this season. Reports show up here, newest first, as skaters post them with New report.'
+                : 'No reports yet. They show up here, newest first, as skaters post them with New report.'
             }
             actions={
               <Button data-attr="latest-open-map" onClick={onOpenMap}>

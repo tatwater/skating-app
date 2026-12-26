@@ -83,7 +83,7 @@ export function AccidentForStaffView({
       />
       {accident.rescue !== undefined && (
         <span className="text-assist text-fg3">
-          {rescueAddedLine(accident.rescue.updatedAt, timeZone)}
+          {rescueAddedLine(accident.rescue.updatedAt, timeZone, Date.now())}
         </span>
       )}
       {children}

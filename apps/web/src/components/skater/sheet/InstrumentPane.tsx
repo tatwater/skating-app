@@ -25,7 +25,7 @@ import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
-import { pickOnInstrument } from './instrumentPick';
+import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
@@ -44,12 +44,15 @@ export function InstrumentPane({
   report,
   ordered,
   body,
+  elsewhere = false,
   inert,
 }: {
   report: SheetReport;
   /** The Post's Reports in time order, numbered as their tabs are. */
   ordered: readonly SheetReport[];
   body: SheetBody | null;
+  /** Up for a photo from another lake than the open tab's, so the question says which this is. */
+  elsewhere?: boolean;
   /** Posting, or a sent Post: shown, not offered. */
   inert: boolean;
 }) {
@@ -159,6 +162,7 @@ export function InstrumentPane({
       origin: body?.silhouette?.origin ?? null,
       pins: input.pins,
       landmarks: body?.landmarks ?? [],
+      reach: mobile ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
     });
 
   const name = report.bodyName ?? body?.name ?? 'This lake';
@@ -171,7 +175,12 @@ export function InstrumentPane({
           s: 'Click a sector, a bay, or a point on the water',
         }
       : mode?.kind === 'place'
-        ? { t: 'Where was this photo taken?', s: 'Click the water where you took it' }
+        ? {
+            t: 'Where was this photo taken?',
+            s: elsewhere
+              ? `On ${name}. Click the water where you took it`
+              : 'Click the water where you took it',
+          }
         : mode?.kind === 'putIn'
           ? { t: 'Where did you get on?', s: 'Click a launch, or the shore for somewhere else' }
           : null;
@@ -182,7 +191,8 @@ export function InstrumentPane({
       aria-label="The lake and the day"
       inert={inert}
       className={cn(
-        'flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line',
+        // A pane too short or narrow for all three scrolls, and the map keeps a size worth reading.
+        'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto border-0 border-r border-solid border-line *:shrink-0',
         inert && 'opacity-50',
       )}
     >
@@ -208,7 +218,7 @@ export function InstrumentPane({
       ) : (
         <InstrumentTitle name={name} credit={credit} />
       )}
-      <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-0 flex-1">
+      <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-60 flex-1">
         {body?.polygon ? (
           <InstrumentMap
             input={input}

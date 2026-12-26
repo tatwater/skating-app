@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { Button } from '@/components/kit/button';
 import { MapPane } from '@/components/kit/map-controls';
+import { ReadBoundary } from '@/components/kit/read-boundary';
 import { useTheme } from '@/components/theme-provider';
 import { cn } from '@/lib/utils';
 import { MAP_FLAVORS } from '@/lib/waterMap';
@@ -45,11 +47,33 @@ export function SkaterMap({ className }: { className?: string }) {
       style={mapMarkVars(flavor)}
     >
       {started && (
-        <Suspense fallback={null}>
-          <SkaterMapCanvas />
-        </Suspense>
+        // A browser without WebGL2 can't draw one: that costs the page its map, never the lake.
+        <ReadBoundary resetKey="map" fallback={(retry) => <NoMap onRetry={retry} />}>
+          <Suspense fallback={null}>
+            <SkaterMapCanvas />
+          </Suspense>
+        </ReadBoundary>
       )}
     </MapPane>
+  );
+}
+
+/** In the map's place where it couldn't start: at the top, clear of a phone's sheet. */
+function NoMap({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div
+      role="status"
+      data-slot="no-map"
+      className="flex flex-col items-center gap-(--space-3) px-(--space-5) pt-(--space-7) text-center"
+    >
+      <p className="m-0 max-w-[26rem] text-row leading-snug text-fg2 [text-wrap:pretty]">
+        The map couldn’t start in this browser. Everything else still works, and search finds any
+        lake.
+      </p>
+      <Button size="sm" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
   );
 }
 

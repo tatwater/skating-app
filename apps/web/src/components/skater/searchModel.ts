@@ -27,6 +27,8 @@ export interface WaterHit {
   waterBodyId: string;
   name: string;
   parentName?: string;
+  /** Its other names: a bay's spellings, a lake's names in the catalogs. */
+  aliases?: string[];
   type: string;
   states: string[];
   inactive?: boolean;
@@ -234,12 +236,34 @@ export function rowFromSkater(hit: SkaterHit): SearchRow {
   };
 }
 
+/** How well a name matches: it's what was typed, a word of it starts so, or it's only close. */
+const MATCH = { exact: 0, start: 1, close: 2 } as const;
+
+const plain = (s: string) => s.toLowerCase().replace(/['’]/g, '').trim();
+
+function bestMatch(query: string, hits: readonly (readonly string[])[]): number {
+  const typed = plain(query);
+  let best: number = MATCH.close;
+  for (const name of hits.flat().map(plain)) {
+    if (name === typed) return MATCH.exact;
+    if (name.startsWith(typed) || name.includes(` ${typed}`)) best = MATCH.start;
+  }
+  return best;
+}
+
+const waterNames = (hit: WaterHit) => [
+  hit.name,
+  waterBodyDisplayName(hit.name),
+  ...(hit.aliases ?? []),
+];
+
 /**
  * The plate's groups for a query: lakes, then bays, then skaters, at most {@link MAX_SEARCH_ROWS}
  * rows. Water fills first, but skaters keep {@link SKATER_SHARE} rows when there are any, so a
  * person's name never disappears under a page of fuzzy pond matches. Empty groups are dropped.
  */
 export function buildResultGroups(
+  query: string,
   water: readonly WaterHit[],
   skaters: readonly SkaterHit[],
   cards: readonly RecentCard[],
@@ -255,7 +279,22 @@ export function buildResultGroups(
     { id: 'bays', label: 'Bays', items: rows.filter((r) => r.kind === 'sub_area') },
     { id: 'skaters', label: 'Skaters', items: skatersShown.map(rowFromSkater) },
   ];
-  return groups.filter((g) => g.items.length > 0);
+  // The group with the best match leads, and where two are as good they keep the order above.
+  const best: Record<string, number> = {
+    lakes: bestMatch(query, waterShown.filter((h) => h.kind === 'body').map(waterNames)),
+    bays: bestMatch(query, waterShown.filter((h) => h.kind === 'subArea').map(waterNames)),
+    // A person never goes over a lake that matches: this is a search for water first.
+    skaters: Math.max(
+      MATCH.start,
+      bestMatch(
+        query,
+        skatersShown.map((s) => [s.displayName, s.username]),
+      ),
+    ),
+  };
+  return groups
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => (best[a.id] as number) - (best[b.id] as number));
 }
 
 /** A recent pick once its query has answered: enough to draw its row. */

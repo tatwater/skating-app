@@ -83,7 +83,8 @@ export function FlagDialogView({
         render={<Button size={size} className="text-fg2" />}
       >
         <FontAwesomeIcon icon={faFlag} aria-hidden="true" className="h-[0.8125rem]" />
-        {label}
+        {/* A narrow card's foot (`CARD_FOOT`) keeps the flag and drops the word. */}
+        <span className="@max-[24rem]/card-foot:sr-only">{label}</span>
       </DialogTrigger>
       <DialogContent {...(container !== undefined ? { container } : {})}>
         <DialogHeader>

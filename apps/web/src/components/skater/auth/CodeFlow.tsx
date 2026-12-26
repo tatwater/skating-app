@@ -1,5 +1,5 @@
 import { CODE_STEP_WORDS, NOTHING_CAME } from '@skating/core';
-import { type ReactElement, useEffect, useRef, useState } from 'react';
+import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAnalytics } from '../../../lib/analytics';
 import { Button } from '../../kit/button';
 import { Input } from '../../kit/input';
@@ -25,12 +25,15 @@ import {
   ResendButton,
   useResendClock,
 } from './CodeStep';
+import { takeEarlyPress } from './earlyPress';
+import { type GoingTo, goingToLine } from './goingTo';
+import type { HeldCode } from './heldCode';
 import type { LastUsedWay } from './lastUsed';
 import { MarkedWords, type MethodBusy, OtherMethods } from './MethodButtons';
 import { useOnPageRestore } from './pageRestore';
 import { looksLikePhone, parsePhoneNumber, phoneTail } from './phoneNumber';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
-import type { SocialProviderId } from './socialProviders';
+import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 
 /** The two calls the flow makes of Clerk, reduced to what the screen needs. See `SignInFlow`. */
 export interface AuthCodeClient {
@@ -65,6 +68,11 @@ export interface AuthMethods {
    * the button keeps spinning with no timer; a failure means it never left.
    */
   social?: (provider: SocialProviderId) => Promise<AuthOutcome>;
+  /**
+   * False until a trip can start: Clerk hasn't loaded, or an attempt left from before is still being
+   * let go. A press made sooner waits for it, its button spinning. Left out, a trip can start.
+   */
+  ready?: boolean;
   /** Starts the social attempt afresh after a trip that didn't start, so the next press can. */
   restart?: () => Promise<unknown>;
   /**
@@ -127,6 +135,14 @@ export const PHONE_AT_SIGN_UP =
  * picks the channel, the button says *Text me a code* for a number, and the code step names only
  * its last four digits. The number is held like the address, in state alone; an event says only
  * that the method was `phone`.
+ *
+ * **The card is on screen before it can answer.** The server draws it, and on a slow phone React
+ * takes seconds to arrive. Nothing done meanwhile is lost: what was typed or autofilled is read out
+ * of the field as the card wakes, and a press is taken over then (`earlyPress`). For the first to
+ * hold, React must never write to that field, so it is uncontrolled: `email` follows it.
+ *
+ * **`held`** is a code sent before the page was reloaded, still good: the card opens on its code
+ * step, unless the person has already started on something else here.
  */
 export function CodeFlow({
   mode,
@@ -134,8 +150,10 @@ export function CodeFlow({
   phone,
   otherLink,
   methods = {},
+  held = null,
   initialFailure = null,
   lastUsed = null,
+  goingTo = null,
 }: {
   mode: 'sign-in' | 'sign-up';
   client: AuthCodeClient;
@@ -143,6 +161,8 @@ export function CodeFlow({
   phone?: AuthPhoneClient;
   /** Google and Apple, a passkey: the buttons under the email form. */
   methods?: AuthMethods;
+  /** A code sent before a reload that can still be typed (`useHeldCode`), once Clerk has said so. */
+  held?: HeldCode | null;
   /** The kit link to the other flow, in the card's foot. */
   otherLink: ReactElement;
   /** Something that went wrong before this mounted (a sign-in link that didn't work). */
@@ -152,6 +172,8 @@ export function CodeFlow({
    * it. The sign-up card's emailed code makes a new account, so it is never marked there.
    */
   lastUsed?: LastUsedWay | null;
+  /** What a shared link was opening when it met this card (`useGoingTo`), said first. */
+  goingTo?: GoingTo | null;
 }) {
   const analytics = useAnalytics();
   const copy = COPY[mode];
@@ -160,9 +182,14 @@ export function CodeFlow({
   // The channel the code under way went by: fixed at the send, so the code step can't change it.
   const [channel, setChannel] = useState<CodeChannel>('email');
   const [email, setEmail] = useState('');
+  // What the field starts out holding when the card comes back to it (*Use a different email*).
+  // Empty, it isn't handed over at all: React would write it into a field already typed in.
+  const [startWith, setStartWith] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'send' | 'resend' | 'verify' | null>(null);
   const [methodBusy, setMethodBusy] = useState<MethodBusy>(null);
+  // A provider pressed before a trip could start. Typing instead lets it go.
+  const [waiting, setWaiting] = useState<SocialProviderId | null>(null);
   const [failure, setFailure] = useState<AuthFailure | null>(initialFailure);
   // A code Clerk refused can't be tried again until it changes.
   const [refused, setRefused] = useState<string | null>(null);
@@ -170,6 +197,7 @@ export function CodeFlow({
   const cooldown = clock.cooldown;
   // The person left the field, or tried to send: from then on a number that isn't one says so.
   const [triedField, setTriedField] = useState(false);
+  const [enterWaiting, setEnterWaiting] = useState(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
@@ -182,8 +210,52 @@ export function CodeFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each step and each request to refocus
   useEffect(() => {
     if (emailRef.current) emailRef.current.focus();
-    else focusCodeField(codeRef.current);
+    else focusCodeField(codeRef.current, code !== '' && code === refused);
   }, [step, focusTick]);
+
+  // What the field held before this woke, and the last thing pressed.
+  const pressedEarly = useRef(false);
+  useLayoutEffect(() => {
+    const kept = emailRef.current?.value;
+    if (kept) setEmail(kept);
+    const pressed = takeEarlyPress();
+    if (pressed === null) return;
+    pressedEarly.current = true;
+    const provider = SOCIAL_PROVIDERS.find(({ id }) => pressed === `${mode}-${id}`);
+    if (provider) setWaiting(provider.id);
+    else if (pressed === 'submit') setEnterWaiting(true);
+  }, [mode]);
+
+  // Back to the code sent before the reload. Whatever was started here since then wins: another
+  // address typed, a provider pressed, a code asked for again. The old attempt is let go of then, or
+  // it would be in the way of the new one.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as Clerk says what it holds
+  useEffect(() => {
+    if (held === null) return;
+    const typed = emailRef.current?.value.trim() ?? '';
+    const started =
+      pressedEarly.current || waiting !== null || busy !== null || methodBusy !== null;
+    if (started || (typed !== '' && typed !== held.to)) {
+      client.reset().catch(() => undefined);
+      return;
+    }
+    setEmail(held.to);
+    setChannel(held.channel);
+    setStep('code');
+  }, [held]);
+
+  const ready = methods.ready ?? true;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the trip can start
+  useEffect(() => {
+    if (waiting !== null && ready) void onSocial(waiting);
+  }, [waiting, ready]);
+  // From the render after, which has read the field.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the press taken over
+  useEffect(() => {
+    if (!enterWaiting) return;
+    setEnterWaiting(false);
+    void onSend();
+  }, [enterWaiting]);
 
   // A trip to a provider keeps its button spinning until the page goes, however long the provider
   // takes to answer; back from it out of the browser's cache, it draws ready again.
@@ -214,6 +286,7 @@ export function CodeFlow({
   async function onSend() {
     setTriedField(true);
     if (!canSend) return;
+    setWaiting(null);
     setBusy('send');
     setFailure(null);
     const to = typing;
@@ -247,7 +320,8 @@ export function CodeFlow({
     }
     setBusy(null);
     setFailure(outcome.failure);
-    setRefused(code);
+    // One that never reached Clerk wasn't refused: the button can send it again.
+    if (outcome.failure !== 'unreachable') setRefused(code);
     // The clock's job is to stop someone asking twice for a code that's on its way; a refused code
     // is the moment they need another (8.3 draws it live).
     clock.clear();
@@ -276,6 +350,11 @@ export function CodeFlow({
   async function onSocial(provider: SocialProviderId) {
     const social = methods.social;
     if (!social || busy !== null || methodBusy !== null) return;
+    if (!ready) {
+      setWaiting(provider);
+      return;
+    }
+    setWaiting(null);
     setMethodBusy(provider);
     setFailure(null);
     const outcome = await guarded(() => social(provider));
@@ -310,6 +389,7 @@ export function CodeFlow({
   }
 
   function onDifferentEmail() {
+    setStartWith(email);
     setStep('email');
     setCode('');
     setRefused(null);
@@ -331,12 +411,20 @@ export function CodeFlow({
         }
       >
         <SystemCardHead kicker={copy.kicker} step="1 / 2" title={copy.title}>
+          {goingTo && (
+            <>
+              <b className="font-medium text-fg1">{goingToLine(mode, goingTo)}</b>{' '}
+            </>
+          )}
           {phone && copy.lede_phone ? copy.lede_phone : copy.lede}
         </SystemCardHead>
         <OrSplit
           above={
             <form
               noValidate
+              // Never the way it is sent, but a browser that sent it itself would put the address in
+              // the URL without this.
+              method="post"
               className="flex flex-col gap-[1.375rem]"
               onSubmit={(e) => {
                 e.preventDefault();
@@ -369,7 +457,7 @@ export function CodeFlow({
                   autoCapitalize="none"
                   spellCheck={false}
                   placeholder={copy.placeholder}
-                  value={email}
+                  {...(startWith !== '' && { defaultValue: startWith })}
                   // Held while the code is on its way: an address changed now would be the one the code
                   // screen names, while the code went to the one sent. Held too while another way in
                   // is under way.
@@ -377,6 +465,7 @@ export function CodeFlow({
                   onValueChange={(next) => {
                     setEmail(next);
                     setFailure(null);
+                    setWaiting(null);
                   }}
                   onBlur={() => {
                     if (email.trim() !== '') setTriedField(true);
@@ -408,7 +497,7 @@ export function CodeFlow({
                 mode={mode}
                 {...(methods.social ? { social: (p: SocialProviderId) => void onSocial(p) } : {})}
                 {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
-                busy={methodBusy}
+                busy={methodBusy ?? waiting}
                 disabled={busy === 'send'}
                 lastUsed={lastUsed}
               />
@@ -457,6 +546,7 @@ export function CodeFlow({
           value={code}
           disabled={busy === 'verify'}
           need={place === 'code' && failure ? words(failure) : null}
+          refused={refused}
           onValueChange={(next) => {
             setCode(next);
             if (next !== refused) setFailure(null);

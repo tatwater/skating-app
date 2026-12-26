@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { DialogFooter, type DialogFooterProps, OverlayBusy } from './dialog';
 import { Kbd } from './kbd';
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+import { OverlayRoot } from './overlay-nesting';
 
 /**
  * The kit's Sheet: shadcn's Sheet (a Base UI dialog), re-skinned to the console's sheet — the Rates
@@ -24,8 +26,13 @@ import { Kbd } from './kbd';
  *   the sheet foot, never a floating action bar.
  */
 
-function Sheet(props: SheetPrimitive.Root.Props) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
+function Sheet(props: SheetPrimitive.Root.Props & OverlayBackProps) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(
+    <OverlayRoot kind="sheet">
+      <SheetPrimitive.Root data-slot="sheet" {...root} />
+    </OverlayRoot>,
+  );
 }
 
 function SheetTrigger(props: SheetPrimitive.Trigger.Props) {
@@ -69,7 +76,7 @@ function SheetContent({
         data-slot="sheet-scrim"
         className={cn(
           position,
-          'inset-0 z-(--z-scrim) bg-scrim transition-opacity',
+          'inset-0 z-(--z-scrim) bg-scrim transition-opacity data-open:pointer-events-auto',
           MOTION,
           'data-starting-style:opacity-0 data-ending-style:opacity-0',
         )}
@@ -100,10 +107,10 @@ function SheetContent({
               'inset-x-0 bottom-0 max-h-[85%] border-0 border-t shadow-modal',
               'data-starting-style:translate-y-full data-ending-style:translate-y-full',
             ],
-            // Covered by a sheet stacked on top: the scrim over this one too.
+            // Covered by a sheet or a question on top: the scrim over this one too, presses and all.
             "after:pointer-events-none after:absolute after:inset-0 after:bg-scrim after:opacity-0 after:content-['']",
             'after:transition-opacity after:duration-(--duration-base) after:ease-standard',
-            'data-nested-dialog-open:after:opacity-100',
+            'data-nested-dialog-open:after:pointer-events-auto data-nested-dialog-open:after:opacity-100',
             className,
           )}
           {...props}
@@ -221,6 +228,8 @@ function SheetFooter({ className, full = false, ...props }: SheetFooterProps) {
     <DialogFooter
       data-slot="sheet-footer"
       data-full={full ? '' : undefined}
+      // A sheet is as wide as its screen: its actions stay in their row.
+      stack={false}
       className={cn(
         'bg-bg',
         full && '[&>span:last-child]:flex-1 [&>span:last-child>*]:flex-1',

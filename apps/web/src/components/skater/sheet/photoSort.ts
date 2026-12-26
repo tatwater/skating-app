@@ -34,6 +34,7 @@ import {
   unassignedPhotos,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
+import { guessAgain, withoutGuesses } from './endGuess';
 
 export interface SortablePhoto {
   id: string;
@@ -190,6 +191,11 @@ export function sortNote(tabs: readonly PhotoTab[]): string | null {
   return `Your ${photos} photos were taken ${where}${when}, so they start ${word(tabs.length)} reports, one per tab. A photo’s number is its tab.`;
 }
 
+const guessBy = ({ now, timeZone }: { now: number; timeZone: string }) => ({
+  now,
+  dayOf: (ms: number) => dayKey(ms, timeZone),
+});
+
 type Outlines = Readonly<Record<string, Polygon | MultiPolygon | undefined>>;
 /** The timed tracks this tab holds, by activity (`sheetTracks`): what places a photo along one. */
 type Tracks = Readonly<Record<string, readonly PassedTrackPoint[] | undefined>>;
@@ -219,7 +225,8 @@ function seedTimes(report: SheetReport, tab: PhotoTab): SheetReport {
  * Lay the tabs onto the Post: each lake-and-day finds the Report already about it (same lake, and
  * its end on that day or not set yet), else the blank Report the sheet opened on, else a new one —
  * then its photos move there. Returns the Post and the first tab's Report, for the sheet to open.
- * The author's hand (they added the photos), so the Post is dirty.
+ * The author's hand (they added the photos), so the Post is dirty. An end the sheet only guessed is
+ * no end here (`endGuess`): the photos' day is the better word for when it was.
  */
 export function applyPhotoTabs(
   post: PostSheet,
@@ -234,7 +241,7 @@ export function applyPhotoTabs(
     zones?: Zones;
   },
 ): { post: PostSheet; firstReportId: string | null } {
-  let next = post;
+  let next = withoutGuesses(post);
   let firstReportId: string | null = null;
   const used = new Set<string>();
   for (const tab of tabs) {
@@ -287,7 +294,7 @@ export function applyPhotoTabs(
     }
     firstReportId ??= target.id;
   }
-  return { post: next, firstReportId };
+  return { post: guessAgain(next, post, guessBy(opts)), firstReportId };
 }
 
 /**
@@ -306,7 +313,7 @@ export function applyPhotoTabs(
  * plain add. Returns the tabs for the line that says what happened (`sortNote`).
  */
 export function addPhotosByLakeAndDay(
-  post: PostSheet,
+  before: PostSheet,
   photos: readonly DraftPhoto[],
   opts: {
     timeZone: string;
@@ -317,9 +324,11 @@ export function addPhotosByLakeAndDay(
     zones?: Zones;
   },
 ): { post: PostSheet; tabs: PhotoTab[] } {
+  const post = withoutGuesses(before);
   const candidates = assignCandidates(post, opts.outlines, opts.tracks, opts.zones);
   const added = addPostPhotos(post, photos, candidates);
-  if (post.mode.kind !== 'create') return { post: added, tabs: [] };
+  const guessed = (p: PostSheet) => guessAgain(p, before, guessBy(opts));
+  if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [] };
 
   // The dated photos only a lake put on a Report, by that lake.
   const byLake = new Map<
@@ -361,13 +370,13 @@ export function addPhotosByLakeAndDay(
       lakeOfPhoto.set(photo.id, lake);
     }
   }
-  if (routed.length === 0) return { post: added, tabs: [] };
+  if (routed.length === 0) return { post: guessed(added), tabs: [] };
 
   const tabs = sortPhotosIntoTabs(routed, (p) => lakeOfPhoto.get(p.id) as SortLake, opts.timeZone);
   // No blank Report is answered: these photos already have their lake, and a blank tab is the
   // author's to fill.
   const out = applyPhotoTabs(added, tabs, { ...opts, activeId: '' });
-  return { post: out.post, tabs };
+  return { post: guessed(out.post), tabs };
 }
 
 /**

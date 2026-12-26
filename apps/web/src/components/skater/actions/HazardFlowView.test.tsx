@@ -1,9 +1,10 @@
 import { limitRefusal } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EMPTY_HAZARD_DRAFT, type HazardDraft } from '@/stores/hazardDraftStore';
 
+import { SHEET_PHONE_QUERY } from '../sheet/sheetLayout';
 import { HazardFlowView, type HazardFlowViewProps } from './HazardFlowView';
 import { ringCorners } from './useHazardMap';
 
@@ -87,6 +88,66 @@ describe('the type picker (3.1)', () => {
       <HazardFlowView {...props({ hazardType: 'thin_ice', drawKind: 'line', shape: null })} />,
     );
     expect(screen.queryByRole('heading', { name: /Roughly/ })).toBeNull();
+  });
+});
+
+describe('on a phone (B10)', () => {
+  const wasMedia = window.matchMedia;
+  const phone = () => {
+    window.matchMedia = ((query: string) => ({
+      ...wasMedia(query),
+      matches: [SHEET_PHONE_QUERY, '(pointer: coarse)'].includes(query),
+    })) as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    window.matchMedia = wasMedia;
+  });
+  const foot = () =>
+    within(document.querySelector('[data-slot="hazard-flow-foot"]') as HTMLElement);
+  const tracing: Partial<HazardDraft> = {
+    hazardType: 'pressure_ridge',
+    drawKind: 'line',
+    placing: true,
+    shape: { geometryKind: 'line', vertices: [{ lat: 1, lng: 2 }], bufferMeters: 15 },
+  };
+
+  it('says why Post is asleep, and names it as Post’s reason', () => {
+    phone();
+    const { rerender } = render(<HazardFlowView {...props()} />);
+    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAccessibleDescription(
+      'Pick what you saw, then place it on the map.',
+    );
+    // It wears the disabled face, and still takes the press that opens its reason.
+    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('data-disabled');
+    expect(screen.getByRole('button', { name: 'Post hazard' })).toBeEnabled();
+    rerender(<HazardFlowView {...props(tracing)} nudge={{ text: 'There is one here.' }} />);
+    expect(foot().getByText('Place it on the map first.')).toBeInTheDocument();
+  });
+
+  it('gives the foot to Undo and Done while a line is drawn', () => {
+    phone();
+    const p = { ...props(tracing), onUndo: vi.fn(), onStopPlacing: vi.fn() };
+    render(<HazardFlowView {...p} />);
+    fireEvent.click(foot().getByRole('button', { name: 'Undo point' }));
+    fireEvent.click(foot().getByRole('button', { name: 'Done' }));
+    expect(p.onUndo).toHaveBeenCalledOnce();
+    expect(p.onStopPlacing).toHaveBeenCalledOnce();
+    // One of each on the screen, and no Cancel or Post that can't be pressed.
+    expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Post hazard' })).toBeNull();
+  });
+
+  it('leaves them beside the question at a laptop’s width', () => {
+    render(<HazardFlowView {...props(tracing)} />);
+    expect(foot().queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(foot().getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+  });
+
+  it('keeps Cancel and Post for a spot, which has no Done', () => {
+    phone();
+    render(<HazardFlowView {...props({ ...tracing, drawKind: 'spot' })} />);
+    expect(foot().getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 });
 

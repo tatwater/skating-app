@@ -1,0 +1,64 @@
+import { sectorFrame } from '@skating/core';
+import { describe, expect, it } from 'vitest';
+import { pinWords, spotWords } from './spotWords';
+import type { SheetBody } from './useSheetBody';
+
+const SQUARE = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [-72.2, 43.6],
+      [-72.1, 43.6],
+      [-72.1, 43.7],
+      [-72.2, 43.7],
+      [-72.2, 43.6],
+    ],
+  ],
+};
+const body = {
+  frame: sectorFrame(SQUARE, { lat: 43.65, lng: -72.15 }),
+  landmarks: [
+    {
+      _id: 'lm',
+      name: 'Shakoma Beach',
+      kind: 'beach',
+      point: { lat: 43.61, lng: -72.15 },
+      aliases: [],
+      prominence: 1,
+    },
+  ],
+} as unknown as SheetBody;
+
+const NORTH = { lat: 43.698, lng: -72.15 };
+const BEACH = { lat: 43.6101, lng: -72.15 };
+
+describe('spotWords', () => {
+  it('names the landmark a mark is at, else the way it lies from the middle', () => {
+    expect(spotWords(BEACH, body)).toBe('near Shakoma Beach');
+    expect(spotWords(NORTH, body)).toBe('toward the north');
+    expect(spotWords({ lat: 43.65, lng: -72.15 }, body)).toBe('near the middle');
+  });
+
+  it('says nothing it doesn’t know', () => {
+    expect(spotWords(NORTH, null)).toBeNull();
+    expect(spotWords(NORTH, { ...body, frame: null })).toBeNull();
+  });
+});
+
+describe('pinWords', () => {
+  const pin = (coord: { lat: number; lng: number }, name = 'Parking') => ({ name, coord });
+
+  it('keeps a name that is the only one of its kind', () => {
+    const launch = pin(NORTH, 'State launch');
+    expect(pinWords(launch, [launch, pin(BEACH)], body)).toBe('State launch');
+  });
+
+  it('says which of two that share a name', () => {
+    const a = pin(NORTH);
+    const b = pin(BEACH);
+    expect(pinWords(a, [a, b], body)).toBe('Parking · toward the north');
+    expect(pinWords(b, [a, b], body)).toBe('Parking · near Shakoma Beach');
+    // Nothing to tell them apart by yet: the name alone, as before.
+    expect(pinWords(a, [a, b], null)).toBe('Parking');
+  });
+});

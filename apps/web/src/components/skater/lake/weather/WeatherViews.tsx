@@ -24,6 +24,7 @@ import {
   useState,
 } from 'react';
 
+import { InfoTip } from '@/components/kit/info-tip';
 import { Section } from '@/components/kit/section-slug';
 import {
   Select,
@@ -39,6 +40,7 @@ import { cn } from '@/lib/utils';
 import { GLYPH_ICON } from '../../../weatherGlyphs';
 import { PastWeatherChart, useChartMode } from './PastWeatherChart';
 import {
+  dayFullName,
   dayShortName,
   dayTotals,
   hourAmount,
@@ -109,7 +111,17 @@ export function WeatherAtSelect({
   return (
     <div data-slot="weather-at" className="flex items-center gap-(--space-3)">
       <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase">
-        Weather at
+        <span className="pointer-coarse:hidden">Weather at</span>
+        {/* The picker's own tip, on its label: a finger can't hover the picker, and pressing it picks. */}
+        <InfoTip
+          variant="text"
+          className="hidden pointer-coarse:inline-block"
+          data-attr="weather-at-info"
+          content={WEATHER_AT_TIP}
+          {...portal(container)}
+        >
+          Weather at
+        </InfoTip>
       </span>
       <Tooltip>
         <Select
@@ -217,19 +229,23 @@ export function PastWeatherView({
       level={2}
       data-slot="past-weather"
       aria-busy={refreshing || undefined}
-      className={cn('transition-opacity duration-(--duration-fast)', refreshing && 'opacity-50')}
+      className={cn(
+        // The longest section name there is: a small phone sets it closer, rather than cut it.
+        'max-[24rem]:[&_h2]:tracking-normal',
+        'transition-opacity duration-(--duration-fast)',
+        refreshing && 'opacity-50',
+      )}
       end={
-        <Tooltip>
-          <TooltipTrigger
-            variant="text"
-            className="font-(family-name:--family-mono) text-assist text-fg2"
-            data-attr="past-weather-window"
-            render={<button type="button" />}
-          >
-            Last {SENTENCE_DAYS} days
-          </TooltipTrigger>
-          <TooltipContent {...portal(container)}>{SENTENCE_DAYS_TIP}</TooltipContent>
-        </Tooltip>
+        <InfoTip
+          variant="text"
+          className="font-(family-name:--family-mono) text-assist whitespace-nowrap text-fg2"
+          data-attr="past-weather-window"
+          content={SENTENCE_DAYS_TIP}
+          {...portal(container)}
+        >
+          {/* A narrow phone needs the room for the title. */}
+          <span className="max-md:hidden">Last</span> {SENTENCE_DAYS} days
+        </InfoTip>
       }
     >
       {headline.length > 0 && <BulletLines lines={headline} />}
@@ -279,7 +295,7 @@ export function AcrossTheLakeView({
     ) : (
       <a
         {...bayHref(part.subAreaId)}
-        className="text-fg underline decoration-fg3 underline-offset-[3px] outline-none hover:decoration-fg focus-visible:shadow-focus"
+        className="text-fg underline decoration-fg3 underline-offset-[3px] outline-none hover:decoration-fg focus-visible:shadow-focus pointer-coarse:relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-(--space-2)"
       >
         {part.name}
       </a>
@@ -294,7 +310,7 @@ export function AcrossTheLakeView({
       data-slot="across-the-lake"
       end={
         <span className="font-(family-name:--family-mono) text-assist text-fg2">
-          Last {spread.days} days
+          <span className="max-md:hidden">Last</span> {spread.days} days
         </span>
       }
     >
@@ -421,6 +437,7 @@ export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Co
   }, [plan.hours, selectedDate]);
 
   const caption = arrivalCaption(plan);
+  const chosen = plan.days.find((day) => day.localDate === selectedDate);
 
   return (
     <div className="flex flex-col gap-(--space-3)">
@@ -469,8 +486,30 @@ export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Co
           />
         ))}
       </fieldset>
+      {chosen && (
+        // The day tile's tooltip, for a finger: the day pressed says its rest here.
+        <p
+          data-slot="forecast-day-details"
+          aria-hidden="true"
+          className="m-0 hidden text-assist text-fg2 [text-wrap:pretty] pointer-coarse:block"
+        >
+          <span className="font-medium text-fg">{dayFullName(chosen)}</span>{' '}
+          {dayDetails(chosen).join(' · ')}
+        </p>
+      )}
     </div>
   );
+}
+
+/** What a day's tile has no room for: the tile's name, its tooltip and the line under the tiles. */
+function dayDetails(day: ForecastPlanDay): string[] {
+  return [
+    CONDITION_LABEL[day.condition],
+    ...dayTotals(day),
+    ...(day.nightLowF !== null ? [`night low ${day.nightLowF}°`] : []),
+    ...day.lines,
+    ...(day.partial ? [day.label === 'Today' ? 'rest of today' : 'partial day'] : []),
+  ];
 }
 
 function Glyph({
@@ -553,13 +592,7 @@ function DayCard({
   onSelect: () => void;
 } & Container) {
   const label = CONDITION_LABEL[day.condition];
-  const details = [
-    label,
-    ...dayTotals(day),
-    ...(day.nightLowF !== null ? [`night low ${day.nightLowF}°`] : []),
-    ...day.lines,
-    ...(day.partial ? [day.label === 'Today' ? 'rest of today' : 'partial day'] : []),
-  ];
+  const details = dayDetails(day);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -567,7 +600,7 @@ function DayCard({
           <button
             type="button"
             aria-pressed={selected}
-            aria-label={`${day.label}, ${day.dateLabel}, high ${day.highF}°, low ${day.lowF}°, ${details.join(', ')}`}
+            aria-label={`${dayFullName(day).replace(' · ', ', ')}, high ${day.highF}°, low ${day.lowF}°, ${details.join(', ')}`}
             data-attr="forecast-day"
             onClick={onSelect}
             className={cn(
@@ -590,7 +623,7 @@ function DayCard({
           {day.snowfallIn >= 0.1 ? `${day.snowfallIn}″` : ''}
         </span>
       </TooltipTrigger>
-      <TooltipContent title={`${day.label} · ${day.dateLabel}`} {...portal(container)}>
+      <TooltipContent title={dayFullName(day)} {...portal(container)}>
         {details.join(' · ')}
       </TooltipContent>
     </Tooltip>

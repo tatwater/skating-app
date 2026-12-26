@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { BOARD_NOON } from '@/test/boardNow';
 
-import { ageLabel, clockLabel, dayLabel, daysBetween, whenLabel } from './panelTime';
+import {
+  ageLabel,
+  clockLabel,
+  dayLabel,
+  daysBetween,
+  expiresLabel,
+  sinceLabel,
+  skateWhen,
+  whenLabel,
+} from './panelTime';
 
 // Saturday 16 January 2027, noon local — the boards' "today".
 const now = BOARD_NOON;
@@ -72,9 +81,54 @@ describe('panelTime', () => {
     expect(dayLabel(now + 24 * 60 * 60_000, now)).toBe('Today');
   });
 
+  it('says since when with its day, unless that is today', () => {
+    expect(sinceLabel(at(16, 11, 40), now)).toBe('11:40 AM');
+    expect(sinceLabel(at(15, 9, 6), now)).toBe('yesterday, 9:06 AM');
+    expect(sinceLabel(at(11, 9, 6), now)).toBe('Monday, 9:06 AM');
+    expect(sinceLabel(at(4, 9, 5), now)).toBe('Jan 4, 9:05 AM');
+  });
+
+  it('says how long an ask stays open, in what is left of it', () => {
+    const MIN = 60_000;
+    const HOUR = 60 * MIN;
+    const DAY = 24 * HOUR;
+    expect(expiresLabel(now - 1, now)).toBe('Expiring');
+    expect(expiresLabel(now + 10 * MIN, now)).toBe('Expires within the hour');
+    expect(expiresLabel(now + HOUR, now)).toBe('Expires in 1 hour');
+    expect(expiresLabel(now + 5 * HOUR + 50 * MIN, now)).toBe('Expires in 5 hours');
+    expect(expiresLabel(now + DAY, now)).toBe('Expires in 1 day');
+    // Never more than there is: 25 and a half days left is 25.
+    expect(expiresLabel(now + 25.6 * DAY, now)).toBe('Expires in 25 days');
+  });
+
   it('gives a report’s corner its day and clock', () => {
     expect(whenLabel(at(16, 11, 40), now)).toBe('Today · 11:40 AM');
     expect(whenLabel(at(14, 15, 15), now)).toBe('Thu · 3:15 PM');
     expect(whenLabel(at(4, 9, 5), now)).toBe('Jan 4 · 9:05 AM');
+  });
+
+  it('says the year of a day that could be last winter’s or this one’s, in every form', () => {
+    const last = new Date(2026, 0, 15, 11, 40).getTime();
+    expect(dayLabel(last, now)).toBe('Jan 15, 2026');
+    expect(ageLabel(last, now)).toBe('Jan 15, 2026');
+    expect(whenLabel(last, now)).toBe('Jan 15, 2026 · 11:40 AM');
+    expect(sinceLabel(last, now)).toBe('Jan 15, 2026, 11:40 AM');
+    expect(skateWhen({ end: last }, now).day).toBe('Jan 15, 2026');
+    // This season's stay as they are, the other side of New Year too.
+    expect(dayLabel(new Date(2026, 10, 28, 9).getTime(), now)).toBe('Nov 28');
+  });
+
+  it('gives a skate its day and hours, AM or PM always said', () => {
+    const skate = (start: number | undefined, end: number) => skateWhen({ start, end }, now);
+    expect(skate(at(16, 9, 40), at(16, 11, 40))).toEqual({ day: 'Today', hours: '9:40–11:40 AM' });
+    expect(skate(at(14, 11), at(14, 13, 15))).toEqual({ day: 'Thu', hours: '11:00 AM–1:15 PM' });
+    // No start, or one that isn't before the end: when it ended.
+    expect(skate(undefined, at(4, 8, 5))).toEqual({ day: 'Jan 4', hours: '8:05 AM' });
+    expect(skate(at(4, 9), at(4, 8, 5))).toEqual({ day: 'Jan 4', hours: '8:05 AM' });
+    // Past midnight: both its days, or 11 PM would read as the second one's.
+    expect(skate(at(14, 23), at(15, 1, 15))).toEqual({
+      day: 'Thu–Fri',
+      hours: '11:00 PM–1:15 AM',
+    });
   });
 });

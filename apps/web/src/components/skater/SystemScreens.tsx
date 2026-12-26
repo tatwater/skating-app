@@ -95,7 +95,8 @@ export function SystemMessage({ kicker, title, lede, strip, actions }: SystemMes
         <p className="m-0 text-row leading-body text-pretty text-fg2">{lede}</p>
       </div>
       {strip}
-      <div className="flex gap-(--space-2) [&>*]:flex-1">{actions}</div>
+      {/* Side by side while both labels fit; on the narrowest phones each takes its own line. */}
+      <div className="flex flex-wrap gap-(--space-2) [&>*]:flex-1">{actions}</div>
     </section>
   );
 }

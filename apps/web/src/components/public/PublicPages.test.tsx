@@ -5,14 +5,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { SUPPORT_EMAIL } from '@/lib/links';
 
 import { DevBanner } from '../DevBanner';
+import { INK_PRIMARY } from '../skater/styles';
 import { MarkdownDocument } from './MarkdownDocument';
-import { PublicFrame } from './PublicFrame';
+import { PublicFrame, WAY_IN } from './PublicFrame';
 import { PublicHome } from './PublicHome';
 import { DeleteAccountView, PrivacyView, SupportView, TermsView } from './PublicPages';
 import { PRIVACY_BLOCKS } from './privacyNotice';
 import { DELETE_ACCOUNT, DEV_BANNER, FOOTER, HOME, SUPPORT } from './publicWords';
 
 describe('PublicFrame', () => {
+  it('draws the way in as the skater app’s own primary, class for class', () => {
+    expect(WAY_IN.split(' ')).toEqual(expect.arrayContaining(INK_PRIMARY.split(' ')));
+  });
+
   it('offers the way in to a visitor, the map to a skater, and nothing while it doesn’t know', () => {
     const { rerender } = render(<PublicFrame signedIn={false}>page</PublicFrame>);
     const header = () => within(screen.getByRole('banner'));

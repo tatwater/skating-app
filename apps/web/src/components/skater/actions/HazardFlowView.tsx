@@ -18,27 +18,42 @@ import {
   isPassageMarker,
   shoreBandRefusalText,
 } from '@skating/core';
-import { type ComponentProps, type ReactNode, useId, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
 import { Button } from '@/components/kit/button';
+import { InfoTip } from '@/components/kit/info-tip';
 import { Note } from '@/components/kit/note';
 import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 
+import { useSheetPhone } from '../sheet/sheetLayout';
 import { INK_PRIMARY } from '../styles';
 import {
   DRAW_KIND_LABELS,
   drawKindsFor,
   postBlocker,
   replaceLabel,
-  SHORE_TIP,
+  shoreFlipTip,
+  shoreTip,
   shoreToggleLabel,
   sizeCopy,
   stepOf,
   whereLine,
 } from './hazardFlowModel';
+
+/** A row or a chip a finger can land on; a mouse keeps the board's own height. */
+const TOUCH_ROW = 'pointer-coarse:min-h-11';
 
 /**
  * The hazard flow's screen (boards 3.1–3.8), Convex-free: one column of questions that fills in as
@@ -99,6 +114,20 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
   const blocker = postBlocker(draft);
+  const held =
+    blocker ??
+    (nudge !== null ? 'Confirm the one already here, or say this is a different hazard' : null);
+  const heldId = useId();
+  const press = useCoarsePointer() ? 'tap' : 'click';
+  const phone = useSheetPhone();
+  // Drawing, on a phone held either way: the questions have a strip by the map, so the one being answered comes to
+  // the top of it, and the drawing's own buttons take the foot from two that can't be pressed yet.
+  const drawing =
+    phone && placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && nudge === null;
+  const where = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (phone && placing) where.current?.scrollIntoView?.({ block: 'start' });
+  }, [phone, placing]);
   const tip = container !== undefined ? { container } : {};
   return (
     <div data-slot="hazard-flow" data-step={step} className="flex flex-col gap-(--space-4)">
@@ -164,14 +193,15 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       </Question>
 
       <Question
+        ref={where}
         title="Where is it?"
         done={placed}
         dim={draft.hazardType === null}
         listening={placing}
       >
-        {draft.hazardType !== null && <WhereBody {...props} />}
+        {draft.hazardType !== null && <WhereBody {...props} drawingInFoot={drawing} />}
         {draft.hazardType === null && (
-          <p className="m-0 text-assist text-fg3">{whereLine(draft)}</p>
+          <p className="m-0 text-assist text-fg3">{whereLine(draft, press)}</p>
         )}
       </Question>
 
@@ -209,31 +239,49 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       <div
         data-slot="hazard-flow-foot"
         className={cn(
-          'flex items-center justify-between gap-(--space-2_5) border-0 border-t border-solid border-line pt-(--space-3)',
-          placing && 'opacity-50',
+          'flex flex-wrap items-center justify-between gap-(--space-2_5) border-0 border-t border-solid border-line pt-(--space-3)',
+          // The buttons step back while the map is listening, not the foot: it's stuck over the
+          // questions scrolling behind it, and a see-through one reads as both at once.
+          placing && !drawing && '*:opacity-50',
         )}
       >
-        <Button data-attr="hazard-cancel" disabled={submitting} onClick={props.onCancel}>
-          Cancel
-        </Button>
-        {blocker !== null || nudge !== null ? (
+        {drawing && (
+          <DrawingButtons draft={draft} onUndo={props.onUndo} onDone={props.onStopPlacing} />
+        )}
+        {held !== null && !drawing && (
+          // Why Post is asleep, said out loud where there's no hover to ask it with.
+          <p
+            id={heldId}
+            data-slot="hazard-post-held"
+            className="m-0 hidden basis-full text-assist text-fg2 [text-wrap:pretty] max-md:block pointer-coarse:block"
+          >
+            {held}.
+          </p>
+        )}
+        {!drawing && (
+          <Button data-attr="hazard-cancel" disabled={submitting} onClick={props.onCancel}>
+            Cancel
+          </Button>
+        )}
+        {drawing ? null : held !== null ? (
           <Tooltip>
             <TooltipTrigger
               render={
                 <Button
                   variant="primary"
-                  className={cn(INK_PRIMARY, 'opacity-40')}
+                  className={INK_PRIMARY}
                   data-attr="hazard-post"
                   aria-disabled="true"
+                  // Drawn as disabled, not disabled: it still opens the tip that says why.
+                  data-disabled=""
+                  aria-describedby={heldId}
                   onClick={(e) => e.preventDefault()}
                 />
               }
             >
               Post hazard
             </TooltipTrigger>
-            <TooltipContent {...tip}>
-              {blocker ?? 'Confirm the one already here, or say this is a different hazard'}
-            </TooltipContent>
+            <TooltipContent {...tip}>{held}</TooltipContent>
           </Tooltip>
         ) : (
           <Button
@@ -256,6 +304,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
  * map is listening the Where question wears the brackets; the rest step back.
  */
 function Question({
+  ref,
   title,
   done,
   dim = false,
@@ -263,6 +312,7 @@ function Question({
   aside,
   children,
 }: {
+  ref?: Ref<HTMLElement>;
   title: string;
   done: boolean;
   dim?: boolean;
@@ -273,11 +323,12 @@ function Question({
   const id = useId();
   return (
     <section
+      ref={ref}
       aria-labelledby={id}
       data-slot="hazard-question"
       data-listening={listening ? '' : undefined}
       className={cn(
-        'relative flex flex-col gap-(--space-2_5)',
+        'relative flex scroll-mt-(--space-4) flex-col gap-(--space-2_5)',
         dim && 'opacity-50',
         listening && 'outline outline-1 outline-offset-[6px] outline-acc',
       )}
@@ -331,6 +382,7 @@ function Optional({
       className={cn(
         'flex w-full cursor-pointer items-center gap-(--space-2) border-0 bg-transparent p-0 text-left outline-none focus-visible:shadow-focus',
         'text-kick leading-none font-semibold tracking-head text-fg uppercase',
+        TOUCH_ROW,
         dim && 'opacity-50',
       )}
     >
@@ -368,7 +420,7 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
             key={type}
             type="button"
             data-attr={`hazard-type-${type}`}
-            className={cn(PRESSABLE, 'px-(--space-3) py-(--space-2) text-row')}
+            className={cn(PRESSABLE, TOUCH_ROW, 'px-(--space-3) py-(--space-2) text-row')}
             onClick={() => onChoose(type)}
           >
             {HAZARD_TYPE_LABELS[type]}
@@ -408,17 +460,15 @@ function WhereBody({
   onStopPlacing,
   onUndo,
   onFlipShore,
-}: HazardFlowViewProps) {
+  drawingInFoot,
+}: HazardFlowViewProps & {
+  /** The foot has Undo and Done (a phone, drawing). */
+  drawingInFoot: boolean;
+}) {
   const kinds = drawKindsFor(draft.hazardType);
   const replace = replaceLabel(draft);
+  const press = useCoarsePointer() ? 'tap' : 'click';
   const tip = container !== undefined ? { container } : {};
-  const n = draft.shape
-    ? draft.shape.geometryKind === 'point_radius'
-      ? draft.shape.coord
-        ? 1
-        : 0
-      : draft.shape.vertices.length
-    : 0;
   return (
     <div className="flex flex-col gap-(--space-2_5)">
       <fieldset className="m-0 flex flex-wrap gap-(--space-1_5) border-0 p-0">
@@ -437,7 +487,7 @@ function WhereBody({
           return kind === 'shore' ? (
             <Tooltip key={kind}>
               <TooltipTrigger render={chip}>{DRAW_KIND_LABELS[kind]}</TooltipTrigger>
-              <TooltipContent {...tip}>{SHORE_TIP}</TooltipContent>
+              <TooltipContent {...tip}>{shoreTip(press)}</TooltipContent>
             </Tooltip>
           ) : (
             <DrawChip
@@ -457,25 +507,11 @@ function WhereBody({
           aria-live="polite"
           className="m-0 min-w-[12rem] flex-1 text-row text-fg2 [text-wrap:pretty]"
         >
-          {whereLine(draft)}
+          {whereLine(draft, press)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
-          {draft.placing && draft.drawKind === 'line' && (
-            <Button size="sm" data-attr="hazard-undo" disabled={n === 0} onClick={onUndo}>
-              <FontAwesomeIcon icon={faArrowRotateLeft} aria-hidden="true" />
-              Undo point
-            </Button>
-          )}
-          {draft.placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && (
-            <Button
-              size="sm"
-              variant="primary"
-              className={INK_PRIMARY}
-              data-attr="hazard-done"
-              onClick={onStopPlacing}
-            >
-              Done
-            </Button>
+          {!drawingInFoot && (
+            <DrawingButtons draft={draft} onUndo={onUndo} onDone={onStopPlacing} />
           )}
           {draft.drawKind === 'shore' && draft.shore && draft.shore.taps.length === 2 && (
             <Tooltip>
@@ -484,11 +520,7 @@ function WhereBody({
               >
                 {shoreToggleLabel(draft.shore)}
               </TooltipTrigger>
-              <TooltipContent {...tip}>
-                {draft.shore.theOtherWay
-                  ? 'Takes the shorter stretch of shore between your two clicks'
-                  : 'Takes the longer way round the lake between your two clicks'}
-              </TooltipContent>
+              <TooltipContent {...tip}>{shoreFlipTip(draft.shore, press)}</TooltipContent>
             </Tooltip>
           )}
           {replace !== null && (
@@ -511,6 +543,43 @@ function WhereBody({
   );
 }
 
+/**
+ * What a line or an area is drawn with, while it's being drawn: take a point back, or finish. An area
+ * that has closed has no last corner: its corners are dragged instead.
+ */
+function DrawingButtons({
+  draft,
+  onUndo,
+  onDone,
+}: {
+  draft: HazardDraft;
+  onUndo: () => void;
+  onDone: () => void;
+}) {
+  if (!draft.placing || (draft.drawKind !== 'line' && draft.drawKind !== 'area')) return null;
+  const { shape } = draft;
+  const none = shape === null || shape.geometryKind === 'point_radius' || !shape.vertices.length;
+  return (
+    <>
+      {(draft.drawKind === 'line' || none || draft.ringOpen) && (
+        <Button size="sm" data-attr="hazard-undo" disabled={none} onClick={onUndo}>
+          <FontAwesomeIcon icon={faArrowRotateLeft} aria-hidden="true" />
+          {draft.drawKind === 'line' ? 'Undo point' : 'Undo corner'}
+        </Button>
+      )}
+      <Button
+        size="sm"
+        variant="primary"
+        className={cn(INK_PRIMARY, 'ms-auto')}
+        data-attr="hazard-done"
+        onClick={onDone}
+      >
+        Done
+      </Button>
+    </>
+  );
+}
+
 /** A "Draw it as" chip: a pressable that reads pressed while it's the way you're drawing. */
 function DrawChip({
   kind,
@@ -525,6 +594,7 @@ function DrawChip({
       data-attr={`hazard-draw-${kind}`}
       className={cn(
         PRESSABLE,
+        TOUCH_ROW,
         'px-(--space-2_5) py-(--space-1_5) text-assist',
         on && 'border-fg bg-fg text-bg hover:bg-fg hover:text-bg',
         className,
@@ -564,20 +634,19 @@ function SizeQuestion({
         >
           <FontAwesomeIcon icon={faMinus} aria-hidden="true" />
         </Button>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                data-slot="hazard-size"
-                aria-live="polite"
-                className="min-w-0 flex-1 text-center text-row text-fg1"
-              />
-            }
+        <span
+          data-slot="hazard-size"
+          aria-live="polite"
+          className="min-w-0 flex-1 text-center text-row text-fg1"
+        >
+          <InfoTip
+            content={copy.tip}
+            className="pointer-coarse:underline pointer-coarse:decoration-dotted pointer-coarse:underline-offset-4"
+            {...tip}
           >
             {copy.value}
-          </TooltipTrigger>
-          <TooltipContent {...tip}>{copy.tip}</TooltipContent>
-        </Tooltip>
+          </InfoTip>
+        </span>
         <Button
           size="icon-sm"
           aria-label={copy.wider}

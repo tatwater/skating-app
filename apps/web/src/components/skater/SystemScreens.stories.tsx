@@ -59,6 +59,36 @@ export const SomethingBroke: Story = {
   },
 };
 
+/** The same on the narrowest phone: both buttons inside the card, whole. */
+export const SomethingBrokeNarrow: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="40rem" columns="lg">
+      {() => (
+        <div data-slot="phone" className="relative h-full w-[20rem]">
+          <CrashView backdrop={fill} onRetry={() => {}} onReload={() => {}} />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const phones = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="phone"]')];
+    await expect(phones).toHaveLength(2);
+    for (const phone of phones) {
+      const card = must(phone.querySelector<HTMLElement>('[data-slot="system-message"]'));
+      const edge = card.getBoundingClientRect();
+      const buttons = within(card).getAllByRole('button');
+      await expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        await expect(box.left).toBeGreaterThan(edge.left);
+        await expect(box.right).toBeLessThan(edge.right);
+        await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+      }
+    }
+  },
+};
+
 /** Signed in with Clerk, refused by the backend: a retry and a sign-out, at the page asked for. */
 const onRetry = fn();
 const onSignOut = fn();

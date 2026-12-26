@@ -11,11 +11,12 @@ import {
   zonedInstantOnDayOf,
 } from '@skating/core';
 import { type ReactNode, useEffect, useState } from 'react';
+import { InfoTip } from '@/components/kit/info-tip';
 import { Input } from '@/components/kit/input';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { DayCalendar } from './DayCalendar';
+import { withoutGuess } from './endGuess';
 import {
   clampToWindow,
   dayStartOf,
@@ -26,6 +27,7 @@ import {
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
+import { useSheetContainer } from './sheetSlots';
 
 /**
  * *When* (A10 / D192, re-composed A10-6, reworked 2026-11-07): three rows — **End** (required),
@@ -55,7 +57,15 @@ function clock(ms: number, timeZone: string): string {
   return format.format(ms);
 }
 
-export function EndTimePanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
+export function EndTimePanel({
+  report,
+  body,
+  dispatch,
+  setReport,
+  gaps,
+  timeZone,
+  photoEnd,
+}: SectionProps) {
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
@@ -70,29 +80,41 @@ export function EndTimePanel({ report, body, dispatch, gaps, timeZone }: Section
   const gps = chosen?.precision === 'gps';
   const [picking, setPicking] = useState(false);
 
-  // Preselect the pinned minute in daylight, once, for a sheet that has nothing chosen yet — on a
-  // phone, where "now" plausibly is when the author got off. The sheet's doing, not the author's:
-  // `defaulted` (so an extraction may step it down, D191) and quiet (so an untouched sheet is not
-  // dirty the moment it opens).
+  // The sheet's guess, for one that has nothing chosen yet, on a phone: when its last photo was taken,
+  // else the pinned minute in daylight, "now" there plausibly being when the author got off. It
+  // follows what it's guessed from (a photo added, a lake whose sun has set) until they answer. The
+  // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and quiet
+  // (so an untouched sheet is not dirty the moment it opens).
   const preselect = row.preselected !== undefined ? row.chips[row.preselected] : undefined;
   const preMs = preselect?.ms;
-  const prePrecision = preselect?.precision;
+  const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
+  // Nothing before there's a lake: photos may name it, and their day with it.
+  const known = sheet.waterBodyId !== undefined || report.coord !== undefined;
   // Not once someone went through (D503): the time they say that happened stands for this one.
+  const [chip] = selectedChips(sheet, 'endTime');
   const untouched =
-    chosen === undefined && !sheet.fields.endTime.touched && sheet.scalars.accident === undefined;
+    (chip === undefined || chip.defaulted === true) &&
+    !sheet.fields.endTime.touched &&
+    sheet.scalars.accident === undefined;
+  const wanted = known ? guess : undefined;
+  const chosenMs = chosen?.ms;
   useEffect(() => {
-    if (!mobile || !untouched || preMs === undefined || prePrecision === undefined) return;
+    if (!mobile || !untouched || wanted === chosenMs) return;
+    if (wanted === undefined) {
+      setReport(withoutGuess, { quiet: true });
+      return;
+    }
     dispatch(
       {
         type: 'select',
         field: 'endTime',
         key: 'pinned',
-        value: { ms: preMs, precision: prePrecision },
+        value: { ms: wanted, precision: 'minute' },
         defaulted: true,
       },
       { quiet: true },
     );
-  }, [mobile, untouched, preMs, prePrecision, dispatch]);
+  }, [mobile, untouched, wanted, chosenMs, dispatch, setReport]);
 
   const choose = (ms: number) =>
     dispatch({
@@ -118,18 +140,19 @@ export function EndTimePanel({ report, body, dispatch, gaps, timeZone }: Section
       value: { ms: endOnDay(from, dayStartMs, now, timeZone), precision: 'half_hour' },
     });
   };
-  // Back to the default: the chips return, and on a phone the pinned minute is selected again.
+  // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
+  // photo's, which isn't on a chip: selecting it again would leave the row as it was.
   const resetEnd = () => {
     setPicking(false);
     for (const chip of selectedChips(sheet, 'endTime')) {
       dispatch({ type: 'deselect', field: 'endTime', key: chip.key });
     }
-    if (mobile && preMs !== undefined && prePrecision !== undefined) {
+    if (mobile && photoEnd === undefined && preMs !== undefined) {
       dispatch({
         type: 'select',
         field: 'endTime',
         key: 'pinned',
-        value: { ms: preMs, precision: prePrecision },
+        value: { ms: preMs, precision: 'minute' },
         defaulted: true,
       });
     }
@@ -228,6 +251,7 @@ export function EndTimePanel({ report, body, dispatch, gaps, timeZone }: Section
 }
 
 function RowLabel({ children, tip }: { children: string; tip?: string }) {
+  const container = useSheetContainer();
   const label = (
     <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
       {children}
@@ -239,12 +263,9 @@ function RowLabel({ children, tip }: { children: string; tip?: string }) {
       {tip === undefined ? (
         label
       ) : (
-        <Tooltip>
-          <TooltipTrigger variant="text" tabIndex={0}>
-            {label}
-          </TooltipTrigger>
-          <TooltipContent>{tip}</TooltipContent>
-        </Tooltip>
+        <InfoTip variant="text" content={tip} {...(container !== null ? { container } : {})}>
+          {label}
+        </InfoTip>
       )}
     </span>
   );

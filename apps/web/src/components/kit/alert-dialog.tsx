@@ -22,6 +22,8 @@ import {
   POPUP_FACE,
 } from './dialog';
 import { Kbd } from './kbd';
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+import { OverlayRoot, useNestedScrim } from './overlay-nesting';
 
 /**
  * The kit's AlertDialog: shadcn's Base UI alert dialog, re-skinned to **the reason dialog** — the
@@ -56,8 +58,13 @@ const Arm = createContext<ArmState>({ armed: false, setArmed: () => {} });
 const isConfirmChord = (event: KeyboardEvent) =>
   event.key === 'Enter' && (event.metaKey || event.ctrlKey);
 
-function AlertDialog(props: AlertDialogPrimitive.Root.Props) {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />;
+function AlertDialog(props: AlertDialogPrimitive.Root.Props & OverlayBackProps) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(
+    <OverlayRoot kind="dialog">
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" {...root} />
+    </OverlayRoot>,
+  );
 }
 
 function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
@@ -88,6 +95,8 @@ function AlertDialogContent({
   ...props
 }: AlertDialogContentProps) {
   const position = container != null ? 'absolute' : 'fixed';
+  const drawn = container != null || layer === 'top';
+  const nested = useNestedScrim(drawn);
   return (
     <AlertDialogPrimitive.Portal container={container}>
       <AlertDialogPrimitive.Backdrop
@@ -95,9 +104,16 @@ function AlertDialogContent({
         // Base UI draws no backdrop for a dialog nested in another unless forced. Scoped inside a
         // container (a question over a viewer, opened inside it), or on the top layer (over a viewer
         // wherever it opens), the scrim is the only cover: without it the viewer stays undimmed and
-        // its raised controls take presses through the question.
-        forceRender={container != null || layer === 'top'}
-        className={cn(position, 'inset-0 bg-scrim', LAYERS[layer].scrim, FADE)}
+        // its raised controls take presses through the question. Opened from a drawer or a sheet it
+        // is forced too (`overlay-nesting`).
+        forceRender={drawn || nested.forced}
+        className={cn(
+          position,
+          'inset-0 bg-scrim data-open:pointer-events-auto',
+          LAYERS[layer].scrim,
+          layer !== 'top' && nested.className,
+          FADE,
+        )}
       />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"

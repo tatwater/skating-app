@@ -2,6 +2,7 @@ import {
   ACCESS_CONDITION_REASONS,
   ACCESS_REASON_LABELS,
   type AccessConditionReason,
+  type LatLng,
   putInsByDistance,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
@@ -12,10 +13,15 @@ import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState 
 import { CheckboxRow } from '@/components/kit/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
+import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { QuestionBlock, SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
+import { TOUCH_FIELD } from './sheetLayout';
+import { pinWords } from './spotWords';
+import type { SheetAccessPoint } from './useSheetBody';
 
 /** How many known launches the chip row names before the rest are "on the map" only. */
 const NAMED_PUT_INS = 4;
@@ -37,6 +43,9 @@ const NAMED_PUT_INS = 4;
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
  * one-line note. Never blockers: the chips here say what to bring, not that the launch is closed.
+ *
+ * **On a phone** there is no lake beside the questions, so the chips say where each launch and lot is
+ * when two are named alike, and *Choose on the map* opens the lake over the sheet (`PlacingFrame`).
  *
  * *Use my location* is not here and should not be: this is a desk, and a browser's fix would place
  * the put-in wherever the author is sitting. The lake is the picker on web.
@@ -80,42 +89,91 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
   };
   const chooseLot = (id: string | undefined) =>
     dispatch({ type: 'setScalar', key: 'parkingAreaId', value: id });
+  /** Somewhere on the shore the lake's launches don't name. */
+  const chooseShore = (coord: LatLng) => {
+    dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
+    dispatch({ type: 'setScalar', key: 'point', value: coord });
+    setPlacing(false);
+  };
+  const clearPutIn = () => {
+    dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
+    dispatch({ type: 'setScalar', key: 'point', value: undefined });
+  };
+
+  // A phone opens the lake over the sheet for the one question, and the answer there is the chips'.
+  const askOnMap = () =>
+    setMode({
+      kind: 'putIn',
+      ...(putInId !== undefined
+        ? { placed: { pinId: putInId } }
+        : point !== undefined
+          ? { placed: { coord: point } }
+          : {}),
+      onPickPin: (id) => handlers.current.choosePutIn(id),
+      onPickShore: (coord) => handlers.current.chooseShore(coord),
+      onClear: () => handlers.current.clearPutIn(),
+    });
+  const askLotOnMap = () =>
+    setMode({
+      kind: 'lot',
+      ...(parkingAreaId !== undefined ? { placed: { pinId: parkingAreaId } } : {}),
+      onPickPin: (id) => handlers.current.chooseLot(id),
+      onClear: () => handlers.current.chooseLot(undefined),
+    });
 
   // The instrument takes the click while the question is open: a launch chooses it, the shore is
   // *somewhere else*. The handlers close over this render's sheet, so they ride a ref the mode
   // reads through; the mode itself is armed once, when the question opens, and disarmed with it.
-  const handlers = useRef({ choosePutIn, chooseLot, dispatch });
-  handlers.current = { choosePutIn, chooseLot, dispatch };
+  const handlers = useRef({ choosePutIn, chooseLot, chooseShore, clearPutIn });
+  handlers.current = { choosePutIn, chooseLot, chooseShore, clearPutIn };
   useEffect(() => {
-    // A phone has no instrument to take the click (row 9): the chips answer alone.
+    // No map beside the sheet on a phone (row 9): opening the question doesn't open one over it.
     if (!asking || !instrument) return;
     setMode({
       kind: 'putIn',
       onPickPin: (id, kind) =>
         kind === 'putIn' ? handlers.current.choosePutIn(id) : handlers.current.chooseLot(id),
-      onPickShore: (coord) => {
-        handlers.current.dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
-        handlers.current.dispatch({ type: 'setScalar', key: 'point', value: coord });
-        setPlacing(false);
-      },
+      onPickShore: (coord) => handlers.current.chooseShore(coord),
       onExit: () => setAsking(false),
     });
     return () => setMode(null);
   }, [asking, instrument, setMode]);
-  // Without the map, a launch past the first few has nowhere else to be chosen: name them all.
+  // Without the map in view, every launch is named: the one you want may be past the nearest few.
   const named = instrument ? nearest.slice(0, NAMED_PUT_INS) : nearest;
-  // *Somewhere else* is a click on the shore. Without the map it can't be placed — only a spot
-  // already placed (on a wider screen) is shown, so it can still be taken back.
   const elsewhereSet = putInId === undefined && point !== undefined;
 
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
+  // With no map to tell two of the same name apart, the chip says where each one is.
+  const pinLabel = (pin: SheetAccessPoint, among: readonly SheetAccessPoint[]) =>
+    instrument ? pin.name : pinWords(pin, among, body);
+  const chosenPin = body?.putIns.find((p) => p.id === putInId);
   const chosenName =
     putInId !== undefined
-      ? body?.putIns.find((p) => p.id === putInId)?.name
+      ? chosenPin && pinLabel(chosenPin, body?.putIns ?? [])
       : point !== undefined
         ? 'Somewhere else'
         : undefined;
+
+  const showPutIn = (
+    <CheckboxRow
+      label={
+        <span
+          className={cn(
+            'w-fit leading-[1.1]',
+            instrument && 'border-0 border-b border-dotted border-fg3 pb-px',
+          )}
+        >
+          {SHOW_PUT_IN_LABEL}
+        </span>
+      }
+      checked={sheet.scalars.showPutIn !== false}
+      onCheckedChange={(checked) =>
+        dispatch({ type: 'setScalar', key: 'showPutIn', value: checked })
+      }
+      data-attr="sheet-show-put-in"
+    />
+  );
 
   return (
     <SheetPanel
@@ -136,12 +194,12 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
                 pinId={p.id}
                 pointable={pointable}
                 compact
-                label={p.name}
+                label={pinLabel(p, nearest)}
                 {...(putInId === p.id ? { tier: 'solid' as const } : {})}
                 onClick={() => choosePutIn(putInId === p.id ? undefined : p.id)}
               />
             ))}
-            {instrument || elsewhereSet ? (
+            {instrument ? (
               <PinChip
                 pinId={elsewhereSet ? 'point' : null}
                 pointable={pointable}
@@ -161,12 +219,15 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
                   } else setPlacing((p) => !p);
                 }}
               />
+            ) : elsewhereSet ? (
+              // On the map it can be seen, moved or cleared, so a stray tap here never drops it.
+              <SheetChip compact label="Somewhere else · set" tier="solid" onClick={askOnMap} />
             ) : null}
           </div>
           {instrument ? null : (
-            <SheetHint>
-              A spot on the shore that isn’t a launch is placed on the map, on a wider screen.
-            </SheetHint>
+            <MapButton data-attr="access-on-map" onClick={askOnMap}>
+              Choose on the map
+            </MapButton>
           )}
         </QuestionBlock>
       ) : (
@@ -190,12 +251,17 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
                 pinId={lot.id}
                 pointable={pointable}
                 compact
-                label={lot.name}
+                label={pinLabel(lot, body.parking)}
                 {...(parkingAreaId === lot.id ? { tier: 'solid' as const } : {})}
                 onClick={() => chooseLot(parkingAreaId === lot.id ? undefined : lot.id)}
               />
             ))}
           </div>
+          {instrument || body.parking.length < 2 ? null : (
+            <MapButton data-attr="parking-on-map" onClick={askLotOnMap}>
+              Choose on the map
+            </MapButton>
+          )}
         </div>
       ) : null}
 
@@ -240,6 +306,7 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
             </div>
             {conditions.length > 0 ? (
               <Input
+                className={TOUCH_FIELD}
                 placeholder="One line for the next skater — where the plank is, where to park"
                 aria-label="A line about what you found at the launch"
                 value={sheet.scalars.accessNote ?? ''}
@@ -257,23 +324,20 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
 
       {/* A checkbox, not a chip: a filled chip reads as primary and an empty one as secondary, never
         as on and off (founder, 2026-11-07). What it does is the tip on the whole row. */}
-      <Tooltip>
-        <TooltipTrigger render={<div data-slot="show-put-in" className="flex w-fit" />}>
-          <CheckboxRow
-            label={
-              <span className="w-fit border-0 border-b border-dotted border-fg3 pb-px leading-[1.1]">
-                {SHOW_PUT_IN_LABEL}
-              </span>
-            }
-            checked={sheet.scalars.showPutIn !== false}
-            onCheckedChange={(checked) =>
-              dispatch({ type: 'setScalar', key: 'showPutIn', value: checked })
-            }
-            data-attr="sheet-show-put-in"
-          />
-        </TooltipTrigger>
-        <TooltipContent>{SHOW_PUT_IN_EXPLAINER}</TooltipContent>
-      </Tooltip>
+      {instrument ? (
+        <Tooltip>
+          <TooltipTrigger render={<div data-slot="show-put-in" className="flex w-fit" />}>
+            {showPutIn}
+          </TooltipTrigger>
+          <TooltipContent>{SHOW_PUT_IN_EXPLAINER}</TooltipContent>
+        </Tooltip>
+      ) : (
+        // A finger has no hover, and a tap on the row is the checkbox's: here the words are printed.
+        <div data-slot="show-put-in" className="flex flex-col gap-(--space-1)">
+          {showPutIn}
+          <SheetHint>{SHOW_PUT_IN_EXPLAINER}</SheetHint>
+        </div>
+      )}
     </SheetPanel>
   );
 }

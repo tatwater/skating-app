@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { panelRouter } from '../panels/panelTestMocks';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
+vi.mock('@tanstack/react-router', () => panelRouter);
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
@@ -340,13 +342,17 @@ describe('your own profile', () => {
     expect(cancel).toHaveBeenCalledWith({ bountyId: 'b1' });
   });
 
-  it('a failed cancel is quiet and the card stays', async () => {
+  it('a failed cancel says so, and the card stays', async () => {
     mutation('bounties:cancel').mockRejectedValueOnce(new Error('x'));
     page('kdonovan');
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: 'Cancel the bounty on Smith Pond' })),
     );
     expect(screen.getByText('Smith Pond')).toBeInTheDocument();
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'Your bounty wasn’t canceled. Try again in a moment.',
+      tone: 'bad',
+    });
   });
 
   it('with no bounties, no section', () => {

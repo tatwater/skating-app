@@ -1,17 +1,22 @@
-import { reportEndMs, type SheetReport } from '@skating/core';
+import { reportEndMs, type SheetReport, sheetReducer, updateReport } from '@skating/core';
+import { useCallback } from 'react';
 
+import { updateSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { BodySilhouette } from '../../BodySilhouette';
 import { Button } from '../../kit/button';
 import { dayLabel } from '../panels/panelTime';
 import { AddTrack } from '../sheet/AddTrack';
 import type { SheetBody } from '../sheet/useSheetBody';
+import { useSkateWeather, useSkateWindowHours } from '../sheet/useSkateWeather';
+import { PhoneWeather } from '../sheet/WeatherBand';
 
 /**
  * The report sheet's instrument on a phone (boards 9.8, 9.9): the lake shrunk to its outline beside
  * its name and when you were there — the summary strip at the head of the one column, where the
  * desktop draws the map, the day's ruler and the weather band. No second map instance on a phone;
- * the When panel's chips below set the time the ruler would (D192's ladder, the keyboard path).
+ * the When panel's chips below set the time the ruler would (D192's ladder, the keyboard path). The
+ * weather is the band's one line, under both, with the same way to correct it.
  */
 export function PhoneInstrumentStrip({
   report,
@@ -30,45 +35,68 @@ export function PhoneInstrumentStrip({
 }) {
   const name = report.bodyName ?? body?.name ?? 'This lake';
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const endMs = reportEndMs(report);
+  const hours = useSkateWeather(body?.waterBodyId, endMs, timeZone);
+  const windowHours = useSkateWindowHours(hours, endMs, report.sheet.scalars.skateStartTime);
+  const dispatch = useCallback(
+    (action: Parameters<typeof sheetReducer>[1]) =>
+      updateSheet((p) =>
+        updateReport(p, report.id, (r) => ({ ...r, sheet: sheetReducer(r.sheet, action) })),
+      ),
+    [report.id],
+  );
   return (
     <section
       data-slot="phone-instrument"
       aria-label="The lake and the day"
       inert={inert}
       className={cn(
-        'flex shrink-0 items-stretch gap-(--space-3) border-0 border-b border-solid border-line px-(--space-4) py-(--space-3_5)',
+        'flex shrink-0 flex-col gap-(--space-2_5) border-0 border-b border-solid border-line px-(--space-4) py-(--space-3_5)',
         inert && 'opacity-50',
       )}
     >
-      <div className="flex size-23 shrink-0 items-center justify-center border border-solid border-line bg-panel">
-        {body?.silhouette ? (
-          <BodySilhouette data={body.silhouette} size={82} />
-        ) : (
-          <span aria-hidden="true" className="text-assist text-fg3">
-            …
-          </span>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-(--space-1_5)">
-        <span className="flex items-center gap-(--space-2)">
-          <h2 className="m-0 min-w-0 flex-1 truncate text-[1rem] leading-none font-semibold tracking-head text-fg uppercase">
-            {name}
-          </h2>
-          {onChange !== undefined && (
-            <Button size="xs" data-attr="phone-instrument-change" onClick={onChange}>
-              Change
-            </Button>
+      <div className="flex items-stretch gap-(--space-3)">
+        <div className="flex size-23 shrink-0 items-center justify-center border border-solid border-line bg-panel">
+          {body?.silhouette ? (
+            <BodySilhouette data={body.silhouette} size={82} />
+          ) : (
+            <span aria-hidden="true" className="text-assist text-fg3">
+              …
+            </span>
           )}
-        </span>
-        <span
-          data-slot="phone-instrument-when"
-          className="font-(family-name:--family-mono) text-mono-sm text-fg1"
-        >
-          {whenLine(report, timeZone, now)}
-        </span>
-        {/* Under the when line, from its left edge: the import's own end alignment is the map's. */}
-        <AddTrack report={report} timeZone={timeZone} className="-ml-(--space-2) *:items-start" />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-1_5)">
+          <span className="flex items-center gap-(--space-2)">
+            <h2 className="m-0 line-clamp-2 min-w-0 flex-1 text-[1rem] leading-tight font-semibold tracking-head text-fg uppercase">
+              {name}
+            </h2>
+            {onChange !== undefined && (
+              <Button size="xs" data-attr="phone-instrument-change" onClick={onChange}>
+                Change
+              </Button>
+            )}
+          </span>
+          <span
+            data-slot="phone-instrument-when"
+            className="font-(family-name:--family-mono) text-mono-sm text-fg1"
+          >
+            {whenLine(report, timeZone, now)}
+          </span>
+          {/* Under the when line, from its left edge: the import's own end alignment is the map's. */}
+          <AddTrack report={report} timeZone={timeZone} className="-ml-(--space-2) *:items-start" />
+        </div>
       </div>
+      {body !== null ? (
+        <PhoneWeather
+          hours={hours}
+          windowHours={windowHours}
+          endMs={endMs}
+          timeZone={timeZone}
+          sun={endMs !== undefined ? body.sunAt(endMs) : null}
+          report={report}
+          dispatch={dispatch}
+        />
+      ) : null}
     </section>
   );
 }

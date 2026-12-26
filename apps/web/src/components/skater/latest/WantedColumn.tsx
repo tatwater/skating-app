@@ -1,29 +1,63 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBullseyeArrow, faLocationDot } from '@fortawesome/sharp-light-svg-icons';
 
+import { cn } from '@/lib/utils';
+
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { PersonName } from '../../PersonName';
 import { panelTriggerProps } from '../panels/panelNavigation';
-import { answeredLabel, expiresLabel, type WantedPlace } from './latestModel';
+import { expiresLabel } from '../panels/panelTime';
+import { answeredLabel, type WantedPlace } from './latestModel';
 
 /**
  * *Wanted near you* (boards 4.16, 4.17): the places skaters are asking a fresh look at, under
  * Recommended. Each place gathers every open bounty on it ("3 open bounties" — each person's ask is
  * its own), names who asked first, and opens that bounty over its lake on the map. **The whole
- * section is absent when there are none** (4.17): no heading, no empty line.
+ * section is absent when there are none** (4.17): no heading, no empty line — except where it's a
+ * whole pane of its own (a phone's Wanted tab), which can't open on nothing.
+ *
+ * `compact` is one line a place, for where it leads the feed: three full cards there would push
+ * every report off the first screen. The bounty itself says who asked and when it runs out.
  */
 export function WantedColumn({
   places,
   now,
   onOpenBounty,
+  compact = false,
+  ownPane = false,
 }: {
   places: readonly WantedPlace[] | undefined;
   now: number;
   onOpenBounty: (bountyId: string) => void;
+  /** One line a place, over the feed. */
+  compact?: boolean;
+  /** The section is all its pane shows, so it says so when nobody's asking. */
+  ownPane?: boolean;
 }) {
-  if (places === undefined || places.length === 0) return null;
+  if (places === undefined) return null;
+  if (places.length === 0) {
+    if (!ownPane) return null;
+    return (
+      <Section title="Wanted near you" data-slot="latest-wanted">
+        <p data-slot="latest-wanted-empty" className="m-0 text-body leading-body text-fg2">
+          Nobody’s asking for a report right now. Curious about a lake? Open it and post a bounty.
+        </p>
+      </Section>
+    );
+  }
+  if (compact) {
+    return (
+      <Section title="Wanted near you" data-slot="latest-wanted">
+        <div className="flex flex-col border border-solid border-line2">
+          {places.map((place) => (
+            <WantedLine key={place.key} place={place} onOpenBounty={onOpenBounty} />
+          ))}
+        </div>
+      </Section>
+    );
+  }
   return (
     <Section title="Wanted near you" data-slot="latest-wanted">
       <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
@@ -33,6 +67,46 @@ export function WantedColumn({
         <WantedCard key={place.key} place={place} now={now} onOpenBounty={onOpenBounty} />
       ))}
     </Section>
+  );
+}
+
+/** "3 open bounties". */
+function OpenCount({ count, className }: { count: number; className?: string }) {
+  return (
+    <span className={cn('ml-auto text-assist whitespace-nowrap text-fg2', className)}>
+      <b className="font-semibold text-fg">{count}</b> open {count === 1 ? 'bounty' : 'bounties'}
+    </span>
+  );
+}
+
+function WantedLine({
+  place,
+  onOpenBounty,
+}: {
+  place: WantedPlace;
+  onOpenBounty: (bountyId: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-slot="wanted-line"
+      data-attr="latest-wanted-open"
+      {...panelTriggerProps('bounty', place.bountyId)}
+      aria-label={`Open the bounty at ${place.place} on the map`}
+      onClick={() => onOpenBounty(place.bountyId)}
+      className="ph-no-capture flex min-h-btn cursor-pointer items-center gap-(--space-3) border-0 border-line2 border-solid bg-transparent px-(--space-3_5) py-(--space-2) text-left text-body text-fg outline-none hover:bg-lift-03 focus-visible:shadow-focus [&+&]:border-t"
+    >
+      <FontAwesomeIcon
+        icon={faBullseyeArrow}
+        aria-hidden="true"
+        className="h-4 shrink-0 text-fg1"
+      />
+      <span className="min-w-0">
+        <span className="font-semibold">{place.place}</span>
+        {place.lake !== null && <span className="text-assist text-fg2"> · {place.lake}</span>}
+      </span>
+      <OpenCount count={place.count} />
+    </button>
   );
 }
 
@@ -56,10 +130,7 @@ function WantedCard({
           <span className="font-semibold text-fg">{place.place}</span>
           {place.lake !== null && <span className="text-assist text-fg2">{place.lake}</span>}
         </div>
-        <span className="ml-auto text-assist whitespace-nowrap text-fg2">
-          <b className="font-semibold text-fg">{place.count}</b> open{' '}
-          {place.count === 1 ? 'bounty' : 'bounties'}
-        </span>
+        <OpenCount count={place.count} />
       </div>
       {place.firstAsker !== null && (
         <span className="flex items-center gap-(--space-2) text-assist text-fg2">

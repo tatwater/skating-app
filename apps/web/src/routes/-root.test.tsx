@@ -28,6 +28,9 @@ vi.mock('../components/AppProviders', () => ({
 vi.mock('../components/AuthGate', () => ({
   AuthGate: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }));
+vi.mock('../components/BackClosesOverlays', () => ({
+  BackClosesOverlays: ({ children }: { children: ReactNode }) => children,
+}));
 vi.mock('../components/RouteAnalytics', () => ({ RouteAnalytics: () => null }));
 vi.mock('../components/RoutePrefetch', () => ({ RoutePrefetch: () => null }));
 vi.mock('../components/AppToaster', () => ({ AppToaster: () => <aside>dock</aside> }));

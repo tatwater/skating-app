@@ -225,6 +225,11 @@ export function dayTotals(day: ForecastPlanDay): string[] {
   return totals;
 }
 
+/** A day, in full: "Today · Wed 30", and past tomorrow only "Wed 30", which has its weekday in it. */
+export function dayFullName(day: ForecastPlanDay): string {
+  return day.label === dayShortName(day) ? day.dateLabel : `${day.label} · ${day.dateLabel}`;
+}
+
 /** The day card's short name — the weekday of its `dateLabel` ("Sat 16" → "Sat"). */
 export function dayShortName(day: ForecastPlanDay): string {
   return day.dateLabel.split(' ')[0] ?? day.label;

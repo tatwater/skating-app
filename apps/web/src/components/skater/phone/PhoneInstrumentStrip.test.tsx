@@ -1,6 +1,6 @@
 import type { SheetReport } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { PhoneInstrumentStrip, whenLine } from './PhoneInstrumentStrip';
@@ -24,10 +24,28 @@ function report(end?: number, start?: number, bodyName?: string): SheetReport {
   } as unknown as SheetReport;
 }
 
+const h = vi.hoisted(() => ({
+  hours: null as unknown,
+  windowHours: [] as unknown[],
+  update: vi.fn(),
+}));
+vi.mock('../sheet/AddTrack', () => ({ AddTrack: () => null }));
+vi.mock('@/lib/sheetStore', () => ({
+  updateSheet: (change: (p: unknown) => unknown) => change({}),
+}));
+vi.mock('../sheet/useSkateWeather', () => ({
+  useSkateWeather: () => h.hours,
+  useSkateWindowHours: () => h.windowHours,
+}));
+
 vi.mock('@skating/core', async (load) => {
   const core = await load<typeof import('@skating/core')>();
   return {
     ...core,
+    // The strip's change to the sheet, seen as the action it sends.
+    updateReport: (_post: unknown, _id: string, change: (r: SheetReport) => unknown) =>
+      change(report()),
+    sheetReducer: (_sheet: unknown, action: unknown) => h.update(action),
     reportEndMs: (r: SheetReport) =>
       (r.sheet as unknown as { selections: { endTime?: { chosen: { ms: number } } } }).selections
         .endTime?.chosen.ms,
@@ -50,10 +68,17 @@ describe('whenLine', () => {
 });
 
 describe('PhoneInstrumentStrip', () => {
+  beforeEach(() => {
+    h.hours = null;
+    h.windowHours = [];
+    h.update.mockReset();
+  });
+
   const body = {
     name: 'Mascoma Lake',
     timeZone: NH,
     silhouette: { bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 }, rings: [] },
+    sunAt: () => null,
   } as unknown as SheetBody;
 
   it('names the lake and the day, and Change asks first', () => {
@@ -90,5 +115,39 @@ describe('PhoneInstrumentStrip', () => {
   it('falls back to "This lake"', () => {
     render(<PhoneInstrumentStrip report={report()} body={null} inert={false} />);
     expect(screen.getByRole('heading', { name: 'This lake' })).toBeInTheDocument();
+  });
+
+  describe('the weather (D9)', () => {
+    const hour = {
+      localHour: 11,
+      startMs: at(11, 0),
+      temperatureC: -7,
+      windSpeedKph: 13,
+      windDirectionDeg: 315,
+    };
+    const strip = (r: SheetReport) =>
+      render(<PhoneInstrumentStrip report={r} body={body} inert={false} now={NOW} />);
+
+    it('says what the weather did, and takes a correction', () => {
+      h.hours = [hour];
+      h.windowHours = [hour];
+      strip(report(at(11, 52)));
+      expect(screen.getByText('While you were out')).toBeInTheDocument();
+      expect(screen.getByText('19 °F')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Not what you saw? Correct it' }));
+      expect(screen.getByLabelText('Air °F')).toHaveValue('19');
+      fireEvent.change(screen.getByLabelText('Air °F'), { target: { value: '24' } });
+      const sent = h.update.mock.lastCall?.[0] as { value: { airTempC: number; source: string } };
+      expect(sent.value.source).toBe('user');
+      expect(sent.value.airTempC).toBeCloseTo(-4.4, 1);
+    });
+
+    it('waits for a time, then for the archive, in words', () => {
+      const { unmount } = strip(report());
+      expect(screen.queryByText(/archive/i)).toBeNull();
+      unmount();
+      strip(report(at(11, 52)));
+      expect(screen.getByText('Reading the archive…')).toBeInTheDocument();
+    });
   });
 });

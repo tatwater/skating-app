@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { forecastPlan, timelineDays } from './weatherFixtures';
 import {
+  dayFullName,
   dayOfMonth,
   dayShortName,
   dayTotals,
@@ -204,5 +205,14 @@ describe('the forecast cards', () => {
     ]);
     expect(dayTotals({ ...day, snowfallIn: 0, rainIn: 0, maxWindMph: 5 })).toEqual(['wind 5 mph']);
     expect(dayShortName({ ...day, dateLabel: 'Sat 16' })).toBe('Sat');
+  });
+
+  it('names a day once', () => {
+    const day = plan.days[0];
+    if (!day) throw new Error('expected a day');
+    const named = (label: string) => dayFullName({ ...day, label, dateLabel: 'Wed 30' });
+    expect(named('Today')).toBe('Today · Wed 30');
+    expect(named('Tomorrow')).toBe('Tomorrow · Wed 30');
+    expect(named('Wed')).toBe('Wed 30');
   });
 });

@@ -63,6 +63,11 @@ export interface AssignCandidate {
   reportId: string;
   startMs?: number;
   endMs?: number;
+  /**
+   * The end is the sheet's own guess, not the author's word: it never claims a photo that may be
+   * another lake's, which waits for its own to be found.
+   */
+  endGuessed?: boolean;
   /** The lake's bounding box, when its geometry is known — which Report a photo is about. */
   bbox?: BBox;
   /** The lake's outline, when known — whether a photo on this Report is placed by itself. */
@@ -79,6 +84,8 @@ export interface AssignCandidate {
 export interface AssignablePhoto {
   takenAtMs?: number;
   coord?: LatLng;
+  /** No lake we list is at `coord` (`DraftPhoto.coordUnlisted`). */
+  coordUnlisted?: true;
 }
 
 export type AssignmentBasis = 'time' | 'location';
@@ -175,10 +182,16 @@ export function placeOnLake(
   return { ...(photo.coord !== undefined ? { coord: photo.coord } : {}), placeOnMap: false };
 }
 
+/** Whether the photo's place could be a lake no Report is about: until it's looked up, it could. */
+export function mayBeAnothers(photo: AssignablePhoto): boolean {
+  return photo.coord !== undefined && photo.coordUnlisted !== true;
+}
+
 /**
  * Which Report a photo belongs to, if the day can say. Time first: the Report whose window holds
  * the photo, the nearest end winning a tie (two visits to one lake). Then location: the Report
- * whose lake the coordinate is on. `null` is the pool.
+ * whose lake the coordinate is on. `null` is the pool. An end the sheet only guessed (`endGuessed`)
+ * takes no photo from off that lake, unless we know of no lake where it was taken.
  */
 export function assignPhoto(
   photo: AssignablePhoto,
@@ -188,6 +201,7 @@ export function assignPhoto(
     let best: { reportId: string; gap: number } | null = null;
     for (const c of candidates) {
       if (c.endMs === undefined) continue;
+      if (c.endGuessed && mayBeAnothers(photo) && !onLake(photo.coord, c.bbox)) continue;
       const [from, to] = assignmentWindow(c.startMs, c.endMs);
       if (photo.takenAtMs < from || photo.takenAtMs > to) continue;
       const gap = Math.abs(c.endMs - photo.takenAtMs);

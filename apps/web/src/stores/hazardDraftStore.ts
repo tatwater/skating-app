@@ -17,8 +17,8 @@ import { localStore, readJson, removeKey, writeJson } from './storage';
  *
  * Owner-binding follows `sheetStore`'s rule: a draft belongs to the account that wrote it, and a
  * different account on a shared browser must never see it restore. A draft also belongs to **one
- * lake**: opening the flow on another lake starts over rather than carrying a shape drawn on
- * Mascoma onto a pond in Maine.
+ * lake**: opening the flow on another lake starts a new one rather than carrying a shape drawn on
+ * Mascoma onto a pond in Maine, and the one on Mascoma is set aside until the flow opens there again.
  *
  * The geometry is `@skating/core`'s hazard draft, untouched — the same state machine mobile and the
  * old form use, so "what counts as a postable hazard" has one definition (`draftToShape`).
@@ -63,6 +63,11 @@ export interface HazardDraft {
   drawKind: HazardDrawKind | null;
   /** Core's draft geometry (`point_radius` · `line` · `polygon`), sizes included. */
   shape: HazardShapeDraft | null;
+  /**
+   * The corners of an area not closed yet: nothing to drag, and the drawing carries on from them. Not
+   * set on what another way of drawing left behind, whose points were never an area's corners.
+   */
+  ringOpen?: boolean;
   /** Set only while `drawKind` is `shore`. */
   shore: ShorePick | null;
   /** True while the map is the input (a sub-mode; left by a click, never by Esc). */
@@ -103,7 +108,27 @@ const DRAFT_KEY = 'gli-hazard-draft';
 
 interface PersistedHazardDraft {
   owner: string;
+  /** The draft that was open; `null` once it ended while others were still set aside. */
+  draft: HazardDraft | null;
+  /** The other lakes' drafts, set aside. Absent on a record stored before each lake kept its own. */
+  aside?: HazardDraft[];
+}
+
+/** Another lake's draft, with what the store holds beside an open one. */
+interface DraftSetAside {
   draft: HazardDraft;
+  restored: boolean;
+  photoFiles: File[];
+}
+
+/** Is there anything in it to lose? A flow opened and left untouched isn't worth keeping. */
+function hasAnswers(draft: HazardDraft): boolean {
+  return (
+    draft.hazardType !== null ||
+    draft.shape !== null ||
+    draft.note.trim() !== '' ||
+    draft.photoCount > 0
+  );
 }
 
 interface HazardDraftState {
@@ -123,72 +148,177 @@ interface HazardDraftState {
   restored: boolean;
   /** In-memory only — a reload keeps the words, never the files. */
   photoFiles: File[];
+  /** Half-told hazards on other lakes, by lake. */
+  aside: Readonly<Record<string, DraftSetAside>>;
   /**
    * Binds the draft to the signed-in account. A stored draft belonging to someone else is
    * discarded, storage included.
    */
   bindOwner: (owner: string | null) => void;
+  /**
+   * Opens the flow on `fresh`'s lake: the draft already there, else `fresh`. Whatever was open on
+   * another lake is set aside, photos and all.
+   */
+  openDraft: (fresh: HazardDraft & { waterBodyId: string }) => void;
   /** Opens (or replaces) the flow's draft and persists it for the bound owner. */
   setDraft: (draft: HazardDraft) => void;
   /** Merges a partial update into the open draft. No-op when no draft is open. */
   updateDraft: (patch: Partial<HazardDraft>) => void;
   setPhotoFiles: (files: File[]) => void;
-  /** Ends the flow: clears memory, photos and storage. */
+  /** Ends the flow: its draft leaves memory and storage, photos too. Other lakes keep theirs. */
   clearDraft: () => void;
+  /** Ends one draft by its id, open or set aside: what was filed must never come back. */
+  endDraft: (draftId: string) => void;
 }
 
-/** Exported for tests: the restore rule — only the bound owner's draft comes back. */
+/**
+ * A restored draft is never mid-placement: the map it was listening to is gone, and coming back to a
+ * map that silently eats the next click would be a trap. The nudge is asked again at Post.
+ */
+function restore(stored: unknown): HazardDraft | null {
+  if (!stored || typeof stored !== 'object') return null;
+  const draft = { ...EMPTY_HAZARD_DRAFT, ...stored, placing: false, nearbyHazardId: null };
+  return draft.step === 'confirm' ? { ...draft, step: 'details' } : draft;
+}
+
+/** The stored record, if it's this account's: only the bound owner's drafts come back. */
+function ownRecord(
+  storage: Storage | undefined,
+  owner: string | null,
+): PersistedHazardDraft | null {
+  if (owner === null) return null;
+  const stored = readJson<PersistedHazardDraft>(storage, DRAFT_KEY);
+  return stored?.owner === owner ? stored : null;
+}
+
+/** Exported for tests: the draft that was open, restored. */
 export function readPersistedDraft(
   storage: Storage | undefined,
   owner: string | null,
 ): HazardDraft | null {
-  if (owner === null) return null;
-  const stored = readJson<PersistedHazardDraft>(storage, DRAFT_KEY);
-  if (!stored || stored.owner !== owner || !stored.draft || typeof stored.draft !== 'object') {
-    return null;
-  }
-  // A restored draft is never mid-placement: the map it was listening to is gone, and coming back
-  // to a map that silently eats the next click would be a trap. The nudge is asked again at Post.
-  const draft = { ...EMPTY_HAZARD_DRAFT, ...stored.draft, placing: false, nearbyHazardId: null };
-  return draft.step === 'confirm' ? { ...draft, step: 'details' } : draft;
+  return restore(ownRecord(storage, owner)?.draft);
 }
 
-export const useHazardDraftStore = create<HazardDraftState>()((set, get) => ({
-  owner: null,
-  bound: false,
-  draft: null,
-  restored: false,
-  photoFiles: [],
-  bindOwner: (owner) => {
-    if (!get().bound) set({ bound: true });
-    if (owner === get().owner) return;
-    const restored = readPersistedDraft(localStore(), owner);
-    if (restored === null && owner !== null) {
-      // Someone else's stored draft (or a mangled one) must not outlive the account switch.
-      const stored = readJson<PersistedHazardDraft>(localStore(), DRAFT_KEY);
-      if (stored && stored.owner !== owner) removeKey(localStore(), DRAFT_KEY);
+function readPersistedAside(
+  storage: Storage | undefined,
+  owner: string | null,
+): Record<string, DraftSetAside> {
+  const stored = ownRecord(storage, owner)?.aside;
+  const aside: Record<string, DraftSetAside> = {};
+  for (const each of Array.isArray(stored) ? stored : []) {
+    const draft = restore(each);
+    if (draft?.waterBodyId) aside[draft.waterBodyId] = { draft, restored: true, photoFiles: [] };
+  }
+  return aside;
+}
+
+export const useHazardDraftStore = create<HazardDraftState>()((set, get) => {
+  /**
+   * Takes one draft out of the stored record while no one is signed in. A Post still sending when its
+   * author signed out has filed that draft, so it must not be there when they're back; the ones they
+   * set aside stay, and none of it comes into memory.
+   */
+  const dropStored = (draftId: string) => {
+    const stored = readJson<PersistedHazardDraft>(localStore(), DRAFT_KEY);
+    if (!stored) return;
+    const draft = stored.draft?.draftId === draftId ? null : (stored.draft ?? null);
+    const aside = (Array.isArray(stored.aside) ? stored.aside : []).filter(
+      (each) => each?.draftId !== draftId,
+    );
+    if (draft === null && aside.length === 0) removeKey(localStore(), DRAFT_KEY);
+    else {
+      writeJson(localStore(), DRAFT_KEY, {
+        owner: stored.owner,
+        draft,
+        ...(aside.length > 0 ? { aside } : {}),
+      });
     }
-    set({ owner, draft: restored, restored: restored !== null, photoFiles: [] });
-  },
-  setDraft: (draft) => {
-    set({ draft });
-    const owner = get().owner;
-    if (owner !== null) {
-      const persisted: PersistedHazardDraft = { owner, draft };
-      writeJson(localStore(), DRAFT_KEY, persisted);
+  };
+  /** Writes what's in memory for the bound owner; nothing left to keep takes the record with it. */
+  const persist = () => {
+    const { owner, draft, aside } = get();
+    // Signed out, memory holds nobody's drafts and the record is the last account's, waiting for them:
+    // nothing in memory says anything about it.
+    if (owner === null) return;
+    const others = Object.values(aside).map((each) => each.draft);
+    if (draft === null && others.length === 0) {
+      removeKey(localStore(), DRAFT_KEY);
+      return;
     }
-  },
-  updateDraft: (patch) => {
-    const current = get().draft;
-    if (current === null) return;
-    get().setDraft({ ...current, ...patch });
-  },
-  setPhotoFiles: (photoFiles) => {
-    set({ photoFiles });
-    get().updateDraft({ photoCount: photoFiles.length });
-  },
-  clearDraft: () => {
-    set({ draft: null, restored: false, photoFiles: [] });
-    removeKey(localStore(), DRAFT_KEY);
-  },
-}));
+    const record: PersistedHazardDraft = {
+      owner,
+      draft,
+      ...(others.length > 0 ? { aside: others } : {}),
+    };
+    writeJson(localStore(), DRAFT_KEY, record);
+  };
+  return {
+    owner: null,
+    bound: false,
+    draft: null,
+    restored: false,
+    photoFiles: [],
+    aside: {},
+    bindOwner: (owner) => {
+      if (!get().bound) set({ bound: true });
+      if (owner === get().owner) return;
+      const restored = readPersistedDraft(localStore(), owner);
+      if (owner !== null) {
+        // Someone else's stored drafts must not outlive the account switch.
+        const stored = readJson<PersistedHazardDraft>(localStore(), DRAFT_KEY);
+        if (stored && stored.owner !== owner) removeKey(localStore(), DRAFT_KEY);
+      }
+      set({
+        owner,
+        draft: restored,
+        restored: restored !== null,
+        photoFiles: [],
+        aside: readPersistedAside(localStore(), owner),
+      });
+    },
+    openDraft: (fresh) => {
+      const { draft, restored, photoFiles, aside } = get();
+      if (draft?.waterBodyId === fresh.waterBodyId) return;
+      const others: Record<string, DraftSetAside> = { ...aside };
+      const back = others[fresh.waterBodyId];
+      delete others[fresh.waterBodyId];
+      if (draft?.waterBodyId && hasAnswers(draft)) {
+        others[draft.waterBodyId] = { draft, restored, photoFiles };
+      }
+      set({
+        draft: back?.draft ?? fresh,
+        restored: back?.restored ?? false,
+        photoFiles: back?.photoFiles ?? [],
+        aside: others,
+      });
+      persist();
+    },
+    setDraft: (draft) => {
+      set({ draft });
+      persist();
+    },
+    updateDraft: (patch) => {
+      const current = get().draft;
+      if (current === null) return;
+      get().setDraft({ ...current, ...patch });
+    },
+    setPhotoFiles: (photoFiles) => {
+      set({ photoFiles });
+      get().updateDraft({ photoCount: photoFiles.length });
+    },
+    clearDraft: () => {
+      set({ draft: null, restored: false, photoFiles: [] });
+      persist();
+    },
+    endDraft: (draftId) => {
+      if (get().owner === null) dropStored(draftId);
+      if (get().draft?.draftId === draftId) {
+        get().clearDraft();
+        return;
+      }
+      const kept = Object.entries(get().aside).filter(([, each]) => each.draft.draftId !== draftId);
+      set({ aside: Object.fromEntries(kept) });
+      persist();
+    },
+  };
+});

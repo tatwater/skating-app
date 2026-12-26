@@ -15,6 +15,7 @@ import {
   ago,
   defaultFold,
   gapsFor,
+  lakesOf,
   meterCells,
   meterLabel,
   missingCount,
@@ -23,8 +24,11 @@ import {
   openGaps,
   refusalMessage,
   removeLake,
+  reportOnLake,
   savedState,
   setReportBody,
+  withLake,
+  withoutNoLake,
 } from './sheetModel';
 
 let seq = 0;
@@ -229,6 +233,69 @@ describe('lakes', () => {
   });
 });
 
+describe('an id that is no lake’s', () => {
+  it('comes off the reports on it, leaving what was said and the other lakes as they were', () => {
+    const one = openPostSheet('body', { waterBodyId: 'nonsense', bodyName: 'Nowhere' }, NOW, mint);
+    const bad = one.reports[0] as PostSheet['reports'][number];
+    const answered = {
+      ...bad,
+      coord: { lat: 43.6, lng: -72.1 },
+      sheet: sheetReducer(bad.sheet, {
+        type: 'setScalar',
+        key: 'conditions',
+        value: { skyCondition: 'clear' },
+      }),
+      photos: [
+        { id: 'p', coord: { lat: 43.6, lng: -72.1 }, placedOnMap: true } as unknown as DraftPhoto,
+      ],
+    };
+    const good = { ...bad, id: 'good', sheet: { ...bad.sheet, waterBodyId: 'b1' } };
+    const post = { ...one, title: 'Kept', dirty: true, reports: [answered, good] };
+    const next = withoutNoLake(post, 'nonsense');
+    expect(next).toMatchObject({ title: 'Kept', dirty: true, draftId: one.draftId });
+    const [off, other] = next.reports;
+    expect(off?.sheet.waterBodyId).toBeUndefined();
+    expect(off).not.toHaveProperty('bodyName');
+    expect(off).not.toHaveProperty('coord');
+    expect(off?.sheet.scalars).toEqual(answered.sheet.scalars);
+    expect(off?.photos.map((p) => p.id)).toEqual(['p']);
+    expect(other).toBe(good);
+    expect(withoutNoLake(next, 'nonsense')).toBe(next);
+  });
+});
+
+describe('the lakes on a post', () => {
+  const on = () =>
+    openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Mascoma Lake' }, NOW, mint);
+  const morey = { waterBodyId: 'b2', name: 'Lake Morey' };
+
+  it('names each once, in the order of the day', () => {
+    const post = withLake(on(), morey, NOW + 60_000, mint);
+    const again = { ...post, reports: [...post.reports, { ...on().reports[0], id: 'again' }] };
+    expect(lakesOf(again as PostSheet)).toEqual(['Mascoma Lake', 'Lake Morey']);
+    expect(lakesOf(openPostSheet('page', {}, NOW, mint))).toEqual([]);
+  });
+
+  it('puts another lake beside the ones there', () => {
+    const post = on();
+    const next = withLake(post, morey, NOW, mint);
+    expect(next.reports[0]).toBe(post.reports[0]);
+    expect(reportOnLake(next, 'b2')).toBe(next.reports[1]);
+    expect(reportOnLake(next, 'b2')?.bodyName).toBe('Lake Morey');
+    expect(reportOnLake(post, 'b2')).toBeUndefined();
+    expect(next.dirty).toBe(true);
+  });
+
+  it('gives it to a stop still waiting for its lake, with what that says already', () => {
+    const blank = openPostSheet('page', {}, NOW, mint);
+    const next = withLake({ ...blank, title: 'Typed' }, morey, NOW, mint);
+    expect(next.reports).toHaveLength(1);
+    expect(next.title).toBe('Typed');
+    expect(next.reports[0]?.id).toBe(blank.reports[0]?.id);
+    expect(lakesOf(next)).toEqual(['Lake Morey']);
+  });
+});
+
 describe('where someone went through, when the lake changes', () => {
   it('goes with the other lake, and stays on a re-pick of the same', () => {
     const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Example Pond' }, NOW, mint);
@@ -349,6 +416,8 @@ describe('the status line', () => {
     expect(savedState({ editing: true, persistedAt: 1, online: true, now: NOW })).toEqual({
       tone: 'hollow',
       text: 'Editing the published report',
+      // A phone's title already says it is an edit.
+      short: null,
     });
     expect(savedState({ editing: false, persistedAt: null, online: true, now: NOW }).text).toBe(
       'Not saved yet',
@@ -356,6 +425,7 @@ describe('the status line', () => {
     expect(savedState({ editing: false, persistedAt: NOW, online: false, now: NOW })).toEqual({
       tone: 'warn',
       text: 'Offline · saved on this device',
+      short: 'Offline',
     });
     expect(savedState({ editing: false, persistedAt: NOW, online: true, now: NOW }).text).toBe(
       'Saved on this device · just now',

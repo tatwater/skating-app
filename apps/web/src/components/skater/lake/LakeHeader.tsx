@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBullseyeArrow,
   faDiamondTurnRight,
+  faSatellite,
   faStar as faStarOutline,
   faTriangleExclamation,
 } from '@fortawesome/sharp-light-svg-icons';
@@ -48,6 +49,11 @@ export interface LakeHeaderProps {
   postBounty: HeaderLink | null;
   /** Google or Apple Maps to the parking (or the put-in), in a new tab. Absent: no known way in. */
   directions?: { href: string; label: string; onOpen: () => void } | null;
+  /**
+   * The latest satellite pictures of this lake, on a phone: the map's own button for them sits where
+   * the drawer is. Absent where the view has no imagery to open.
+   */
+  imagery?: HeaderLink | null;
 }
 
 /**
@@ -68,19 +74,20 @@ export function LakeHeader({
   reportHazard,
   postBounty,
   directions = null,
+  imagery = null,
 }: LakeHeaderProps) {
   return (
     <header
       data-slot="lake-header"
       data-inactive={inactive ? '' : undefined}
-      className="flex flex-col gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-5_5) pb-(--space-5) max-md:px-(--space-5) max-md:pt-(--space-1) max-md:pb-(--space-4)"
+      className="flex flex-col gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-5_5) pb-(--space-5) max-md:px-(--space-5) max-md:gap-(--space-3) max-md:pt-(--space-1) max-md:pb-(--space-3) max-md:[@media(height<37.5rem)]:gap-(--space-2) max-md:[@media(height<37.5rem)]:pb-(--space-2)"
     >
       <div className="flex min-w-0 flex-col">
         <span className="text-kick font-medium tracking-kick text-fg3 uppercase">{kicker}</span>
-        <div className="mt-(--space-2) flex min-w-0 items-center gap-(--space-1_5)">
+        <div className="mt-(--space-2) flex min-w-0 items-center gap-(--space-1_5) max-md:mt-0">
           <h1
             className={cn(
-              'm-0 min-w-0 text-disp-lg leading-[1.05] font-semibold tracking-disp uppercase [overflow-wrap:anywhere]',
+              'm-0 min-w-0 text-disp-lg leading-[1.05] font-semibold tracking-disp uppercase [overflow-wrap:anywhere] max-[22.5rem]:text-disp',
               inactive ? 'text-fg1' : 'text-fg',
             )}
           >
@@ -117,9 +124,9 @@ export function LakeHeader({
           {facts.map((fact) => (
             <div
               key={fact.kicker}
-              className="flex flex-col gap-(--space-1_5) border-0 border-r border-solid border-line pr-(--space-4) mr-(--space-4) last:mr-0 last:border-r-0 last:pr-0 max-md:mr-(--space-3) max-md:pr-(--space-3)"
+              className="flex flex-col gap-(--space-1_5) border-0 border-r border-solid border-line pr-(--space-4) mr-(--space-4) last:mr-0 last:border-r-0 last:pr-0 max-md:mr-(--space-3) max-md:pr-(--space-3) max-[22.5rem]:mr-(--space-2) max-[22.5rem]:pr-(--space-2)"
             >
-              <dt className="text-kick leading-none font-medium tracking-kick whitespace-nowrap text-fg3 uppercase">
+              <dt className="text-kick leading-none font-medium tracking-kick whitespace-nowrap text-fg3 uppercase max-[22.5rem]:tracking-normal">
                 {fact.kicker}
               </dt>
               <dd className="m-0 font-(family-name:--family-mono) text-row leading-none font-medium whitespace-nowrap text-fg">
@@ -147,7 +154,8 @@ export function LakeHeader({
             Add a report
           </a>
         )}
-        <div className="flex gap-(--space-2)">
+        {/* Phone: each word keeps its button, at 320 px too, by giving up the space around it. */}
+        <div className="flex gap-(--space-2) max-md:gap-(--space-1_5) max-md:*:px-(--space-2) max-[24rem]:[&_[data-slot=action-mark]]:hidden">
           {reportHazard && (
             <a
               href={reportHazard.href}
@@ -158,6 +166,7 @@ export function LakeHeader({
               <FontAwesomeIcon
                 icon={faTriangleExclamation}
                 aria-hidden="true"
+                data-slot="action-mark"
                 className="h-[1.1em]"
               />
               {/* Phone (board 9.2): the short labels. */}
@@ -171,8 +180,30 @@ export function LakeHeader({
               data-attr="lake-post-bounty"
               className={cn(buttonVariants({ size: 'sm' }), 'min-w-0 flex-1 basis-0')}
             >
-              <FontAwesomeIcon icon={faBullseyeArrow} aria-hidden="true" className="h-[1.1em]" />
+              <FontAwesomeIcon
+                icon={faBullseyeArrow}
+                aria-hidden="true"
+                data-slot="action-mark"
+                className="h-[1.1em]"
+              />
               <span className="max-md:hidden">Post a</span> bounty
+            </a>
+          )}
+          {imagery && (
+            <a
+              href={imagery.href}
+              onClick={imagery.onClick}
+              aria-label="Latest imagery"
+              data-attr="lake-imagery"
+              className={cn(buttonVariants({ size: 'sm' }), 'min-w-0 flex-1 basis-0 md:hidden')}
+            >
+              <FontAwesomeIcon
+                icon={faSatellite}
+                aria-hidden="true"
+                data-slot="action-mark"
+                className="h-[1.1em]"
+              />
+              Imagery
             </a>
           )}
           {directions && (

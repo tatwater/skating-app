@@ -29,12 +29,12 @@ export function WeatherSinceView({
       data-slot="weather-since"
       className="flex flex-col gap-(--space-2) border border-solid border-line px-(--space-3_5) py-(--space-3)"
     >
-      <div className="flex items-baseline gap-(--space-2)">
+      <div className="flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1)">
         <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
           {label}
         </h3>
         {since !== undefined && (
-          <span className="ml-auto font-(family-name:--family-mono) text-mono-sm text-fg2">
+          <span className="ml-auto font-(family-name:--family-mono) text-mono-sm whitespace-nowrap text-fg2">
             {since}
           </span>
         )}

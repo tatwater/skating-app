@@ -6,14 +6,14 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ pathname: '/admin', push: vi.fn() }));
+const mocks = vi.hoisted(() => ({ pathname: '/admin', replace: vi.fn() }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: false }),
 }));
 vi.mock('convex/react', () => ({ useQuery: () => undefined }));
 vi.mock('@tanstack/react-router', () => ({
-  useRouter: () => ({ history: { push: mocks.push } }),
+  useRouter: () => ({ history: { replace: mocks.replace } }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: { pathname: mocks.pathname }, matches: [] }),
 }));
@@ -30,7 +30,7 @@ vi.mock('@/components/skater/OfflineBoundary', () => ({
 const { AuthGate } = await import('@/components/AuthGate');
 
 beforeEach(() => {
-  mocks.push = vi.fn();
+  mocks.replace = vi.fn();
 });
 
 describe('signed out, Back into the console', () => {
@@ -41,7 +41,7 @@ describe('signed out, Back into the console', () => {
       render(<AuthGate>console page</AuthGate>);
       expect(screen.queryByText('console page')).toBeNull();
       expect(screen.getByText('splash')).toBeInTheDocument();
-      expect(mocks.push).toHaveBeenCalledWith('/sign-in');
+      expect(mocks.replace).toHaveBeenCalledWith('/sign-in');
     },
   );
 });

@@ -5,6 +5,7 @@
  */
 
 import {
+  addLake,
   type DraftPhoto,
   type MinimumSetTerm,
   type Mint,
@@ -13,8 +14,10 @@ import {
   type ReportRefusal,
   type ReportSheetState,
   removeReport,
+  reportsInTimeOrder,
   SHEET_SECTION_COUNT,
   SHEET_SECTIONS,
+  type SheetReport,
   type SheetSection,
   sheetReducer,
   unplacedByTheApp,
@@ -142,6 +145,57 @@ export function setReportBody(
   });
 }
 
+/** The lakes a Post is about, by name, in the order its tabs have them. */
+export function lakesOf(post: PostSheet): string[] {
+  const names = new Map<string, string>();
+  for (const { sheet, bodyName } of reportsInTimeOrder(post)) {
+    if (sheet.waterBodyId !== undefined) names.set(sheet.waterBodyId, bodyName ?? 'another lake');
+  }
+  return [...names.values()];
+}
+
+/** The Report a Post has on this lake: the latest visit, when there are several. */
+export function reportOnLake(post: PostSheet, waterBodyId: string): SheetReport | undefined {
+  return reportsInTimeOrder(post)
+    .filter((r) => r.sheet.waterBodyId === waterBodyId)
+    .at(-1);
+}
+
+/**
+ * Put a lake on a Post being written. A Report still waiting for its lake takes it, with whatever it
+ * says already; else the lake is another stop, beside the ones there.
+ */
+export function withLake(
+  post: PostSheet,
+  lake: { waterBodyId: string; name: string },
+  now: number,
+  mint: Mint,
+): PostSheet {
+  const waiting = post.reports.find(
+    (r) => r.sheet.waterBodyId === undefined && r.coord === undefined,
+  );
+  return waiting !== undefined
+    ? setReportBody(post, waiting.id, lake)
+    : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
+}
+
+/**
+ * Take an id that is no lake's off the Reports on it (a mistyped address, kept in a draft): back to
+ * *Which lake?*, with everything the author said about the day still there for the lake they pick.
+ */
+export function withoutNoLake(post: PostSheet, waterBodyId: string): PostSheet {
+  if (!post.reports.some((r) => r.sheet.waterBodyId === waterBodyId)) return post;
+  return {
+    ...post,
+    reports: post.reports.map((r) => {
+      if (r.sheet.waterBodyId !== waterBodyId) return r;
+      const { bodyName: _name, coord: _coord, ...report } = withSpot(r, undefined);
+      const { waterBodyId: _id, ...sheet } = report.sheet;
+      return { ...report, sheet, photos: unplaced(report.photos) };
+    }),
+  };
+}
+
 /**
  * Remove a lake (5.4.1): its answers go with it; the Post's words and photos stay. With other lakes
  * the Report goes and its photos wait in the Post's pool, un-placed, for the day (or the author) to
@@ -161,11 +215,15 @@ export function removeLake(post: PostSheet, reportId: string, now: number, mint:
   return { ...post, reports: [{ ...fresh, photos: unplaced(report.photos) }], dirty: true };
 }
 
-/** The status line at the sheet's top right (5.1, 5.25–5.27). */
-export type SavedState =
-  | { tone: 'hollow'; text: string }
-  | { tone: 'solid'; text: string }
-  | { tone: 'warn'; text: string };
+/**
+ * The status line at the sheet's top right (5.1, 5.25–5.27). `short` is what a phone's one row has
+ * room for; `null` where the title beside it already says it.
+ */
+export interface SavedState {
+  tone: 'hollow' | 'solid' | 'warn';
+  text: string;
+  short: string | null;
+}
 
 export function savedState(input: {
   editing: boolean;
@@ -173,10 +231,17 @@ export function savedState(input: {
   online: boolean;
   now: number;
 }): SavedState {
-  if (input.editing) return { tone: 'hollow', text: 'Editing the published report' };
-  if (input.persistedAt === null) return { tone: 'hollow', text: 'Not saved yet' };
-  if (!input.online) return { tone: 'warn', text: 'Offline · saved on this device' };
-  return { tone: 'solid', text: `Saved on this device · ${ago(input.persistedAt, input.now)}` };
+  if (input.editing) return { tone: 'hollow', text: 'Editing the published report', short: null };
+  if (input.persistedAt === null)
+    return { tone: 'hollow', text: 'Not saved yet', short: 'Not saved yet' };
+  if (!input.online) {
+    return { tone: 'warn', text: 'Offline · saved on this device', short: 'Offline' };
+  }
+  return {
+    tone: 'solid',
+    text: `Saved on this device · ${ago(input.persistedAt, input.now)}`,
+    short: 'Saved',
+  };
 }
 
 export function ago(at: number, now: number): string {

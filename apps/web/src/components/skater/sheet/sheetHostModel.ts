@@ -53,10 +53,27 @@ export function webDoorParams(door: SheetDoor): WebDoorParams {
   return door.waterBodyId !== undefined ? { body: door.waterBodyId } : {};
 }
 
+/**
+ * Is this door a lake that a draft already begun says nothing about? Then it's asked about before it's
+ * opened (`DraftQuestion`): opened without a word, one lake's conditions went on another. Not a Post
+ * that's gone out or is going: that one opens to be finished with, and takes no lake (`sent`).
+ */
+export function draftIsElsewhere(door: SheetDoor, sheet: PostSheet, sent: boolean): boolean {
+  if (door.kind !== 'new' || door.waterBodyId === undefined) return false;
+  if (sheet.mode.kind === 'edit' || !sheet.dirty || sent) return false;
+  return !sheet.reports.some((r) => r.sheet.waterBodyId === door.waterBodyId);
+}
+
 /** The old console's `/post?body=&edit=` as the root params it redirects to (D242). */
 export function postRedirectSearch(old: { body?: string; edit?: string }): SkaterRootSearch {
   if (old.edit !== undefined) return { post: old.edit };
   return old.body !== undefined ? { post: POST_NEW, postBody: old.body } : { post: POST_NEW };
+}
+
+/** The search for a new report that has stopped being about the lake it was opened on. */
+export function lakelessSearch<T extends Record<string, unknown>>(search: T): Omit<T, 'postBody'> {
+  const { postBody: _body, ...rest } = search;
+  return rest;
 }
 
 /** The URL's search with the sheet's params removed — closing the sheet, whatever the page. */

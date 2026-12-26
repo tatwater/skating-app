@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from 'react';
+import { Fragment, type ReactNode, useId } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -9,13 +9,15 @@ import { Switch } from '../../kit/switch';
  * type step; the classes here are layout.
  */
 
+/** The display title every settings page opens with. */
+export const PANE_TITLE =
+  'm-0 font-semibold text-disp-lg text-fg uppercase leading-[1.05] tracking-disp';
+
 /** The section's head: the display title, then what the section is for. */
 export function PaneHead({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-(--space-2)">
-      <h1 className="m-0 font-semibold text-disp-lg text-fg uppercase leading-[1.05] tracking-disp">
-        {title}
-      </h1>
+      <h1 className={PANE_TITLE}>{title}</h1>
       {children != null && (
         <p className="m-0 max-w-[37.5rem] text-pretty text-fg2 text-row leading-body">{children}</p>
       )}
@@ -44,8 +46,9 @@ export function BlockText({ muted = false, children }: { muted?: boolean; childr
 
 /**
  * Ruled rows, label left (150 px), value, then the row's own action. The list ends on its spacing:
- * the last row has no rule (Review 3). A row too narrow for all three (a phone) keeps the value at
- * least 120 px wide and moves the action to its own line under it, at the right.
+ * the last row has no rule (Review 3). On a phone the label is a line of its own over the value,
+ * which then has the whole width: an address or a long name wraps where it must instead of running
+ * off. A row too narrow for the value and the action puts the action under it, at the right.
  */
 export function Rows({ children, label }: { children: ReactNode; label?: string }) {
   return (
@@ -81,12 +84,15 @@ export function Row({
   return (
     <div
       data-slot="settings-row"
-      className="flex min-h-[3.25rem] flex-wrap items-center gap-x-(--space-4) gap-y-(--space-2) border-0 border-line border-b border-solid py-(--space-2_5)"
+      className="flex min-h-[3.25rem] flex-wrap items-center gap-x-(--space-4) gap-y-(--space-2) border-0 border-line border-b border-solid py-(--space-2_5) max-md:gap-y-(--space-1) max-md:py-(--space-3)"
     >
-      <dt id={labelId} className="w-[9.375rem] flex-none text-assist text-fg2 leading-snug">
+      <dt
+        id={labelId}
+        className="w-[9.375rem] flex-none text-assist text-fg2 leading-snug max-md:w-full"
+      >
         {label}
       </dt>
-      <dd className="m-0 min-w-[7.5rem] flex-1">
+      <dd className="m-0 min-w-[7.5rem] flex-1 wrap-anywhere max-md:min-w-[min(11rem,100%)]">
         <span
           className={cn(
             'block text-body leading-snug',
@@ -105,6 +111,22 @@ export function Row({
       )}
     </div>
   );
+}
+
+/** An address where it's read: a long one breaks after its @ or at a dot, never inside a word. */
+export function EmailText({ address }: { address: string }) {
+  let at = 0;
+  const parts = address.match(/\.?[^.@]*@?/g) ?? [];
+  return parts.filter(Boolean).map((part) => {
+    const key = at;
+    at += part.length;
+    return (
+      <Fragment key={key}>
+        {key > 0 && <wbr />}
+        {part}
+      </Fragment>
+    );
+  });
 }
 
 /** A stack of switch rows, ruled above; the last row keeps no rule under it. */

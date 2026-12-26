@@ -9,7 +9,9 @@ import { useState } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 
 /**
  * The thumbs (D50; boards 2.1, 2.4, 2.6/2.7): **Helpful** with its public count, and **Not helpful**,
@@ -24,7 +26,6 @@ export interface RatingsRowViewProps {
   mine: 'helpful' | 'unhelpful' | null;
   canRate: boolean;
   pending?: boolean;
-  error?: string | null;
   /** The counts are still loading: the buttons hold their place, inert. */
   loading?: boolean;
   compact?: boolean;
@@ -38,7 +39,6 @@ export function RatingsRowView({
   mine,
   canRate,
   pending = false,
-  error = null,
   loading = false,
   compact = false,
   withUnhelpful = true,
@@ -73,13 +73,11 @@ export function RatingsRowView({
           onClick={() => onRate('unhelpful')}
         >
           <FontAwesomeIcon icon={faThumbsDown} aria-hidden="true" className="h-[0.8125rem]" />
-          {compact ? null : 'Not helpful'}
+          {compact ? null : (
+            // The narrowest card's foot (`CARD_FOOT`) keeps the thumb and drops its words.
+            <span className="@max-[20rem]/card-foot:sr-only">Not helpful</span>
+          )}
         </Button>
-      )}
-      {error !== null && (
-        <span role="alert" className="text-assist text-bad">
-          {error}
-        </span>
       )}
     </div>
   );
@@ -114,11 +112,9 @@ export function RatingsRow({
   const summary = useQuery(api.ratings.summaryForTarget, { targetType, targetId });
   const rate = useMutation(api.ratings.rate);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const onRate = async (verdict: 'helpful' | 'unhelpful') => {
     setPending(true);
-    setError(null);
     try {
       await rate({
         targetType,
@@ -127,7 +123,10 @@ export function RatingsRow({
         ...(bountyId !== undefined ? { bountyId: bountyId as Id<'bounties'> } : {}),
       });
     } catch (err) {
-      setError(writeError(err, 'Not saved. Check your connection and try again.'));
+      // A toast, never words in the foot: there they'd push the buttons off a narrow card.
+      if (!toastServerRefusal(err)) {
+        toast({ title: 'Not saved. Check your connection and try again.', tone: 'bad' });
+      }
     } finally {
       setPending(false);
     }
@@ -139,7 +138,6 @@ export function RatingsRow({
       mine={summary?.mine ?? null}
       canRate={canRate}
       pending={pending}
-      error={error}
       loading={summary === undefined}
       {...(compact !== undefined ? { compact } : {})}
       {...(withUnhelpful !== undefined ? { withUnhelpful } : {})}

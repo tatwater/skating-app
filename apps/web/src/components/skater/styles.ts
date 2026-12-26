@@ -8,10 +8,11 @@ import { POPOVER_PLATE } from '../kit/popover';
 /**
  * The skater boards' primary: **solid ink** (`.btn.pri` — the inverted ground and ink, no corner
  * dots), where the kit's `primary` is the console's raised face with dots. Laid over a kit
- * `Button variant="primary"`, so size, type, focus and disabled stay the kit's.
+ * `Button variant="primary"`, so size, type, focus and disabled stay the kit's. The ground is given
+ * back when it can't be pressed: left ink, a disabled button was still the darkest thing on the page.
  */
 export const INK_PRIMARY =
-  'bg-inv-bg text-inv-fg [--dot-opacity:0] lit:bg-inv-bg lit:text-inv-fg lit:[--dot-opacity:0] pressed:bg-inv-bg';
+  'bg-inv-bg text-inv-fg [--dot-opacity:0] lit:bg-inv-bg lit:text-inv-fg lit:[--dot-opacity:0] pressed:bg-inv-bg data-disabled:bg-raise';
 
 /**
  * A plate that isn't a kit Popover's (search's list is Base UI Autocomplete's own popup, anchored to

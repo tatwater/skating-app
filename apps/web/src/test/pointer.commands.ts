@@ -13,9 +13,31 @@
  * `vitest/node`'s types into the app's program reorders `@vitest/browser`'s jest-dom matchers
  * ahead of `@testing-library/jest-dom`'s and breaks `toHaveTextContent(/…/)` across the tests.
  */
+type CdpSession = {
+  send: (
+    method: 'Emulation.setTouchEmulationEnabled',
+    params: { enabled: boolean; maxTouchPoints: number },
+  ) => Promise<unknown>;
+} & {
+  send: (
+    method: 'Input.dispatchTouchEvent',
+    params: {
+      type: 'touchStart' | 'touchMove' | 'touchEnd';
+      touchPoints: { x: number; y: number }[];
+    },
+  ) => Promise<unknown>;
+};
 type CommandContext = {
   provider: { name: string };
-  page: { mouse: { move: (x: number, y: number) => Promise<void> } };
+  frame: () => Promise<{
+    frameElement: () => Promise<{
+      boundingBox: () => Promise<{ x: number; y: number } | null>;
+    }>;
+  }>;
+  page: {
+    mouse: { move: (x: number, y: number) => Promise<void> };
+    context: () => { newCDPSession: (page: never) => Promise<CdpSession> };
+  };
 };
 
 export const parkPointer = async (ctx: CommandContext): Promise<void> => {
@@ -24,4 +46,57 @@ export const parkPointer = async (ctx: CommandContext): Promise<void> => {
   }
   // Well outside the page: no element is under it, so nothing is hovered.
   await ctx.page.mouse.move(-1000, -1000);
+};
+
+/** One session per page: what it emulates lasts only as long as it does. */
+const sessions = new WeakMap<object, Promise<CdpSession>>();
+
+/**
+ * Makes the page's pointer a finger, or a mouse again: `(pointer: coarse)` and `(hover: none)` match,
+ * which no window size does alone. Chromium only, over its own protocol, since Playwright fixes a
+ * context's touch when it opens it and Vitest opens this one.
+ */
+export const touchScreen = async (ctx: CommandContext, on: boolean): Promise<void> => {
+  let session = sessions.get(ctx.page);
+  if (session === undefined) {
+    // Nothing to turn off on a page never turned on.
+    if (!on) return;
+    session = ctx.page.context().newCDPSession(ctx.page as never);
+    sessions.set(ctx.page, session);
+  }
+  const cdp = await session;
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: on, maxTouchPoints: on ? 5 : 1 });
+  if (on) return;
+  // What a finger pressed last stays hovered, and a mouse already off the page can't leave it: in, and
+  // out again.
+  await ctx.page.mouse.move(1, 1);
+  await parkPointer(ctx);
+};
+
+/**
+ * A finger, on a page `touchScreen` has made a phone: down at the first point, held there for `hold`
+ * ms, along the rest over `over` ms, and up. The browser's own input, so what it does with a press
+ * (a click after a tap, a scroll it takes for itself) happens.
+ */
+export const finger = async (
+  ctx: CommandContext,
+  path: readonly { x: number; y: number }[],
+  { hold = 0, over = 200 }: { hold?: number; over?: number } = {},
+): Promise<void> => {
+  const session = sessions.get(ctx.page);
+  if (session === undefined) throw new Error('A finger needs a phone: call phoneScreen() first.');
+  const cdp = await session;
+  // The story's page is a frame of the runner's.
+  const box = await (await (await ctx.frame()).frameElement()).boundingBox();
+  const at = (p: { x: number; y: number }) => [{ x: p.x + (box?.x ?? 0), y: p.y + (box?.y ?? 0) }];
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const [down, ...rest] = path;
+  if (down === undefined) return;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(down) });
+  if (hold > 0) await wait(hold);
+  for (const point of rest) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(point) });
+    await wait(over / rest.length);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };

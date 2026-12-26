@@ -18,6 +18,7 @@ import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
+import { type CardPhoto, CardPhotos } from './CardPhotos';
 import { CardHead, CardNote, CardRule, PlaceGlyph, useCardEscape } from './InsetCard';
 import { panelTriggerProps } from './panelNavigation';
 
@@ -65,7 +66,7 @@ export interface HazardPanelData {
   /** The notes that do the work of not sounding like an all-clear, in reading order. */
   notes: readonly string[];
   description?: string;
-  photos: ReadonlyArray<{ photoId: string; thumbUrl: string | null; caption?: string }>;
+  photos: readonly CardPhoto[];
 }
 
 /** The verdicts, in the order they're offered: the claim about the report itself last (D65). */
@@ -194,20 +195,7 @@ export function HazardPanelView({
         <p className="m-0 text-body leading-body text-fg1 [text-wrap:pretty]">{data.description}</p>
       )}
       {weather}
-      {data.photos.some((p) => p.thumbUrl !== null) && (
-        <div className="grid grid-cols-2 gap-(--space-1_5)">
-          {data.photos.map((photo, i) =>
-            photo.thumbUrl === null ? null : (
-              <img
-                key={photo.photoId}
-                src={photo.thumbUrl}
-                alt={photo.caption ?? `${data.title}, photo ${i + 1}`}
-                className="h-32 w-full border border-solid border-line bg-raise object-cover"
-              />
-            ),
-          )}
-        </div>
-      )}
+      <CardPhotos photos={data.photos} by={data.reporter?.displayName} data-attr="hazard-photo" />
       <p className="-mt-(--space-2_5) mb-0 text-[0.78125rem] leading-body text-fg3">
         {FOOTPRINT_IS_APPROXIMATE}
       </p>

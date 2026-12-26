@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 import {
   answeredLabel,
   changedFilters,
-  expiresLabel,
   groupWanted,
   latestFeedState,
   latestSections,
@@ -321,14 +320,6 @@ describe('groupWanted', () => {
 });
 
 describe('labels', () => {
-  it('says how long an ask stays open', () => {
-    expect(expiresLabel(NOW + 10 * 60_000, NOW)).toBe('Expires within the hour');
-    expect(expiresLabel(NOW + HOUR, NOW)).toBe('Expires in 1 hour');
-    expect(expiresLabel(NOW + 5 * HOUR, NOW)).toBe('Expires in 5 hours');
-    expect(expiresLabel(NOW + 24 * HOUR, NOW)).toBe('Expires in 1 day');
-    expect(expiresLabel(NOW + 5 * 24 * HOUR + 3, NOW)).toBe('Expires in 5 days');
-  });
-
   it('says how many reports already answer', () => {
     expect(answeredLabel(0)).toBe('No reports yet');
     expect(answeredLabel(1)).toBe('1 report so far');

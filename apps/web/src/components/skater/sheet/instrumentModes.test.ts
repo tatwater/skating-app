@@ -4,7 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentPin } from './instrumentFeatures';
 import { holdInstrument, useInstrumentHeld } from './instrumentLease';
-import { instrumentRing, PIN_SNAP_PX, pickOnInstrument, snapPin } from './instrumentPick';
+import {
+  instrumentRing,
+  PIN_SNAP_PX,
+  PIN_SNAP_TOUCH_PX,
+  pickOnInstrument,
+  snapPin,
+} from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
 
 /** A flat fake map: 1,000 px per degree, the origin of x at 73°W and of y at 44°N. */
@@ -115,9 +121,34 @@ describe('pickOnInstrument', () => {
     expect(onPickShore).toHaveBeenCalledTimes(2);
   });
 
+  // Between the two reaches: a thumb means the launch it covers, a pointer means where it is.
+  it('reaches further for a pin under a finger', () => {
+    const onPickPin = vi.fn();
+    const onPickShore = vi.fn();
+    const mode: ConsoleMode = { kind: 'putIn', onPickPin, onPickShore };
+    const pins: InstrumentPin[] = [
+      { id: 'p', coord: coordAt(100, 100), name: 'Launch', kind: 'putIn' },
+    ];
+    pickOnInstrument(mode, coordAt(119, 100), { ...ctx, pins });
+    expect(onPickShore).toHaveBeenCalledTimes(1);
+    pickOnInstrument(mode, coordAt(119, 100), { ...ctx, pins, reach: PIN_SNAP_TOUCH_PX });
+    expect(onPickPin).toHaveBeenCalledWith('p', 'putIn');
+  });
+
+  it('a lot is one the lake lists: a miss answers nothing', () => {
+    const onPickPin = vi.fn();
+    const pins: InstrumentPin[] = [
+      { id: 'lot', coord: coordAt(100, 100), name: 'Parking', kind: 'parking' },
+    ];
+    pickOnInstrument({ kind: 'lot', onPickPin }, coordAt(300, 300), { ...ctx, pins });
+    expect(onPickPin).not.toHaveBeenCalled();
+    pickOnInstrument({ kind: 'lot', onPickPin }, coordAt(102, 100), { ...ctx, pins });
+    expect(onPickPin).toHaveBeenCalledWith('lot');
+  });
+
   it('places a photo where the click is', () => {
     const onPlace = vi.fn();
-    pickOnInstrument({ kind: 'place', photoId: 'x', onPlace }, ORIGIN, ctx);
+    pickOnInstrument({ kind: 'place', photoId: 'x', reportId: 'r1', onPlace }, ORIGIN, ctx);
     expect(onPlace).toHaveBeenCalledWith(ORIGIN);
   });
 });

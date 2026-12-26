@@ -16,22 +16,25 @@ import {
   isPassageMarker,
   seasonOf,
   stalenessCaveat,
+  waterBodyDisplayName,
 } from '@skating/core';
+import { useRouterState } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
-import { panelMapSpec, strayHazardFit } from '../map/mapSpec';
+import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { FlagDialog } from './FlagDialog';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
-import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { panelSourceOf, panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { hazardCardFit } from './panelPhoneFit';
 import { dayLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
-import { PANEL_LOADING_SPEC } from './ReportPanel';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -88,6 +91,16 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     () => strayHazardFit(hazardId, hazardBbox, bodyBbox),
     [hazardId, hazardBbox, bodyBbox],
   );
+  // On a phone the mark is framed above the card's sheet (`panelPhoneFit`), its lake or not.
+  const phone = useIsPhone();
+  const source = panelSourceOf(useRouterState({ select: (s) => s.location.state }));
+  const fromMap = source === 'map' || source === 'water_body';
+  const fit = useMemo(
+    () =>
+      strayFit ??
+      (phone ? hazardCardFit(`hazard:${hazardId}`, hazardBbox, bodyBbox, fromMap) : undefined),
+    [strayFit, phone, hazardId, hazardBbox, bodyBbox, fromMap],
+  );
   // **The camera waits for both reads — the camera, and nothing else.** `bodyId` alone is not
   // enough to frame on: it arrives with the hazard, one round trip before the lake does, and
   // framing the lake in that gap is what sent a skater who clicked a pin on Mascoma to a body near
@@ -103,15 +116,15 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         ? PANEL_LOADING_SPEC
         : panelMapSpec(bodyId, {
             hazardId,
-            ...(framed ? (strayFit ? { fit: strayFit } : {}) : { fit: null }),
+            ...(framed ? (fit ? { fit } : {}) : { fit: null }),
           }),
-    [bodyId, framed, hazardId, strayFit],
+    [bodyId, framed, hazardId, fit],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);
   const lake = useMemo(() => (bodyId === undefined ? null : { bodyId }), [bodyId]);
   const close = useClosePanel(lake);
-  const lakeName = body?.available ? body.body.name : null;
+  const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
 
   const common = {
     onClose: close,
@@ -194,6 +207,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             line: accidentPinLine(
               wentThroughAt,
               lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+              now,
             ),
             reportId: hazard.wentThroughReportId ?? null,
           }

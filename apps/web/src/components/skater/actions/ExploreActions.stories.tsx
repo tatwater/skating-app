@@ -27,7 +27,7 @@ import {
 } from './hazardFlowModel';
 import { ImageryView } from './ImageryPane';
 import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
-import { RequestLakeView } from './RequestLakePane';
+import { RequestLakeView } from './RequestLakeView';
 
 /**
  * The Explore actions (row 3: boards 3.1–3.15) on the skater surface, dark and light. The panes are

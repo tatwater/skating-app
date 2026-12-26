@@ -1,8 +1,10 @@
 import { api } from '@skating/convex/api';
+import type { Id } from '@skating/convex/dataModel';
 import { type PostSheet, postCreateSent, sectionsFilled } from '@skating/core';
 import { useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { CellLoader } from '@/components/kit/meter';
 import { toast } from '@/components/kit/toast';
@@ -14,11 +16,14 @@ import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import { releaseAllSheetPhotos } from '@/lib/sheetPhotos';
 import {
   clearStoredSheet,
+  disarmResend,
   getSheet,
   getSheetAttempt,
+  getSheetResend,
   resendSheet,
   restoreStoredSheet,
   setSheet,
+  updateSheet,
   usePersistedAt,
   useSheet,
   useSheetAttempt,
@@ -29,13 +34,16 @@ import { releaseAllSheetTracks } from '@/lib/sheetTracks';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { type DraftAnswer, DraftQuestion } from './DraftQuestion';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
-import { SHEET_FRAME } from './sheetFrame';
+import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import {
   ABANDON_KEY,
   closedSearch,
   doorKey,
+  draftIsElsewhere,
   entryRecorded,
+  lakelessSearch,
   leaveAsks,
   parseAbandonMarker,
   type SheetDoor,
@@ -44,9 +52,17 @@ import {
   sheetOpenEntry,
   webDoorParams,
 } from './sheetHostModel';
+import { closeTopSheetLayer } from './sheetLayers';
+import { useSheetPhone } from './sheetLayout';
+import { reportOnLake, withLake } from './sheetModel';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { SHEET_SLOTS } from './slots';
 import { openSkateDoor } from './watchSkateDoor';
+
+/** A lake looked up quicker than this shows nothing on the way. */
+const LOOKUP_SHOWN_MS = 300;
+/** How long the question waits for the name of the lake it's about. */
+const LOOKUP_MS = 3000;
 
 /**
  * The New report sheet's host (B03 §5, D242): mounted once in the skater layout, beside the page,
@@ -59,6 +75,8 @@ import { openSkateDoor } from './watchSkateDoor';
  *   (gone, posted, too old) are toasts, never a message in the sheet. A door is answered once.
  * - **Restore.** A reload lands on the draft that was being written (`restoreStoredSheet`, with a
  *   restoring state while the photos come back); a draft that was owed a resend gets one try.
+ * - **A lake the draft isn't about asks first** (`draftIsElsewhere`): a draft someone has begun is
+ *   never dropped for a new door, and never opened as if it were about the lake on screen either.
  * - **Closing removes the params** (`replace`), never `history.back()` — a deep link has nothing to
  *   go back to. Close keeps the draft; Cancel throws it away.
  * - **The browser's Back closes the sheet too**, which would slip past the leave dialog — so the
@@ -82,6 +100,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const persistedAt = usePersistedAt();
   const restoring = useSheetRestoring();
   const photosNotKept = useSheetPhotosNotKept();
+  const phone = useSheetPhone();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
@@ -89,8 +108,21 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
 
   const open = door.kind !== 'none';
   const key = doorKey(door);
+  /** The door whose sheet is up. A draft about another lake waits on its question till then. */
+  const [shown, setShown] = useState<string | null>(null);
+  /** The lake asked for, while the draft in the store isn't about it (`DraftQuestion`); `null`, unread. */
+  const [question, setQuestion] = useState<{
+    lake: string | null;
+    answer: (answer: DraftAnswer) => void;
+  } | null>(null);
+  /** That lake is being looked up, for long enough to say so: the loader is up, and can be closed. */
+  const [lookingUp, setLookingUp] = useState(false);
   /** The door this mount already answered — what the author does to the sheet then is theirs. */
   const answered = useRef<string | null>(null);
+  /** Which opening this is, so one that was closed answers nothing, its door opened again or not. */
+  const opening = useRef(0);
+  /** The draft this opening put up. A send of it that lands takes them to the report. */
+  const up = useRef<string | null>(null);
   /** The first door this host saw arrived with the page: a landing, not an in-app open. */
   const firstDoor = useRef<string | null>(null);
   if (firstDoor.current === null) firstDoor.current = key;
@@ -153,6 +185,90 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     [navigate],
   );
 
+  // ── Back, with something open over the sheet ───────────────────────────────────────────────────
+  /**
+   * The placing map, *Where was it?* and a stacked hazard cover the sheet, so Back means out of
+   * those: it closes the top one and the sheet stays (`sheetLayers`). Before the leave guard, which
+   * would ask about the draft, and never rebuilt, so it stays before it.
+   *
+   * For a laptop: on a phone they close as every overlay does, before this hears of it
+   * (`useBackToClose`).
+   */
+  const closeLayer = useCallback(
+    ({ action }: { action: string }) =>
+      action !== 'PUSH' && action !== 'REPLACE' && closeTopSheetLayer(),
+    [],
+  );
+  useBlocker({ shouldBlockFn: closeLayer, enableBeforeUnload: false, disabled: !open });
+
+  // ── A draft about another lake ─────────────────────────────────────────────────────────────────
+  /**
+   * Ask what to do with a draft that says nothing about the door's lake. `keep` as well when there's
+   * no such lake to add, or it turns out to be on the draft under the lake it was merged into.
+   *
+   * With no connection the lake is never read, so it isn't waited for: the question goes up without
+   * it, and then the draft is all there is to open.
+   */
+  const askAbout = useCallback(
+    async (waterBodyId: string, still: () => boolean): Promise<DraftAnswer> => {
+      const timers: number[] = [];
+      const after = (ms: number) =>
+        new Promise<'unread'>((resolve) => {
+          timers.push(window.setTimeout(() => resolve('unread'), ms));
+        });
+      timers.push(window.setTimeout(() => still() && setLookingUp(true), LOOKUP_SHOWN_MS));
+      const read = await Promise.race([
+        convex
+          .query(api.waterBodies.get, { waterBodyId: waterBodyId as Id<'waterBodies'> })
+          .catch(() => null),
+        after(navigator.onLine ? LOOKUP_MS : LOOKUP_SHOWN_MS),
+      ]);
+      for (const timer of timers) window.clearTimeout(timer);
+      const draft = getSheet();
+      if (!still() || draft === null) return 'close';
+      setLookingUp(false);
+      if (read !== 'unread' && !read?.available) return 'keep';
+      const lake =
+        read === 'unread' ? null : { waterBodyId: read.body._id as string, name: read.body.name };
+      if (lake !== null && reportOnLake(draft, lake.waterBodyId) !== undefined) return 'keep';
+      const answer = await new Promise<DraftAnswer>((resolve) =>
+        setQuestion({ lake: lake?.name ?? null, answer: resolve }),
+      );
+      setQuestion(null);
+      if (answer === 'add' && lake !== null) {
+        updateSheet((p) => withLake(p, lake, Date.now(), () => crypto.randomUUID()));
+      }
+      // The question said it isn't posted: a send it was owed doesn't go out on that answer.
+      if (answer === 'keep') disarmResend();
+      return answer;
+    },
+    [convex],
+  );
+  // Gone from under its question (Back, a link): that's an answer too.
+  useEffect(() => {
+    if (!open) question?.answer('close');
+  }, [open, question]);
+
+  /**
+   * The address names the lake a report was opened on, and the report can stop being about it: that
+   * lake wasn't added, or was changed for another. A reload would ask about it all over again.
+   */
+  const strayed =
+    shown === key && sheet !== null && draftIsElsewhere(door, sheet, postCreateSent(attempt));
+  useEffect(() => {
+    if (!strayed) return;
+    void navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => lakelessSearch(prev),
+      replace: true,
+      ignoreBlocker: true,
+    } as never);
+  }, [strayed, navigate]);
+
+  // A draft about another lake isn't drawn until it's settled what they mean.
+  const waiting =
+    shown !== key && sheet !== null && draftIsElsewhere(door, sheet, postCreateSent(attempt));
+
   // ── The leave guard (5.31): ×, Esc, Back, Forward and any link go through it ────────────────────
   const blocker = useBlocker({
     shouldBlockFn: ({ next }) => {
@@ -161,7 +277,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       return leaveAsks({ how: 'close', sheet, attempt, persistedAt });
     },
     enableBeforeUnload: () => open && leaveAsks({ how: 'close', sheet, attempt, persistedAt }),
-    disabled: !open,
+    // Nothing is up to leave while a draft's question is: it's as it was, whichever way they go.
+    disabled: !open || waiting || question !== null,
     withResolver: true,
   });
 
@@ -212,12 +329,19 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   useEffect(() => {
     if (!open) {
       answered.current = null;
+      opening.current += 1;
+      up.current = null;
+      setShown(null);
+      setLookingUp(false);
       return;
     }
     if (!isAuthenticated || profile === undefined) return;
     if (answered.current === key) return;
     answered.current = key;
+    opening.current += 1;
+    up.current = null;
     setError(null);
+    setLookingUp(false);
 
     const entry = sheetOpenEntry({
       door,
@@ -231,41 +355,68 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     if (door.kind !== 'skate') counted();
 
     const params = webDoorParams(door);
+    const turn = opening.current;
+    const still = () => opening.current === turn;
+    const putUp = (draftId: string) => {
+      up.current = draftId;
+      setShown(key);
+    };
+    /** The draft goes up, once it's settled that it's the one they mean. `false`: they went back. */
+    const toBeOpened = async (draft: PostSheet): Promise<boolean> => {
+      if (door.kind === 'new' && door.waterBodyId !== undefined) {
+        const going = postCreateSent(getSheetAttempt()) || getSheetResend() === 'sending';
+        if (draftIsElsewhere(door, draft, going)) {
+          const answer = await askAbout(door.waterBodyId, still);
+          if (!still()) return false;
+          if (answer === 'close') {
+            leaveTo(true);
+            return false;
+          }
+        }
+      }
+      putUp(draft.draftId);
+      return true;
+    };
     // A sheet already open for this door is the one being written — never rebuilt under the author.
     // A sent Post is kept whatever the door: it may be live, and only a retry finds out.
     if (
       sheet !== null &&
       (restoreMatchesDoor(sheet, params) || postCreateSent(getSheetAttempt()))
     ) {
-      settleAbandon(sheet.draftId);
-      if (door.kind === 'skate') counted();
-      keptOverSkate(sheet, params.skate, postCreateSent(getSheetAttempt()));
+      void (async () => {
+        if (!(await toBeOpened(sheet))) return;
+        settleAbandon(sheet.draftId);
+        if (door.kind === 'skate') counted();
+        keptOverSkate(sheet, params.skate, postCreateSent(getSheetAttempt()));
+      })();
       return;
     }
     void (async () => {
       const restored = await restoreStoredSheet(Date.now());
-      if (answered.current !== key) return;
+      if (!still()) return;
       if (
         restored !== null &&
         (restoreMatchesDoor(restored.sheet, params) || postCreateSent(restored.attempt))
       ) {
         setSheet(restored.sheet, restored.attempt, restored.resendArmed);
+        if (!(await toBeOpened(restored.sheet))) return;
         settleAbandon(restored.sheet.draftId);
         if (door.kind === 'skate') counted();
         keptOverSkate(restored.sheet, params.skate, postCreateSent(restored.attempt));
         capture('report_draft_restored');
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
-        if (restored.resendArmed) {
+        // Unless they were just asked about it: that's the author writing again, and theirs to post.
+        if (restored.resendArmed && getSheetResend() === 'waiting') {
           capture('report_post_retried', { offline: true });
           const result = await resendSheet((s, previous) =>
             postSheetOnWeb(convex, s, Date.now(), previous),
           );
           if (result.kind === 'posted') {
             capture('report_posted', { report_count: restored.sheet.reports.length });
-            // Only while it is still this opening's sheet: an author who closed it and started
-            // another report while the resend was out keeps that work (the store has already
-            // forgotten the posted one).
-            if (result.stillOpen && answered.current === key) done(result.reportId);
+            // Only while it is still the sheet on screen, whatever its address says by now: an author
+            // who closed it and started another report while the resend was out keeps that work (the
+            // store has already forgotten the posted one).
+            if (result.stillOpen && up.current === restored.sheet.draftId) done(result.reportId);
           } else if (result.kind === 'refused' && result.refusal !== undefined) {
             // A limit still holds it: said in its own words, as a pressed *Post* says it (D268); the
             // sheet keeps the Post and sends it once the window clears (`useResendOnReconnect`).
@@ -282,11 +433,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           params.skate,
           profile?.showPutInDefault,
           Date.now(),
-          () => answered.current === key,
+          still,
         );
-        if (answered.current !== key || opened.kind === 'left') return;
+        if (!still() || opened.kind === 'left') return;
         if (opened.kind === 'sheet') {
           setSheet(opened.sheet);
+          putUp(opened.sheet.draftId);
           counted();
           return;
         }
@@ -302,12 +454,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         return;
       }
       const next = await openWebDoor(convex, params, profile?.showPutInDefault, Date.now());
-      if (answered.current !== key) return;
+      if (!still()) return;
       if (next === null) {
         setError("That report isn't yours to edit, or it's no longer there.");
         return;
       }
       setSheet(next);
+      putUp(next.draftId);
     })();
   }, [
     open,
@@ -323,6 +476,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     settleAbandon,
     navigate,
     leaveTo,
+    askAbout,
   ]);
 
   // ── Abandonment: a page hidden over an unsent, touched draft leaves a marker ──────────────────
@@ -340,71 +494,97 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     return () => window.removeEventListener('pagehide', onHide);
   }, [open, sheet]);
 
-  const ready = sheet !== null && !restoring && error === null;
+  const ready = sheet !== null && !restoring && !waiting && error === null;
+  const startOn =
+    sheet !== null && door.kind === 'new' && door.waterBodyId !== undefined
+      ? reportOnLake(sheet, door.waterBodyId)?.id
+      : undefined;
   return (
-    <Dialog
-      open={open}
-      disablePointerDismissal
-      onOpenChange={(next, details) => {
-        if (!next && details.reason === 'escape-key') close();
-      }}
-    >
-      <DialogContent
-        ref={setContainer}
-        size="viewer"
-        // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
-        // search is the page's last card, so where the page scrolls it opens at its top all the same.
-        initialFocus={() => {
-          const start = container?.querySelector<HTMLElement>(
-            '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
-          );
-          if (start == null) return true;
-          start.focus({ preventScroll: true });
-          return false;
+    <>
+      {question !== null && sheet !== null ? (
+        <DraftQuestion post={sheet} lake={question.lake} onAnswer={question.answer} />
+      ) : null}
+      <Dialog
+        open={open && question === null && (!waiting || lookingUp)}
+        ownsAddress
+        disablePointerDismissal
+        onOpenChange={(next, details) => {
+          if (!next && details.reason === 'escape-key') close();
         }}
-        data-slot="report-sheet-frame"
-        className={cn(SHEET_FRAME, 'overflow-hidden bg-bg')}
       >
-        <DialogTitle className="sr-only">
-          {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
-        </DialogTitle>
-        <SheetContainerProvider value={container}>
-          <SheetSlotsProvider value={SHEET_SLOTS}>
-            {error !== null ? (
-              <HostMessage text={error} onClose={close} />
-            ) : ready ? (
-              <ReportSheet
-                post={sheet}
-                exits={{
-                  onClose: close,
-                  onSaveForLater: saveForLater,
-                  onDiscard: discard,
-                  onDone: done,
-                  onAsking: setSheetAsking,
-                }}
-                leaveAsked={leaveAsked}
-              />
-            ) : (
-              <div className="flex size-full items-center justify-center">
-                <CellLoader label={restoring ? 'Bringing your draft back' : 'Opening the report'} />
-              </div>
-            )}
-          </SheetSlotsProvider>
-        </SheetContainerProvider>
-        {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
-        <LeaveDialog
-          open={leaveAsked}
-          sent={postCreateSent(attempt)}
-          container={container}
-          onKeep={() => blocker.reset?.()}
-          onLeave={() => {
-            // An edit closed without saving leaves nothing behind to restore.
-            if (sheet?.mode.kind === 'edit') setSheet(null);
-            blocker.proceed?.();
+        <DialogContent
+          ref={setContainer}
+          size="viewer"
+          // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
+          // search is a laptop's last card, so where the page scrolls it opens at its top all the same.
+          initialFocus={() => {
+            const start = container?.querySelector<HTMLElement>(
+              '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
+            );
+            // Still opening: the frame, not the loader's Close, which goes as the sheet arrives.
+            if (start == null) return container ?? true;
+            start.focus({ preventScroll: true });
+            return false;
           }}
-        />
-      </DialogContent>
-    </Dialog>
+          data-slot="report-sheet-frame"
+          data-phone={phone ? '' : undefined}
+          // A phone on its side is past `md` and still has no room to inset it.
+          className={cn(SHEET_FRAME, SHEET_CLIP, 'bg-bg data-phone:inset-0')}
+        >
+          <DialogTitle className="sr-only">
+            {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
+          </DialogTitle>
+          <SheetContainerProvider value={container}>
+            <SheetSlotsProvider value={SHEET_SLOTS}>
+              {error !== null ? (
+                <HostMessage text={error} onClose={close} />
+              ) : ready ? (
+                <ReportSheet
+                  post={sheet}
+                  exits={{
+                    onClose: close,
+                    onSaveForLater: saveForLater,
+                    onDiscard: discard,
+                    onDone: done,
+                    onAsking: setSheetAsking,
+                  }}
+                  leaveAsked={leaveAsked}
+                  {...(startOn !== undefined ? { startOn } : {})}
+                />
+              ) : (
+                <div className="relative flex size-full items-center justify-center">
+                  {/* Where the sheet's own Close comes up: whatever this waits on, there's a way out. */}
+                  <Button
+                    size="sm"
+                    data-attr="sheet-close"
+                    className="absolute top-(--space-2) right-(--space-3_5)"
+                    onClick={close}
+                  >
+                    Close
+                  </Button>
+                  <CellLoader
+                    label={restoring ? 'Bringing your draft back' : 'Opening the report'}
+                  />
+                </div>
+              )}
+            </SheetSlotsProvider>
+          </SheetContainerProvider>
+          {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
+          <LeaveDialog
+            open={leaveAsked}
+            editing={sheet?.mode.kind === 'edit'}
+            sent={postCreateSent(attempt)}
+            container={container}
+            onKeep={() => blocker.reset?.()}
+            onLeave={() => {
+              // An edit closed without saving leaves nothing behind to restore.
+              if (sheet?.mode.kind === 'edit') setSheet(null);
+              blocker.proceed?.();
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

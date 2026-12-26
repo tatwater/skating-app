@@ -81,17 +81,22 @@ export function WatchExplainer({
         </div>
         <div
           data-slot="watch-explainer-foot"
-          className="flex shrink-0 items-center gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3)"
+          // A phone gives the trademark line its own row, and the two buttons the next one.
+          className="flex shrink-0 items-center gap-(--space-2_5) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3) max-md:flex-wrap max-md:px-(--space-5) max-md:pb-(--space-4)"
         >
-          <span className="mr-auto max-w-[18.75rem] text-[0.6875rem] leading-[1.4] text-fg3">
+          <span className="mr-auto max-w-[18.75rem] text-[0.6875rem] leading-[1.4] text-fg3 max-md:w-full max-md:max-w-none">
             {e.trademark}
           </span>
-          <DialogClose render={<Button />} data-attr="watch-explainer-not-now">
+          <DialogClose
+            render={<Button className="max-md:flex-1" />}
+            data-attr="watch-explainer-not-now"
+          >
             Not now
           </DialogClose>
           <Button
             variant="primary"
             loading={busy}
+            className="max-md:flex-1"
             onClick={onContinue}
             data-attr="watch-explainer-continue"
           >

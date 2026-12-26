@@ -13,6 +13,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
   aboutFeet,
+  applyAreaCorners,
   applyAreaRing,
   applyMapClick,
   chooseDrawKind,
@@ -65,8 +66,8 @@ describe('choosing what you saw (3.1)', () => {
       mode: 'Tracing a line',
       line: 'Click along it, then Done',
       step: '0 points',
-      // The bar's exit closes the flow, so it says Close, as the sheet's button does.
-      exitLabel: 'Close',
+      // The bar's exit puts the drawing down, so it says Done, as the flow's own button does.
+      exitLabel: 'Done',
     });
   });
 
@@ -117,7 +118,7 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(mapModeFor(d)).toEqual({
       mode: 'Placing a spot',
       line: 'Click where it is',
-      exitLabel: 'Close',
+      exitLabel: 'Done',
     });
     const placed = applyMapClick(d, at(43.62, -72.14), POLY);
     expect(placed.placing).toBe(false);
@@ -257,6 +258,21 @@ describe('the screen’s order', () => {
     expect(drawKindOf({ geometryKind: 'polygon', vertices: [], bufferMeters: 8 })).toBe('area');
   });
 
+  it('tells a finger to tap, wherever it tells a mouse to click', () => {
+    const line = chooseType(base, 'pressure_ridge');
+    expect(mapModeFor(line, 'tap')?.line).toBe('Tap along it, then Done');
+    expect(mapModeFor(chooseDrawKind(line, 'area'), 'tap')?.line).toBe(
+      'Tap each corner, then the first one again',
+    );
+    expect(mapModeFor(chooseDrawKind(line, 'spot'), 'tap')?.line).toBe('Tap where it is');
+    const shore = chooseDrawKind(chooseType(base, 'open_water'), 'shore');
+    expect(mapModeFor(shore, 'tap')?.line).toBe('Tap one end of the stretch');
+    // The chip's tooltip, where there's no hover for it.
+    expect(whereLine(shore, 'tap')).toBe(
+      'Follows the lake’s own outline between two taps — no tracing.',
+    );
+  });
+
   it('the shore toggle reads what the next click does', () => {
     const shore = {
       taps: [],
@@ -388,6 +404,100 @@ describe('property: a drawn area is closed and never self-intersecting', () => {
         },
       ),
       { numRuns: 300 },
+    );
+  });
+});
+
+describe('an area half drawn', () => {
+  const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
+  const [a, b, c] = [at(43.63, -72.15), at(43.631, -72.15), at(43.631, -72.149)];
+
+  it('two corners are two corners: Post sleeps, and the drawing carries on from them', () => {
+    const d = stopPlacing(applyAreaCorners(area, [a, b]));
+    expect(whereLine(d)).toBe('Drawn with 2 corners — an area needs at least three.');
+    expect(postBlocker(d)).toBe('Place it on the map first');
+    expect(replaceLabel(d)).toBe('Keep drawing');
+    expect(chooseDrawKind(d, 'area')).toMatchObject({
+      placing: true,
+      ringOpen: true,
+      shape: { vertices: [a, b] },
+    });
+  });
+
+  it('three corners, then Done, closes it: Post wakes, and the corners can be dragged', () => {
+    const open = applyAreaCorners(area, [a, b, c]);
+    expect(mapModeFor(open)?.line).toBe('Click the next corner, or Done');
+    const done = stopPlacing(open);
+    expect(done).toMatchObject({ step: 'details', ringOpen: false });
+    expect(postBlocker(done)).toBeNull();
+    expect(replaceLabel(done)).toBe('Adjust corners');
+    expect(mapModeFor(chooseDrawKind(done, 'area'))?.line).toBe(
+      'Drag any corner to adjust, then Done',
+    );
+  });
+
+  it('corners along a line are no area: it says so, and is drawn again from nothing', () => {
+    const d = stopPlacing(applyAreaCorners(area, [a, b, at(43.632, -72.15)]));
+    expect(postBlocker(d)).toBe('That doesn’t close into an area. Draw it again');
+    expect(replaceLabel(d)).toBe('Draw it again');
+    expect(chooseDrawKind(d, 'area')).toMatchObject({ placing: true, shape: { vertices: [] } });
+  });
+
+  it('a spot turned into an area is not its first corner', () => {
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), a, POLY);
+    expect(chooseDrawKind(spot, 'area').ringOpen).toBeFalsy();
+    expect(chooseDrawKind(chooseDrawKind(spot, 'area'), 'spot').shape).toMatchObject({ coord: a });
+  });
+});
+
+describe('property: what can wake Post', () => {
+  // A small grid, so repeats, lines and triangles all turn up. A step is about 10 meters.
+  const corner = fc
+    .tuple(fc.integer({ min: 0, max: 4 }), fc.integer({ min: 0, max: 4 }))
+    .map(([x, y]) => at(43.63 + y * 1e-4, -72.15 + x * 1e-4));
+  const corners = fc.array(corner, { maxLength: 7 });
+  const apart = (points: LatLng[]) => new Set(points.map((p) => `${p.lat},${p.lng}`)).size;
+  /** Does any corner stand off the line through two others? By whole grid steps, so exactly. */
+  const hasGround = (points: LatLng[]) => {
+    const g = points.map((p) => [
+      Math.round((p.lng + 72.15) * 1e4),
+      Math.round((p.lat - 43.63) * 1e4),
+    ]) as [number, number][];
+    return g.some(([ax, ay]) =>
+      g.some(([bx, by]) => g.some(([cx, cy]) => (bx - ax) * (cy - ay) !== (cx - ax) * (by - ay))),
+    );
+  };
+
+  it('an area only with three corners of its own and ground between them, closed or left open', () => {
+    fc.assert(
+      fc.property(corners, fc.boolean(), (points, open) => {
+        const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
+        const d = stopPlacing((open ? applyAreaCorners : applyAreaRing)(area, points));
+        if (postBlocker(d) === null) {
+          expect(apart(points)).toBeGreaterThanOrEqual(3);
+          expect(hasGround(points)).toBe(true);
+        }
+      }),
+    );
+  });
+
+  it('any three corners with ground between them do', () => {
+    fc.assert(
+      fc.property(fc.tuple(corner, corner, corner), (points) => {
+        const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
+        const d = stopPlacing(applyAreaCorners(area, points));
+        expect(postBlocker(d) === null).toBe(hasGround(points));
+      }),
+    );
+  });
+
+  it('a line only with two points of its own', () => {
+    fc.assert(
+      fc.property(corners, (points) => {
+        const line = chooseType(base, 'pressure_ridge');
+        const d = stopPlacing(points.reduce((on, p) => applyMapClick(on, p, POLY), line));
+        expect(postBlocker(d) === null).toBe(apart(points) >= 2);
+      }),
     );
   });
 });

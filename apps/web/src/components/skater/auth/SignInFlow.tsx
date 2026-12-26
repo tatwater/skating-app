@@ -17,6 +17,8 @@ import {
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, type AuthPhoneClient, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { useGoingTo } from './goingTo';
+import { heldSignIn, noteCodeStep, useHeldCode } from './heldCode';
 import { useLastUsedWay } from './lastUsed';
 import { usePasskeySupport } from './passkeySupport';
 import {
@@ -42,6 +44,8 @@ import { useSocialStart } from './socialStart';
  * flow: the browser lists the passkeys it holds for Gli), offered only where the browser has them.
  * A failure met on the way back from a provider arrives here as a word (`authHandoff`).
  *
+ * **Reloaded on the code step, it comes back to it** (`heldCode`), while Clerk still holds the code.
+ *
  * **A phone number** added in Settings is a way in too: the first field takes one, and the code
  * comes by text (`signIn.phoneCode`). Under Bulk protection a number no account has is said as such,
  * pointing to the email; under Strict (D475) the code step shows anyway and nothing is texted, so the
@@ -49,6 +53,15 @@ import { useSocialStart } from './socialStart';
  */
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
+
+  // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so
+  // `AuthGate` renders this page on the server, where there is no `window` and no ticket to read.
+  // (A ticket load then hydrates over a mismatch; that is the headless test path alone.)
+  const [ticket] = useState(() =>
+    typeof window === 'undefined' ? null : ticketFromSearch(window.location.search),
+  );
+  // A ticket is its own way in: a code from before isn't gone back to over it.
+  const { held, letGo } = useHeldCode(() => (ticket === null ? heldSignIn(signIn) : null));
 
   // Not signed in after a step that went through: Clerk's bot check this page couldn't show (said as
   // the person check, and reported), or a step the card can't take.
@@ -76,7 +89,9 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     () => ({
       sendCode: async (emailAddress) => {
         const { error } = await signIn.emailCode.sendCode({ emailAddress });
-        return error ? failed(classifyClerkError(error)) : OK;
+        if (error) return failed(classifyClerkError(error));
+        noteCodeStep(signIn.id);
+        return OK;
       },
       resendCode: async () => {
         const { error } = await signIn.emailCode.sendCode();
@@ -86,16 +101,21 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
         const { error } = await signIn.emailCode.verifyCode({ code });
         return error ? failed(classifyClerkError(error)) : afterCode('email');
       },
-      reset: () => signIn.reset(),
+      reset: () => {
+        letGo();
+        return signIn.reset();
+      },
     }),
-    [signIn, afterCode],
+    [signIn, afterCode, letGo],
   );
 
   const phone = useMemo<AuthPhoneClient>(
     () => ({
       sendCode: async (phoneNumber) => {
         const { error } = await signIn.phoneCode.sendCode({ phoneNumber });
-        return error ? failed(classifyPhoneError(error)) : OK;
+        if (error) return failed(classifyPhoneError(error));
+        noteCodeStep(signIn.id);
+        return OK;
       },
       resendCode: async () => {
         const { error } = await signIn.phoneCode.sendCode();
@@ -109,16 +129,13 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     [signIn, afterCode],
   );
 
-  // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so
-  // `AuthGate` renders this page on the server, where there is no `window` and no ticket to read.
-  // (A ticket load then hydrates over a mismatch; that is the headless test path alone.)
-  const [ticket] = useState(() =>
-    typeof window === 'undefined' ? null : ticketFromSearch(window.location.search),
-  );
-
   const passkeys = usePasskeySupport();
   const lastUsed = useLastUsedWay();
-  const social = useSocialStart('sign-in', ticket !== null);
+  const goingTo = useGoingTo();
+  const [ticketPending, setTicketPending] = useState(ticket !== null);
+  // Held only while something is using the attempt: the ticket until it has been answered, or a code
+  // being gone back to. Held any longer, a press on Google would wait for a turn that never comes.
+  const social = useSocialStart('sign-in', ticketPending || held !== null);
   const methods = useMemo<AuthMethods>(
     () => ({
       ...social,
@@ -140,7 +157,6 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const [handed] = useState(() => peekHandedFailure('sign-in'));
   useEffect(clearHandedFailure, []);
   const [ticketFailure, setTicketFailure] = useState<AuthFailure | null>(null);
-  const [ticketPending, setTicketPending] = useState(ticket !== null);
   // Tokens are single-use, and StrictMode runs an effect twice.
   const consumed = useRef(false);
 
@@ -177,9 +193,11 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       client={client}
       phone={phone}
       methods={methods}
+      held={held}
       otherLink={otherLink}
       initialFailure={ticketFailure ?? handed}
       lastUsed={lastUsed}
+      goingTo={goingTo}
     />
   );
 }

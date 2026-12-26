@@ -72,6 +72,11 @@ export interface AnotherReportSlotProps {
   activeReportId: string;
   /** A Report was added: the sheet opens its tab. */
   onAdded: (reportId: string) => void;
+  /**
+   * How its button draws: `tab` — the last of the lakes' tabs; on a phone `icon`, a plus held at the
+   * end of their row, or `button`, under the questions of a post that has one lake and so no row.
+   */
+  variant?: 'tab' | 'icon' | 'button';
 }
 
 export interface SheetSlots {
@@ -102,13 +107,17 @@ export function useSheetContainer(): HTMLElement | null {
  * Hazards' *Report a new hazard* (5.10): opens the hazard flow stacked over the report, which stays
  * as it is behind it. Records `hazard_flow_started` from the report sheet — the opener knows the
  * entry; the flow does not.
+ *
+ * With one begun there already, the form opens on that one: `resume` has the button say so.
  */
 export function ReportHazardButton({
   waterBodyId,
   reportId,
+  resume = false,
 }: {
   waterBodyId: string;
   reportId: string;
+  resume?: boolean;
 }) {
   const { stackedHazard } = useSheetSlots();
   const container = useSheetContainer();
@@ -131,7 +140,7 @@ export function ReportHazardButton({
               }}
             >
               <FontAwesomeIcon icon={faTriangleExclamation} />
-              Report a new hazard
+              {resume ? 'Finish it' : 'Report a new hazard'}
             </Button>
           }
         />

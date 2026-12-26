@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
+import { PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { fakes, resetFakes } from '../testMocks';
 import {
   convexWithActions,
@@ -20,10 +21,12 @@ import {
   panelRouter,
   polyfillAnimate,
   resetPanelFakes,
+  stubPhone,
 } from './panelTestMocks';
 
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -39,7 +42,8 @@ import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT } from './panelFixtures';
-import { PANEL_LOADING_SPEC, ReportPanel } from './ReportPanel';
+import { cardFit } from './panelPhoneFit';
+import { ReportPanel } from './ReportPanel';
 import { ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
@@ -184,6 +188,55 @@ describe('ReportPanel', () => {
     expect(await screen.findByRole('button', { name: /Back to Latest/ })).toBeInTheDocument();
   });
 
+  it('says a pond has no name, in its title, its way back and a sibling’s: never a blank', async () => {
+    seed({ subAreaName: undefined });
+    fakes.queries.set('waterBodies:get', { available: true, body: { _id: 'w1', name: '' } });
+    fakes.queries.set('posts:getForReport', { siblings: [{ reportId: 'r9', bodyName: '' }] });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Unnamed water' });
+    expect(screen.getByRole('button', { name: 'Back to Unnamed water' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Unnamed water' })).toHaveAttribute(
+      'href',
+      '/report/r9',
+    );
+  });
+
+  it('on a phone, frames the track and the pins once everything is read, else the lake', async () => {
+    const restore = stubPhone();
+    try {
+      seed({ photoIds: ['p1'] });
+      const bbox = { minLat: 43.5, maxLat: 43.7, minLng: -72.5, maxLng: -72.3 };
+      fakes.queries.set('waterBodies:get', {
+        available: true,
+        body: { _id: 'w1', name: 'Mascoma Lake', bbox },
+      });
+      const photos = fakes.queries.get('photos:getUrls');
+      fakes.queries.delete('photos:getUrls');
+      const first = renderPanel();
+      await screen.findByRole('dialog');
+      const framedAs = () => useSkaterMapStore.getState().specs.view?.fit;
+      // Not to the lake first and the track a moment after.
+      expect(framedAs()).toBeNull();
+      first.unmount();
+
+      fakes.queries.set('photos:getUrls', photos);
+      const second = renderPanel();
+      await screen.findByRole('dialog');
+      expect(framedAs()).toMatchObject({ kind: 'bounds', key: 'card:report:r1' });
+      const framed = framedAs();
+      second.unmount();
+
+      fakes.queries.set('gpsActivities:getForReport', null);
+      fakes.queries.set('photos:getUrls', []);
+      renderPanel();
+      await screen.findByRole('dialog');
+      expect(framedAs()).toEqual(cardFit('report:r1', bbox));
+      expect(framedAs()).not.toEqual(framed);
+    } finally {
+      restore();
+    }
+  });
+
   it('says how long someone who was out there was on the ice', async () => {
     seed({ observedFrom: 'on_ice' });
     renderPanel();
@@ -216,7 +269,9 @@ describe('ReportPanel', () => {
       'href',
       '/report/r9',
     );
-    expect(screen.getByRole('img', { name: 'The islands' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Open photo 2 of 2: The islands' }),
+    ).toBeInTheDocument();
 
     const spec = useSkaterMapStore.getState().specs.view;
     expect(spec?.id).toBe('panel');
@@ -438,6 +493,17 @@ describe('ReportPanel', () => {
     });
   });
 
+  it('says which day the weather since runs from', async () => {
+    seed({ skateEndTime: Date.now() - 3 * 24 * HOUR });
+    panelFakes.actions.set(
+      'weather:getWeatherSinceForBody',
+      vi.fn().mockResolvedValue({ hours: 72, peakTempC: -2, minTempC: -9, snowfallCm: 0 }),
+    );
+    renderPanel();
+    // A bare "9:06 AM" reads as this morning's.
+    expect(await screen.findByText(/^Since \w+day, \d+:\d\d [AP]M$/)).toBeVisible();
+  });
+
   it('frames the stored lake when the body hasn’t resolved, and shows the weather since', async () => {
     seed({ photoIds: [] });
     fakes.queries.delete('waterBodies:get');
@@ -463,7 +529,7 @@ function InCard({ children }: { children: React.ReactNode }) {
 }
 
 describe('ReportPanelView', () => {
-  it('draws board 2.4 from the fixture: sections in order, photos opening in a new tab', async () => {
+  it('draws board 2.4 from the fixture: sections in order, photos opening in the viewer', async () => {
     render(
       <InCard>
         <ReportPanelView
@@ -488,8 +554,7 @@ describe('ReportPanelView', () => {
       'Also in this post',
       'Photos',
     ]);
-    const photo = screen.getByRole('link', { name: /Photo 1/ });
-    expect(photo).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('button', { name: 'Open photo' })).toBeInTheDocument();
     expect(screen.getByText(/At least one skater was looking forward to it/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Pat Lacasse' })).toHaveAttribute(
       'href',

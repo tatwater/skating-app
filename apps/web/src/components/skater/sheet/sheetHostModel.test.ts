@@ -4,7 +4,9 @@ import { mint, openSheet } from '@/lib/sheetStore.fixtures';
 import {
   closedSearch,
   doorKey,
+  draftIsElsewhere,
   entryRecorded,
+  lakelessSearch,
   leaveAsks,
   parseAbandonMarker,
   postRedirectSearch,
@@ -49,6 +51,49 @@ describe('sheetDoorOf', () => {
     expect(sheetDoorOf({ post: 'r9', postSkate: 'a1' })).toEqual({ kind: 'edit', reportId: 'r9' });
     expect(doorKey({ kind: 'skate', activityId: 'a1' })).toBe('skate:a1');
     expect(webDoorParams({ kind: 'skate', activityId: 'a1' })).toEqual({ skate: 'a1' });
+  });
+});
+
+describe('a draft about another lake', () => {
+  const on = (waterBodyId?: string, dirty = true) => {
+    const post = openSheet();
+    return {
+      ...post,
+      dirty,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: waterBodyId === undefined ? r.sheet : { ...r.sheet, waterBodyId },
+      })),
+    };
+  };
+  const b2 = { kind: 'new', waterBodyId: 'b2' } as const;
+
+  it('is one someone has begun, with nothing on the lake that was asked for', () => {
+    expect(draftIsElsewhere(b2, on('b1'), false)).toBe(true);
+    expect(draftIsElsewhere(b2, on(), false)).toBe(true);
+    expect(draftIsElsewhere(b2, on('b2'), false)).toBe(false);
+    expect(draftIsElsewhere(b2, on('b1', false), false)).toBe(false);
+  });
+
+  it('is never a post on its way out, an edit, or a door that names no lake', () => {
+    expect(draftIsElsewhere(b2, on('b1'), true)).toBe(false);
+    const edit = { ...on('b1'), mode: { kind: 'edit', reportId: 'r1' } as const };
+    expect(draftIsElsewhere(b2, edit, false)).toBe(false);
+    for (const door of [
+      { kind: 'none' },
+      { kind: 'new' },
+      { kind: 'edit', reportId: 'r1' },
+      { kind: 'skate', activityId: 'a1' },
+    ] as const) {
+      expect(draftIsElsewhere(door, on('b1'), false)).toBe(false);
+    }
+  });
+
+  it('leaves the address naming no lake, and the rest of it alone', () => {
+    expect(lakelessSearch({ post: 'new', postBody: 'b2', tab: 'ice' })).toEqual({
+      post: 'new',
+      tab: 'ice',
+    });
   });
 });
 

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 
@@ -286,6 +286,119 @@ describe('MapMarksLayer', () => {
     expect(faded()).toEqual([]);
     fireEvent.pointerEnter(a, { pointerType: 'touch' });
     expect(faded()).toEqual([]);
+  });
+
+  describe('under a finger', () => {
+    const wasMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        ...wasMedia(query),
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      window.matchMedia = wasMedia;
+    });
+
+    /** What a tap sends: the finger's arrival, its press and leaving, then the click. */
+    const tap = (el: Element) => {
+      for (const type of ['pointerEnter', 'pointerDown', 'pointerUp', 'pointerLeave'] as const) {
+        fireEvent[type](el, { pointerType: 'touch' });
+      }
+      fireEvent.click(el);
+    };
+    const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+    const putIns = [
+      { id: 'p', lng: 2, lat: 2, name: 'Shakoma Beach' },
+      { id: 'q', lng: 1, lat: 1 },
+    ];
+
+    it('a tap on a put-in shows its name until the next one, and a second tap opens it', () => {
+      const { map } = fakeMap();
+      const onOpenPutIn = vi.fn();
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onOpenPutIn={onOpenPutIn}
+        />,
+      );
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      tap(beach);
+      expect(plate()).toHaveTextContent('Shakoma Beach');
+      expect(plate()).toHaveTextContent('Tap again for getting there');
+      expect(onOpenPutIn).not.toHaveBeenCalled();
+      // Another one takes the plate over: a first tap, not a second.
+      tap(screen.getByRole('button', { name: 'Put-in' }));
+      expect(plate()).toHaveTextContent('Unnamed');
+      expect(onOpenPutIn).not.toHaveBeenCalled();
+      tap(beach);
+      tap(beach);
+      expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(putIns[0]);
+      expect(plate()).toBeNull();
+    });
+
+    it('a key shows a put-in’s name and then opens it too: it has no finger to tap again', () => {
+      const onOpenPutIn = vi.fn();
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onOpenPutIn={onOpenPutIn}
+        />,
+      );
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      fireEvent.click(beach, { detail: 0 });
+      expect(plate()).toHaveTextContent('Tap again for getting there');
+      expect(onOpenPutIn).not.toHaveBeenCalled();
+      fireEvent.click(beach, { detail: 0 });
+      expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(putIns[0]);
+    });
+
+    it('a press anywhere else, or the map moving, puts the name away', () => {
+      const { map } = fakeMap();
+      render(
+        <MapMarksLayer map={map} labels={[]} putIns={putIns} hazards={[]} onOpenHazard={vi.fn()} />,
+      );
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      tap(beach);
+      // Nowhere to go from here, so nothing says a second tap would.
+      expect(plate()).not.toHaveTextContent('Tap again');
+      fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+      expect(plate()).toBeNull();
+      tap(beach);
+      expect(plate()).not.toBeNull();
+      act(() => map.pan(20));
+      expect(plate()).toBeNull();
+    });
+  });
+
+  it('says where every mark is as they move, for what must not lie over one', () => {
+    const { map } = fakeMap();
+    const onMarksPlaced = vi.fn();
+    render(
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[{ id: 'p', lng: 2, lat: 2 }]}
+        hazards={[hazard({ id: 'h' })]}
+        onOpenHazard={vi.fn()}
+        onMarksPlaced={onMarksPlaced}
+      />,
+    );
+    act(() => map.pan(50));
+    expect(onMarksPlaced).toHaveBeenLastCalledWith([
+      { left: 234, top: 184, right: 266, bottom: 216 },
+      { left: 534, top: 484, right: 566, bottom: 516 },
+    ]);
   });
 
   it('stops following the camera when it unmounts', () => {

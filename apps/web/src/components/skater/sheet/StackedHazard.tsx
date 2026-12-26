@@ -1,6 +1,9 @@
 import { sheetReducer, updateReport } from '@skating/core';
+import { useRef, useState } from 'react';
 import { updateSheet } from '@/lib/sheetStore';
+import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { HazardSheetFrame } from './HazardSheetFrame';
+import { useSheetLayer } from './sheetLayers';
 import type { StackedHazardSlotProps } from './sheetSlots';
 
 /** A hazard filed from inside a Report rides on it (`hazardIds`: "drawn from the sheet"). */
@@ -26,6 +29,8 @@ export function carryHazard(reportId: string, hazardId: string): void {
  * frame, over the report's header, the report unchanged behind it. The opener already recorded
  * `hazard_flow_started`; the flow does not again. A hazard filed here is offered back to the
  * Report that opened it; a nearby one confirmed instead is the existing hazard's, not this Report's.
+ *
+ * Back closes it as its own Close does: the hazard's draft is the store's, and stays for next time.
  */
 export function StackedHazard({
   waterBodyId,
@@ -40,6 +45,20 @@ export function StackedHazard({
   /** The hazard was filed — after it rides on the Report, before the sheet closes. */
   onFiled?: () => void;
 }) {
+  // A hazard left half told keeps its photos: the one it is opened with again is already on it.
+  const [seeds] = useState(() => {
+    const { draft, photoFiles } = useHazardDraftStore.getState();
+    return draft?.waterBodyId === waterBodyId
+      ? seedPhotos?.filter((file) => !photoFiles.includes(file))
+      : seedPhotos;
+  });
+  // Back shuts the sheet from outside the flow, which then can't know it was left: a Post still on its
+  // way would come back saying the sheet is open.
+  const goneBack = useRef(false);
+  useSheetLayer(() => {
+    goneBack.current = true;
+    onClose();
+  });
   return (
     <HazardSheetFrame
       waterBodyId={waterBodyId}
@@ -53,9 +72,9 @@ export function StackedHazard({
         }
         // A Post that lands after the skater left has nothing of its own to close; closing here
         // would shut whatever hazard sheet the opener has shown since.
-        if (open) onClose();
+        if (open && !goneBack.current) onClose();
       }}
-      {...(seedPhotos !== undefined ? { seedPhotos } : {})}
+      {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
     />
   );
 }

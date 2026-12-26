@@ -1,6 +1,13 @@
-import { createFileRoute, notFound, useRouter } from '@tanstack/react-router';
+import {
+  createFileRoute,
+  notFound,
+  useCanGoBack,
+  useRouter,
+  useRouterState,
+} from '@tanstack/react-router';
 import { SettingsPage } from '../components/skater/settings/SettingsPage';
 import {
+  FROM_SETTINGS_LIST,
   homeSearchSchema,
   isSettingsSection,
   type SettingsSection,
@@ -27,12 +34,19 @@ function SettingsRoute() {
   const { section } = Route.useParams();
   const { edit, travel } = Route.useSearch();
   const router = useRouter();
+  const canGoBack = useCanGoBack();
+  const fromList = useRouterState({ select: (s) => FROM_SETTINGS_LIST in s.location.state });
   return (
     <SettingsPage
       section={section}
       homeView={section !== 'home' ? 'summary' : edit ? 'edit' : travel ? 'travel' : 'summary'}
       onNavigate={(href, options) =>
         options?.replace ? router.history.replace(href) : router.history.push(href)
+      }
+      // A step back when the list is one step back; from an email's link, or an edit inside the
+      // section, the list takes this page's place instead.
+      onBack={() =>
+        fromList && canGoBack ? router.history.back() : router.history.replace('/settings')
       }
     />
   );

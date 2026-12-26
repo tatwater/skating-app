@@ -119,6 +119,101 @@ export const Post: Story = {
   },
 };
 
+/**
+ * Reports posted with no title or story, at a phone's width: each says its own day, since nothing
+ * over it does. A morning, one across noon, one past midnight, one with only when it ended, and last
+ * winter's, which says its year.
+ */
+const at = (day: number, h: number, m = 0) => new Date(2027, 0, day, h, m).getTime();
+const LAST_NYE = new Date(2025, 11, 31, 22, 30).getTime();
+const { skateStartTime: _start, ...PAT_ENDED } = CARD_PAT;
+const WORDLESS: FeedCardData[] = [
+  CARD_PAT,
+  { ...CARD_PAT, reportId: 'r11', skateStartTime: at(14, 11), skateEndTime: at(14, 13, 15) },
+  { ...CARD_PAT, reportId: 'r12', skateStartTime: at(12, 22, 30), skateEndTime: at(13, 0, 45) },
+  { ...PAT_ENDED, reportId: 'r13', skateEndTime: at(4, 8, 5) },
+  {
+    ...CARD_PAT,
+    reportId: 'r14',
+    skateStartTime: LAST_NYE,
+    skateEndTime: LAST_NYE + 3 * 3_600_000,
+  },
+];
+
+const OLD: FeedCardData = { ...PAT_ENDED, reportId: 'r15', skateEndTime: LAST_NYE, edited: true };
+
+export const NoWords: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="120rem">
+      {() => (
+        <div className="flex w-[22.5rem] flex-col gap-(--space-5) px-(--space-4) py-(--space-5)">
+          {WORDLESS.map((report) => (
+            <FeedCard
+              key={report.reportId}
+              post={{
+                postId: report.reportId,
+                latestSkateEndTime: report.skateEndTime,
+                author: report.author,
+                blocked: false,
+                isFavorite: false,
+                omittedCount: 0,
+                reports: [report],
+              }}
+              now={BOARD_NOW}
+              reportHref={(id) => `/latest?report=${id}`}
+              onOpenReport={(id) => opened(id)}
+            />
+          ))}
+          {/* Its longest corner, in a post's head and on a lake's row: it gives way to the name. */}
+          <FeedCard
+            post={{ ...POST_ANA, latestSkateEndTime: LAST_NYE, edited: true, reports: [OLD] }}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => opened(id)}
+          />
+          <ReportCard
+            report={OLD}
+            now={BOARD_NOW}
+            href="/report/r15"
+            onOpen={() => opened('r15')}
+            last
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const whens = [...quad.querySelectorAll<HTMLElement>('[data-slot="report-when"]')];
+    await expect(whens.map((w) => [...w.children].map((line) => line.textContent))).toEqual([
+      ['Today', '9:40–11:40 AM'],
+      ['Thu', '11:00 AM–1:15 PM'],
+      ['Tue–Wed', '10:30 PM–12:45 AM'],
+      ['Jan 4', '8:05 AM'],
+      ['Dec 31, 2025–Jan 1, 2026', '10:30 PM–1:30 AM'],
+      ['10:30 PM'],
+    ]);
+    // The old date wraps between its parts, and the name beside it is whole.
+    for (const corner of quad.querySelectorAll<HTMLElement>('[data-slot="report-corner"]')) {
+      await expect(corner).toHaveTextContent('Dec 31, 2025 · 10:30 PM · edited');
+      const name = must(corner.parentElement?.querySelector<HTMLElement>('.truncate'));
+      // To the fraction: a hundredth of a pixel short is already an ellipsis.
+      const text = document.createRange();
+      text.selectNodeContents(name);
+      await expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(
+        name.getBoundingClientRect().width,
+      );
+    }
+    for (const when of whens) {
+      const card = must(when.closest('a')).getBoundingClientRect();
+      const { left, right } = when.getBoundingClientRect();
+      await expect(right).toBeLessThanOrEqual(card.right);
+      await expect(left).toBeGreaterThan(card.left);
+    }
+  },
+};
+
 /** A watch's skate: its silhouette carries the device the track came from. */
 const fromWatch = (card: FeedCardData, credit: string): FeedCardData => ({
   ...card,

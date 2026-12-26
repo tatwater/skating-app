@@ -90,15 +90,15 @@ describe('Confirm it’s you, the emailed code', () => {
     expect(screen.queryByText(/Verification required|Secured by Clerk/)).toBeNull();
   });
 
-  it('a right code confirms by itself: no second press, one answer', async () => {
+  it('a right code confirms by itself: no press, one answer', async () => {
     const user = userEvent.setup();
     const v = verifier();
     const { onConfirmed, onCancel } = open(v);
     await waitFor(() => expect(codeBox()).toHaveFocus());
     expect(confirm()).toBeDisabled();
-    await user.keyboard(`${RIGHT}{Enter}`);
+    await user.keyboard(RIGHT);
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
-    expect(v.attempt).toHaveBeenCalledWith('first', EMAIL, RIGHT);
+    expect(v.attempt).toHaveBeenCalledExactlyOnceWith('first', EMAIL, RIGHT);
     expect(v.finish).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();
     expect(toast).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe('Confirm it’s you, the emailed code', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('an expired code and too many tries, each in sign-in’s words; a changed code can go again', async () => {
+  it('an expired code and too many tries, each in sign-in’s words; the next code goes by itself', async () => {
     const user = userEvent.setup();
     const attempt = vi
       .fn<Verifier['attempt']>()
@@ -136,10 +136,10 @@ describe('Confirm it’s you, the emailed code', () => {
     await waitFor(inCode);
     codeBox().focus();
     await user.paste('222222');
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(confirm()).toBeEnabled();
-    await user.keyboard('{Enter}');
-    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.too_many_tries);
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(FAILURE_COPY.too_many_tries),
+    );
+    expect(attempt).toHaveBeenCalledTimes(2);
     expect(attempt).toHaveBeenLastCalledWith('first', EMAIL, '222222');
   });
 

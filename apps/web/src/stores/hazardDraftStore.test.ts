@@ -141,3 +141,120 @@ describe('restore rules (agent J)', () => {
     expect(useHazardDraftStore.getState().restored).toBe(false);
   });
 });
+
+describe('a hazard on each of two lakes', () => {
+  const on = (waterBodyId: string, over: Partial<HazardDraft> = {}) => ({
+    ...EMPTY_HAZARD_DRAFT,
+    draftId: `draft-${waterBodyId}`,
+    ...over,
+    waterBodyId,
+  });
+  const told = (waterBodyId: string) =>
+    on(waterBodyId, { hazardType: 'thin_ice', note: waterBodyId });
+  const store = () => useHazardDraftStore.getState();
+  const photo = new File(['x'], 'ice.jpg');
+  const reload = () => {
+    useHazardDraftStore.setState(
+      { ...initial, owner: null, bound: false, draft: null, photoFiles: [], aside: {} },
+      true,
+    );
+    store().bindOwner('user_a');
+  };
+
+  beforeEach(() => {
+    store().bindOwner('user_a');
+    store().openDraft(on('mascoma'));
+    store().setDraft(told('mascoma'));
+    store().setPhotoFiles([photo]);
+  });
+
+  it('starting one on another lake sets the first aside, and it comes back photos and all', () => {
+    store().openDraft(on('morey'));
+    expect(store()).toMatchObject({ draft: on('morey'), photoFiles: [] });
+    store().setDraft(told('morey'));
+    store().openDraft(on('mascoma'));
+    expect(store().draft).toMatchObject({ note: 'mascoma', photoCount: 1 });
+    expect(store()).toMatchObject({ photoFiles: [photo], restored: false });
+    store().openDraft(on('morey'));
+    expect(store().draft?.note).toBe('morey');
+  });
+
+  it('both come back after a reload, saying their photos didn’t', () => {
+    store().openDraft(on('morey'));
+    store().setDraft(told('morey'));
+    reload();
+    expect(store()).toMatchObject({ draft: { note: 'morey' }, restored: true });
+    store().openDraft(on('mascoma'));
+    expect(store()).toMatchObject({
+      draft: { note: 'mascoma', photoCount: 1 },
+      restored: true,
+      photoFiles: [],
+    });
+  });
+
+  it('a flow opened and left untouched isn’t kept', () => {
+    store().openDraft(on('morey'));
+    store().openDraft(on('mascoma'));
+    expect(store().aside).toEqual({});
+  });
+
+  it('discarding one leaves the other, in storage too', () => {
+    store().openDraft(on('morey'));
+    store().setDraft(told('morey'));
+    store().clearDraft();
+    reload();
+    expect(store().draft).toBeNull();
+    store().openDraft(on('mascoma'));
+    expect(store().draft?.note).toBe('mascoma');
+    store().clearDraft();
+    expect(localStorage.getItem('gli-hazard-draft')).toBeNull();
+  });
+
+  it('ends a draft by its id wherever it is, and no other', () => {
+    store().openDraft(on('morey'));
+    store().setDraft(told('morey'));
+    store().endDraft('draft-mascoma');
+    expect(store()).toMatchObject({ draft: { note: 'morey' }, aside: {} });
+    store().endDraft('someone-else');
+    expect(store().draft?.note).toBe('morey');
+    store().endDraft('draft-morey');
+    expect(store().draft).toBeNull();
+  });
+
+  it('one that posts after its author signs out is gone when they’re back, and the rest aren’t', () => {
+    store().openDraft(on('morey'));
+    store().setDraft(told('morey'));
+    // Morey's is still sending, Mascoma's set aside.
+    store().bindOwner(null);
+    expect(store()).toMatchObject({ draft: null, aside: {} });
+    store().endDraft('draft-morey');
+    // Ending it brought nothing into the signed-out page.
+    expect(store()).toMatchObject({ draft: null, aside: {} });
+    store().bindOwner('user_a');
+    expect(store().draft).toBeNull();
+    store().openDraft(on('mascoma'));
+    expect(store().draft?.note).toBe('mascoma');
+    // And the last of them takes the record with it.
+    store().bindOwner(null);
+    store().endDraft('draft-mascoma');
+    expect(localStorage.getItem('gli-hazard-draft')).toBeNull();
+    store().endDraft('draft-mascoma');
+  });
+
+  it('one set aside that posts after its author signs out leaves the open one', () => {
+    store().openDraft(on('morey'));
+    store().setDraft(told('morey'));
+    store().bindOwner(null);
+    store().endDraft('draft-mascoma');
+    store().clearDraft();
+    store().bindOwner('user_a');
+    expect(store()).toMatchObject({ draft: { note: 'morey' }, aside: {} });
+  });
+
+  it('another account sees neither, and neither outlives it', () => {
+    store().openDraft(on('morey'));
+    store().bindOwner('user_b');
+    expect(store()).toMatchObject({ draft: null, aside: {} });
+    expect(localStorage.getItem('gli-hazard-draft')).toBeNull();
+  });
+});

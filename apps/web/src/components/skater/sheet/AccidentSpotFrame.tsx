@@ -14,38 +14,89 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { spotOf } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { cn } from '@/lib/utils';
+import type { ConsoleMode } from './ConsoleMode';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
+import { PlacingFrame } from './PlacingFrame';
+import { SHEET_CLIP } from './sheetFrame';
+import { useSheetLayer } from './sheetLayers';
+import { useSheetPhone } from './sheetLayout';
 import type { SheetBody } from './useSheetBody';
 
 /**
  * *Where was it?* (D503): the lake alone, in the frame *Report a hazard* stacks inside the report,
  * and one thing to do — tap the spot. No type, no size, no photos and no note: the pin's type comes
  * from the story, and nobody should have to fill in a hazard form about a bad day. A second tap
- * moves it. The report is unchanged behind it, on a phone too, where the sheet has no map of its own.
+ * moves it. The report is unchanged behind it.
+ *
+ * On a phone it is the placing frame every other spot goes through, so there a tap is taken back by
+ * Cancel and kept by *Done*.
  */
-export function AccidentSpotFrame({
-  report,
-  body,
-  container,
-  onPlace,
-  onClose,
-}: {
+export function AccidentSpotFrame(props: AccidentSpotProps) {
+  const phone = useSheetPhone();
+  return phone ? <AccidentSpotPhone {...props} /> : <AccidentSpotSheet {...props} />;
+}
+
+interface AccidentSpotProps {
   report: SheetReport;
   body: SheetBody | null;
   /** The report sheet's element: this opens inside it, over its header. */
   container: HTMLElement | null;
   onPlace: (coord: LatLng) => void;
   onClose: () => void;
-}) {
+}
+
+/** The pin as it would file, drawn at a spot. */
+function pinDraft(report: SheetReport, coord: LatLng) {
+  const type = accidentPinType(report.sheet.scalars.accident);
+  return hazardDraftToFeatureCollection(
+    { geometryKind: 'point_radius', coord, radiusMeters: HAZARD_DEFAULT_RADIUS_M[type] },
+    type,
+  );
+}
+
+const SPOT_WORDS = {
+  question: ACCIDENT_QUESTIONS.where,
+  hint: ACCIDENT_QUESTIONS.whereHint,
+  picked: ACCIDENT_QUESTIONS.spotPicked,
+};
+
+function AccidentSpotPhone({ report, container, onPlace, onClose }: AccidentSpotProps) {
+  // The spot as it was on opening: the frame holds the new one until Done.
+  const [placed] = useState(() => spotOf(report));
+  const mode = useMemo<ConsoleMode>(
+    () => ({
+      kind: 'place',
+      // Not a photo's: the frame draws the pin instead of a photo's mark.
+      photoId: 'accident-spot',
+      reportId: report.id,
+      onPlace,
+      ...(placed !== undefined ? { placed: { coord: placed.coord } } : {}),
+    }),
+    [report.id, onPlace, placed],
+  );
+  return (
+    <PlacingFrame
+      mode={mode}
+      report={report}
+      container={container}
+      onClose={onClose}
+      words={SPOT_WORDS}
+      draftOf={(coord) => pinDraft(report, coord)}
+    />
+  );
+}
+
+function AccidentSpotSheet({ report, body, container, onPlace, onClose }: AccidentSpotProps) {
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   // This map replaces the report's while it's open: one GL context more at most.
   useEffect(() => holdInstrument(), []);
+  useSheetLayer(onClose);
   const spot = spotOf(report);
-  const type = accidentPinType(report.sheet.scalars.accident);
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
@@ -61,18 +112,8 @@ export function AccidentSpotFrame({
     [body],
   );
   const draft = useMemo(
-    () =>
-      spot === undefined
-        ? null
-        : hazardDraftToFeatureCollection(
-            {
-              geometryKind: 'point_radius',
-              coord: spot.coord,
-              radiusMeters: HAZARD_DEFAULT_RADIUS_M[type],
-            },
-            type,
-          ),
-    [spot, type],
+    () => (spot === undefined ? null : pinDraft(report, spot.coord)),
+    [spot, report],
   );
   const name = body?.name ?? report.bodyName ?? '';
   return (
@@ -87,7 +128,7 @@ export function AccidentSpotFrame({
         size="viewer"
         {...(container ? { container } : {})}
         data-slot="accident-spot"
-        className="top-3.5 right-4.5 bottom-3.5 left-4.5 overflow-hidden bg-bg max-md:inset-0"
+        className={cn(SHEET_CLIP, 'top-3.5 right-4.5 bottom-3.5 left-4.5 bg-bg')}
       >
         <DialogTitle className="sr-only">{ACCIDENT_QUESTIONS.where}</DialogTitle>
         <HazardSheetChrome

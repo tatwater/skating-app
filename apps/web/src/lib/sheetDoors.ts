@@ -27,7 +27,6 @@ import { type AccidentSpot, withSpot } from './accidentSpot';
 
 export interface WebDoorParams {
   body?: string;
-  name?: string;
   edit?: string;
   /** A held skate from the person's watch (`?postSkate=`); opened by `openSkateDoor`, not here. */
   skate?: string;
@@ -96,19 +95,21 @@ export async function openWebDoor(
   }
 
   if (params.body) {
-    let bodyName = params.name;
-    if (bodyName === undefined) {
-      const body = await convex
-        .query(api.waterBodies.get, { waterBodyId: params.body as Id<'waterBodies'> })
-        .catch(() => null);
-      if (body?.available) bodyName = body.body.name;
+    // The id is whatever the address says, so only one the server knows as a lake goes on the sheet:
+    // the rest open the blank Post, where a lake can be searched for. A read that fails was answered
+    // (Convex refuses an id that isn't one). With no connection it doesn't fail, it waits, so a good
+    // lake is never dropped for a bad network.
+    const body = await convex
+      .query(api.waterBodies.get, { waterBodyId: params.body as Id<'waterBodies'> })
+      .catch(() => null);
+    if (body?.available) {
+      return openPostSheet(
+        'body',
+        { waterBodyId: params.body, bodyName: body.body.name, showPutIn },
+        now,
+        mint,
+      );
     }
-    return openPostSheet(
-      'body',
-      { waterBodyId: params.body, ...(bodyName !== undefined ? { bodyName } : {}), showPutIn },
-      now,
-      mint,
-    );
   }
 
   // The blank Post: the words lead and the lake is picked in the console (§4.3's picker, web's).
@@ -163,7 +164,9 @@ export function restoreMatchesDoor(restored: PostSheet, params: WebDoorParams): 
   if (params.skate !== undefined) {
     return restored.dirty || restored.reports.some((r) => r.activityId === params.skate);
   }
-  if (params.body === undefined) return true;
   if (restored.dirty) return true;
+  // A blank door is answered by any draft but an untouched one its page filled a lake in on: opened
+  // from no lake, the report starts on none.
+  if (params.body === undefined) return restored.door !== 'body';
   return restored.reports.some((r) => r.sheet.waterBodyId === params.body);
 }

@@ -3,6 +3,8 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+
 /**
  * The kit's Popover: shadcn's Base UI popover, re-skinned to the console's menu plate — the Bodies
  * lookup, the Filter menu and the month grid.
@@ -14,11 +16,16 @@ import { cn } from '@/lib/utils';
  *   the page's scroll; Esc or a press outside closes it and focus returns to the trigger. A close
  *   only screen readers reach is built in, for touch readers who can't press Esc.
  * - It sits 6 px off its trigger, fades on the motion tokens, and scrolls inside when it would run
- *   past the viewport.
+ *   past the viewport: its `PopoverBody` where it has one, the head and foot staying put, and the
+ *   whole plate where it doesn't.
  */
 
-function Popover({ modal = 'trap-focus', ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" modal={modal} {...props} />;
+function Popover({
+  modal = 'trap-focus',
+  ...props
+}: PopoverPrimitive.Root.Props & OverlayBackProps) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(<PopoverPrimitive.Root data-slot="popover" modal={modal} {...root} />);
 }
 
 function PopoverTrigger(props: PopoverPrimitive.Trigger.Props) {
@@ -69,8 +76,10 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            'flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-hidden',
+            'relative flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-x-hidden overflow-y-auto overscroll-contain',
             POPOVER_PLATE,
+            // Live even in a container that passes presses through (a map's overlay layer).
+            'data-open:pointer-events-auto',
             'transition-opacity duration-(--duration-fast) ease-standard',
             'data-starting-style:opacity-0 data-ending-style:opacity-0',
             className,

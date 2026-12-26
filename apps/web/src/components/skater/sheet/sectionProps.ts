@@ -23,4 +23,6 @@ export interface SectionProps {
   /** Is this an edit of a published Report? A few affordances differ (no bundle, kept photos). */
   editing: boolean;
   timeZone: string;
+  /** What this Report's photos say of when it ended (`endFromPhotos`). */
+  photoEnd?: number | null | undefined;
 }

@@ -1,10 +1,11 @@
-import type { Where } from '@skating/core';
+import type { LatLng, Where } from '@skating/core';
 import {
   createContext,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
   use,
+  useCallback,
   useMemo,
   useState,
 } from 'react';
@@ -24,12 +25,19 @@ import {
  * permanent: the ring is a cursor, not a control. The mode holds the callbacks the instrument
  * needs, so the question block and the map agree on what a click means — and `onExit`, so that
  * leaving from the instrument closes the question that armed it rather than leaving a dead block.
+ *
+ * On a phone there is no center column: the map opens over the sheet for one question at a time
+ * (`PlacingFrame`), so there a mode is entered by asking for the map, and answered on *Done* rather
+ * than on the tap. Two more questions exist only there, because beside the sheet the map already
+ * answers them: **lot** (which "Parking" is mine) and **look** (which hazard is this one).
  */
 export type ConsoleMode = (
   | {
       kind: 'where';
       /** The chip the question is about, for the banner and the chip's own brackets. */
       label: string;
+      /** The question in full, when "Where is the {label}?" doesn't read. */
+      question?: string;
       where: Where | undefined;
       onChange: (where: Where | undefined) => void;
     }
@@ -39,22 +47,43 @@ export type ConsoleMode = (
       onPickShore: (coord: { lat: number; lng: number }) => void;
     }
   | {
+      /** Where the author parked: a tap on a lot. */
+      kind: 'lot';
+      onPickPin: (pinId: string) => void;
+    }
+  | {
+      /** Nothing to answer: which of the lake's hazards a question is about. */
+      kind: 'look';
+      hazardId: string;
+      /** What kind it is, for the map's heading. */
+      label: string;
+    }
+  | {
       /** Place-mode (A10-7): a photo with no usable location; a click on the water is where it was taken. */
       kind: 'place';
       photoId: string;
+      /** The Report the photo is on, whose lake it goes on. */
+      reportId: string;
       onPlace: (coord: { lat: number; lng: number }) => void;
     }
 ) & {
   /** The question's own close, run when the mode is left from outside it (the instrument's Done). */
   onExit?: () => void;
+  /** What is already answered, for a map opened on top to show (`where` carries its own). */
+  placed?: Placed;
+  /** Take that answer back. Without it, a map opened on top can move an answer but not remove one. */
+  onClear?: () => void;
 };
+
+/** An answer given on the map: a known launch or lot, or a spot. */
+export type Placed = { pinId: string } | { coord: LatLng };
 
 interface ConsoleModeValue {
   mode: ConsoleMode | null;
   /**
-   * Whether there is an instrument to take a mode. A phone's sheet (row 9) draws the lake as a
-   * summary strip, with no map that can take a click, so a question that would arm a mode offers
-   * only what works without one — never an affordance that arms a mode nothing answers.
+   * Whether the instrument is beside the sheet. A phone's sheet (row 9) draws the lake as a summary
+   * strip and opens the map over itself when asked, so there a question doesn't arm its mode by
+   * opening: it offers the map, and the mode is that map.
    */
   instrument: boolean;
   setMode: (mode: ConsoleMode | null) => void;
@@ -82,13 +111,19 @@ export function ConsoleModeProvider({
   instrument = true,
 }: {
   children: ReactNode;
-  /** False on a phone: no instrument, so no mode is ever live. */
+  /** False on a phone: no map beside the sheet, one opened over it instead. */
   instrument?: boolean;
 }) {
-  const [stored, setMode] = useState<ConsoleMode | null>(null);
+  const [stored, setStored] = useState<{ mode: ConsoleMode; instrument: boolean } | null>(null);
   const [pointed, setPointed] = useState<string | null>(null);
-  // A mode armed on a wide window and left when it narrows to a phone goes with the instrument.
-  const mode = instrument ? stored : null;
+  // A mode belongs to the map it was armed for: one left open when the window narrows or widens goes
+  // with that map, rather than opening the other kind by itself.
+  if (stored !== null && stored.instrument !== instrument) setStored(null);
+  const mode = stored !== null && stored.instrument === instrument ? stored.mode : null;
+  const setMode = useCallback(
+    (next: ConsoleMode | null) => setStored(next === null ? null : { mode: next, instrument }),
+    [instrument],
+  );
   // So does a pointed pin — dropped, not just hidden, so it can't come back when the window widens
   // with the chip that set it long since left.
   if (!instrument && pointed !== null) setPointed(null);
@@ -108,7 +143,7 @@ export function ConsoleModeProvider({
       highlightPinId: instrument ? pointed : null,
       setHighlightPinId,
     }),
-    [mode, instrument, pointed, setHighlightPinId],
+    [mode, instrument, pointed, setMode, setHighlightPinId],
   );
   return <Ctx value={value}>{children}</Ctx>;
 }

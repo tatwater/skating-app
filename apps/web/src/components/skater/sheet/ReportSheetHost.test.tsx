@@ -16,6 +16,7 @@ import {
   bindSheetOwner,
   getSheet,
   getSheetAttempt,
+  getSheetResend,
   setSheet,
   setSheetAttempt,
   updateSheet,
@@ -27,6 +28,7 @@ import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { ReportSheetHost } from './ReportSheetHost';
 import { SHEET_FRAME } from './sheetFrame';
 import { ABANDON_KEY, reportSheetLinkState } from './sheetHostModel';
+import { openSheetLayer } from './sheetLayers';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -37,6 +39,8 @@ const h = vi.hoisted(() => ({
   toastRefusal: vi.fn(),
   openSkateDoor: vi.fn(),
   toast: vi.fn(),
+  /** `waterBodies.get`: the lake a door names, `null` for an id that is no lake's. */
+  lake: vi.fn(),
   /** This browser couldn't keep a photo that's on the sheet. */
   photosNotKept: false,
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
@@ -59,8 +63,9 @@ vi.mock('@/lib/limitToast', async (importOriginal) => ({
 }));
 vi.mock('convex/react', async () => {
   const { useSyncExternalStore } = await import('react');
+  const client = { query: (_ref: unknown, args: unknown) => h.lake(args) };
   return {
-    useConvex: () => ({}),
+    useConvex: () => client,
     useConvexAuth: () =>
       useSyncExternalStore(
         (tell) => {
@@ -96,8 +101,10 @@ vi.mock('./ReportSheet', async (importOriginal) => {
       post,
       exits,
       leaveAsked,
+      startOn,
     }: {
       leaveAsked?: boolean;
+      startOn?: string;
       post: PostSheet;
       exits: {
         onClose: () => void;
@@ -111,6 +118,7 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         data-testid="sheet"
         data-draft={post.draftId}
         data-mode={post.mode.kind}
+        data-start-on={startOn}
         data-leave-asked={leaveAsked ? '' : undefined}
       >
         <input data-attr="which-lake-search" aria-label="Find a lake by name" />
@@ -181,6 +189,9 @@ function freshSheet(waterBodyId?: string): PostSheet {
 }
 
 let live: Set<string>;
+/** The leave question, whichever sheet it is about. */
+const LEAVE_ASKED = /^Leave without (posting|saving)\?$/;
+
 beforeEach(() => {
   h.photosNotKept = false;
   h.auth = { isAuthenticated: true, isLoading: false };
@@ -194,6 +205,11 @@ beforeEach(() => {
   h.toastRefusal.mockReset();
   h.openSkateDoor.mockReset();
   h.toast.mockReset();
+  h.lake.mockReset();
+  h.lake.mockImplementation(async ({ waterBodyId }: { waterBodyId: string }) => ({
+    available: true,
+    body: { _id: waterBodyId, name: `Lake ${waterBodyId}` },
+  }));
   h.openWebDoor.mockImplementation(async () => freshSheet());
 });
 afterEach(() => {
@@ -509,7 +525,7 @@ describe('the leave guard (5.31)', () => {
     await screen.findByTestId('sheet');
     await act(() => router.navigate({ to: '/latest' } as never));
     expect(router.state.location.pathname).toBe('/latest');
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 
   it('asks before the page goes with photos this browser couldn’t keep, but not to close over them', async () => {
@@ -526,7 +542,7 @@ describe('the leave guard (5.31)', () => {
     expect(leaves()).toBe(true);
     // Closing the sheet keeps them in the page, so it asks nothing; leaving the page still does.
     await act(() => router.navigate({ to: '/latest' } as never));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(leaves()).toBe(true);
     // Posted, thrown away or stored after all: nothing is at stake.
@@ -545,7 +561,7 @@ describe('the leave guard (5.31)', () => {
     act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
     expect(sheet).not.toHaveAttribute('data-leave-asked');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     expect(screen.getByTestId('sheet')).toHaveAttribute('data-leave-asked');
     fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
     await waitFor(() =>
@@ -556,24 +572,59 @@ describe('the leave guard (5.31)', () => {
   it('asks before Back takes a touched edit away; Keep writing stays', async () => {
     const router = await editOpen();
     act(() => router.history.back());
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
-    await waitFor(() =>
-      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument());
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
+  });
+
+  // A phone's placing map has no address: Back means out of it, never out of the report (D3's frame).
+  it('Back closes what is open over the sheet, one at a time, before it means leave', async () => {
+    // The router puts a held Back's entry back by going forward: each lands before the next one, the
+    // last test's included.
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+    await settle();
+    const router = renderAt('/latest', 'browser');
+    await screen.findByText('Latest');
+    await act(async () => {
+      await router.navigate({ to: '/latest', search: { post: 'new' } } as never);
+    });
+    await screen.findByTestId('sheet');
+    const closed: string[] = [];
+    const layer = (name: string) => {
+      const off = openSheetLayer(() => {
+        closed.push(name);
+        off();
+      });
+    };
+    layer('hazard');
+    layer('its map');
+    act(() => router.history.back());
+    await waitFor(() => expect(closed).toEqual(['its map']));
+    await settle();
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+    act(() => router.history.back());
+    await waitFor(() => expect(closed).toEqual(['its map', 'hazard']));
+    await settle();
+    expect(search(router).post).toBe('new');
+    expect(screen.queryByText(LEAVE_ASKED)).toBeNull();
+    // Nothing left over it: Back is the sheet's again.
+    act(() => router.history.back());
+    await settle();
+    await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+    expect(search(router).post).toBeUndefined();
+    // And the draft is kept, as closing it always kept it.
+    expect(getSheet()).not.toBeNull();
   });
 
   // Raised by the ×, not Back: jsdom's Back is a popstate queued on the file's shared history.
   it('Esc on the question keeps writing: the sheet under it does not take the Esc too', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    await waitFor(() =>
-      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument());
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
   });
@@ -595,18 +646,18 @@ describe('the leave guard (5.31)', () => {
     });
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     // Held, not left waiting: once Cancel's question is answered, a leave asks as it always does.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel answered' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
   });
 
   it('asks before the × closes a touched edit; Leave goes and forgets the edit', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Leave without posting/ }));
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
   });
@@ -616,14 +667,14 @@ describe('the leave guard (5.31)', () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 
   it('a discarded edit leaves without asking a second time', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 });
 
@@ -639,7 +690,7 @@ describe('a leave question left over (5.31)', () => {
     await screen.findByTestId('sheet');
     act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
     raise();
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     // The resend's Post landing: no press, so the question over the sheet doesn't stand in its way.
     fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
@@ -664,7 +715,7 @@ describe('a leave question left over (5.31)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close' })),
     );
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/report/rep-9');
     expect(search(router).post).toBe('new');
   });
@@ -678,7 +729,7 @@ describe('a leave question left over (5.31)', () => {
       }),
     );
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(screen.queryByText('Latest')).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/report/rep-9');
     expect(search(router).post).toBe('new');
@@ -689,7 +740,7 @@ describe('a leave question left over (5.31)', () => {
     await screen.findByText('Explore');
     await heldThenPosted(router, () => act(() => router.history.back()));
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     // The untouched new sheet lets Back go without asking: the router follows the browser.
     act(() => router.history.back());
     await waitFor(() => expect(search(router).post).toBeUndefined());
@@ -821,6 +872,17 @@ describe('the restore', () => {
     expect(window.localStorage.getItem('skating.reportSheet.v2')).toBeNull();
   });
 
+  it('a lake filled in and left untouched is not on the next blank report', async () => {
+    const seeded: PostSheet = { ...freshSheet('b1'), door: 'body', dirty: false };
+    const blank: PostSheet = { ...freshSheet(), door: 'page' };
+    h.openWebDoor.mockResolvedValue(blank);
+    setSheet(seeded);
+    renderAt('/latest?post=new');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', blank.draftId);
+    expect(blank.draftId).not.toBe(seeded.draftId);
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({});
+  });
+
   it('opens fresh when the stored draft answers another door', async () => {
     setSheet({ ...freshSheet('other'), dirty: false });
     reloadPage('user_1');
@@ -828,6 +890,312 @@ describe('the restore', () => {
     await screen.findByTestId('sheet');
     expect(h.openWebDoor).toHaveBeenCalledTimes(1);
     expect(h.capture).not.toHaveBeenCalledWith('report_draft_restored');
+  });
+});
+
+describe('a report begun on another lake', () => {
+  const begun = (): PostSheet => {
+    const sheet = freshSheet('b1');
+    return {
+      ...sheet,
+      title: 'Typed',
+      dirty: true,
+      reports: sheet.reports.map((r) => ({ ...r, bodyName: 'Mascoma Lake' })),
+    };
+  };
+  const lakes = () => getSheet()?.reports.map((r) => r.sheet.waterBodyId);
+  const question = () => screen.queryByRole('alertdialog');
+  const answer = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it.each([
+    ['still open in this page', false],
+    ['kept by the browser', true],
+  ])('asks before a draft %s opens on another lake', async (_, reloaded) => {
+    const draft = begun();
+    setSheet(draft);
+    if (reloaded) reloadPage('user_1');
+    const router = renderAt('/latest?post=new&postBody=b2');
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleName(
+      'You have a report started for Mascoma Lake',
+    );
+    // Nothing of the other lake's report is up behind it, nor a frame waiting for one.
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(screen.queryByLabelText('Opening the report')).toBeNull();
+
+    answer('Keep writing it');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+    expect(getSheet()).toMatchObject({ title: 'Typed', dirty: true });
+    expect(lakes()).toEqual(['b1']);
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    // A reload of the report they went back to isn't asked about the lake they turned down.
+    await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+  });
+
+  it('adds the lake as another stop on the same post, and opens on it', async () => {
+    const draft = begun();
+    setSheet(draft);
+    const router = renderAt('/latest?post=new&postBody=b2');
+    await screen.findByRole('alertdialog');
+    answer('Add Lake b2 to it');
+    const sheet = await screen.findByTestId('sheet');
+    expect(sheet).toHaveAttribute('data-draft', draft.draftId);
+    expect(lakes()).toEqual(['b1', 'b2']);
+    expect(getSheet()?.reports[1]?.bodyName).toBe('Lake b2');
+    expect(sheet).toHaveAttribute('data-start-on', getSheet()?.reports[1]?.id);
+    // The draft is about it now, so the address still says so.
+    expect(search(router)).toEqual({ post: 'new', postBody: 'b2' });
+  });
+
+  it.each([
+    ['Not now', () => answer('Not now')],
+    ['Escape', () => fireEvent.keyDown(question() as HTMLElement, { key: 'Escape' })],
+  ])('%s leaves them on the page, and the draft as it was', async (_, leave) => {
+    const draft = begun();
+    setSheet(draft);
+    const router = renderAt('/latest?post=new&postBody=b2');
+    await screen.findByRole('alertdialog');
+    leave();
+    await waitFor(() => expect(search(router)).toEqual({}));
+    expect(router.state.location.pathname).toBe('/latest');
+    expect(question()).toBeNull();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(getSheet()).toBe(draft);
+  });
+
+  it('Back from the question is the page before, and it asks again next time', async () => {
+    setSheet(begun());
+    const router = renderAt('/latest');
+    const ask = () =>
+      act(() =>
+        router.navigate({ to: '/latest', search: { post: 'new', postBody: 'b2' } } as never),
+      );
+    await ask();
+    await screen.findByRole('alertdialog');
+    act(() => router.history.back());
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(lakes()).toEqual(['b1']);
+    await ask();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  describe('with a send still owed it', () => {
+    /** Pressed *Post* on, the connection lost, the tab reloaded. */
+    function owed() {
+      const draft = begun();
+      setSheet(draft);
+      setSheetAttempt({
+        kind: 'post',
+        id: draft.draftId,
+        idempotencyKey: draft.idempotencyKey,
+        status: 'pending',
+        reports: [],
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      reloadPage('user_1');
+      const held: { land: (v: unknown) => void } = { land: () => {} };
+      h.postSheetOnWeb.mockImplementation(() => new Promise((r) => (held.land = r)));
+      return { draft, held };
+    }
+    const posted = { kind: 'posted', postId: 'p1', reportId: 'rep-7' };
+
+    it.each([
+      ['Keep writing it', ['b1']],
+      ['Add Lake b2 to it', ['b1', 'b2']],
+    ])('%s sends nothing: it was said not to be posted, and Post is theirs', async (name, on) => {
+      const { draft } = owed();
+      renderAt('/latest?post=new&postBody=b2');
+      await screen.findByRole('alertdialog');
+      answer(name);
+      expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+      await act(() => new Promise((r) => setTimeout(r, 50)));
+      expect(lakes()).toEqual(on);
+      expect(h.postSheetOnWeb).not.toHaveBeenCalled();
+      // Nor after a reload: what was owed was let go of, not put off.
+      expect(getSheetResend()).toBe('none');
+      expect(window.localStorage.getItem('skating.reportSheet.v2')).not.toContain('resendArmed');
+    });
+
+    it.each([
+      ['is no lake', null],
+      [
+        'was merged into one the draft has',
+        { available: true, body: { _id: 'b1', name: 'Mascoma Lake' } },
+      ],
+    ])('goes out, and to its report, when the lake asked for %s', async (_, read) => {
+      h.lake.mockResolvedValue(read);
+      const { held } = owed();
+      const router = renderAt('/latest?post=new&postBody=b2');
+      await waitFor(() => expect(h.postSheetOnWeb).toHaveBeenCalledTimes(1));
+      // The address drops the lake while the send is out; it's the same opening for all that.
+      await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+      await act(async () => held.land(posted));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-7'));
+      expect(screen.queryByTestId('sheet')).toBeNull();
+      expect(h.openWebDoor).not.toHaveBeenCalled();
+      expect(h.postSheetOnWeb).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes to its report when it lands just as the address drops the lake', async () => {
+      h.lake.mockResolvedValue(null);
+      const { held } = owed();
+      const router = renderAt('/latest?post=new&postBody=b2');
+      const off = router.subscribe('onBeforeLoad', () => {
+        if (router.latestLocation.href !== '/latest?post=new') return;
+        off();
+        held.land(posted);
+      });
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-7'));
+      expect(h.openWebDoor).not.toHaveBeenCalled();
+    });
+
+    it('goes to its report when it lands on the draft closed and opened again', async () => {
+      const { held } = owed();
+      const router = renderAt('/latest?post=new');
+      await waitFor(() => expect(h.postSheetOnWeb).toHaveBeenCalledTimes(1));
+      fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(search(router)).toEqual({}));
+      await act(() => router.navigate({ to: '/latest', search: { post: 'new' } } as never));
+      await screen.findByTestId('sheet');
+      await act(async () => held.land(posted));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-7'));
+    });
+  });
+
+  describe('when the lake’s own read doesn’t answer', () => {
+    const slow = () => h.lake.mockImplementation(() => new Promise(() => {}));
+    beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('says it’s opening, then asks without the lake: keep it, or not now', async () => {
+      slow();
+      const draft = begun();
+      setSheet(draft);
+      const router = renderAt('/latest?post=new&postBody=b2');
+      expect(await screen.findByLabelText('Opening the report')).toBeInTheDocument();
+      expect(question()).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(question()).toHaveTextContent(/We can’t reach this lake’s details right now/);
+      expect(screen.queryByLabelText('Opening the report')).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Add/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
+      answer('Keep writing it');
+      expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+      await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+    });
+
+    it('asks almost at once offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      slow();
+      setSheet(begun());
+      renderAt('/latest?post=new&postBody=b2');
+      await waitFor(() => expect(h.lake).toHaveBeenCalled());
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      expect(question()).not.toBeNull();
+    });
+
+    it('can be closed while it waits, and the late answer asks nothing', async () => {
+      let land: (v: unknown) => void = () => {};
+      h.lake.mockImplementation(() => new Promise((r) => (land = r)));
+      const draft = begun();
+      setSheet(draft);
+      const router = renderAt('/latest?post=new&postBody=b2');
+      await screen.findByLabelText('Opening the report');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await waitFor(() => expect(search(router)).toEqual({}));
+      await act(async () => land({ available: true, body: { _id: 'b2', name: 'Lake b2' } }));
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(question()).toBeNull();
+      expect(screen.queryByTestId('sheet')).toBeNull();
+      expect(getSheet()).toBe(draft);
+    });
+  });
+
+  it('never leaves the loader up with no way out of it', async () => {
+    h.openWebDoor.mockImplementation(() => new Promise(() => {}));
+    const router = renderAt('/latest?post=new&postBody=b2');
+    await screen.findByLabelText('Opening the report');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(search(router)).toEqual({}));
+    expect(screen.queryByLabelText('Opening the report')).toBeNull();
+  });
+
+  it('opens on the lake’s own stop without asking, when the draft has one', async () => {
+    const draft = begun();
+    const other = { ...draft.reports[0], id: 'stop-2' } as PostSheet['reports'][number];
+    const both = {
+      ...draft,
+      reports: [
+        ...draft.reports,
+        { ...other, bodyName: 'Lake Morey', sheet: { ...other.sheet, waterBodyId: 'b2' } },
+      ],
+    };
+    setSheet(both);
+    renderAt('/?post=new&postBody=b2');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-start-on', 'stop-2');
+    expect(h.lake).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
+  });
+
+  it('gives an untouched draft’s place to the new lake, as it always did', async () => {
+    setSheet({ ...begun(), dirty: false });
+    renderAt('/?post=new&postBody=b2');
+    await screen.findByTestId('sheet');
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b2' });
+    expect(question()).toBeNull();
+  });
+
+  it('opens a Post that went out as it is: it takes no lake', async () => {
+    const sheet = begun();
+    setSheet(sheet);
+    setSheetAttempt({
+      kind: 'post',
+      id: sheet.draftId,
+      idempotencyKey: sheet.idempotencyKey,
+      status: 'creating',
+      reports: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    renderAt('/?post=new&postBody=b2');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', sheet.draftId);
+    expect(h.lake).not.toHaveBeenCalled();
+  });
+
+  it('opens the draft when the address names no lake at all', async () => {
+    h.lake.mockResolvedValue(null);
+    const draft = begun();
+    setSheet(draft);
+    renderAt('/?post=new&postBody=nonsense');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+    expect(lakes()).toEqual(['b1']);
+  });
+
+  it('asks nothing of someone who changes the lake in the report they opened', async () => {
+    const router = renderAt('/?post=new&postBody=b1');
+    h.openWebDoor.mockResolvedValue(freshSheet('b1'));
+    const before = await screen.findByTestId('sheet');
+    act(() =>
+      updateSheet((p) => ({
+        ...p,
+        dirty: true,
+        reports: p.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b3' } })),
+      })),
+    );
+    await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+    // The very same sheet: rebuilt, it would lose which tab and which question they were on.
+    expect(screen.getByTestId('sheet')).toBe(before);
+    expect(question()).toBeNull();
+    expect(lakes()).toEqual(['b3']);
+    expect(opened()).toHaveLength(1);
   });
 });
 

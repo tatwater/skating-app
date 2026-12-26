@@ -81,6 +81,7 @@ import {
   referenceLinkError,
   resolveUpsert,
   SATELLITE_IMAGERY_MODES,
+  SCOPE_ALL,
   sameJson,
   satelliteImageryAvailable,
   standingOf,
@@ -8545,10 +8546,10 @@ export function loaderLookupPartial(near: NearCoord, batch: number): string | nu
  * `search_name` search index (typo-tolerant, prefix match on the last term) and refines out
  * unlisted bodies (removed / rejected / merged) in JS — `listed` is a *derived* predicate, not a
  * stored field, so it can't be a search `filterField` (same reason the cell walk refines in JS).
- * Overfetches (`max * 4`) so the post-refine count stays stable — this assumes <75% of a term's
- * top index hits are unlisted. That holds while unlisted bodies (merged/removed/rejected) are a
- * small fraction of the corpus; revisit the multiplier (or page the index) if a large dedup/removal
- * sweep ever pushes that fraction up. Returns the light fields a result row needs; selecting a
+ * Overfetches (`max * 4`) so the post-refine count stays stable. That page is in the index's order,
+ * which knows nothing of standing, so a common name's dormant namesakes can fill it: the active lakes
+ * are read apart, from the library's light rows (`activeBodiesNamed`); `searchByNameImpl` states what
+ * one search reads at most. Returns the light fields a result row needs; selecting a
  * result navigates to `/water/:id`, which handles the map fly-to + detail.
  * A <2-char query returns nothing (skip a pointless index scan).
  */
@@ -8572,6 +8573,11 @@ export const searchByName = query({
 
 /** Merged-away hits one search resolves to their survivors at most — a read of the survivor each. */
 const SURVIVOR_READS = 8;
+/**
+ * Active library rows one search ranks — about 1 KB each, no outline. On dev's corpus (2026-12-25)
+ * every active lake going by a common name was in the first 27 (*Long Pond*, 24 of them).
+ */
+const ACTIVE_NAME_ROWS = 64;
 /** Hops one merged-away hit follows to its survivor — the chain bound `getById` reads by. */
 const MERGE_HOPS = 8;
 
@@ -8595,6 +8601,10 @@ function otherNames(name: string, names: readonly string[]): string[] {
  * which of its other names matched (`matchedAlias`) when its shown name doesn't; how a result shows
  * that is the clients' call. A hit on a body merged away stands for its survivor (once, if listed);
  * a removed or rejected body is found by no name.
+ *
+ * What fills the page, and in what order, is `rankSearchHits`' call. Documents read at most, for a
+ * page of `max`: `4 * max` bodies, `ACTIVE_NAME_ROWS` library rows and the `max` bodies they name,
+ * `SURVIVOR_READS`, and `4 * max` bays with a parent each.
  */
 export async function searchByNameImpl(
   ctx: QueryCtx,
@@ -8613,14 +8623,10 @@ export async function searchByNameImpl(
     // with anything the body index holds. Merged rather than a second box, because a skater typing
     // "malletts" doesn't know or care which table the answer lives in.
     //
-    // **Bays are collected first and given reserved slots.** The obvious merge — take `max` bodies,
-    // append bays, slice to `max` — silently drops every bay whenever the body index fills the page,
-    // which the live corpus proved immediately: "Inland Sea" returned Dead Sea and Billington Sea
-    // and not the arm of Lake Champlain actually named that. Bays are rare, hand-curated and
-    // specifically asked for, so they get up to half the page and bodies fill the rest.
+    // Collected apart and given a share of the page by `rankSearchHits`: appended after the bodies, a
+    // bay was dropped whenever they filled it.
     const subAreaHits = bodiesOnly ? [] : await searchSubAreas(ctx, term, max);
-    const bayShare = Math.min(subAreaHits.length, Math.ceil(max / 2));
-    const bodyRoom = Math.max(1, max - bayShare);
+    const active = await activeBodiesNamed(ctx, term, max, raw);
 
     const results: SearchHit[] = [];
     const shown = new Map<string, SearchHit>();
@@ -8630,7 +8636,9 @@ export async function searchByNameImpl(
       if (aliases.length > 0) into.aliases = aliases;
     };
     let survivorReads = 0;
-    for (const hit of raw) {
+    // The active lakes first, so a page of dormant namesakes never decides whether they are seen; a
+    // body in both is one hit.
+    for (const hit of [...active, ...raw]) {
       // A merged-away duplicate's names are its survivor's now: the hit stands for the survivor, the
       // names it was found by carried as its aliases. The chain is followed as `getById` follows it
       // (a survivor merged away since), one read a hop, a few a search; a survivor already on the
@@ -8680,30 +8688,110 @@ export async function searchByNameImpl(
       };
       results.push(result);
       shown.set(body._id, result);
-      if (results.length >= bodyRoom) break;
     }
 
-    // **Rank across the two indexes, not within each.** Convex scores each search index on its own,
-    // so a merged list ordered by table puts every fuzzy body match ahead of an exact bay match:
-    // live, "Inland Sea" came back as Dead Sea, Billington Sea, Seabreeze Lagoon… with the arm of
-    // Lake Champlain actually called that sitting eighth. An exact name match is an exact name match
-    // whichever table holds it, so tier the merged set first and keep the index order inside a tier.
-    //
-    // Bodies still win at equal relevance — "Champlain" is a substring match on Lake Champlain and
-    // on nothing else, so the lake lands first, which is the behavior the merge must not break.
-    // Inactive bodies rank after every active hit of the same tier: an exact match on a dormant
-    // pond still beats a fuzzy one on a live lake, but among equals the lake we push comes first.
-    const merged = [...results, ...subAreaHits.slice(0, bayShare)];
-    return merged
-      .map((hit, index) => ({
-        hit,
-        index,
-        tier: matchTier(hit, term) * 2 + (hit.inactive ? 1 : 0),
-      }))
-      .sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.index - b.index))
-      .slice(0, max)
-      .map(({ hit }) => withMatchedAlias(hit, term));
+    return rankSearchHits(results, subAreaHits, term, max).map((hit) =>
+      withMatchedAlias(hit, term),
+    );
   }
+}
+
+/**
+ * **The active lakes the typed name finds, best first** — at most `max`. The body index can't be asked
+ * for standing (it is derived), but the console's library row stores it as `lane`, a filter field of
+ * its own search index, with the names and the area and without the outline. The row only picks: each
+ * body is then read, so its standing and names are the live ones and nothing of the console's reaches
+ * a skater. A row not yet refreshed, or missing, leaves the body to the index page.
+ */
+async function activeBodiesNamed(
+  ctx: QueryCtx,
+  term: string,
+  max: number,
+  held: readonly Doc<'waterBodies'>[],
+): Promise<Doc<'waterBodies'>[]> {
+  const rows = await ctx.db
+    .query('bodyLibraryRows')
+    .withSearchIndex('search_text', (s) =>
+      s.search('searchText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+    )
+    .take(ACTIVE_NAME_ROWS);
+  const picked = rows
+    .map((row) => ({ row, tier: matchTier(row, term) }))
+    .sort((a, b) => a.tier - b.tier || largerFirst(a.tier, a.row.areaSqM, b.row.areaSqM))
+    .slice(0, max);
+  const byId = new Map(held.map((body) => [body._id, body]));
+  const out: Doc<'waterBodies'>[] = [];
+  for (const { row } of picked) {
+    const body = byId.get(row.waterBodyId) ?? (await ctx.db.get(row.waterBodyId));
+    if (body) out.push(body);
+  }
+  return out;
+}
+
+/** Of two equal name matches the larger lake leads, an unknown area last; a fuzzy one keeps the index's order. */
+function largerFirst(tier: number, a: number | undefined, b: number | undefined): number {
+  return tier === FUZZY ? 0 : (b ?? -1) - (a ?? -1);
+}
+
+/**
+ * **The page, from the lakes and bays found.**
+ *
+ * *Order*: the closer name match first, whichever table holds it — Convex scores each index on its
+ * own, so ordering by table once put *Inland Sea*, the arm of Lake Champlain, eighth under Dead Sea
+ * and Billington Sea. Among equal matches: active lakes, then bays, then dormant lakes; larger lakes
+ * first. So an exact match on a dormant pond still beats a fuzzy one on a live lake.
+ *
+ * *Room*, when more was found than fits:
+ * - A bay whose name matches keeps up to half the page: bays are rare and asked for by name.
+ * - An active lake whose name matches is never crowded out by dormant ones. Dormant ponds going by
+ *   exactly what was typed keep up to half of what the exact active lakes leave, because typing more
+ *   can't narrow to them; every other dormant match waits for the active ones.
+ * - What matches only by the index's guess takes what is left, bays up to half of it.
+ */
+function rankSearchHits(
+  lakes: readonly SearchHit[],
+  bays: readonly SearchHit[],
+  term: string,
+  max: number,
+): SearchHit[] {
+  const found = [...lakes, ...bays]
+    .map((hit) => ({ hit, tier: matchTier(hit, term), bay: hit.kind === 'subArea' }))
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        Number(a.hit.inactive ?? false) - Number(b.hit.inactive ?? false) ||
+        Number(a.bay) - Number(b.bay) ||
+        (a.bay ? 0 : largerFirst(a.tier, a.hit.surfaceAreaSqM, b.hit.surfaceAreaSqM)),
+    );
+  const named = found.filter((f) => f.tier !== FUZZY);
+  const guessed = found.filter((f) => f.tier === FUZZY);
+
+  const kept = new Set<(typeof found)[number]>();
+  const keep = (from: typeof found, room: number) => {
+    for (const f of from.filter((x) => !kept.has(x)).slice(0, Math.max(0, room))) kept.add(f);
+  };
+  const left = () => max - kept.size;
+
+  const namedLakes = named.filter((f) => !f.bay);
+  const activeLakes = namedLakes.filter((f) => !f.hit.inactive);
+  const exact = (f: (typeof found)[number]) => f.tier === EXACT;
+  keep(
+    named.filter((f) => f.bay),
+    Math.floor(max / 2),
+  );
+  keep(activeLakes.filter(exact), left());
+  keep(
+    namedLakes.filter((f) => f.hit.inactive && exact(f)),
+    Math.floor(left() / 2),
+  );
+  keep(activeLakes, left());
+  keep(named, left());
+  keep(
+    guessed.filter((f) => f.bay),
+    Math.ceil(left() / 2),
+  );
+  keep(guessed, left());
+  return found.filter((f) => kept.has(f)).map((f) => f.hit);
 }
 
 /**
@@ -8712,29 +8800,43 @@ export async function searchByNameImpl(
  * doesn't say which token it matched, and a guess would be a wrong label.
  */
 function withMatchedAlias(hit: SearchHit, term: string): SearchHit {
-  const needle = term.toLowerCase();
-  const name = hit.name.toLowerCase();
-  if (name === needle || name.includes(needle)) return hit;
+  if (nameTier(hit.name, term) !== FUZZY) return hit;
   const aliases = hit.aliases ?? [];
   const match =
-    aliases.find((a) => a.toLowerCase() === needle) ??
-    aliases.find((a) => a.toLowerCase().includes(needle));
+    aliases.find((a) => nameTier(a, term) === EXACT) ??
+    aliases.find((a) => nameTier(a, term) !== FUZZY);
   return match !== undefined ? { ...hit, matchedAlias: match } : hit;
 }
 
+/** `nameTier`'s closest and loosest. */
+const EXACT = 0;
+const FUZZY = 2;
+
+const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
+
 /**
- * How closely a hit matches what was typed: `0` exact (name or alias), `1` substring, `2` fuzzy.
+ * How closely one name matches what was typed: `0` exact; `1` it holds the typed text, or a word
+ * starting with each typed word in any order (*morey lake* is Lake Morey); `2` only the index's guess.
+ */
+function nameTier(name: string, term: string): number {
+  const needle = term.toLowerCase();
+  const own = name.toLowerCase();
+  if (own === needle) return EXACT;
+  if (own.includes(needle)) return 1;
+  const typed = wordsOf(needle);
+  const words = wordsOf(own);
+  return typed.length > 0 && typed.every((t) => words.some((w) => w.startsWith(t))) ? 1 : FUZZY;
+}
+
+/**
+ * How closely a hit matches what was typed: its closest name's `nameTier`, aliases included.
  *
  * The search indexes are typo-tolerant, which is what makes them useful and also what makes an
  * unranked merge misleading — "Sea" fuzzily matches a dozen ponds, and without a tier those bury the
  * one row whose name *is* the query.
  */
-function matchTier(hit: SearchHit, term: string): number {
-  const needle = term.toLowerCase();
-  const names = [hit.name.toLowerCase(), ...(hit.aliases ?? []).map((a) => a.toLowerCase())];
-  if (names.some((name) => name === needle)) return 0;
-  if (names.some((name) => name.includes(needle))) return 1;
-  return 2;
+function matchTier(hit: Pick<SearchHit, 'name' | 'aliases'>, term: string): number {
+  return Math.min(...[hit.name, ...(hit.aliases ?? [])].map((name) => nameTier(name, term)));
 }
 
 /** One row in the merged search box — a lake, or a named bay that tells you which lake it's in. */
@@ -8756,7 +8858,8 @@ type SearchHit = {
   aliases?: string[];
   /** The other name that matched what was typed, when the shown name didn't (B01-3h). Additive. */
   matchedAlias?: string;
-  /** Set when the body is dormant (A07b) — the result wears the "Inactive" badge and ranks last. */
+  /** Set when the body is dormant (A07b) — the result wears the "Inactive" badge and
+   *  ranks after every active lake whose name matches as closely. */
   inactive?: boolean;
   type: Doc<'waterBodies'>['type'];
   centroid: Doc<'waterBodies'>['centroid'];

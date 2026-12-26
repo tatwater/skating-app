@@ -12,8 +12,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
  * rack's `.layers > span i`). With people's circles, a switch's track is the standing exception
  * to square corners (`rounded-toggle`).
  *
- * - **Sized by the kicker step**: the track is 2 × 1 kickers (20 × 10 on the console, a touch
- *   larger on skater), the knob 0.6 of one — density follows the surface with no size prop.
+ * - **Sized by its own token** (`size-switch`): the track is twice as wide as it is tall (20 × 10
+ *   on the console, a touch larger on skater, 32 × 16 under a finger), the knob 0.6 of its height —
+ *   density follows the surface with no size prop.
  * - **On** brightens the rim, lifts the track and lights the knob with its glow.
  * - **Disabled is dashed with no knob**, never faded (a layer with nothing to draw); its key stays.
  *   A row that knows why it is disabled (`disabledHint`) says so in the kit's tooltip on hover and
@@ -31,19 +32,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
  */
 const TRACK = [
   'relative inline-flex shrink-0 items-center',
-  'h-(--type-kick) w-[calc(var(--type-kick)*2)] rounded-toggle border border-solid border-(--rim)',
+  'h-(--size-switch) w-[calc(var(--size-switch)*2)] rounded-toggle border border-solid border-(--rim)',
   'transition-[border-color,background-color] duration-(--duration-fast) ease-standard',
   'group-data-checked/switch:bg-lift-12 group-data-disabled/switch:border-dashed',
 ];
 
 /**
  * The knob: one hairline in from the rim at rest; on, it travels to one hairline in from the far
- * rim — the track's padding box (2 kickers − 2 rims) less the knob and both insets.
+ * rim — the track's padding box (its width − 2 rims) less the knob and both insets.
  */
 const THUMB = [
-  'absolute top-1/2 left-px size-[calc(var(--type-kick)*0.6)] -translate-y-1/2 rounded-full bg-fg3',
+  'absolute top-1/2 left-px size-[calc(var(--size-switch)*0.6)] -translate-y-1/2 rounded-full bg-fg3',
   'transition-[translate,background-color,box-shadow] duration-(--duration-fast) ease-standard',
-  'data-checked:translate-x-[calc(var(--type-kick)*1.4-4px)] data-checked:bg-fg data-checked:shadow-glow-w',
+  'data-checked:translate-x-[calc(var(--size-switch)*1.4-4px)] data-checked:bg-fg data-checked:shadow-glow-w',
   'data-disabled:opacity-0',
 ];
 

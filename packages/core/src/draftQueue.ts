@@ -70,6 +70,11 @@ export interface DraftPhoto {
   /** EXIF GPS if the original carried it — only ever *sent* on the `placeOnMap` opt-in (D42). */
   coord?: LatLng;
   placeOnMap: boolean;
+  /**
+   * Its `coord` was looked up, and no lake we list is there: a car park, or water we don't have. So it
+   * isn't another lake's photo, and the time may say whose it is as for one with no place. Never sent.
+   */
+  coordUnlisted?: true;
   /** EXIF capture time, epoch ms, when the original carried it — what assigns a photo to a Report (A10-7). Never sent. */
   takenAtMs?: number;
   /**

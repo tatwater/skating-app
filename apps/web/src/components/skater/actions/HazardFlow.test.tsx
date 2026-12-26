@@ -1,9 +1,17 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import type * as maplibregl from 'maplibre-gl';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { useChromeStore } from '@/stores/chromeStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 
@@ -14,12 +22,15 @@ const draw = vi.hoisted(() => ({
   control: {
     startDrawing: vi.fn(),
     startEditing: vi.fn(),
+    undoCorner: vi.fn(),
     stopDrawing: vi.fn(),
     setPolygon: vi.fn(),
     clear: vi.fn(),
     destroy: vi.fn(),
   },
   onChange: null as null | ((p: GeoJSON.Polygon | null) => void),
+  onCorners: null as null | ((corners: GeoJSON.Position[]) => void),
+  onFinish: null as null | (() => void),
   fail: false,
 }));
 
@@ -35,9 +46,11 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 vi.mock('@/lib/polygonDraw', () => ({
-  createPolygonDraw: vi.fn(async (_map: unknown, options: { onChange: typeof draw.onChange }) => {
+  createPolygonDraw: vi.fn(async (_map: unknown, options: Omit<typeof draw, 'control'>) => {
     if (draw.fail) throw new Error('chunk');
     draw.onChange = options.onChange;
+    draw.onCorners = options.onCorners;
+    draw.onFinish = options.onFinish;
     return draw.control;
   }),
 }));
@@ -46,9 +59,12 @@ vi.mock('../../photoPipeline', () => ({
   uploadToStorage: vi.fn(async () => 'storage_1'),
 }));
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
+import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { HazardFlow } from './HazardFlow';
+import type { HazardFlowMapState } from './useHazardMap';
 
 /** The skater layout's binding, which the flow waits on. */
 function Binding() {
@@ -90,6 +106,8 @@ beforeEach(() => {
   fakes.queries.set('waterBodies:get', LAKE);
   fakes.queries.set('hazards:listForBody', []);
   draw.onChange = null;
+  draw.onCorners = null;
+  draw.onFinish = null;
   draw.fail = false;
   for (const fn of Object.values(draw.control)) fn.mockClear();
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:preview');
@@ -98,6 +116,7 @@ beforeEach(() => {
 
 afterEach(() => publishMapInstance(null, false));
 
+const IGNORE = () => {};
 const flowSpec = () => useSkaterMapStore.getState().specs.flow;
 
 function mount(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
@@ -109,6 +128,23 @@ function mount(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
     </>,
   );
   return { ...utils, onClose };
+}
+
+/** In its frame, whose map and Close the flow is handed: the region map has no way out of its own. */
+function mountFramed(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
+  let state: HazardFlowMapState | null = null;
+  const instrument = {
+    map: null,
+    loaded: false,
+    onMapState: (next: HazardFlowMapState | null) => {
+      state = next;
+    },
+  };
+  return {
+    ...mount({ instrument, ...props }),
+    tap: (lat: number, lng: number) => act(() => state?.onCapture({ lat, lng })),
+    close: () => act(() => state?.onLeave()),
+  };
 }
 
 const capture = (lat: number, lng: number) =>
@@ -169,7 +205,7 @@ describe('opening', () => {
     expect(flowSpec()?.mode).toBeNull();
   });
 
-  it('a draft from another lake starts over', async () => {
+  it('another lake’s draft isn’t carried here, and is still there when that lake opens', async () => {
     localStorage.setItem(
       'gli-hazard-draft',
       JSON.stringify({ owner: 'me', draft: { waterBodyId: 'crystal', hazardType: 'thin_ice' } }),
@@ -181,6 +217,13 @@ describe('opening', () => {
       hazardType: null,
     });
     expect(screen.queryByText(/didn’t come with it/)).toBeNull();
+    cleanup();
+    mount({ waterBodyId: 'crystal' });
+    expect(await screen.findByRole('button', { name: 'Pick a different type' })).toBeVisible();
+    expect(useHazardDraftStore.getState().draft).toMatchObject({
+      waterBodyId: 'crystal',
+      hazardType: 'thin_ice',
+    });
   });
 });
 
@@ -193,7 +236,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     expect(flowSpec()?.mode).toEqual({
       mode: 'Placing a spot',
       line: 'Click where it is',
-      exitLabel: 'Close',
+      exitLabel: 'Done',
     });
     expect(flowSpec()?.interactions.click).toBe('capture');
     // Post sleeps until it's placed, and says why.
@@ -405,6 +448,121 @@ describe('the other ways to draw', () => {
     expect(draw.control.setPolygon).toHaveBeenCalled();
   });
 
+  // Over the browser's own history, whichever way the pointer points: Back is Back on a laptop too.
+  for (const overlays of [true, false]) {
+    it(`Back puts the drawing down and leaves the hazard open (${overlays ? 'phone' : 'laptop'})`, async () => {
+      window.history.pushState(null, '', '/latest');
+      window.history.pushState(null, '', '/water/mascoma?act=hazard');
+      const onClose = vi.fn();
+      const component = () => (
+        <BackToCloseProvider overlays={overlays}>
+          <Binding />
+          <HazardFlow waterBodyId="mascoma" onClose={onClose} />
+        </BackToCloseProvider>
+      );
+      const history = createBrowserHistory();
+      const router = createRouter({ routeTree: createRootRoute({ component }), history });
+      act(() => publishMapInstance({} as maplibregl.Map, true));
+      render(<RouterProvider router={router as never} />);
+      const held = () => (window.history.state as { overlayEntry?: boolean }).overlayEntry === true;
+      // The person's own: `history.back()` is the app's.
+      const back = () => act(async () => History.prototype.back.call(window.history));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+      fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+      await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
+      act(() =>
+        draw.onCorners?.([
+          [-72.1324, 43.6135],
+          [-72.1285, 43.6128],
+          [-72.1293, 43.6097],
+        ]),
+      );
+      await waitFor(() => expect(held()).toBe(true));
+      await back();
+      await waitFor(() => expect(draw.control.destroy).toHaveBeenCalled());
+      expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false });
+      expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+      expect(window.location.search).toBe('?act=hazard');
+      // Adjusting is the same map, listening again.
+      fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
+      await waitFor(() => expect(held()).toBe(true));
+      await back();
+      expect(await screen.findByRole('button', { name: 'Adjust corners' })).toBeInTheDocument();
+      expect(window.location.search).toBe('?act=hazard');
+      expect(onClose).not.toHaveBeenCalled();
+      // With nothing on top, Back is the page before.
+      await back();
+      await waitFor(() => expect(window.location.pathname).toBe('/latest'));
+      cleanup();
+      backStackOf(router as never).destroy();
+      history.destroy();
+    });
+  }
+
+  it('an area left with two corners down comes back with them, and carries on', async () => {
+    act(() => publishMapInstance({} as maplibregl.Map, true));
+    const { onClose } = mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalledWith([]));
+    const corners = [
+      [-72.1324, 43.6135],
+      [-72.1285, 43.6128],
+    ];
+    expect(screen.getByRole('button', { name: 'Undo corner' })).toBeDisabled();
+    act(() => draw.onCorners?.(corners));
+    // The tool's own corner, so the tool's to take back.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo corner' }));
+    expect(draw.control.undoCorner).toHaveBeenCalledOnce();
+    // Taking the tool off empties it, which is nobody's edit.
+    draw.control.destroy.mockImplementationOnce(() => draw.onChange?.(null));
+    act(() => activeMapHandlers().onExitMode?.());
+    expect(onClose).not.toHaveBeenCalled();
+    cleanup();
+    mount();
+    expect(
+      await screen.findByText('Drawn with 2 corners — an area needs at least three.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }));
+    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenLastCalledWith(corners));
+    // The third, then Done: the ring closes itself.
+    act(() => draw.onCorners?.([...corners, [-72.1293, 43.6097]]));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
+  });
+
+  it('a closed area’s corners are live at once, and handing them back loses none', async () => {
+    act(() => publishMapInstance({} as maplibregl.Map, true));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
+    const ring = [
+      [-72.1324, 43.6135],
+      [-72.1285, 43.6128],
+      [-72.1293, 43.6097],
+      [-72.1324, 43.6135],
+    ];
+    act(() => {
+      draw.onFinish?.();
+      draw.onChange?.({ type: 'Polygon', coordinates: [ring] });
+      // A drag finishes too, and the editor is already on.
+      draw.onFinish?.();
+    });
+    expect(draw.control.startEditing).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Undo corner' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // The tool is emptied before it takes the ring.
+    draw.control.setPolygon.mockImplementationOnce(() => draw.onChange?.(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
+    await waitFor(() => expect(draw.control.setPolygon).toHaveBeenCalled());
+    expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+  });
+
   it('an area finished before its tool loads takes the tool down as it arrives', async () => {
     act(() => publishMapInstance({} as maplibregl.Map, true));
     mount();
@@ -459,29 +617,123 @@ describe('the other ways to draw', () => {
 });
 
 describe('leaving', () => {
-  it('Cancel discards the draft', async () => {
+  it('Cancel with only a type picked asks nothing, and discards the draft', async () => {
     const { onClose } = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(useHazardDraftStore.getState().draft).toBeNull();
   });
 
-  it('the mode bar’s Esc closes the flow once, keeping the draft, mode off', async () => {
-    const { onClose, unmount } = mount();
+  it('Cancel asks before it throws a drawing and a note away', async () => {
+    const { onClose } = mount({ stacked: true });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    act(() => {
-      activeMapHandlers().onExitMode?.();
-      activeMapHandlers().onExitMode?.();
-    });
+    act(() =>
+      useHazardDraftStore.getState().updateDraft({
+        shape: {
+          geometryKind: 'point_radius',
+          coord: { lat: 43.63, lng: -72.15 },
+          radiusMeters: 25,
+        },
+        note: 'soft by the point',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Discard this hazard?' });
+    expect(asked).toHaveTextContent(
+      'What you marked and added here will be gone. Your report stays.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Keep going' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(useHazardDraftStore.getState().draft?.note).toBe('soft by the point');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard hazard' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(useHazardDraftStore.getState().draft).toBeNull();
+  });
+
+  it('Close leaves while the map is listening, once, keeping the draft, mode off', async () => {
+    const { onClose, close, unmount } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    close();
+    close();
     expect(onClose).toHaveBeenCalledOnce();
     expect(useHazardDraftStore.getState().draft).toMatchObject({
       hazardType: 'thin_ice',
       placing: false,
     });
     unmount();
+  });
+
+  it('Esc puts the drawing down and keeps it; the next is the page’s', async () => {
+    const { onClose, unmount } = mount();
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    onTestFinished(() => window.removeEventListener('keydown', page));
+    const esc = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A line' }));
+    capture(43.63, -72.15);
+    capture(43.631, -72.151);
+    expect(flowSpec()?.mode).toMatchObject({ mode: 'Tracing a line', step: '2 points' });
+    const drawn = useHazardDraftStore.getState().draft?.shape;
+
+    // The top bar's search over it goes first.
+    act(() => useChromeStore.setState({ overlay: 'search' }));
+    esc();
+    expect(flowSpec()?.mode).not.toBeNull();
+    act(() => useChromeStore.setState({ overlay: null }));
+    page.mockClear();
+
+    esc();
+    expect(page).not.toHaveBeenCalled();
+    expect(flowSpec()?.mode).toBeNull();
+    expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false, shape: drawn });
+    esc();
+    expect(page).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    unmount();
     // The flow's spec goes with it, so the view's comes back.
     expect(flowSpec()).toBeNull();
+  });
+
+  it('in its sheet, the first Esc puts the drawing down and the second is the sheet’s', async () => {
+    const asked = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Dialog open onOpenChange={asked}>
+        <DialogContent>
+          <DialogTitle>Report a hazard</DialogTitle>
+          <Binding />
+          <HazardFlow
+            waterBodyId="mascoma"
+            instrument={{ map: null, loaded: false, onMapState: IGNORE }}
+            onClose={vi.fn()}
+          />
+        </DialogContent>
+      </Dialog>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(asked).not.toHaveBeenCalled();
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(asked).toHaveBeenCalledWith(false, expect.anything());
+  });
+
+  it('Esc on the question about discarding is the question’s, not the drawing’s', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A line' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('alertdialog');
+    fireEvent.keyDown(question, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(true);
   });
 
   it('a Post still in flight when the flow closes still clears the filed draft', async () => {
@@ -489,12 +741,12 @@ describe('leaving', () => {
     const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
     fakes.mutations.set('hazards:create', create);
     const onDone = vi.fn();
-    const { onClose, unmount } = mount({ onDone });
+    const { onClose, tap, close, unmount } = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    capture(43.63, -72.15);
+    tap(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    act(() => activeMapHandlers().onExitMode?.());
+    close();
     expect(onClose).toHaveBeenCalledOnce();
     unmount();
     await act(async () => land('h_late'));
@@ -504,24 +756,48 @@ describe('leaving', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('a Post that lands once the skater is on another lake ends the filed one, not theirs', async () => {
+    let land: (id: string) => void = () => {};
+    const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
+    fakes.mutations.set('hazards:create', create);
+    const { tap, close } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    tap(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    close();
+    cleanup();
+    mount({ waterBodyId: 'crystal' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    expect(useHazardDraftStore.getState().aside).toHaveProperty('mascoma');
+    await act(async () => land('h_filed'));
+    // Back on the first lake it would only be filed twice.
+    expect(useHazardDraftStore.getState().aside).toEqual({});
+    expect(useHazardDraftStore.getState().draft).toMatchObject({
+      waterBodyId: 'crystal',
+      hazardType: 'pressure_ridge',
+    });
+  });
+
   it('an old Post that lands after a new draft started clears only its own draft', async () => {
     let land: (id: string) => void = () => {};
     const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
     fakes.mutations.set('hazards:create', create);
     const onDone = vi.fn();
-    const first = mount({ onDone });
+    const first = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    capture(43.63, -72.15);
+    first.tap(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const filed = useHazardDraftStore.getState().draft?.draftId;
     expect(filed).toEqual(expect.any(String));
     // Close while it's in flight, reopen on the same lake, throw the old draft away, start another.
-    act(() => activeMapHandlers().onExitMode?.());
+    first.close();
     first.unmount();
     const second = mount();
     // The old draft comes back (same lake, same draft); Cancel throws it away.
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard hazard' }));
     expect(useHazardDraftStore.getState().draft).toBeNull();
     second.unmount();
     mount();
@@ -573,6 +849,34 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     expect(onClose).not.toHaveBeenCalled();
     unmount();
     expect(onMapState).toHaveBeenLastCalledWith(null);
+  });
+
+  it('sits still while the map waits: a host that keeps its map state is told once', async () => {
+    const told = vi.fn();
+    function Host() {
+      const [, setState] = useState<HazardFlowMapState | null>(null);
+      const [instrument] = useState(() => ({
+        map: null,
+        loaded: false,
+        onMapState: (state: HazardFlowMapState | null) => {
+          told();
+          // The loop this guards against never ends, and would take the test run with it.
+          if (told.mock.calls.length < 50) setState(state);
+        },
+      }));
+      return (
+        <>
+          <Binding />
+          <HazardFlow waterBodyId="mascoma" stacked instrument={instrument} onClose={vi.fn()} />
+        </>
+      );
+    }
+    render(<Host />);
+    const tile = await screen.findByRole('button', { name: 'Thin ice' });
+    told.mockClear();
+    fireEvent.click(tile);
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(told).toHaveBeenCalledOnce();
   });
 
   it('reopening a draft in a report marks it stacked', async () => {

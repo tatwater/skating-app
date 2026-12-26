@@ -223,6 +223,13 @@ describe('AlertStripView', () => {
     expect(() => widthChanges(true)).not.toThrow();
   });
 
+  it('counts both of two, on the one line that draws only the first', async () => {
+    render(<AlertStripView alerts={FIVE.slice(0, 2)} />);
+    await widthChanges(true);
+    // Both are in the button and CSS draws one: *Read more* where both alerts are on the strip.
+    expect(screen.getByRole('button')).toHaveTextContent('Read moreRead all 2');
+  });
+
   it('draws nothing with no alert', () => {
     render(<AlertStripView alerts={[]} />);
     expect(screen.queryByRole('region')).toBeNull();
@@ -274,6 +281,13 @@ describe('anyLineCut', () => {
     expect(anyLineCut(root(line(42, 41), line(83, 81), line(77, 75)))).toBe(false);
     // And a box with no height (a hidden column) has nothing cut.
     expect(anyLineCut(root(line(0, 0)))).toBe(false);
+  });
+
+  it('is true when a line isn’t drawn at all, on a strip that is', () => {
+    vi.restoreAllMocks();
+    const strip = root(line(38, 38), line(0, 0));
+    Object.defineProperty(strip, 'clientHeight', { value: 38 });
+    expect(anyLineCut(strip)).toBe(true);
   });
 
   it('asks only the clamped lines', () => {

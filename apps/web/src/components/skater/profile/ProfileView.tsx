@@ -140,7 +140,8 @@ export function ProfileView({
             )}
           </Section>
         </section>
-        <aside className="flex min-w-0 flex-1 flex-col gap-(--space-8)">
+        {/* Stacked, it leads: under every report, nobody would reach the counts or their bounties. */}
+        <aside className="flex min-w-0 flex-1 flex-col gap-(--space-8) max-lg:order-first max-lg:w-full max-lg:flex-none">
           {modTools}
           <div className="flex flex-col gap-(--space-3_5)">
             <Stats
@@ -192,24 +193,26 @@ function Header({
   actions?: ReactNode;
 }) {
   return (
-    <header className="ph-no-capture flex items-start gap-(--space-6) border-0 border-line border-b border-solid pb-(--space-7)">
+    // On a phone: the face beside the name, then the bio and the actions each across the page.
+    <header className="ph-no-capture flex items-start gap-(--space-6) border-0 border-line border-b border-solid pb-(--space-7) max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)] max-md:gap-x-(--space-5) max-md:gap-y-(--space-3)">
       {ghost ? (
         <span
           aria-hidden="true"
-          className="size-[5.25rem] flex-none rounded-full border border-line2 border-dashed"
+          className="size-[5.25rem] flex-none rounded-full border border-line2 border-dashed max-md:row-span-2"
         />
       ) : (
         <Avatar
           name={head.name}
           src={head.imageUrl}
           aria-hidden="true"
-          className="size-[5.25rem] bg-raise text-[1.5rem] text-fg1 shadow-[0_0_0_1px_var(--line2),0_0_0_4px_var(--bg),0_0_0_5px_var(--fg2)]"
+          className="size-[5.25rem] bg-raise text-[1.5rem] text-fg1 shadow-[0_0_0_1px_var(--line2),0_0_0_4px_var(--bg),0_0_0_5px_var(--fg2)] max-md:row-span-2"
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-(--space-2_5)">
+      <div className="flex min-w-0 flex-1 flex-col gap-(--space-2_5) max-md:contents">
         <h1
           className={cn(
             'm-0 flex flex-wrap items-center gap-(--space-3_5) font-semibold text-[1.875rem] leading-[1.05]',
+            'max-md:min-w-0 max-md:gap-(--space-2) max-md:self-end max-md:text-disp max-md:wrap-anywhere',
             ghost ? 'text-fg2 italic tracking-normal' : 'text-fg uppercase tracking-disp',
           )}
         >
@@ -231,7 +234,7 @@ function Header({
           )}
         </h1>
         {head.sub.length > 0 && (
-          <p className="m-0 flex flex-wrap text-fg2 text-row">
+          <p className="m-0 flex min-w-0 flex-wrap text-fg2 text-row max-md:col-start-2 max-md:self-start">
             {head.sub.map((part, i) => (
               <span key={part}>
                 {i > 0 && (
@@ -245,12 +248,16 @@ function Header({
           </p>
         )}
         {head.bio && (
-          <p className="m-0 mt-[0.125rem] max-w-[38.75rem] whitespace-pre-wrap text-pretty text-body text-fg1 leading-body">
+          <p className="m-0 mt-[0.125rem] max-w-[38.75rem] whitespace-pre-wrap text-pretty text-body text-fg1 leading-body max-md:col-span-2">
             {head.bio}
           </p>
         )}
       </div>
-      {actions != null && <div className="flex flex-none gap-(--space-2)">{actions}</div>}
+      {actions != null && (
+        <div className="flex flex-none gap-(--space-2) max-md:col-span-2 max-md:flex-wrap">
+          {actions}
+        </div>
+      )}
     </header>
   );
 }
@@ -324,9 +331,9 @@ function ProfileSkeleton() {
         className="flex items-start gap-(--space-6) border-0 border-line border-b border-solid pb-(--space-7)"
       >
         <Skeleton className="size-[5.25rem] rounded-full" />
-        <div className="flex flex-1 flex-col gap-(--space-3)">
-          <Skeleton className="h-[1.875rem] w-[18rem]" />
-          <Skeleton className="h-[1rem] w-[14rem]" />
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-3)">
+          <Skeleton className="h-[1.875rem] w-[18rem] max-w-full" />
+          <Skeleton className="h-[1rem] w-[14rem] max-w-full" />
         </div>
       </div>
     </Page>

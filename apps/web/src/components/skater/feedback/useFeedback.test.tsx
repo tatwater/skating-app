@@ -11,6 +11,7 @@ import {
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { PHONE_QUERY, useIsPhone } from '@/lib/usePhoneLayout';
 import { useChromeStore } from '@/stores/chromeStore';
 
@@ -57,6 +58,7 @@ const NOT_SENT = 'That didn’t send. Try again in a minute.';
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   m.toast.mockClear();
   m.sentryId = undefined;
   useChromeStore.setState({ overlay: null });
@@ -577,6 +579,44 @@ describe('Send feedback across the phone breakpoint', () => {
     act(() => useChromeStore.getState().setOverlay('avatar'));
     fireEvent.click(await screen.findByRole('button', { name: 'Send feedback' }));
     await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    expect(field()).toHaveValue('');
+  });
+
+  it('keeps the words through a page with no host, for their writer alone', async () => {
+    let answer: (id: string) => void = () => {};
+    const write = vi.fn(() => new Promise<string>((resolve) => (answer = resolve)));
+    fakes.mutations.set('support:create', write);
+    const host = () => (
+      <FeedbackHost>
+        <AvatarMenu />
+      </FeedbackHost>
+    );
+    const open = async () => {
+      act(() => useChromeStore.getState().setOverlay('avatar'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Send feedback' }));
+      await screen.findByRole('dialog', { name: 'Tell us what you think' });
+    };
+    const left = render(host());
+    await open();
+    type('The map is slow');
+    left.unmount();
+    const back = render(host());
+    await open();
+    expect(field()).toHaveValue('The map is slow');
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_2' };
+    back.rerender(host());
+    expect(field()).toHaveValue('');
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_1' };
+    back.rerender(host());
+    // A send still out when the page goes: one write, and the words are gone once it lands.
+    fireEvent.click(send());
+    back.unmount();
+    render(host());
+    await open();
+    expect(field()).toHaveAttribute('readonly');
+    fireEvent.submit(field().closest('form') as HTMLFormElement);
+    await act(async () => answer('t1'));
+    expect(write).toHaveBeenCalledOnce();
     expect(field()).toHaveValue('');
   });
 

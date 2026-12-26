@@ -26,6 +26,7 @@
   "src/lib/loadAhead.test.ts",
   "src/lib/mapAttribution.test.ts",
   "src/lib/mediaQuery.test.ts",
+  "src/lib/polygonDraw.map.test.ts",
   "src/lib/returnPath.test.ts",
   "src/lib/reviewMarkers.test.ts",
   "src/lib/sheetOwner.test.ts",

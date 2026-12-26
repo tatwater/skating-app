@@ -14,6 +14,7 @@
 import { allThemeMaps, DEFAULT_MODE, DEFAULT_SURFACE, type ThemeMap, themeMaps } from './maps';
 import { toCssOklch, toNativeColor } from './oklch';
 import { registry, type ShadowLayer, type TokenEntry, type TokenValue } from './registry';
+import { TOUCH_MAX_HEIGHT, TOUCH_MAX_WIDTH, touchFieldType, touchSize } from './sizes';
 import {
   formatNumber,
   GROUP_UNIT,
@@ -139,6 +140,8 @@ function declarations(
  * Only a block that *states* a mode sets `color-scheme` (native scrollbars and form controls), so a
  * page that themes itself some other way isn't overridden. Under `prefers-reduced-motion: reduce`
  * every duration is 0ms.
+ *
+ * Last, touch (`emitTouch`), on every surface but the console.
  */
 export function emitCss(entries: readonly TokenEntry[] = registry): string {
   validateRegistry(entries);
@@ -210,8 +213,51 @@ export function emitCss(entries: readonly TokenEntry[] = registry): string {
     ),
     '}',
     '',
+    emitTouch(entries),
+    '',
   );
   return out.join('\n');
+}
+
+/**
+ * Touch, for the skater surface only (`:not([data-surface="admin"])`, so a page that states no
+ * surface, which draws the skater one, gets it too):
+ *
+ * - On a phone, upright or on its side, the larger control sizes. The stated-map selector is repeated because a surface and
+ *   mode block names two attributes and would otherwise win.
+ * - On any touch screen, a field typed in at 16 px. The type steps are raised *on the field*, not
+ *   its size set: a field on a reading step grows, one already larger (a code, a title) keeps its
+ *   own, and nothing around it moves.
+ */
+export function emitTouch(entries: readonly TokenEntry[] = registry): string {
+  const skater = themeMaps[DEFAULT_SURFACE][DEFAULT_MODE];
+  const sizes = entries.filter((e) => e.group === 'size' && e.key in touchSize);
+  const small = entries.filter((e) => {
+    const value = e.value(skater);
+    return (
+      e.group === 'font-size' &&
+      value.kind === 'length' &&
+      value.length.value < touchFieldType.value
+    );
+  });
+  const notConsole = ':root:not([data-surface="admin"])';
+  return [
+    `@media (width < ${toCssLength(TOUCH_MAX_WIDTH)}) and (pointer: coarse), (height < ${toCssLength(TOUCH_MAX_HEIGHT)}) and (pointer: coarse) {`,
+    block(
+      `${notConsole},\n  ${notConsole}[data-surface][data-mode]`,
+      sizes.map((e) => `${e.cssVar}: ${toCssLength(touchSize[e.key as keyof typeof touchSize])};`),
+      '  ',
+    ),
+    '}',
+    '',
+    '@media (pointer: coarse) {',
+    block(
+      `${notConsole} :is(input, textarea, select)`,
+      small.map((e) => `${e.cssVar}: ${toCssLength(touchFieldType)};`),
+      '  ',
+    ),
+    '}',
+  ].join('\n');
 }
 
 // ── Tailwind ──────────────────────────────────────────────────────────────────────────────────

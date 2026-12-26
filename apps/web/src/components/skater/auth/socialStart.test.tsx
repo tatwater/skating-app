@@ -55,7 +55,12 @@ const clerk = vi.hoisted(() => {
       resource.url = null;
       return { error: { code: 'passkey_retrieval_cancelled', message: 'closed' } };
     },
-    ticket: async () => ({ error: null }),
+    // Refused, on an attempt it leaves behind.
+    ticket: async () => {
+      resource.id = 'sia_ticket';
+      resource.url = null;
+      return { error: { errors: [{ code: 'ticket_invalid', message: 'invalid' }] } };
+    },
     finalize: async () => ({ error: null }),
     reset: async () => {
       state.resource = { id: undefined, url: null };
@@ -143,6 +148,25 @@ describe('leaving for a provider on an attempt left from before', () => {
     },
   );
 
+  it.each([
+    ['sign-in', SignInFlow],
+    ['sign-up', SignUpFlow],
+  ] as const)(
+    'on the %s card, a press before Clerk loads waits, spinning, then leaves on a fresh attempt',
+    async (_, Flow) => {
+      const user = userEvent.setup();
+      render(<Flow otherLink={link} />);
+      await user.click(google());
+      expect(google()).toHaveAttribute('aria-busy', 'true');
+      expect(clerk.state.departed).toEqual([]);
+      act(() => clerk.load());
+      await waitFor(() =>
+        expect(clerk.state.departed).toEqual(['https://accounts.example/oauth_google']),
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+    },
+  );
+
   it('a press after a passkey try that didn’t sign in leaves', async () => {
     passkeys.on = true;
     const user = userEvent.setup();
@@ -153,6 +177,34 @@ describe('leaving for a provider on an attempt left from before', () => {
     await waitFor(() => expect(clerk.state.resource.id).toBeUndefined());
     await user.click(google());
     await waitFor(() => expect(clerk.state.departed).toHaveLength(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['Google', 'oauth_google'],
+    ['Apple', 'oauth_apple'],
+  ])('a press on %s after a sign-in link that didn’t work leaves', async (name, strategy) => {
+    window.history.replaceState(null, '', '/sign-in?__clerk_ticket=tok_bad');
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    act(() => clerk.load());
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.ticket);
+    await user.click(screen.getByRole('button', { name: `Continue with ${name}` }));
+    await waitFor(() =>
+      expect(clerk.state.departed).toEqual([`https://accounts.example/${strategy}`]),
+    );
+  });
+
+  it('a passkey try after a sign-in link that didn’t work is made', async () => {
+    passkeys.on = true;
+    window.history.replaceState(null, '', '/sign-in?__clerk_ticket=tok_bad');
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    act(() => clerk.load());
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
+    // Closed by the person: nothing said, and the buttons are back.
+    await waitFor(() => expect(google()).toBeEnabled());
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

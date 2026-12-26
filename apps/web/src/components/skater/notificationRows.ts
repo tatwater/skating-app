@@ -3,6 +3,7 @@ import {
   type NotificationType,
   type NotificationView,
   skateDoorPath,
+  yearIfOld,
 } from '@skating/core';
 
 import { notificationHref } from '@/lib/notificationTargets';
@@ -81,7 +82,7 @@ const DAY = 24 * HOUR;
 
 /**
  * The row's short time, as the board writes it: minutes and hours while it's recent, the weekday
- * within the week, then the date.
+ * within the week, then the date, with its year once it's old.
  */
 export function notificationWhen(createdAt: number, now: number, timeZone?: string): string {
   const diff = Math.max(0, now - createdAt);
@@ -94,7 +95,8 @@ export function notificationWhen(createdAt: number, now: number, timeZone?: stri
   const d = new Date(createdAt);
   const day = d.toLocaleDateString('en-US', { day: 'numeric', ...zone });
   const month = d.toLocaleDateString('en-US', { month: 'short', ...zone });
-  return `${day} ${month}`;
+  const { year } = yearIfOld(createdAt, now, timeZone);
+  return `${day} ${month}${year ? ` ${d.toLocaleDateString('en-US', { year, ...zone })}` : ''}`;
 }
 
 /**

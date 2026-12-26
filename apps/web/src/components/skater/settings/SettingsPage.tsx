@@ -29,6 +29,7 @@ import { toast } from '../../kit/toast';
 import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { readConsentRefusal, toastSaveRefusal } from '../onboarding/consentRefusal';
 import { toastSupportRefusal } from '../supportRefusal';
+import { useUnsentWords } from '../unsentWords';
 import { AccountSection, type StravaState } from './AccountSection';
 import { type BlockedPerson, BlockedSection } from './BlockedSection';
 import { ChangeEmailView } from './ChangeEmail';
@@ -47,7 +48,7 @@ import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
 import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog } from './SignOutGuard';
-import { SupportSection, type SupportState, type SupportTopic } from './SupportSection';
+import { SupportSection, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
 import { linkedSocialSignIns } from './signInLinks';
 import { useChangeEmail } from './useChangeEmail';
@@ -68,16 +69,19 @@ function useCurrentProfile() {
 /**
  * Settings, wired (row 7): the section from the path, the home view from the search, and every
  * section's reads and writes. Each section is its own component below, so one section's queries
- * never run on another's page.
+ * never run on another's page. `section: null` is the list's own page, which only a phone stays on.
  */
 export function SettingsPage({
   section,
   homeView = 'summary',
   onNavigate,
+  onBack,
 }: {
-  section: SettingsSection;
+  section: SettingsSection | null;
   homeView?: HomeView;
   onNavigate: (href: string, options?: { replace?: boolean }) => void;
+  /** A phone's way back to the list. */
+  onBack?: () => void;
 }) {
   const profile = useCurrentProfile();
   const guard = useGuardedSignOut();
@@ -85,7 +89,7 @@ export function SettingsPage({
   // Whatever section the Strava callback lands on, what it said is a toast.
   useStravaCallbackToast();
   // A cleared profile has no section to edit (D62): its link is gone, and so is its page.
-  const shown: SettingsSection = leaving && section === 'profile' ? 'account' : section;
+  const shown: SettingsSection | null = leaving && section === 'profile' ? 'account' : section;
 
   return (
     <>
@@ -99,9 +103,10 @@ export function SettingsPage({
         leaving={leaving}
         signOutOpen={guard.open}
         onNavigate={onNavigate}
+        {...(onBack !== undefined ? { onBack } : {})}
         onSignOut={guard.request}
       >
-        {profile == null ? (
+        {profile == null || shown === null ? (
           <PaneSkeleton />
         ) : (
           <Section section={shown} profile={profile} homeView={homeView} onNavigate={onNavigate} />
@@ -111,7 +116,9 @@ export function SettingsPage({
         {...guard.dialog}
         onOpenDraft={(draft) => {
           guard.dialog.onOpenChange(false);
-          onNavigate(`/settings/${shown}?${new URLSearchParams({ post: draft.post })}`);
+          onNavigate(
+            `/settings${shown === null ? '' : `/${shown}`}?${new URLSearchParams({ post: draft.post })}`,
+          );
         }}
       />
     </>
@@ -252,6 +259,22 @@ function Account({
   );
 }
 
+/**
+ * What a setting that didn't save says, once its switch has gone back or its field reads *Not
+ * saved*. A refusal is a toast here as everywhere (D268): a switch that only flips back looks like a
+ * missed tap, and someone could leave thinking they'd turned a thing off.
+ */
+export const NOT_SAVED = {
+  town: 'Your town wasn’t saved. Try again in a moment.',
+  bio: 'Your bio wasn’t saved. Try again in a moment.',
+  stillPrivate: 'That didn’t save, so your profile is still private. Try again in a moment.',
+  stillPublic: 'That didn’t save, so your profile is still public. Try again in a moment.',
+  notifications: 'That notification setting wasn’t saved. Try again in a moment.',
+  putIn: 'Your choice about showing where you got on the ice wasn’t saved. Try again in a moment.',
+  heatmaps: 'Your choice about community heatmaps wasn’t saved. Try again in a moment.',
+  stillBlocked: 'That didn’t go through, so they’re still blocked. Try again in a moment.',
+};
+
 function YourProfile({ profile }: { profile: Profile }) {
   const update = useMutation(api.profiles.updateProfile);
   const photo = useProfilePhoto();
@@ -264,8 +287,13 @@ function YourProfile({ profile }: { profile: Profile }) {
       canGoPublic={!isMinor(profile.dateOfBirth, Date.now())}
       onSaveTown={(homeTownLabel) => update({ homeTownLabel })}
       onSaveBio={(bio) => update({ bio })}
+      onSaveFailed={(field, error) =>
+        toastSaveRefusal(error, NOT_SAVED[field], `settings:${field}`)
+      }
       onPublicChange={(on) =>
-        void update({ profileVisibility: on ? 'public' : 'private' }).catch(() => {})
+        void update({ profileVisibility: on ? 'public' : 'private' }).catch((error: unknown) =>
+          toastSaveRefusal(error, on ? NOT_SAVED.stillPrivate : NOT_SAVED.stillPublic),
+        )
       }
     />
   );
@@ -374,7 +402,8 @@ function HomeForm({ profile, view, onNavigate }: HomeProps) {
 function Notifications({ profile }: { profile: Profile }) {
   const setPrefs = useMutation(api.profiles.setNotificationPrefs);
   const setChannels = useMutation(api.profiles.setChannelPrefs);
-  const quiet = (p: Promise<unknown>) => void p.catch(() => {});
+  const save = (p: Promise<unknown>) =>
+    void p.catch((error: unknown) => toastSaveRefusal(error, NOT_SAVED.notifications));
   return (
     <NotificationsSection
       // A switch newer than the profile reads as its default (thin ice: off).
@@ -383,15 +412,15 @@ function Notifications({ profile }: { profile: Profile }) {
       allRadius={profile.allRadiusMinutes}
       greatRadius={profile.greatRadiusMinutes}
       hasHome={profile.homeCoord !== undefined}
-      onPrefChange={(key, on) => quiet(setPrefs({ prefs: { [key]: on } }))}
+      onPrefChange={(key, on) => save(setPrefs({ prefs: { [key]: on } }))}
       onRadiusChange={(which, minutes) =>
-        quiet(
+        save(
           setPrefs(
             radiusPatch(which, minutes, profile.allRadiusMinutes, profile.greatRadiusMinutes),
           ),
         )
       }
-      onChannelChange={(channel, on) => quiet(setChannels({ [channel]: on }))}
+      onChannelChange={(channel, on) => save(setChannels({ [channel]: on }))}
     />
   );
 }
@@ -432,9 +461,15 @@ function Reporting({ profile }: { profile: Profile }) {
       canConnect={!leaving && strava.loading !== true}
       stravaBusy={busy}
       stravaFailed={failed}
-      onShowPutInChange={(on) => void setPutIn({ showPutIn: on }).catch(() => {})}
+      onShowPutInChange={(on) =>
+        void setPutIn({ showPutIn: on }).catch((error: unknown) =>
+          toastSaveRefusal(error, NOT_SAVED.putIn),
+        )
+      }
       onExcludeTracksChange={(on) =>
-        void setOptOut({ excludeTracksFromAggregate: on }).catch(() => {})
+        void setOptOut({ excludeTracksFromAggregate: on }).catch((error: unknown) =>
+          toastSaveRefusal(error, NOT_SAVED.heatmaps),
+        )
       }
       onConnectStrava={() =>
         void run(async () => {
@@ -465,7 +500,7 @@ function Blocked() {
       onUnblock={(p) => {
         setPending((s) => new Set(s).add(p.userId));
         unblock({ targetUserId: p.userId as Id<'profiles'> })
-          .catch(() => {})
+          .catch((error: unknown) => toastSaveRefusal(error, NOT_SAVED.stillBlocked))
           .finally(() =>
             setPending((s) => {
               const next = new Set(s);
@@ -481,19 +516,34 @@ function Blocked() {
 function Support() {
   const create = useMutation(api.support.create);
   const email = useChangeEmail();
-  const [state, setState] = useState<SupportState>('idle');
+  const [words, write] = useUnsentWords();
+  const { supportState: state, supportTopic: topic, supportBody: body } = words;
+  // The thanks is read once: a later visit is a fresh form.
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (state === 'sent') write({ supportState: 'idle' });
+  };
+  useEffect(() => () => leave.current(), []);
   return (
     <SupportSection
       replyTo={email.currentEmail}
       state={state}
-      onAnother={() => setState('idle')}
-      onSend={(category: SupportTopic, body: string) => {
-        setState('sending');
-        create({ category, body, context: supportContext({ appVersion: APP_VERSION }) }).then(
-          () => setState('sent'),
+      topic={topic}
+      body={body}
+      onTopicChange={(next) => write({ supportTopic: next })}
+      onBodyChange={(next) => write({ supportBody: next })}
+      onAnother={() => write({ supportState: 'idle' })}
+      onSend={(category: SupportTopic, message: string) => {
+        write({ supportState: 'sending' });
+        create({
+          category,
+          body: message,
+          context: supportContext({ appVersion: APP_VERSION }),
+        }).then(
+          () => write({ supportState: 'sent', supportTopic: null, supportBody: '' }),
           (error: unknown) => {
             // A refusal is a toast (D268); the words stay in the form to send again.
-            setState('idle');
+            write({ supportState: 'idle' });
             toastSupportRefusal(error);
           },
         );

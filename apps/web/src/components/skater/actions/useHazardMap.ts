@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { hazardDraftToFeatureCollection } from '@/lib/hazardMap';
 import { createPolygonDraw, type PolygonDrawControl } from '@/lib/polygonDraw';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { defineMapSpec, type MapMode, type MapOverlay, type MapSpec } from '../map/mapSpec';
@@ -33,8 +34,10 @@ export interface HazardFlowMapState {
   capturing: boolean;
   /** A left-click while `capturing`. */
   onCapture: (coord: LatLng) => void;
-  /** The mode bar's exit (its Esc cap). Closes the flow — one Esc per screen. */
+  /** The mode bar's exit (its Esc cap): puts the drawing down, and keeps it. */
   onExitMode: () => void;
+  /** The host's own Close: the flow's way out, whatever the map is doing. */
+  onLeave: () => void;
 }
 
 /** What a host that owns its own map hands a stacked flow (board 5.10.1). */
@@ -93,7 +96,11 @@ export function ringCorners(polygon: GeoJSON.Polygon | null): LatLng[] | null {
   if (!ring || ring.length < 2) return null;
   const [first, last] = [ring[0], ring[ring.length - 1]];
   const closed = first?.[0] === last?.[0] && first?.[1] === last?.[1];
-  return (closed ? ring.slice(0, -1) : ring).map(([lng = 0, lat = 0]) => ({ lat, lng }));
+  return (closed ? ring.slice(0, -1) : ring).map(toLatLng);
+}
+
+function toLatLng([lng = 0, lat = 0]: GeoJSON.Position): LatLng {
+  return { lat, lng };
 }
 
 export function useHazardMap({
@@ -103,26 +110,39 @@ export function useHazardMap({
   instrument,
   onCapture,
   onAreaRing,
+  onAreaCorners,
   onExit,
+  onLeave,
 }: {
   bodyId: string;
   subAreaId?: string;
   draft: HazardDraft | null;
   instrument?: HazardInstrument;
   onCapture: (coord: LatLng) => void;
+  /** The ring closed, or a corner of it was dragged. */
   onAreaRing: (ring: LatLng[] | null) => void;
+  /** A corner went down on a ring still open. */
+  onAreaCorners: (corners: LatLng[]) => void;
+  /** Out of the drawing. */
   onExit: () => void;
+  /** Out of the flow. */
+  onLeave: () => void;
 }): {
   spec: MapSpec;
   handlers: { onCapture: (coord: LatLng) => void; onExitMode: () => void };
+  /** Take back the last corner of an area still being drawn: the tool's own, so its to undo. */
+  undoCorner: () => void;
 } {
-  const mode = draft ? mapModeFor(draft) : null;
+  const press = useCoarsePointer() ? 'tap' : 'click';
+  // The host keeps this state, and redraws the flow with it: a mode made afresh each render would
+  // go round for as long as the map waits.
+  const mode = useMemo(() => (draft ? mapModeFor(draft, press) : null), [draft, press]);
   const overlay = useMemo(
     () => (draft ? draftOverlay(draft.shape, draft.hazardType) : null),
     [draft],
   );
   const capturing = draft ? capturesClicks(draft) : false;
-  const latest = useLatest({ onCapture, onAreaRing, onExit });
+  const latest = useLatest({ onCapture, onAreaRing, onAreaCorners, onExit, onLeave });
 
   // Explore: the flow slot over the lake's view. Stacked with an instrument: the host's map, so the
   // region map behind the report's scrim is left exactly as its view declared it.
@@ -141,8 +161,14 @@ export function useHazardMap({
   const onMapState = instrument?.onMapState;
   useEffect(() => {
     if (!onMapState) return;
-    onMapState({ mode, draft: overlay, capturing, ...handlers });
-  }, [onMapState, mode, overlay, capturing, handlers]);
+    onMapState({
+      mode,
+      draft: overlay,
+      capturing,
+      ...handlers,
+      onLeave: () => latest.current.onLeave(),
+    });
+  }, [onMapState, mode, overlay, capturing, handlers, latest]);
   useEffect(() => (onMapState ? () => onMapState(null) : undefined), [onMapState]);
 
   // The area tool, on whichever map the flow draws on.
@@ -150,14 +176,30 @@ export function useHazardMap({
   const map = instrument ? instrument.map : region.map;
   const loaded = instrument ? instrument.loaded : region.loaded;
   const drawing = draft?.placing === true && draft.drawKind === 'area' && draft.hazardType !== null;
-  const shapeRef = useRef(draft?.shape ?? null);
-  shapeRef.current = draft?.shape ?? null;
+  const draftRef = useLatest(draft);
+  const tool = useRef<PolygonDrawControl | null>(null);
   useEffect(() => {
     if (!drawing || !map || !loaded) return;
     let control: PolygonDrawControl | null = null;
     let canceled = false;
+    // Only what the skater does to the ring is news: handing one back empties the tool first, and
+    // taking the tool off empties it last.
+    let listening = false;
+    let tracing = true;
     void createPolygonDraw(map, {
-      onChange: (polygon) => latest.current.onAreaRing(ringCorners(polygon)),
+      // The corners go live as the ring closes, and stay so after each drag.
+      singleShape: false,
+      onFinish: () => {
+        if (!listening || !tracing) return;
+        tracing = false;
+        control?.startEditing();
+      },
+      onChange: (polygon) => {
+        if (listening) latest.current.onAreaRing(ringCorners(polygon));
+      },
+      onCorners: (corners) => {
+        if (listening) latest.current.onAreaCorners(corners.map(toLatLng));
+      },
     })
       .then((made) => {
         if (canceled) {
@@ -165,26 +207,32 @@ export function useHazardMap({
           return;
         }
         control = made;
-        // Corners already drawn are handed back for dragging; otherwise draw from scratch.
-        const shape = shapeRef.current;
-        if (shape?.geometryKind === 'polygon' && shape.vertices.length >= 3) {
-          const ring = shape.vertices.map((v) => [v.lng, v.lat]);
+        tool.current = made;
+        // An area already drawn is handed back for dragging; one left open carries on.
+        const shape = draftRef.current?.shape;
+        const ring =
+          shape?.geometryKind === 'polygon' ? shape.vertices.map((v) => [v.lng, v.lat]) : [];
+        if (ring.length >= 3) {
+          tracing = false;
           made.setPolygon({ type: 'Polygon', coordinates: [[...ring, ring[0] as number[]]] });
           made.startEditing();
         } else {
-          made.startDrawing();
+          made.startDrawing(draftRef.current?.ringOpen ? ring : []);
         }
+        listening = true;
       })
       .catch(() => {
         // The chunk failed to load: the other three ways to draw still work, and Done leaves.
       });
     return () => {
       canceled = true;
+      listening = false;
+      tool.current = null;
       control?.destroy();
     };
-  }, [drawing, map, loaded, latest]);
+  }, [drawing, map, loaded, latest, draftRef]);
 
-  return { spec, handlers };
+  return { spec, handlers, undoCorner: () => tool.current?.undoCorner() };
 }
 
 /**

@@ -6,6 +6,8 @@ import type { ComponentProps } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+
 /**
  * The kit's Select: shadcn's Base UI select, re-skinned to the boards' two selects.
  *
@@ -27,7 +29,12 @@ import { cn } from '@/lib/utils';
  */
 
 /** The select's state: `value` / `defaultValue`, `items` (for the trigger's label), `disabled`. */
-const Select = SelectPrimitive.Root;
+function Select<Value, Multiple extends boolean | undefined = false>(
+  props: SelectPrimitive.Root.Props<Value, Multiple> & OverlayBackProps,
+) {
+  const { root, scope } = useOverlayBack<SelectPrimitive.Root.Props<Value, Multiple>>(props);
+  return scope(<SelectPrimitive.Root {...root} />);
+}
 
 const triggerVariants = cva(
   [
@@ -146,6 +153,8 @@ function SelectContent({
 
 /** The plate a list of options sits on. Shared look with the kit's DropdownMenu. */
 const PLATE = [
+  // Live even in a container that passes presses through (a map's overlay layer).
+  'data-open:pointer-events-auto',
   'max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto py-(--space-1) outline-none',
   'rounded-container border border-solid border-line2 bg-plate-solid shadow-plate',
   'font-(family-name:--family-sans) text-assist leading-none font-medium tracking-normal normal-case',

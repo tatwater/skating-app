@@ -95,7 +95,11 @@ export function HazardBanner() {
       </Text>
       {banner.wentThroughAt !== undefined ? (
         <Text color="dangerForeground">
-          {accidentPinLine(banner.wentThroughAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}
+          {accidentPinLine(
+            banner.wentThroughAt,
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+            Date.now(),
+          )}
         </Text>
       ) : null}
 

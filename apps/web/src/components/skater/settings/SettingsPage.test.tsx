@@ -9,7 +9,7 @@ import {
   STRAVA_GATE_WORDS,
   SUPPORT_REFUSAL_MESSAGES,
 } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,6 +37,7 @@ vi.mock('../../kit/toast', async (original) => ({
   toast: m.toast,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
+  useAuth: () => fakes.auth,
   useUser: () => ({ user: m.user }),
   // Clerk's live user, which the settings flows read after each call: the same fake.
   useClerk: () => ({
@@ -76,9 +77,10 @@ vi.mock('@/lib/sheetStore', () => ({
   }),
 }));
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { resetGeocoderSession } from './geocoder';
-import { DATA_CANT_ACT, SettingsPage } from './SettingsPage';
+import { DATA_CANT_ACT, NOT_SAVED, SettingsPage } from './SettingsPage';
 
 const PREFS = {
   activityDetected: true,
@@ -139,6 +141,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   resetGeocoderSession();
   navigate.mockClear();
   m.signOut.mockClear();
@@ -210,6 +213,36 @@ describe('the frame', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
     expect(navigate).toHaveBeenCalledWith('/settings/account?post=new');
+  });
+
+  it('is the list alone with no section: none lit, and the draft opens over the list', () => {
+    m.draft = true;
+    page(null);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    for (const link of within(nav).getAllByRole('link')) {
+      expect(link).not.toHaveAttribute('aria-current');
+    }
+    // There's nothing to go back to from here.
+    expect(screen.queryByRole('link', { name: 'Back to Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
+    expect(navigate).toHaveBeenCalledWith('/settings?post=new');
+  });
+
+  it('goes back to the list its own way when given one, else to its address', () => {
+    page('account');
+    const link = () => screen.getByRole('link', { name: 'Back to Settings' });
+    expect(link()).toHaveAttribute('href', '/settings');
+    fireEvent.click(link());
+    expect(navigate).toHaveBeenCalledWith('/settings');
+    cleanup();
+    navigate.mockClear();
+    const back = vi.fn();
+    render(<SettingsPage section="account" onNavigate={navigate} onBack={back} />);
+    fireEvent.click(link());
+    expect(back).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('while leaving: no profile section, the data section marked, the profile page falls back', () => {
@@ -473,6 +506,86 @@ describe('your profile', () => {
     const sw = screen.getByRole('switch', { name: 'Public profile' });
     expect(sw).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/Under-18 profiles stay private/)).toBeInTheDocument();
+  });
+});
+
+describe('a setting that didn’t save is a toast (D268)', () => {
+  const flip = (name: string) =>
+    act(async () => fireEvent.click(screen.getByRole('switch', { name })));
+
+  it.each([
+    [
+      'notifications',
+      'profiles:setNotificationPrefs',
+      'Someone found my report helpful, or backed it up',
+      NOT_SAVED.notifications,
+    ],
+    [
+      'notifications',
+      'profiles:setChannelPrefs',
+      'Email me the ones worth an email',
+      NOT_SAVED.notifications,
+    ],
+    ['profile', 'profiles:updateProfile', 'Public profile', NOT_SAVED.stillPublic],
+    ['reporting', 'profiles:setShowPutInDefault', 'Show where I got on the ice', NOT_SAVED.putIn],
+    [
+      'reporting',
+      'profiles:setAggregateTracksOptOut',
+      "Don't use my paths in community heatmaps",
+      NOT_SAVED.heatmaps,
+    ],
+  ] as const)('%s, %s', async (section, name, label, words) => {
+    mutation(name)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new ConvexError('Account is suspended'));
+    page(section);
+    await flip(label);
+    expect(m.toast).toHaveBeenCalledWith({ title: words, tone: 'bad' });
+    await flip(label);
+    expect(m.toast).toHaveBeenLastCalledWith({ title: 'Account is suspended', tone: 'bad' });
+  });
+
+  it('a private profile that couldn’t go public says it’s still private', async () => {
+    fakes.queries.set('profiles:current', me({ profileVisibility: 'private' }));
+    mutation('profiles:updateProfile').mockRejectedValue(new Error('offline'));
+    page('profile');
+    await flip('Public profile');
+    expect(m.toast).toHaveBeenCalledWith({ title: NOT_SAVED.stillPrivate, tone: 'bad' });
+  });
+
+  it('the town and bio, one toast each however often they’re tried, and after the page is left', async () => {
+    mutation('profiles:updateProfile').mockRejectedValue(new Error('offline'));
+    const view = page('profile');
+    const town = screen.getByDisplayValue('Hanover, NH');
+    fireEvent.change(town, { target: { value: 'Norwich, VT' } });
+    await act(async () => fireEvent.blur(town));
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: NOT_SAVED.town,
+      tone: 'bad',
+      id: 'settings:town',
+    });
+    fireEvent.change(screen.getByDisplayValue('Lunchtime skater.'), {
+      target: { value: 'Mornings.' },
+    });
+    await act(async () => view.unmount());
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: NOT_SAVED.bio,
+      tone: 'bad',
+      id: 'settings:bio',
+    });
+  });
+
+  it('an unblock that didn’t go through', async () => {
+    fakes.queries.set('blocks:myBlocks', [
+      { userId: 'u9', username: 'dfortin', displayName: 'Dale Fortin' },
+    ]);
+    mutation('blocks:unblock').mockRejectedValue(new Error('offline'));
+    page('blocked');
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock Dale Fortin' })),
+    );
+    expect(m.toast).toHaveBeenCalledWith({ title: NOT_SAVED.stillBlocked, tone: 'bad' });
+    expect(screen.getByRole('button', { name: 'Unblock Dale Fortin' })).toBeEnabled();
   });
 });
 
@@ -943,6 +1056,10 @@ describe('blocked people', () => {
 });
 
 describe('contact support', () => {
+  const as = (userId: string) => {
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId };
+  };
+
   it('sends with a topic, says thanks, and can send another', async () => {
     const create = mutation('support:create');
     page('support');
@@ -972,6 +1089,58 @@ describe('contact support', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
+  it('keeps what was typed for a way back to it, and shows it to nobody else', () => {
+    const message = () => screen.getByLabelText('Message');
+    const left = page('support');
+    fireEvent.click(screen.getByRole('button', { name: 'Bug report' }));
+    fireEvent.change(message(), { target: { value: 'The map is off.' } });
+    left.unmount();
+    const back = page('support');
+    expect(message()).toHaveValue('The map is off.');
+    expect(screen.getByRole('button', { name: 'Bug report' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Someone else in this tab, on the very render that says so.
+    as('user_2');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(message()).toHaveValue('');
+    as('user_1');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(message()).toHaveValue('The map is off.');
+    // Signing out forgets it.
+    act(() => forgetAccountScoped());
+    expect(message()).toHaveValue('');
+  });
+
+  it('is one send however often the page is left, and clears only its writer’s words', async () => {
+    let landed = () => {};
+    mutation('support:create').mockReturnValue(
+      new Promise<void>((done) => {
+        landed = done;
+      }),
+    );
+    const left = page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    left.unmount();
+    const back = page('support');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(mutation('support:create')).toHaveBeenCalledOnce();
+    as('user_2');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Mine' } });
+    await act(async () => landed());
+    expect(screen.getByLabelText('Message')).toHaveValue('Mine');
+    as('user_1');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(screen.getByText(/^Thanks — we got it/)).toBeInTheDocument();
+    // Read once: the next visit is a fresh form.
+    back.unmount();
+    page('support');
+    expect(screen.getByLabelText('Message')).toHaveValue('');
+  });
+
   it('holds the message to the server’s cap, and says the server’s words when it is past it', async () => {
     mutation('support:create').mockRejectedValue(
       new ConvexError({
@@ -990,6 +1159,28 @@ describe('contact support', () => {
       title: 'That’s a bit long — could you trim it to 5,000 characters?',
       tone: 'bad',
     });
+  });
+
+  it('takes no change while it’s on its way, and does again once it’s refused', async () => {
+    let refuse: (error: Error) => void = () => {};
+    mutation('support:create').mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    page('support');
+    const message = screen.getByLabelText('Message');
+    fireEvent.change(message, { target: { value: 'Hello' } });
+    expect(message).not.toHaveAttribute('readonly');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // A word added now would be cleared with the rest, never sent.
+    expect(message).toHaveAttribute('readonly');
+    const topics = screen.getByRole('group', { name: /What’s it about/ });
+    expect(topics).toBeDisabled();
+    await act(async () => refuse(new Error('x')));
+    expect(message).not.toHaveAttribute('readonly');
+    expect(message).toHaveValue('Hello');
+    expect(topics).toBeEnabled();
   });
 
   it('sends without a topic as "other"; a failure is a toast, and the words stay to send again', async () => {

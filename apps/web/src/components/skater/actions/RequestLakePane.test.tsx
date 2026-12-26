@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
+import { hearBackFirst } from '@/lib/backStack';
+import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -9,24 +12,27 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 const router = vi.hoisted(() => ({ history: { push: vi.fn() } }));
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => router }));
 vi.mock('convex/react', () => convexReact);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (original) => ({
+  ...(await original<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
-import {
-  formatCoord,
-  pinNear,
-  RequestLakeHost,
-  RequestLakePane,
-  SkaterRequestLakeHost,
-} from './RequestLakePane';
+import { RequestLakeHost, RequestLakePane, SkaterRequestLakeHost } from './RequestLakePane';
+import { formatCoord, pinNear } from './RequestLakeView';
 
 const CLICK = { lng: -72.0859, lat: 43.6317 };
 
 beforeEach(() => {
   resetFakes();
-  useSkaterMapStore.setState({ pendingMapClick: null });
+  forgetAccountScoped();
+  toasts.toast.mockClear();
+  useSkaterMapStore.setState({ pendingMapClick: null, camera: null });
   fakes.queries.set('waterBodies:resolveBodyForCoord', null);
 });
 
@@ -121,6 +127,224 @@ describe('a click on water we don’t list (3.13)', () => {
   });
 });
 
+describe('the note, unsent', () => {
+  const tap = (at: { lat: number; lng: number }) =>
+    act(() => useSkaterMapStore.getState().setPendingMapClick(at));
+  const close = () => act(() => useSkaterMapStore.getState().setPendingMapClick(null));
+  const field = () => screen.getByLabelText('Your note to the moderators');
+  const write = (value: string) => fireEvent.change(field(), { target: { value } });
+  const send = () =>
+    fireEvent.click(screen.getByRole('button', { name: 'Send to the moderators' }));
+  /** `m` meters north of the first tap. */
+  const north = (m: number) => ({ ...CLICK, lat: CLICK.lat + m / 111_195 });
+
+  it('is there for a tap back on that water, and different water starts empty', () => {
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    close();
+    tap(north(30));
+    expect(field()).toHaveValue('A pond behind the school');
+    close();
+    tap(north(300));
+    expect(field()).toHaveValue('');
+    write('The one past the dam');
+    close();
+    tap(CLICK);
+    expect(field()).toHaveValue('A pond behind the school');
+    // Emptied by hand, it's empty: never the neighbor's words.
+    write('');
+    expect(field()).toHaveValue('');
+  });
+
+  it('allows a fingertip’s aim with the map farther out', () => {
+    useSkaterMapStore.setState({ camera: { center: [CLICK.lng, CLICK.lat], zoom: 11 } });
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    close();
+    tap(north(300));
+    expect(field()).toHaveValue('A pond behind the school');
+    close();
+    tap(north(2000));
+    expect(field()).toHaveValue('');
+  });
+
+  it('is done with once it’s sent, and stays when it didn’t go', async () => {
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue('r1'),
+    );
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    await screen.findByRole('alert');
+    close();
+    tap(CLICK);
+    expect(field()).toHaveValue('A pond behind the school');
+    send();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    tap(CLICK);
+    expect(field()).toHaveValue('');
+  });
+
+  it('is its writer’s alone, and forgotten at sign-out', () => {
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    close();
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_2' };
+    tap(CLICK);
+    expect(field()).toHaveValue('');
+    close();
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_1' };
+    tap(CLICK);
+    expect(field()).toHaveValue('A pond behind the school');
+    act(() => forgetAccountScoped());
+    expect(field()).toHaveValue('');
+  });
+
+  it('answered after Back: the next box stays up, and a failure is a toast', async () => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    mount();
+    tap(CLICK);
+    send();
+    close();
+    tap(north(300));
+    write('The one past the dam');
+    await act(async () => answers[0]?.land());
+    expect(field()).toHaveValue('The one past the dam');
+    send();
+    close();
+    await act(async () => answers[1]?.fail(new Error('offline')));
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'Couldn’t send that. Check your connection and try again.',
+      tone: 'bad',
+    });
+  });
+
+  it('words changed while an ask is out were never sent, so they stay', async () => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    tap(CLICK);
+    // The ask is still out, so the box opened again can't send it twice.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    write('A pond behind the school, by the old mill');
+    await act(async () => answers[0]?.land());
+    expect(field()).toHaveValue('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it.each([
+    ['filed', true],
+    ['refused', false],
+  ])('an ask %s reaches its note after a wider tap has moved it', async (_, filed) => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    const zoom = (z: number) =>
+      act(() =>
+        useSkaterMapStore.setState({ camera: { center: [CLICK.lng, CLICK.lat], zoom: z } }),
+      );
+    zoom(16);
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    // Farther out, a tap well past the first box's reach is still this water.
+    zoom(11);
+    tap(north(300));
+    write('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => (filed ? answers[0]?.land() : answers[0]?.fail(new Error('offline'))));
+    expect(field()).toHaveValue('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('an ask answered after a sign-out leaves nothing behind', async () => {
+    let land = () => {};
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((yes) => (land = yes))),
+    );
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    act(() => forgetAccountScoped());
+    await act(async () => land());
+    tap(CLICK);
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('a box opened again on an ask still out closes when it’s filed, and stays if it isn’t', async () => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    mount();
+    tap(CLICK);
+    send();
+    close();
+    tap(CLICK);
+    await act(async () => answers[0]?.fail(new Error('offline')));
+    expect(toasts.toast).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    write('A pond behind the school');
+    send();
+    close();
+    tap(CLICK);
+    expect(field()).toHaveValue('A pond behind the school');
+    await act(async () => answers[1]?.land());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('known water found after Back moves nobody', async () => {
+    let fail = (_: Error) => {};
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((_, no) => (fail = no))),
+    );
+    const { onOpenLake } = mount();
+    tap(CLICK);
+    send();
+    close();
+    await act(async () =>
+      fail(
+        new ConvexError({
+          code: 'known_water',
+          message: 'We already know this water — Smith Pond.',
+          waterBodyId: 'smith',
+        }),
+      ),
+    );
+    expect(onOpenLake).not.toHaveBeenCalled();
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'We already know this water — Smith Pond.',
+      tone: 'bad',
+    });
+  });
+});
+
 describe('the layout’s one host', () => {
   it('a lake under the click opens its page', () => {
     router.history.push.mockClear();
@@ -129,6 +353,37 @@ describe('the layout’s one host', () => {
     act(() => useSkaterMapStore.getState().setPendingMapClick(CLICK));
     expect(router.history.push).toHaveBeenCalledWith('/water/george');
     expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+  });
+});
+
+describe('Back, with the dialog up on a phone', () => {
+  it('closes it, and stays on the map', async () => {
+    const { createBrowserHistory, createRootRoute, createRouter } =
+      await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router');
+    hearBackFirst();
+    const history = createBrowserHistory();
+    await act(async () => history.push('/latest'));
+    await act(async () => history.push('/'));
+    const real = createRouter({ routeTree: createRootRoute(), history });
+    const was = { ...router };
+    Object.assign(router, { history, subscribe: real.subscribe });
+    onTestFinished(() => {
+      backStackOf(real as never).destroy();
+      history.destroy();
+      Object.assign(router, was);
+    });
+    render(
+      <BackToCloseProvider overlays>
+        <RequestLakeHost onOpenLake={vi.fn()} />
+      </BackToCloseProvider>,
+    );
+    act(() => useSkaterMapStore.getState().setPendingMapClick(CLICK));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    // The person's own press: `history.back()` is the app's.
+    act(() => History.prototype.back.call(window.history));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+    expect(window.location.pathname).toBe('/');
   });
 });
 

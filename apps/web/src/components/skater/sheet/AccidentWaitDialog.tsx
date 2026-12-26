@@ -59,7 +59,7 @@ export function AccidentWaitDialog({
           ) : null}
         </AlertDialogBody>
         {/* Three buttons wrap where they don't fit; on a phone they stack, the first choice on top. */}
-        <AlertDialogFooter className="[&>span]:flex-wrap [&>span]:justify-end max-md:[&>span]:w-full max-md:[&>span]:flex-col-reverse max-md:[&>span]:items-stretch">
+        <AlertDialogFooter className="[&>span]:flex-wrap [&>span]:justify-end">
           <Button
             variant={editing ? 'primary' : 'outline'}
             data-attr="accident-wait-keep"

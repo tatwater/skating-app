@@ -4,9 +4,10 @@ import { useEffect, useRef } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { useChromeStore } from '@/stores/chromeStore';
 
-import { activeTopLevel, useNewReportHref } from '../chrome';
+import { activeTopLevel } from '../chrome';
 import { GlobalSearch } from '../GlobalSearch';
 import { NotificationsMenu } from '../NotificationsMenu';
+import { useNewReportHere } from '../sheet/newReportHere';
 import { reportSheetLinkState } from '../sheet/sheetHostModel';
 import { PhoneMenuSheet } from './PhoneMenuSheet';
 import { PhoneSearchView } from './PhoneSearchView';
@@ -27,7 +28,7 @@ export function PhoneChrome({ live }: { live: boolean }) {
   const { capture } = useAnalytics();
   const location = useRouterState({ select: (s) => s.location });
   const { pathname, searchStr } = location;
-  const newReportHref = useNewReportHref();
+  const newReportHref = useNewReportHere(pathname, searchStr);
 
   // A new page (not a new query on the same one) leaves no overlay hanging over it — the desktop
   // bar's rule, kept while it's the phone bar that's mounted.
@@ -38,6 +39,7 @@ export function PhoneChrome({ live }: { live: boolean }) {
     if (live) useChromeStore.getState().setOverlay(null);
   }, [pathname, live]);
 
+  // The bell's plate leaves the bars live, so a press on one can come from over it.
   const go = (href: string) => router.history.push(href);
   return (
     <>
@@ -66,7 +68,7 @@ export function PhoneChrome({ live }: { live: boolean }) {
         onNewReport={() => {
           // The door records itself, and says so in the state so the sheet's host doesn't count it again.
           capture('report_sheet_opened', { entry: 'phone_tab' });
-          router.history.push(newReportHref(pathname, searchStr), reportSheetLinkState());
+          router.history.push(newReportHref, reportSheetLinkState());
         }}
       />
     </>

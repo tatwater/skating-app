@@ -5,6 +5,9 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+import { OverlayRoot, useNestedScrim } from './overlay-nesting';
+
 /**
  * The kit's Dialog: shadcn's Base UI dialog, re-skinned to the console's modal.
  *
@@ -18,7 +21,11 @@ import { cn } from '@/lib/utils';
  * - **It fades, and only fades** — on the motion tokens, so reduced motion makes it instant. No
  *   zoom, no scale.
  * - **Scoped** when given a `container` (the inspector for an inset card, `main` for a task): the
- *   scrim and the dialog are positioned inside it instead of over the viewport.
+ *   scrim and the dialog are positioned inside it instead of over the viewport. It takes presses
+ *   even in a container that passes them through (a map's overlay layer), as every kit popup does.
+ * - **Opened from a drawer or a sheet** it still draws its scrim (`overlay-nesting`), so the page
+ *   behind, a phone's tab bar included, is dimmed and can't be pressed.
+ * - **On a phone the foot stacks**: each action the full width, the one that finishes it on top.
  */
 
 /** The fade every overlay part shares: opacity only, on a motion token. */
@@ -27,16 +34,25 @@ const FADE =
 
 /** The edge, ground and type every dialog-like popup wears. */
 const POPUP_FACE =
-  'flex flex-col rounded-container border border-solid border-line2 bg-panel font-(family-name:--family-sans) text-fg shadow-modal outline-none';
+  'flex flex-col data-open:pointer-events-auto rounded-container border border-solid border-line2 bg-panel font-(family-name:--family-sans) text-fg shadow-modal outline-none';
 
-/** Centered in the viewport (or its container), at the reason dialog's width, never past the gutter. */
+/**
+ * Centered in the viewport (or its container), at the reason dialog's width, never past the gutter —
+ * a narrower one on a phone, where a 28 px margin inside a 28 px margin leaves too little for words.
+ */
 const CENTERED = [
   'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
+  'max-md:max-w-[calc(100%-2*var(--space-4))]',
   'w-sheet-sm max-w-[calc(100%-2*var(--gap-gutter))] max-h-[calc(100%-2*var(--gap-gutter))]',
 ];
 
-function Dialog(props: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+function Dialog(props: DialogPrimitive.Root.Props & OverlayBackProps) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(
+    <OverlayRoot kind="dialog">
+      <DialogPrimitive.Root data-slot="dialog" {...root} />
+    </OverlayRoot>,
+  );
 }
 
 function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
@@ -64,14 +80,18 @@ function DialogContent({
   // Inside a container the layers are positioned against it; the container must be positioned.
   const position = container != null ? 'absolute' : 'fixed';
   const viewer = size === 'viewer';
+  const nested = useNestedScrim();
   return (
     <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Backdrop
         data-slot="dialog-scrim"
+        forceRender={nested.forced}
         className={cn(
           position,
-          'inset-0',
-          viewer ? 'z-(--z-viewer-scrim) bg-scrim-deep' : 'z-(--z-scrim) bg-scrim',
+          'inset-0 data-open:pointer-events-auto',
+          viewer
+            ? 'z-(--z-viewer-scrim) bg-scrim-deep'
+            : ['z-(--z-scrim) bg-scrim', nested.className],
           FADE,
         )}
       />
@@ -99,7 +119,7 @@ function DialogHeader({ className, ...props }: ComponentProps<'div'>) {
     <div
       data-slot="dialog-header"
       className={cn(
-        'flex shrink-0 flex-col gap-(--space-1_5) border-b border-solid border-line px-gutter py-(--space-4)',
+        'flex shrink-0 flex-col gap-(--space-1_5) border-b border-solid border-line px-gutter py-(--space-4) max-md:px-(--space-5)',
         className,
       )}
       {...props}
@@ -144,7 +164,7 @@ function DialogBody({ className, loading = false, children, ...props }: DialogBo
     <div
       data-slot="dialog-body"
       className={cn(
-        'relative flex min-h-0 flex-1 flex-col gap-(--space-3) overflow-y-auto px-gutter py-(--space-4)',
+        'relative flex min-h-0 flex-1 flex-col gap-(--space-3) overflow-y-auto px-gutter py-(--space-4) max-md:px-(--space-5)',
         'text-row leading-body text-fg1',
         className,
       )}
@@ -158,25 +178,50 @@ function DialogBody({ className, loading = false, children, ...props }: DialogBo
 type DialogFooterProps = ComponentProps<'div'> & {
   /** A note at the left of the foot ("Press again within 3 s"); the actions sit right. */
   note?: ReactNode;
+  /**
+   * On a phone, stack the actions full width instead of running them in a row. On by default: a
+   * dialog there is too narrow for two worded buttons side by side. A full-width sheet turns it off.
+   */
+  stack?: boolean;
+};
+
+/**
+ * The stacked foot (below `md`): the last action — the one that finishes the dialog — on top, then
+ * the way out, then the note. A label too long for the width wraps, so none is ever cut off.
+ */
+const STACKED = {
+  foot: 'max-md:flex-col-reverse max-md:items-stretch max-md:px-(--space-5) max-md:py-(--space-4)',
+  note: 'max-md:flex max-md:flex-col max-md:leading-snug',
+  actions: [
+    'max-md:ml-0 max-md:flex-col-reverse max-md:items-stretch',
+    'max-md:*:data-[slot]:h-auto max-md:*:data-[slot]:min-h-btn max-md:*:data-[slot]:py-(--space-1_5)',
+    'max-md:*:data-[slot]:leading-snug max-md:*:data-[slot]:whitespace-normal',
+  ],
 };
 
 /** The foot: a ruled strip, a note left and the actions right — never a floating action bar. */
-function DialogFooter({ className, note, children, ...props }: DialogFooterProps) {
+function DialogFooter({ className, note, stack = true, children, ...props }: DialogFooterProps) {
   return (
     <div
       data-slot="dialog-footer"
       className={cn(
         'flex shrink-0 items-center gap-(--space-2_5) border-t border-solid border-line px-gutter py-(--space-3)',
+        stack && STACKED.foot,
         className,
       )}
       {...props}
     >
       {note != null && (
-        <span data-slot="dialog-note" className="text-assist leading-none text-fg3">
+        <span
+          data-slot="dialog-note"
+          className={cn('text-assist leading-none text-fg3', stack && STACKED.note)}
+        >
           {note}
         </span>
       )}
-      <span className="ml-auto flex items-center gap-(--space-2_5)">{children}</span>
+      <span className={cn('ml-auto flex items-center gap-(--space-2_5)', stack && STACKED.actions)}>
+        {children}
+      </span>
     </div>
   );
 }

@@ -87,8 +87,10 @@ export function PhoneMenuSheetView({
         data-attr="avatar"
         aria-label={ACCOUNT_WORDS.account}
         // Initials are a person's: never autocaptured (D240).
+        // The disc is 28 px; the press around it is a thumb's, and stays one when the text is doubled.
+        // Over the bell's own reach, which would take its near edge.
         className={cn(
-          'ph-no-capture ml-(--space-1_5) inline-flex shrink-0 cursor-pointer rounded-full border-0 bg-transparent p-0 outline-none',
+          'ph-no-capture relative z-1 inline-flex size-[min(2.75rem,14vw)] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 outline-none',
           'focus-visible:shadow-focus',
         )}
       >

@@ -1,0 +1,202 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+
+import { SETTLED_MS } from '../../kit/settled-presses';
+import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
+import { MapDockControls } from './MapDockControls';
+import { MapMarksLayer } from './MapMarksLayer';
+
+/** The map's own controls and marks under a finger, on the screens where room is short. */
+const meta = {
+  title: 'Skater/Map/On a phone',
+  tags: ['!dev'],
+  globals: { surface: 'skater', mode: 'light' },
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const middle = (el: Element) => {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return { x: left + width / 2, y: top + height / 2 };
+};
+const LONG = 'Mascoma Lakeside Park Boat Ramp and Overflow Parking';
+
+/** Pins by where they fall in the pane, as parts of it: every corner, each edge, the middle. */
+const SPOTS = [0.06, 0.3, 0.41, 0.66, 0.94].flatMap((x) =>
+  [0.05, 0.16, 0.3, 0.5, 0.7, 0.94].map((y) => ({ x, y })),
+);
+
+/** The dock and one pin at a time over a plain ground; `at` places the pin. */
+function PhoneMap({ at }: { at?: { x: number; y: number } }) {
+  const pane = useRef<HTMLDivElement | null>(null);
+  // The marks measure the pane as they mount, so it's there first.
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => setMounted(true), []);
+  const map = useMemo(
+    () => ({
+      // The pin's `lng`/`lat` are parts of the pane here.
+      project: ([x, y]: [number, number]) => ({
+        x: x * (pane.current?.clientWidth ?? 0),
+        y: y * (pane.current?.clientHeight ?? 0),
+      }),
+      getContainer: () => must(pane.current),
+      on: () => undefined,
+      off: () => undefined,
+    }),
+    [],
+  );
+  const reserved = useMemo(
+    () => () => {
+      const host = must(pane.current).getBoundingClientRect();
+      const boxes = must(pane.current).querySelectorAll(
+        '[data-slot="map-dock"], [data-slot="map-foot-controls"] > *',
+      );
+      return [...boxes].map((el) => {
+        const box = el.getBoundingClientRect();
+        return {
+          left: box.left - host.left,
+          top: box.top - host.top,
+          right: box.right - host.left,
+          bottom: box.bottom - host.top,
+        };
+      });
+    },
+    [],
+  );
+  return (
+    <div ref={pane} data-slot="map-pane" className="relative h-dvh w-full overflow-hidden bg-raise">
+      {mounted && at !== undefined && (
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[{ id: 'p', name: LONG, lng: at.x, lat: at.y }]}
+          hazards={[]}
+          onOpenHazard={fn()}
+          onOpenPutIn={fn()}
+          reserved={reserved}
+        />
+      )}
+      <MapDockControls
+        controls={{ zoom: true, layers: true, locate: true, imagery: false, legend: true }}
+        onZoomIn={fn()}
+        onZoomOut={fn()}
+        onLocate={fn()}
+        onReturnToRegion={fn()}
+        lakeName="Mascoma Lake"
+        contourCredit="NH GRANIT"
+        depthShown
+      />
+    </div>
+  );
+}
+
+/** The layers menu is taller than a short screen: a finger scrolls it to its last switch and credit. */
+export const LayersScroll: Story = {
+  render: () => <PhoneMap />,
+  play: async ({ canvasElement }) => {
+    const body = within(document.body);
+    for (const [width, height] of [
+      [844, 390],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Map layers' }));
+      const plate = await waitFor(() =>
+        must(document.querySelector<HTMLElement>('[data-slot="popover-content"]')),
+      );
+      await settled(plate);
+      await wait(SETTLED_MS);
+      const box = plate.getBoundingClientRect();
+      await expect(box.top).toBeGreaterThanOrEqual(0);
+      await expect(box.bottom).toBeLessThanOrEqual(height);
+      await expect(box.left).toBeGreaterThanOrEqual(0);
+      await expect(box.right).toBeLessThanOrEqual(width);
+      const { x } = middle(plate);
+      for (let i = 0; i < 2 && plate.scrollHeight > plate.clientHeight; i++) {
+        await realFinger()(fingerPath({ x, y: box.bottom - 20 }, { x, y: box.top + 20 }), {
+          over: 200,
+        });
+        await wait(400);
+      }
+      // The last switch is on screen, and a tap works it.
+      const last = body.getByRole('switch', { name: /Favorites/ });
+      const at = last.getBoundingClientRect();
+      await expect(at.top).toBeGreaterThanOrEqual(box.top);
+      await expect(at.bottom).toBeLessThanOrEqual(box.bottom);
+      const was = last.getAttribute('aria-checked');
+      await realFinger()([middle(last)]);
+      await waitFor(() => expect(last).not.toHaveAttribute('aria-checked', was as string));
+      const credit = body.getByText(/OpenStreetMap contributors/).getBoundingClientRect();
+      await expect(credit.bottom).toBeLessThanOrEqual(box.bottom);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(document.querySelector('[data-slot="popover-content"]')).toBeNull(),
+      );
+    }
+  },
+};
+
+function EveryPin() {
+  return (
+    <>
+      {SPOTS.map((at) => (
+        <div key={`${at.x},${at.y}`} data-spot={`${at.x},${at.y}`}>
+          <PhoneMap at={at} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Wherever its pin is, a put-in's plate is all on the map, clear of the zoom pair and the depth key. */
+export const PutInPlateStaysWhole: Story = {
+  render: () => <EveryPin />,
+  play: async ({ canvasElement }) => {
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+      [844, 390],
+    ] as const) {
+      await phoneScreen(width, height);
+      for (const spot of canvasElement.querySelectorAll<HTMLElement>('[data-spot]')) {
+        const where = `${spot.dataset.spot} at ${width}`;
+        spot.scrollIntoView();
+        // A button once the page has heard it's a finger's now; under a mouse it's only a mark.
+        const pin = await waitFor(() =>
+          must(spot.querySelector<HTMLElement>('button[data-slot="put-in"]')),
+        );
+        pin.click();
+        const plate = await waitFor(() =>
+          must(spot.querySelector<HTMLElement>('[data-slot="map-hover-plate"]')),
+        );
+        const box = plate.getBoundingClientRect();
+        const pane = spot.getBoundingClientRect();
+        await expect(box.left, where).toBeGreaterThanOrEqual(pane.left);
+        await expect(box.right, where).toBeLessThanOrEqual(pane.right);
+        await expect(box.top, where).toBeGreaterThanOrEqual(pane.top);
+        await expect(box.bottom, where).toBeLessThanOrEqual(pane.bottom);
+        // The words are inside it too, wrapped where they have to be.
+        for (const words of plate.children) {
+          await expect(words.scrollWidth, where).toBeLessThanOrEqual(words.clientWidth + 1);
+        }
+        for (const el of spot.querySelectorAll(
+          '[data-slot="map-dock"], [data-slot="map-foot-controls"] > *',
+        )) {
+          const other = el.getBoundingClientRect();
+          const over =
+            other.left < box.right &&
+            other.right > box.left &&
+            other.top < box.bottom &&
+            other.bottom > box.top;
+          await expect(over, `${where} over ${el.getAttribute('data-slot')}`).toBe(false);
+        }
+        pin.blur();
+        document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      }
+    }
+  },
+};

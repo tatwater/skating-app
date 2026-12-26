@@ -35,11 +35,32 @@ describe('openWebDoor', () => {
     expect(post?.reports[0]?.sheet.scalars.showPutIn).toBe(false);
   });
 
-  it('a lake door with the name in the URL asks nothing of the server', async () => {
-    const convex = fakeConvex({});
-    const post = await openWebDoor(convex, { body: 'wb1', name: 'Morey' }, undefined, NOW);
-    expect(post?.reports[0]?.bodyName).toBe('Morey');
-    expect(convex.query).not.toHaveBeenCalled();
+  it.each([
+    ['malformed or another table’s, refused by the server', () => Promise.reject(new Error('no'))],
+    ['malformed or missing, answered with nothing', () => Promise.resolve(null)],
+    ['a hidden lake’s', () => Promise.resolve({ available: false })],
+  ])('an id that is %s opens the blank Post', async (_, answer) => {
+    const convex = { query: vi.fn(answer) } as unknown as ConvexReactClient;
+    const post = await openWebDoor(convex, { body: 'nonsense' }, false, NOW);
+    expect(post?.door).toBe('page');
+    expect(post?.reports).toHaveLength(1);
+    expect(post?.reports[0]?.sheet.waterBodyId).toBeUndefined();
+    expect(post?.reports[0]?.sheet.scalars.showPutIn).toBe(false);
+  });
+
+  it('waits out a dropped connection, whose read is held rather than refused, and keeps the lake', async () => {
+    let answer: (lake: unknown) => void = () => {};
+    const held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const convex = { query: () => held } as unknown as ConvexReactClient;
+    const opened = vi.fn();
+    const opening = openWebDoor(convex, { body: 'wb1' }, undefined, NOW).then(opened);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(opened).not.toHaveBeenCalled();
+    answer({ available: true, body: { name: 'Lake Morey' } });
+    await opening;
+    expect(opened.mock.calls[0]?.[0].reports[0].sheet.waterBodyId).toBe('wb1');
   });
 
   it('no params is a blank Post — the words lead and the lake is picked in the console', async () => {
@@ -107,8 +128,13 @@ describe('restoreMatchesDoor', () => {
     openPostSheet('body', { waterBodyId: 'wb1', bodyName: 'Morey' }, NOW, mint);
 
   it('a restored create answers a bare door, and the lake door it is about', () => {
-    expect(restoreMatchesDoor(onMorey(), {})).toBe(true);
+    expect(restoreMatchesDoor(openPostSheet('page', {}, NOW, mint), {})).toBe(true);
+    expect(restoreMatchesDoor({ ...onMorey(), dirty: true }, {})).toBe(true);
     expect(restoreMatchesDoor(onMorey(), { body: 'wb1' })).toBe(true);
+  });
+
+  it('a bare door starts on no lake: one its page filled in, untouched, does not answer it', () => {
+    expect(restoreMatchesDoor(onMorey(), {})).toBe(false);
   });
 
   it('a skate door keeps a draft already on that skate, or any touched one, and replaces an untouched one', () => {

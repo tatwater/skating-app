@@ -4,6 +4,8 @@ import { classifyClerkError, failed, OK } from './authFlow';
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { useGoingTo } from './goingTo';
+import { heldSignUp, noteCodeStep, useHeldCode } from './heldCode';
 import { useLastUsedWay } from './lastUsed';
 import { reportUnshownChallenge, signUpWantsProtectCheck } from './protectCheck';
 import { useSocialStart } from './socialStart';
@@ -25,9 +27,12 @@ import { useSocialStart } from './socialStart';
  * **Continue with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
  * that already has a Gli account is signed in, and a new one becomes a sign-up on the way back, or
  * is refused there while sign-ups are closed and comes back here with the closed line.
+ *
+ * **Reloaded on the code step, it comes back to it** (`heldCode`), while Clerk still holds the code.
  */
 export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signUp } = useSignUp();
+  const { held, letGo } = useHeldCode(() => heldSignUp(signUp));
 
   const client = useMemo<AuthCodeClient>(
     () => ({
@@ -35,7 +40,9 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
         const created = await signUp.create({ emailAddress });
         if (created.error) return failed(classifyClerkError(created.error));
         const { error } = await signUp.verifications.sendEmailCode();
-        return error ? failed(classifyClerkError(error)) : OK;
+        if (error) return failed(classifyClerkError(error));
+        noteCodeStep(signUp.id);
+        return OK;
       },
       resendCode: async () => {
         const { error } = await signUp.verifications.sendEmailCode();
@@ -51,13 +58,17 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
         }
         return failed('incomplete');
       },
-      reset: () => signUp.reset(),
+      reset: () => {
+        letGo();
+        return signUp.reset();
+      },
     }),
-    [signUp],
+    [signUp, letGo],
   );
 
   const methods: AuthMethods = useSocialStart('sign-up');
   const lastUsed = useLastUsedWay();
+  const goingTo = useGoingTo();
 
   // A word from the way back from a provider (a closed sign-up, a trip that didn't finish), once.
   const [handed] = useState(() => peekHandedFailure('sign-up'));
@@ -68,9 +79,11 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
       mode="sign-up"
       client={client}
       methods={methods}
+      held={held}
       otherLink={otherLink}
       initialFailure={handed}
       lastUsed={lastUsed}
+      goingTo={goingTo}
     />
   );
 }

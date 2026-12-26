@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetReturnPath, rememberReturnPath } from '../../../lib/returnPath';
 import { FAILURE_COPY } from './authFlow';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
@@ -289,6 +290,40 @@ describe('SignInFlow', () => {
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
     }
+  });
+});
+
+describe('someone a shared link sent here', () => {
+  afterEach(() => sessionStorage.clear());
+  const line = 'Sign in or create an account to see this report.';
+
+  it('is told what signing in opens, on the first step alone', async () => {
+    rememberReturnPath('/report/r1');
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    expect(screen.getByText(line)).toBeInTheDocument();
+    // Signing in hands the page to its owner; the words stay put while it does.
+    forgetReturnPath();
+    await user.type(emailBox(), 'k');
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await user.type(emailBox(), `ate@example.com{Enter}`);
+    await screen.findByText('Check your email');
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it('is told the same on the sign-up card, in its own words', () => {
+    rememberReturnPath('/water/abc');
+    render(<SignUpFlow otherLink={link} />);
+    expect(screen.getByText('Create an account to see this lake.')).toBeInTheDocument();
+  });
+
+  it('is told nothing without a link, or when the page is one a session here ended on', () => {
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    expect(screen.queryByText(/to see this/)).toBeNull();
+    unmount();
+    rememberReturnPath('/report/r1', 'user_kate', Date.now(), true);
+    render(<SignInFlow otherLink={link} />);
+    expect(screen.queryByText(/to see this/)).toBeNull();
   });
 });
 

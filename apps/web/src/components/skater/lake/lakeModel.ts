@@ -16,6 +16,7 @@ import {
   stalenessCaveat,
   UNREPORTED_HAZARDS_POSSIBLE,
   waterBodyClassLabel,
+  yearIfOld,
 } from '@skating/core';
 
 /**
@@ -277,7 +278,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * When a report was skated, short: "Today · 11:40 AM", "Thu · 3:15 PM" within the week, then
- * "Jan 5". Only this season is ever listed, so a year is never needed.
+ * "Jan 5" ("Jan 5, 2026" once it's old): the season's reports, but a put-in's last use too.
  */
 export function reportWhen(ms: number, now: number, timeZone?: string): string {
   const tz = timeZone ? { timeZone } : {};
@@ -291,7 +292,12 @@ export function reportWhen(ms: number, now: number, timeZone?: string): string {
     const day = new Date(ms).toLocaleDateString('en-US', { weekday: 'short', ...tz });
     return `${day} · ${time}`;
   }
-  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...tz });
+  return new Date(ms).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    ...yearIfOld(ms, now, timeZone),
+    ...tz,
+  });
 }
 
 // ── About ───────────────────────────────────────────────────────────────────────────────────

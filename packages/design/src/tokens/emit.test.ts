@@ -10,12 +10,14 @@ import {
   emitJson,
   emitNative,
   emitTailwind,
+  emitTouch,
   generateAll,
   nativeValue,
   validateRegistry,
 } from './emit';
 import { themeMaps } from './maps';
 import { registry, TAILWIND_DEFERRED, type TokenEntry, walkTokens } from './registry';
+import { touchFieldType, touchSize } from './sizes';
 import { em, px, rem, UnitClassError } from './units';
 
 const generatedDir = join(process.cwd(), '_generated');
@@ -281,6 +283,50 @@ describe('React Native output', () => {
     expect(nativeValue({ kind: 'duration', ms: 200 }, map)).toBe(200);
     expect(nativeValue({ kind: 'easing', bezier: [0, 0, 0.2, 1] }, map)).toEqual([0, 0, 0.2, 1]);
     expect(camelCase('border-width')).toBe('borderWidth');
+  });
+});
+
+describe('touch', () => {
+  const css = emitTouch();
+  const [phone, anyTouch] = css.split('\n\n') as [string, string];
+
+  it('grows the pressed sizes on a phone, over a page that states its map', () => {
+    // Upright, or on its side: wider than `md` there, and still held in a hand.
+    expect(phone.split('\n')[0]).toBe(
+      '@media (width < 48rem) and (pointer: coarse), (height < 31.25rem) and (pointer: coarse) {',
+    );
+    expect(phone).toContain('--size-btn: 2.75rem;');
+    expect(phone).toContain('--size-btn-sm: 2.5rem;');
+    expect(phone).toContain('--size-btn-xs: 2.25rem;');
+    expect(phone).toContain('--size-btn-row: 2.25rem;');
+    // Two attributes named, as the stated maps' blocks do: without them those would win.
+    expect(phone).toContain('[data-surface][data-mode] {');
+    // Every size it names is a real one, and none got smaller.
+    const skater = themeMaps.skater.light.size;
+    for (const [key, length] of Object.entries(touchSize)) {
+      expect(length.value, key).toBeGreaterThan(skater[key as keyof typeof skater].value);
+    }
+  });
+
+  it('types at 16 px on any touch screen, and leaves a larger field its own size', () => {
+    expect(anyTouch).toMatch(/^@media \(pointer: coarse\) \{/);
+    expect(anyTouch).toContain(':is(input, textarea, select)');
+    const sizes = themeMaps.skater.light.fontSize;
+    for (const [key, length] of Object.entries(sizes)) {
+      const raised = anyTouch.includes(`--type-${key}: 1rem;`);
+      expect(raised, key).toBe(length.value < touchFieldType.value);
+    }
+  });
+
+  it('never reaches the console, whose sizes stay what they were', () => {
+    const selectors = [...css.matchAll(/^ {2}(:root[^{]*?)[,{ ]*$/gm)].map((m) => m[1] as string);
+    expect(selectors).toHaveLength(3);
+    for (const selector of selectors) expect(selector).toContain(':not([data-surface="admin"])');
+    // The rest of the sheet is the maps', and these are the console's own.
+    const maps = emitCss().replace(css, '');
+    expect(maps).not.toContain('pointer: coarse');
+    const { btn, 'btn-sm': sm, 'btn-xs': xs, 'btn-row': row } = themeMaps.admin.dark.size;
+    expect([btn, sm, xs, row]).toEqual([28, 24, 22, 18].map(rem));
   });
 });
 

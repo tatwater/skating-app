@@ -9,9 +9,11 @@ import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
   LABEL_DOT_RADIUS,
+  type LabelPlacement,
   labelPriority,
   labelSlug,
   MAX_LAKE_LABELS,
+  type Point,
   type RecentCount,
 } from '@/lib/lakeLabelLayout';
 
@@ -369,4 +371,110 @@ export function hitProperty(hits: readonly RenderedHit[], key: string): string |
     if (typeof value === 'string') return value;
   }
   return undefined;
+}
+
+// ── What a finger meant ───────────────────────────────────────────────────────────────────────
+
+/**
+ * How far off a target a finger may land and still mean it, px: half a 44 px touch target, so a
+ * pond drawn at any size is one.
+ */
+export const TOUCH_SLOP = 22;
+
+/** The distance from a point to a box, `0` inside it. */
+function toRect(p: Point, box: { left: number; top: number; right: number; bottom: number }) {
+  return Math.hypot(
+    Math.max(box.left - p.x, 0, p.x - box.right),
+    Math.max(box.top - p.y, 0, p.y - box.bottom),
+  );
+}
+
+/**
+ * The label whose words are at a point, or the nearest within `slop` of it. A label names a lake, so
+ * pressing the name opens it. Its dot isn't asked: the dot is on the water, which answers for
+ * itself.
+ */
+export function labelAt(
+  placed: ReadonlyMap<string, LabelPlacement>,
+  point: Point,
+  slop = 0,
+): string | undefined {
+  let best: string | undefined;
+  let bestDistance = slop;
+  for (const [id, { lockup }] of placed) {
+    const distance = toRect(point, lockup);
+    if (distance > bestDistance || (best !== undefined && distance === bestDistance)) continue;
+    best = id;
+    bestDistance = distance;
+  }
+  return best;
+}
+
+/** The point on a segment nearest `p`. */
+function onSegment(p: Point, a: Point, b: Point): Point {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : ((p.x - a.x) * dx + (p.y - a.y) * dy) / length;
+  const at = Math.min(Math.max(t, 0), 1);
+  return { x: a.x + at * dx, y: a.y + at * dy };
+}
+
+/**
+ * Of the water drawn around a press, the body whose shore is nearest it, within `slop`, and where
+ * on its shore. For a press that landed on none of them: one that landed on a lake is that lake's,
+ * whatever is nearby.
+ */
+export function nearestBody(
+  features: readonly {
+    properties?: Record<string, unknown> | null;
+    geometry: GeoJSON.Geometry;
+  }[],
+  project: (lngLat: [number, number]) => Point,
+  point: Point,
+  slop: number = TOUCH_SLOP,
+): { id: string; shore: Point } | undefined {
+  let best: { id: string; shore: Point } | undefined;
+  let bestDistance = slop;
+  for (const { properties, geometry } of features) {
+    const id = properties?._id;
+    if (typeof id !== 'string') continue;
+    const polygons =
+      geometry.type === 'Polygon'
+        ? [geometry.coordinates]
+        : geometry.type === 'MultiPolygon'
+          ? geometry.coordinates
+          : [];
+    for (const ring of polygons.flat()) {
+      const shore = ring.map(([lng, lat]) => project([lng as number, lat as number]));
+      for (let i = 1; i < shore.length; i++) {
+        const at = onSegment(point, shore[i - 1] as Point, shore[i] as Point);
+        const distance = Math.hypot(point.x - at.x, point.y - at.y);
+        if (distance <= bestDistance) {
+          best = { id, shore: at };
+          bestDistance = distance;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/** How often the way between a press and a shore is looked at, px. */
+const LOOK_EVERY = 4;
+
+/**
+ * Whether it's water all the way from a press to a shore: then the water pressed is that lake's, drawn
+ * a little wider than ours (the map rounds a pond off at a region's zoom). With land between, it's a
+ * lake of its own.
+ */
+export function waterBetween(press: Point, shore: Point, isWater: (at: Point) => boolean): boolean {
+  const steps = Math.ceil(Math.hypot(shore.x - press.x, shore.y - press.y) / LOOK_EVERY);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (!isWater({ x: press.x + t * (shore.x - press.x), y: press.y + t * (shore.y - press.y) })) {
+      return false;
+    }
+  }
+  return true;
 }

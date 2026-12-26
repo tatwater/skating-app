@@ -5,15 +5,16 @@ import { useAnalytics } from '@/lib/analytics';
 import { useChromeStore } from '@/stores/chromeStore';
 
 import { AvatarMenu } from './AvatarMenu';
-import { activeTopLevel, useNewReportHref } from './chrome';
+import { activeTopLevel } from './chrome';
 import { GlobalSearch } from './GlobalSearch';
 import { NotificationsMenu } from './NotificationsMenu';
 import { SkaterTopBarView } from './SkaterTopBarView';
+import { useNewReportHere } from './sheet/newReportHere';
 import { reportSheetLinkState } from './sheet/sheetHostModel';
 
 /**
  * The skater top bar, wired: the lit link follows the route, New report opens the sheet over the
- * current page (`?post=new`, D242), and a navigation closes whichever overlay was open — the back
+ * current page (`?post=new`, D242) on the lake that page is about, and a navigation closes whichever overlay was open — the back
  * button included.
  */
 export function SkaterTopBar() {
@@ -21,7 +22,7 @@ export function SkaterTopBar() {
   const { capture } = useAnalytics();
   const location = useRouterState({ select: (s) => s.location });
   const { pathname, searchStr } = location;
-  const newReportHref = useNewReportHref();
+  const newReportHref = useNewReportHere(pathname, searchStr);
 
   // A new page (not a new query on the same one) leaves no overlay hanging over it.
   const lastPath = useRef(pathname);
@@ -38,7 +39,7 @@ export function SkaterTopBar() {
       onNewReport={() => {
         // The door records itself, and says so in the state so the sheet's host doesn't count it again.
         capture('report_sheet_opened', { entry: 'top_bar' });
-        router.history.push(newReportHref(pathname, searchStr), reportSheetLinkState());
+        router.history.push(newReportHref, reportSheetLinkState());
       }}
       search={<GlobalSearch />}
       notifications={<NotificationsMenu />}

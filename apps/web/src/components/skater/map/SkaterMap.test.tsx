@@ -1,15 +1,17 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const theme = { resolvedTheme: 'light' as 'dark' | 'light' };
 vi.mock('@/components/theme-provider', () => ({ useTheme: () => theme }));
 
 let canvasMounts = 0;
+let webgl = true;
 vi.mock('./SkaterMapCanvas', async () => {
   const { useEffect } = await import('react');
   return {
     default: function FakeCanvas() {
       useEffect(() => {
+        if (!webgl) throw new Error('Failed to initialize WebGL');
         canvasMounts++;
       }, []);
       return <div data-testid="canvas" />;
@@ -55,6 +57,26 @@ describe('SkaterMap', () => {
       useSkaterMapStore.getState().declareMapSpec('view', exploreMapSpec());
     });
     expect(canvasMounts).toBe(1);
+  });
+
+  it('without WebGL, costs the page its map and nothing else, and can be tried again', async () => {
+    webgl = false;
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <>
+        <SkaterMap />
+        <p>the lake</p>
+      </>,
+    );
+    await act(async () => {
+      useSkaterMapStore.getState().declareMapSpec('view', exploreMapSpec());
+    });
+    expect(await screen.findByText(/The map couldn’t start/)).toBeInTheDocument();
+    expect(screen.getByText('the lake')).toBeInTheDocument();
+    webgl = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('canvas')).toBeInTheDocument();
+    logged.mockRestore();
   });
 
   it('keeps clicks and labels out of autocapture (D240), and sets the marks’ ground', () => {

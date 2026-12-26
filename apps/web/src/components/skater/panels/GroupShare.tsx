@@ -152,9 +152,13 @@ export function GroupShareView({
           loading={busy}
           disabled={full}
           onClick={onShare}
+          // The whole name is just above, in the facts: a long one is cut here, never run off a phone.
+          className="max-w-full shrink [&>[data-slot=label]]:min-w-0"
         >
           <FontAwesomeIcon icon={faPaperPlane} aria-hidden="true" />
-          {names.length === 1 ? `Share to ${names[0]}` : `Share to ${names.length} groups`}
+          <span className="truncate">
+            {names.length === 1 ? `Share to ${names[0]}` : `Share to ${names.length} groups`}
+          </span>
         </Button>
       }
       note={
@@ -192,14 +196,14 @@ function ShareBox({
         tone === 'lit' ? 'border-l-acc' : 'border-l-fg3',
       )}
     >
-      <div className="flex items-center justify-between gap-(--space-3)">
+      <div className="flex flex-wrap items-center justify-between gap-x-(--space-3) gap-y-(--space-1_5)">
         <h3 className="m-0 text-[0.625rem] leading-none font-medium tracking-head text-fg3 uppercase">
           {head}
         </h3>
         {corner !== undefined && (
           <span
             data-slot="group-share-corner"
-            className="font-(family-name:--family-mono) text-[0.6875rem] leading-none text-fg3"
+            className="font-(family-name:--family-mono) text-[0.6875rem] leading-none whitespace-nowrap text-fg3"
           >
             {corner}
           </span>
@@ -232,7 +236,7 @@ function ShareFacts({
         <span className="text-body text-fg">{groups.join(', ')}</span>
       </ShareFact>
       <ShareFact label="Replies go to">
-        <span className="ph-no-capture min-w-0 grow font-(family-name:--family-mono) text-assist text-fg">
+        <span className="ph-no-capture min-w-0 grow wrap-anywhere font-(family-name:--family-mono) text-assist text-fg">
           {replyTo ?? 'The address you sign in with'}
         </span>
         {change && (

@@ -137,6 +137,24 @@ export function takeReturnPath(owner: string | null, now: number = Date.now()): 
 }
 
 /**
+ * The page a signed-out visitor was going to, left where it is: what the sign-in card says is waiting
+ * for them. `null` for nothing, one gone stale, or one kept for a person whose session ended here
+ * (this browser may be in someone else's hands now).
+ */
+export function peekVisitorPath(now: number = Date.now()): string | null {
+  let raw: string | null = null;
+  try {
+    raw = storage()?.getItem(KEY) ?? null;
+  } catch {
+    return null;
+  }
+  const kept = read(raw);
+  if (kept === null || kept.owner !== null) return null;
+  if (kept.at > now || now - kept.at > RETURN_PATH_MAX_AGE_MS) return null;
+  return returnPathOf(kept.path);
+}
+
+/**
  * At sign-in: a page a signed-out visitor was going to becomes `owner`'s, and its half hour starts
  * again, so the way in (the steps a new account takes) doesn't eat it. A page someone else's is left
  * for `takeReturnPath` to refuse.

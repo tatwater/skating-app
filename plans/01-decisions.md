@@ -14705,3 +14705,24 @@ filed an error.
 **Cost:** those pages make one more round trip before their later reads start.
 
 **Related:** D3, D51, D88.
+
+## D507 — Everything a skater can see or do on a laptop, they can on a phone (B03)
+
+**Decided (2026-12-25, the founder's ruling, before the web app is advertised).** On every skater page, what
+a laptop shows or lets someone do is shown, reachable and doable below 768 px, by touch. Staff pages are not
+held to it.
+
+- **A phone may lay it out differently, never leave it out.** What it does leave out is named: the list of
+  lakes in view, which filters will replace; keyboard hints; and hover, whose words open by a tap instead.
+- **Back puts away what is open before it leaves the page**, and never leaves the site for a menu.
+- **New report fills in the lake being looked at**, at every width. A draft someone has begun is
+  never dropped for it: where that draft is about another lake, the page asks whether to keep writing it or
+  add this lake to it. On a phone it starts with search, then devices, then photos.
+- **A photo opens in the viewer**, at every width, on reports, hazards, feeds and launches.
+
+**Why:** most people will first open the app from a link on a phone, often outdoors, and marking a spot or
+drawing a hazard used to end in "on a wider screen".
+
+**Cost:** each new skater feature is designed and tested at both widths.
+
+**Related:** D40, D237, D238, [`phase-B03`](./phases/B03-skater-web.md) §8.10.

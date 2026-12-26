@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils';
  * - **Optical spacing (D234).** `bare` with a label *bleeds* (its padding is given back as negative
  *   margin, so its text lines up with bare text); `bare` icon buttons use an *expanded hit target*
  *   (the box is the glyph's square; the pointer area grows by the same token pair).
+ * - **A label wraps before it leaves the screen**, on the skater's narrow screens only
+ *   (`skater-narrow:`); the console and every wide window keep one line.
  * - **Loading reserves its size.** The label stays in place at zero opacity under the spinner, so
  *   nothing shifts and the accessible name survives.
  */
@@ -117,9 +119,39 @@ const buttonVariants = cva(
         className: 'text-kick leading-none font-semibold uppercase',
       },
       { variant: ['outline', 'primary', 'danger'], className: 'tracking-head' },
-      // Faced insets, in `em` so they track the label's own type step (D233).
-      { variant: FACED, size: 'default', className: 'px-[1.4em]' },
-      { variant: FACED, size: 'sm', className: 'px-[1em]' },
+      // Larger text or a zoomed page can make a label wider than the screen: it wraps then, and the
+      // face grows around it. A label that fits keeps its one line and its set height.
+      {
+        variant: FACED,
+        size: ['default', 'sm', 'xs', 'row'],
+        className:
+          'skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal',
+      },
+      // Firefox reads `min-height: fit-content` as none, so there the set height is the least one.
+      {
+        variant: FACED,
+        size: 'default',
+        className: 'skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn',
+      },
+      {
+        variant: FACED,
+        size: 'sm',
+        className: 'skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm',
+      },
+      {
+        variant: FACED,
+        size: 'xs',
+        className: 'skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-xs',
+      },
+      {
+        variant: FACED,
+        size: 'row',
+        className: 'skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-row',
+      },
+      // Faced insets, in `em` so they track the label's own type step (D233). Text at twice its size
+      // on a phone doubles them too: they stop at a share of the window, and the label gets the rest.
+      { variant: FACED, size: 'default', className: 'px-[min(1.4em,5vw)]' },
+      { variant: FACED, size: 'sm', className: 'px-[min(1em,5vw)]' },
       { variant: FACED, size: ['xs', 'row'], className: 'px-[0.8em]' },
       // A bare label bleeds: the box is content + the hit pad, given back as negative margin.
       {
@@ -177,6 +209,8 @@ function Button({
         data-slot="label"
         className={cn(
           'inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard',
+          // Where the words must wrap, a mark or an arrow beside them takes a line of its own.
+          variant !== 'bare' && 'skater-narrow:flex-wrap skater-narrow:justify-center',
           loading && 'opacity-0',
         )}
       >

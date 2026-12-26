@@ -215,7 +215,7 @@ type ToasterProps = {
   timeout?: number;
   /**
    * Where the dock sits. `rail` (the console): past the rail, over the status bar. `edge` (skater,
-   * which has neither): the gutter in from the bottom-left corner.
+   * which has neither): the gutter in from the bottom-left corner, or over a phone's tab bar.
    */
   placement?: 'rail' | 'edge';
   /** Draws the dock inside its positioned container instead of the window (a story's frame). */
@@ -286,8 +286,12 @@ function Toaster({
                   'w-[min(var(--size-sheet-sm),calc(100vw-var(--size-rail)-2*var(--gap-bar-x)))]',
                 ],
               !contained &&
-                placement === 'edge' &&
-                'bottom-gutter left-gutter w-[min(var(--size-sheet-sm),calc(100vw-2*var(--gap-gutter)))]',
+                placement === 'edge' && [
+                  'bottom-gutter left-gutter w-[min(var(--size-sheet-sm),calc(100vw-2*var(--gap-gutter)))]',
+                  // On a phone, a gap over the tab bar (`h-16`) and nearly the screen's width: over
+                  // the bar it would take the taps meant for New report.
+                  'max-md:bottom-[calc(4rem+var(--space-3))] max-md:left-(--space-4) max-md:w-[calc(100vw-2*var(--space-4))]',
+                ],
             )}
           >
             <ToastList timeout={timeout} stack={stack} draws={draws} />

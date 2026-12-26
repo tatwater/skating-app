@@ -9,6 +9,7 @@ import { type ReactNode, useEffect } from 'react';
 import { AppProviders } from '../components/AppProviders';
 import { AppToaster } from '../components/AppToaster';
 import { AuthGate } from '../components/AuthGate';
+import { BackClosesOverlays } from '../components/BackClosesOverlays';
 import { DevBanner } from '../components/DevBanner';
 import { PAGE_HEAD } from '../components/public/publicWords';
 import { RouteAnalytics } from '../components/RouteAnalytics';
@@ -80,16 +81,19 @@ function RootDocument({ children }: { children: ReactNode }) {
       </head>
       <body>
         {dev && <DevBanner />}
-        <AppProviders>
-          <RouteAnalytics />
-          <RoutePrefetch />
-          {/* The app's one dock: an answer reaches the viewer on any page, console or skater. Before
-              the gate, since a toast queued before the dock listens is lost, and effects run in this
-              order: the gate can have one to say in its first (`lib/signedOutHere`). It's drawn in a
-              portal, so its place here is no place on the page. */}
-          <AppToaster />
-          <AuthGate>{children}</AuthGate>
-        </AppProviders>
+        {/* Around everything that opens over a page, Clerk's "confirm it's you" included. */}
+        <BackClosesOverlays>
+          <AppProviders>
+            <RouteAnalytics />
+            <RoutePrefetch />
+            {/* The app's one dock: an answer reaches the viewer on any page, console or skater. Before
+                the gate, since a toast queued before the dock listens is lost, and effects run in this
+                order: the gate can have one to say in its first (`lib/signedOutHere`). It's drawn in a
+                portal, so its place here is no place on the page. */}
+            <AppToaster />
+            <AuthGate>{children}</AuthGate>
+          </AppProviders>
+        </BackClosesOverlays>
         <Scripts />
       </body>
     </html>

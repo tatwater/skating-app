@@ -213,10 +213,10 @@ export const WIDE = 'h-[2.625rem] w-full @max-[48rem]/entry:h-[2.875rem]';
 
 /**
  * The skater surface's solid-ink primary (`INK_PRIMARY`), and its inert look while it can't run
- * yet (`.btn.off`: the raised ground, a hairline, the faint ink) — the ink would otherwise hold
- * over the kit's disabled face, and a locked *Record acceptance* would look pressable.
+ * yet (`.btn.off`): the kit's raised ground with a hairline, and an ink a shade darker than the
+ * kit's, since a locked *Record acceptance* is read before it can be pressed.
  */
 export const ENTRY_PRIMARY = cn(
   INK_PRIMARY,
-  'data-disabled:bg-raise data-disabled:text-fg3 data-disabled:inset-ring data-disabled:inset-ring-line',
+  'data-disabled:text-fg3 data-disabled:inset-ring data-disabled:inset-ring-line',
 );

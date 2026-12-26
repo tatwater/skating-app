@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Section } from '../../kit/section-slug';
 import { must } from '../../kit/storyKit';
+import { StoryRouter } from '../panels/storyRouter';
 import { type Mode, SkaterPair } from '../storySupport';
 import {
   AccessAlertBox,
@@ -273,8 +274,8 @@ function AccessBody({ container, mode }: { container: HTMLElement | null; mode: 
                 <AccessPhotoStrip
                   name={card.name}
                   photos={[
-                    { id: 'a', thumbUrl: null },
-                    { id: 'b', thumbUrl: null },
+                    { id: 'a', thumbUrl: null, url: null, canRemove: false },
+                    { id: 'b', thumbUrl: null, url: null, canRemove: false },
                   ]}
                   uploading={false}
                   error={null}
@@ -310,9 +311,11 @@ export const GettingThere: Story = {
   render: () => (
     <SkaterPair height="118rem">
       {(mode, c) => (
-        <Frame tab="access">
-          <AccessBody container={c} mode={mode} />
-        </Frame>
+        <StoryRouter>
+          <Frame tab="access">
+            <AccessBody container={c} mode={mode} />
+          </Frame>
+        </StoryRouter>
       )}
     </SkaterPair>
   ),

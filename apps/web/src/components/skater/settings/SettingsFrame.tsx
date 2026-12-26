@@ -1,5 +1,10 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowRightFromBracket, faCircleInfo } from '@fortawesome/sharp-light-svg-icons';
+import {
+  faArrowLeft,
+  faArrowRightFromBracket,
+  faChevronRight,
+  faCircleInfo,
+} from '@fortawesome/sharp-light-svg-icons';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
@@ -7,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { navLinkProps } from '../chrome';
+import { PANE_TITLE } from './SettingsParts';
 import { type SettingsSection, visibleSections } from './sections';
 
 export interface SettingsPerson {
@@ -23,6 +29,10 @@ export interface SettingsPerson {
  * ↓ move between them (Home and End to the ends), Tab leaves the list for the section.
  * While a deletion is pending (D62) the profile section is gone (it was cleared) and the data
  * section carries the mark that brought you here.
+ *
+ * **On a phone the two halves are two pages**: `/settings` (`section: null`) is the list alone, and a
+ * section fills the screen under a way back to it. CSS splits them, so the server's first paint is
+ * right before anything knows the width.
  */
 export function SettingsFrame({
   section,
@@ -30,28 +40,36 @@ export function SettingsFrame({
   leaving = false,
   signOutOpen = false,
   onNavigate,
+  onBack,
   onSignOut,
   children,
 }: {
-  /** The section open, or `null` while the sign-out confirm holds the list's last row lit. */
-  section: SettingsSection;
+  /** The section open, or `null` on the list's own page (a phone's `/settings`). */
+  section: SettingsSection | null;
   person: SettingsPerson;
   leaving?: boolean;
   /** The sign-out confirm is up: its row is the lit one (7.15). */
   signOutOpen?: boolean;
   onNavigate: (href: string) => void;
+  /** The phone's way from a section back to the list; `/settings` when nothing better is given. */
+  onBack?: () => void;
   onSignOut: () => void;
   children: ReactNode;
 }) {
   const sections = visibleSections(leaving);
+  const list = section === null;
   return (
     <div
       data-slot="settings"
-      className="mx-auto flex w-full max-w-[61.5rem] gap-(--space-14) px-(--space-4) pt-(--space-8) pb-(--space-14)"
+      className="mx-auto flex w-full max-w-[61.5rem] gap-(--space-14) px-(--space-4) pt-(--space-8) pb-(--space-14) max-md:flex-col max-md:gap-(--space-5) max-md:pt-(--space-5) max-md:pb-(--space-8)"
     >
+      {list && <h1 className={cn(PANE_TITLE, 'md:hidden')}>Settings</h1>}
       <nav
         aria-label="Settings"
-        className="flex w-[15.5rem] flex-none flex-col gap-[0.125rem]"
+        className={cn(
+          'flex w-[15.5rem] flex-none flex-col gap-[0.125rem] max-md:w-full',
+          !list && 'max-md:hidden',
+        )}
         onKeyDown={rove}
       >
         <div className="mb-(--space-3) flex items-center gap-(--space-3) border-0 border-line border-b border-solid pb-(--space-5)">
@@ -94,6 +112,7 @@ export function SettingsFrame({
                       Pending
                     </Badge>
                   )}
+                  <OpensMark beside={leaving && s.key === 'data'} />
                 </NavRow>
               </li>
             );
@@ -107,6 +126,7 @@ export function SettingsFrame({
               icon={<FontAwesomeIcon icon={faCircleInfo} />}
             >
               About and licenses
+              <OpensMark />
             </NavRow>
           </li>
           <li>
@@ -122,15 +142,45 @@ export function SettingsFrame({
           </li>
         </ul>
       </nav>
-      <section aria-label="Section" className="flex w-[42.5rem] min-w-0 flex-col gap-(--space-8)">
+      <section
+        aria-label="Section"
+        className={cn(
+          'flex w-[42.5rem] min-w-0 flex-col gap-(--space-8) max-md:w-full max-md:gap-(--space-6)',
+          list && 'max-md:hidden',
+        )}
+      >
+        {!list && (
+          <a
+            {...navLinkProps('/settings', onBack ?? onNavigate)}
+            data-slot="settings-back"
+            data-attr="settings-back"
+            className="-my-(--space-2) flex h-11 items-center gap-(--space-2) self-start rounded-control pe-(--space-3) text-assist text-fg2 no-underline outline-none focus-visible:shadow-focus md:hidden lit:text-fg"
+          >
+            <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-[0.8125rem]" />
+            <span>
+              <span className="sr-only">Back to</span> Settings
+            </span>
+          </a>
+        )}
         {children}
       </section>
     </div>
   );
 }
 
+/** On the phone's list a row opens a page, so it says so; beside the pending mark it follows it. */
+function OpensMark({ beside = false }: { beside?: boolean }) {
+  return (
+    <FontAwesomeIcon
+      icon={faChevronRight}
+      aria-hidden="true"
+      className={cn('text-fg3! md:hidden', !beside && 'ml-auto')}
+    />
+  );
+}
+
 const ROW =
-  'relative flex h-[2.375rem] w-full cursor-pointer items-center gap-(--space-3) rounded-control border-0 bg-transparent px-(--space-3) text-left text-fg1 text-row no-underline outline-none transition-[background-color,color] duration-(--duration-fast) ease-standard focus-visible:shadow-focus [&_svg]:h-[0.875rem] [&_svg]:w-[0.875rem] [&_svg]:text-fg2 lit:bg-lift-08 lit:text-fg';
+  'relative flex h-[2.375rem] max-md:h-12 max-md:px-0 w-full cursor-pointer items-center gap-(--space-3) rounded-control border-0 bg-transparent px-(--space-3) text-left text-fg1 text-row no-underline outline-none transition-[background-color,color] duration-(--duration-fast) ease-standard focus-visible:shadow-focus [&_svg]:h-[0.875rem] [&_svg]:w-[0.875rem] [&_svg]:text-fg2 lit:bg-lift-08 lit:text-fg';
 const ON =
   'bg-raise text-fg before:absolute before:top-(--space-2) before:bottom-(--space-2) before:left-0 before:w-[0.125rem] before:bg-fg [&_svg]:text-fg';
 

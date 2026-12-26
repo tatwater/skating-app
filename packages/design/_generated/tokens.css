@@ -101,6 +101,7 @@
   --size-btn-xs: 1.75rem;
   --size-btn-sm: 1.875rem;
   --size-btn: 2.25rem;
+  --size-switch: 0.6875rem;
   --size-lane: 1.75rem;
   --size-td: 2.25rem;
   --size-avatar-sm: 1.375rem;
@@ -316,6 +317,7 @@
   --size-btn-xs: 1.375rem;
   --size-btn-sm: 1.5rem;
   --size-btn: 1.75rem;
+  --size-switch: 0.625rem;
   --size-lane: 1.75rem;
   --size-td: 2rem;
   --size-avatar-sm: 1rem;
@@ -772,6 +774,7 @@
   --size-btn-xs: 1.375rem;
   --size-btn-sm: 1.5rem;
   --size-btn: 1.75rem;
+  --size-switch: 0.625rem;
   --size-lane: 1.75rem;
   --size-td: 2rem;
   --size-avatar-sm: 1rem;
@@ -901,6 +904,7 @@
   --size-btn-xs: 1.375rem;
   --size-btn-sm: 1.5rem;
   --size-btn: 1.75rem;
+  --size-switch: 0.625rem;
   --size-lane: 1.75rem;
   --size-td: 2rem;
   --size-avatar-sm: 1rem;
@@ -1030,6 +1034,7 @@
   --size-btn-xs: 1.75rem;
   --size-btn-sm: 1.875rem;
   --size-btn: 2.25rem;
+  --size-switch: 0.6875rem;
   --size-lane: 1.75rem;
   --size-td: 2.25rem;
   --size-avatar-sm: 1.375rem;
@@ -1159,6 +1164,7 @@
   --size-btn-xs: 1.75rem;
   --size-btn-sm: 1.875rem;
   --size-btn: 2.25rem;
+  --size-switch: 0.6875rem;
   --size-lane: 1.75rem;
   --size-td: 2.25rem;
   --size-avatar-sm: 1.375rem;
@@ -1193,5 +1199,28 @@
     --duration-base: 0ms;
     --duration-slow: 0ms;
     --duration-lamp: 0ms;
+  }
+}
+
+@media (width < 48rem) and (pointer: coarse), (height < 31.25rem) and (pointer: coarse) {
+  :root:not([data-surface="admin"]),
+  :root:not([data-surface="admin"])[data-surface][data-mode] {
+    --size-btn-row: 2.25rem;
+    --size-btn-xs: 2.25rem;
+    --size-btn-sm: 2.5rem;
+    --size-btn: 2.75rem;
+    --size-switch: 1rem;
+  }
+}
+
+@media (pointer: coarse) {
+  :root:not([data-surface="admin"]) :is(input, textarea, select) {
+    --type-rail: 1rem;
+    --type-kick: 1rem;
+    --type-mono-sm: 1rem;
+    --type-assist: 1rem;
+    --type-row: 1rem;
+    --type-body: 1rem;
+    --type-logo: 1rem;
   }
 }

@@ -268,7 +268,7 @@ describe('InstrumentPane (5.1)', () => {
     act(() => h.pick?.({ lat: 43.61, lng: -72.15 }));
     expect(onPickShore).toHaveBeenCalledWith({ lat: 43.61, lng: -72.15 });
     const onPlace = vi.fn();
-    act(() => mode.set({ kind: 'place', photoId: 'ph', onPlace }));
+    act(() => mode.set({ kind: 'place', photoId: 'ph', reportId: 'r1', onPlace }));
     expect(screen.getByText('Where was this photo taken?')).toBeInTheDocument();
     act(() => h.pick?.({ lat: 43.62, lng: -72.15 }));
     expect(onPlace).toHaveBeenCalled();

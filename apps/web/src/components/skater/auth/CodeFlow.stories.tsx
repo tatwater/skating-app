@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expectNoSidewaysScroll } from '../../kit/storyKit';
 import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
 import { SkaterPair } from '../storySupport';
 import { ChipLink } from './ChipLink';
@@ -103,8 +104,9 @@ export const SignInCode: Story = {
 };
 
 /**
- * 8.3 — the wrong code. Enter submits a full code; the refusal is amber under the slots, focus
- * comes back to them, the primary stays off until the code changes, and a new code can be sent now.
+ * 8.3 — the wrong code. The sixth digit sends it; the refusal is amber under the slots, focus
+ * comes back to the first of them, the primary stays off until the code changes, and a new code can be
+ * sent now. Typing the next code there starts it afresh, and it goes by itself too.
  */
 export const SignInWrongCode: Story = {
   globals: stageGlobals('dark'),
@@ -112,12 +114,29 @@ export const SignInWrongCode: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await toCodeStep(canvasElement);
-    await userEvent.keyboard('419207'.replace('207', '200'));
-    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('419200');
     await expect(await c.findByRole('alert')).toHaveTextContent('That code doesn’t match');
-    await waitFor(() => expect(firstSlot(canvasElement)).toHaveFocus());
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Code' })).toHaveFocus());
     await expect(c.getByRole('button', { name: 'Sign in' })).toBeDisabled();
     await expect(c.getByRole('button', { name: 'Send a new code' })).toBeEnabled();
+  },
+};
+
+/** The next code typed over a refused one, in a real browser's slots: sent, and the card signing in. */
+export const SignInSecondCode: Story = {
+  globals: stageGlobals('dark'),
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await toCodeStep(canvasElement);
+    await userEvent.keyboard('419200');
+    await c.findByRole('alert');
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Code' })).toHaveFocus());
+    await userEvent.keyboard('419207');
+    await waitFor(() =>
+      expect(c.getByRole('button', { name: 'Sign in' })).toHaveAttribute('aria-busy', 'true'),
+    );
+    await expect(c.queryByRole('alert')).toBeNull();
   },
 };
 
@@ -322,6 +341,29 @@ export const SignInLastUsedBetween: Story = {
 export const SignInLastUsedBetweenLight: Story = {
   ...SignInLastUsedBetween,
   globals: stageGlobals('light'),
+};
+
+/** Someone a shared report sent here, on the narrowest phone: what's waiting for them, first. */
+export const SignInFromALink: Story = {
+  globals: stageGlobals('light'),
+  args: { phone: fakePhoneClient(), methods: fakeAuthMethods(), goingTo: 'report' },
+  render: (args) => (
+    <div data-slot="phone" className="w-[20rem]">
+      <SystemStage corner={about} home={<a href="#story" />}>
+        <CodeFlow {...args} />
+      </SystemStage>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByText('Sign in or create an account to see this report.')).toBeVisible();
+    // The logo, home, a thumb tall.
+    const home = c.getByRole('link', { name: /^Gli/ }).getBoundingClientRect();
+    await expect(home.height).toBeGreaterThanOrEqual(44);
+    await expectNoSidewaysScroll(
+      canvasElement.querySelector<HTMLElement>('[data-slot="phone"]') as HTMLElement,
+    );
+  },
 };
 
 /** The code step's variants, each at a narrow phone, a common phone, and a desktop's card. */

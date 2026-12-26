@@ -2,7 +2,7 @@ import { render } from '@testing-library/react';
 import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MapHoverPlate, plateFlip } from './map-controls';
+import { MapHoverPlate, plateFlip, platePlace } from './map-controls';
 
 /**
  * The hover plate stays inside its pane: it flips to its point's left past the right edge (when the
@@ -45,6 +45,75 @@ describe('plateFlip', () => {
     expect(
       plateFlip({ x: 280, y: 0 }, { width: 160, height: 40 }, { width: 0, height: 0 }, 12),
     ).toEqual({ x: false, y: false });
+  });
+});
+
+describe('platePlace', () => {
+  /** Where the plate lands, as a box in its pane. */
+  const box = (
+    at: { x: number; y: number },
+    plate: { width: number; height: number },
+    pane: { width: number; height: number },
+    boxes: Parameters<typeof platePlace>[4] = [],
+  ) => {
+    const { flip, dx, dy } = platePlace(at, plate, pane, 12, boxes);
+    const left = (flip.x ? at.x - 12 - plate.width : at.x + 12) + dx;
+    const top = (flip.y ? at.y + 12 : at.y - 12 - plate.height) + dy;
+    return { left, top, right: left + plate.width, bottom: top + plate.height };
+  };
+
+  it('keeps a plate that fits its pane inside it, wherever its point is', () => {
+    const wide = fc.integer({ min: 300, max: 900 });
+    fc.assert(
+      fc.property(
+        wide,
+        wide,
+        fc.nat(100),
+        fc.nat(100),
+        fc.integer({ min: 40, max: 280 }),
+        (w, h, x, y, plate) => {
+          const at = { x: (x / 100) * w, y: (y / 100) * h };
+          const put = box(at, { width: plate, height: 60 }, { width: w, height: h });
+          expect(put.left).toBeGreaterThanOrEqual(0);
+          expect(put.right).toBeLessThanOrEqual(w + 0.5);
+          expect(put.top).toBeGreaterThanOrEqual(-0.5);
+          expect(put.bottom).toBeLessThanOrEqual(h + 0.5);
+          // And never over the point it's for.
+          expect(put.top > at.y || put.bottom < at.y).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it('moves nothing that already fits', () => {
+    expect(
+      platePlace({ x: 40, y: 200 }, { width: 120, height: 40 }, { width: 390, height: 400 }, 12),
+    ).toEqual({
+      flip: { x: false, y: false },
+      dx: 0,
+      dy: 0,
+    });
+  });
+
+  it('keeps off the zoom pair at the right, and lifts off the key at the foot', () => {
+    const pane = { width: 390, height: 344 };
+    const dock = { left: 330, top: 16, right: 374, bottom: 158 };
+    const key = { left: 16, top: 232, right: 218, bottom: 296 };
+    const plate = { width: 250, height: 67 };
+    // Too wide for either side of its pin: in against the buttons.
+    expect(box({ x: 160, y: 124 }, plate, pane, [dock, key])).toMatchObject({ left: 72, top: 45 });
+    // Flipped to the left of a pin low at the right, it would lie across the key.
+    expect(box({ x: 277, y: 262 }, plate, pane, [dock, key]).bottom).toBe(224);
+  });
+
+  it('moves nothing in a pane with no size', () => {
+    expect(
+      platePlace({ x: 9, y: 9 }, { width: 100, height: 40 }, { width: 0, height: 0 }, 12),
+    ).toEqual({
+      flip: { x: false, y: false },
+      dx: 0,
+      dy: 0,
+    });
   });
 });
 

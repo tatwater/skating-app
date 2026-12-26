@@ -27,7 +27,7 @@ export interface PickedLake {
  *
  * What it finds is in the flow, under the field. From the second letter it holds the height of a full
  * list, so the card grows once and then stays put while the author types, however many match; and it
- * brings itself into view then, since it opens at the foot of the page.
+ * brings itself into view then, since on a laptop it opens at the foot of the page.
  */
 export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
   const [text, setText] = useState('');

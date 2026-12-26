@@ -101,6 +101,7 @@
   --spacing-btn-xs: var(--size-btn-xs);
   --spacing-btn-sm: var(--size-btn-sm);
   --spacing-btn: var(--size-btn);
+  --spacing-switch: var(--size-switch);
   --spacing-lane: var(--size-lane);
   --spacing-td: var(--size-td);
   --spacing-avatar-sm: var(--size-avatar-sm);

@@ -42,10 +42,8 @@ export function WeatherBand({
   fractionOf: (ms: number) => number;
   dim?: boolean;
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
-  const [correcting, setCorrecting] = useState(false);
   const cells = weatherCells(windowHours, timeZone, sun);
   const summary = weatherRunSummary(cells);
-  const corrected = report.sheet.scalars.conditions;
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
   const HOUR = 3600_000;
 
@@ -64,21 +62,22 @@ export function WeatherBand({
       <div className={cn('flex h-10 items-center px-4', dim && 'sheet-dim')}>
         <Eyebrow>Weather</Eyebrow>
         <span className="ml-3 text-foreground-muted text-xs">
-          {hours === null ? 'Reading the archive…' : 'No archived weather for these hours yet.'}
+          {hours === null ? READING_ARCHIVE : NO_ARCHIVE}
         </span>
       </div>
     );
   }
   return (
     <div className={cn('flex flex-col', dim && 'sheet-dim')}>
-      <ul className="relative mx-9 h-[92px] list-none p-0">
+      {/* A tablet's ruler is too short to stand the cards under their hours: there they're a row. */}
+      <ul className="relative mx-9 h-[92px] list-none p-0 max-lg:mx-4 max-lg:flex max-lg:overflow-x-auto">
         {cells.map((cell) => {
           const left = fractionOf(cell.startMs) * 100;
           const right = fractionOf(cell.startMs + HOUR) * 100;
           return (
             <li
               key={cell.startMs}
-              className="absolute top-1 flex h-[84px] min-w-14 flex-col items-center justify-center gap-0.5 border-border border-y border-l px-1 last:border-r"
+              className="absolute top-1 flex h-[84px] min-w-14 flex-col items-center justify-center gap-0.5 border-border border-y border-l px-1 last:border-r max-lg:static max-lg:mt-1 max-lg:flex-1"
               style={{ left: `${left}%`, width: `${Math.max(right - left, 4)}%` }}
               aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperatureF}°F${
                 cell.windMph !== undefined
@@ -99,25 +98,75 @@ export function WeatherBand({
           );
         })}
       </ul>
-      <div className="flex h-8 items-center gap-3 border-border border-t px-4 font-mono text-[10.5px]">
+      <WeatherOut
+        summary={summary}
+        at={at}
+        report={report}
+        dispatch={dispatch}
+        className="border-border border-t"
+        inset="px-4"
+      />
+    </div>
+  );
+}
+
+/**
+ * What the weather did over the skate, in one line, and *Correct it* with the form under it: the
+ * band's foot beside the sheet, and all of the band there is on a phone. It wraps where the pane is
+ * narrower than the line, so the way to correct it is never off the edge.
+ */
+function WeatherOut({
+  summary,
+  at,
+  report,
+  dispatch,
+  className,
+  inset,
+}: {
+  summary: NonNullable<ReturnType<typeof weatherRunSummary>>;
+  /** The hour they came off, which a correction starts from. */
+  at: WindowHour | null;
+  className?: string;
+  /** The side room of the line and of the form, where the pane gives none. */
+  inset?: string;
+} & Pick<SectionProps, 'report' | 'dispatch'>) {
+  const [correcting, setCorrecting] = useState(false);
+  const corrected = report.sheet.scalars.conditions;
+  return (
+    <div data-slot="weather-out" className={className}>
+      <div
+        className={cn(
+          'flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 py-1 font-mono text-[10.5px] in-data-phone:text-mono-sm',
+          inset,
+        )}
+      >
         <span className="text-foreground-muted uppercase tracking-[0.1em]">While you were out</span>
-        <span className="text-foreground text-[11px]">{summary.temperature}</span>
-        {summary.wind ? <span className="text-foreground text-[11px]">{summary.wind}</span> : null}
-        <span className="text-foreground text-[11px]">{summary.sky}</span>
+        <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
+          {summary.temperature}
+        </span>
+        {summary.wind ? (
+          <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
+            {summary.wind}
+          </span>
+        ) : null}
+        <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
+          {summary.sky}
+        </span>
         {corrected !== undefined && corrected.source !== 'openmeteo' ? (
           <span className="text-foreground-muted">· corrected</span>
         ) : null}
-        <span className="flex-1" />
+        <span className="flex-1 in-data-phone:hidden" />
         <button
           type="button"
-          className="text-foreground-muted hover:text-foreground hover:underline"
+          data-attr="weather-correct"
+          className="text-foreground-muted hover:text-foreground hover:underline in-data-phone:min-h-9 in-data-phone:underline"
           onClick={() => setCorrecting((c) => !c)}
         >
           {correcting ? 'Close' : 'Not what you saw? Correct it'}
         </button>
       </div>
       {correcting ? (
-        <div className="border-border border-t px-4 py-3">
+        <div className={cn('border-border border-t py-3', inset)}>
           <WeatherCorrection
             initial={
               corrected ??
@@ -131,3 +180,40 @@ export function WeatherBand({
     </div>
   );
 }
+
+/**
+ * The band on a phone: the line alone. Its hour cards sit under the day's ruler by their hours, and
+ * there is no ruler there; the line says the same skate's weather, and corrects it the same way.
+ */
+export function PhoneWeather({
+  hours,
+  windowHours,
+  endMs,
+  timeZone,
+  sun,
+  report,
+  dispatch,
+}: {
+  hours: WindowHour[] | null;
+  windowHours: readonly WindowHour[];
+  endMs: number | undefined;
+  timeZone: string;
+  sun: SunTimes | null;
+} & Pick<SectionProps, 'report' | 'dispatch'>) {
+  const summary = weatherRunSummary(weatherCells(windowHours, timeZone, sun));
+  // Until a time is set the line beside the lake already says so, and there is no hour to read.
+  if (endMs === undefined) return null;
+  if (hours === null || summary === null) {
+    return (
+      <p data-slot="weather-out" className="m-0 text-assist text-fg3">
+        {hours === null ? READING_ARCHIVE : NO_ARCHIVE}
+      </p>
+    );
+  }
+  return (
+    <WeatherOut summary={summary} at={hourAt(hours, endMs)} report={report} dispatch={dispatch} />
+  );
+}
+
+const READING_ARCHIVE = 'Reading the archive…';
+const NO_ARCHIVE = 'No archived weather for these hours yet.';

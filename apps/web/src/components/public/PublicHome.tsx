@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 
 import { buttonVariants } from '../kit/button';
-import { type Navigate, PROSE, PublicFrame, PublicLink } from './PublicFrame';
+import { type Navigate, PROSE, PublicFrame, PublicLink, WAY_IN } from './PublicFrame';
 import { HOME } from './publicWords';
 
 /**
@@ -36,11 +36,7 @@ export function PublicHome({ onNavigate }: { onNavigate?: Navigate }) {
         </div>
         <p className={cn(PROSE, 'text-fg2')}>{HOME.volunteer}</p>
         <div className="mt-(--space-3) flex flex-wrap gap-(--space-2)">
-          <PublicLink
-            href="/sign-up"
-            onNavigate={onNavigate}
-            className={buttonVariants({ variant: 'primary' })}
-          >
+          <PublicLink href="/sign-up" onNavigate={onNavigate} className={WAY_IN}>
             {HOME.signUp}
           </PublicLink>
           <PublicLink href="/sign-in" onNavigate={onNavigate} className={buttonVariants()}>

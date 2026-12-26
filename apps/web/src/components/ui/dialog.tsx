@@ -2,11 +2,13 @@ import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import type * as React from 'react';
+import { useOverlayBack } from '@/components/kit/overlay-back';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-function Dialog({ ...props }: DialogPrimitive.Root.Props) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+function Dialog(props: DialogPrimitive.Root.Props) {
+  const { root, scope } = useOverlayBack(props);
+  return scope(<DialogPrimitive.Root data-slot="dialog" {...root} />);
 }
 
 function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {

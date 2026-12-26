@@ -6,7 +6,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // Both with their extension: Vite's native config loader is Node itself, which resolves no
 // extensionless import (`src/test/configImports.test.ts`).
 import { alias, storybookPlugins } from './.storybook/vite.config.ts';
-import { parkPointer } from './src/test/pointer.commands.ts';
+import { finger, parkPointer, touchScreen } from './src/test/pointer.commands.ts';
 import { swipe } from './src/test/swipe.commands.ts';
 
 /**
@@ -160,7 +160,7 @@ export default defineConfig({
             enabled: true,
             headless: true,
             provider: playwright(),
-            commands: { parkPointer, swipe },
+            commands: { finger, parkPointer, swipe, touchScreen },
             instances: [{ browser: 'chromium' }],
           },
         },

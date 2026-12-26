@@ -1,7 +1,12 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faComment, faThumbsUp } from '@fortawesome/sharp-light-svg-icons';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { buildFeedCardView, type FeedCardData, type FeedCardView } from '@skating/core';
+import {
+  buildFeedCardView,
+  type FeedCardData,
+  type FeedCardView,
+  waterBodyDisplayName,
+} from '@skating/core';
 
 import { cn } from '@/lib/utils';
 
@@ -12,7 +17,7 @@ import { PersonName } from '../../PersonName';
 import { navLinkProps } from '../chrome';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { panelTriggerProps } from '../panels/panelNavigation';
-import { whenLabel } from '../panels/panelTime';
+import { skateWhen, whenLabel } from '../panels/panelTime';
 import { Chips, ClaimBadges } from './ReportChips';
 
 /**
@@ -38,8 +43,8 @@ export interface ReportCardProps {
   onOpen: () => void;
   /**
    * `row`: a list's row — the face and name, then where (the lake's Reports tab, a profile).
-   * `block`: a report inside a post (`FeedCard`) — the panel ground, the lake's silhouette and the
-   * hours, the author only when `showAuthor`.
+   * `block`: a report inside a post (`FeedCard`) — the panel ground, the lake's silhouette, the day
+   * and the hours, the author only when `showAuthor`.
    */
   variant?: 'row' | 'block';
   /** The author's face and name. A block inside a post leaves them to the post's head. */
@@ -51,6 +56,11 @@ export interface ReportCardProps {
    * block leaves it out. Otherwise a card without its author says *Recorded on …* itself.
    */
   creditShown?: boolean;
+  /**
+   * The instant whose day the post's head already says: a block skated that same day gives only its
+   * hours. A list's own heading never counts, since even its "Today" is the last 24 hours.
+   */
+  dayShown?: number;
   /** The words the row quotes — the post's body or the report's notes — clamped to three lines. */
   excerpt?: string;
   /** The public counts for the row's foot, when the list carries them. */
@@ -74,6 +84,7 @@ export function ReportCard({
   showAuthor = variant === 'row',
   hideBody = false,
   creditShown = false,
+  dayShown,
   excerpt,
   helpfulCount,
   commentCount,
@@ -82,7 +93,11 @@ export function ReportCard({
   selected = false,
   last = false,
 }: ReportCardProps) {
-  const card = buildFeedCardView(report, now);
+  // A pond nobody named still gets a heading.
+  const card = buildFeedCardView(
+    { ...report, bodyName: waterBodyDisplayName(report.bodyName) },
+    now,
+  );
   const link = navLinkProps(href, () => onOpen());
   // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
@@ -132,6 +147,8 @@ export function ReportCard({
         <BlockBody
           card={card}
           report={report}
+          now={now}
+          dayShown={dayShown}
           showAuthor={showAuthor}
           hideBody={hideBody}
           credit={creditShown ? undefined : report.silhouette?.pathCredit}
@@ -222,10 +239,7 @@ function RowBody({
             <span className="truncate">{card.locationPrimary}</span>
           </span>
         )}
-        <span className="ml-auto font-(family-name:--family-mono) text-[0.71875rem] font-medium whitespace-nowrap text-fg2">
-          {whenLabel(card.skateEndTime, now)}
-          {card.edited ? ' · edited' : ''}
-        </span>
+        <Corner words={`${whenLabel(card.skateEndTime, now)}${card.edited ? ' · edited' : ''}`} />
       </span>
       {(where.length > 0 || card.isHikeIn || ownCredit) && (
         <span className="flex items-center gap-(--space-2) text-assist text-fg2">
@@ -262,12 +276,16 @@ function RowBody({
 function BlockBody({
   card,
   report,
+  now,
+  dayShown,
   showAuthor,
   hideBody,
   credit,
 }: {
   card: FeedCardView;
   report: FeedCardData;
+  now: number;
+  dayShown: number | undefined;
   showAuthor: boolean;
   hideBody: boolean;
   /** The device to name, unless the post's head names it already. */
@@ -280,10 +298,15 @@ function BlockBody({
       : report.observedFrom === 'shore'
         ? 'Watched from shore'
         : null;
+  const { skateStartTime: start, skateEndTime: end } = report;
+  const when = skateWhen({ start, end }, now);
+  // One that ran past midnight says its two days whatever the head says.
+  const dayKnown = dayShown !== undefined && when.day === skateWhen({ end: dayShown }, now).day;
   return (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-(--space-2_5)">
-        <span className="flex items-baseline gap-(--space-2)">
+        {/* The finer place drops under the lake's name before either is squeezed to a sliver. */}
+        <span className="flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1)">
           {card.isFavorite && <FavoriteStar />}
           <b className="font-semibold text-fg">{card.locationPrimary}</b>
           {secondary !== null && <span className="text-assist text-fg2">{secondary}</span>}
@@ -294,9 +317,13 @@ function BlockBody({
           )}
         </span>
         {showAuthor ? (
-          <span className="flex items-center gap-(--space-2) text-assist text-fg2">
+          <span className="flex items-center gap-(--space-2) text-assist text-fg2 max-xl:flex-col max-xl:items-start max-xl:gap-(--space-1_5)">
             <Byline card={card} credit={credit} compact />
-            {card.durationLabel !== null && <span>· on the ice {card.durationLabel}</span>}
+            {card.durationLabel !== null && (
+              <span className="max-xl:first-letter:uppercase">
+                <span className="max-xl:hidden">· </span>on the ice {card.durationLabel}
+              </span>
+            )}
           </span>
         ) : (
           // One run of text, as the row's place line: a narrow column wraps it, never clips it.
@@ -309,29 +336,50 @@ function BlockBody({
         <ClaimBadges claims={card} />
         <Chips values={card.chips.slice(0, MAX_CHIPS)} />
       </span>
-      <span className="flex w-[5.5rem] shrink-0 flex-col items-center gap-(--space-1_5)">
+      <span className="flex w-[6.5rem] shrink-0 flex-col items-center gap-(--space-1_5)">
         {report.silhouette !== undefined && <BodySilhouette data={report.silhouette} size={64} />}
-        <span className="font-(family-name:--family-mono) text-[0.65625rem] font-medium whitespace-nowrap text-fg3">
-          {hoursLabel(card.skateEndTime, report.skateStartTime)}
+        <span
+          data-slot="report-when"
+          className="flex flex-col items-center gap-(--space-1) text-center font-(family-name:--family-mono) text-[0.65625rem] font-medium whitespace-nowrap text-fg3"
+        >
+          {!dayKnown && <Range words={when.day} className="text-fg2" />}
+          <Range words={when.hours} />
         </span>
       </span>
     </>
   );
 }
 
+/**
+ * When, across from a name. Beside a long one it takes a second line, between its parts, so an old
+ * date's year is never read at the cost of whose report it is.
+ */
+export function Corner({ words }: { words: string }) {
+  return (
+    <span
+      data-slot="report-corner"
+      className="ml-auto shrink-[99999] text-right font-(family-name:--family-mono) text-[0.71875rem] font-medium text-fg2"
+    >
+      {words.replaceAll(' ', '\u00a0').replaceAll('\u00a0·', ' ·')}
+    </span>
+  );
+}
+
+/** Hours across noon, or two days, are too wide for one line: they break after the dash. */
+function Range({ words, className }: { words: string; className?: string }) {
+  return (
+    <span className={cn('whitespace-normal', className)}>
+      {words.split(/(?<=–)/).map((part) => (
+        <span key={part} className="inline-block whitespace-nowrap">
+          {part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** A card shows at most this many chips; the open report has them all. */
 const MAX_CHIPS = 4;
-
-/** "9:30–11:30", or "11:40" when the start wasn't given. The day is the list's. */
-export function hoursLabel(end: number, start?: number): string {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-  const bare = (ms: number) => fmt.format(ms).replace(/\s?[AP]M$/, '');
-  return start !== undefined && start < end ? `${bare(start)}–${bare(end)}` : bare(end);
-}
 
 function FavoriteStar() {
   return (
@@ -350,7 +398,8 @@ function HikeIn() {
   );
 }
 
-export function Thumbs({ urls, className }: { urls: readonly string[]; className?: string }) {
+/** A row's photos, as a hint of what's in it: the row is one link, and its report opens them. */
+function Thumbs({ urls, className }: { urls: readonly string[]; className?: string }) {
   if (urls.length === 0) return null;
   return (
     <span data-slot="report-thumbs" className="flex gap-(--space-1_5) overflow-hidden">

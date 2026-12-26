@@ -43,7 +43,7 @@ function clock(ms: number): string {
 /**
  * The `photoTileMenu` slot (5.19/5.20): a photo tile's corner mark opens *This photo is from* — a
  * row per Report, numbered as its tab, with its times — then *Place it on the lake* (the instrument
- * takes the click; a placed photo moves the same way), *Take it off the map* for a placed one (it
+ * takes the click, or on a phone the map opened over the sheet; a placed photo moves the same way), *Take it off the map* for a placed one (it
  * stays on the Report, unplaced, and nothing automatic places it again), *This is a hazard…* (the
  * hazard sheet stacks over the report with this photo in it; filed, the photo goes with the hazard
  * and leaves the report), and *Leave it out*. The Post model has no cover photo, so there is no
@@ -52,7 +52,7 @@ function clock(ms: number): string {
 export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotProps) {
   const post = useSheet();
   const outlines = useBodyOutlines();
-  const { setMode, instrument } = useConsoleMode();
+  const { setMode } = useConsoleMode();
   const container = useSheetContainer();
   const { capture } = useAnalytics();
   const [hazard, setHazard] = useState<{
@@ -67,19 +67,22 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
 
   const moveTo = (to: string) =>
     updateSheet((p) => movePhotoToReport(p, photo.id, to, sheetCandidates(p, outlines)));
+  // Off the map, kept on the Report: the person's call, which nothing automatic undoes.
+  const takeOff = () => updateSheet((p) => unplacePhotoByHand(p, photo.id));
   const place = () => {
     if (reportId === null) return;
     setMode({
       kind: 'place',
       photoId: photo.id,
+      reportId,
+      ...(photo.placeOnMap && photo.coord !== undefined ? { placed: { coord: photo.coord } } : {}),
+      onClear: takeOff,
       onPlace: (coord) => {
         updateSheet((p) => placePhotoByHand(p, photo.id, coord));
         setMode(null);
       },
     });
   };
-  // Off the map, kept on the Report: the person's call, which nothing automatic undoes.
-  const takeOff = () => updateSheet((p) => unplacePhotoByHand(p, photo.id));
   const leaveOut = () => {
     updateSheet((p) => dropPhoto(p, photo.id));
     releaseIfDropped(photo.id);
@@ -101,7 +104,8 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
           data-attr="photo-tile-menu"
           aria-label="This photo’s lake and options"
           render={<button type="button" />}
-          className="absolute top-0 left-0 flex size-6 cursor-pointer items-start justify-start border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus"
+          // A finger gets the whole tile: the corner mark is too small to press.
+          className="absolute top-0 left-0 flex size-6 cursor-pointer items-start justify-start border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus pointer-coarse:size-full in-data-phone:size-full"
         >
           {trigger}
         </DropdownMenuTrigger>
@@ -142,19 +146,11 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
           <DropdownMenuSeparator />
           <DropdownMenuItem
             data-attr="photo-tile-place"
-            // Placing is a click on the instrument; a phone's sheet has none (row 9).
-            disabled={reportId === null || lake === undefined || !instrument}
+            disabled={reportId === null || lake === undefined}
             icon={<FontAwesomeIcon icon={faLocationCrosshairs} />}
             onClick={place}
           >
-            {instrument ? (
-              'Place it on the lake'
-            ) : (
-              <span className="flex flex-col">
-                Place it on the lake
-                <span className="text-assist text-fg3">On a wider screen</span>
-              </span>
-            )}
+            Place it on the lake
           </DropdownMenuItem>
           {photo.placeOnMap && reportId !== null ? (
             <DropdownMenuItem

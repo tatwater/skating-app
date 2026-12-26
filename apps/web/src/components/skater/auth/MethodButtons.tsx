@@ -16,6 +16,9 @@ import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
  *   rising 0.25rem above the edge. The kit's focus ring reaches 4px out from a button; in the cards'
  *   0.625rem gap the badge is 0.375rem clear of the button above and 2px clear of its ring. Its foot
  *   ends 0.625rem into the button, above the words.
+ * - **On a phone it rises 0.125rem further**, and the gap grows to hold it: the words there run right
+ *   under the badge, where a wide card leaves them well to its left. Read off
+ *   the methods' own width (`@container/methods`), so the card's one wide button is untouched.
  * - **Its inset.** 0.75rem from the right edge: clear of the corner's radius and its dots.
  * - **Its ground.** The card's own, with the kit's outline hairline and ink, so it reads the same
  *   across the edge, on an outline button and on the filled primary alike.
@@ -41,7 +44,7 @@ export function MarkedWords({ lastUsed, children }: { lastUsed: boolean; childre
           aria-hidden="true"
           variant="outline"
           data-slot="last-used"
-          className="pointer-events-none absolute -top-[0.25rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled"
+          className="pointer-events-none absolute -top-[0.25rem] @max-[21rem]/methods:-top-[0.375rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled"
         >
           Last used
         </Badge>
@@ -81,7 +84,10 @@ export function MethodButton({
       disabled={disabled}
       onClick={onClick}
       data-attr={dataAttr}
-      className="h-[2.625rem] w-full"
+      // A press made before the page was ready marks the button (`earlyPress`), which React would
+      // otherwise call a mismatch as it takes the page over.
+      suppressHydrationWarning
+      className="h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12"
     >
       {mark}
       <MarkedWords lastUsed={lastUsed}>{children}</MarkedWords>
@@ -118,33 +124,35 @@ export function OtherMethods({
 }) {
   const waiting = disabled || busy !== null;
   return (
-    <div data-slot="other-methods" className="flex flex-col gap-[0.625rem]">
-      {social &&
-        SOCIAL_PROVIDERS.map((provider) => (
+    <div data-slot="other-methods" className="@container/methods">
+      <div className="flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]">
+        {social &&
+          SOCIAL_PROVIDERS.map((provider) => (
+            <MethodButton
+              key={provider.id}
+              mark={provider.mark}
+              loading={busy === provider.id}
+              disabled={waiting}
+              onClick={() => social(provider.id)}
+              dataAttr={`${mode}-${provider.id}`}
+              lastUsed={lastUsed === provider.id}
+            >
+              {provider.words[mode]}
+            </MethodButton>
+          ))}
+        {passkey && (
           <MethodButton
-            key={provider.id}
-            mark={provider.mark}
-            loading={busy === provider.id}
+            mark={<FontAwesomeIcon icon={faKey} aria-hidden="true" />}
+            loading={busy === 'passkey'}
             disabled={waiting}
-            onClick={() => social(provider.id)}
-            dataAttr={`${mode}-${provider.id}`}
-            lastUsed={lastUsed === provider.id}
+            onClick={passkey}
+            dataAttr="sign-in-passkey"
+            lastUsed={lastUsed === 'passkey'}
           >
-            {provider.words[mode]}
+            Sign in with a passkey
           </MethodButton>
-        ))}
-      {passkey && (
-        <MethodButton
-          mark={<FontAwesomeIcon icon={faKey} aria-hidden="true" />}
-          loading={busy === 'passkey'}
-          disabled={waiting}
-          onClick={passkey}
-          dataAttr="sign-in-passkey"
-          lastUsed={lastUsed === 'passkey'}
-        >
-          Sign in with a passkey
-        </MethodButton>
-      )}
+        )}
+      </div>
     </div>
   );
 }
