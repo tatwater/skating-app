@@ -55,15 +55,18 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const now = useMemo(() => Date.now(), []);
   const analytics = useAnalytics();
   const hazard = useQuery(api.hazards.get, { hazardId: hid });
-  const photos = useQuery(api.photos.getHazardUrls, { hazardId: hid });
+  // The link's id may be mistyped, and only `get` answers that with `null`: every other read keyed
+  // on it waits for the hazard, or the server refuses the call and the page crashes.
+  const found = hazard ? { hazardId: hid } : 'skip';
+  const photos = useQuery(api.photos.getHazardUrls, found);
   const body = useQuery(api.waterBodies.get, hazard ? { waterBodyId: hazard.waterBodyId } : 'skip');
   const reporters = useQuery(
     api.profiles.publicByIds,
     useSignedInArgs(hazard?.createdByUserId ? { profileIds: [hazard.createdByUserId] } : 'skip'),
   );
   // The other pins drawn as one outline with this one (D80); empty for nearly every hazard.
-  const cluster = useQuery(api.hazards.listClusterMembers, { hazardId: hid });
-  const confirmations = useQuery(api.hazardConfirmations.listForHazard, { hazardId: hid });
+  const cluster = useQuery(api.hazards.listClusterMembers, found);
+  const confirmations = useQuery(api.hazardConfirmations.listForHazard, found);
   const me = useQuery(api.profiles.current, {});
   // Someone went in here (D503), the day on the lake's clock. The server answers it only while the
   // report behind the pin is up and still says so, and names that report.

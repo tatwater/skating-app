@@ -2,10 +2,11 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { MAX_ACCESS_PHOTOS } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { Button, Image, Text, XStack, YStack } from 'tamagui';
 import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
-import { useLimitToast } from './Toast';
+import { useLimitToast, useToast } from './Toast';
 
 /**
  * Photos of an access point — the mobile half of web's `AccessPhotos` (A06d Workstream 4 / D88).
@@ -42,6 +43,8 @@ export function AccessPhotos({
   const detach = useMutation(api.accessPoints.detachPhoto);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const toast = useToast();
   const limitToast = useLimitToast();
 
   const existing = photos ?? [];
@@ -87,6 +90,22 @@ export function AccessPhotos({
     }
   }
 
+  async function remove(accessPhotoId: Id<'accessPhotos'>) {
+    setRemoving(true);
+    try {
+      await detach({ accessPhotoId });
+    } catch (error) {
+      // A refusal reaches a toast, in the server's words (D268).
+      toast(
+        error instanceof ConvexError && typeof error.data === 'string'
+          ? error.data
+          : 'Couldn’t remove that photo just now. Try again in a moment.',
+      );
+    } finally {
+      setRemoving(false);
+    }
+  }
+
   return (
     <YStack gap="2">
       <Text color="foregroundMuted" fontSize={11} letterSpacing={1.5} textTransform="uppercase">
@@ -99,17 +118,19 @@ export function AccessPhotos({
             photo.thumbUrl ? (
               <YStack key={photo.photoId}>
                 <Image source={{ uri: photo.thumbUrl }} width={72} height={72} borderRadius={6} />
-                <Button
-                  size="xs"
-                  variant="quiet"
-                  onPress={() =>
-                    void detach({ accessPhotoId: photo.accessPhotoId as Id<'accessPhotos'> })
-                  }
-                >
-                  <Text fontSize={11} color="foregroundMuted">
-                    Remove
-                  </Text>
-                </Button>
+                {/* Only where the server would let this person take it down. */}
+                {photo.canRemove ? (
+                  <Button
+                    size="xs"
+                    variant="quiet"
+                    disabled={removing}
+                    onPress={() => void remove(photo.accessPhotoId as Id<'accessPhotos'>)}
+                  >
+                    <Text fontSize={11} color="foregroundMuted">
+                      Remove
+                    </Text>
+                  </Button>
+                ) : null}
               </YStack>
             ) : null,
           )}

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HAZARD_RETRY_WAITS_MS, nextRetryAt, SERVER_FAILURE_TRIES } from './draftQueue';
 import type { LatLng } from './geometry';
-import { pointRadiusShape } from './hazardGeometry';
+import { isValidHazardShape, pointRadiusShape, polygonShape } from './hazardGeometry';
 import {
   CAPTURE_OFFLINE_WORDS,
   CAPTURE_RETRYING_WORDS,
@@ -203,6 +203,24 @@ describe('flushHazardItem — hazards', () => {
     expect(result).toMatchObject({ ok: false, kind: 'permanent' });
     expect(eff.uploadPhoto).not.toHaveBeenCalled();
     expect(eff.createHazard).not.toHaveBeenCalled();
+  });
+
+  // Saved by a build that let two corners and a repeat be an area. It isn't a valid area now, and a
+  // parked hazard is off the map and holds the report that bundles it.
+  it('sends an area with no size as the band it drew as, never parked', async () => {
+    const { eff, persisted } = effects();
+    const far = { lat: AT.lat + 0.001, lng: AT.lng };
+    const flat = hazard({ shape: polygonShape([AT, far, far], 10) });
+    const result = await flushHazardItem(flat, eff, NOW);
+    expect(result).toMatchObject({ ok: true, hazardId: 'hazard1' });
+    const sent = (eff.createHazard as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
+    expect(sent).toMatchObject({
+      idempotencyKey: 'key-1',
+      shape: { geometryKind: 'line', bufferMeters: 10 },
+    });
+    expect(isValidHazardShape(sent.shape)).toBe(true);
+    // The row keeps what was sent, so a retry sends the same.
+    expect((persisted.at(-1) as QueuedHazard).shape).toEqual(sent.shape);
   });
 
   // A dropped connection must not park the item — that's what the next flush is for.

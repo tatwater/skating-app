@@ -2,7 +2,12 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import outlines from './fixtures/outlines.json';
 import { type LatLng, pointInPolygon } from './geometry';
-import { HAZARD_MAX_VERTICES, hazardFootprint, isValidHazardShape } from './hazardGeometry';
+import {
+  HAZARD_MAX_VERTICES,
+  hazardFootprint,
+  isValidHazardShape,
+  storableShape,
+} from './hazardGeometry';
 import { sectorFrame, sectorWitness } from './sectorGeometry';
 import {
   drawnCoversDerived,
@@ -41,6 +46,45 @@ describe('sightingHazardShape (D210) — the pin a located open or skim sighting
       sightingHazardShape({ type: 'open', where: { sector: 'N', extent: 'patches' } }, ctx)?.shape
         .geometryKind,
     ).toBe('polygon');
+  });
+
+  it('a place with next to no water is still pinned: the server files the band it draws as (D3)', () => {
+    const [lng, lat] = [-72.05, 44.7];
+    const speck = (m: number): Polygon => {
+      const d = m / 111_320;
+      return {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [lng, lat],
+            [lng + d, lat],
+            [lng + d, lat + d],
+            [lng, lat + d],
+            [lng, lat],
+          ],
+        ],
+      };
+    };
+    const seen = (m: number) =>
+      sightingHazardShape(
+        { type: 'open', where: { subAreaId: 'bay' } },
+        { ...ctx, bays: { bay: speck(m) } },
+      );
+    const barely = seen(0.5);
+    expect(barely?.type).toBe('open_water');
+    expect(barely && storableShape(barely.shape)?.geometryKind).toBe('line');
+    expect(seen(50)?.shape.geometryKind).toBe('polygon');
+    // Two specks have no one line to be: nothing the server would file, so nothing to refuse a Report for.
+    const specks: MultiPolygon = {
+      type: 'MultiPolygon',
+      coordinates: [speck(0.5).coordinates, speck(0.4).coordinates],
+    };
+    expect(
+      sightingHazardShape(
+        { type: 'open', where: { subAreaId: 'bay' } },
+        { ...ctx, bays: { bay: specks } },
+      ),
+    ).toBeNull();
   });
 
   it('a tapped point is its own circle', () => {

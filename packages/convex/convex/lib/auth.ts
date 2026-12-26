@@ -107,6 +107,20 @@ export async function requireContributor(ctx: Ctx): Promise<Doc<'profiles'>> {
 }
 
 /**
+ * The caller's profile where {@link requireContributor} lets them through, else `null` — for a read
+ * that anyone may make and that says what the viewer could do. It asks that gate itself, so what a
+ * client offers can't come apart from what the write allows.
+ */
+export async function currentContributor(ctx: QueryCtx): Promise<Doc<'profiles'> | null> {
+  try {
+    return await requireContributor(ctx);
+  } catch (error) {
+    if (error instanceof ConvexError) return null;
+    throw error;
+  }
+}
+
+/**
  * The caller's profile, or throw unless they hold at least `minRole` (D37).
  *
  * **Reads only.** This deliberately builds on `requireProfile`, so a departing operator can still

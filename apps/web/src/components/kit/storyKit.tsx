@@ -107,6 +107,31 @@ export function realKeyboard(): RealKeyboard {
   return keyboard;
 }
 
+/** The real finger the story tests install (`src/test/storybook.setup.ts`). */
+export type RealTouch = {
+  /**
+   * Land on `el` (its lowest point on screen) and drag `by` px: negative drags up, which scrolls
+   * down. The browser picks what moves, as it does for a skater, so a box that takes the swipe and
+   * goes nowhere fails here where setting `scrollTop` would pass.
+   */
+  swipe: (el: Element, by: number) => Promise<void>;
+};
+
+declare global {
+  var __kitRealTouch: RealTouch | undefined;
+}
+
+/** The real finger, for a story that tests what a swipe scrolls. Such a story is tagged `!dev`. */
+export function realTouch(): RealTouch {
+  const touch = globalThis.__kitRealTouch;
+  // As for `realPointer`: only Storybook's own UI lacks it, which no test runs.
+  /* v8 ignore next 3 */
+  if (touch === undefined) {
+    throw new Error('This story drives a real finger; it runs under the story tests only.');
+  }
+  return touch;
+}
+
 /**
  * Resolves once every animation and transition running on `el` has finished (a canceled one
  * counts as done), so what's read next is the state's color, not a frame of the way there.

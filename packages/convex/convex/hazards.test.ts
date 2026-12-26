@@ -1,10 +1,19 @@
-import { LIMITS, seasonOf, seasonStartMs } from '@skating/core';
+import {
+  distanceToHazard,
+  type HazardShape,
+  hazardBbox,
+  isValidHazardShape,
+  LIMITS,
+  polygonShape,
+  seasonOf,
+  seasonStartMs,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import {
   grantUpload,
   MAX_UPLOAD_GRANTS,
@@ -117,6 +126,19 @@ async function seedBody(t: ReturnType<typeof convexTest>) {
 
 const POINT = { type: 'Point' as const, coordinates: [0.5, 0.5] };
 
+/** Two corners and a repeat: closed, uncrossed, and no size at all. */
+const FLAT_AREA = {
+  type: 'Polygon' as const,
+  coordinates: [
+    [
+      [0.5, 0.5],
+      [0.501, 0.5],
+      [0.501, 0.5],
+      [0.5, 0.5],
+    ],
+  ],
+};
+
 function createArgs(waterBodyId: Id<'waterBodies'>, overrides = {}) {
   return {
     waterBodyId,
@@ -207,6 +229,238 @@ describe('hazards.create', () => {
     await expect(
       author.as.mutation(api.hazards.create, createArgs(waterBodyId, { photoIds: [photoId] })),
     ).rejects.toThrow(/not owned/);
+  });
+});
+
+describe('an area with no size sent by an app from before the rule (D3)', () => {
+  const A = { lat: 0.5, lng: 0.5 };
+  const B = { lat: 0.5, lng: 0.501 };
+
+  /** What such a build sends for corners the skater tapped (`apps/mobile`'s `createHazard`). */
+  function oldPayload(corners: { lat: number; lng: number }[], over = {}) {
+    const drawn = polygonShape(corners, 12);
+    return {
+      type: 'thin_ice' as const,
+      geometryKind: drawn.geometryKind,
+      geometry: drawn.geometry,
+      bufferMeters: 12,
+      description: 'Went through with my pole here',
+      photoIds: [],
+      ...over,
+    };
+  }
+  async function setup() {
+    // Convex's real per-transaction limits, enforced: what passes here fits a deployment.
+    const t = convexTest({ schema, modules, transactionLimits: true });
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const pins = () => t.run((ctx) => ctx.db.query('hazards').collect());
+    return { t, user, waterBodyId, pins };
+  }
+  const shapeOf = (h: Doc<'hazards'>): HazardShape => ({
+    geometryKind: h.geometryKind,
+    geometry: h.geometry as HazardShape['geometry'],
+    ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
+    ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
+  });
+  /** On the map, in the skater's own words and type, as the band along what they drew. */
+  function expectBand(pin: Doc<'hazards'> | null | undefined) {
+    if (!pin) throw new Error('the hazard was lost');
+    expect(pin).toMatchObject({
+      type: 'thin_ice',
+      description: 'Went through with my pole here',
+      status: 'active',
+      moderationStatus: 'visible',
+      geometryKind: 'line',
+      bufferMeters: 12,
+    });
+    const shape = shapeOf(pin);
+    expect(isValidHazardShape(shape)).toBe(true);
+    // Everything measured from it is the stored band's own.
+    expect(pin.bbox).toEqual(hazardBbox(shape));
+    for (const at of [A, B, { lat: 0.5, lng: 0.5005 }]) expect(distanceToHazard(at, shape)).toBe(0);
+  }
+
+  test('alone: stored as the band it drew as, and on the map', async () => {
+    const { t, user, waterBodyId, pins } = await setup();
+    const hazardId = await user.as.mutation(api.hazards.create, {
+      ...oldPayload([A, B, B]),
+      waterBodyId,
+      idempotencyKey: 'queued-1',
+      capturedAt: Date.now() - 60_000,
+    });
+    expect(await pins()).toHaveLength(1);
+    expectBand(await t.run((ctx) => ctx.db.get(hazardId)));
+    const listed = await user.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => h._id)).toEqual([hazardId]);
+  });
+
+  test('bundled by a Post, or sent inside one: the Post goes too', async () => {
+    const { t, user, waterBodyId, pins } = await setup();
+    const skateEndTime = Date.now() - 60_000;
+    const hazardId = await user.as.mutation(api.hazards.create, {
+      ...oldPayload([A, B, B]),
+      waterBodyId,
+      idempotencyKey: 'queued-1',
+    });
+    const bundling = await user.as.mutation(api.posts.create, {
+      reports: [{ ...OBSERVED, waterBodyId, skateEndTime, attachHazardIds: [hazardId] }],
+    });
+    const far = [
+      { lat: 0.2, lng: 0.2 },
+      { lat: 0.2, lng: 0.201 },
+    ] as const;
+    const inside = await user.as.mutation(api.posts.create, {
+      reports: [
+        {
+          ...OBSERVED,
+          waterBodyId,
+          skateEndTime,
+          hazards: [oldPayload([far[0], far[1], far[1]])],
+        },
+      ],
+    });
+    const reports = await t.run((ctx) =>
+      Promise.all([...bundling.reportIds, ...inside.reportIds].map((id) => ctx.db.get(id))),
+    );
+    const stored = await pins();
+    expect(stored).toHaveLength(2);
+    expect(reports.map((r) => r?.hazardIdsCreated)).toEqual(stored.map((h) => [h._id]));
+    expectBand(stored[0]);
+    expect(stored[1]).toMatchObject({
+      type: 'thin_ice',
+      description: 'Went through with my pole here',
+      status: 'active',
+      geometryKind: 'line',
+      bufferMeters: 12,
+    });
+  });
+
+  test('three corners in a line are a band; every corner on one spot is that spot’s circle', async () => {
+    const { user, waterBodyId, pins } = await setup();
+    await user.as.mutation(api.hazards.create, {
+      ...oldPayload([A, { lat: 0.501, lng: 0.501 }, { lat: 0.502, lng: 0.502 }]),
+      waterBodyId,
+    });
+    await user.as.mutation(api.hazards.create, {
+      ...oldPayload([
+        { lat: 0.2, lng: 0.2 },
+        { lat: 0.2, lng: 0.2 },
+        { lat: 0.2, lng: 0.2 },
+      ]),
+      waterBodyId,
+    });
+    expect((await pins()).map((h) => [h.geometryKind, h.bufferMeters, h.radiusMeters])).toEqual([
+      ['line', 12, undefined],
+      ['point_radius', undefined, 12],
+    ]);
+  });
+
+  test('takes its type’s margin when it was sent with none, and folds into the same thing marked twice', async () => {
+    const { user, waterBodyId, pins } = await setup();
+    const { bufferMeters: _none, ...bare } = oldPayload([A, B, B]);
+    const first = await user.as.mutation(api.hazards.create, { ...bare, waterBodyId });
+    const again = await user.as.mutation(api.hazards.create, { ...bare, waterBodyId });
+    const [pin] = await pins();
+    expect(pin).toMatchObject({ geometryKind: 'line', bufferMeters: 10 });
+    expect(again).toBe(first);
+  });
+
+  test('an area with a size stays an area, and one nothing can be made of is refused', async () => {
+    const { user, waterBodyId, pins } = await setup();
+    await user.as.mutation(api.hazards.create, {
+      ...oldPayload([A, B, { lat: 0.501, lng: 0.501 }]),
+      waterBodyId,
+    });
+    expect((await pins()).map((h) => h.geometryKind)).toEqual(['polygon']);
+    // Two corners never closed into a ring, and a bowtie.
+    for (const corners of [
+      [A, B],
+      [A, { lat: 0.501, lng: 0.501 }, B, { lat: 0.501, lng: 0.5 }],
+    ]) {
+      await expect(
+        user.as.mutation(api.hazards.create, { ...oldPayload(corners), waterBodyId }),
+      ).rejects.toThrow(/Invalid hazard geometry/);
+    }
+    expect(await pins()).toHaveLength(1);
+  });
+});
+
+describe('an area with no size stored before the rule', () => {
+  /** Stored as the old gate let it be: only the write checks a shape, so nothing here goes near it. */
+  async function stored() {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { idempotencyKey: 'sent-before' }),
+    );
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        geometryKind: 'polygon',
+        geometry: FLAT_AREA,
+        radiusMeters: undefined,
+        bufferMeters: 10,
+      }),
+    );
+    const vote = async (name: string, verdict: 'still_there' | 'fully_healed') => {
+      const { as } = await seedUser(t, name);
+      await as.mutation(api.hazardConfirmations.confirm, {
+        hazardId,
+        verdict,
+        via: 'app_open_nearby',
+      });
+    };
+    return { t, author, waterBodyId, hazardId, vote };
+  }
+
+  test('still draws, opens, and takes votes until it’s cleared', async () => {
+    const { t, author, waterBodyId, hazardId, vote } = await stored();
+    const listed = await author.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => [h._id, h.geometry])).toEqual([[hazardId, FLAT_AREA]]);
+    const view = await author.as.query(api.hazards.get, { hazardId });
+    expect(view).toMatchObject({ _id: hazardId, geometry: FLAT_AREA });
+
+    await vote('first', 'still_there');
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.confirmCount).toBe(1);
+    await vote('second', 'fully_healed');
+    await vote('third', 'fully_healed');
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.status).toBe('archived');
+  });
+
+  test('can be taken down by a moderator, and by its author', async () => {
+    const { t, hazardId } = await stored();
+    const mod = await seedUser(t, 'mod', { role: 'moderator' });
+    await mod.as.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: hazardId,
+      status: 'hidden',
+      reason: 'not an area',
+    });
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.moderationStatus).toBe('hidden');
+
+    const other = await stored();
+    await other.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: other.hazardId });
+    const gone = await other.t.run((ctx) => ctx.db.get(other.hazardId));
+    expect(gone?.authorDeletedAt).toBeDefined();
+  });
+
+  test('answers the phone that sent it and never heard back', async () => {
+    const { author, waterBodyId, hazardId } = await stored();
+    // Sent once, its answer lost: the same key again, shaped as that phone still has it.
+    const flat = {
+      geometryKind: 'polygon',
+      geometry: FLAT_AREA,
+      radiusMeters: undefined,
+      bufferMeters: 10,
+    };
+    expect(
+      await author.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, { ...flat, idempotencyKey: 'sent-before' }),
+      ),
+    ).toBe(hazardId);
   });
 });
 

@@ -741,6 +741,37 @@ describe('the operator surface', () => {
     ).rejects.toThrow(/already been promoted/);
   });
 
+  test('a pattern whose shape has no size is promoted as the band it draws as', async () => {
+    const { t, mod, row } = await withCluster();
+    const recurrenceId = row?._id as Id<'hazardRecurrence'>;
+    // Its medoid was stored before an area had to have a size.
+    const ring = [
+      [0.5, 0.5],
+      [0.501, 0.5],
+      [0.501, 0.5],
+      [0.5, 0.5],
+    ];
+    await t.run((ctx) =>
+      ctx.db.patch(recurrenceId, {
+        geometryKind: 'polygon',
+        geometry: { type: 'Polygon', coordinates: [ring] },
+        radiusMeters: undefined,
+        bufferMeters: 15,
+      }),
+    );
+    const featureId = await mod.as.mutation(api.recurrence.promoteFromRecurrence, {
+      recurrenceId,
+      type: 'recurring_pressure_ridge',
+      reason: 'Reforms here.',
+    });
+    expect(await t.run((ctx) => ctx.db.get(featureId))).toMatchObject({
+      active: true,
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: ring },
+      bufferMeters: 15,
+    });
+  });
+
   test('demoting clears the backlink from every member the promotion set', async () => {
     // Clearing only `promotedFromHazardId` would leave the rest of the cluster naming a standing
     // statement about the lake that has been withdrawn — worse than no line at all.

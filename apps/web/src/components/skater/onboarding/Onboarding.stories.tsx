@@ -12,6 +12,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 import { computedColor, sameColor } from '../../kit/measure';
+import { realTouch } from '../../kit/storyKit';
 import { stageGlobals } from '../auth/storyFrame';
 import type { AddressLookup, AddressSuggestion } from '../settings/geocoder';
 import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
@@ -49,6 +50,10 @@ type Story = StoryObj<typeof meta>;
 const EMAIL = 'kate.donovan@gmail.com';
 const FILL = 'h-full min-h-0';
 const noop = () => {};
+
+/** Two frames on: what a scroll or a resize sets off (its notice, then what's on screen) is done. */
+const twoFrames = () =>
+  new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
 /** A board's frame: a containing block at the board's size. */
 function Board({ phone = false, children }: { phone?: boolean; children: ReactNode }) {
@@ -423,7 +428,8 @@ export const TermsReadLight: Story = { ...TermsRead, ...desk('light') };
 
 /**
  * Not drawn — *Open in full-screen*: the kit Dialog at its viewer size, the same text and end
- * marker. Reaching its end counts (`fullscreen`); Esc returns with the box unlocked.
+ * marker. It opens at the top; reaching its end counts (`fullscreen`); Esc returns with the box
+ * unlocked.
  */
 export const TermsFullScreen: Story = {
   ...desk(),
@@ -434,11 +440,20 @@ export const TermsFullScreen: Story = {
     await userEvent.click(c.getByRole('button', { name: /Open in full-screen/ }));
     const page = within(canvasElement.ownerDocument.body);
     await page.findByRole('dialog', { name: 'Terms of use' });
-    await waitFor(() => {
+    const reader = () => {
       const body = canvasElement.ownerDocument.querySelector<HTMLElement>(
         '[role="dialog"] [data-slot="dialog-body"]',
       );
       if (!body) throw new Error('The full-screen reader has no body yet.');
+      return body;
+    };
+    // It opens at the top, on the text: opening it is not reading it.
+    await waitFor(() => expect(reader()).toHaveFocus());
+    await twoFrames();
+    await expect(reader().scrollTop).toBe(0);
+    await expect(onEndSpy).not.toHaveBeenCalled();
+    await waitFor(() => {
+      const body = reader();
       body.scrollTop = body.scrollHeight;
       expect(onEndSpy).toHaveBeenCalledWith('fullscreen');
     });
@@ -483,6 +498,114 @@ export const TermsReadPhone: Story = {
     body.scrollTop = body.scrollHeight;
     await waitFor(() =>
       expect(within(canvasElement).getByRole('checkbox')).not.toHaveAttribute('aria-disabled'),
+    );
+  },
+};
+
+/** The phone's page, or a failed test that says it's missing. */
+function phonePage(canvasElement: HTMLElement): HTMLElement {
+  const body = canvasElement.querySelector<HTMLElement>('[data-slot="entry-body"]');
+  if (!body) throw new Error('The phone’s page is missing.');
+  return body;
+}
+
+/** The terms themselves, or a failed test that says they're missing. */
+function termsText(canvasElement: HTMLElement): HTMLElement {
+  const text = canvasElement.querySelector<HTMLElement>('[data-slot="terms-text"]');
+  if (!text) throw new Error('The terms are missing.');
+  return text;
+}
+
+/**
+ * 11.2 → 11.4 with a finger: a swipe that starts on the words scrolls the page, part of the way
+ * leaves the box locked, and the end unlocks it. Nothing but the page scrolls or clips the text.
+ */
+export const TermsSwipedPhone: Story = {
+  ...phone,
+  tags: ['!dev'],
+  render: () => <Terms phone />,
+  play: async ({ canvasElement }) => {
+    onEndSpy.mockClear();
+    const c = within(canvasElement);
+    const page = () => phonePage(canvasElement);
+    const room = () => page().scrollHeight - page().clientHeight;
+    await waitFor(() => expect(room()).toBeGreaterThan(1000));
+
+    await realTouch().swipe(termsText(canvasElement), -300);
+    await waitFor(() => expect(page().scrollTop).toBeGreaterThan(200));
+    await expect(c.getByRole('checkbox')).toHaveAttribute('aria-disabled', 'true');
+    await expect(onEndSpy).not.toHaveBeenCalled();
+
+    for (let swipes = 0; swipes < 20 && page().scrollTop < room() - 1; swipes++) {
+      await realTouch().swipe(termsText(canvasElement), -400);
+    }
+    await expect(page().scrollTop).toBeGreaterThanOrEqual(room() - 1);
+    await waitFor(() => expect(c.getByRole('checkbox')).not.toHaveAttribute('aria-disabled'));
+    await expect(onEndSpy).toHaveBeenCalledExactlyOnceWith('inline');
+  },
+};
+
+/** The line of the terms at the top of `box`: what a skater would say they'd read up to. */
+function lineAtTop(canvasElement: HTMLElement, box: HTMLElement): string {
+  // A pixel of slack: a scroll position rounds.
+  const top = box.getBoundingClientRect().top + 1;
+  const line = [...termsText(canvasElement).querySelectorAll('h2, p, li')].find(
+    (el) => el.getBoundingClientRect().bottom > top,
+  );
+  return line?.textContent ?? '';
+}
+
+/**
+ * A phone turned on its side part-way through, and back: the same line stays at the top, on a wider
+ * page and in the window alike, and turning never reaches an end nobody scrolled to. The browser's
+ * own hold on a page's place is off here (`overflow-anchor`), as Safari has none.
+ */
+export const TermsTurnedPhone: Story = {
+  ...phone,
+  render: () => <Terms phone />,
+  play: async ({ canvasElement }) => {
+    onEndSpy.mockClear();
+    const page = () => phonePage(canvasElement);
+    const board = canvasElement.querySelector<HTMLElement>('[data-slot="board"]');
+    if (!board) throw new Error('The board is missing.');
+    const turn = (width: number, height: number) => {
+      board.style.width = `${width}px`;
+      board.style.height = `${height}px`;
+    };
+    page().style.setProperty('overflow-anchor', 'none');
+    await waitFor(() => expect(page().scrollHeight).toBeGreaterThan(page().clientHeight + 1000));
+    const text = termsText(canvasElement);
+
+    // Most of the way down: wider lines are fewer, and this far down would be past the end.
+    page().scrollTop = (page().scrollHeight - page().clientHeight) * 0.86;
+    // The place is noted as the page scrolls: a frame for the notice, one for what follows it.
+    await twoFrames();
+    const line = lineAtTop(canvasElement, page());
+
+    // A small phone on its side is still a phone: the page, wider.
+    turn(667, 375);
+    await waitFor(() => expect(lineAtTop(canvasElement, page())).toBe(line));
+    await twoFrames();
+    // A big one gets the window.
+    turn(844, 390);
+    await waitFor(() => {
+      const own = readerViewport(canvasElement);
+      expect(own?.scrollTop).toBeGreaterThan(0);
+      expect(own && lineAtTop(canvasElement, own)).toBe(line);
+    });
+    await twoFrames();
+    turn(390, 844);
+    await waitFor(() => {
+      expect(page().scrollTop).toBeGreaterThan(0);
+      expect(lineAtTop(canvasElement, page())).toBe(line);
+    });
+    await twoFrames();
+
+    await expect(termsText(canvasElement)).toBe(text);
+    await expect(onEndSpy).not.toHaveBeenCalled();
+    await expect(within(canvasElement).getByRole('checkbox')).toHaveAttribute(
+      'aria-disabled',
+      'true',
     );
   },
 };

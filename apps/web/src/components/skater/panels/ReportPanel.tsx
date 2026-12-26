@@ -94,7 +94,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const rid = reportId as Id<'reports'>;
   const now = useMemo(() => Date.now(), []);
   const report = useQuery(api.reports.get, useSignedInArgs({ reportId: rid }));
-  const post = useQuery(api.posts.getForReport, useSignedInArgs({ reportId: rid }));
+  // The link's id may be mistyped, and only `get` answers that with `null`: every other read keyed
+  // on it waits for the report, or the server refuses the call and the page crashes.
+  const found = report ? { reportId: rid } : 'skip';
+  const post = useQuery(api.posts.getForReport, useSignedInArgs(found));
   const body = useQuery(api.waterBodies.get, report ? { waterBodyId: report.waterBodyId } : 'skip');
   const authors = useQuery(
     api.profiles.publicByIds,
@@ -110,7 +113,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     api.photos.getUrls,
     useSignedInArgs(report && report.photoIds.length > 0 ? { reportId: rid } : 'skip'),
   );
-  const track = useQuery(api.gpsActivities.getForReport, useSignedInArgs({ reportId: rid }));
+  const track = useQuery(api.gpsActivities.getForReport, useSignedInArgs(found));
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const blockedIds = useQuery(api.blocks.blockedUserIds, me ? {} : 'skip');

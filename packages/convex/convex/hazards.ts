@@ -50,6 +50,7 @@ import {
   seasonEndMs,
   seasonOf,
   seasonStartMs,
+  storableShape,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -151,8 +152,14 @@ export const hazardCreateArgs = {
  * Build the stored shape from mutation args, filling the type-aware default when the client omitted a
  * size. Defaulting server-side matters for the offline path: a draft captured on the ice by an old
  * client build still lands with a sane footprint rather than a zero-radius point nobody can see.
+ *
+ * An area with no size comes back as the band or circle it drew as (`storableShape`). The apps ask
+ * for a third corner while someone is drawing, but a build from before that rule may hold one in its
+ * offline queue, and refused it could only be deleted: a hazard someone stood beside, lost (D3).
+ * Everything that reads a sent hazard's shape reads it from here, so what is stored, measured and
+ * matched is one shape.
  */
-function toShape(args: {
+export function toShape(args: {
   type: Doc<'hazards'>['type'];
   geometryKind: Doc<'hazards'>['geometryKind'];
   geometry: unknown;
@@ -167,11 +174,12 @@ function toShape(args: {
       radiusMeters: args.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[args.type],
     };
   }
-  return {
+  const sent: HazardShape = {
     geometryKind: args.geometryKind,
     geometry,
     bufferMeters: args.bufferMeters ?? HAZARD_DEFAULT_BUFFER_M[args.type],
   };
+  return storableShape(sent) ?? sent;
 }
 
 /**
@@ -873,10 +881,15 @@ function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Doc<'haza
  * another lands on the live one, not on nothing. That is the same courtesy `resolveSurvivor` gives a
  * merged water body, and it matters more here — the link in an on-ice notification is the one a skater
  * taps while standing on the ice.
+ *
+ * Takes a string: it reads the id in a `/hazard/$id` link, so a mistyped one is `null` and not a
+ * refused call (as `waterBodies.get`).
  */
 export const get = query({
-  args: { hazardId: v.id('hazards') },
-  handler: async (ctx, { hazardId }): Promise<HazardDetailView | null> => {
+  args: { hazardId: v.string() },
+  handler: async (ctx, args): Promise<HazardDetailView | null> => {
+    const hazardId = ctx.db.normalizeId('hazards', args.hazardId);
+    if (hazardId === null) return null;
     const hazard = await resolveHazardSurvivor(ctx, hazardId);
     if (!isUserVisibleHazard(hazard)) return null;
     const now = Date.now();

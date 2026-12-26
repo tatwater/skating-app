@@ -26,7 +26,12 @@ import {
   polygonUnion,
   simplifyPath,
 } from './geometry';
-import { HAZARD_MAX_VERTICES, type HazardShape, hazardFootprint } from './hazardGeometry';
+import {
+  HAZARD_MAX_VERTICES,
+  type HazardShape,
+  hazardFootprint,
+  storableShape,
+} from './hazardGeometry';
 import { type PartitionSector, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
@@ -278,7 +283,12 @@ export function sightingHazardShape(
         ? wedgeOf(bay, sector)
         : wedgeOf(ctx.outline, sector, ctx.interiorPoint);
   const fitted = area ? fitToVertexCap(area) : null;
-  return fitted ? { type, shape: { geometryKind: 'polygon', geometry: fitted } } : null;
+  if (!fitted) return null;
+  // A wedge that barely grazes the water is still where it was seen, and the server files it as the
+  // band it draws as. One it can file nothing for stays a line on the card: a refusal there would
+  // refuse the whole Report.
+  const shape: HazardShape = { geometryKind: 'polygon', geometry: fitted };
+  return storableShape(shape) === null ? null : { type, shape };
 }
 
 /**

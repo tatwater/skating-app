@@ -5834,10 +5834,16 @@ async function roomFor(ctx: MutationCtx, cost: MergeCost): Promise<boolean> {
  *  - `{ available: false }` — it exists but is unlisted (removed/rejected), so a friendly
  *    "not available" state shows instead of a blank (vs. the `null` not-found);
  *  - `{ available: true, body }` — a listed body to render.
+ *
+ * Takes a **string**, because it is the first read of the id in a `/water/$id` link: a mistyped one
+ * is `null` like any other lake that isn't there, where `v.id` would refuse the call and crash the
+ * page. Reads keyed on the same link wait for this one's answer.
  */
 export const get = query({
-  args: { waterBodyId: v.id('waterBodies') },
-  handler: async (ctx, { waterBodyId }) => {
+  args: { waterBodyId: v.string() },
+  handler: async (ctx, args) => {
+    const waterBodyId = ctx.db.normalizeId('waterBodies', args.waterBodyId);
+    if (waterBodyId === null) return null;
     let body = await ctx.db.get(waterBodyId);
     // Resolve the merge chain to the survivor; bounded hops guard a pathological cycle (D36).
     for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {

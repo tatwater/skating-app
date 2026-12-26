@@ -102,6 +102,9 @@ import {
   WelcomePage,
 } from './EntryPages';
 
+/** The end marker's size: jsdom lays nothing out, and a marker with none is never counted. */
+const MARKER = { width: 350, height: 11 } as DOMRectReadOnly;
+
 /** Every end marker is on screen the moment it is watched: the reading's end, at once. */
 class SeenAtOnce {
   private live = true;
@@ -110,7 +113,14 @@ class SeenAtOnce {
     queueMicrotask(() => {
       if (!this.live) return;
       this.callback(
-        [{ target, isIntersecting: true, intersectionRatio: 1 } as IntersectionObserverEntry],
+        [
+          {
+            target,
+            isIntersecting: true,
+            intersectionRatio: 1,
+            boundingClientRect: MARKER,
+          } as IntersectionObserverEntry,
+        ],
         this as unknown as IntersectionObserver,
       );
     });
@@ -837,6 +847,7 @@ class Visibility {
             target,
             isIntersecting: v,
             intersectionRatio: v ? 1 : 0,
+            boundingClientRect: MARKER,
           }) as IntersectionObserverEntry,
       ),
       this as unknown as IntersectionObserver,

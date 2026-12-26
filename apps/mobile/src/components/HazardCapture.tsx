@@ -907,8 +907,8 @@ export function HazardCapture() {
           ) : isArea && !postable ? (
             <Paragraph color="foregroundMuted" fontSize={13}>
               {placements} {placements === 1 ? 'corner' : 'corners'} — tap Draw and add
-              {placements >= 2 ? ' another' : ' more'}; an area needs at least three that don’t
-              cross over each other.
+              {placements >= 2 ? ' another' : ' more'}; an area needs at least three, not all in a
+              line, that don’t cross over each other.
             </Paragraph>
           ) : isLine && !postable ? (
             <Paragraph color="foregroundMuted" fontSize={13}>

@@ -293,11 +293,16 @@ async function pageBodyReports(
  * reachability: someone may hold a link, a bookmark or an old notification, and a 404 on a URL that
  * used to work is a worse lie than an old report clearly marked old. The client derives the label from
  * `skateEndTime` with `seasonOf`, so there is nothing to keep in sync here.
+ *
+ * Takes a string: it reads the id in a `/report/$id` link, so a mistyped one is `null` and not a
+ * refused call (as `waterBodies.get`).
  */
 export const get = query({
-  args: { reportId: v.id('reports') },
-  handler: async (ctx, { reportId }) => {
+  args: { reportId: v.string() },
+  handler: async (ctx, args) => {
     if (await signedOut(ctx)) return null;
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    if (reportId === null) return null;
     const report = await getViewableReport(ctx, reportId);
     if (report === null) return null;
     // The bays the chips and readings name (A10 / D193), as names — a `where` is stored by id and

@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import type { MultiPolygon, Polygon } from 'geojson';
+import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { bboxIntersects, type LatLng, surfaceAreaSqM } from './geometry';
 import {
@@ -11,12 +11,15 @@ import {
   HAZARD_DEFAULT_RADIUS_M,
   HAZARD_MAX_SIZE_M,
   HAZARD_MAX_VERTICES,
+  HAZARD_MIN_AREA_SQ_M,
   hazardBbox,
   hazardFootprint,
+  isFlatArea,
   isValidHazardShape,
   lineShape,
   pointRadiusShape,
   polygonShape,
+  storableShape,
 } from './hazardGeometry';
 import { HAZARD_TYPES } from './types';
 
@@ -640,6 +643,134 @@ describe('polygonShape + the hardened polygon gate (A05b)', () => {
         bufferMeters: 10,
       }),
     ).toBe(false);
+  });
+
+  describe('an area with no size', () => {
+    /** Corners anywhere the app draws, up to a large lake apart. */
+    const near = (at: LatLng) =>
+      fc.record({
+        lat: fc.double({ min: -0.05, max: 0.05, noNaN: true }).map((d) => at.lat + d),
+        lng: fc.double({ min: -0.05, max: 0.05, noNaN: true }).map((d) => at.lng + d),
+      });
+    const at = fc.record({
+      lat: fc.double({ min: 40, max: 48, noNaN: true }),
+      lng: fc.double({ min: -80, max: -66, noNaN: true }),
+    });
+    const pair = at.chain((a) => near(a).map((b) => [a, b] as const));
+
+    it('refuses fewer than three corners, however often each was tapped', () => {
+      fc.assert(
+        fc.property(
+          pair,
+          fc.array(fc.boolean(), { minLength: 3, maxLength: 12 }),
+          fc.double({ min: 0, max: 60, noNaN: true }),
+          ([a, b], taps, buffer) => {
+            const shape = polygonShape(
+              taps.map((first) => (first ? a : b)),
+              buffer,
+            );
+            expect(isValidHazardShape(shape)).toBe(false);
+          },
+        ),
+      );
+    });
+
+    it('refuses corners in a line, however long the line', () => {
+      fc.assert(
+        fc.property(pair, fc.double({ min: 0.01, max: 0.99, noNaN: true }), ([a, b], t) => {
+          const between = { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t };
+          expect(isValidHazardShape(polygonShape([a, between, b], 10))).toBe(false);
+        }),
+      );
+    });
+
+    it('is a square meter, whatever the latitude and wherever the drawing began', () => {
+      const side = fc.oneof(
+        fc.double({ min: 0.9, max: 1.1, noNaN: true }),
+        fc.double({ min: 0.2, max: 60, noNaN: true }),
+      );
+      fc.assert(
+        fc.property(at, side, fc.nat(3), (a, side, k) => {
+          fc.pre(Math.abs(side - 1) > 0.01);
+          const dLat = side / 111_320;
+          const dLng = dLat / Math.cos((a.lat * Math.PI) / 180);
+          const box = [
+            a,
+            { lat: a.lat, lng: a.lng + dLng },
+            { lat: a.lat + dLat, lng: a.lng + dLng },
+            { lat: a.lat + dLat, lng: a.lng },
+          ];
+          const ring = [...box.slice(k), ...box.slice(0, k)];
+          expect(isValidHazardShape(polygonShape(ring, 10))).toBe(side > 1);
+          expect(isValidHazardShape(polygonShape([...ring].reverse(), 10))).toBe(side > 1);
+        }),
+      );
+      expect(HAZARD_MIN_AREA_SQ_M).toBe(1);
+    });
+
+    it('keeps an area with a sliver beside it, and refuses one that is all slivers', () => {
+      const real = (polygonShape(SQUARE, 10).geometry as Polygon).coordinates;
+      const [a, b] = SQUARE as [LatLng, LatLng];
+      const sliver = (polygonShape([a, b, b], 10).geometry as Polygon).coordinates;
+      const multi = (coordinates: Position[][][]) =>
+        ({ geometryKind: 'polygon', geometry: { type: 'MultiPolygon', coordinates } }) as const;
+      expect(isValidHazardShape(multi([sliver, real]))).toBe(true);
+      expect(isValidHazardShape(multi([sliver, sliver]))).toBe(false);
+      expect(storableShape(multi([sliver, sliver]))).toBeNull();
+    });
+
+    it('is told apart from what is broken some other way', () => {
+      const [a, b, c, d] = SQUARE as [LatLng, LatLng, LatLng, LatLng];
+      expect(isFlatArea(polygonShape([a, b, b], 10))).toBe(true);
+      expect(isFlatArea(polygonShape(SQUARE, 10))).toBe(false);
+      expect(isFlatArea(polygonShape([a, c, b, d], 10))).toBe(false); // a bowtie
+      expect(isFlatArea(polygonShape([a, b], 10))).toBe(false); // half drawn
+      expect(isFlatArea(polygonShape([{ lat: Number.NaN, lng: 0 }, b, b], 10))).toBe(false);
+      expect(isFlatArea(lineShape([a, b], 10))).toBe(false);
+      expect(isFlatArea(pointRadiusShape(a, 10))).toBe(false);
+    });
+
+    it('already saved on a phone, still warns about the same water', () => {
+      fc.assert(
+        fc.property(
+          pair,
+          fc.constantFrom(2, 10, 60),
+          fc.double({ min: 0, max: 1, noNaN: true }),
+          fc.nat(360),
+          fc.double({ min: 0, max: 300, noNaN: true }),
+          ([a, b], buffer, t, bearing, off) => {
+            const drawn = polygonShape([a, b, b], buffer);
+            const kept = storableShape(drawn);
+            if (kept === null) throw new Error('lost');
+            expect(isValidHazardShape(kept)).toBe(true);
+            // A spot anywhere about what was drawn is as far from the one as from the other.
+            const rad = (bearing * Math.PI) / 180;
+            const spot = {
+              lat: a.lat + (b.lat - a.lat) * t + (off * Math.cos(rad)) / 111_320,
+              lng: a.lng + (b.lng - a.lng) * t + (off * Math.sin(rad)) / 111_320,
+            };
+            expect(distanceToHazard(spot, kept)).toBeCloseTo(distanceToHazard(spot, drawn), 0);
+          },
+        ),
+      );
+    });
+
+    it('already saved with every corner on one spot, is that spot', () => {
+      const [a, b] = SQUARE as [LatLng, LatLng];
+      expect(storableShape(polygonShape([a, a, a], 15))).toEqual(pointRadiusShape(a, 15));
+      // No margin saved with it: the least a footprint is ever drawn at.
+      expect(storableShape(polygonShape([a, b, b], 0))).toMatchObject({
+        geometryKind: 'line',
+        bufferMeters: 1,
+      });
+    });
+
+    it('leaves a good shape alone, and makes nothing of a broken one', () => {
+      const good = polygonShape(SQUARE, 10);
+      expect(storableShape(good)).toBe(good);
+      expect(storableShape(polygonShape(SQUARE.slice(0, 2), 10))).toBeNull();
+      expect(storableShape(lineShape([], 10))).toBeNull();
+    });
   });
 
   it('buffers a polygon outward by its halo, so the footprint contains the drawn ring', () => {

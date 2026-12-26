@@ -392,6 +392,15 @@ describe('polygon drafts (A05b)', () => {
     expect(isDraftSubmittable(polygonDraft(3))).toBe(true);
   });
 
+  // A glove taps twice: three corners by the count, two on the ice.
+  it('isn’t postable while a corner only repeats another', () => {
+    let draft = polygonDraft(2);
+    const last = draftVertices(draft)[1] as LatLng;
+    draft = applyDraftMapClick(draft, last);
+    expect(draftPlacementCount(draft)).toBe(3);
+    expect(draftToShape(draft)).toBeNull();
+  });
+
   it('takes taps and undoes them exactly as a line does', () => {
     const three = polygonDraft(3);
     expect(draftPlacementCount(three)).toBe(3);

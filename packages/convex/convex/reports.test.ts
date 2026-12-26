@@ -5,6 +5,7 @@ import {
   type HazardShape,
   hazardFootprint,
   reportFormFromReport,
+  representativePoint,
   sectorFrame,
   sectorPolygons,
   sectorWitness,
@@ -374,6 +375,56 @@ describe('reports.create', () => {
       });
       const report = await t.run((ctx) => ctx.db.get(reportId));
       expect(report?.hazardIdsCreated).toEqual([hazards[0]?._id]);
+    });
+
+    test('a named place with next to no water is pinned as the band it draws as, and the report files', async () => {
+      const t = convexTestWithGeo();
+      const { id } = await seedBody(t);
+      const asUser = await seedUser(t, 'clerk_a');
+      const { lng, lat } = representativePoint(POLYGON);
+      const d = 0.000004; // under half a meter
+      const subAreaId = await t.run(async (ctx) => {
+        const by = await ctx.db.query('profiles').first();
+        return ctx.db.insert('waterBodySubAreas', {
+          waterBodyId: id as Id<'waterBodies'>,
+          name: 'The Culvert',
+          searchText: 'The Culvert',
+          centroid: { lat, lng },
+          surfaceAreaSqM: 0.2,
+          displayScore: 1,
+          minVisibleZoom: 10,
+          createdByUserId: by?._id as Id<'profiles'>,
+          updatedAt: SKATE_TIME,
+          createdAt: SKATE_TIME,
+          polygon: {
+            type: 'Polygon',
+            coordinates: [
+              [
+                [lng, lat],
+                [lng + d, lat],
+                [lng + d, lat + d],
+                [lng, lat],
+              ],
+            ],
+          },
+          bbox: { minLat: lat, minLng: lng, maxLat: lat + d, maxLng: lng + d },
+        });
+      });
+      const reportId = await asUser.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: id,
+        skateEndTime: SKATE_TIME,
+        observedFrom: 'on_ice',
+        sightings: [{ type: 'open', where: { subAreaId } }],
+      });
+      const [pin] = await hazardsOf(t);
+      expect(pin).toMatchObject({
+        type: 'open_water',
+        status: 'active',
+        geometryKind: 'line',
+        bufferMeters: 10,
+        originReportId: reportId,
+      });
     });
 
     test('derives nothing for the whole lake, for a restricted poster, or where the author drew all of it', async () => {

@@ -21,11 +21,12 @@ import {
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { HAZARD_MAX_PER_REPORT, insertHazard } from '../hazards';
+import { HAZARD_MAX_PER_REPORT, insertHazard, toShape } from '../hazards';
 import { tryAutoMerge } from './hazardMerge';
 
 type DrawnHazard = { type: Doc<'hazards'>['type']; shape: HazardShape };
 
+/** A hazard sent with a Report, or one on the map already, in the shape it is stored as (`toShape`). */
 export function drawnHazardOf(h: {
   type: Doc<'hazards'>['type'];
   geometryKind: Doc<'hazards'>['geometryKind'];
@@ -33,15 +34,7 @@ export function drawnHazardOf(h: {
   radiusMeters?: number;
   bufferMeters?: number;
 }): DrawnHazard {
-  return {
-    type: h.type,
-    shape: {
-      geometryKind: h.geometryKind,
-      geometry: h.geometry as HazardShape['geometry'],
-      ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
-      ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
-    },
-  };
+  return { type: h.type, shape: toShape(h) };
 }
 
 /** The sightings an edit adds — the ones the stored row did not already say, where and all. */

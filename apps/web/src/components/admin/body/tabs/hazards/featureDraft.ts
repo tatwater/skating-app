@@ -321,7 +321,7 @@ export function saveBlocker(draft: FeatureDraft): string | null {
   if (shape === null || !isValidHazardShape(shape)) {
     return kindOf(draft) === 'line'
       ? 'A line needs two different points'
-      : 'An outline needs three corners and can’t cross itself';
+      : 'An outline needs three corners that aren’t in a line, and can’t cross itself';
   }
   return null;
 }
