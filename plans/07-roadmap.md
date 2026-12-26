@@ -931,7 +931,7 @@ then conduct rules written into the terms.
 - ⚪ **The phone Latest's quick-filter chips and a sideways-scrolling Recommended** — not built in the phone pass → B03 §1.7
 - ⚪ **The weather sentence in the phone instrument strip** — not built in the phone pass → B03 §1.7
 - ⚪ **The "Weather from here" ring label** on the map's weather sample rings — not built → B03 §2
-- ⚪ **The phone placing mode** — a full-screen map for shore put-ins and photo placement at phone width; the founder set the direction (2026-11-07), and until it's built both actions say "on a wider screen" → B03 §1.7
+- 🟢 **The phone placing mode** — a full-screen map for marking a spot, a put-in, a lot or a photo at phone width; built in the phone round → B03 §8.10
 - ⚪ **A console view of the consent records** — only a CLI lookup by account or email in the onboarding build (D297) → B03 §9.14
 - ⚪ **A legal hold on one record's purge**, and a minimum reading time before the terms' box unlocks → B03 §9.14 — the support conversation's hold (B06, D458) doesn't carry over as a skip: `consent.purgeDue` schedules its next page only after a full page that deleted something, so a page of held records would stall it; its fix is to take a held record out of `by_purge` (its `purgeAt` cleared while held), not to skip it
 - ⚪ **An in-app Privacy Notice page** — the link opens the repository's file → B03 §9.14
@@ -940,8 +940,13 @@ then conduct rules written into the terms.
 - ⚪ **Boards for the undrawn states** — the receipt with no questions due or no copy sent, the Home step's location and address states, the two not-saved toasts and the *Your home wasn't cleared* toast, the terms' still-connecting line; built from drafted copy → B03 §9.14
 - ❓ **The month list's plate at 96%** — the kit's `--plate-solid` lets a form under a Select show at 4% (Settings too); whether the token should be fully opaque is a design call → B03 §9.17
 
+- ⚪ **Parking lots' photos on the web** — the server stores them and the web asks only for launches' → B03 §8.10
+- ⚪ **A photo's taken-at time in the viewer** — the photo reads don't send it, and showing it is a privacy call → B03 §8.10
+- ⚪ **Filters for Explore on a phone** — the list of lakes in view came off phones for them (founder, 2026-12-25); the design is theirs → B03 §8.10
+
 #### Owed
 - The founder's device and browser pass of the new app (desktop browsers and the Pixel)
+- The phone round on a real iPhone and the Pixel: the keyboard, autofill, swipe-back, the photo viewer's gestures, and signing in with Google and Apple (B03 §8.10)
 - The pool-reassign path can still place a pool photo by location regardless of its day when a lake outline loads late (noted in the PhotoSorter fix commit)
 - ~~The avatar-remove default image: store nothing when Clerk's `has_image` is false, in the webhook and the token claim both~~ — done in the console fixes after #181: `storableAvatarUrl` refuses Clerk's generated silhouette (`isGeneratedAvatar`, read from the URL itself, so the webhook and the token claim both pass through it); a stored one clears on the person's next open. After merge on dev: `convex dev --once`
 - A check that the Clerk `convex` JWT template carries `picture` and `updated_at`

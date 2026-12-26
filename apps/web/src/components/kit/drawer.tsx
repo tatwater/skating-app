@@ -1,8 +1,20 @@
 import { Drawer as DrawerPrimitive } from '@base-ui/react/drawer';
-import { type ComponentProps, createContext, useContext } from 'react';
+import {
+  type ComponentProps,
+  createContext,
+  type RefObject,
+  type SyntheticEvent,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { type OverlayBackProps, useOverlayBack } from './overlay-back';
+import { OverlayRoot } from './overlay-nesting';
+import { useSettledPresses } from './settled-presses';
 import {
   SheetBody,
   type SheetBodyProps,
@@ -33,6 +45,11 @@ import {
  * - **It slides up** on the motion tokens. Under reduced motion it doesn't move: it fades, on the
  *   same tokens (which reduced motion zeroes, so the change is immediate). A drag still follows the
  *   finger.
+ * - **It only ever comes in from below.** Base UI starts a drawer that mounts already open where it
+ *   stands, with its snap offset still unmeasured: at full height, sliding down to its stop. The root
+ *   here opens a beat after it mounts, so it starts under the edge and stops where it was asked to.
+ * - **A finger's second tap never presses what has just arrived** (`useSettledPresses`): the sheet
+ *   lands under the finger that opened it.
  */
 
 /** The phone mocks' snap points: half the screen, then full (the sheet stops under the top bar). */
@@ -41,19 +58,26 @@ const DRAWER_SNAP_POINTS: DrawerPrimitive.Root.SnapPoint[] = [0.5, 1];
 /** Whether the root has snap points: the sheet then takes its full height and slides by offset. */
 const SnapContext = createContext(false);
 
-type DrawerProps = Omit<DrawerPrimitive.Root.Props, 'swipeDirection'>;
+type DrawerProps = Omit<DrawerPrimitive.Root.Props, 'swipeDirection'> & OverlayBackProps;
 
 /** The root. A bottom sheet, so it always swipes down to dismiss. */
-function Drawer({ snapPoints, ...props }: DrawerProps) {
-  return (
+function Drawer(props: DrawerProps) {
+  const { root, scope } = useOverlayBack(props);
+  const { snapPoints, open, ...rest } = root;
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => setMounted(true), []);
+  return scope(
     <SnapContext.Provider value={snapPoints !== undefined && snapPoints.length > 0}>
-      <DrawerPrimitive.Root
-        data-slot="drawer"
-        swipeDirection="down"
-        snapPoints={snapPoints}
-        {...props}
-      />
-    </SnapContext.Provider>
+      <OverlayRoot kind="drawer">
+        <DrawerPrimitive.Root
+          data-slot="drawer"
+          swipeDirection="down"
+          snapPoints={snapPoints}
+          {...(open !== undefined ? { open: open && mounted } : {})}
+          {...rest}
+        />
+      </OverlayRoot>
+    </SnapContext.Provider>,
   );
 }
 
@@ -65,20 +89,44 @@ function DrawerClose(props: DrawerPrimitive.Close.Props) {
   return <DrawerPrimitive.Close data-slot="drawer-close" {...props} />;
 }
 
+/**
+ * Hands the drawer a press or a touch that React heard somewhere else in the page: content drawn in
+ * the sheet that belongs to another part of the tree (`Carried`). The drag is the drawer's all the
+ * same.
+ */
+type DrawerForward = (event: SyntheticEvent) => void;
+
+/** What the viewport hears, by the event's own name: the start and the end of a drag. */
+const HEARD = {
+  pointerdown: 'onPointerDown',
+  pointermove: 'onPointerMove',
+  pointerup: 'onPointerUp',
+  pointercancel: 'onPointerCancel',
+  touchstart: 'onTouchStart',
+  touchmove: 'onTouchMove',
+  touchend: 'onTouchEnd',
+  touchcancel: 'onTouchCancel',
+} as const;
+
 type DrawerContentProps = DrawerPrimitive.Popup.Props &
   Pick<DrawerPrimitive.Portal.Props, 'container'> & {
     /** The scrim behind the sheet. Off for a sheet that leaves the page behind it live. */
     scrim?: boolean;
+    /** Filled with the way to hand the drawer events from content carried into it. */
+    carriedRef?: RefObject<DrawerForward | null>;
   };
 
 function DrawerContent({
   className,
   container,
   scrim = true,
+  carriedRef,
   children,
   ...props
 }: DrawerContentProps) {
   const snaps = useContext(SnapContext);
+  const settled = useSettledPresses();
+  const viewport = useRef<HTMLDivElement>(null);
   const position = container != null ? 'absolute' : 'fixed';
   return (
     <DrawerPrimitive.Portal container={container}>
@@ -87,7 +135,7 @@ function DrawerContent({
           data-slot="drawer-scrim"
           className={cn(
             position,
-            'inset-0 z-(--z-scrim) bg-scrim',
+            'inset-0 z-(--z-scrim) bg-scrim data-open:pointer-events-auto',
             // Fades out as the sheet is dragged down.
             'opacity-[calc(1-var(--drawer-swipe-progress,0))]',
             'transition-opacity duration-(--duration-slow) ease-enter',
@@ -102,10 +150,26 @@ function DrawerContent({
        * the drag: Base UI listens on it for the sheet's pointer events.
        */}
       <DrawerPrimitive.Viewport
+        ref={viewport}
         data-slot="drawer-viewport"
+        {...(carriedRef !== undefined
+          ? {
+              render: (heard) => {
+                carriedRef.current = (event) => {
+                  const hear = heard[HEARD[event.type as keyof typeof HEARD]] as
+                    | DrawerForward
+                    | undefined;
+                  // The drawer measures from what it listens on.
+                  hear?.(Object.create(event, { currentTarget: { value: viewport.current } }));
+                };
+                return <div {...heard} />;
+              },
+            }
+          : {})}
         className={cn(position, 'pointer-events-none inset-0 z-(--z-sheet) overflow-clip')}
       >
         <DrawerPrimitive.Popup
+          ref={settled}
           data-slot="drawer-content"
           data-snaps={snaps ? '' : undefined}
           className={cn(
@@ -190,6 +254,7 @@ export {
   type DrawerContentProps,
   DrawerDescription,
   DrawerFooter,
+  type DrawerForward,
   DrawerHeader,
   type DrawerProps,
   DrawerTitle,

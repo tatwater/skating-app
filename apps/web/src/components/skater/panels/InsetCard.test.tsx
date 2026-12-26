@@ -5,6 +5,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { useChromeStore } from '@/stores/chromeStore';
 
+import { panelRouter, polyfillAnimate, stubPhone } from './panelTestMocks';
+
+vi.mock('@tanstack/react-router', () => panelRouter);
+
 import {
   CardHead,
   CardNote,
@@ -16,7 +20,6 @@ import {
   PanelUnavailable,
   useCardEscape,
 } from './InsetCard';
-import { polyfillAnimate } from './panelTestMocks';
 
 beforeAll(polyfillAnimate);
 beforeEach(() => useChromeStore.setState({ overlay: null }));
@@ -56,13 +59,13 @@ describe('InsetCard', () => {
     expect(screen.getByText('behind')).toBeInTheDocument();
   });
 
-  it('paints its own opaque ground and fills a phone’s width, so the map never shows through', () => {
+  it('paints its own opaque ground, so the map never shows through', () => {
     render(<Card />);
     const column = document.querySelector('[data-slot="panel-column"]') as HTMLElement;
-    // `bg-bg` is the page ground, an opaque token in every theme; `max-w-full` takes a 390 px phone
-    // whole where the 27.5 rem column would overrun it.
+    // `bg-bg` is the page ground, an opaque token in every theme. Below `md` there's no column: the
+    // class hides it for the moment before the browser says it's a phone.
     expect(column.className.split(' ')).toEqual(
-      expect.arrayContaining(['bg-bg', 'max-w-full', 'h-full']),
+      expect.arrayContaining(['bg-bg', 'max-w-full', 'h-full', 'max-md:hidden']),
     );
   });
 
@@ -174,6 +177,92 @@ describe('InsetCard', () => {
     );
     await waitFor(() => expect(host).toHaveTextContent('inside'));
     host.remove();
+  });
+});
+
+describe('InsetCard on a phone', () => {
+  let restore: () => void;
+  beforeEach(() => {
+    restore = stubPhone();
+  });
+  afterEach(() => restore());
+
+  const snap = () => useChromeStore.getState().phoneDrawerSnap;
+
+  it('opens in the lake’s sheet at half, named by its title, with focus on the card', async () => {
+    const onClose = vi.fn();
+    render(<Card onClose={onClose} foot={<button type="button">Rate</button>} />);
+    const sheet = await screen.findByRole('dialog', { name: 'Mascoma South' });
+    expect(sheet).toHaveAttribute('data-slot', 'phone-lake-drawer');
+    expect(card()).toBeNull();
+    expect(snap()).toBe('half');
+    await waitFor(() => expect(document.activeElement).toHaveAttribute('data-slot', 'phone-card'));
+    // Nothing of the column is left between the sheet and the map.
+    expect(document.querySelector('[data-slot="panel-column"]')).toHaveClass('contents');
+    // The sheet scrolls the body and leaves the foot where it is.
+    const scroller = sheet.querySelector('[data-sheet-scroller]') as HTMLElement;
+    expect(scroller).toHaveTextContent('Mascoma South');
+    expect(scroller).toHaveClass('ph-no-capture');
+    expect(scroller).not.toContainElement(screen.getByRole('button', { name: 'Rate' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to Mascoma Lake' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close Report' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('says only "Back" while the lake is unknown, and rules off no empty foot', async () => {
+    render(<Card backTo={null} body={<PanelLoading />} />);
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="inset-card-foot"]')).toBeNull();
+  });
+
+  it('steps down on Esc: full, half, closed', async () => {
+    const onClose = vi.fn();
+    render(<Card onClose={onClose} />);
+    await screen.findByRole('dialog');
+    act(() => useChromeStore.getState().setPhoneDrawerSnap('full'));
+    await userEvent.keyboard('{Escape}');
+    expect(snap()).toBe('half');
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('lets an armed confirm take Esc first, unless a plate over the page has it', async () => {
+    const onClose = vi.fn();
+    function Armed() {
+      const [armed, setArmed] = useState(true);
+      useCardEscape(armed, () => setArmed(false));
+      return <p>{armed ? 'armed' : 'at rest'}</p>;
+    }
+    render(<Card onClose={onClose} body={<Armed />} />);
+    await screen.findByText('armed');
+    act(() => useChromeStore.setState({ overlay: 'notifications' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByText('armed')).toBeInTheDocument();
+    act(() => useChromeStore.setState({ overlay: null }));
+    await userEvent.keyboard('a{Escape}');
+    expect(screen.getByText('at rest')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('opens up for typing, not for a press on a button', async () => {
+    render(
+      <Card
+        body={
+          <>
+            <button type="button">Still here</button>
+            <textarea aria-label="Add a comment" />
+          </>
+        }
+      />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Still here' }));
+    expect(snap()).toBe('half');
+    await userEvent.click(screen.getByRole('textbox', { name: 'Add a comment' }));
+    expect(snap()).toBe('full');
   });
 });
 

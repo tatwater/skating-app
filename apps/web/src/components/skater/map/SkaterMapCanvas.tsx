@@ -29,7 +29,7 @@ import {
   sameBands,
 } from '@/lib/depthBands';
 import { env } from '@/lib/env';
-import type { Rect } from '@/lib/lakeLabelLayout';
+import { type LabelPlacement, type Rect, rectsOverlap } from '@/lib/lakeLabelLayout';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import {
   boundsForBody,
@@ -40,10 +40,21 @@ import {
   MAP_FLAVORS,
 } from '@/lib/waterMap';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
+import { askForPutIn } from '../lake/access/putInAsked';
 import { panelLinkState } from '../panels/panelNavigation';
 import { MapDockControls } from './MapDockControls';
-import { MapMarksLayer } from './MapMarksLayer';
-import { hitProperty, isUnlistedWater, type RenderedHit, skaterMapKeyKinds } from './mapDerive';
+import { MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
+import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
+import {
+  hitProperty,
+  isUnlistedWater,
+  labelAt,
+  nearestBody,
+  type RenderedHit,
+  skaterMapKeyKinds,
+  TOUCH_SLOP,
+  waterBetween,
+} from './mapDerive';
 import {
   addSkaterLayers,
   HAZARD_FILL_LAYER,
@@ -85,6 +96,11 @@ import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 
 /** How long the camera must rest before it's written to the store (and so to sessionStorage). */
 export const CAMERA_WRITE_DELAY_MS = 300;
+/** The least height of map, px, that still has room for the zoom pair beside a lake. */
+const CRAMPED_MAP = 220;
+/** The depth key, alone or in its card under a track's. */
+const DEPTH_KEY =
+  '[data-slot="map-foot-controls"] > :is([data-slot="depth-legend"], [data-slot="map-legend"])';
 /** How often the labels' "today" is re-read against the clock. */
 export const LABEL_CLOCK_MS = 60_000;
 /**
@@ -106,9 +122,6 @@ const DEPTH_LAYERS = [
     opacity: CONTOUR_OPACITY,
   },
 ] as const;
-
-/** Room around a framed lake, px: clear of the dock on the right and the legend on the left. */
-export const FIT_PADDING = { top: 72, bottom: 72, left: 72, right: 88 };
 
 function setVisibility(map: maplibregl.Map, ids: readonly string[], on: boolean) {
   for (const id of ids) {
@@ -152,6 +165,7 @@ export default function SkaterMapCanvas() {
   const data = useSkaterMapData({ query, spec, now });
   const contourCreditLine = useSkaterMapStore((s) => s.contourCredit);
 
+  const placedLabels = useRef<ReadonlyMap<string, LabelPlacement>>(new Map());
   const initialCamera = useSkaterMapStore.getState().camera;
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zoomBounds, setZoomBounds] = useState({ atMax: false, atMin: false });
@@ -194,14 +208,39 @@ export default function SkaterMapCanvas() {
         layerId: f.layer?.id,
         properties: f.properties,
       }));
+    // What a finger meant, where it missed: the label it pressed, or the lake it landed beside. At a
+    // region's zoom a pond is a few px across and its name is the thing there is to press. Water we
+    // don't list, right under the finger, is what it meant: a lake across some land isn't.
+    const nearby = (
+      point: { x: number; y: number },
+      onLake: string | undefined,
+      onUnlisted: boolean,
+    ) => {
+      if (!window.matchMedia('(pointer: coarse)').matches) return onLake;
+      const pressed = labelAt(placedLabels.current, point) ?? onLake;
+      if (pressed !== undefined) return pressed;
+      const { x, y } = point;
+      const around = map.queryRenderedFeatures(
+        [
+          [x - TOUCH_SLOP, y - TOUCH_SLOP],
+          [x + TOUCH_SLOP, y + TOUCH_SLOP],
+        ],
+        { layers: [WATER_FILL_LAYER] },
+      );
+      const near = nearestBody(around, (lngLat) => map.project(lngLat), point);
+      if (!onUnlisted) return near?.id ?? labelAt(placedLabels.current, point, TOUCH_SLOP);
+      const isWater = (at: { x: number; y: number }) => isUnlistedWater(hitsAt([at.x, at.y]));
+      return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
+    };
     map.on('click', (e) => {
       const current = specRef.current;
       const hits = hitsAt(e.point);
       const ours = (layer: string) => hits.filter((h) => h.layerId === layer);
+      const onUnlistedWater = isUnlistedWater(hits);
       const action = mapClickAction(current.interactions, {
         hazardId: hitProperty(ours(HAZARD_FILL_LAYER), 'hazardId'),
-        bodyId: hitProperty(ours(WATER_FILL_LAYER), '_id'),
-        onUnlistedWater: isUnlistedWater(hits),
+        bodyId: nearby(e.point, hitProperty(ours(WATER_FILL_LAYER), '_id'), onUnlistedWater),
+        onUnlistedWater,
       });
       const coord = { lng: e.lngLat.lng, lat: e.lngLat.lat };
       switch (action.kind) {
@@ -249,6 +288,9 @@ export default function SkaterMapCanvas() {
       useSkaterMapStore.getState().setHoveredBodyId(null);
       if (specRef.current.interactions.click === 'navigate') map.getCanvas().style.cursor = '';
     });
+    map.on('movestart', (e) => {
+      if (e.originalEvent) movedByHand.current = true;
+    });
     // Camera → store, once it rests: this session's view, never the URL (D242).
     map.on('moveend', () => {
       if (cameraTimer.current) clearTimeout(cameraTimer.current);
@@ -281,6 +323,7 @@ export default function SkaterMapCanvas() {
   // ── The spec, applied as a diff ──────────────────────────────────────────────────────────────
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
+  const movedByHand = useRef(false);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
 
   useEffect(() => {
@@ -353,19 +396,23 @@ export default function SkaterMapCanvas() {
     const key = fitKey(pendingFit);
     const first = lastFitKey.current === null && !useSkaterMapStore.getState().camera;
     const animate = !first;
+    // A phone's sheet covers the foot of the map: what's framed is framed in the part that shows.
+    const cover = useMapCover.getState().bottom;
+    const padding = fitPaddingFor(cover);
     switch (pendingFit.kind) {
       case 'body': {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
-        map.fitBounds(boundsForBody(focusBody.bbox), { padding: FIT_PADDING, animate });
+        map.fitBounds(boundsForBody(focusBody.bbox), { padding, animate });
         break;
       }
       case 'bounds':
-        map.fitBounds(pendingFit.bounds, { padding: FIT_PADDING, animate });
+        map.fitBounds(pendingFit.bounds, { padding, animate });
         break;
       case 'point':
         map.flyTo({
           center: [pendingFit.lng, pendingFit.lat],
           zoom: pendingFit.zoom ?? map.getZoom(),
+          ...(cover > 0 ? { offset: [0, -cover / 2] as [number, number] } : {}),
           animate,
         });
         break;
@@ -374,8 +421,19 @@ export default function SkaterMapCanvas() {
         break;
     }
     lastFitKey.current = key;
+    movedByHand.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, liveMap, specRef]);
+
+  // A phone's sheet can grow after the lake was framed over it (an alert arrives, the phone turns):
+  // the lake is framed again, unless the skater has moved the map since.
+  const cover = useMapCover((s) => s.bottom);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the sheet's change is the cue; the fit is read then.
+  useEffect(() => {
+    const { fit } = specRef.current;
+    if (cover === 0 || movedByHand.current || fit?.kind !== 'body') return;
+    if (lastFitKey.current === fitKey(fit)) setPendingFit(fit);
+  }, [cover]);
 
   // On first open of a view with no framing of its own and no camera this session, frame on the
   // skater's own water when the device says they're in the region (D12/D20). Never stored.
@@ -561,23 +619,51 @@ export default function SkaterMapCanvas() {
   }, [spec.mode]);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
+  // The map's own controls, in map px: the plates are see-through, and a name under one reads as a
+  // bug. Asked again when the depth key comes or goes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `depthDrawn` puts a box on the map.
+  const controlBoxes = useCallback(
+    (selector: string): Rect[] => {
+      const host = containerRef.current?.getBoundingClientRect();
+      if (!host) return [];
+      return [...(dockRef.current?.querySelectorAll(selector) ?? [])]
+        .map((el) => el.getBoundingClientRect())
+        .filter((box) => box.width > 0)
+        .map((box) => ({
+          left: box.left - host.left,
+          top: box.top - host.top,
+          right: box.right - host.left,
+          bottom: box.bottom - host.top,
+        }));
+    },
+    [containerRef, depthDrawn],
+  );
   const reserved = useMemo(
     () => (): Rect[] => {
       const host = containerRef.current?.getBoundingClientRect();
-      const dock = dockRef.current
-        ?.querySelector('[data-slot="map-dock"]')
-        ?.getBoundingClientRect();
-      if (!host || !dock || dock.width === 0) return [];
-      return [
-        {
-          left: dock.left - host.left,
-          top: dock.top - host.top,
-          right: dock.right - host.left,
-          bottom: dock.bottom - host.top,
-        },
-      ];
+      const boxes = controlBoxes('[data-slot="map-dock"], [data-slot="map-foot-controls"] > *');
+      if (!host) return boxes;
+      // Under a phone's sheet, and the key along its top edge: half a name there reads as a bug.
+      const { bottom } = useMapCover.getState();
+      if (bottom > 0) {
+        const top = host.height - bottom - COVERED_FOOT;
+        boxes.push({ left: 0, top, right: host.width, bottom: host.height });
+      }
+      return boxes;
     },
-    [containerRef],
+    [containerRef, controlBoxes],
+  );
+  // The depth key gives way to a mark: on a phone's map it would lie over a put-in, or a hazard.
+  const onMarksPlaced = useCallback(
+    (marks: readonly Rect[]) => {
+      const key = dockRef.current?.querySelector(DEPTH_KEY);
+      const [box] = controlBoxes(DEPTH_KEY);
+      key?.toggleAttribute(
+        'data-over-mark',
+        box !== undefined && marks.some((mark) => rectsOverlap(mark, box)),
+      );
+    },
+    [controlBoxes],
   );
 
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
@@ -596,8 +682,16 @@ export default function SkaterMapCanvas() {
     [putInsShown, data.hazardMarks, tracksShown, trackShown],
   );
 
+  // Under a phone's sheet on a small screen the zoom pair would be half the map that's left: there a
+  // pinch does it.
+  const room = (containerRef.current?.clientHeight ?? 0) - cover;
+  const cramped = cover > 0 && room < CRAMPED_MAP;
+  const dock = cramped && spec.dock.zoom ? { ...spec.dock, zoom: false } : spec.dock;
+
   const map = mapRef.current;
   const handlers = activeMapHandlers();
+  const focusId = spec.focus?.bodyId;
+  const focusSub = spec.focus?.subAreaId;
   return (
     <>
       <div ref={containerRef} className={MAP_CONTAINER_CLASS} data-slot="map-canvas" />
@@ -611,16 +705,32 @@ export default function SkaterMapCanvas() {
           onOpenHazard={(id) =>
             navigate({ to: '/hazard/$id', params: { id }, state: panelLinkState('map') })
           }
+          {...(focusId !== undefined
+            ? {
+                onOpenPutIn: (putIn: PutInMarkModel) => {
+                  askForPutIn(putIn);
+                  navigate({
+                    to: '/water/$id',
+                    params: { id: focusId },
+                    search: { tab: 'access', ...(focusSub !== undefined ? { sub: focusSub } : {}) },
+                  });
+                },
+              }
+            : {})}
           reserved={reserved}
+          onMarksPlaced={onMarksPlaced}
           imagery={imageryOn}
+          placedLabels={placedLabels}
         />
       )}
-      {map && loaded && spec.visible && <MapKey kinds={keyKinds} />}
+      {map && loaded && spec.visible && (
+        <MapKey kinds={keyKinds} className="bottom-[var(--map-cover,0px)]" />
+      )}
       {spec.mode && (
         <MapModeBar
           mode={spec.mode.mode}
           step={spec.mode.step}
-          {...(spec.mode.exitLabel !== undefined ? { exitLabel: spec.mode.exitLabel } : {})}
+          exitLabel={spec.mode.exitLabel ?? 'Cancel'}
           onExit={() => activeMapHandlers().onExitMode?.()}
         >
           {spec.mode.line}
@@ -628,7 +738,7 @@ export default function SkaterMapCanvas() {
       )}
       <div ref={dockRef}>
         <MapDockControls
-          controls={spec.dock}
+          controls={dock}
           onZoomIn={() => mapRef.current?.zoomIn()}
           onZoomOut={() => mapRef.current?.zoomOut()}
           atMaxZoom={zoomBounds.atMax}

@@ -104,6 +104,17 @@ describe('PastWeatherChart', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('names the day an archived hour belongs to, which carries none of its own', () => {
+    const days = timelineDays().map((day) => ({
+      ...day,
+      ...(day.hours ? { hours: day.hours.map((hour) => ({ ...hour, localDate: '' })) } : {}),
+    }));
+    const { container } = render(<PastWeatherChart days={days} />);
+    stubRect(host(container));
+    fireEvent.pointerMove(host(container), { clientX: 360 });
+    expect(screen.getByRole('status').textContent).toMatch(/^Sat 16 · \d/);
+  });
+
   it('pans by drag (right is back in time) and by a horizontal wheel only', () => {
     const { container } = render(<PastWeatherChart days={timelineDays()} />);
     const el = host(container);
@@ -183,6 +194,10 @@ describe('ForecastPlanner', () => {
     expect(days[1]?.getAttribute('aria-label')).toMatch(/^Tomorrow, Sun 17, high /);
     fireEvent.click(days[1] as HTMLElement);
     expect(days[1]?.getAttribute('aria-pressed')).toBe('true');
+    // And says the rest of the day under the tiles, which a finger can't hover for.
+    expect(document.querySelector('[data-slot="forecast-day-details"]')?.textContent).toMatch(
+      /^Tomorrow · Sun 17 .+ · /,
+    );
 
     // jsdom has no layout: lay the cards out 70 px apart, then scroll to Tuesday's first hour.
     const list = screen.getByRole('list', { name: 'Hourly forecast' });

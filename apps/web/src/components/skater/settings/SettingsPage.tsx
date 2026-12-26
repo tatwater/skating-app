@@ -68,16 +68,19 @@ function useCurrentProfile() {
 /**
  * Settings, wired (row 7): the section from the path, the home view from the search, and every
  * section's reads and writes. Each section is its own component below, so one section's queries
- * never run on another's page.
+ * never run on another's page. `section: null` is the list's own page, which only a phone stays on.
  */
 export function SettingsPage({
   section,
   homeView = 'summary',
   onNavigate,
+  onBack,
 }: {
-  section: SettingsSection;
+  section: SettingsSection | null;
   homeView?: HomeView;
   onNavigate: (href: string, options?: { replace?: boolean }) => void;
+  /** A phone's way back to the list. */
+  onBack?: () => void;
 }) {
   const profile = useCurrentProfile();
   const guard = useGuardedSignOut();
@@ -85,7 +88,7 @@ export function SettingsPage({
   // Whatever section the Strava callback lands on, what it said is a toast.
   useStravaCallbackToast();
   // A cleared profile has no section to edit (D62): its link is gone, and so is its page.
-  const shown: SettingsSection = leaving && section === 'profile' ? 'account' : section;
+  const shown: SettingsSection | null = leaving && section === 'profile' ? 'account' : section;
 
   return (
     <>
@@ -99,9 +102,10 @@ export function SettingsPage({
         leaving={leaving}
         signOutOpen={guard.open}
         onNavigate={onNavigate}
+        {...(onBack !== undefined ? { onBack } : {})}
         onSignOut={guard.request}
       >
-        {profile == null ? (
+        {profile == null || shown === null ? (
           <PaneSkeleton />
         ) : (
           <Section section={shown} profile={profile} homeView={homeView} onNavigate={onNavigate} />
@@ -111,7 +115,9 @@ export function SettingsPage({
         {...guard.dialog}
         onOpenDraft={(draft) => {
           guard.dialog.onOpenChange(false);
-          onNavigate(`/settings/${shown}?${new URLSearchParams({ post: draft.post })}`);
+          onNavigate(
+            `/settings${shown === null ? '' : `/${shown}`}?${new URLSearchParams({ post: draft.post })}`,
+          );
         }}
       />
     </>

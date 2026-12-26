@@ -104,11 +104,13 @@ export function AvatarMenuView({
         container={container}
         align="end"
         sideOffset={8}
-        className="ph-no-capture w-[15.5rem] text-row"
+        // A window too short for the menu (a phone on its side) takes it wider and tighter; past that
+        // it scrolls, and what's reached by key clears the pinned foot.
+        className="ph-no-capture w-[15.5rem] text-row [@media(max-height:30rem)]:w-[19rem] [@media(max-height:30rem)]:scroll-pb-[3rem]"
       >
         <div
           data-slot="avatar-menu-who"
-          className="col-span-full mb-(--space-1_5) flex items-center gap-(--space-3) border-0 border-b border-solid border-line px-(--space-4) pt-(--space-3) pb-(--space-3_5)"
+          className="col-span-full mb-(--space-1_5) flex items-center gap-(--space-3) border-0 border-b border-solid border-line px-(--space-4) pt-(--space-3) pb-(--space-3_5) [@media(max-height:30rem)]:mb-0 [@media(max-height:30rem)]:py-(--space-1)"
         >
           <Avatar
             name={person.name}
@@ -170,19 +172,29 @@ export function AvatarMenuView({
           </>
         )}
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>{ACCOUNT_WORDS.theme}</DropdownMenuLabel>
-          <div className="col-span-full px-(--space-4) pt-(--space-1_5) pb-(--space-2_5)">
+        {/* On the short window the choices sit beside their label: under it, the foot hid them and the
+            row read as empty. */}
+        <DropdownMenuGroup className="[@media(max-height:30rem)]:flex [@media(max-height:30rem)]:items-center [@media(max-height:30rem)]:pr-(--space-4)">
+          <DropdownMenuLabel className="[@media(max-height:30rem)]:py-0">
+            {ACCOUNT_WORDS.theme}
+          </DropdownMenuLabel>
+          <div className="col-span-full px-(--space-4) pt-(--space-1_5) pb-(--space-2_5) [@media(max-height:30rem)]:min-w-0 [@media(max-height:30rem)]:flex-1 [@media(max-height:30rem)]:p-0">
             <ThemePicker value={theme} onValueChange={onThemeChange} />
           </div>
         </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          icon={<FontAwesomeIcon icon={faArrowRightFromBracket} className={ICON} />}
-          onClick={onSignOut}
+        {/* Where the short window still has to scroll, Sign out stays in sight at the foot. */}
+        <div
+          data-slot="avatar-menu-foot"
+          className="col-span-full grid grid-cols-subgrid [@media(max-height:30rem)]:sticky [@media(max-height:30rem)]:z-1 [@media(max-height:30rem)]:-bottom-(--space-1) [@media(max-height:30rem)]:bg-panel"
         >
-          {ACCOUNT_WORDS.signOut}
-        </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            icon={<FontAwesomeIcon icon={faArrowRightFromBracket} className={ICON} />}
+            onClick={onSignOut}
+          >
+            {ACCOUNT_WORDS.signOut}
+          </DropdownMenuItem>
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

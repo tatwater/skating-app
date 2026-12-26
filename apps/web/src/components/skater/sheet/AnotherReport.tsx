@@ -9,6 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/kit/dropdown-menu';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
+import { cn } from '@/lib/utils';
 import type { AnotherReportSlotProps } from './sheetSlots';
 
 /**
@@ -54,8 +55,12 @@ export function addDifferentLake(
 
 const mint: Mint = () => crypto.randomUUID();
 
-/** The `anotherReport` slot: the menu at the end of the tabs. */
-export function AnotherReport({ activeReportId, onAdded }: AnotherReportSlotProps) {
+/** The `anotherReport` slot: the menu at the end of the tabs, or on a phone where they leave it. */
+export function AnotherReport({
+  activeReportId,
+  onAdded,
+  variant = 'tab',
+}: AnotherReportSlotProps) {
   const post = useSheet();
   const active = post?.reports.find((r) => r.id === activeReportId);
   const lake = active?.sheet.waterBodyId !== undefined ? (active.bodyName ?? 'This lake') : null;
@@ -73,12 +78,19 @@ export function AnotherReport({ activeReportId, onAdded }: AnotherReportSlotProp
     <DropdownMenu>
       <DropdownMenuTrigger
         data-attr="sheet-another-report"
-        className="flex h-full cursor-pointer items-center gap-(--space-2) border-0 border-r border-solid border-line bg-transparent px-(--space-4_5) text-kick leading-none font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:bg-panel data-popup-open:text-fg"
+        {...(variant === 'icon' ? { 'aria-label': 'Another report' } : {})}
+        className={cn(
+          'flex cursor-pointer items-center gap-(--space-2) border-solid border-line bg-transparent text-kick leading-none font-semibold tracking-head text-fg2 uppercase outline-none hover:text-fg focus-visible:shadow-focus data-popup-open:bg-panel data-popup-open:text-fg',
+          variant === 'tab' && 'h-full border-0 border-r px-(--space-4_5)',
+          variant === 'icon' && 'h-full w-12 shrink-0 justify-center border-0 border-l',
+          variant === 'button' &&
+            'h-11 w-full justify-center rounded-control border border-dashed border-line2',
+        )}
       >
         <FontAwesomeIcon icon={faPlus} aria-hidden="true" />
-        Another report
+        {variant === 'icon' ? null : 'Another report'}
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-82.5">
+      <DropdownMenuContent className="w-82.5 max-w-(--available-width)">
         <DropdownMenuItem
           data-attr="another-report-same-lake"
           disabled={lake === null}

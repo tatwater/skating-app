@@ -7,17 +7,24 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
+import { useChromeStore } from '@/stores/chromeStore';
 
 import { Button } from '../../kit/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../kit/dialog';
 import { Kbd } from '../../kit/kbd';
+import { OverlayRoot } from '../../kit/overlay-nesting';
 import { Skeleton } from '../../kit/skeleton';
+import { blockingModalOpen } from '../chrome';
+import { Carried } from '../phone/Carried';
+import { PhoneLakeSheet, useCarriedSheet } from '../phone/PhoneLakeDrawer';
 import { escBelongsElsewhere, type FocusReturn, restoreFocus } from './panelNavigation';
 
 /**
@@ -30,6 +37,9 @@ import { escBelongsElsewhere, type FocusReturn, restoreFocus } from './panelNavi
  * dismissed by a press outside it. Esc and the head close it; both call `onClose`, which navigates
  * (the card is a route). Focus is moved in on open and put back by hand on close
  * (`panelNavigation.ts`), because a route unmounting is not a dialog closing.
+ *
+ * On a phone it's a sheet over the map instead, the same drawer a lake opens in: the
+ * card used to fill the screen, and the hazard or the track it's about sat unseen behind it.
  */
 
 /** The element the card portals into: the sidebar's column (or, in a story, a quad). */
@@ -53,9 +63,22 @@ export function useCardEscape(active: boolean, handler: () => void): void {
 }
 
 /**
+ * A card's own question (flag, delete, "Why it matters") is centered on the page, but it portals in
+ * here beside the card — inside this column's stacking context, which the map paints over. So while
+ * one is open the whole column rises over the page, under a scrim drawn across the viewport: Base UI
+ * draws none for a dialog opened from a dialog. The scrim shares the question's layer and comes
+ * first, so the question sits on it; the card steps down a layer (below) and dims.
+ */
+const QUESTION_OVER_PAGE = [
+  'has-[[data-nested-dialog-open]]:z-(--z-sheet)',
+  'has-[[data-nested-dialog-open]]:before:fixed has-[[data-nested-dialog-open]]:before:inset-0',
+  "has-[[data-nested-dialog-open]]:before:z-(--z-sheet) has-[[data-nested-dialog-open]]:before:bg-scrim has-[[data-nested-dialog-open]]:before:content-['']",
+];
+
+/**
  * The lake sidebar's position (`--size-sidebar`, 29.5 rem): what the card sits over. `behind` is
  * whatever the card dims — the lake's sidebar (`LakeBehind`), once the card's lake is known;
- * until then the column is bare ground.
+ * until then the column is bare ground. A phone has no column: the card's sheet lies over the map.
  */
 export function PanelColumn({
   behind,
@@ -67,14 +90,22 @@ export function PanelColumn({
   className?: string;
 }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
+  const phone = useIsPhone();
   return (
     <div
       ref={setEl}
       data-slot="panel-column"
-      className={cn(
-        'relative isolate h-full w-(--size-sidebar) max-w-full shrink-0 overflow-hidden border-r border-solid border-line bg-bg',
-        className,
-      )}
+      className={
+        phone
+          ? 'contents'
+          : cn(
+              'relative isolate h-full w-(--size-sidebar) max-w-full shrink-0 overflow-hidden border-r border-solid border-line bg-bg',
+              QUESTION_OVER_PAGE,
+              // Until the browser has said it's a phone, a phone draws the bare map.
+              'max-md:hidden',
+              className,
+            )
+      }
     >
       {behind}
       <ColumnContext.Provider value={el}>{el !== null && children}</ColumnContext.Provider>
@@ -103,7 +134,7 @@ export interface InsetCardProps {
  * (`PanelDrawer`): focus in on open and back to its row on close (by hand, since a route unmounting
  * is not a dialog closing), and Esc that disarms an armed confirm first, else closes.
  */
-export function useCardMechanics(onClose: () => void, returnKey: string) {
+export function useCardMechanics(onClose: () => void, returnKey: string, shown = true) {
   const popupRef = useRef<HTMLDivElement>(null);
 
   // What held focus as the card opened — kept only if it sits outside the card (an opener that
@@ -114,11 +145,15 @@ export function useCardMechanics(onClose: () => void, returnKey: string) {
     opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
   }, []);
 
-  // Focus moves in by hand: the popup itself, so a reader starts at the card's title.
+  // Focus moves in by hand, once the card is on the page: the popup itself, so a reader starts at
+  // the card's title. Once only: turned into the other frame, a card's focus is where it was.
+  const entered = useRef(false);
   useEffect(() => {
     const popup = popupRef.current;
-    if (popup !== null && !popup.contains(document.activeElement)) popup.focus();
-  }, []);
+    if (!shown || entered.current || popup === null) return;
+    entered.current = true;
+    if (!popup.contains(document.activeElement)) popup.focus();
+  }, [shown]);
 
   // And back out by hand, whenever the card goes — by its own close or by the browser's Back.
   const returnTo = useRef<FocusReturn>({ opener: null, key: returnKey });
@@ -126,11 +161,21 @@ export function useCardMechanics(onClose: () => void, returnKey: string) {
   useEffect(() => () => restoreFocus(returnTo.current), []);
 
   const inner = useRef<Array<() => void>>([]);
+  const [armed, setArmed] = useState(false);
   const registerEscape = useCallback((handler: () => void) => {
     inner.current.push(handler);
+    setArmed(true);
     return () => {
       inner.current = inner.current.filter((h) => h !== handler);
+      setArmed(inner.current.length > 0);
     };
+  }, []);
+
+  /** Runs the latest registration, if there is one: what Esc closes before the card. */
+  const disarm = useCallback((): boolean => {
+    const latest = inner.current[inner.current.length - 1];
+    latest?.();
+    return latest !== undefined;
   }, []);
 
   const onOpenChange = useCallback(
@@ -138,27 +183,62 @@ export function useCardMechanics(onClose: () => void, returnKey: string) {
       if (open) return;
       if (details.reason === 'escape-key') {
         if (escBelongsElsewhere()) return;
-        const disarm = inner.current[inner.current.length - 1];
-        if (disarm !== undefined) {
-          disarm();
-          return;
-        }
+        if (disarm()) return;
       }
       onClose();
     },
-    [onClose],
+    [onClose, disarm],
   );
 
-  return { popupRef, registerEscape, onOpenChange };
+  return { popupRef, armed, registerEscape, onOpenChange, disarm };
 }
 
 /** Provides `useCardEscape` to what a card's body holds. */
 export const CardEscapeProvider = CardEscapeContext.Provider;
 
+/**
+ * A card's foot, in either shell: the actions in a row, wrapping onto a second one before anything
+ * runs off a narrow card. A named container, so an action can drop its words when the foot is narrow
+ * (`FlagDialog`, `RatingsRow`).
+ */
+export const CARD_FOOT =
+  '@container/card-foot flex shrink-0 flex-wrap items-center gap-(--space-2) border-0 border-t border-solid';
+
 /** Inside a drawer (`PanelDrawer`) the head names the card's kind, so `CardHead` doesn't repeat it. */
 const CardInDrawerContext = createContext(false);
 export const CardInDrawerProvider = CardInDrawerContext.Provider;
 
+/** Takes the id of the title inside a card, which names whichever frame the card is in. */
+const CardTitleContext = createContext<(id: string | undefined) => void>(() => {});
+
+/** The card's title, wherever it is read: it names the card. */
+function CardTitle({ children }: { children: ReactNode }) {
+  const id = useId();
+  const name = useContext(CardTitleContext);
+  useLayoutEffect(() => {
+    name(id);
+    return () => name(undefined);
+  }, [name, id]);
+  return (
+    <DialogTitle
+      id={id}
+      className="text-disp leading-(--lead-snug) font-semibold tracking-key text-fg uppercase"
+    >
+      {children}
+    </DialogTitle>
+  );
+}
+
+/**
+ * The card, in the frame this screen has room for: the column's, or on a phone the lake's own sheet
+ * (row 9, `PhoneLakeSheet`), open at half with the map framed above it on what the card is about,
+ * its actions at the foot at either height. There the way back scrolls with the card; the sheet's ×
+ * and a swipe down close it too, and its Esc is the sheet's ladder (full, half, closed), under
+ * anything armed in the card.
+ *
+ * What it holds belongs to neither (`Carried`): the phone turned, the same card is in the other
+ * frame, with what was being typed and the photo that was open.
+ */
 export function InsetCard({
   backTo,
   onClose,
@@ -169,66 +249,158 @@ export function InsetCard({
   container,
 }: InsetCardProps) {
   const column = useContext(ColumnContext);
-  const target = container ?? column;
-  const { popupRef, registerEscape, onOpenChange } = useCardMechanics(onClose, returnKey);
+  const phone = useIsPhone() && container == null;
+  const sheet = useCarriedSheet(phone, 'card');
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [titleId, setTitleId] = useState<string>();
+  const place = phone ? sheet.content.to : slot;
+  const { popupRef, armed, registerEscape, onOpenChange, disarm } = useCardMechanics(
+    onClose,
+    returnKey,
+    place != null,
+  );
+
+  // The sheet stands aside from Esc only while something here has asked for it.
+  useEffect(() => {
+    if (!phone || !armed) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (escBelongsElsewhere() || blockingModalOpen()) return;
+      event.preventDefault();
+      disarm();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [phone, armed, disarm]);
 
   return (
-    <Dialog open modal={false} disablePointerDismissal onOpenChange={onOpenChange}>
-      <DialogContent
-        ref={popupRef}
-        container={target}
-        aria-label={label}
-        initialFocus={popupRef}
-        finalFocus={false}
-        data-slot="inset-card"
-        className={cn(
-          // The card's place: 12 px in from every edge of what it covers.
-          // Above the scrim that dims what it covers. The column is its own stacking context
-          // (`isolate`), so these layers never rise over the page's menus and tips.
-          'inset-(--space-3) h-auto max-h-none w-auto max-w-none translate-x-0 translate-y-0 z-(--z-sheet)',
-          // The ring that lifts it off the dimmed sidebar, and the corner squares of an inset card.
-          'shadow-[0_0_0_5px_var(--bg),var(--box-shadow-modal)] corner-dots [--dot-color:var(--fg3)] [--dot-opacity:1]',
-        )}
+    <>
+      <Dialog
+        open
+        ownsAddress
+        modal={false}
+        disablePointerDismissal
+        onOpenChange={(open, details) => {
+          if (!phone) return onOpenChange(open, details);
+          // The sheet's to close, by its own ladder.
+          details.cancel();
+          if (details.reason === 'escape-key') details.allowPropagation();
+        }}
       >
-        <DialogClose
-          data-attr="inset-card-back"
-          render={
-            <Button
-              className={cn(
-                // The kit's outlined action, laid out as one full-width zone: the raised ground,
-                // ruled off below, no ring and no corner dots (the card's corners carry those).
-                'h-11 w-full shrink-0 justify-start rounded-none bg-raise pr-(--space-3) pl-(--space-4) inset-ring-0',
-                'border-0 border-b border-solid border-line2 [--dot-opacity:0] lit:[--dot-opacity:0]',
-                '[&>[data-slot=label]]:flex-1 [&>[data-slot=label]]:gap-(--space-2_5)',
+        {/* What a card asks (flag, delete) dims whatever the card is in. */}
+        <OverlayRoot kind={phone ? 'drawer' : 'dialog'}>
+          <Carried to={place} onHeard={sheet.content.onHeard}>
+            {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears focus bubble up from the fields inside. */}
+            <div
+              ref={phone ? popupRef : undefined}
+              tabIndex={phone ? -1 : undefined}
+              data-slot={phone ? 'phone-card' : 'inset-card-face'}
+              className="flex min-h-0 flex-1 flex-col outline-none"
+              // Typing wants the room: at half the keyboard would leave nothing of the card.
+              onFocus={(event) => {
+                if (event.target.matches('textarea, input:not([type=checkbox], [type=radio])')) {
+                  useChromeStore.getState().setPhoneDrawerSnap('full');
+                }
+              }}
+            >
+              <CardEscapeContext.Provider value={registerEscape}>
+                <CardTitleContext.Provider value={setTitleId}>
+                  <div
+                    data-slot="inset-card-body"
+                    data-sheet-scroller={phone ? '' : undefined}
+                    // Report text, names and comments: never autocaptured (D240).
+                    className={cn(
+                      'ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--card-pad) pb-(--space-6) text-body leading-body text-fg1 [--card-pad:var(--space-4)]',
+                      phone && 'overscroll-contain',
+                    )}
+                  >
+                    {phone && (
+                      <Button
+                        variant="bare"
+                        size="sm"
+                        data-attr="inset-card-back"
+                        onClick={onClose}
+                        // Clear of the sheet's × at the right, and one block with the head under it.
+                        className="mr-(--space-8) -mb-(--space-5_5) max-w-full shrink justify-start self-start text-fg2 [&>[data-slot=label]]:min-w-0"
+                      >
+                        <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-3" />
+                        <span className="truncate">
+                          {backTo === null ? 'Back' : `Back to ${backTo}`}
+                        </span>
+                      </Button>
+                    )}
+                    {children}
+                  </div>
+                </CardTitleContext.Provider>
+              </CardEscapeContext.Provider>
+              {foot !== undefined && (
+                <div
+                  data-slot="inset-card-foot"
+                  className={cn(
+                    CARD_FOOT,
+                    'border-line2 px-(--space-4) py-(--space-2)',
+                    !phone && 'min-h-[3.625rem]',
+                  )}
+                >
+                  {foot}
+                </div>
               )}
-            />
-          }
-        >
-          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-3 text-fg2" />
-          {backTo === null ? 'Back' : `Back to ${backTo}`}
-          <Kbd variant="dim" className="ml-auto" aria-hidden="true">
-            Esc
-          </Kbd>
-        </DialogClose>
-        <CardEscapeContext.Provider value={registerEscape}>
-          <div
-            data-slot="inset-card-body"
-            // Report text, names and comments: never autocaptured (D240).
-            className="ph-no-capture flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--card-pad) pb-(--space-6) text-body leading-body text-fg1 [--card-pad:var(--space-4)]"
+            </div>
+          </Carried>
+        </OverlayRoot>
+        {!phone && (
+          <DialogContent
+            ref={popupRef}
+            container={container ?? column}
+            aria-label={label}
+            initialFocus={popupRef}
+            finalFocus={false}
+            data-slot="inset-card"
+            className={cn(
+              // The card's place: 12 px in from every edge of what it covers.
+              // Above the scrim that dims what it covers. The column is its own stacking context
+              // (`isolate`), so these layers never rise over the page's menus and tips.
+              'inset-(--space-3) h-auto max-h-none w-auto max-w-none translate-x-0 translate-y-0 z-(--z-sheet)',
+              // Its own question open over the page: the card dims with everything else.
+              'data-nested-dialog-open:z-(--z-scrim)',
+              // The ring that lifts it off the dimmed sidebar, and the corner squares of an inset card.
+              'shadow-[0_0_0_5px_var(--bg),var(--box-shadow-modal)] corner-dots [--dot-color:var(--fg3)] [--dot-opacity:1]',
+            )}
           >
-            {children}
-          </div>
-        </CardEscapeContext.Provider>
-        {foot !== undefined && (
-          <div
-            data-slot="inset-card-foot"
-            className="flex h-[3.625rem] shrink-0 items-center gap-(--space-2) border-t border-solid border-line2 px-(--space-4)"
-          >
-            {foot}
-          </div>
+            <DialogClose
+              data-attr="inset-card-back"
+              render={
+                <Button
+                  className={cn(
+                    // The kit's outlined action, laid out as one full-width zone: the raised ground,
+                    // ruled off below, no ring and no corner dots (the card's corners carry those).
+                    'h-11 w-full shrink-0 justify-start rounded-none bg-raise pr-(--space-3) pl-(--space-4) inset-ring-0',
+                    'border-0 border-b border-solid border-line2 [--dot-opacity:0] lit:[--dot-opacity:0]',
+                    '[&>[data-slot=label]]:flex-1 [&>[data-slot=label]]:gap-(--space-2_5)',
+                  )}
+                />
+              }
+            >
+              <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-3 text-fg2" />
+              {backTo === null ? 'Back' : `Back to ${backTo}`}
+              <Kbd variant="dim" className="ml-auto" aria-hidden="true">
+                Esc
+              </Kbd>
+            </DialogClose>
+            <div ref={setSlot} className="contents" />
+          </DialogContent>
         )}
-      </DialogContent>
-    </Dialog>
+      </Dialog>
+      {phone && (
+        <PhoneLakeSheet
+          label={label}
+          titleId={titleId}
+          escapes={!armed}
+          onClose={onClose}
+          {...sheet.frame}
+        />
+      )}
+    </>
   );
 }
 
@@ -253,9 +425,7 @@ export function CardHead({
           {kind}
         </span>
       )}
-      <DialogTitle className="text-disp leading-(--lead-snug) font-semibold tracking-key text-fg uppercase">
-        {title}
-      </DialogTitle>
+      <CardTitle>{title}</CardTitle>
       {where !== undefined && (
         <div className="flex items-center gap-(--space-1_5) text-assist text-fg2">{where}</div>
       )}
@@ -328,9 +498,7 @@ export function PanelUnavailable({ title, children }: { title: string; children:
       <span className="mb-(--space-1_5) flex size-10 items-center justify-center border border-solid border-line2 text-fg2">
         <FontAwesomeIcon icon={faLocationDot} aria-hidden="true" className="h-[1.0625rem]" />
       </span>
-      <DialogTitle className="text-disp leading-(--lead-snug) font-semibold tracking-key text-fg uppercase">
-        {title}
-      </DialogTitle>
+      <CardTitle>{title}</CardTitle>
       <p className="m-0 text-body leading-body text-fg2">{children}</p>
     </div>
   );

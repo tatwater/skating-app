@@ -11,6 +11,7 @@ import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
+import { PostPhotoHost } from '../cards/PostPhotos';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
 import { type ProfileModel, ProfileView } from './ProfileView';
@@ -157,7 +158,7 @@ export function ProfilePage({
     );
 
   return (
-    <>
+    <PostPhotoHost>
       <ProfileView
         model={model}
         now={now}
@@ -228,6 +229,6 @@ export function ProfilePage({
           />
         </>
       )}
-    </>
+    </PostPhotoHost>
   );
 }

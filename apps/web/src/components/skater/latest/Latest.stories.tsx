@@ -5,7 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '../../kit/button';
 import { resolvePx } from '../../kit/measure';
-import { faceLoaded, must } from '../../kit/storyKit';
+import { faceLoaded, must, phoneScreen } from '../../kit/storyKit';
 import { PanelDrawer } from '../panels/PanelDrawer';
 import { BOARD_NOW, CARD_PAT, POST_ANA, REPORT_PAT } from '../panels/panelFixtures';
 import { ReportPanelView } from '../panels/ReportPanelView';
@@ -122,6 +122,7 @@ function Page({
   weatherAvailable = true,
   search,
   wanted = false,
+  compact = false,
   report,
   feed,
   onFilters,
@@ -131,6 +132,8 @@ function Page({
   weatherAvailable?: boolean;
   search?: string;
   wanted?: boolean;
+  /** Wanted at one line a place, as the page asks for it where it leads the feed. */
+  compact?: boolean;
   report?: ReactNode;
   feed?: Partial<FeedColumnProps>;
   onFilters?: (next: FeedFilters) => void;
@@ -210,7 +213,12 @@ function Page({
         }
         aside={
           state === 'no-reports' || state === 'loading' ? null : (
-            <WantedColumn places={wanted ? WANTED : []} now={NOW} onOpenBounty={noop} />
+            <WantedColumn
+              places={wanted ? WANTED : []}
+              now={NOW}
+              onOpenBounty={noop}
+              compact={compact}
+            />
           )
         }
         report={report}
@@ -534,5 +542,99 @@ export const OnTheMapBanner: Story = {
     await expect(q.getByRole('status')).toHaveTextContent(/never|Showing lakes with 3\+ nights/);
     q.getByRole('button', { name: 'Back to Latest' }).focus();
     await userEvent.keyboard('{Enter}');
+  },
+};
+
+/** What leads the feed at a width where the right column has stepped out, and the feed's first post. */
+const leads = (root: HTMLElement) => ({
+  recommended: root.querySelector<HTMLElement>('[data-slot="latest-recommended"]'),
+  wanted: root.querySelector<HTMLElement>('[data-slot="latest-wanted"]'),
+  post: must(root.querySelector<HTMLElement>('[data-slot="feed-card"]')),
+});
+
+/** Nothing in the feed runs past its column, and a card's names keep a readable line. */
+async function expectFeedFits(root: HTMLElement) {
+  const feed = must(root.querySelector<HTMLElement>('[data-slot="latest-feed-scroll"]'));
+  await expect(feed.scrollWidth).toBeLessThanOrEqual(feed.clientWidth);
+  for (const card of root.querySelectorAll<HTMLElement>('[data-slot="report-card"]')) {
+    const edge = card.getBoundingClientRect().right + 0.5;
+    const name = must(card.querySelector<HTMLElement>('b'));
+    // A name long enough to wrap has the line to itself: never two slivers side by side.
+    const lines = document.createRange();
+    lines.selectNodeContents(name);
+    const beside = name.nextElementSibling;
+    if (lines.getClientRects().length > 1 && beside !== null) {
+      await expect(beside.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        name.getBoundingClientRect().bottom,
+      );
+    }
+    for (const el of card.querySelectorAll<HTMLElement>('b, span')) {
+      await expect(el.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    }
+  }
+}
+
+/** Two long names on one line, which a narrow card can't hold side by side. */
+const LONG_NAMES: PostCardData = {
+  ...PAT,
+  postId: 'post-long',
+  reports: [
+    {
+      ...CARD_PAT,
+      reportId: 'long',
+      bodyName: 'Lake Winnipesaukee',
+      subAreaName: 'Moultonborough Bay',
+    },
+  ],
+} as PostCardData;
+
+/** A phone's Reports: Recommended leads, because its reports are left out of the feed under it. */
+const onPhone = (width: number, height: number): Story => ({
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-dvh">
+      <Page
+        wanted
+        feed={{
+          sections: latestSections([LONG_NAMES, PAT], new Set(), [], true, NOW, { lift: false }),
+        }}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(width, height);
+    // Wanted waits behind its own tab. The page starts at the runner's own width, where it leads.
+    await waitFor(() => expect(leads(canvasElement).wanted).not.toBeVisible());
+    await waitFor(() => expect(leads(canvasElement).recommended).not.toBeNull());
+    const { recommended, post } = leads(canvasElement);
+    await expect(must(recommended).getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      post.getBoundingClientRect().top,
+    );
+    await expect(must(recommended)).toBeVisible();
+    await expectFeedFits(canvasElement);
+  },
+});
+export const Phone390: Story = onPhone(390, 664);
+export const Phone320: Story = onPhone(320, 568);
+
+/** Between the phone and the three columns, both strips lead the feed, Wanted at a line a place. */
+export const MidWidth: Story = {
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => (
+    <div className="h-dvh">
+      <Page wanted compact />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(844, 390);
+    await waitFor(() => expect(leads(canvasElement).wanted).toBeVisible());
+    const { recommended, wanted, post } = leads(canvasElement);
+    const top = (el: HTMLElement | null) => must(el).getBoundingClientRect().top;
+    await expect(top(recommended)).toBeLessThan(top(wanted));
+    await expect(top(wanted)).toBeLessThan(top(post));
+    await expect(within(canvasElement).queryByRole('complementary', { name: /anted$/ })).toBeNull();
+    await expectFeedFits(canvasElement);
   },
 };

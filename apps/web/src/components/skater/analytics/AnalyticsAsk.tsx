@@ -108,7 +108,9 @@ export function AnalyticsStep({
  * **The ask, for an account that was never asked** (or asked older words): a strip at the foot of
  * the page area, never a wall and never over anything — the shell docks it below the page, so the
  * page gives it its own room and the map, its controls and every list stay whole above it. Wide, it
- * reads as one line with the answers at the end; narrow (a phone), the answers go under the words.
+ * reads as one line with the answers at the end; narrow (a phone), the answers go under the words,
+ * and one over the other where the smallest phones would cut their labels: still the same button,
+ * the same width.
  * It goes the moment either answer saves. **Not now** (the quiet close) answers nothing: it puts the
  * question away for the rest of the visit, and the next one asks again.
  */
@@ -133,8 +135,8 @@ export function AnalyticsCard({
         className,
       )}
     >
-      <div className="mx-auto flex max-w-[64rem] flex-col gap-(--space-3) @[46rem]/ask:flex-row @[46rem]/ask:items-center @[46rem]/ask:gap-(--space-6) pe-(--space-8)">
-        <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+      <div className="mx-auto flex max-w-[64rem] flex-col gap-(--space-3) @[46rem]/ask:flex-row @[46rem]/ask:items-center @[46rem]/ask:gap-(--space-6) @[46rem]/ask:pe-(--space-8)">
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-1) @max-[46rem]/ask:pe-(--space-8)">
           <h2
             id="analytics-card-title"
             className="m-0 font-medium text-body text-fg leading-(--lead-snug)"
@@ -149,7 +151,7 @@ export function AnalyticsCard({
           busy={busy}
           onAnswer={onAnswer}
           size="sm"
-          className="@[46rem]/ask:w-[19rem] @[46rem]/ask:shrink-0"
+          className="@max-[20rem]/ask:grid-cols-1 @[46rem]/ask:w-[19rem] @[46rem]/ask:shrink-0"
         />
       </div>
       <Button
@@ -157,7 +159,7 @@ export function AnalyticsCard({
         size="icon-xs"
         aria-label={COPY.later}
         data-attr="analytics-later"
-        className="absolute top-(--space-2) right-(--space-2) text-fg3"
+        className="absolute top-(--space-2) right-(--space-2) text-fg3 pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-11"
         disabled={busy !== null}
         onClick={onLater}
       >

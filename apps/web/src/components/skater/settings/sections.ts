@@ -38,7 +38,7 @@ export function isSettingsSection(value: string): value is SettingsSection {
   return settingsSectionSchema.safeParse(value).success;
 }
 
-/** Where `/settings` lands. */
+/** Where `/settings` lands on anything wider than a phone, which has room for the list beside it. */
 export const DEFAULT_SETTINGS_SECTION: SettingsSection = 'account';
 
 /**
@@ -55,6 +55,9 @@ export const homeSearchSchema = z.object({
     .optional()
     .catch(() => undefined),
 });
+
+/** The history state a section opened from the phone's list carries: its way back is a step back. */
+export const FROM_SETTINGS_LIST = 'fromSettingsList';
 
 export type HomeSearch = z.infer<typeof homeSearchSchema>;
 

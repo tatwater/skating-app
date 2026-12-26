@@ -1,6 +1,6 @@
 import type { FeedCardData, FeedFilters } from '@skating/core';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MID_QUERY, PHONE_QUERY } from '@/lib/usePhoneLayout';
 import { CARD_PAT } from '../panels/panelFixtures';
 import { polyfillAnimate } from '../panels/panelTestMocks';
@@ -612,6 +612,38 @@ describe('WantedColumn', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('says so instead when it has a pane to itself, but not before the answer is in', () => {
+    const { container, rerender } = render(
+      <WantedColumn places={undefined} now={NOW} onOpenBounty={vi.fn()} ownPane />,
+    );
+    expect(container).toBeEmptyDOMElement();
+    rerender(<WantedColumn places={[]} now={NOW} onOpenBounty={vi.fn()} ownPane />);
+    expect(screen.getByRole('region', { name: 'Wanted near you' })).toHaveTextContent(
+      'Nobody’s asking for a report right now.',
+    );
+  });
+
+  it('takes one line a place over the feed, each opening its bounty', () => {
+    const onOpen = vi.fn();
+    render(
+      <WantedColumn
+        places={[place, { ...place, key: 'k2', bountyId: 'b2', lake: null, count: 1 }]}
+        now={NOW}
+        onOpenBounty={onOpen}
+        compact
+      />,
+    );
+    const lines = screen.getAllByRole('button', {
+      name: 'Open the bounty at Mascoma North on the map',
+    });
+    expect(lines.map((l) => l.textContent)).toEqual([
+      'Mascoma North · Mascoma Lake3 open bounties',
+      'Mascoma North1 open bounty',
+    ]);
+    fireEvent.click(lines[1] as HTMLElement);
+    expect(onOpen).toHaveBeenCalledWith('b2');
+  });
+
   it('draws a place with its asks, who asked first, and opens the bounty (4.16)', () => {
     const onOpen = vi.fn();
     render(
@@ -670,44 +702,45 @@ describe('MapBanner', () => {
 });
 
 describe('LatestFrame', () => {
-  it('leads with an accident at every width: over Recommended, or atop the feed (D503)', () => {
-    const original = window.matchMedia;
-    let on: string | null = null;
-    window.matchMedia = ((query: string) => ({
-      matches: query === on,
-      media: query,
+  const original = window.matchMedia;
+  /** Only this width's media query answers `true` (none: `xl`, which jsdom's own 1024 px isn't). */
+  function setWidth(query: string | null) {
+    window.matchMedia = ((asked: string) => ({
+      matches: asked === query,
+      media: asked,
       addEventListener: () => {},
       removeEventListener: () => {},
     })) as unknown as typeof window.matchMedia;
-    try {
-      for (const width of [null, MID_QUERY, PHONE_QUERY]) {
-        on = width;
-        const { unmount } = render(
-          <LatestFrame
-            filters={<p>f</p>}
-            feed={<p>the feed</p>}
-            accidents={<p>someone went through</p>}
-            recommended={<p>recommended</p>}
-            aside={<p>wanted</p>}
-          />,
-        );
-        const where =
-          width === null
-            ? screen.getByRole('complementary', { name: 'Recommended and wanted' })
-            : screen.getByRole('main', { name: 'Latest' });
-        const first = within(where).getByText('someone went through');
-        expect(screen.getAllByText('someone went through')).toHaveLength(1);
-        for (const later of ['the feed', 'recommended', 'wanted']) {
-          const node = within(where).queryByText(later);
-          if (node === null) continue;
-          expect(
-            first.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING,
-          ).toBeTruthy();
-        }
-        unmount();
+  }
+  beforeEach(() => setWidth(null));
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+
+  it('leads with an accident at every width: over Recommended, or atop the feed (D503)', () => {
+    for (const width of [null, MID_QUERY, PHONE_QUERY]) {
+      setWidth(width);
+      const { unmount } = render(
+        <LatestFrame
+          filters={<p>f</p>}
+          feed={<p>the feed</p>}
+          accidents={<p>someone went through</p>}
+          recommended={<p>recommended</p>}
+          aside={<p>wanted</p>}
+        />,
+      );
+      const where =
+        width === null
+          ? screen.getByRole('complementary', { name: 'Recommended and wanted' })
+          : screen.getByRole('region', { name: 'Latest' });
+      const first = within(where).getByText('someone went through');
+      expect(screen.getAllByText('someone went through')).toHaveLength(1);
+      for (const later of ['the feed', 'recommended', 'wanted']) {
+        const node = within(where).queryByText(later);
+        if (node === null) continue;
+        expect(first.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
-    } finally {
-      window.matchMedia = original;
+      unmount();
     }
   });
 
@@ -720,7 +753,7 @@ describe('LatestFrame', () => {
       />,
     );
     expect(screen.getByRole('complementary', { name: 'Filters' })).toBeInTheDocument();
-    expect(screen.getByRole('main', { name: 'Latest' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Latest' })).toBeInTheDocument();
     expect(
       screen.getByRole('complementary', { name: 'Recommended and wanted' }),
     ).toBeInTheDocument();
@@ -742,46 +775,41 @@ describe('LatestFrame', () => {
     expect(document.querySelector('[data-slot="skater-page"]')).not.toHaveTextContent('the card');
   });
 
-  it('keeps Recommended visible where the right column steps out: atop the feed, md to xl (D50)', () => {
-    const original = window.matchMedia;
-    const mid = { matches: false };
-    window.matchMedia = ((query: string) => ({
-      matches: query === MID_QUERY && mid.matches,
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    })) as unknown as typeof window.matchMedia;
-    try {
-      const frame = () => (
-        <LatestFrame
-          filters={<p>f</p>}
-          feed={<p>the feed</p>}
-          recommended={<p>the strip</p>}
-          aside={<p>wanted</p>}
-        />
-      );
-      // At xl (and on a phone, where the bar opens it), the strip heads the right column.
-      const { unmount } = render(frame());
-      const right = screen.getByRole('complementary', { name: 'Recommended and wanted' });
-      expect(within(right).getByText('the strip')).toBeInTheDocument();
-      expect(
-        within(screen.getByRole('main', { name: 'Latest' })).queryByText('the strip'),
-      ).toBeNull();
-      unmount();
+  function frameAt(query: string | null) {
+    setWidth(query);
+    render(
+      <LatestFrame
+        filters={<p>f</p>}
+        feed={<p>the feed</p>}
+        recommended={<p>the strip</p>}
+        aside={<p>wanted</p>}
+      />,
+    );
+    const feed = within(screen.getByRole('region', { name: 'Latest' }));
+    /** What leads the feed, in order. */
+    const inFeed = ['the strip', 'wanted', 'the feed'].filter((t) => feed.queryByText(t) !== null);
+    for (const text of ['the strip', 'wanted']) expect(screen.getAllByText(text)).toHaveLength(1);
+    return { inFeed, right: screen.queryByRole('complementary', { name: /anted$/ }) };
+  }
 
-      // Between md and xl the right column is display:none, so the one copy moves to the feed's top.
-      mid.matches = true;
-      render(frame());
-      const feed = screen.getByRole('main', { name: 'Latest' });
-      expect(within(feed).getByText('the strip')).toBeInTheDocument();
-      expect(screen.getAllByText('the strip')).toHaveLength(1);
-      expect(
-        within(screen.getByRole('complementary', { name: 'Recommended and wanted' })).getByText(
-          'wanted',
-        ),
-      ).toBeInTheDocument();
-    } finally {
-      window.matchMedia = original;
-    }
+  it('never lets the right column take its strips with it (D50): one copy, wherever it shows', () => {
+    const wide = frameAt(null);
+    expect(wide.inFeed).toEqual(['the feed']);
+    expect(wide.right).toHaveAccessibleName('Recommended and wanted');
+    cleanup();
+    // Between md and xl there's no right column and no phone bar: both lead the feed.
+    const mid = frameAt(MID_QUERY);
+    expect(mid.inFeed).toEqual(['the strip', 'wanted', 'the feed']);
+    expect(mid.right).toBeNull();
+    cleanup();
+    // On a phone Recommended leads the feed, and Wanted has its own tab.
+    const onPhone = frameAt(PHONE_QUERY);
+    expect(onPhone.inFeed).toEqual(['the strip', 'the feed']);
+    expect(onPhone.right).toHaveAccessibleName('Wanted');
+  });
+
+  it('is a region, never a second main: the frame around every page is that', () => {
+    render(<LatestFrame filters={<p>f</p>} feed={<p>the feed</p>} aside={<p>a</p>} />);
+    expect(screen.queryByRole('main')).toBeNull();
   });
 });

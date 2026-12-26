@@ -135,15 +135,17 @@ function ConsoleShapedHarness() {
   );
 }
 
-describe('WhereCards on a phone, with no instrument (row 9)', () => {
-  it('arms no where-mode; the picker takes the tap on its own lake', () => {
+describe('WhereCards on a phone, with no map beside the sheet (row 9)', () => {
+  it('opens no map by itself; the point chip opens it on the card’s own question', () => {
     render(<Harness instrument={false} />);
     expect(screen.getByText('Where is the black ice?')).toBeInTheDocument();
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
-    // The point chip places on the picker's own map (WherePicker's own placing), not a dead mode.
     fireEvent.click(screen.getByRole('button', { name: 'A point on the lake' }));
-    expect(screen.getByRole('button', { name: 'Click the water…' })).toBeInTheDocument();
-    expect(screen.queryByText('Click the water where you mean.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('mode')).toHaveTextContent('Black ice');
+    // Leaving the map leaves the question where it was, for the chips.
+    fireEvent.click(screen.getByRole('button', { name: 'Instrument done' }));
+    expect(screen.getByTestId('mode')).toHaveTextContent('none');
+    expect(screen.getByText('Where is the black ice?')).toBeInTheDocument();
   });
 });
 

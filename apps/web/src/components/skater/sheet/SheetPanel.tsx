@@ -1,8 +1,9 @@
 import { Collapsible as CollapsiblePrimitive } from '@base-ui/react/collapsible';
 import type { ReactNode } from 'react';
 import { Collapsible, CollapsibleChevron, CollapsibleContent } from '@/components/kit/collapsible';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
+import { InfoTip } from '@/components/kit/info-tip';
 import { cn } from '@/lib/utils';
+import { useSheetContainer } from './sheetSlots';
 
 /**
  * One question of the report sheet (B03 §5, boards 5.1–5.12): the folded line is the 44 px row —
@@ -116,9 +117,10 @@ export function SheetHint({ children }: { children: ReactNode }) {
 
 /**
  * A sub-question's label ("Did it hold you?"). `tip` is what it would have explained in a helper
- * line, as the one tooltip style, on the label itself.
+ * line, as the one tooltip style, on the label itself — on a tap too, where there is no hover.
  */
 export function SubLabel({ children, tip }: { children: ReactNode; tip?: string }) {
+  const container = useSheetContainer();
   const label = (
     <span className="text-kick leading-none font-medium tracking-head text-fg3 uppercase">
       {children}
@@ -129,12 +131,9 @@ export function SubLabel({ children, tip }: { children: ReactNode; tip?: string 
       {tip === undefined ? (
         label
       ) : (
-        <Tooltip>
-          <TooltipTrigger variant="text" tabIndex={0}>
-            {label}
-          </TooltipTrigger>
-          <TooltipContent>{tip}</TooltipContent>
-        </Tooltip>
+        <InfoTip variant="text" content={tip} {...(container !== null ? { container } : {})}>
+          {label}
+        </InfoTip>
       )}
     </p>
   );

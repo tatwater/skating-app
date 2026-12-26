@@ -17,8 +17,10 @@ import { isConfigured } from '@/lib/env';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { activeFilterCount } from '@/lib/feedFilters';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
+import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
+import { PostPhotoHost } from '../cards/PostPhotos';
 import { markWaterBodyOpenSource } from '../lake/openSource';
 import { panelLinkState, panelSourceOf } from '../panels/panelNavigation';
 import { ReportPanel } from '../panels/ReportPanel';
@@ -64,6 +66,8 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
+  const midWidth = useIsMidWidth();
+  const phone = useIsPhone();
   const locationState = useRouterState({ select: (s) => s.location.state });
   const analytics = useAnalytics();
   const filters = useFeedFilters();
@@ -328,87 +332,104 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     ) : undefined;
 
   return (
-    <LatestFrame
-      filterCount={activeFilterCount(value)}
-      filters={
-        <FilterColumn
-          filters={value}
-          onChange={setFilters}
-          weather={discovery}
-          search={
-            textSearch ? (
-              <SearchReportsInput
-                value={query}
-                onCommit={(q) => setSearch({ q }, { replace: true })}
-              />
-            ) : undefined
-          }
-          onShowOnMap={() => setSearch({ view: 'map' })}
-          homeLink={
-            <Button size="xs" data-attr="latest-change-home" onClick={() => goTo('/settings/home')}>
-              <ChangeHomeLabel />
-            </Button>
-          }
-        />
-      }
-      feed={
-        <FeedColumn
-          state={state}
-          sections={sections}
-          now={now}
-          header={header}
-          canLoadMore={status === 'CanLoadMore'}
-          loadingMore={status === 'LoadingMore'}
-          onLoadMore={() => page.loadMore(PAGE_SIZE)}
-          exhausted={status === 'Exhausted'}
-          bodiesShown={
-            bodyResults !== undefined && !bodyResults.exhausted ? bodyResults.results.length : null
-          }
-          recentCold={recentCold?.results}
-          firstPostEnd={searching ? null : (posts[0]?.latestSkateEndTime ?? null)}
-          reportHref={reportHref}
-          onOpenReport={openReport}
-          selectedReportId={search.report}
-          onOpenLake={openLake}
-          onClearFilters={() => setFilters({})}
-          onWeatherOff={() => setFilters(withoutWeatherFilter(value))}
-          onOpenMap={() => goTo('/')}
-          onClearSearch={() => setSearch({ q: undefined }, { replace: true })}
-          onClearSkater={() => setSearch({ skater: undefined }, { replace: true })}
-        />
-      }
-      accidents={
-        accidentCards.length > 0 ? (
-          <AccidentStrip
-            cards={accidentCards}
+    <PostPhotoHost>
+      <LatestFrame
+        filterCount={activeFilterCount(value)}
+        listing={[query && `q=${query}`, skater && `skater=${skater}`].filter(Boolean).join('&')}
+        filters={
+          <FilterColumn
+            filters={value}
+            onChange={setFilters}
+            weather={discovery}
+            search={
+              textSearch ? (
+                <SearchReportsInput
+                  value={query}
+                  onCommit={(q) => setSearch({ q }, { replace: true })}
+                />
+              ) : undefined
+            }
+            onShowOnMap={() => setSearch({ view: 'map' })}
+            homeLink={
+              <Button
+                size="xs"
+                data-attr="latest-change-home"
+                onClick={() => goTo('/settings/home')}
+              >
+                <ChangeHomeLabel />
+              </Button>
+            }
+          />
+        }
+        feed={
+          <FeedColumn
+            state={state}
+            sections={sections}
             now={now}
+            header={header}
+            canLoadMore={status === 'CanLoadMore'}
+            loadingMore={status === 'LoadingMore'}
+            onLoadMore={() => page.loadMore(PAGE_SIZE)}
+            exhausted={status === 'Exhausted'}
+            bodiesShown={
+              bodyResults !== undefined && !bodyResults.exhausted
+                ? bodyResults.results.length
+                : null
+            }
+            recentCold={recentCold?.results}
+            firstPostEnd={searching ? null : (posts[0]?.latestSkateEndTime ?? null)}
             reportHref={reportHref}
             onOpenReport={openReport}
-            onHide={hide}
+            selectedReportId={search.report}
+            onOpenLake={openLake}
+            onClearFilters={() => setFilters({})}
+            onWeatherOff={() => setFilters(withoutWeatherFilter(value))}
+            onOpenMap={() => goTo('/')}
+            onClearSearch={() => setSearch({ q: undefined }, { replace: true })}
+            onClearSkater={() => setSearch({ skater: undefined }, { replace: true })}
           />
-        ) : undefined
-      }
-      recommended={
-        praised.length > 0 ? (
-          <RecommendedStrip
-            bundles={praised}
+        }
+        accidents={
+          accidentCards.length > 0 ? (
+            <AccidentStrip
+              cards={accidentCards}
+              now={now}
+              reportHref={reportHref}
+              onOpenReport={openReport}
+              onHide={hide}
+            />
+          ) : undefined
+        }
+        recommended={
+          praised.length > 0 ? (
+            <RecommendedStrip
+              bundles={praised}
+              now={now}
+              reportHref={reportHref}
+              onOpenReport={openReport}
+            />
+          ) : undefined
+        }
+        aside={
+          <WantedColumn
+            places={wanted}
             now={now}
-            reportHref={reportHref}
-            onOpenReport={openReport}
+            onOpenBounty={openBounty}
+            compact={midWidth}
+            ownPane={phone}
           />
-        ) : undefined
-      }
-      aside={<WantedColumn places={wanted} now={now} onOpenBounty={openBounty} />}
-      report={
-        search.report !== undefined ? (
-          <ReportPanel
-            key={search.report}
-            reportId={search.report}
-            host={{ backTo: 'Latest', onClose: closeReport }}
-          />
-        ) : undefined
-      }
-    />
+        }
+        report={
+          search.report !== undefined ? (
+            <ReportPanel
+              key={search.report}
+              reportId={search.report}
+              host={{ backTo: 'Latest', onClose: closeReport }}
+            />
+          ) : undefined
+        }
+      />
+    </PostPhotoHost>
   );
 }
 

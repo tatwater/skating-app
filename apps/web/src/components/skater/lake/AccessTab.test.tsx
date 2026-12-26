@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { panelRouter } from '../panels/panelTestMocks';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 const photos = vi.hoisted(() => ({
@@ -14,6 +16,9 @@ const photos = vi.hoisted(() => ({
 }));
 
 vi.mock('convex/react', () => convexReact);
+vi.mock('@tanstack/react-router', () => panelRouter);
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({ ...(await load<object>()), toast }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -44,6 +49,7 @@ vi.mock('../../usePhotoDrafts', async () => {
 
 import { AccessTab } from './AccessTab';
 import { ACCESS_NOW, MASCOMA_ACCESS } from './access/accessFixtures';
+import { askForPutIn, usePutInAsked } from './access/putInAsked';
 
 beforeAll(() => {
   Element.prototype.animate ??= (() => ({
@@ -306,11 +312,19 @@ describe('AccessTab', () => {
 
   it('shows photos, and adds them from the Add tile', async () => {
     fakes.queries.set('accessPoints:listPhotos', [
-      { photoId: 'ph1', accessPhotoId: 'ap1', thumbUrl: 'https://x/1.jpg' },
+      {
+        photoId: 'ph1',
+        accessPhotoId: 'ap1',
+        thumbUrl: 'https://x/1-t.jpg',
+        url: 'https://x/1.jpg',
+        canRemove: true,
+      },
     ]);
     tab();
     const launch = card('Mascoma Lake Boat Launch');
-    expect(within(launch).getByRole('img', { name: 'At Mascoma Lake Boat Launch' })).toBeTruthy();
+    expect(
+      within(launch).getByRole('button', { name: 'Open photo: Mascoma Lake Boat Launch' }),
+    ).toBeTruthy();
     fireEvent.click(
       within(launch).getAllByRole('button', { name: 'Remove photo' })[0] as HTMLElement,
     );
@@ -335,6 +349,102 @@ describe('AccessTab', () => {
     await waitFor(() => expect(photos.release).toHaveBeenCalledWith(['photo1']));
     expect(photos.removePhoto).not.toHaveBeenCalled();
     expect(photos.setCommitted).toHaveBeenLastCalledWith(false);
+  });
+
+  it('offers Remove only where the server allows it, and says so when it still refuses', async () => {
+    fakes.queries.set('accessPoints:listPhotos', [
+      {
+        photoId: 'theirs',
+        accessPhotoId: 'ap1',
+        thumbUrl: 'https://x/1-t.jpg',
+        url: null,
+        canRemove: false,
+      },
+      {
+        photoId: 'mine',
+        accessPhotoId: 'ap2',
+        thumbUrl: 'https://x/2-t.jpg',
+        url: null,
+        canRemove: true,
+      },
+    ]);
+    const detach = vi
+      .fn()
+      .mockRejectedValueOnce(new ConvexError('A flag holds this photo'))
+      .mockRejectedValueOnce(new Error('socket closed'));
+    fakes.mutations.set('accessPoints:detachPhoto', detach);
+    tab();
+    const launch = within(card('Mascoma Lake Boat Launch'));
+    expect(launch.getAllByRole('button', { name: /^Open photo/ })).toHaveLength(2);
+    const remove = launch.getByRole('button', { name: 'Remove photo' });
+    fireEvent.click(remove);
+    expect(detach).toHaveBeenLastCalledWith({ accessPhotoId: 'ap2' });
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({ title: 'A flag holds this photo', tone: 'bad' }),
+    );
+    fireEvent.click(remove);
+    await waitFor(() =>
+      expect(toast).toHaveBeenLastCalledWith({
+        title: 'We couldn’t remove that photo. Try again.',
+        tone: 'bad',
+      }),
+    );
+  });
+
+  it('opens a photo full size under the launch’s name, and never by its Remove', async () => {
+    fakes.queries.set('accessPoints:listPhotos', [
+      { photoId: 'ph0', accessPhotoId: 'ap0', thumbUrl: null, url: null, canRemove: true },
+      {
+        photoId: 'ph1',
+        accessPhotoId: 'ap1',
+        thumbUrl: 'https://x/1-t.jpg',
+        url: 'https://x/1.jpg',
+        canRemove: true,
+        caption: 'IMG_2041',
+      },
+      {
+        photoId: 'ph2',
+        accessPhotoId: 'ap2',
+        thumbUrl: 'https://x/2-t.jpg',
+        url: null,
+        canRemove: true,
+      },
+    ]);
+    tab();
+    const launch = within(card('Mascoma Lake Boat Launch'));
+    // One has no file left: nothing to open, but still something to remove.
+    const removes = launch.getAllByRole('button', { name: 'Remove photo' });
+    expect(removes).toHaveLength(3);
+    const thumb = launch.getByRole('button', {
+      name: 'Open photo 2 of 2: Mascoma Lake Boat Launch',
+    });
+    for (const remove of removes) expect(remove.parentElement?.closest('button')).toBeNull();
+    fireEvent.click(removes[2] as HTMLElement);
+    expect(fakes.mutations.get('accessPoints:detachPhoto')).toHaveBeenCalledWith({
+      accessPhotoId: 'ap2',
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(
+      launch.getByRole('button', { name: 'Open photo 1 of 2: Mascoma Lake Boat Launch' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Photo 1 of 2' });
+    const at = () =>
+      [...dialog.querySelectorAll('[data-current] img')].map((img) => img.getAttribute('src'));
+    expect(at()).toContain('https://x/1.jpg');
+    // What it's of; the read sends no author, so none is said, nor the file's own caption.
+    expect(within(dialog).getByText('Mascoma Lake Boat Launch')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/Photo by|IMG_2041/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next photo' }));
+    // Only the thumbnail is left of this one.
+    expect(at()).toContain('https://x/2-t.jpg');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close photo' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // To the one it was opened from, whichever it was closed on.
+    expect(thumb).not.toHaveFocus();
+    expect(
+      launch.getByRole('button', { name: 'Open photo 1 of 2: Mascoma Lake Boat Launch' }),
+    ).toHaveFocus();
   });
 
   it('hands over only the photos that attached when an attach fails part-way', async () => {
@@ -392,5 +502,69 @@ describe('AccessTab', () => {
     tab();
     expect(within(card('Mascoma Lake Boat Launch')).getByText(/^Photos — /)).toBeTruthy();
     expect(within(card('Shakoma Beach')).queryByText(/^Photos — /)).toBeNull();
+  });
+});
+
+describe('a put-in tapped on the map', () => {
+  const shown: Element[] = [];
+  beforeEach(() => {
+    shown.length = 0;
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      shown.push(this);
+    };
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+  const many = {
+    ...MASCOMA_ACCESS,
+    putIns: Array.from({ length: 30 }, (_, i) => ({
+      ...(MASCOMA_ACCESS.putIns[0] as (typeof MASCOMA_ACCESS.putIns)[number]),
+      id: `p${i}`,
+      name: `Launch ${i}`,
+      coord: { lat: 43.6 + i / 100, lng: -72.1 },
+    })),
+  };
+
+  it('has its card brought into view, however far down the list, and is asked for once', () => {
+    fakes.queries.set('accessPoints:accessForBody', many);
+    const last = many.putIns.at(-1) as (typeof many.putIns)[number];
+    askForPutIn(last.coord);
+    render(<AccessTab waterBodyId="mascoma" onReportProblem={vi.fn()} />);
+    expect(shown.at(-1)).toHaveAttribute('data-put-in', last.id);
+    expect(usePutInAsked.getState().at).toBeNull();
+  });
+
+  it('stays in view while the cards over it fill in, until the skater takes over', () => {
+    let grown = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(heard: () => void) {
+          grown = heard;
+        }
+        observe() {}
+        disconnect() {
+          grown = () => {};
+        }
+      },
+    );
+    fakes.queries.set('accessPoints:accessForBody', many);
+    askForPutIn((many.putIns[2] as (typeof many.putIns)[number]).coord);
+    render(<AccessTab waterBodyId="mascoma" onReportProblem={vi.fn()} />);
+    const before = shown.length;
+    grown();
+    expect(shown).toHaveLength(before + 1);
+    fireEvent.pointerDown(document.body);
+    grown();
+    expect(shown).toHaveLength(before + 1);
+  });
+
+  it('is let go when the tab has no card for it', () => {
+    askForPutIn({ lat: 10, lng: 10 });
+    const { unmount } = render(<AccessTab waterBodyId="mascoma" onReportProblem={vi.fn()} />);
+    expect(shown).toHaveLength(0);
+    unmount();
+    expect(usePutInAsked.getState().at).toBeNull();
   });
 });

@@ -115,6 +115,17 @@ describe('useSheetBody', () => {
     expect(lakeZones()).toEqual({ mascoma: 'America/New_York' });
   });
 
+  it('asks only for the lake until the server knows it, and holds an empty one for an id it refuses', () => {
+    answerAll();
+    for (const answer of [new Error('ArgumentValidationError'), null, undefined]) {
+      fakes.calls = [];
+      fakes.queries.set('waterBodies:get', answer);
+      const { result } = renderHook(() => useSheetBody('nonsense'));
+      expect(result.current).toMatchObject({ name: '', polygon: null, hazards: [], putIns: [] });
+      expect(new Set(fakes.calls.map((c) => c.name))).toEqual(new Set(['waterBodies:get']));
+    }
+  });
+
   it('holds an empty lake while the queries load or the lake is unavailable', () => {
     fakes.queries.set('waterBodies:get', { available: false });
     const { result } = renderHook(() => useSheetBody('mascoma'));

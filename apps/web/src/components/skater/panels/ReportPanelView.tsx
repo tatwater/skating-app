@@ -1,5 +1,3 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faArrowUpRightFromSquare } from '@fortawesome/sharp-light-svg-icons';
 import type { ThinIce } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -12,6 +10,7 @@ import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
+import { type CardPhoto, CardPhotos } from './CardPhotos';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 
 /**
@@ -56,12 +55,7 @@ export interface ReportPanelData {
   notes?: string;
   /** The other lakes of the same post, in the author's order. */
   siblings: ReadonlyArray<{ reportId: string; bodyName: string }>;
-  photos: ReadonlyArray<{
-    photoId: string;
-    url: string | null;
-    thumbUrl: string | null;
-    caption?: string;
-  }>;
+  photos: readonly CardPhoto[];
   /** The drawn path stops short of the put-in the author didn't share (D58): said, not hidden. */
   trackClipped: boolean;
   /** The device the track was recorded on, while the track exists: *Garmin fēnix 8* (B09 §6.2). */
@@ -213,37 +207,12 @@ export function ReportPanelView({
             </ul>
           </CardSection>
         )}
-        {data.photos.some((p) => p.thumbUrl !== null) && (
-          <CardSection label="Photos">
-            <ol className="m-0 flex list-none flex-wrap gap-(--space-1_5) p-0">
-              {data.photos.map((photo, i) =>
-                photo.thumbUrl === null ? null : (
-                  <li key={photo.photoId}>
-                    <a
-                      href={photo.url ?? photo.thumbUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      data-attr="report-photo"
-                      className="group/photo relative block outline-none focus-visible:shadow-focus"
-                    >
-                      <img
-                        src={photo.thumbUrl}
-                        alt={photo.caption ?? `Photo ${i + 1}`}
-                        className="block h-14 w-[4.5rem] border border-solid border-line bg-raise object-cover"
-                      />
-                      <span className="sr-only">(opens in a new tab)</span>
-                      <FontAwesomeIcon
-                        icon={faArrowUpRightFromSquare}
-                        aria-hidden="true"
-                        className="absolute top-1 right-1 h-2.5 text-fg opacity-0 group-hover/photo:opacity-100"
-                      />
-                    </a>
-                  </li>
-                ),
-              )}
-            </ol>
-          </CardSection>
-        )}
+        <CardPhotos
+          label="Photos"
+          photos={data.photos}
+          by={data.author?.displayName}
+          data-attr="report-photo"
+        />
         {data.trackClipped && (
           <p className="m-0 text-[0.78125rem] text-fg3">
             The start and end of this track are hidden: the skater didn’t share their put-in.

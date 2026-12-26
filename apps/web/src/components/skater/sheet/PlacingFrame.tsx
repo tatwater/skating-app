@@ -1,0 +1,328 @@
+import {
+  describeWhere,
+  isPassageMarker,
+  type LatLng,
+  type SheetReport,
+  type Where,
+} from '@skating/core';
+import type { FeatureCollection } from 'geojson';
+import type * as maplibregl from 'maplibre-gl';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Button } from '@/components/kit/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
+import { MapZoom } from '@/components/kit/map-controls';
+import { INK_PRIMARY } from '@/components/skater/styles';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
+import { cn } from '@/lib/utils';
+import type { ConsoleMode, Placed } from './ConsoleMode';
+import { InstrumentMap } from './InstrumentMap';
+import { InstrumentOverlay } from './InstrumentOverlay';
+import type { InstrumentInput } from './instrumentFeatures';
+import { holdInstrument } from './instrumentLease';
+import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
+import { mapProjection } from './instrumentProjection';
+import { SHEET_CLIP } from './sheetFrame';
+import { useSheetLayer } from './sheetLayers';
+import { pinWords } from './spotWords';
+import { type SheetBody, useSheetBody } from './useSheetBody';
+import { patchWhere } from './WherePicker';
+
+/** What the map is asked for, and how to answer it. */
+const ASKS = {
+  putIn: {
+    question: 'Where did you get on?',
+    hint: 'Tap a launch, or the shore where you got on.',
+  },
+  lot: { question: 'Where did you park?', hint: 'Tap the lot you parked in.' },
+  place: { question: 'Where was this photo taken?', hint: 'Tap the spot where you took it.' },
+} as const;
+
+/** The answer as it stands in the frame, before *Done*. */
+type Pending = { placed: Placed | null; where: Where | undefined };
+
+const pendingOf = (mode: ConsoleMode): Pending => ({
+  placed: mode.placed ?? null,
+  where: mode.kind === 'where' ? mode.where : undefined,
+});
+
+/** Whether the map has been answered. How much of the lake, or which bay, is the chips' to say. */
+const picked = (mode: ConsoleMode, pending: Pending): boolean =>
+  mode.kind === 'where'
+    ? pending.where?.sector !== undefined || pending.where?.point !== undefined
+    : pending.placed !== null;
+
+const NO_PICK = 'Nothing picked yet';
+const SPOT_PICKED = 'Spot picked';
+
+/** What was picked, said back: a launch by its name, a part of the lake in its words, else the spot. */
+function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null): string {
+  if (!picked(mode, pending)) return NO_PICK;
+  if (mode.kind === 'where') {
+    const words = describeWhere({
+      ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
+      ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
+    });
+    return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : SPOT_PICKED;
+  }
+  const placed = pending.placed;
+  if (placed === null || !('pinId' in placed) || body === null) return SPOT_PICKED;
+  const among = mode.kind === 'lot' ? body.parking : body.putIns;
+  const pin = among.find((p) => p.id === placed.pinId);
+  return pin === undefined ? SPOT_PICKED : pinWords(pin, among, body);
+}
+
+/** The marks the frame's map draws for a question, with the pending answer among them. */
+function marksFor(
+  mode: ConsoleMode,
+  pending: Pending,
+  body: SheetBody | null,
+  report: SheetReport,
+  /** The spot is drawn as something else (`draftOf`), so not as the photo's mark too. */
+  drafted: boolean,
+): InstrumentInput {
+  const placed = pending.placed;
+  const coord = placed !== null && 'coord' in placed ? placed.coord : undefined;
+  const photos = report.photos.flatMap((p) =>
+    p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
+  );
+  return {
+    polygon: body?.polygon ?? null,
+    // Only what this question can be answered with, so a press can't mean the wrong kind.
+    pins:
+      mode.kind === 'lot'
+        ? (body?.parking ?? [])
+        : mode.kind === 'putIn'
+          ? (body?.putIns ?? [])
+          : [...(body?.putIns ?? []), ...(body?.parking ?? [])],
+    ...(placed !== null && 'pinId' in placed ? { chosenPinId: placed.pinId } : {}),
+    // The where question's lake is quiet, as it is beside the sheet.
+    hazards:
+      mode.kind === 'where'
+        ? []
+        : (body?.hazards ?? []).map((h) => ({
+            id: h.id,
+            bbox: h.bbox,
+            passage: isPassageMarker(h.type),
+            ...(h.healing ? { healing: true } : {}),
+          })),
+    photos:
+      mode.kind === 'place'
+        ? [
+            ...photos.filter((p) => p.id !== mode.photoId),
+            ...(coord !== undefined && !drafted ? [{ id: mode.photoId, coord }] : []),
+          ]
+        : photos,
+    ...(mode.kind === 'putIn' && coord !== undefined ? { point: coord } : {}),
+  };
+}
+
+interface PlacingProps {
+  /** The question being asked; its callbacks are run on *Done*, never on a tap. */
+  mode: ConsoleMode;
+  report: SheetReport;
+  /** The report sheet's element: this opens inside it, over all of it. */
+  container: HTMLElement | null;
+  onClose: () => void;
+  /** Another question's words (*Where was it?*), over the mode's own. */
+  words?: { question: string; hint: string; picked: string };
+  /** What to draw at the spot, when it isn't one of the map's marks. */
+  draftOf?: (coord: LatLng) => FeatureCollection;
+}
+
+/**
+ * **The lake, full screen, to answer one question on** — the phone's share of what the instrument
+ * does beside the sheet on a laptop (row 9): where the ice was, where you got on, where you parked,
+ * where a photo was taken, where someone went through. One frame for all of them, so placing
+ * anything on the lake is one thing to learn.
+ *
+ * A tap drops the answer and another moves it, and nothing reaches the report until *Done*: a thumb
+ * that slips on the way to the shore can't change what was already said. Cancel, Esc and the
+ * browser's Back (`sheetLayers`) leave this and only this, with the report as it was.
+ *
+ * The map is `InstrumentMap`, short-lived as ever (B03 §1.8): it holds the instrument's place while
+ * it is up, so there are the region map and this one, never a third.
+ */
+export function PlacingFrame(props: PlacingProps) {
+  const body = useSheetBody(props.report.sheet.waterBodyId);
+  return <PlacingFrameView {...props} body={body} />;
+}
+
+/** The frame over a lake it is given: Convex-free, for the stories. */
+export function PlacingFrameView({
+  mode,
+  report,
+  body,
+  container,
+  onClose,
+  words,
+  draftOf,
+}: PlacingProps & { body: SheetBody | null }) {
+  const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
+  const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
+  const hintId = useId();
+  const coarse = useCoarsePointer();
+  useEffect(() => holdInstrument(), []);
+  useSheetLayer(onClose);
+
+  const drafted = draftOf !== undefined;
+  const input = useMemo(
+    () => marksFor(mode, pending, body, report, drafted),
+    [mode, pending, body, report, drafted],
+  );
+  // The same question as the sheet asked, answered here first: what a tap means stays one rule
+  // (`pickOnInstrument`), and the report hears of it on Done.
+  const local = useMemo<ConsoleMode>(() => {
+    const place = (placed: Placed) => setPending((p) => ({ ...p, placed }));
+    switch (mode.kind) {
+      case 'where':
+        return {
+          ...mode,
+          where: pending.where,
+          onChange: (where) => setPending((p) => ({ ...p, where })),
+        };
+      case 'putIn':
+        return {
+          ...mode,
+          onPickPin: (pinId: string) => place({ pinId }),
+          onPickShore: (coord) => place({ coord }),
+        };
+      case 'lot':
+        return { ...mode, onPickPin: (pinId: string) => place({ pinId }) };
+      case 'place':
+        return { ...mode, onPlace: (coord) => place({ coord }) };
+      default:
+        return mode;
+    }
+  }, [mode, pending.where]);
+
+  const has = picked(mode, pending);
+  const had = picked(mode, pendingOf(mode));
+  // Clearing what was already there is an answer too, where the question can take one back.
+  const canClear = mode.kind === 'where' || mode.onClear !== undefined;
+  const done = () => {
+    const placed = pending.placed;
+    if (mode.kind === 'where') mode.onChange(pending.where);
+    else if (placed === null) mode.onClear?.();
+    else if (mode.kind === 'putIn') {
+      if ('pinId' in placed) mode.onPickPin(placed.pinId, 'putIn');
+      else mode.onPickShore(placed.coord);
+    } else if (mode.kind === 'lot' && 'pinId' in placed) mode.onPickPin(placed.pinId);
+    else if (mode.kind === 'place' && 'coord' in placed) mode.onPlace(placed.coord);
+    onClose();
+  };
+
+  const name = body?.name || (report.bodyName ?? 'The lake');
+  const look = mode.kind === 'look';
+  const asks =
+    words ??
+    (mode.kind === 'where'
+      ? {
+          question: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
+          hint: 'Tap a spot on the lake, or a side on the ring.',
+        }
+      : mode.kind === 'look'
+        ? { question: mode.label, hint: 'Where it was reported.' }
+        : ASKS[mode.kind]);
+  const draftCoord =
+    pending.placed !== null && 'coord' in pending.placed ? pending.placed.coord : null;
+
+  return (
+    <Dialog
+      open
+      disablePointerDismissal
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogContent
+        size="viewer"
+        {...(container ? { container } : {})}
+        data-slot="placing-frame"
+        aria-describedby={hintId}
+        className={cn(SHEET_CLIP, 'inset-0 rounded-none border-0 bg-bg')}
+      >
+        <div className="flex shrink-0 items-center gap-(--space-3) border-0 border-b border-solid border-line px-(--space-4) py-(--space-2_5)">
+          <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+            <DialogTitle className="m-0 text-row leading-snug font-semibold text-fg">
+              {asks.question}
+            </DialogTitle>
+            <p id={hintId} className="m-0 text-assist leading-snug text-fg2">
+              {asks.hint}
+            </p>
+          </div>
+          <Button size="sm" data-attr="placing-cancel" className="shrink-0" onClick={onClose}>
+            {look ? 'Close' : 'Cancel'}
+          </Button>
+        </div>
+        <div className="relative min-h-0 flex-1">
+          {body?.polygon ? (
+            <InstrumentMap
+              input={input}
+              onPick={(coord) =>
+                pickOnInstrument(local, coord, {
+                  ...(glMap !== null ? { projection: mapProjection(glMap) } : {}),
+                  origin: body.silhouette?.origin ?? null,
+                  pins: input.pins,
+                  landmarks: body.landmarks,
+                  reach: coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
+                })
+              }
+              onMap={setGlMap}
+              label={`${name}: ${asks.question}`}
+              className="absolute inset-0"
+            >
+              <InstrumentOverlay
+                map={glMap}
+                mode={local}
+                silhouette={body.silhouette}
+                marks={input}
+                draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
+              />
+              <div className="absolute top-(--space-3) right-(--space-3) z-(--z-map-control)">
+                <MapZoom onZoomIn={() => glMap?.zoomIn()} onZoomOut={() => glMap?.zoomOut()} />
+              </div>
+            </InstrumentMap>
+          ) : (
+            <p className="m-0 p-(--space-4) text-assist text-fg3">Drawing the lake…</p>
+          )}
+        </div>
+        {look ? null : (
+          // Wraps by itself: two rows on a phone held up, one on a phone on its side.
+          <div
+            data-slot="placing-foot"
+            className="flex shrink-0 flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-4) pt-(--space-2_5) pb-[max(var(--space-3_5),env(safe-area-inset-bottom))]"
+          >
+            <div className="flex min-h-btn-sm min-w-0 flex-1 basis-60 items-center gap-(--space-3)">
+              <p role="status" className="m-0 min-w-0 flex-1 text-row leading-snug text-fg1">
+                {has ? (words?.picked ?? pickedWords(mode, pending, body)) : NO_PICK}
+              </p>
+              {has && (canClear || !had) ? (
+                <Button
+                  size="sm"
+                  data-attr="placing-clear"
+                  onClick={() =>
+                    setPending((p) => ({
+                      placed: null,
+                      where: patchWhere(p.where, { sector: undefined, point: undefined }),
+                    }))
+                  }
+                >
+                  Clear
+                </Button>
+              ) : null}
+            </div>
+            <Button
+              variant="primary"
+              data-attr="placing-done"
+              className={`flex-1 basis-60 ${INK_PRIMARY}`}
+              disabled={!has && !had}
+              onClick={done}
+            >
+              Done
+            </Button>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

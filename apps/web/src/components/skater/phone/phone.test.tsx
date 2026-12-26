@@ -100,6 +100,23 @@ describe('PhoneChrome', () => {
     expect(screen.getByRole('link', { name: 'Latest' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('starts the report on the lake the page is about, and blank on a page about none', () => {
+    fakes.queries.set('reports:get', { waterBodyId: 'w1' });
+    fakes.queries.set('waterBodies:get', { available: true, body: { _id: 'w1' } });
+    fakes.location = { pathname: '/latest', searchStr: '?report=r1' };
+    const { rerender } = render(<PhoneChrome live={false} />, { wrapper: FeedbackHost });
+    const press = () => fireEvent.click(screen.getByRole('button', { name: 'New report' }));
+    press();
+    expect(fakes.push).toHaveBeenLastCalledWith(
+      '/latest?report=r1&post=new&postBody=w1',
+      expect.anything(),
+    );
+    fakes.location = { pathname: '/latest', searchStr: '' };
+    rerender(<PhoneChrome live={false} />);
+    press();
+    expect(fakes.push).toHaveBeenLastCalledWith('/latest?post=new', expect.anything());
+  });
+
   it('routes a plain press on a tab in the app; a modified one is the browser’s', () => {
     render(<PhoneChrome live={false} />, { wrapper: FeedbackHost });
     fireEvent.click(screen.getByRole('link', { name: 'Latest' }));

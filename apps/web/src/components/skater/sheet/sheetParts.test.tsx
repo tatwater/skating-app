@@ -28,7 +28,15 @@ import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
-const h = vi.hoisted(() => ({ capture: vi.fn(), queries: new Map<string, unknown>() }));
+const h = vi.hoisted(() => ({
+  capture: vi.fn(),
+  queries: new Map<string, unknown>(),
+  phone: false,
+}));
+vi.mock('./sheetLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./sheetLayout')>()),
+  useSheetPhone: () => h.phone,
+}));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
 vi.mock('convex/react', () => ({
   // Signed in: the gated reads (B07-2) ask at once.
@@ -49,6 +57,7 @@ beforeEach(() => {
   reloadPage('user_1');
   h.capture.mockReset();
   h.queries.clear();
+  h.phone = false;
 });
 
 describe('DayCalendar (5.6/5.7)', () => {
@@ -487,12 +496,22 @@ describe('ReportHazardButton — the stacked hazard’s mount point (5.10)', () 
 });
 
 describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
-  function Panel({ sunset, wentIn = false }: { sunset?: number; wentIn?: boolean }) {
+  function Panel({
+    sunset,
+    wentIn = false,
+    lake = 'b1',
+    photoEnd,
+  }: {
+    sunset?: number;
+    wentIn?: boolean;
+    lake?: string | null;
+    photoEnd?: number | null;
+  }) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
       idempotencyKey: 'k1',
       sheet: {
-        ...emptySheet(Date.now(), 'b1'),
+        ...emptySheet(Date.now(), lake ?? undefined),
         collapsed: { ...emptySheet(0).collapsed },
         ...(wentIn ? { scalars: { ...emptySheet(0, 'b1').scalars, accident: { who: [] } } } : {}),
       },
@@ -518,6 +537,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         gaps={new Set()}
         editing={false}
         timeZone={NH}
+        photoEnd={photoEnd}
       />
     );
   }
@@ -552,6 +572,48 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     coarsePointer();
     render(<Panel wentIn />);
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
+  });
+
+  const ends = () => selectedValues((latest as SheetReport).sheet, 'endTime').map((v) => v.ms);
+
+  it('under a finger, guesses nothing until there is a lake', () => {
+    coarsePointer();
+    render(<Panel lake={null} />);
+    expect(ends()).toEqual([]);
+  });
+
+  it('under a finger, a photo’s own time wins over the guess, and never over the author', () => {
+    coarsePointer();
+    const taken = NOW - 27 * 3_600_000;
+    const { rerender } = render(<Panel />);
+    expect(ends()).toEqual([Math.floor(NOW / 60_000) * 60_000]);
+    rerender(<Panel photoEnd={taken} />);
+    expect(ends()).toEqual([taken]);
+    // Two days of them, and nobody can say.
+    rerender(<Panel photoEnd={null} />);
+    expect(ends()).toEqual([]);
+    rerender(<Panel photoEnd={taken} />);
+    expect(ends()).toEqual([taken]);
+    // Reset puts the chips back rather than the same time again.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(ends()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: /· now/ }));
+    const chose = ends();
+    rerender(<Panel photoEnd={taken - 60_000} />);
+    expect(ends()).toEqual(chose);
+  });
+
+  it('the guess goes when the lake turns out to be in the dark', () => {
+    coarsePointer();
+    const { rerender } = render(<Panel />);
+    expect(ends()).toHaveLength(1);
+    rerender(<Panel sunset={NOW - 3 * 3_600_000} />);
+    expect(ends()).toEqual([]);
+  });
+
+  it('on a desk, a photo’s time is left to the author', () => {
+    render(<Panel photoEnd={NOW - 3_600_000} />);
+    expect(ends()).toEqual([]);
   });
 
   it('under a finger, preselects the minute in daylight, and moves the end to the day picked', async () => {
@@ -711,6 +773,30 @@ describe('WhichLakeCards — three ways to a lake', () => {
     expect(within(card).getByText('Find any lake we track by name')).toBeVisible();
     expect(within(card).getByRole('textbox', { name: 'Find a lake by name' })).toBeVisible();
     expect(screen.getByText('Activities you recorded on lakes we track')).toBeVisible();
+  });
+
+  it('puts the search first on a phone, in the document too, and keeps what it holds across the width', () => {
+    h.phone = true;
+    const cards = () => (
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled={false}
+        photosBusy={false}
+        onPhotos={vi.fn()}
+        search={<input aria-label="Find a lake by name" />}
+      />
+    );
+    const order = () =>
+      screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')?.replace('From ', ''));
+    const { rerender } = render(cards());
+    expect(order()).toEqual(['a search', 'your devices', 'your photos']);
+    const field = screen.getByRole('textbox', { name: 'Find a lake by name' });
+    fireEvent.change(field, { target: { value: 'masc' } });
+    h.phone = false;
+    rerender(cards());
+    expect(order()).toEqual(['your devices', 'your photos', 'a search']);
+    expect(screen.getByRole('textbox', { name: 'Find a lake by name' })).toBe(field);
+    expect(field).toHaveValue('masc');
   });
 });
 

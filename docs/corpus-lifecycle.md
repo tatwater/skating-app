@@ -3,8 +3,7 @@
 What happens to a lake over years — how it gets onto the active map, how it leaves it, and what it
 means when the app says a lake is **inactive**. The short version: **we know about ~25,000 bodies of
 water and we push a few hundred.** Every lake we know about stays on the map when you zoom right in;
-the ones we recommend, notify about and show first are the ones people actually skate and can
-actually reach.
+the ones we show first and notify about are the ones people actually skate and can actually reach.
 
 > **Who this is for.** A skater who found a lake marked *Inactive* and wants to know why (and what
 > to do about it); a moderator deciding whether to shelve or restore one; a developer meeting the

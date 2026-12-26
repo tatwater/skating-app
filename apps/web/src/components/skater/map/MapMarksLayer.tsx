@@ -1,8 +1,17 @@
 import { HAZARD_TYPE_LABELS, type HazardType } from '@skating/core';
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { MapHoverPlate } from '@/components/kit/map-controls';
 import { HazardMark, MARK_BOX, PutInMark } from '@/components/kit/map-marks';
-import { layoutLakeLabels, type Rect } from '@/lib/lakeLabelLayout';
+import { type LabelPlacement, layoutLakeLabels, type Rect } from '@/lib/lakeLabelLayout';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { LakeLabel } from './LakeLabel';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
@@ -19,6 +28,9 @@ import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDe
  * the one a mouse rests on fades so the ice under it shows — a peek the skater asked for by pointing
  * at that very mark, gone on pointer-out. Keyboard focus never fades one (focus is inspecting the mark
  * itself), nor does a touch (a tap opens it).
+ *
+ * **A finger has no hover**, so a tap on a put-in is what shows its name, which stays until the next
+ * tap or the map moves. A second tap on it opens it in its lake's Getting there.
  */
 
 /** What this layer needs of a map: projection, size and camera events. Faked in tests. */
@@ -43,13 +55,36 @@ export interface MapMarksLayerProps {
   hazards: readonly HazardMarkModel[];
   selectedHazardId?: string | null;
   onOpenHazard: (hazardId: string) => void;
+  /** Opens a put-in's own entry: its lake's Getting there. A finger's second tap on it. */
+  onOpenPutIn?: (putIn: PutInMarkModel) => void;
   /** Screen boxes no label may cover beyond the marks (the dock), in map px. */
   reserved?: () => readonly Rect[];
+  /** Where every mark is now, in map px, each time they're placed: what must not lie over one. */
+  onMarksPlaced?: (marks: readonly Rect[]) => void;
   /** A satellite picture is up: the hazard mark under the mouse fades to show the ice beneath. */
   imagery?: boolean;
+  /**
+   * Where the labels are now, for the canvas: a label takes no pointer of its own (a drag that
+   * starts on one is the map's), so a finger's press on one is found by where it landed.
+   */
+  placedLabels?: RefObject<ReadonlyMap<string, LabelPlacement>>;
 }
 
 const HALF = MARK_BOX / 2;
+
+/** What the plate says, and where. `held` is the put-in a tap put it up for. */
+interface Plate {
+  x: number;
+  y: number;
+  title: string;
+  body: string;
+  caption?: string;
+  held?: string;
+}
+
+/** A finger's room around a mark, so a near miss is the mark's and not the lake's. */
+const FINGER_ROOM =
+  "pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']";
 
 /** The hovered hazard over imagery: faint enough to see the ice through, still there. */
 const PEEK = 'opacity-35';
@@ -76,16 +111,37 @@ export function MapMarksLayer({
   hazards,
   selectedHazardId = null,
   onOpenHazard,
+  onOpenPutIn,
   reserved,
+  onMarksPlaced,
   imagery = false,
+  placedLabels,
 }: MapMarksLayerProps) {
   const labelNodes = useRef(new Map<string, HTMLDivElement>());
   const lockupNodes = useRef(new Map<string, HTMLDivElement>());
   const markNodes = useRef(new Map<string, HTMLElement>());
   const widths = useRef(new Map<string, number>());
-  const [hover, setHover] = useState<{ x: number; y: number; title: string; body: string } | null>(
-    null,
-  );
+  const [hover, setHover] = useState<Plate | null>(null);
+  const touch = useCoarsePointer();
+  // A tap's plate: the put-in it's for, until the next press anywhere or the map moves under it.
+  const heldId = hover?.held ?? null;
+  const tapped = useRef<string | null>(null);
+  useEffect(() => {
+    if (heldId === null) return;
+    const drop = () => setHover((at) => (at?.held === heldId ? null : at));
+    const onDown = (event: PointerEvent) => {
+      const pin = (event.target as Element | null)?.closest?.('[data-slot="put-in"]');
+      tapped.current = pin?.getAttribute('data-pin') === heldId ? heldId : null;
+      if (tapped.current === null) drop();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    map.on('move', drop);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      map.off('move', drop);
+      tapped.current = null;
+    };
+  }, [heldId, map]);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -94,10 +150,21 @@ export function MapMarksLayer({
    * from reads as broken rather than as nameless — and the hazard marks, which are the pins that
    * most need a word before you commit to a click, had no plate at all.
    */
-  const showPlate = (event: { currentTarget: Element }, title: string, body: string) => {
+  const showPlate = (
+    event: { currentTarget: Element },
+    title: string,
+    body: string,
+    more: Pick<Plate, 'held' | 'caption'> = {},
+  ) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const host = map.getContainer().getBoundingClientRect();
-    setHover({ x: rect.left - host.left + HALF, y: rect.top - host.top + HALF, title, body });
+    setHover({
+      x: rect.left - host.left + HALF,
+      y: rect.top - host.top + HALF,
+      title,
+      body,
+      ...more,
+    });
   };
 
   const measure = useCallback(() => {
@@ -114,11 +181,17 @@ export function MapMarksLayer({
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
       return p;
     };
-    for (const m of putIns) place(`p:${m.id}`, m.lng, m.lat);
+    const marks: Rect[] = [];
+    for (const m of putIns) {
+      const p = place(`p:${m.id}`, m.lng, m.lat);
+      marks.push(markObstacle(p.x, p.y));
+    }
     for (const h of hazards) {
       const p = place(`h:${h.id}`, h.lng, h.lat);
       obstacles.push(markObstacle(p.x, p.y));
+      marks.push(markObstacle(p.x, p.y));
     }
+    onMarksPlaced?.(marks);
 
     const candidates = labels.map((label) => ({
       id: label.id,
@@ -128,6 +201,7 @@ export function MapMarksLayer({
       priority: label.priority,
     }));
     const placed = layoutLakeLabels(candidates, size, { obstacles });
+    if (placedLabels) placedLabels.current = placed;
     for (const label of labels) {
       const node = labelNodes.current.get(label.id);
       if (!node) continue;
@@ -149,7 +223,7 @@ export function MapMarksLayer({
         lockup.style.alignItems = placement.mirrored ? 'flex-end' : 'flex-start';
       }
     }
-  }, [map, labels, putIns, hazards, reserved]);
+  }, [map, labels, putIns, hazards, reserved, placedLabels, onMarksPlaced]);
 
   // Measure after every render that changed the set, then lay out; and again once the fonts land
   // (a lockup measured in the fallback face is the wrong width — the mock's Review 4 note).
@@ -191,26 +265,62 @@ export function MapMarksLayer({
       data-slot="map-marks"
       className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
     >
-      {putIns.map((m) => (
-        <span
-          key={m.id}
-          ref={ref(markNodes.current, `p:${m.id}`)}
-          role="img"
-          aria-label={m.name ? `Put-in: ${m.name}` : 'Put-in'}
-          data-slot="put-in"
-          data-pin={m.id}
-          className="pointer-events-auto absolute top-0 left-0"
+      {putIns.map((m) => {
+        const mark = {
+          ref: ref(markNodes.current, `p:${m.id}`),
+          'aria-label': m.name ? `Put-in: ${m.name}` : 'Put-in',
+          'data-slot': 'put-in',
+          'data-pin': m.id,
           // `name` is already core's resolver's answer (`resolvePutInName`), so it is OSM's name or
           // the deterministic compass label; it is only missing when the lake has no interior point
           // to take a bearing from, and then the plate says the one true thing left.
-          // No focus pair: a put-in mark is a `span`, not a control — the hazard marks are the
-          // buttons, and they carry one.
-          onPointerEnter={(e) => showPlate(e, 'Put-in', m.name ?? 'Unnamed')}
-          onPointerLeave={() => setHover(null)}
-        >
-          <PutInMark />
-        </span>
-      ))}
+          onPointerEnter: (e: ReactPointerEvent) => {
+            if (e.pointerType !== 'touch') showPlate(e, 'Put-in', m.name ?? 'Unnamed');
+          },
+          onPointerLeave: (e: ReactPointerEvent) => {
+            if (e.pointerType !== 'touch') setHover(null);
+          },
+        };
+        // Under a mouse it's a mark to point at, not a control: no focus pair (the hazard marks are
+        // the buttons, and they carry one).
+        if (!touch) {
+          return (
+            <span
+              key={m.id}
+              role="img"
+              className="pointer-events-auto absolute top-0 left-0"
+              {...mark}
+            >
+              <PutInMark />
+            </span>
+          );
+        }
+        return (
+          <button
+            key={m.id}
+            type="button"
+            data-attr="map-put-in"
+            className={cn(
+              'pointer-events-auto absolute top-0 left-0 rounded-control outline-none focus-visible:shadow-focus',
+              FINGER_ROOM,
+            )}
+            onClick={(e) => {
+              if (heldId === m.id && tapped.current !== null) {
+                setHover(null);
+                onOpenPutIn?.(m);
+                return;
+              }
+              showPlate(e, 'Put-in', m.name ?? 'Unnamed', {
+                held: m.id,
+                ...(onOpenPutIn ? { caption: 'Tap again for getting there' } : {}),
+              });
+            }}
+            {...mark}
+          >
+            <PutInMark />
+          </button>
+        );
+      })}
       {hazards.map((h) => {
         const selected = h.id === selectedHazardId;
         const peeking = imagery && peekId === h.id;
@@ -238,6 +348,7 @@ export function MapMarksLayer({
             className={cn(
               'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
               'transition-opacity duration-(--duration-base) ease-standard',
+              FINGER_ROOM,
               peeking && PEEK,
             )}
           >
@@ -263,7 +374,7 @@ export function MapMarksLayer({
           style={{ visibility: 'hidden' }}
         />
       ))}
-      <MapHoverPlate at={hover} title={hover?.title}>
+      <MapHoverPlate at={hover} title={hover?.title} caption={hover?.caption}>
         {hover?.body}
       </MapHoverPlate>
     </div>

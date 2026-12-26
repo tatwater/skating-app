@@ -52,7 +52,7 @@ export function SheetShare({
   return (
     <div
       data-slot="sheet-share"
-      className="flex shrink-0 flex-wrap items-start gap-x-(--space-3) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5) max-md:px-(--space-4)"
+      className="flex shrink-0 flex-wrap items-start gap-x-(--space-3) gap-y-(--space-2) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5) in-data-phone:px-(--space-4)"
     >
       <CheckboxRow
         data-attr="sheet-share"

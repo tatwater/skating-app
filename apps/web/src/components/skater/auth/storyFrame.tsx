@@ -100,6 +100,9 @@ function focusRingReach(): number {
   return Math.max(...spreads);
 }
 
+/** The least air between a badge and words running under it, in CSS pixels: they read as one with 2. */
+const WORDS_CLEARANCE = 4;
+
 /** The nearest drawn thing above an element in its column: a sibling, else its parent's. */
 function drawnAbove(element: HTMLElement): HTMLElement | null {
   for (
@@ -117,7 +120,8 @@ function drawnAbove(element: HTMLElement): HTMLElement | null {
 /**
  * The badge's place, checked in the browser: on the button's top-right corner, straddling its top
  * edge, 14px tall, shown, above the words' line and never over them, clear of the corner, and inside
- * the gap above, clear of whatever is drawn there and of that thing's focus ring.
+ * the gap above, clear of whatever is drawn there and of that thing's focus ring. Where the words run
+ * under it (a phone's card), it stands well off them.
  */
 export async function expectBadgeInPlace(button: HTMLElement) {
   const badge = button.querySelector<HTMLElement>('[data-slot="last-used"]');
@@ -135,10 +139,12 @@ export async function expectBadgeInPlace(button: HTMLElement) {
   await expect(b.height).toBe(14);
   // Out of the flow, so nothing moves when it appears.
   await expect(getComputedStyle(badge).position).toBe('absolute');
-  // Straddling the top edge, rising no further than the button's own ring reaches.
+  // Straddling the top edge, rising no further than the button's own ring reaches; on a phone's
+  // card, where it makes room for the words, by 2px more, still a half of it on the button.
+  const overWords = (button.closest('[data-slot="other-methods"]')?.clientWidth ?? 1000) <= 336;
   await expect(b.top).toBeLessThan(box.top);
-  await expect(b.bottom).toBeGreaterThan(box.top);
-  await expect(box.top - b.top).toBeLessThanOrEqual(reach);
+  await expect(b.bottom - box.top).toBeGreaterThanOrEqual(b.height / 2);
+  await expect(box.top - b.top).toBeLessThanOrEqual(overWords ? reach + 2 : reach);
   // Inside the button's width, inset past the corner's curve and its dots.
   const radius = Number.parseFloat(getComputedStyle(button).borderTopRightRadius) || 0;
   await expect(b.left).toBeGreaterThan(box.left);
@@ -147,10 +153,18 @@ export async function expectBadgeInPlace(button: HTMLElement) {
   const label = button.querySelector<HTMLElement>('[data-slot="label"]');
   const words = label?.getBoundingClientRect();
   await expect(words !== undefined && (b.bottom <= words.top || b.left >= words.right)).toBe(true);
+  if (words && overWords && b.left < words.right) {
+    await expect(words.top - b.bottom).toBeGreaterThanOrEqual(WORDS_CLEARANCE);
+  }
   await expect(label && label.scrollWidth <= label.clientWidth + 1).toBe(true);
   // Inside the gap above: clear of what is drawn there and of its focus ring, by a pixel at least.
+  // The "or" rule takes no focus, so there the ring's own reach is room enough.
   const above = drawnAbove(button);
-  if (above) await expect(b.top - above.getBoundingClientRect().bottom).toBeGreaterThan(reach);
+  if (above) {
+    const gap = b.top - above.getBoundingClientRect().bottom;
+    if (above.dataset.slot === 'or-rule') await expect(gap).toBeGreaterThanOrEqual(reach);
+    else await expect(gap).toBeGreaterThan(reach);
+  }
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   useOpenSearch,
   useSearchOwnerBinding,
 } from './GlobalSearch';
+import { EmptyNote } from './GlobalSearchView';
 import { resetWaterBodyOpenSource, takeWaterBodyOpenSource } from './lake/openSource';
 
 const HOUR = 3_600_000;
@@ -149,6 +150,19 @@ describe('GlobalSearch', () => {
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'ma' } });
     fireEvent.click(await screen.findByRole('option', { name: /Matt Ochs/ }));
     expect(takeWaterBodyOpenSource('/water/w1', { entryPath: null })).toBe('map');
+  });
+
+  it('tells a finger to tap the water it can’t find', async () => {
+    const wasMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      ...wasMedia(query),
+      matches: query === '(pointer: coarse)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as typeof window.matchMedia;
+    render(<EmptyNote noResultsFor="mud pond" loading={false} />);
+    expect(screen.getByText(/Tap it on the Explore map/)).toBeInTheDocument();
+    window.matchMedia = wasMedia;
   });
 
   it('says so when nothing matches, once per query, and never sends the text', async () => {

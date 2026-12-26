@@ -1,4 +1,6 @@
-import { ActionPane } from '../lake/ActionPane';
+import { useIsPhone } from '@/lib/usePhoneLayout';
+import { ActionPane, BackButton } from '../lake/ActionPane';
+import { LakeSidebar, SidebarBody } from '../lake/LakeSidebar';
 import type { PageNav } from '../lake/lakeNav';
 import type { LakeAct } from '../lake/lakeSearch';
 import { MapFloat } from '../map/MapFloat';
@@ -33,6 +35,7 @@ export function LakeAction({
   nav: PageNav;
   onBack: () => void;
 }) {
+  const phone = useIsPhone();
   const sub = subAreaId !== undefined ? { subAreaId } : {};
   switch (act) {
     case 'bounty':
@@ -55,7 +58,31 @@ export function LakeAction({
           onClose={onBack}
         />
       );
-    case 'imagery':
+    case 'imagery': {
+      const pane = {
+        waterBodyId,
+        ...sub,
+        ...(band !== undefined ? { band } : {}),
+        ...(frame !== undefined ? { frame } : {}),
+        onSearch: (edit: { band?: 'tc' | 'vh' | null; frame?: string | null }) =>
+          nav.replace(
+            nav.with(Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== undefined))),
+          ),
+      };
+      // On a phone the timeline is the drawer's content, under the lake it paints (`LakePage`).
+      if (phone) {
+        return (
+          <LakeSidebar
+            label="Latest imagery"
+            body={
+              <SidebarBody className="gap-(--space-4) px-(--space-5) pt-0">
+                <BackButton backTo={backTo} onBack={onBack} className="self-start" />
+                <ImageryPane {...pane} />
+              </SidebarBody>
+            }
+          />
+        );
+      }
       // Floated over the map it paints (boards 3.14/3.15), not over the tabs: the sidebar stays.
       return (
         <MapFloat>
@@ -64,23 +91,11 @@ export function LakeAction({
             data-slot="imagery-plate"
             className="w-[33rem] max-w-full border border-solid border-line2 bg-plate-solid p-(--space-4) shadow-plate"
           >
-            <ImageryPane
-              waterBodyId={waterBodyId}
-              {...sub}
-              {...(band !== undefined ? { band } : {})}
-              {...(frame !== undefined ? { frame } : {})}
-              onSearch={(edit) =>
-                nav.replace(
-                  nav.with(
-                    Object.fromEntries(Object.entries(edit).filter(([, v]) => v !== undefined)),
-                  ),
-                )
-              }
-              onClose={onBack}
-            />
+            <ImageryPane {...pane} onClose={onBack} />
           </section>
         </MapFloat>
       );
+    }
     default:
       return <ActionPane act={act} backTo={backTo} onBack={onBack} />;
   }

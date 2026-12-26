@@ -23,14 +23,23 @@
  */
 
 import type * as maplibregl from 'maplibre-gl';
+import type { TerraDrawMouseEvent } from 'terra-draw';
 
 /** The subset of terra-draw this app touches, so the dynamic import needs no `any` at call sites. */
 export interface PolygonDrawControl {
-  /** Arm polygon drawing. Each finished ring is handed to `onFinish`. */
-  startDrawing: () => void;
   /**
-   * Switch to selection, so the drawn ring's vertices can be dragged, inserted at midpoints and
-   * deleted. This is what D51 meant when it called freeform polygons the expensive primitive, and
+   * Arm polygon drawing. Each finished ring is handed to `onFinish`. `from` is the corners of a ring
+   * left open, to carry on after the last of them.
+   */
+  startDrawing: (from?: readonly GeoJSON.Position[]) => void;
+  /**
+   * Take back the last corner of a ring still open, and say so to `onCorners`. Nothing to take back,
+   * nothing happens.
+   */
+  undoCorner: () => void;
+  /**
+   * Switch to selection with the drawn ring already selected, so its vertices can be dragged, inserted
+   * at midpoints and deleted straight away. This is what D51 meant when it called freeform polygons the expensive primitive, and
    * the reason this engine is worth its chunk to the skater who armed it.
    */
   startEditing: () => void;
@@ -58,11 +67,20 @@ export interface PolygonDrawOptions {
    */
   onChange?: (polygon: GeoJSON.Polygon | null) => void;
   /**
+   * The corners put down so far, each time one lands, while the ring is still open. A caller that
+   * takes these isn't told of an open ring by `onChange`, whose polygon then carries the pointer
+   * along as if it were a corner.
+   */
+  onCorners?: (corners: GeoJSON.Position[]) => void;
+  /**
    * Disarm after the first finished ring (the default). A stray click must not start a second shape
    * the author hasn't noticed and would then save by accident.
    */
   singleShape?: boolean;
 }
+
+/** A click this near a ring's first corner, or its last again, closes it: the engine's own default. */
+const CLOSES_WITHIN_PX = 40;
 
 /**
  * Attach a polygon draw control to a map.
@@ -84,11 +102,45 @@ export async function createPolygonDraw(
     { TerraDrawMapLibreGLAdapter },
   ] = await Promise.all([import('terra-draw'), import('terra-draw-maplibre-gl-adapter')]);
 
+  // Every click passes through here on its way to the engine: that's when a corner lands, and how an
+  // open ring is put down again, the way it was drawn.
+  let press: ((event: TerraDrawMouseEvent) => void) | null = null;
+  const adapter = new TerraDrawMapLibreGLAdapter({ map });
+  const register = adapter.register.bind(adapter);
+  adapter.register = (callbacks) => {
+    press = callbacks.onClick;
+    register({
+      ...callbacks,
+      onClick: (event) => {
+        if (!options.onCorners || event.button !== 'left' || event.isContextMenu) {
+          callbacks.onClick(event);
+          return;
+        }
+        // The engine puts the corner where the pointer last was, not where the click is, and holds the
+        // pointer back from anywhere the sides would cross. So the pointer goes to the click first,
+        // and a click it couldn't follow puts nothing down.
+        callbacks.onMouseMove(event);
+        if (!pointerFollowed(event)) return;
+        callbacks.onClick(event);
+        const corners = openCorners();
+        if (corners !== null) options.onCorners(corners);
+      },
+    });
+  };
+
+  // Picking the ring is a change to the engine, and none to the ring.
+  let selecting = false;
   const draw = new TerraDraw({
-    adapter: new TerraDrawMapLibreGLAdapter({ map }),
+    adapter,
     modes: [
-      new TerraDrawPolygonMode({ validation: ValidateNotSelfIntersecting }),
+      new TerraDrawPolygonMode({
+        validation: ValidateNotSelfIntersecting,
+        pointerDistance: CLOSES_WITHIN_PX,
+      }),
       new TerraDrawSelectMode({
+        // There is one ring to edit, so a press beside it doesn't let go of it: the corners the caller
+        // says can be dragged would be gone, and the drag would move the map.
+        allowManualDeselection: false,
         flags: {
           polygon: {
             feature: {
@@ -114,6 +166,42 @@ export async function createPolygonDraw(
     return null;
   };
 
+  const openFeature = () =>
+    draw
+      .getSnapshot()
+      .find((f) => f.geometry.type === 'Polygon' && f.properties.currentlyDrawing === true);
+  /** An open ring as the engine holds it: the corners, the pointer, the first corner again. */
+  const openRing = (): GeoJSON.Position[] =>
+    (openFeature()?.geometry as GeoJSON.Polygon | undefined)?.coordinates[0] ?? [];
+  /**
+   * The corners of the ring still being drawn; `null` when none is. Cut to the count the engine puts
+   * on the ring for this (terra-draw 1.13's "current coordinate count"). No count, no corners: never
+   * a guess at one.
+   */
+  const openCorners = (): GeoJSON.Position[] | null => {
+    const open = openFeature();
+    if (open === undefined) return null;
+    const down = open.properties.committedCoordinateCount;
+    return openRing().slice(0, typeof down === 'number' ? down : 0);
+  };
+  /** Is the ring's pointer where this click is, or will the click close the ring? */
+  const pointerFollowed = ({ lng, lat, containerX, containerY }: TerraDrawMouseEvent): boolean => {
+    const pointer = openRing().at(-2);
+    if (!pointer) return true;
+    // The engine rounds what it holds to nine places.
+    if (Math.abs((pointer[0] ?? 0) - lng) < 1e-8 && Math.abs((pointer[1] ?? 0) - lat) < 1e-8) {
+      return true;
+    }
+    const corners = openCorners() ?? [];
+    return (
+      corners.length >= 3 &&
+      [corners[0], corners.at(-1)].some(([x = 0, y = 0] = []) => {
+        const at = adapter.project(x, y);
+        return Math.hypot(at.x - containerX, at.y - containerY) < CLOSES_WITHIN_PX;
+      })
+    );
+  };
+
   draw.on('finish', (id) => {
     const feature = draw.getSnapshotFeature(id);
     if (feature?.geometry?.type !== 'Polygon') return;
@@ -125,13 +213,44 @@ export async function createPolygonDraw(
   // Dragging a vertex emits `change`, never `finish` — so a control listening only for finish would
   // render the drag and then store the shape as it was before it.
   draw.on('change', (_ids, type) => {
-    if (type === 'create') return; // covered by `finish`; a mid-draw ring isn't a draft yet
+    if (options.onCorners && openFeature() !== undefined) return; // `onCorners` tells of this one
+    if (type === 'create' || selecting) return; // covered by `finish`; a mid-draw ring isn't a draft yet
     options.onChange?.(currentPolygon());
   });
 
+  const startDrawing = (from: readonly GeoJSON.Position[] = []) => {
+    draw.setMode('polygon');
+    for (const [lng = 0, lat = 0] of from) {
+      press?.({
+        lng,
+        lat,
+        // Nowhere near the ring's first corner on screen, so a small ring isn't closed on the way.
+        containerX: Number.POSITIVE_INFINITY,
+        containerY: Number.POSITIVE_INFINITY,
+        button: 'left',
+        heldKeys: [],
+        isContextMenu: false,
+      });
+    }
+  };
+
   return {
-    startDrawing: () => draw.setMode('polygon'),
-    startEditing: () => draw.setMode('select'),
+    startDrawing,
+    undoCorner: () => {
+      const corners = openCorners();
+      if (corners === null || corners.length === 0) return;
+      const left = corners.slice(0, -1);
+      startDrawing(left);
+      options.onCorners?.(left);
+    },
+    startEditing: () => {
+      draw.setMode('select');
+      const ring = draw.getSnapshot().find((f) => f.geometry.type === 'Polygon');
+      if (ring?.id === undefined) return;
+      selecting = true;
+      draw.selectFeature(ring.id);
+      selecting = false;
+    },
     stopDrawing: () => draw.setMode('static'),
     setPolygon: (polygon) => {
       draw.clear();
@@ -182,11 +301,13 @@ export async function createLineDraw(
     { TerraDrawMapLibreGLAdapter },
   ] = await Promise.all([import('terra-draw'), import('terra-draw-maplibre-gl-adapter')]);
 
+  let selecting = false;
   const draw = new TerraDraw({
     adapter: new TerraDrawMapLibreGLAdapter({ map }),
     modes: [
       new TerraDrawLineStringMode(),
       new TerraDrawSelectMode({
+        allowManualDeselection: false, // as the ring's: there is one line, and it stays picked
         flags: {
           linestring: {
             feature: {
@@ -215,13 +336,20 @@ export async function createLineDraw(
     options.onChange?.(feature.geometry as GeoJSON.LineString);
   });
   draw.on('change', (_ids, type) => {
-    if (type === 'create') return; // a line still being drawn isn't a draft yet
+    if (type === 'create' || selecting) return; // a line still being drawn isn't a draft yet
     options.onChange?.(currentLine());
   });
 
   return {
     startDrawing: () => draw.setMode('linestring'),
-    startEditing: () => draw.setMode('select'),
+    startEditing: () => {
+      draw.setMode('select');
+      const line = draw.getSnapshot().find((f) => f.geometry.type === 'LineString');
+      if (line?.id === undefined) return;
+      selecting = true;
+      draw.selectFeature(line.id);
+      selecting = false;
+    },
     setLine: (line) => {
       draw.clear();
       if (!line) return;

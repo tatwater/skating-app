@@ -317,9 +317,12 @@ export const AccountSheet: Story = {
       await expect(feedback.getBoundingClientRect().height).toBe(48);
       await expect(getComputedStyle(feedback).color).toBe(getComputedStyle(about).color);
       await expect(getComputedStyle(feedback).fontSize).toBe(getComputedStyle(about).fontSize);
-      await expect(
-        Math.abs(sheet.getBoundingClientRect().bottom - screen.getBoundingClientRect().bottom),
-      ).toBeLessThan(2);
+      // Once it has slid up from under the edge.
+      await waitFor(() =>
+        expect(
+          Math.abs(sheet.getBoundingClientRect().bottom - screen.getBoundingClientRect().bottom),
+        ).toBeLessThan(2),
+      );
     }
   },
 };

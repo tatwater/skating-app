@@ -33,7 +33,9 @@ export function PhoneTopBarView({
       data-slot="phone-top-bar"
       className={cn(
         'relative z-(--z-raised) flex h-13 shrink-0 items-center gap-(--space-0_5)',
-        'border-0 border-b border-solid border-line bg-bg pr-(--space-2_5) pl-(--space-4)',
+        'border-0 border-b border-solid border-line bg-bg pr-(--space-0_5) pl-(--space-4)',
+        // At doubled text the buttons keep a thumb's width, or the last one leaves the screen.
+        '[&_[data-slot=popover-trigger]]:max-w-[14vw]',
         className,
       )}
     >

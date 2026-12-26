@@ -24,6 +24,7 @@ import {
   thinIceContextLine,
   thinIceOf,
   timeOnIce,
+  waterBodyDisplayName,
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
@@ -31,6 +32,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { useRole } from '../../../lib/useRole';
 import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions';
 import {
@@ -60,6 +62,7 @@ import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { PanelDrawer } from './PanelDrawer';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
@@ -109,9 +112,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     report?.accident !== undefined ? { waterBodyId: report.waterBodyId } : 'skip',
   );
   const setRescue = useMutation(api.accidents.setRescue);
+  const hasPhotos = !!report && report.photoIds.length > 0;
   const photos = useQuery(
     api.photos.getUrls,
-    useSignedInArgs(report && report.photoIds.length > 0 ? { reportId: rid } : 'skip'),
+    useSignedInArgs(hasPhotos ? { reportId: rid } : 'skip'),
   );
   const track = useQuery(api.gpsActivities.getForReport, useSignedInArgs(found));
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
@@ -140,6 +144,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         });
   const credit = track?.credit;
   const hosted = host !== undefined;
+  // A phone frames the track and the photo pins, or the lake when there's neither. It waits for all
+  // three reads, or the camera would fly to the lake and then again to the track.
+  const phone = useIsPhone();
+  const bodyBbox = body?.available ? body.body.bbox : undefined;
+  const phoneFit = useMemo(() => {
+    const drawn = track !== undefined && (photos !== undefined || !hasPhotos);
+    if (!drawn || body === undefined) return null;
+    return cardFit(`report:${reportId}`, overlaysBox(track$, photos$) ?? bodyBbox);
+  }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$]);
   const spec = useMemo(
     () =>
       hosted
@@ -149,12 +162,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           : panelMapSpec(bodyId, {
               track: track$,
               photos: photos$,
+              ...(phone && phoneFit !== undefined ? { fit: phoneFit } : {}),
               trackKey:
                 keyTitle === null
                   ? null
                   : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
             }),
-    [hosted, bodyId, track$, photos$, keyTitle, credit],
+    [hosted, bodyId, track$, photos$, keyTitle, credit, phone, phoneFit],
   );
   useMapSpec(spec);
 
@@ -162,7 +176,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const lake = useMemo(() => (bodyId === undefined ? null : { bodyId }), [bodyId]);
   const lakeClose = useClosePanel(lake);
   const close = host?.onClose ?? lakeClose;
-  const lakeName = body?.available ? body.body.name : null;
+  // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.
+  const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
   const backTo = host?.backTo ?? lakeName;
 
   // Hosted, it's the page's drawer; over its lake, the inset card. Same contract, same mechanics.
@@ -263,7 +278,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
     ...(report.notes !== undefined ? { notes: report.notes } : {}),
-    siblings: post?.siblings ?? [],
+    siblings: (post?.siblings ?? []).map((s) => ({
+      ...s,
+      bodyName: waterBodyDisplayName(s.bodyName),
+    })),
     photos: photos ?? [],
     trackClipped: track?.clipped === true,
     ...(track?.credit !== undefined ? { credit: track.credit } : {}),
@@ -384,7 +402,7 @@ function AccidentTools({ reportId }: { reportId: string }) {
  * soft and audited (A10-3) — it takes the report off the lake and the feed, so it asks first, and
  * it's red only once armed.
  */
-function OwnActions({ reportId }: { reportId: string }) {
+export function OwnActions({ reportId }: { reportId: string }) {
   const navigate = useNavigate();
   const remove = useMutation(api.reports.remove);
   const [open, setOpen] = useState(false);

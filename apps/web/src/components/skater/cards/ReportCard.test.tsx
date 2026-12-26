@@ -33,6 +33,20 @@ describe('ReportCard', () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
+  it('gives a pond nobody named a heading', () => {
+    render(
+      <ReportCard
+        report={{ ...CARD_PAT, bodyName: '', subAreaName: undefined } as never}
+        now={now}
+        href="/report/r1"
+        onOpen={() => {}}
+        variant="block"
+      />,
+    );
+    expect(screen.getByText('Unnamed water')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Report on Unnamed water/ })).toBeInTheDocument();
+  });
+
   it('carries the thin-ice mark, in its name too, and says nothing without one', () => {
     const { rerender } = render(
       <ReportCard report={CARD_THIN} now={now} href="/report/r7" onOpen={vi.fn()} />,

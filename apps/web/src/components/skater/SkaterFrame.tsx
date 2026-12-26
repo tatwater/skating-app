@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 
+import { pageScrollName } from '@/lib/pageScroll';
 import { cn } from '@/lib/utils';
 
 /**
@@ -11,12 +12,16 @@ import { cn } from '@/lib/utils';
  *
  * **The breakpoint seam.** At `md` and up, the top bar. Below it, `phoneChrome` (the phone top bar
  * and tab bar, agent L) when given, otherwise the page full-bleed.
+ *
+ * **One scroller, every page.** `page` names it for the page it's showing, so each opens at its top
+ * and Back finds the last one where it was left (`lib/pageScroll`).
  */
 export function SkaterFrame({
   topBar,
   phoneChrome,
   overlay,
   dock,
+  page,
   children,
   className,
 }: {
@@ -24,9 +29,17 @@ export function SkaterFrame({
   phoneChrome?: ReactNode;
   overlay?: ReactNode;
   dock?: ReactNode;
+  /** The path of the page drawn in it, once it is drawn: not the one still loading. */
+  page?: string;
   children: ReactNode;
   className?: string;
 }) {
+  const scroller = useRef<HTMLElement>(null);
+  // Before the router puts back an entry's own place, which it does once this has drawn.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new page is what moves it.
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [page]);
   return (
     <div
       data-surface="skater"
@@ -48,7 +61,12 @@ export function SkaterFrame({
           phoneChrome !== undefined && 'max-md:mb-16',
         )}
       >
-        <main data-slot="skater-page" className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          ref={scroller}
+          data-slot="skater-page"
+          data-scroll-restoration-id={page === undefined ? undefined : pageScrollName(page)}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           {children}
         </main>
         {dock}

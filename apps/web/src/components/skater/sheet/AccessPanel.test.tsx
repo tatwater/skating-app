@@ -10,7 +10,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { AccessPanel } from './AccessPanel';
-import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import type { SheetBody } from './useSheetBody';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
@@ -42,8 +42,11 @@ function openPutIn() {
  * The instrument's Done, which leaves the mode from outside the question; the mode it holds; and
  * the pin a chip is pointing at, as the instrument reads it.
  */
+let lastMode: ConsoleMode | null = null;
+const modeNow = () => lastMode;
 function InstrumentDone() {
   const { exit, mode, highlightPinId } = useConsoleMode();
+  lastMode = mode;
   return (
     <>
       <button type="button" onClick={exit}>
@@ -145,7 +148,7 @@ describe('the put-in (§7.1 / D198)', () => {
   });
 });
 
-describe('the put-in on a phone, with no instrument (row 9)', () => {
+describe('the put-in on a phone, with no map beside the sheet (row 9)', () => {
   const many: SheetBody = {
     ...body,
     putIns: Array.from({ length: 6 }, (_, i) => ({
@@ -156,7 +159,7 @@ describe('the put-in on a phone, with no instrument (row 9)', () => {
     })),
   };
 
-  it('names every launch, arms no mode, and offers no shore click it cannot take', () => {
+  it('names every launch, and opens no map by itself', () => {
     const { get } = renderPanel({ instrument: false, body: many });
     fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
     expect(screen.getByTestId('mode')).toHaveTextContent('none');
@@ -164,20 +167,73 @@ describe('the put-in on a phone, with no instrument (row 9)', () => {
     for (let i = 0; i < 6; i++) {
       expect(screen.getByRole('button', { name: `Launch ${i}` })).toBeInTheDocument();
     }
-    expect(screen.queryByRole('button', { name: /Somewhere else/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/placed on the map, on a wider screen/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Launch 5' }));
     expect(get().sheet.scalars.putInId).toBe('put-5');
   });
 
-  it('a shore spot placed on a wider screen still shows, and can be taken back', () => {
-    const { get } = renderPanel({ instrument: false, point: LAUNCH });
-    fireEvent.click(screen.getByRole('button', { name: 'Somewhere else' }));
+  it('asks on the map for a launch or a shore spot, showing what was said', () => {
+    const { get } = renderPanel({ instrument: false, body: many });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
+    const first = modeNow();
+    if (first?.kind !== 'putIn') throw new Error('expected the put-in question');
+    expect(first.placed).toBeUndefined();
+    act(() => first.onPickShore({ lat: 43.91, lng: -72.14 }));
+    expect(get().sheet.scalars.point).toEqual({ lat: 43.91, lng: -72.14 });
+    // Set, the chip opens the map on it: a stray tap never drops a spot already placed.
     fireEvent.click(screen.getByRole('button', { name: 'Somewhere else · set' }));
+    expect(get().sheet.scalars.point).toEqual({ lat: 43.91, lng: -72.14 });
+    const again = modeNow();
+    expect(again?.placed).toEqual({ coord: { lat: 43.91, lng: -72.14 } });
+    act(() => again?.onClear?.());
     expect(get().sheet.scalars.point).toBeUndefined();
   });
 
-  it('the desktop arms put-in mode, which a phone never does', () => {
+  it('two lots of one name are chosen on the map, and say where they are when they can', () => {
+    const lot = (id: string, lat: number) => ({
+      id,
+      coord: { lat, lng: -72.16 },
+      name: 'Parking',
+      kind: 'parking' as const,
+    });
+    const { get } = renderPanel({
+      instrument: false,
+      body: {
+        ...body,
+        landmarks: [
+          {
+            _id: 'lm',
+            name: 'Shakoma Beach',
+            kind: 'beach',
+            point: { lat: 43.9, lng: -72.16 },
+            aliases: [],
+            prominence: 1,
+          },
+        ],
+        parking: [lot('lot-1', 43.9), lot('lot-2', 43.95)],
+      },
+    });
+    expect(
+      screen.getByRole('button', { name: 'Parking · near Shakoma Beach' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
+    const mode = modeNow();
+    if (mode?.kind !== 'lot') throw new Error('expected the lot question');
+    act(() => mode.onPickPin('lot-2'));
+    expect(get().sheet.scalars.parkingAreaId).toBe('lot-2');
+  });
+
+  it('one lot needs no map', () => {
+    renderPanel({ instrument: false });
+    expect(screen.queryByRole('button', { name: 'Choose on the map' })).toBeNull();
+  });
+
+  it('says what the put-in checkbox does without a hover', () => {
+    renderPanel({ instrument: false });
+    expect(screen.getByText(SHOW_PUT_IN_EXPLAINER)).toBeInTheDocument();
+  });
+
+  it('the laptop arms put-in mode by opening the question', () => {
     renderPanel();
     openPutIn();
     expect(screen.getByTestId('mode')).toHaveTextContent('putIn');

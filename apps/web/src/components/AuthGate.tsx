@@ -169,7 +169,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // left, since signed out its path is the public home page. Over once that path is behind.
   const [leavingMap, setLeavingMap] = useState(false);
   if (leavingMap && (owner !== null || (pathname !== '/' && drawn !== '/'))) setLeavingMap(false);
-  // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
+  // The redirect keys off `location` alone (it never fires twice); the hold also covers the page left.
   const leaving = leavingMap || (!bare && drawn !== pathname && zoneTarget(drawn) !== null);
 
   // Who was signed in when this load last settled, and whose session ran out here. A session that
@@ -216,7 +216,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     saySignedOut();
     if (pathname !== '/') return;
     setLeavingMap(true);
-    router.history.push('/sign-in');
+    router.history.replace('/sign-in');
   }, [isLoaded, isSignedIn, owner, sessionId, booted, bare, pathname, router]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
@@ -244,9 +244,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
       returning.current ??= takeAppReturnPath(owner) ?? '/';
       to = returning.current;
     }
-    // `history.push` takes a plain path string, sidestepping typed-route friction for a
-    // computed redirect target.
-    router.history.push(to);
+    // Replaced, never pushed: a page someone was only sent away from isn't a step they took, and
+    // pushed, Back returned to it and it sent them away again, with no way past. Off the history
+    // itself because it takes a plain path, sidestepping typed-route friction for a computed target.
+    router.history.replace(to);
   }, [target, pathname, href, route, router, owner]);
 
   // A sign-in that finishes with a full page load (Clerk's cookie refresh in Safari lands on `/`
@@ -258,7 +259,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     arrived.current = true;
     if (target !== null || pathname !== '/') return;
     const back = takeAppReturnPath(owner);
-    if (back) router.history.push(back);
+    if (back) router.history.replace(back);
   }, [route, target, pathname, router, owner]);
 
   // Remember the zone this session settled in, for the *next* document load's hold. Written on

@@ -162,7 +162,7 @@ export function NotificationsSection(props: NotificationsSectionProps) {
       ))}
       <Section title="Where they reach you">
         <Block>
-          <div className="flex gap-(--space-3)">
+          <div data-slot="settings-channels" className="flex gap-(--space-3) max-md:flex-col">
             <Channel
               icon={<FontAwesomeIcon icon={faMobile} />}
               label={CHANNEL_PREF_LABELS.push}

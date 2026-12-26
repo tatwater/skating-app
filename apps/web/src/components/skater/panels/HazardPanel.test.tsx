@@ -14,6 +14,7 @@ import {
   panelRouter,
   polyfillAnimate,
   resetPanelFakes,
+  stubPhone,
 } from './panelTestMocks';
 
 vi.mock('convex/react', () => convexWithActions);
@@ -27,6 +28,7 @@ import { HazardPanel, VERDICT_EVENT } from './HazardPanel';
 import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { HAZARD_LEAD, HAZARD_THIN } from './panelFixtures';
+import { cardFit } from './panelPhoneFit';
 
 const DAY = 86_400_000;
 const now = Date.now();
@@ -125,6 +127,29 @@ describe('HazardPanel', () => {
     expect(panelFakes.actions.get('weather:getWeatherSinceForBody')).toHaveBeenCalledWith({
       hazardId: 'h1',
     });
+  });
+
+  it('on a phone, frames its lake from a link, and only moves to the mark from the map', async () => {
+    const restore = stubPhone();
+    try {
+      seed();
+      const bbox = { minLat: 43.5, maxLat: 43.8, minLng: -72.5, maxLng: -72.2 };
+      fakes.queries.set('waterBodies:get', {
+        available: true,
+        body: { _id: 'w1', name: 'Mascoma Lake', bbox },
+      });
+      const framedAs = () => useSkaterMapStore.getState().specs.view?.fit;
+      const { unmount } = renderPanel();
+      await screen.findByRole('dialog', { name: 'Open water / lead' });
+      expect(framedAs()).toEqual(cardFit('hazard:h1', bbox));
+      unmount();
+      panelFakes.state = { panelSource: 'map' };
+      renderPanel();
+      await screen.findByRole('dialog', { name: 'Open water / lead' });
+      expect(framedAs()).toMatchObject({ kind: 'point', key: 'card:hazard:h1' });
+    } finally {
+      restore();
+    }
   });
 
   it('takes a verdict, and counts it by the taxonomy’s name', async () => {
@@ -297,7 +322,7 @@ describe('HazardPanelView', () => {
     for (const button of screen.getAllByRole('button', { name: /crossing|Ridge|dicey/i })) {
       expect(button).toBeDisabled();
     }
-    expect(screen.getByRole('img', { name: 'Thin ice, photo 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open photo' })).toBeInTheDocument();
   });
 
   it('says where the pin is by its landmark when the server names one', async () => {

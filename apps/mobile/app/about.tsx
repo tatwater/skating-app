@@ -26,14 +26,14 @@ export default function AboutScreen() {
           ice.
         </Paragraph>
 
-        {/* Both numbers, always (A07b, founder call): what the map knows and what it recommends. */}
+        {/* Both numbers, always (A07b, founder call): what the map knows and what it shows first. */}
         {counts.length > 0 ? (
           <>
             <H2 color="foreground">The map</H2>
             <Paragraph color="foregroundMuted">
               Every lake we know about is on the map when you zoom in. The active ones — the lakes
-              people actually skate and can actually reach — are the ones we recommend, notify about
-              and show first.
+              people actually skate and can actually reach — are the ones we show first and notify
+              about.
             </Paragraph>
             {counts.map((line) => (
               <Paragraph key={line.state} color="foregroundMuted" fontSize={13}>

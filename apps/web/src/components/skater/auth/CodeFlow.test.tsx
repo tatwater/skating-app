@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthOutcome } from './authFlow';
@@ -30,6 +30,14 @@ async function toCodeStep(user: ReturnType<typeof userEvent.setup>) {
   await user.type(emailBox(), `${EMAIL}{Enter}`);
   await screen.findByText('Check your email');
 }
+
+const codeBox = () => screen.getByRole('textbox', { name: 'Code' });
+/** The code in the slots, read off them. */
+const typed = () =>
+  [...document.querySelectorAll<HTMLInputElement>('[data-slot="code-input"] input')]
+    .map((slot) => slot.value)
+    .slice(0, 6)
+    .join('');
 
 beforeEach(() => capture.mockClear());
 
@@ -168,17 +176,21 @@ describe('CodeFlow, the email step', () => {
 describe('CodeFlow, the code step', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('verifies a full code on Enter, counts the completion, and stays busy for AuthGate', async () => {
+  it('sends the code by itself on its sixth digit, once, counts the completion, and stays busy for AuthGate', async () => {
     const user = userEvent.setup();
     const c = client();
     renderFlow(c);
     await toCodeStep(user);
     const primary = screen.getByRole('button', { name: 'Sign in' });
     expect(primary).toBeDisabled();
-    await user.keyboard('419207');
-    expect(primary).toBeEnabled();
+    await user.keyboard('41920');
+    expect(c.verifyCode).not.toHaveBeenCalled();
+    expect(primary).toBeDisabled();
+    await user.keyboard('7');
+    expect(c.verifyCode).toHaveBeenCalledExactlyOnceWith('419207');
+    // Out of habit: still one check.
     await user.keyboard('{Enter}');
-    await waitFor(() => expect(c.verifyCode).toHaveBeenCalledWith('419207'));
+    expect(c.verifyCode).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(capture).toHaveBeenCalledWith('sign_in_completed', { method: 'email_code' }),
     );
@@ -204,6 +216,99 @@ describe('CodeFlow, the code step', () => {
     await user.keyboard('{Backspace}');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
+  });
+
+  it('sends a pasted or autofilled code by itself, picking the digits out of what came with them', async () => {
+    const user = userEvent.setup();
+    const c = client();
+    renderFlow(c);
+    await toCodeStep(user);
+    await user.paste('Your code is 419207');
+    expect(c.verifyCode).toHaveBeenCalledExactlyOnceWith('419207');
+  });
+
+  it('never sends a refused code again by itself; a new one typed or pasted over it goes', async () => {
+    const user = userEvent.setup();
+    const c = client({
+      verifyCode: vi.fn(async () => ({ ok: false, failure: 'wrong_code' }) as const),
+    });
+    renderFlow(c);
+    await toCodeStep(user);
+    await user.keyboard('419200');
+    await screen.findByRole('alert');
+    // Ready for the next one: the first slot, the old code still there to compare.
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    expect(typed()).toBe('419200');
+    await user.paste('419200');
+    await user.keyboard('{Enter}');
+    expect(c.verifyCode).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    // Typed from the first slot, starting with the same digit: a new code, not a digit changed.
+    codeBox().focus();
+    await user.keyboard('4');
+    expect(typed()).toBe('4');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.keyboard('19207');
+    expect(c.verifyCode).toHaveBeenCalledTimes(2);
+    expect(c.verifyCode).toHaveBeenLastCalledWith('419207');
+
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    await user.paste('419208');
+    expect(c.verifyCode).toHaveBeenCalledTimes(3);
+    expect(c.verifyCode).toHaveBeenLastCalledWith('419208');
+  });
+
+  it('starts a new code from a phone’s keyboard too, which names no key', async () => {
+    const user = userEvent.setup();
+    renderFlow(
+      client({ verifyCode: vi.fn(async () => ({ ok: false, failure: 'wrong_code' }) as const) }),
+    );
+    await toCodeStep(user);
+    await user.keyboard('419200');
+    await screen.findByRole('alert');
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    fireEvent.keyDown(codeBox(), { key: 'Unidentified' });
+    fireEvent.input(codeBox(), { target: { value: '7' }, data: '7' });
+    expect(typed()).toBe('7');
+    expect(screen.getByRole('textbox', { name: 'Digit 2 of 6' })).toHaveFocus();
+  });
+
+  it('leaves one digit corrected in a refused code to the button', async () => {
+    const user = userEvent.setup();
+    const c = client({
+      verifyCode: vi
+        .fn<AuthCodeClient['verifyCode']>()
+        .mockResolvedValueOnce({ ok: false, failure: 'wrong_code' })
+        .mockResolvedValue(ok),
+    });
+    renderFlow(c);
+    await toCodeStep(user);
+    await user.keyboard('419200');
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('textbox', { name: 'Digit 6 of 6' }));
+    await user.keyboard('7');
+    expect(typed()).toBe('419207');
+    expect(c.verifyCode).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(c.verifyCode).toHaveBeenLastCalledWith('419207');
+  });
+
+  it('lets a code that never reached Clerk be sent again, by the button and not by itself', async () => {
+    const user = userEvent.setup();
+    const c = client({
+      verifyCode: vi
+        .fn<AuthCodeClient['verifyCode']>()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(ok),
+    });
+    renderFlow(c);
+    await toCodeStep(user);
+    await user.keyboard('419207');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t reach Gli');
+    expect(c.verifyCode).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(c.verifyCode).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a form-level failure on its own line', async () => {

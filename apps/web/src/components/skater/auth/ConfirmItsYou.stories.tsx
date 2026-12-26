@@ -112,20 +112,11 @@ function Stage({
 const dialog = () => within(document.body).findByRole('dialog', { name: 'Confirm it’s you' });
 const inCode = () =>
   expect(document.activeElement?.closest('[data-slot="code-input"]')).not.toBeNull();
-/** The code as its six slots hold it. */
-const typed = () =>
-  [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] [data-slot="code-input"] input')]
-    .slice(0, 6)
-    .map((slot) => slot.value)
-    .join('');
-
-/** Types a whole code once its email has gone out, and sends it only once the slots hold all of it. */
+/** Types a whole code once its email has gone out; the sixth digit sends it. */
 async function enterCode(code: string) {
   await within(await dialog()).findByText(/We’ve (emailed|texted) a code to/);
   await waitFor(inCode);
   await userEvent.keyboard(code);
-  await waitFor(() => expect(typed()).toBe(code));
-  await userEvent.keyboard('{Enter}');
 }
 
 /**

@@ -1,8 +1,14 @@
 import { configure } from 'storybook/test';
-import { beforeEach } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
 
-import type { RealKeyboard, RealPointer, RealTouch } from '../components/kit/storyKit';
+import type {
+  RealFinger,
+  RealKeyboard,
+  RealPointer,
+  RealScreen,
+  RealTouch,
+} from '../components/kit/storyKit';
 import type { Swipe } from './swipe.commands';
 
 declare module 'vitest/browser' {
@@ -11,6 +17,10 @@ declare module 'vitest/browser' {
     parkPointer: () => Promise<void>;
     /** Drag a real finger across the story (`swipe.commands.ts`). */
     swipe: (gesture: Swipe) => Promise<void>;
+    /** Make the page's pointer a finger, or a mouse again (`pointer.commands.ts`). */
+    touchScreen: (on: boolean) => Promise<void>;
+    /** A finger's press, along a path (`pointer.commands.ts`). */
+    finger: RealFinger;
   }
 }
 
@@ -84,3 +94,27 @@ const touch: RealTouch = {
   },
 };
 globalThis.__kitRealTouch = touch;
+
+/** The size a story's window has unless it asks for another: put back after one that did. */
+let before: { width: number; height: number } | null = null;
+
+/** A phone's screen, for the few stories that test what CSS does on one (`phoneScreen()`). */
+const screen: RealScreen = {
+  phone: async (width, height) => {
+    before ??= { width: window.innerWidth, height: window.innerHeight };
+    await commands.touchScreen(true);
+    await page.viewport(width, height);
+  },
+};
+globalThis.__kitRealScreen = screen;
+
+/** A finger, for the stories whose subject is a tap or a drag (`realFinger()`). */
+globalThis.__kitRealFinger = (path, how) => commands.finger(path, how);
+
+afterEach(async () => {
+  if (before === null) return;
+  const { width, height } = before;
+  before = null;
+  await commands.touchScreen(false);
+  await page.viewport(width, height);
+});

@@ -10,6 +10,7 @@ import {
   panelRouter,
   polyfillAnimate,
   resetPanelFakes,
+  stubPhone,
 } from '../panels/panelTestMocks';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -453,6 +454,18 @@ describe('LatestPage · text search (latest-text-search)', () => {
     });
   });
 
+  it('starts what it lists at the top: a search, one skater’s posts, and everything again', () => {
+    m.flags['latest-text-search'] = true;
+    m.flags['latest-skater-filter'] = true;
+    const { rerender } = page();
+    const scroller = document.querySelector('[data-slot="latest-feed-scroll"]') as HTMLElement;
+    for (const search of [{ q: 'narrows' }, { q: 'narrows', skater: 'u1' }, { skater: 'u1' }, {}]) {
+      scroller.scrollTop = 640;
+      rerender(<LatestPage search={search as never} />);
+      expect(scroller.scrollTop).toBe(0);
+    }
+  });
+
   it('says it is showing the closest hundred, and never counts under a filter', () => {
     m.flags['latest-text-search'] = true;
     m.filters = { qualityFloor: 'good' };
@@ -554,6 +567,20 @@ describe('LatestPage · on the map (4.4)', () => {
     expect(setFilters).toHaveBeenCalledWith({ radiusMinutes: 60 });
     fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
     expect(lastNavigation({ view: 'map' })).toMatchObject({ search: { view: undefined } });
+  });
+
+  it('is the map itself on a phone: the banner and its way back, no list over it', () => {
+    const restore = stubPhone();
+    try {
+      page({ view: 'map' });
+      expect(useSkaterMapStore.getState().specs.view?.visible).toBe(true);
+      expect(screen.queryByText('In view')).toBeNull();
+      expect(screen.getByRole('status')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Latest' }));
+      expect(lastNavigation({ view: 'map' })).toMatchObject({ search: { view: undefined } });
+    } finally {
+      restore();
+    }
   });
 
   it('is reached from the weather box', () => {

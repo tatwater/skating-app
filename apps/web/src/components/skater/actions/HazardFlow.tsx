@@ -20,8 +20,10 @@ import { useAnalytics } from '@/lib/analytics';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
+import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
+  applyAreaCorners,
   applyAreaRing,
   applyMapClick,
   type BodyPolygon,
@@ -29,6 +31,7 @@ import {
   chooseType,
   clearType,
   flipShore,
+  hasWork,
   resize,
   shapeOf,
   startDraft,
@@ -120,21 +123,21 @@ export function HazardFlow({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [nudge, setNudge] = useState<NudgeView | null>(null);
+  const [discarding, setDiscarding] = useState(false);
   const photos = usePhotoPreviews(photoFiles);
 
   // The draft belongs to the signed-in Clerk user (a shared browser never restores someone else's).
   // The skater layout binds it app-wide (`useHazardDraftOwnerBinding`); the flow only waits for it.
-  // Open the flow once it's bound: this lake's draft comes back; anything else starts over.
+  // Open the flow once it's bound: this lake's draft comes back, and another lake's is set
+  // aside for when the flow opens there again.
   const opened = useRef(false);
   useEffect(() => {
     if (!bound || opened.current) return;
     opened.current = true;
-    const state = useHazardDraftStore.getState();
-    if (state.draft?.waterBodyId !== waterBodyId) {
-      state.clearDraft();
-      state.setDraft(startDraft(waterBodyId, stacked));
-    } else if (state.draft.stackedInReport !== stacked) {
-      state.updateDraft({ stackedInReport: stacked });
+    const { openDraft, updateDraft } = useHazardDraftStore.getState();
+    openDraft(startDraft(waterBodyId, stacked));
+    if (useHazardDraftStore.getState().draft?.stackedInReport !== stacked) {
+      updateDraft({ stackedInReport: stacked });
     }
     // Stacked, the report sheet's opener has already recorded the start (it knows the entry).
     if (!stacked) capture('hazard_flow_started', { entry: 'water_body' });
@@ -142,7 +145,9 @@ export function HazardFlow({
 
   const apply = (change: (current: HazardDraft) => HazardDraft) => {
     const current = useHazardDraftStore.getState().draft;
-    if (current) useHazardDraftStore.getState().setDraft(change(current));
+    // A send that fails once the skater is on another lake has nothing to change there.
+    if (current?.waterBodyId === waterBodyId)
+      useHazardDraftStore.getState().setDraft(change(current));
   };
 
   // Every way out runs once, whichever got there first (the page's Esc and the mode bar's both fire).
@@ -157,11 +162,12 @@ export function HazardFlow({
     // The draft goes however the skater left: a Post still in flight when they pressed Close lands
     // here after `leave`, and a draft that restored after its hazard was filed would file it twice.
     // Only *that* draft, though: by the time a slow Post lands the skater may have thrown it away
-    // and started another hazard on this lake, and that one (and its photos) is theirs to keep.
-    const state = useHazardDraftStore.getState();
-    if (state.draft?.waterBodyId === waterBodyId && state.draft.draftId === filedDraftId) {
-      state.clearDraft();
-    }
+    // and started another hazard on this lake, and that one (and its photos) is theirs to keep. Or gone
+    // on to another lake, and the filed one is set aside, not open.
+    const { draft: open, clearDraft, endDraft } = useHazardDraftStore.getState();
+    if (filedDraftId !== undefined) endDraft(filedDraftId);
+    // One stored before drafts had ids can only be told by its lake.
+    else if (open?.waterBodyId === waterBodyId && open.draftId === undefined) clearDraft();
     if (left.current) {
       // Already gone, so nothing navigates — but a host that carries the result on (the report
       // sheet's `hazardIds`) still hears of it.
@@ -184,6 +190,7 @@ export function HazardFlow({
     ...(instrument !== undefined ? { instrument } : {}),
     onCapture: (coord: LatLng) => apply((d) => applyMapClick(d, coord, polygon)),
     onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
+    onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
     onExit: leave,
   });
 
@@ -321,6 +328,11 @@ export function HazardFlow({
     if (shape !== null) void file(next, shape, dismissed);
   };
 
+  const discard = () => {
+    useHazardDraftStore.getState().clearDraft();
+    leave();
+  };
+
   const lostPhotos = restored && photoFiles.length === 0 ? draft.photoCount : 0;
 
   return (
@@ -340,7 +352,7 @@ export function HazardFlow({
         onClearType={() => apply(clearType)}
         onChooseDrawKind={(kind) => apply((d) => chooseDrawKind(d, kind))}
         onStopPlacing={() => apply(stopPlacing)}
-        onUndo={() => apply(undoPlacement)}
+        onUndo={() => (draft.drawKind === 'area' ? map.undoCorner() : apply(undoPlacement))}
         onFlipShore={() => apply((d) => flipShore(d, polygon))}
         onResize={(direction) => apply((d) => resize(d, direction, polygon))}
         onNoteChange={(note) => apply((d) => ({ ...d, note }))}
@@ -349,11 +361,22 @@ export function HazardFlow({
         onConfirmNearby={() => void confirmNearby()}
         onFileDistinct={fileDistinct}
         onPost={post}
-        onCancel={() => {
-          useHazardDraftStore.getState().clearDraft();
-          leave();
-        }}
+        onCancel={() => (hasWork(draft) ? setDiscarding(true) : discard())}
       />
+      <LeaveQuestion
+        open={discarding}
+        title="Discard this hazard?"
+        leave="Discard hazard"
+        keep="Keep going"
+        container={container}
+        onKeep={() => setDiscarding(false)}
+        onLeave={discard}
+      >
+        <p className="m-0 text-row text-fg1">
+          What you marked and added here will be gone.
+          {stacked ? ' Your report stays.' : ''}
+        </p>
+      </LeaveQuestion>
     </>
   );
 }

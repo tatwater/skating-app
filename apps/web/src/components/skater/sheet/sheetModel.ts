@@ -143,6 +143,23 @@ export function setReportBody(
 }
 
 /**
+ * Take an id that is no lake's off the Reports on it (a mistyped address, kept in a draft): back to
+ * *Which lake?*, with everything the author said about the day still there for the lake they pick.
+ */
+export function withoutNoLake(post: PostSheet, waterBodyId: string): PostSheet {
+  if (!post.reports.some((r) => r.sheet.waterBodyId === waterBodyId)) return post;
+  return {
+    ...post,
+    reports: post.reports.map((r) => {
+      if (r.sheet.waterBodyId !== waterBodyId) return r;
+      const { bodyName: _name, coord: _coord, ...report } = withSpot(r, undefined);
+      const { waterBodyId: _id, ...sheet } = report.sheet;
+      return { ...report, sheet, photos: unplaced(report.photos) };
+    }),
+  };
+}
+
+/**
  * Remove a lake (5.4.1): its answers go with it; the Post's words and photos stay. With other lakes
  * the Report goes and its photos wait in the Post's pool, un-placed, for the day (or the author) to
  * put them on another; as the only one it starts over on *Which lake?*, keeping its photos, un-placed.
@@ -161,11 +178,15 @@ export function removeLake(post: PostSheet, reportId: string, now: number, mint:
   return { ...post, reports: [{ ...fresh, photos: unplaced(report.photos) }], dirty: true };
 }
 
-/** The status line at the sheet's top right (5.1, 5.25–5.27). */
-export type SavedState =
-  | { tone: 'hollow'; text: string }
-  | { tone: 'solid'; text: string }
-  | { tone: 'warn'; text: string };
+/**
+ * The status line at the sheet's top right (5.1, 5.25–5.27). `short` is what a phone's one row has
+ * room for; `null` where the title beside it already says it.
+ */
+export interface SavedState {
+  tone: 'hollow' | 'solid' | 'warn';
+  text: string;
+  short: string | null;
+}
 
 export function savedState(input: {
   editing: boolean;
@@ -173,10 +194,17 @@ export function savedState(input: {
   online: boolean;
   now: number;
 }): SavedState {
-  if (input.editing) return { tone: 'hollow', text: 'Editing the published report' };
-  if (input.persistedAt === null) return { tone: 'hollow', text: 'Not saved yet' };
-  if (!input.online) return { tone: 'warn', text: 'Offline · saved on this device' };
-  return { tone: 'solid', text: `Saved on this device · ${ago(input.persistedAt, input.now)}` };
+  if (input.editing) return { tone: 'hollow', text: 'Editing the published report', short: null };
+  if (input.persistedAt === null)
+    return { tone: 'hollow', text: 'Not saved yet', short: 'Not saved yet' };
+  if (!input.online) {
+    return { tone: 'warn', text: 'Offline · saved on this device', short: 'Offline' };
+  }
+  return {
+    tone: 'solid',
+    text: `Saved on this device · ${ago(input.persistedAt, input.now)}`,
+    short: 'Saved',
+  };
 }
 
 export function ago(at: number, now: number): string {

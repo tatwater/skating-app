@@ -38,6 +38,11 @@ vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
+// The hazard sheet's Back guard, with no router to mount here; its own tests cover it.
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  useBlocker: () => {},
+}));
 vi.mock('../actions/HazardFlow', () => ({
   HazardFlow: (p: Record<string, unknown>) => {
     h.flow = p;
@@ -752,12 +757,17 @@ describe('PhotoTileMenu', () => {
     expect((sheet as PostSheet | null)?.reports[1]?.photos.map((p) => p.id)).toEqual(['ph']);
   });
 
-  it('on a phone, with no instrument to click, placing is offered as disabled and says why', async () => {
-    mount(twoLakesWithPhoto(), () => {}, false);
+  it('on a phone, places it through the map that opens over the sheet', async () => {
+    const modes: (string | null)[] = [];
+    const post = twoLakesWithPhoto();
+    mount(post, (k) => modes.push(k), false);
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
-    const item = await screen.findByRole('menuitem', { name: /Place it on the lake/ });
-    expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent('On a wider screen');
+    const item = await screen.findByRole('menuitem', { name: 'Place it on the lake' });
+    expect(item).not.toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(item);
+    expect(modes.at(-1)).toBe('place');
+    // The photo's own report, whichever tab is showing: the map is that report's lake.
+    expect(lastMode).toMatchObject({ photoId: 'ph', reportId: post.reports[0]?.id });
   });
 
   it('places it on the lake through the instrument', async () => {

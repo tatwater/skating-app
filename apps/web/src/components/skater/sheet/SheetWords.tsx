@@ -18,7 +18,7 @@ import {
   updateReport,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 import { Input } from '@/components/kit/input';
 import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { addSheetPhotos } from './PhotoSorter';
 import { releaseIfDropped } from './photoRelease';
+import { useSheetPhone } from './sheetLayout';
 import { useSheetSlots } from './sheetSlots';
 import { WritingNudges } from './WritingNudges';
 
@@ -55,6 +56,7 @@ export function SheetWords({
   activeReport: SheetReport;
 }) {
   const story = useRef<HTMLInputElement>(null);
+  useGrowingStory(story, post.body, useSheetPhone());
   return (
     <div
       data-slot="sheet-words"
@@ -77,6 +79,7 @@ export function SheetWords({
           aria-label="How was it?"
           data-attr="sheet-story"
           rows={3}
+          className="in-data-phone:resize-none"
           placeholder="How was it? Write it the way you'd tell a friend — the chips below are for the hard numbers."
           value={post.body}
           onChange={(e) => updateSheet((p) => ({ ...p, body: e.target.value, dirty: true }))}
@@ -103,7 +106,30 @@ export function SheetWords({
   );
 }
 
-interface Tile {
+/**
+ * On a phone the story is as tall as what's written, so it scrolls with the sheet: a box of three
+ * lines scrolling inside a scrolling page is one a thumb keeps catching, and it can't be dragged
+ * taller there. Measured rather than `field-sizing`, which many of the phones out there don't have.
+ */
+function useGrowingStory(
+  field: RefObject<HTMLInputElement | null>,
+  text: string,
+  on: boolean,
+): void {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the words are what change its height.
+  useLayoutEffect(() => {
+    const box = field.current;
+    if (!on || box === null) return;
+    box.style.height = 'auto';
+    // The rule under it is part of the box and not of what scrolls in it.
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+    return () => {
+      box.style.height = '';
+    };
+  }, [field, text, on]);
+}
+
+export interface Tile {
   photo: DraftPhoto;
   reportId: string | null;
   /** The tab's number, when the photo is on a Report. */
@@ -131,6 +157,8 @@ function PhotoStrip({
   activeReport: SheetReport;
 }) {
   const outlines = useBodyOutlines();
+  // The Remove control's hint is a hover's; on a phone the line is printed.
+  const phone = useSheetPhone();
   const { photoTileMenu, googlePhotos } = useSheetSlots();
   const { capture } = useAnalytics();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -271,6 +299,9 @@ function PhotoStrip({
           }}
         />
       </div>
+      {phone && editing && tiles.some((t) => t.kept && !t.withheld) ? (
+        <p className="m-0 text-assist text-fg3">{REMOVE_PHOTO_HINT}</p>
+      ) : null}
       {alongTrack ? (
         <p data-slot="photo-track-hint" className="m-0 text-assist text-fg3">
           {TRACK_PLACED_HINT}
@@ -300,7 +331,8 @@ export const REMOVE_PHOTO_HINT = 'A photo you remove isn’t shown with the repo
 const WITHHELD = 'Not shown';
 const WITHHELD_LABEL = 'A photo that isn’t shown with this report; it stays with it';
 
-function PhotoTile({
+/** Exported for its story: what shows on a tile without a hover is only true in a browser. */
+export function PhotoTile({
   tile,
   many,
   editing,
@@ -392,7 +424,7 @@ function PhotoTile({
                 aria-label="Remove this photo"
                 data-attr="sheet-photo-remove"
                 onClick={onRemove}
-                className="absolute top-1 right-1 flex size-4 cursor-pointer items-center justify-center border-0 bg-bg/80 text-fg1 opacity-0 outline-none group-hover/tile:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus"
+                className="absolute top-1 right-1 flex size-4 cursor-pointer items-center justify-center border-0 bg-bg/80 text-fg1 opacity-0 outline-none group-hover/tile:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus pointer-coarse:size-7 pointer-coarse:opacity-100 in-data-phone:size-7 in-data-phone:opacity-100"
               >
                 <FontAwesomeIcon icon={faXmark} />
               </button>

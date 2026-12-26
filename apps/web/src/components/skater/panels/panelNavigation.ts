@@ -157,7 +157,14 @@ function focusable(el: Element | null): el is HTMLElement {
 function focusEl(el: HTMLElement): void {
   // A region isn't tabbable; give it a programmatic stop so `focus()` lands.
   if (!el.hasAttribute('tabindex') && el.tabIndex < 0) el.setAttribute('tabindex', '-1');
-  el.focus({ preventScroll: false });
+  // The page keeps its place: the browser would bring a row half off the edge wholly on. Only one
+  // out of sight altogether is scrolled to, since focus nobody can see is lost.
+  el.focus({ preventScroll: true });
+  const view = el.closest('[data-scroll-restoration-id]')?.getBoundingClientRect();
+  const row = el.getBoundingClientRect();
+  if (view && (row.bottom <= view.top || row.top >= view.bottom)) {
+    el.scrollIntoView({ block: 'nearest' });
+  }
 }
 
 /**

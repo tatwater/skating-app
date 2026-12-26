@@ -37,12 +37,31 @@ import { dayOfMonth, monthSpan, TEMPERATURE_TICKS_F, temperatureTickY } from './
  * is fixed (2 px an hour), so the chart shows what the sidebar holds and pans to the rest: drag or
  * a horizontal wheel on the plot, or the slider under it — the keyboard's way back (the drawing is
  * `aria-hidden`; the sentences above it carry every fact it draws).
+ *
+ * **A finger has no hover**, so it reads the plate by pressing: a tap puts the crosshair there, and
+ * a press held still and then dragged moves it along. A drag from the off is the pan. The plate stays
+ * once the finger is up, until the next press (anywhere) or pan.
  */
 
 /** Room on the left for the temperature ticks and the lane names. */
 const GUTTER = 40;
 /** The band under the plot for the day numbers and the month. */
 const AXIS = 28;
+/** Between the crosshair and its plate. */
+const READOUT_GAP = 10;
+
+/** How long a finger holds still before its drag reads the chart rather than panning it, ms. */
+const HOLD_MS = 250;
+/** How far a finger strays and is still pressing, not dragging, px. */
+const PRESS_SLOP = 8;
+
+/** A finger on the plot: not yet known what for, reading it, or panning it. */
+interface Press {
+  startX: number;
+  startScroll: number;
+  does: 'pressing' | 'reading' | 'panning';
+  hold: ReturnType<typeof setTimeout> | undefined;
+}
 
 /** The theme the chart sits in: its nearest stated `data-mode`, else the OS. */
 function modeOf(el: Element | null): 'light' | 'dark' {
@@ -97,6 +116,23 @@ export function PastWeatherChart({
   const [scrollPx, setScrollPx] = useState(0);
   const [scrub, setScrub] = useState<PositionedHour | null>(null);
   const drag = useRef<{ startX: number; startScroll: number } | null>(null);
+  const press = useRef<Press | null>(null);
+  const endPress = () => {
+    clearTimeout(press.current?.hold);
+    press.current = null;
+  };
+  useEffect(() => () => clearTimeout(press.current?.hold), []);
+
+  // A finger's plate stays up until the next press; one inside the plot says for itself.
+  const reading = scrub !== null;
+  useEffect(() => {
+    if (!reading) return;
+    const onDown = (event: PointerEvent) => {
+      if (!hostRef.current?.contains(event.target as Node)) setScrub(null);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [reading]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -147,35 +183,72 @@ export function PastWeatherChart({
   const plotHeight = height - DAY_LABEL_HEIGHT;
   const shown = model?.days.filter((d) => d.x + d.width > 0 && d.x < plotWidth) ?? [];
 
+  // Drag right = go back in time: the content moves with the finger, 1:1.
+  const panTo = (next: number) => setScrollPx(Math.min(maxScrollPx, Math.max(0, next)));
+  const readAt = (clientX: number) => {
+    const rect = hostRef.current?.getBoundingClientRect();
+    if (!model || !rect) return;
+    const x = clientX - rect.left - GUTTER;
+    setScrub(x < 0 ? null : hourAtX(model, x));
+  };
+
   return (
     <div data-slot="past-weather-chart" className="flex flex-col gap-(--space-2)">
       <div
         ref={hostRef}
-        className={cn('relative touch-pan-y select-none', maxScrollPx > 0 && 'cursor-ew-resize')}
+        className={cn(
+          'relative touch-pan-y select-none [-webkit-touch-callout:none]',
+          maxScrollPx > 0 && 'cursor-ew-resize',
+        )}
         style={{ height: plotHeight + AXIS }}
         onPointerDown={(e) => {
+          if (e.pointerType === 'touch') {
+            if (!e.isPrimary) return;
+            const x = e.clientX;
+            const hold = setTimeout(() => {
+              if (press.current === null) return;
+              press.current.does = 'reading';
+              readAt(x);
+            }, HOLD_MS);
+            press.current = { startX: x, startScroll: clampedScroll, does: 'pressing', hold };
+            return;
+          }
           if (maxScrollPx === 0) return;
           drag.current = { startX: e.clientX, startScroll: clampedScroll };
           e.currentTarget.setPointerCapture?.(e.pointerId);
         }}
         onPointerMove={(e) => {
-          const d = drag.current;
-          if (d) {
-            // Drag right = go back in time: the content moves with the finger, 1:1.
-            setScrollPx(Math.min(maxScrollPx, Math.max(0, d.startScroll + e.clientX - d.startX)));
+          if (e.pointerType === 'touch') {
+            const p = press.current;
+            if (p === null || !e.isPrimary) return;
+            if (p.does === 'pressing') {
+              if (Math.abs(e.clientX - p.startX) <= PRESS_SLOP) return;
+              clearTimeout(p.hold);
+              // With every day already in view there's nowhere to pan to: the drag reads.
+              p.does = maxScrollPx > 0 ? 'panning' : 'reading';
+              setScrub(null);
+            }
+            if (p.does === 'reading') readAt(e.clientX);
+            else panTo(p.startScroll + e.clientX - p.startX);
             return;
           }
-          if (model) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const x = e.clientX - rect.left - GUTTER;
-            setScrub(x < 0 ? null : hourAtX(model, x));
-          }
+          const d = drag.current;
+          if (d) panTo(d.startScroll + e.clientX - d.startX);
+          else readAt(e.clientX);
         }}
         onPointerUp={(e) => {
+          if (e.pointerType === 'touch') {
+            if (press.current?.does === 'pressing') readAt(e.clientX);
+            endPress();
+            return;
+          }
           drag.current = null;
           e.currentTarget.releasePointerCapture?.(e.pointerId);
         }}
-        onPointerLeave={() => {
+        // The page took it, to scroll.
+        onPointerCancel={endPress}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'touch') return;
           drag.current = null;
           setScrub(null);
         }}
@@ -260,9 +333,14 @@ export function PastWeatherChart({
         {scrub && (
           <Readout
             hour={scrub}
+            // The day that holds the hour names the date: an hour from the archive carries none.
+            localDate={
+              model?.days.find((d) => scrub.x >= d.x && scrub.x < d.x + d.width)?.localDate ??
+              scrub.hour.localDate
+            }
             fetchProfileM={fetchProfileM}
             x={GUTTER + scrub.x}
-            flip={scrub.x > plotWidth / 2}
+            width={width}
           />
         )}
       </div>
@@ -272,7 +350,11 @@ export function PastWeatherChart({
         viewportWidth={plotWidth}
         contentWidth={contentWidth}
         trackWidth={plotWidth}
-        onScroll={setScrollPx}
+        onScroll={(next) => {
+          // The hour it marked has moved.
+          setScrub(null);
+          setScrollPx(next);
+        }}
       />
     </div>
   );
@@ -509,35 +591,48 @@ function Emphasis({
  */
 function Readout({
   hour,
+  localDate,
   fetchProfileM,
   x,
-  flip,
+  width,
 }: {
   hour: PositionedHour;
+  localDate: string;
   fetchProfileM?: number[] | undefined;
   x: number;
-  flip: boolean;
+  /** The chart's own width: the plate goes on the roomier side of the line, and wraps to fit it. */
+  width: number;
 }) {
   const [when, temp, ...rest] = timelineReadoutParts(hour.hour, fetchProfileM);
+  const flip = x > width / 2;
   return (
+    // The room on that side, the chart's whole height: a finger's plate keeps in view inside it, clear
+    // of the tab row, when the chart's top has been scrolled under that.
     <div
-      data-slot="weather-readout"
-      role="status"
       className={cn(
-        'pointer-events-none absolute top-0 flex w-max max-w-[15rem] flex-col gap-(--space-1)',
-        'rounded-container border border-solid border-line2 bg-plate-solid px-(--space-3) py-(--space-2) shadow-plate',
+        'pointer-events-none absolute inset-y-0 flex items-start',
+        flip ? 'left-0 justify-end' : 'right-0',
       )}
-      style={flip ? { right: `calc(100% - ${x - 10}px)` } : { left: x + 10 }}
+      style={flip ? { width: x - READOUT_GAP } : { left: x + READOUT_GAP }}
     >
-      <span className="text-assist leading-none text-fg2">
-        {shortDayLabel(hour.hour.localDate)} · {when}
-      </span>
-      <span className="font-(family-name:--family-mono) text-row leading-none font-medium text-fg tabular-nums">
-        {temp}
-      </span>
-      {rest.length > 0 && (
-        <span className="text-assist leading-snug text-fg2">{rest.join(' · ')}</span>
-      )}
+      <div
+        data-slot="weather-readout"
+        role="status"
+        className={cn(
+          'flex w-max max-w-[min(15rem,100%)] flex-col gap-(--space-1) pointer-coarse:sticky pointer-coarse:top-24',
+          'rounded-container border border-solid border-line2 bg-plate-solid px-(--space-3) py-(--space-2) shadow-plate',
+        )}
+      >
+        <span className="text-assist leading-none text-fg2">
+          {shortDayLabel(localDate)} · {when}
+        </span>
+        <span className="font-(family-name:--family-mono) text-row leading-none font-medium text-fg tabular-nums">
+          {temp}
+        </span>
+        {rest.length > 0 && (
+          <span className="text-assist leading-snug text-fg2">{rest.join(' · ')}</span>
+        )}
+      </div>
     </div>
   );
 }

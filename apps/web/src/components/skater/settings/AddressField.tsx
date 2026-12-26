@@ -3,6 +3,7 @@ import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-i
 import { ADDRESS_FIELD_COPY } from '@skating/core';
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 
 import {
@@ -13,7 +14,7 @@ import {
   InputGroup,
   InputGroupIcon,
 } from '../../kit/input';
-import { Kbd } from '../../kit/kbd';
+import { Kbd, KbdHint } from '../../kit/kbd';
 import { PLATE } from '../styles';
 import type { AddressLookup, AddressSuggestion } from './geocoder';
 
@@ -101,6 +102,13 @@ export function AddressField({
   const suggestions = lookup.state === 'ok' || lookup.state === 'loading' ? lookup.suggestions : [];
   const open = !closed && suggestions.length > 0;
   useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
+  // A phone's keyboard covers the half of the screen the list opens into, so the field goes to the
+  // top and the list gets the room under it.
+  const field = useRef<HTMLDivElement>(null);
+  const phone = useIsPhone();
+  useEffect(() => {
+    if (open && phone) field.current?.scrollIntoView?.({ block: 'start' });
+  }, [open, phone]);
   const attribution =
     lookup.state === 'ok'
       ? lookup.attribution
@@ -152,7 +160,7 @@ export function AddressField({
 
   const typed = value.trim().toLowerCase();
   return (
-    <Field className="ph-no-capture relative gap-0">
+    <Field ref={field} className="ph-no-capture relative scroll-mt-(--space-3) gap-0">
       <FieldLabel className="mb-(--space-1_5)">{label}</FieldLabel>
       <InputGroup>
         <InputGroupIcon>
@@ -212,7 +220,7 @@ export function AddressField({
                   role="option"
                   aria-selected={i === lit}
                   data-lit={i === lit ? '' : undefined}
-                  className="flex h-[2.875rem] cursor-pointer items-center gap-(--space-3) px-(--space-3_5) data-lit:bg-raise"
+                  className="flex min-h-[2.875rem] cursor-pointer max-md:py-(--space-2) items-center gap-(--space-3) px-(--space-3_5) data-lit:bg-raise"
                   onPointerMove={() => setLit(i)}
                   // Keep the input focused through the press.
                   onPointerDown={(e) => e.preventDefault()}
@@ -222,37 +230,40 @@ export function AddressField({
                   <FontAwesomeIcon
                     icon={faLocationDot}
                     aria-hidden="true"
-                    className="h-[0.8125rem] text-fg2"
+                    className="h-[0.8125rem] flex-none text-fg2"
                   />
-                  <span className="text-body text-fg">
-                    {bold ? (
-                      <>
-                        <b className="font-semibold">{street.slice(0, typed.length)}</b>
-                        {street.slice(typed.length)}
-                      </>
-                    ) : (
-                      street
-                    )}
+                  {/* A phone hasn't the width for both on a line: the street, then its town under it. */}
+                  <span className="min-w-0 max-md:flex max-md:flex-col max-md:gap-(--space-0_5) max-md:leading-snug md:contents">
+                    <span className="text-body text-fg">
+                      {bold ? (
+                        <>
+                          <b className="font-semibold">{street.slice(0, typed.length)}</b>
+                          {street.slice(typed.length)}
+                        </>
+                      ) : (
+                        street
+                      )}
+                    </span>
+                    {rest && <span className="text-assist text-fg2 md:ml-(--space-2)">{rest}</span>}
                   </span>
-                  {rest && <span className="ml-(--space-2) text-assist text-fg2">{rest}</span>}
                 </div>
               );
             })}
           </div>
           <div className="mt-(--space-1) flex flex-wrap items-center gap-(--space-4) border-0 border-line border-t border-solid px-(--space-3_5) pt-(--space-2) pb-(--space-1) text-assist text-fg3">
-            <span className="flex items-center gap-(--space-1_5)">
+            <KbdHint>
               <Kbd>↑</Kbd>
               <Kbd>↓</Kbd>
               Move
-            </span>
-            <span className="flex items-center gap-(--space-1_5)">
+            </KbdHint>
+            <KbdHint>
               <Kbd>↵</Kbd>
               Choose
-            </span>
-            <span className="flex items-center gap-(--space-1_5)">
+            </KbdHint>
+            <KbdHint>
               <Kbd>Esc</Kbd>
               Close
-            </span>
+            </KbdHint>
             {attribution && (
               <span data-slot="geocoder-attribution" className="ml-auto text-fg3">
                 {linkifyAttribution(attribution)}

@@ -105,7 +105,8 @@ export function useMapProjection(map: OverlayMap | null): Projection | null {
  *   light several); the sector washed on the water; the point the author placed, with its radius.
  *   The arcs take a click (the chips beside are the keyboard's way); the water passes through to
  *   the map, where a click is a point.
- * - **put-in**: every launch and lot at full strength, the chosen one bracketed and named.
+ * - **put-in**, **lot**: every launch and lot at full strength, the chosen one bracketed and named.
+ * - **look**: the hazard being asked about, bracketed, the rest stepped back.
  * - **draft**: the hazard being drawn — its footprint and its corners.
  *
  * In any mode or none, a chip beside the map pointing at a pin (`highlightPinId`: a launch or lot
@@ -136,10 +137,11 @@ export function InstrumentOverlay({
   useRingFraming(map, silhouette, mode?.kind === 'where');
   if (projection === null) return null;
   const where = mode?.kind === 'where' ? mode : null;
-  const putIn = mode?.kind === 'putIn';
+  const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
   const showDraft = draft !== undefined && draft !== null && draft.features.length > 0;
   const all = instrumentMarks(marks);
-  const pointed = pointedPinId(all, highlightPinId);
+  // *look* points at a hazard, which a chip beside the map never does.
+  const pointed = mode?.kind === 'look' ? mode.hazardId : pointedPinId(all, highlightPinId);
   // One name at a time: a pointed pin takes the lockup from the chosen one, so two never collide.
   const named = pointed ?? (putIn ? marks.chosenPinId : undefined);
   return (
@@ -214,7 +216,7 @@ function InstrumentMarks({
   mode: ConsoleMode | null;
   pointed: string | null;
 }) {
-  const putIn = mode?.kind === 'putIn';
+  const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
   const quiet = mode?.kind === 'where';
   return (
     <div
@@ -226,7 +228,7 @@ function InstrumentMarks({
       {all.map((mark) => {
         const [x, y] = projection.toXY([mark.coord.lng, mark.coord.lat]);
         const pin = mark.kind === 'putIn' || mark.kind === 'parking' || mark.kind === 'point';
-        const isPointed = pointed !== null && pin && mark.id === pointed;
+        const isPointed = pointed !== null && mark.id === pointed;
         const dim =
           pointed !== null
             ? !isPointed

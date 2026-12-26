@@ -9,7 +9,7 @@ import {
   STRAVA_GATE_WORDS,
   SUPPORT_REFUSAL_MESSAGES,
 } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -210,6 +210,36 @@ describe('the frame', () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
     expect(navigate).toHaveBeenCalledWith('/settings/account?post=new');
+  });
+
+  it('is the list alone with no section: none lit, and the draft opens over the list', () => {
+    m.draft = true;
+    page(null);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Settings' });
+    for (const link of within(nav).getAllByRole('link')) {
+      expect(link).not.toHaveAttribute('aria-current');
+    }
+    // There's nothing to go back to from here.
+    expect(screen.queryByRole('link', { name: 'Back to Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the draft' }));
+    expect(navigate).toHaveBeenCalledWith('/settings?post=new');
+  });
+
+  it('goes back to the list its own way when given one, else to its address', () => {
+    page('account');
+    const link = () => screen.getByRole('link', { name: 'Back to Settings' });
+    expect(link()).toHaveAttribute('href', '/settings');
+    fireEvent.click(link());
+    expect(navigate).toHaveBeenCalledWith('/settings');
+    cleanup();
+    navigate.mockClear();
+    const back = vi.fn();
+    render(<SettingsPage section="account" onNavigate={navigate} onBack={back} />);
+    fireEvent.click(link());
+    expect(back).toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('while leaving: no profile section, the data section marked, the profile page falls back', () => {

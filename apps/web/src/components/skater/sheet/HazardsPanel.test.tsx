@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convexReact, fakes, resetFakes } from '../testMocks';
+import type { ConsoleMode } from './ConsoleMode';
 import type { SheetBody, SheetHazard } from './useSheetBody';
 
 vi.mock('convex/react', () => convexReact);
@@ -10,10 +11,12 @@ vi.mock('@/components/HazardBundlePrompt', () => ({
   HazardBundlePrompt: () => <p>bundle prompt</p>,
 }));
 vi.mock('./sheetSlots', () => ({
+  useSheetContainer: () => null,
   ReportHazardButton: () => <button type="button">Mark one here</button>,
 }));
 
 const { HazardsPanel } = await import('./HazardsPanel');
+const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 
@@ -46,8 +49,16 @@ function bodyWith(hazards: SheetHazard[]): SheetBody {
   };
 }
 
-function renderPanel(body: SheetBody | null, opts: { editing?: boolean } = {}) {
+function renderPanel(
+  body: SheetBody | null,
+  opts: { editing?: boolean; instrument?: boolean } = {},
+) {
   let latest: SheetReport | undefined;
+  let mode: ConsoleMode | null = null;
+  function ModeProbe() {
+    mode = useConsoleMode().mode;
+    return null;
+  }
   function Wrapper() {
     const [report, setReport] = useState<SheetReport>(() => {
       const sheet = emptySheet(NOW, 'wb1');
@@ -74,8 +85,13 @@ function renderPanel(body: SheetBody | null, opts: { editing?: boolean } = {}) {
       />
     );
   }
-  render(<Wrapper />);
-  return { verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {} };
+  render(
+    <ConsoleModeProvider instrument={opts.instrument ?? true}>
+      <Wrapper />
+      <ModeProbe />
+    </ConsoleModeProvider>,
+  );
+  return { verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {}, mode: () => mode };
 }
 
 beforeEach(() => {
@@ -125,5 +141,50 @@ describe('HazardsPanel', () => {
     renderPanel(bodyWith([hazard('h1', 'thin_ice', 43.901)]), { editing: true });
     expect(screen.queryByText('Did you see any of these?')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Mark one here' })).toBeNull();
+  });
+
+  // The map beside the sheet says which is which on a laptop; a phone has the words and the map.
+  it('on a phone, says where each one is, never how it is, and opens the lake on it', () => {
+    const p = renderPanel(
+      {
+        ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
+        landmarks: [
+          {
+            _id: 'lm',
+            name: 'Shakoma Beach',
+            kind: 'beach',
+            point: { lat: 43.901, lng: -72.15 },
+            aliases: [],
+            prominence: 1,
+          },
+        ],
+      },
+      { instrument: false },
+    );
+    expect(document.querySelector('p.font-semibold')?.textContent).toBe(
+      'Pressure ridge · near Shakoma Beach',
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'See on map: Pressure ridge, near Shakoma Beach' }),
+    );
+    expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
+  });
+
+  it('on a laptop, the map beside it is the answer: no words, no button', () => {
+    renderPanel({
+      ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
+      landmarks: [
+        {
+          _id: 'lm',
+          name: 'Shakoma Beach',
+          kind: 'beach',
+          point: { lat: 43.901, lng: -72.15 },
+          aliases: [],
+          prominence: 1,
+        },
+      ],
+    });
+    expect(document.querySelector('p.font-semibold')?.textContent).toBe('Pressure ridge');
+    expect(screen.queryByRole('button', { name: /See on map/ })).toBeNull();
   });
 });

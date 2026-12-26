@@ -289,6 +289,7 @@ const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
   '@/stores/skaterMapStore'
 );
 const { exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import('./mapSpec');
+const { fitPaddingFor, useMapCover } = await import('./mapCover');
 const { useMapSpec } = await import('./useMapSpec');
 const {
   default: SkaterMapCanvas,
@@ -483,6 +484,21 @@ describe('the spec, applied', () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, places: false } });
     await mount();
     expect(visibility('sub-area-label')).toBe('none');
+  });
+
+  it('frames the lake above a phone’s sheet, again when the sheet grows, and not once it’s been moved', async () => {
+    const sheet = {};
+    act(() => useMapCover.getState().set(sheet, 400));
+    await mount();
+    expect(map().fitBounds.mock.calls[0]?.[1]).toMatchObject({ padding: fitPaddingFor(400) });
+    act(() => useMapCover.getState().set(sheet, 460));
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    expect(map().fitBounds.mock.calls[1]?.[1]).toMatchObject({ padding: fitPaddingFor(460) });
+    // The skater has moved it: theirs, whatever the sheet does next.
+    act(() => map().fire('movestart', { originalEvent: new Event('touchstart') }));
+    act(() => useMapCover.getState().set(sheet, 500));
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    act(() => useMapCover.getState().set(sheet, null));
   });
 
   it('frames the lake once its bounds arrive, and doesn’t again for the same key', async () => {
@@ -1110,6 +1126,95 @@ describe('clicks', () => {
     act(() => map().fire('click', { point: { x: 1, y: 1 }, lngLat: { lng: -72.2, lat: 43.7 } }));
   };
 
+  describe('from a finger', () => {
+    const wasMedia = window.matchMedia;
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        ...wasMedia(query),
+        matches: query === '(pointer: coarse)',
+      })) as typeof window.matchMedia;
+    });
+    afterEach(() => {
+      window.matchMedia = wasMedia;
+    });
+    /** Nothing under the press itself; `around` is what the box about it holds. */
+    const beside = (around: unknown[], point = { x: 460, y: 190 }) => {
+      vi.spyOn(map(), 'queryRenderedFeatures').mockImplementation(((at: unknown) =>
+        Array.isArray(at) ? around : []) as never);
+      act(() =>
+        // On `project`'s scale the pond below ends at (450, 200).
+        map().fire('click', { point, lngLat: { lng: -72.08, lat: 43.62 } }),
+      );
+    };
+    const POND = {
+      layer: { id: 'water-fill' },
+      source: 'water',
+      properties: { _id: 'pond' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-72.12, 43.6],
+            [-72.1, 43.6],
+            [-72.1, 43.64],
+            [-72.12, 43.64],
+            [-72.12, 43.6],
+          ],
+        ],
+      },
+    };
+
+    it('that landed just beside a pond opens it', async () => {
+      await mount();
+      beside([POND]);
+      expect(navigate).toHaveBeenLastCalledWith({ to: '/water/$id', params: { id: 'pond' } });
+    });
+
+    /** On water we don't list, with the pond 10 px off; `land` is where the way there is dry. */
+    const onUnlisted = (land: (x: number) => boolean) => {
+      const water = { source: 'protomaps', sourceLayer: 'water', layer: { id: 'water' } };
+      vi.spyOn(map(), 'queryRenderedFeatures').mockImplementation(((at: unknown) => {
+        if (!Array.isArray(at)) return [water];
+        if (Array.isArray(at[0])) return [POND];
+        return land(at[0] as number) ? [] : [water];
+      }) as never);
+      act(() =>
+        map().fire('click', { point: { x: 460, y: 190 }, lngLat: { lng: -72.08, lat: 43.62 } }),
+      );
+    };
+
+    it('means the water it landed on, listed or not, over a lake across some land', async () => {
+      await mount(exploreMapSpec());
+      navigate.mockClear();
+      onUnlisted((x) => x < 456 && x > 452);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(useSkaterMapStore.getState().pendingMapClick).toMatchObject({ lng: -72.08 });
+    });
+
+    it('means the lake where the map only draws its water wider than we do', async () => {
+      await mount(exploreMapSpec());
+      onUnlisted(() => false);
+      expect(navigate).toHaveBeenLastCalledWith({ to: '/water/$id', params: { id: 'pond' } });
+      expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+    });
+
+    it('that landed on nothing at all opens nothing', async () => {
+      await mount();
+      navigate.mockClear();
+      // Clear of the lakes' names, too, which a finger can press.
+      beside([], { x: 2, y: 2 });
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('a mouse is taken at its word', async () => {
+      window.matchMedia = wasMedia;
+      await mount();
+      navigate.mockClear();
+      beside([POND]);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
   it('opens a hazard over the lake it lies in, then a lake', async () => {
     await mount();
     click([
@@ -1256,11 +1361,11 @@ describe('location', () => {
   it('drops a late answer once the skater has moved the map', async () => {
     const answer = lateGeo();
     await mount(exploreMapSpec());
-    act(() => map().fire('movestart'));
+    act(() => map().fire('movestart', {}));
     answer(at(43.6, -72.1));
     expect(map().jumpTo).not.toHaveBeenCalled();
-    // And it stops listening: the listener goes with the answer.
-    expect(map().handlers.get('movestart') ?? []).toHaveLength(0);
+    // And it stops listening: the listener goes with the answer, and only the canvas's own stays.
+    expect(map().handlers.get('movestart') ?? []).toHaveLength(1);
   });
 
   it('drops a late answer once a view that frames itself has opened', async () => {
@@ -1282,7 +1387,8 @@ describe('location', () => {
   it('stops listening when the device can’t say', async () => {
     geo((_ok, err) => err({} as GeolocationPositionError));
     await mount(exploreMapSpec());
-    expect(map().handlers.get('movestart') ?? []).toHaveLength(0);
+    // The canvas's own.
+    expect(map().handlers.get('movestart') ?? []).toHaveLength(1);
     expect(map().jumpTo).not.toHaveBeenCalled();
   });
 
@@ -1327,7 +1433,7 @@ describe('modes and handlers', () => {
       },
     );
     expect(screen.getByText('Place a spot')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Leave the mode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.keyDown(window, { key: 'Enter' });
     expect(onExitMode).toHaveBeenCalledTimes(2);
@@ -1338,7 +1444,7 @@ describe('modes and handlers', () => {
       defineMapSpec({ id: 'place', mode: { mode: 'Placing a spot', exitLabel: 'Close' } }),
     );
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Leave the mode' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
   });
 
   it('shows the imagery entry when the view has a flow for it', async () => {

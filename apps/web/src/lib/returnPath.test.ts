@@ -4,6 +4,7 @@ import {
   forgetReturnPath,
   isReturnPath,
   noteSigningOut,
+  peekVisitorPath,
   RETURN_PATH_MAX_AGE_MS,
   rememberReturnPath,
   signOutFailed,
@@ -45,6 +46,31 @@ describe('isReturnPath', () => {
   it('keeps a page whose name merely starts like a way-in path', () => {
     expect(isReturnPath('/termsheet')).toBe(true);
     expect(isReturnPath('/welcome-back')).toBe(true);
+  });
+});
+
+describe('peekVisitorPath', () => {
+  it('reads a visitor’s page and leaves it there', () => {
+    rememberReturnPath('/report/r1', null, T);
+    expect(peekVisitorPath(T + 1000)).toBe('/report/r1');
+    expect(takeReturnPath(null, T + 1000)).toBe('/report/r1');
+  });
+
+  it('says nothing of a page kept for someone, one gone stale, or none', () => {
+    expect(peekVisitorPath(T)).toBeNull();
+    rememberReturnPath('/report/r1', 'user_kate', T, true);
+    expect(peekVisitorPath(T)).toBeNull();
+    rememberReturnPath('/report/r1', null, T);
+    expect(peekVisitorPath(T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
+    expect(peekVisitorPath(T - 1)).toBeNull();
+  });
+
+  it('is nothing where the browser refuses storage', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('refused');
+    });
+    expect(peekVisitorPath(T)).toBeNull();
+    get.mockRestore();
   });
 });
 

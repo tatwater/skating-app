@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { Button } from '../../kit/button';
-import { must } from '../../kit/storyKit';
+import { must, phoneScreen } from '../../kit/storyKit';
 import { SkaterPair } from '../storySupport';
 import { ModeratorToolsView } from './ModeratorTools';
 import { BlockDialog, FlagDialog } from './ProfileDialogs';
@@ -421,4 +421,49 @@ export const NotAvailable: Story = {
       {() => <ProfileView model={{ kind: 'unavailable' }} now={NOW} onNavigate={() => {}} />}
     </SkaterPair>
   ),
+};
+
+/** On a phone the bio has the page's width, the actions fit under it, and your counts lead. */
+export const Phone320: Story = {
+  args: {} as never,
+  tags: ['!dev'],
+  render: () => (
+    <ProfileView
+      model={KATE}
+      now={NOW}
+      onNavigate={() => {}}
+      actions={
+        <>
+          <Button>Edit profile</Button>
+          <Button>Share</Button>
+        </>
+      }
+      bounties={
+        <YourBounties
+          open={BOUNTIES.open}
+          past={BOUNTIES.past}
+          canceling={null}
+          onReview={() => {}}
+          onCancel={() => {}}
+        />
+      }
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    const q = within(canvasElement);
+    const box = (el: HTMLElement) => el.getBoundingClientRect();
+    const header = must(canvasElement.querySelector<HTMLElement>('header'));
+    // Beside the face the bio had a third of the screen, a word or two a line.
+    const bio = box(q.getByText(/^Lunchtime skater/));
+    await expect(bio.width).toBeGreaterThan(box(header).width * 0.9);
+    await expect(box(q.getByRole('button', { name: 'Edit profile' })).top).toBeGreaterThan(
+      bio.bottom,
+    );
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+    // Under every report, nobody would reach their own bounties.
+    const post = must(canvasElement.querySelector<HTMLElement>('[data-slot="feed-card"]'));
+    await expect(box(must(canvasElement.querySelector('dl'))).bottom).toBeLessThan(box(post).top);
+    await expect(box(q.getByText('1 open')).bottom).toBeLessThan(box(post).top);
+  },
 };

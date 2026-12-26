@@ -27,6 +27,7 @@ import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { ReportSheetHost } from './ReportSheetHost';
 import { SHEET_FRAME } from './sheetFrame';
 import { ABANDON_KEY, reportSheetLinkState } from './sheetHostModel';
+import { openSheetLayer } from './sheetLayers';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -181,6 +182,9 @@ function freshSheet(waterBodyId?: string): PostSheet {
 }
 
 let live: Set<string>;
+/** The leave question, whichever sheet it is about. */
+const LEAVE_ASKED = /^Leave without (posting|saving)\?$/;
+
 beforeEach(() => {
   h.photosNotKept = false;
   h.auth = { isAuthenticated: true, isLoading: false };
@@ -509,7 +513,7 @@ describe('the leave guard (5.31)', () => {
     await screen.findByTestId('sheet');
     await act(() => router.navigate({ to: '/latest' } as never));
     expect(router.state.location.pathname).toBe('/latest');
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 
   it('asks before the page goes with photos this browser couldn’t keep, but not to close over them', async () => {
@@ -526,7 +530,7 @@ describe('the leave guard (5.31)', () => {
     expect(leaves()).toBe(true);
     // Closing the sheet keeps them in the page, so it asks nothing; leaving the page still does.
     await act(() => router.navigate({ to: '/latest' } as never));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
     expect(leaves()).toBe(true);
     // Posted, thrown away or stored after all: nothing is at stake.
@@ -545,7 +549,7 @@ describe('the leave guard (5.31)', () => {
     act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
     expect(sheet).not.toHaveAttribute('data-leave-asked');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     expect(screen.getByTestId('sheet')).toHaveAttribute('data-leave-asked');
     fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
     await waitFor(() =>
@@ -556,24 +560,59 @@ describe('the leave guard (5.31)', () => {
   it('asks before Back takes a touched edit away; Keep writing stays', async () => {
     const router = await editOpen();
     act(() => router.history.back());
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
-    await waitFor(() =>
-      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument());
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
+  });
+
+  // A phone's placing map has no address: Back means out of it, never out of the report (D3's frame).
+  it('Back closes what is open over the sheet, one at a time, before it means leave', async () => {
+    // The router puts a held Back's entry back by going forward: each lands before the next one, the
+    // last test's included.
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+    await settle();
+    const router = renderAt('/latest', 'browser');
+    await screen.findByText('Latest');
+    await act(async () => {
+      await router.navigate({ to: '/latest', search: { post: 'new' } } as never);
+    });
+    await screen.findByTestId('sheet');
+    const closed: string[] = [];
+    const layer = (name: string) => {
+      const off = openSheetLayer(() => {
+        closed.push(name);
+        off();
+      });
+    };
+    layer('hazard');
+    layer('its map');
+    act(() => router.history.back());
+    await waitFor(() => expect(closed).toEqual(['its map']));
+    await settle();
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+    act(() => router.history.back());
+    await waitFor(() => expect(closed).toEqual(['its map', 'hazard']));
+    await settle();
+    expect(search(router).post).toBe('new');
+    expect(screen.queryByText(LEAVE_ASKED)).toBeNull();
+    // Nothing left over it: Back is the sheet's again.
+    act(() => router.history.back());
+    await settle();
+    await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+    expect(search(router).post).toBeUndefined();
+    // And the draft is kept, as closing it always kept it.
+    expect(getSheet()).not.toBeNull();
   });
 
   // Raised by the ×, not Back: jsdom's Back is a popstate queued on the file's shared history.
   it('Esc on the question keeps writing: the sheet under it does not take the Esc too', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    await waitFor(() =>
-      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument());
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
   });
@@ -595,18 +634,18 @@ describe('the leave guard (5.31)', () => {
     });
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     // Held, not left waiting: once Cancel's question is answered, a leave asks as it always does.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel answered' }));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
   });
 
   it('asks before the × closes a touched edit; Leave goes and forgets the edit', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Leave without posting/ }));
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave without saving' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
   });
@@ -616,14 +655,14 @@ describe('the leave guard (5.31)', () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 
   it('a discarded edit leaves without asking a second time', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
   });
 });
 
@@ -639,7 +678,7 @@ describe('a leave question left over (5.31)', () => {
     await screen.findByTestId('sheet');
     act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
     raise();
-    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
     // The resend's Post landing: no press, so the question over the sheet doesn't stand in its way.
     fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
@@ -664,7 +703,7 @@ describe('a leave question left over (5.31)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Close' })),
     );
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/report/rep-9');
     expect(search(router).post).toBe('new');
   });
@@ -678,7 +717,7 @@ describe('a leave question left over (5.31)', () => {
       }),
     );
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     expect(screen.queryByText('Latest')).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/report/rep-9');
     expect(search(router).post).toBe('new');
@@ -689,7 +728,7 @@ describe('a leave question left over (5.31)', () => {
     await screen.findByText('Explore');
     await heldThenPosted(router, () => act(() => router.history.back()));
     await act(() => new Promise((r) => setTimeout(r, 50)));
-    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
     // The untouched new sheet lets Back go without asking: the router follows the browser.
     act(() => router.history.back());
     await waitFor(() => expect(search(router).post).toBeUndefined());
@@ -819,6 +858,31 @@ describe('the restore', () => {
     expect(router.state.location.pathname).toBe('/latest');
     // Posted is posted: the store forgot it, so it never comes back as a draft.
     expect(window.localStorage.getItem('skating.reportSheet.v2')).toBeNull();
+  });
+
+  it.each([
+    ['still open in this page', false],
+    ['kept by the browser', true],
+  ])('a touched draft, %s, wins over the lake New report was pressed on', async (_, reloaded) => {
+    const draft = { ...freshSheet('b1'), title: 'Typed', dirty: true };
+    setSheet(draft);
+    if (reloaded) reloadPage('user_1');
+    renderAt('/?post=new&postBody=b2');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(getSheet()).toMatchObject({ title: 'Typed', dirty: true });
+    expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual(['b1']);
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+  });
+
+  it('a lake filled in and left untouched is not on the next blank report', async () => {
+    const seeded: PostSheet = { ...freshSheet('b1'), door: 'body', dirty: false };
+    const blank: PostSheet = { ...freshSheet(), door: 'page' };
+    h.openWebDoor.mockResolvedValue(blank);
+    setSheet(seeded);
+    renderAt('/latest?post=new');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', blank.draftId);
+    expect(blank.draftId).not.toBe(seeded.draftId);
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({});
   });
 
   it('opens fresh when the stored draft answers another door', async () => {

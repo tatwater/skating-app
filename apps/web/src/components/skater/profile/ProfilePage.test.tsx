@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { panelRouter } from '../panels/panelTestMocks';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
+vi.mock('@tanstack/react-router', () => panelRouter);
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),

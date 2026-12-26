@@ -287,19 +287,19 @@ describe('ThicknessPanel', () => {
     expect(p.readings()[0]?.where).toBeUndefined();
   });
 
-  it('on a phone, arms no mode and says where a point is placed', () => {
+  it('on a phone, opens the map for a point only when asked', () => {
     const p = renderPanel({ instrument: false });
     click('+ A measurement');
-    click('Choose a place');
+    click('Choose on the lake');
     expect(screen.getByLabelText('Where on the lake')).toBeInTheDocument();
     expect(p.mode()).toBeNull();
-    expect(
-      screen.getByText('A point on the lake is placed on the map, on a wider screen.'),
-    ).toBeInTheDocument();
     // The chips still answer without the map.
     click('North end');
     type('Thickness in inches', '2');
     expect(p.readings()[0]?.where).toEqual({ sector: 'N' });
+    click('A point on the lake');
+    expect(p.whereMode().where).toEqual({ sector: 'N' });
+    expect(p.whereMode().question).toBe('Where did you measure?');
   });
 
   it('names a place it cannot put in words by what it is', () => {

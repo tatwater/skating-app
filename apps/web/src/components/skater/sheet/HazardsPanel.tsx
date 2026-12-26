@@ -19,10 +19,13 @@ import {
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
+import { useConsoleMode } from './ConsoleMode';
+import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
+import { spotWords } from './spotWords';
 import type { SheetHazard } from './useSheetBody';
 
 const VERDICT_LABELS: Record<PassedVerdict, string> = {
@@ -110,6 +113,9 @@ export function HazardsPanel({
       .map(({ hazard }) => ({ hazard }));
   }, [passed, others, anchor]);
 
+  // With no map beside the sheet, two of a kind read the same: each says where it is, and opens there.
+  const { instrument, setMode } = useConsoleMode();
+
   const bundle = bundledIds(report);
   const onCandidates = useCallback(
     (ids: string[]) =>
@@ -177,21 +183,42 @@ export function HazardsPanel({
           {offered.map(({ hazard, passed: p }) => {
             const verdict = sheet.scalars.passedVerdicts[hazard.id];
             const crossing = isPassageMarker(hazard.type);
+            const spot = instrument ? null : spotWords(centerOf(hazard), body);
             return (
               <div key={hazard.id} className="flex flex-col gap-1.5">
-                <p className="font-semibold text-foreground text-sm">
-                  {hazardTypeLabel(hazard.type)}
-                  {p ? (
-                    <span className="font-normal text-foreground-muted text-xs">
-                      {'  '}
-                      {p.how === 'entered'
-                        ? 'you were in it'
-                        : p.how === 'crossed'
-                          ? 'you crossed it'
-                          : `${Math.round(p.nearestMeters)} m off`}
-                    </span>
-                  ) : null}
-                </p>
+                <div className="flex items-center justify-between gap-(--space-3)">
+                  <p className="font-semibold text-foreground text-sm">
+                    {hazardTypeLabel(hazard.type)}
+                    {spot ? <span className="font-normal">{` · ${spot}`}</span> : null}
+                    {p ? (
+                      <span className="font-normal text-foreground-muted text-xs">
+                        {'  '}
+                        {p.how === 'entered'
+                          ? 'you were in it'
+                          : p.how === 'crossed'
+                            ? 'you crossed it'
+                            : `${Math.round(p.nearestMeters)} m off`}
+                      </span>
+                    ) : null}
+                  </p>
+                  {instrument ? null : (
+                    <MapButton
+                      size="xs"
+                      className="shrink-0 self-auto"
+                      data-attr="hazard-on-map"
+                      aria-label={`See on map: ${hazardTypeLabel(hazard.type)}${spot ? `, ${spot}` : ''}`}
+                      onClick={() =>
+                        setMode({
+                          kind: 'look',
+                          hazardId: hazard.id,
+                          label: hazardTypeLabel(hazard.type),
+                        })
+                      }
+                    >
+                      See on map
+                    </MapButton>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {PASSED_VERDICTS.map((v) => (
                     <SheetChip

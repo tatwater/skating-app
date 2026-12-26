@@ -1405,6 +1405,11 @@ export const About: Story = {
       for (const link of within(q).getAllByRole('link', { name: /opens in a new tab/ })) {
         await expect(link).toHaveAttribute('target', '_blank');
       }
+      // What "active" means is what Gli does with a lake, never that it recommends one (D3).
+      await expect(within(q).getByText(/^Every lake we know about/)).toHaveTextContent(
+        /are the ones we show first and notify about\.$/,
+      );
+      await expect(within(q).queryByText(/recommend/i)).toBeNull();
       await expectEmailLine(q);
     }
   },

@@ -291,6 +291,9 @@ function MapDockControls({
             // Away from the region, the lake these explain is off the screen too: on a map too narrow
             // for both, they make way for the button back.
             away && 'max-xl:hidden',
+            // On a phone, the depth key steps aside for a mark it would cover (`onMarksPlaced`).
+            '*:transition-opacity *:duration-(--duration-base)',
+            'pointer-coarse:*:data-over-mark:pointer-events-none pointer-coarse:*:data-over-mark:opacity-0',
           )}
         >
           {trackKey !== null ? (
@@ -320,7 +323,8 @@ function MapDockControls({
             <Button
               variant="outline"
               size="sm"
-              className="bg-map-plate text-fg1"
+              // On a phone the lake's drawer has this, and the map keeps its foot for the lake.
+              className="bg-map-plate text-fg1 max-md:hidden"
               onClick={() => {
                 capture('imagery_opened', { band: 'tc' });
                 onOpenImagery?.();

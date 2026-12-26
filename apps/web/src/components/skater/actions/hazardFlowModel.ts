@@ -52,7 +52,22 @@ export const DRAW_KIND_LABELS: Readonly<Record<HazardDrawKind, string>> = {
 };
 
 /** The shore chip's tooltip: what the mode does, so the chip can stay two words. */
-export const SHORE_TIP = 'Follows the lake’s own outline between two clicks — no tracing.';
+export const SHORE_TIP = shoreTip('click');
+
+/** What this pointer does to the map: a finger is never told to click. */
+export type Press = 'click' | 'tap';
+
+/** What *Along the shore* does: the chip's tooltip, and on a finger the line under the chips. */
+export function shoreTip(press: Press): string {
+  return `Follows the lake’s own outline between two ${press}s — no tracing.`;
+}
+
+/** What the shore toggle takes, once it's pressed. */
+export function shoreFlipTip(shore: ShorePick, press: Press): string {
+  return shore.theOtherWay
+    ? `Takes the shorter stretch of shore between your two ${press}s`
+    : `Takes the longer way round the lake between your two ${press}s`;
+}
 
 const KIND_FOR_DRAW: Readonly<Record<Exclude<HazardDrawKind, 'shore'>, HazardAuthorableKind>> = {
   spot: 'point_radius',
@@ -77,13 +92,39 @@ export function drawKindsFor(type: HazardType | null): HazardDrawKind[] {
 }
 
 /** A fresh flow on a lake. */
-export function startDraft(waterBodyId: string, stackedInReport: boolean): HazardDraft {
+export function startDraft(
+  waterBodyId: string,
+  stackedInReport: boolean,
+): HazardDraft & { waterBodyId: string } {
   return { ...EMPTY_HAZARD_DRAFT, draftId: crypto.randomUUID(), waterBodyId, stackedInReport };
 }
 
-/** The storable shape, or `null` while the draft can't post yet — core's one definition. */
+/** The storable shape, or `null` while the draft can't post yet: core's definition, the server's too. */
 export function shapeOf(draft: HazardDraft): HazardShape | null {
-  return draft.shape ? draftToShape(draft.shape) : null;
+  return draft.shape === null ? null : draftToShape(draft.shape);
+}
+
+/**
+ * Would throwing this draft away lose something? A place on the map, a photo or a word. Not the type
+ * by itself: that's one press to pick again.
+ */
+export function hasWork(draft: HazardDraft): boolean {
+  return (
+    (draft.shape !== null && draftPlacementCount(draft.shape) > 0) ||
+    (draft.shore?.taps.length ?? 0) > 0 ||
+    draft.note.trim() !== '' ||
+    draft.photoCount > 0
+  );
+}
+
+/** Corners enough for an area, and still not one: its sides cross, or they lie along a line. */
+function isBrokenArea(draft: HazardDraft): boolean {
+  return (
+    draft.drawKind === 'area' &&
+    draft.shape !== null &&
+    draftPlacementCount(draft.shape) >= 3 &&
+    shapeOf(draft) === null
+  );
 }
 
 /** Where the screen stands: picked a type? placed it? (`confirm` is raised only by Post.) */
@@ -162,17 +203,32 @@ export function chooseDrawKind(draft: HazardDraft, kind: HazardDrawKind): Hazard
     });
   }
   if (draft.drawKind === kind && draft.shape !== null) {
-    return { ...draft, placing: true };
+    return settle(redrawBroken({ ...closeRing(draft), placing: true }));
   }
   const from =
     draft.shape === null || draft.drawKind === 'shore' ? draftForType(type) : draft.shape;
   const shape = switchDraftKind(from, KIND_FOR_DRAW[kind], type);
-  return settle({ ...draft, drawKind: kind, shape, shore: null, placing: true });
+  const next = { ...draft, drawKind: kind, shape, shore: null, placing: true, ringOpen: false };
+  return settle(redrawBroken(next));
 }
 
-/** Leaves the sub-mode by a click (Done). The shape stays as drawn. */
+/** The area tool can't be handed a ring that isn't one, so drawing it again starts it again. */
+function redrawBroken(draft: HazardDraft): HazardDraft {
+  return isBrokenArea(draft) && draft.shape?.geometryKind === 'polygon'
+    ? { ...draft, shape: { ...draft.shape, vertices: [] } }
+    : draft;
+}
+
+/** Leaves the sub-mode by a click (Done). The shape stays as drawn; an open ring closes on itself. */
 export function stopPlacing(draft: HazardDraft): HazardDraft {
-  return { ...draft, placing: false };
+  return { ...closeRing(draft), placing: false };
+}
+
+/** An open ring with corners enough closes on itself. With fewer it stays open, to carry on with. */
+function closeRing(draft: HazardDraft): HazardDraft {
+  return draft.ringOpen && draft.shape !== null && draftPlacementCount(draft.shape) >= 3
+    ? { ...draft, ringOpen: false }
+    : draft;
 }
 
 /**
@@ -238,10 +294,18 @@ export function applyMapClick(
 /** The area tool's ring changed (a finish, or a corner dragged). Distinct corners, unclosed. */
 export function applyAreaRing(draft: HazardDraft, ring: LatLng[] | null): HazardDraft {
   if (draft.shape?.geometryKind !== 'polygon' || draft.drawKind !== 'area') return draft;
-  return settle({ ...draft, shape: { ...draft.shape, vertices: ring ?? [] } });
+  return settle({ ...draft, ringOpen: false, shape: { ...draft.shape, vertices: ring ?? [] } });
 }
 
-/** "Undo point" on a line, "Clear" on a spot — one step back, never a full reset. */
+/** A corner went down on a ring still being drawn: what's there so far, so leaving keeps it. */
+export function applyAreaCorners(draft: HazardDraft, corners: LatLng[]): HazardDraft {
+  return { ...applyAreaRing(draft, corners), ringOpen: true };
+}
+
+/**
+ * "Undo point" on a line, "Clear" on a spot — one step back, never a full reset. An area's corners are
+ * the drawing tool's, which takes its own back (`useHazardMap`'s `undoCorner`).
+ */
 export function undoPlacement(draft: HazardDraft): HazardDraft {
   if (draft.shape === null || draft.drawKind === 'shore' || draft.drawKind === 'area') return draft;
   return settle({ ...draft, shape: undoDraftPlacement(draft.shape) });
@@ -281,7 +345,7 @@ export function shoreToggleLabel(shore: ShorePick): string {
 }
 
 /** "Where is it?" — what's placed so far, as a description rather than a field. */
-export function whereLine(draft: HazardDraft): string {
+export function whereLine(draft: HazardDraft, press: Press = 'click'): string {
   const shape = draft.shape;
   if (shape === null) return 'Not placed yet.';
   if (draft.drawKind === 'shore' && draft.shore) {
@@ -289,7 +353,9 @@ export function whereLine(draft: HazardDraft): string {
     if (arcLengthMeters !== null) {
       return `Following about ${aboutFeet(arcLengthMeters)} ft of shoreline.`;
     }
-    return taps.length === 1 ? 'Now click the other end.' : 'Picking a stretch of shore.';
+    if (taps.length === 1) return `Now ${press} the other end.`;
+    // A finger can't hover the chip for this, so it's said here, while there is a stretch to pick.
+    return press === 'tap' ? shoreTip(press) : 'Picking a stretch of shore.';
   }
   const n = draftPlacementCount(shape);
   if (n === 0) return 'Not placed yet.';
@@ -312,7 +378,10 @@ export function replaceLabel(draft: HazardDraft): string | null {
   if (draft.drawKind === 'shore') return 'Pick a different stretch';
   const n = draftPlacementCount(draft.shape);
   if (draft.drawKind === 'line') return n === 0 ? 'Trace on map' : 'Keep tracing';
-  if (draft.drawKind === 'area') return n === 0 ? 'Draw on map' : 'Adjust corners';
+  if (draft.drawKind === 'area') {
+    if (isBrokenArea(draft)) return 'Draw it again';
+    return n === 0 ? 'Draw on map' : n < 3 ? 'Keep drawing' : 'Adjust corners';
+  }
   return n === 0 ? 'Place on map' : 'Move on map';
 }
 
@@ -361,6 +430,7 @@ export function sizeCopy(draft: HazardDraft): SizeCopy | null {
 /** Why Post is asleep, as its tooltip; `null` when it can go. */
 export function postBlocker(draft: HazardDraft): string | null {
   if (draft.hazardType === null) return 'Pick what you saw, then place it on the map';
+  if (isBrokenArea(draft)) return 'That doesn’t close into an area. Draw it again';
   if (shapeOf(draft) === null) return 'Place it on the map first';
   return null;
 }
@@ -369,14 +439,14 @@ export function postBlocker(draft: HazardDraft): string | null {
  * The map's mode bar while it's the input (3.2–3.6): the mode's name, what to do next, and where
  * the drawing stands. `null` when the map isn't listening.
  */
-export function mapModeFor(draft: HazardDraft): MapMode | null {
-  const mode = placingMode(draft);
+export function mapModeFor(draft: HazardDraft, press: Press = 'click'): MapMode | null {
+  const mode = placingMode(draft, press === 'tap' ? 'Tap' : 'Click');
   // The bar's exit closes the whole flow (one Esc per screen), so it says what the sheet's own
   // button says: Close.
   return mode === null ? null : { ...mode, exitLabel: 'Close' };
 }
 
-function placingMode(draft: HazardDraft): MapMode | null {
+function placingMode(draft: HazardDraft, does: 'Click' | 'Tap'): MapMode | null {
   if (!draft.placing || draft.shape === null || draft.hazardType === null) return null;
   const n = draftPlacementCount(draft.shape);
   switch (draft.drawKind) {
@@ -384,25 +454,27 @@ function placingMode(draft: HazardDraft): MapMode | null {
       const one = (draft.shore?.taps.length ?? 0) === 1;
       return {
         mode: 'Along the shore',
-        line: one ? 'Click the other end' : 'Click one end of the stretch',
+        line: one ? `${does} the other end` : `${does} one end of the stretch`,
         step: one ? '1 of 2' : '0 of 2',
       };
     }
     case 'line':
       return {
         mode: 'Tracing a line',
-        line: 'Click along it, then Done',
+        line: `${does} along it, then Done`,
         step: `${n} ${n === 1 ? 'point' : 'points'}`,
       };
     case 'area':
       return n >= 3
         ? {
             mode: 'Drawing an area',
-            line: 'Drag any corner to adjust, then Done',
+            line: draft.ringOpen
+              ? `${does} the next corner, or Done`
+              : 'Drag any corner to adjust, then Done',
             step: `${n} corners`,
           }
-        : { mode: 'Drawing an area', line: 'Click each corner, then the first one again' };
+        : { mode: 'Drawing an area', line: `${does} each corner, then the first one again` };
     default:
-      return { mode: 'Placing a spot', line: 'Click where it is' };
+      return { mode: 'Placing a spot', line: `${does} where it is` };
   }
 }

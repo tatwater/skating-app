@@ -15,10 +15,13 @@ import type { LocateState } from '../settings/HomeSection';
 import { OrSplit, ToggleRow } from '../settings/SettingsParts';
 import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
 
-/** The two buttons at a welcome step's foot: the primary takes two parts of the row, Skip one. */
+/**
+ * The two buttons at a welcome step's foot: the primary takes two parts of the row, Skip one. Where
+ * the row can't hold both labels (a 320 px phone), Skip takes its own line under the primary.
+ */
 function TwoActions({ primary, skip }: { primary: ReactNode; skip: ReactNode }) {
   return (
-    <div className="flex gap-2 [&>*]:h-[2.625rem] @max-[48rem]/entry:[&>*]:h-[2.875rem]">
+    <div className="flex flex-wrap gap-2 [&>*]:h-[2.625rem] @max-[48rem]/entry:[&>*]:h-[2.875rem]">
       <div className="flex flex-[2]">{primary}</div>
       <div className="flex flex-1">{skip}</div>
     </div>

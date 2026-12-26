@@ -30,7 +30,7 @@ import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearc
 import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
-import { SHEET_FRAME } from './sheetFrame';
+import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import {
   ABANDON_KEY,
   closedSearch,
@@ -44,6 +44,8 @@ import {
   sheetOpenEntry,
   webDoorParams,
 } from './sheetHostModel';
+import { closeTopSheetLayer } from './sheetLayers';
+import { useSheetPhone } from './sheetLayout';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { SHEET_SLOTS } from './slots';
 import { openSkateDoor } from './watchSkateDoor';
@@ -82,6 +84,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const persistedAt = usePersistedAt();
   const restoring = useSheetRestoring();
   const photosNotKept = useSheetPhotosNotKept();
+  const phone = useSheetPhone();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
@@ -152,6 +155,22 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     },
     [navigate],
   );
+
+  // ── Back, with something open over the sheet ───────────────────────────────────────────────────
+  /**
+   * The placing map, *Where was it?* and a stacked hazard cover the sheet, so Back means out of
+   * those: it closes the top one and the sheet stays (`sheetLayers`). Before the leave guard, which
+   * would ask about the draft, and never rebuilt, so it stays before it.
+   *
+   * For a laptop: on a phone they close as every overlay does, before this hears of it
+   * (`useBackToClose`).
+   */
+  const closeLayer = useCallback(
+    ({ action }: { action: string }) =>
+      action !== 'PUSH' && action !== 'REPLACE' && closeTopSheetLayer(),
+    [],
+  );
+  useBlocker({ shouldBlockFn: closeLayer, enableBeforeUnload: false, disabled: !open });
 
   // ── The leave guard (5.31): ×, Esc, Back, Forward and any link go through it ────────────────────
   const blocker = useBlocker({
@@ -344,6 +363,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   return (
     <Dialog
       open={open}
+      ownsAddress
       disablePointerDismissal
       onOpenChange={(next, details) => {
         if (!next && details.reason === 'escape-key') close();
@@ -353,7 +373,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         ref={setContainer}
         size="viewer"
         // The words are where a report starts (5.1), or the lake search before a lake (5.2). The
-        // search is the page's last card, so where the page scrolls it opens at its top all the same.
+        // search is a laptop's last card, so where the page scrolls it opens at its top all the same.
         initialFocus={() => {
           const start = container?.querySelector<HTMLElement>(
             '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
@@ -363,7 +383,9 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           return false;
         }}
         data-slot="report-sheet-frame"
-        className={cn(SHEET_FRAME, 'overflow-hidden bg-bg')}
+        data-phone={phone ? '' : undefined}
+        // A phone on its side is past `md` and still has no room to inset it.
+        className={cn(SHEET_FRAME, SHEET_CLIP, 'bg-bg data-phone:inset-0')}
       >
         <DialogTitle className="sr-only">
           {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
@@ -394,6 +416,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
         <LeaveDialog
           open={leaveAsked}
+          editing={sheet?.mode.kind === 'edit'}
           sent={postCreateSent(attempt)}
           container={container}
           onKeep={() => blocker.reset?.()}

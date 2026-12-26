@@ -73,6 +73,15 @@ describe('/sign-in and /sign-up', () => {
     expect(screen.getByRole('link', { name: /Sign in/ })).toHaveAttribute('href', '/sign-in');
     expect(screen.getByText('Join Gli')).toBeInTheDocument();
   });
+
+  it('take someone home by the logo', () => {
+    for (const route of [SignInRoute, SignUpRoute]) {
+      const { unmount } = page(route);
+      // Two drawings of one mark, one shown per mode.
+      expect(screen.getByRole('link', { name: /^Gli/ })).toHaveAttribute('href', '/');
+      unmount();
+    }
+  });
 });
 
 describe('/google-photos/callback', () => {
@@ -107,14 +116,14 @@ describe('/sso-callback', () => {
     page(SsoCallbackRoute);
     expect(screen.getByRole('progressbar', { name: 'Signing in' })).toBeInTheDocument();
     act(() => m.ssoProps?.navigateToSignIn());
-    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-in' });
+    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-in', replace: true });
   });
 
   it('goes back to the sign-up card when the trip started there', () => {
     vi.spyOn(SsoCallbackRoute, 'useSearch').mockReturnValue({ from: 'sign-up' } as never);
     page(SsoCallbackRoute);
     act(() => m.ssoProps?.navigateToSignIn());
-    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-up' });
+    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-up', replace: true });
   });
 
   it('reads only which card from its search, and nothing else', () => {

@@ -7,7 +7,7 @@ import { Button } from '../../kit/button';
 import { Field, FieldLabel } from '../../kit/input';
 import { Textarea } from '../../kit/textarea';
 import { INK_PRIMARY } from '../styles';
-import { Actions, Block, BlockText, PaneHead } from './SettingsParts';
+import { Actions, Block, BlockText, EmailText, PaneHead } from './SettingsParts';
 
 export const SUPPORT_TOPICS = [
   { value: 'bug', label: 'Bug report' },
@@ -114,7 +114,11 @@ export function SupportSection({
               <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" />
               Send
             </Button>
-            {replyTo && <span className="text-assist text-fg2">Replies go to {replyTo}</span>}
+            {replyTo && (
+              <span className="min-w-0 text-assist text-fg2 wrap-anywhere">
+                Replies go to <EmailText address={replyTo} />
+              </span>
+            )}
           </Actions>
         </form>
       )}

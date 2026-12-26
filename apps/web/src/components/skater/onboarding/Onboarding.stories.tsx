@@ -8,11 +8,10 @@ import {
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-
 import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 import { computedColor, sameColor } from '../../kit/measure';
-import { realTouch } from '../../kit/storyKit';
+import { must, realTouch } from '../../kit/storyKit';
 import { stageGlobals } from '../auth/storyFrame';
 import type { AddressLookup, AddressSuggestion } from '../settings/geocoder';
 import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
@@ -939,6 +938,41 @@ export const NewSeasonPhone: Story = {
   ...phone,
   render: () => <Questions phone flavor="season" />,
 };
+/** 11.13 on the narrowest phone: each value under its label, both on one line and inside the card. */
+export const NewSeasonNarrowPhone: Story = {
+  ...phone,
+  render: () => (
+    <div className="relative h-[35.5rem] w-[20rem] overflow-hidden [transform:translateZ(0)]">
+      <KnowBeforeYouGoFlow
+        className={FILL}
+        step={3}
+        flavor="season"
+        season={SEASON}
+        busy={false}
+        email={EMAIL}
+        onComplete={onComplete}
+        onSeasonSignOut={onSeasonSignOut}
+        onSignOut={noop}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const rows = must(canvasElement.querySelector<HTMLElement>('[data-slot="season-rows"]'));
+    const { right } = rows.getBoundingClientRect();
+    for (const row of rows.children) {
+      const words = [...row.children].map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect();
+      });
+      const [label, value] = [must(words[0]), must(words[1])];
+      await expect(value.top).toBeGreaterThanOrEqual(label.bottom);
+      await expect(value.right).toBeLessThanOrEqual(right);
+      await expect(label.height).toBeLessThan(30);
+      await expect(value.height).toBeLessThan(30);
+    }
+  },
+};
 
 // ── Home and Profile (10.10–10.12, 11.10–11.12) ────────────────────────────────────────────
 
@@ -1053,6 +1087,31 @@ export const HomePickedLight: Story = { ...HomePicked, ...desk('light') };
 export const HomeTypingPhone: Story = { ...phone, render: () => <Home phone typing /> };
 /** 11.11 */
 export const HomePickedPhone: Story = { ...phone, render: () => <Home phone /> };
+
+/** 11.11 on the narrowest phone: *Skip for now* inside the page, whole, under the primary. */
+export const HomePickedNarrow: Story = {
+  ...phone,
+  render: () => (
+    <div data-slot="phone" className="w-[20rem] [&>*]:w-full">
+      <Home phone />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const page = must(canvasElement.querySelector('[data-slot="phone"]')).getBoundingClientRect();
+    const save = c.getByRole('button', { name: 'Save and continue' });
+    const skip = c.getByRole('button', { name: 'Skip for now' });
+    for (const button of [save, skip]) {
+      const box = button.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThan(page.left);
+      await expect(box.right).toBeLessThan(page.right);
+      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    }
+    await expect(skip.getBoundingClientRect().top).toBeGreaterThan(
+      save.getBoundingClientRect().bottom,
+    );
+  },
+};
 
 const PROFILE: ProfileDraft = {
   bio: 'Lunchtime skater out of Hanover. Mostly Mascoma and Crystal.',

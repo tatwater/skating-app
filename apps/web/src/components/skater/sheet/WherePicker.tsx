@@ -3,7 +3,6 @@ import {
   describeWhere,
   landmarksForSheet,
   MAX_LANDMARK_NAME_LENGTH,
-  pointFromTap,
   pressLandmarkChip,
   type Sector,
   searchLandmarks,
@@ -13,7 +12,6 @@ import {
 } from '@skating/core';
 import { useState } from 'react';
 import { Input } from '@/components/kit/input';
-import { LakeMap } from './LakeMap';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetPanel';
 import type { SheetBody } from './useSheetBody';
@@ -59,36 +57,31 @@ export function patchWhere(where: Where | undefined, patch: Partial<Where>): Whe
  * it lands near, or by the skater, which proposes the name. Composes — "patches, north end of Malletts
  * Bay" is an extent, a bay and a sector at once. The chips choose; the lake shows.
  *
- * In the console (`instrument`), the lake that shows is the instrument in the center column, put
- * into where-mode by the question block around this picker (`WhereCards`); no map is drawn here.
+ * The lake that shows is never drawn here: beside the sheet it is the instrument, put into where-mode
+ * by the question block around this picker (`WhereCards`), and on a phone it opens over the sheet when
+ * asked for (`onOpenMap`).
  * Nothing here is required: a chip with no `where` is the whole lake, spelled by absence (D193).
  */
 export function WherePicker({
   where,
   body,
   onChange,
-  instrument = false,
   placing = false,
   onPlacing,
+  onOpenMap,
 }: {
   /** Absent is the whole lake, spelled by absence (D193) — never a required prop. */
   where?: Where;
   body: SheetBody | null;
   onChange: (where: Where | undefined) => void;
-  /** The console: the map is elsewhere. */
-  instrument?: boolean;
-  /** Controlled *a point* placement, when the instrument takes the click. */
+  /** *A point* was asked for: the instrument beside the sheet takes the next click. */
   placing?: boolean;
   onPlacing?: (placing: boolean) => void;
+  /** A phone: open the lake to put a point on it, or to see and move the one there. */
+  onOpenMap?: () => void;
 }) {
-  const [localPlacing, setLocalPlacing] = useState(false);
   /** The search over the landmarks past the chips — open once asked for. */
   const [finding, setFinding] = useState<string | null>(null);
-  const isPlacing = instrument ? placing : localPlacing;
-  const setPlacing = (next: boolean) => {
-    if (instrument) onPlacing?.(next);
-    else setLocalPlacing(next);
-  };
   const set = (patch: Partial<Where>) => onChange(patchWhere(where, patch));
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
   const inBay = where?.subAreaId !== undefined;
@@ -187,14 +180,16 @@ export function WherePicker({
           label={
             where?.point && !chosenLandmark
               ? 'Point placed'
-              : isPlacing
+              : placing
                 ? 'Click the water…'
                 : 'A point on the lake'
           }
-          {...((where?.point && !chosenLandmark) || isPlacing ? { tier: 'solid' as const } : {})}
+          {...((where?.point && !chosenLandmark) || placing ? { tier: 'solid' as const } : {})}
           onClick={() => {
-            if (where?.point && !chosenLandmark) set({ point: undefined });
-            else setPlacing(!isPlacing);
+            // The map has its own Clear, so there this chip never drops a point by itself.
+            if (onOpenMap !== undefined) onOpenMap();
+            else if (where?.point && !chosenLandmark) set({ point: undefined });
+            else onPlacing?.(!placing);
           }}
         />
       </div>
@@ -245,36 +240,6 @@ export function WherePicker({
               We’ll suggest “{where.point.name.trim()}” to the moderators as a place on this lake.
             </SheetHint>
           ) : null}
-        </div>
-      ) : null}
-      {!instrument && body?.silhouette && (isPlacing || where?.sector || where?.point) ? (
-        <div className="flex flex-col gap-(--space-1_5)">
-          <LakeMap
-            data={body.silhouette}
-            {...(where?.sector !== undefined ? { sector: where.sector } : {})}
-            {...(where?.point
-              ? {
-                  point: {
-                    ...where.point.coord,
-                    ...(where.point.radiusMeters !== undefined
-                      ? { radiusMeters: where.point.radiusMeters }
-                      : {}),
-                  },
-                }
-              : {})}
-            height={200}
-            label="The lake. Click the water where you mean."
-            {...(isPlacing
-              ? {
-                  onPick: (coord: { lat: number; lng: number }) => {
-                    // Near a known landmark, the tap takes its name (D202).
-                    set({ point: pointFromTap(coord, landmarks, POINT_RADIUS_M) });
-                    setPlacing(false);
-                  },
-                }
-              : {})}
-          />
-          {isPlacing ? <SheetHint>Click the water where you mean.</SheetHint> : null}
         </div>
       ) : null}
       {words ? (

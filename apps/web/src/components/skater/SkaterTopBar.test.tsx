@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
 
-import { fakes, resetFakes, router } from './testMocks';
+import { convexReact, fakes, resetFakes, router } from './testMocks';
 
+vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => router);
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
@@ -41,6 +42,20 @@ describe('SkaterTopBar', () => {
     expect(fakes.push).toHaveBeenCalledWith('/water/w1?tab=weather&post=new', {
       reportSheetEntryRecorded: true,
     });
+  });
+
+  it('starts the report on the lake the page is about, and blank on a page about none', () => {
+    fakes.queries.set('waterBodies:get', { available: true, body: { _id: 'w1' } });
+    fakes.location = { pathname: '/water/w1', searchStr: '' };
+    const { rerender } = render(<SkaterTopBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }));
+    expect(fakes.push).toHaveBeenLastCalledWith('/water/w1?post=new&postBody=w1', {
+      reportSheetEntryRecorded: true,
+    });
+    fakes.location = { pathname: '/latest', searchStr: '' };
+    rerender(<SkaterTopBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'New report' }));
+    expect(fakes.push).toHaveBeenLastCalledWith('/latest?post=new', expect.anything());
   });
 
   it('opens New report over Explore from a page with no sheet host under it', () => {

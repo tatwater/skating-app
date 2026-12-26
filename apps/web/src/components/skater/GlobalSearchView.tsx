@@ -5,6 +5,8 @@ import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { ringsToPath, silhouetteProjection } from '@skating/core';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+import { useBackToClose, useOverlaysClose } from '@/lib/useBackToClose';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 
 import { Avatar } from '../kit/avatar';
@@ -69,6 +71,9 @@ export function GlobalSearchView({
     refocus.current = false;
     triggerRef.current?.focus();
   }, [open]);
+
+  // On a tablet, or a phone turned on its side. The list is its field's own popup, not a kit overlay.
+  useBackToClose({ open, onClose: () => onOpenChange(false), enabled: useOverlaysClose() });
 
   const count = groups.reduce((n, g) => n + g.items.length, 0);
 
@@ -149,7 +154,8 @@ export function GlobalSearchView({
               {count === 0 && <EmptyNote noResultsFor={noResultsFor} loading={loading} />}
               <div
                 data-slot="global-search-foot"
-                className="mt-(--space-1_5) flex h-[2.375rem] shrink-0 items-center gap-(--space-4_5) border-0 border-t border-solid border-line px-(--space-4) text-assist leading-none text-fg3"
+                // All keys: with none to press (a touch screen) the plate ends on its rows.
+                className="pointer-coarse:hidden mt-(--space-1_5) flex h-[2.375rem] shrink-0 items-center gap-(--space-4_5) border-0 border-t border-solid border-line px-(--space-4) text-assist leading-none text-fg3"
               >
                 {count > 0 && (
                   <>
@@ -319,6 +325,7 @@ export function EmptyNote({
   noResultsFor: string | null;
   loading: boolean;
 }) {
+  const press = useCoarsePointer() ? 'Tap' : 'Click';
   if (loading) return <SearchStatus loading className="h-12" />;
   return (
     <div
@@ -332,7 +339,7 @@ export function EmptyNote({
             No lakes, bays, or skaters match “{noResultsFor}”.
           </span>
           <span className="text-assist leading-body text-fg2">
-            Know water we don’t have? Click it on the Explore map to ask the moderators to add it.
+            Know water we don’t have? {press} it on the Explore map to ask the moderators to add it.
           </span>
         </>
       ) : (

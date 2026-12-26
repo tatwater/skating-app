@@ -27,7 +27,9 @@ export interface KnownFeature {
 /**
  * *Known hazards* (boards 1.2, 1.2.1, D237). The title says these are only the ones reported; a
  * populated list carries the (i) whose tooltip says there may be others, and no standing line under
- * it; an empty list says the whole sentence. `hazardListCopy` is the rule; this draws it.
+ * it; an empty list says the whole sentence. `hazardListCopy` is the rule; this draws it. **A finger
+ * can't hover, and this isn't a sentence to hide behind a press** (D3): on a phone the same words
+ * stand above the list, and the (i) goes.
  *
  * Old markers are **collapsed behind a toggle, never dropped** (D3): "nobody has looked lately" and
  * "it's gone" must stay two different things all the way to the screen. A lake's permanent features
@@ -74,6 +76,7 @@ export function HazardListView({
                   aria-label="About known hazards"
                   data-attr="known-hazards-info"
                   data-slot="hazard-info"
+                  className="max-md:hidden pointer-coarse:hidden"
                 />
               }
             >
@@ -92,6 +95,14 @@ export function HazardListView({
         </p>
       ) : (
         <div className="flex flex-col gap-(--space-2)">
+          {copy.tooltip !== null && (
+            <p
+              data-slot="hazard-caveat"
+              className="m-0 hidden text-assist text-fg2 [text-wrap:pretty] max-md:block pointer-coarse:block"
+            >
+              {copy.tooltip}
+            </p>
+          )}
           {features.length > 0 && (
             <div
               data-slot="known-features"
@@ -123,7 +134,7 @@ export function HazardListView({
               aria-expanded={showOlder}
               data-attr="hazards-show-older"
               onClick={() => setShowOlder((on) => !on)}
-              className="self-start"
+              className="self-start pointer-coarse:min-h-11"
             >
               {showOlder
                 ? 'Hide older markers'

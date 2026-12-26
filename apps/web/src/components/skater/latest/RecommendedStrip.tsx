@@ -1,6 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { buildFeedCardView, type FeedCardData, SKATE_QUALITY_LABELS } from '@skating/core';
+import {
+  buildFeedCardView,
+  type FeedCardData,
+  SKATE_QUALITY_LABELS,
+  waterBodyDisplayName,
+} from '@skating/core';
 
 import { BodySilhouette } from '../../BodySilhouette';
 import { Section } from '../../kit/section-slug';
@@ -72,6 +77,7 @@ function RecommendedCard({
   const [first] = bundle.cards;
   if (first === undefined) return null;
   const view = buildFeedCardView(first, now);
+  const bodyName = waterBodyDisplayName(first.bodyName);
   const newest = Math.max(...bundle.cards.map((c) => c.skateEndTime));
   const quality =
     first.skateQuality !== undefined ? SKATE_QUALITY_LABELS[first.skateQuality] : null;
@@ -88,11 +94,7 @@ function RecommendedCard({
         onClick={link.onClick}
         {...panelTriggerProps('report', first.reportId)}
         data-attr="latest-recommended"
-        aria-label={[
-          `Recommended: ${first.bodyName}, ${line}`,
-          view.accidentLabel,
-          view.thinIceLabel,
-        ]
+        aria-label={[`Recommended: ${bodyName}, ${line}`, view.accidentLabel, view.thinIceLabel]
           .filter((part) => part !== null)
           .join('. ')}
         className="ph-no-capture flex flex-col gap-(--space-2) p-(--space-3_5) text-inherit no-underline outline-none hover:bg-lift-03 focus-visible:shadow-focus"
@@ -110,7 +112,7 @@ function RecommendedCard({
                   <FontAwesomeIcon icon={faStar} aria-hidden="true" className="h-3" />
                 </span>
               )}
-              <span className="truncate">{first.bodyName}</span>
+              <span className="truncate">{bodyName}</span>
             </span>
             <span className="text-assist text-fg2">{line}</span>
           </span>

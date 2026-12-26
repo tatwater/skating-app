@@ -7,8 +7,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Skeleton } from '@/components/kit/skeleton';
+import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
-import { toastLimitRefusal } from '../../../lib/limitToast';
+import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import {
   AccessAlertBox,
@@ -29,6 +30,7 @@ import {
   type PutInCardModel,
   putInCards,
 } from './access/accessModel';
+import { holdInView, putInAt, usePutInAsked } from './access/putInAsked';
 import { TabStack } from './ReportsTab';
 
 /**
@@ -80,6 +82,27 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
     () => (markers ? derivedPutIns(markers, platform, Date.now()) : []),
     [markers, platform],
   );
+  // A put-in tapped on the map: its card, brought into view, its page of them drawn first.
+  const asked = usePutInAsked((s) => s.at);
+  const askedId = asked && access ? putInAt(access.putIns, asked)?.id : undefined;
+  const askedAt = askedId === undefined ? -1 : cards.findIndex((card) => card.id === askedId);
+  const askedCard = useRef<HTMLDivElement | null>(null);
+  const letGo = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (askedAt < 0) return;
+    if (askedAt >= shown) return setShown(askedAt + 1);
+    letGo.current?.();
+    letGo.current = holdInView(askedCard.current);
+    usePutInAsked.setState({ at: null });
+  }, [askedAt, shown]);
+  // One it has no card for (a spot known only from reports) isn't kept for another lake's tab.
+  useEffect(
+    () => () => {
+      letGo.current?.();
+      usePutInAsked.setState({ at: null });
+    },
+    [],
+  );
   const lots = access ? otherParking(access) : [];
   const moderator = profile?.role === 'moderator' || profile?.role === 'admin';
   const opened = (target: 'parking' | 'put_in') => () => capture('directions_opened', { target });
@@ -110,19 +133,28 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
     <TabStack>
       {cards.length > 0 && (
         <Section title="Put-ins" level={2} count={cards.length} data-slot="put-ins">
-          {cards.slice(0, shown).map((card) => (
-            <PutInCard
+          {cards.slice(0, shown).map((card, i) => (
+            <div
               key={card.id}
-              card={card}
-              problem={<AccessProblemPopover putInName={card.name} onPost={report(card)} />}
-              alerts={card.alerts.map((alert) => (
-                <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
-              ))}
-              photos={
-                <ConnectedPhotos putInId={card.id} name={card.name} always={card.recommended} />
-              }
-              onDirections={opened(card.directions.target)}
-            />
+              ref={(node) => {
+                if (node && i === askedAt) askedCard.current = node;
+              }}
+              data-put-in={card.id}
+              // Clear of the tab row, which sticks over what's scrolled to.
+              className="scroll-mt-24"
+            >
+              <PutInCard
+                card={card}
+                problem={<AccessProblemPopover putInName={card.name} onPost={report(card)} />}
+                alerts={card.alerts.map((alert) => (
+                  <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
+                ))}
+                photos={
+                  <ConnectedPhotos putInId={card.id} name={card.name} always={card.recommended} />
+                }
+                onDirections={opened(card.directions.target)}
+              />
+            </div>
           ))}
           {shown < cards.length && (
             <MoreOnScroll onReach={() => setShown((n) => n + PUT_INS_PAGE)} />
@@ -289,12 +321,23 @@ function ConnectedPhotos({
   return (
     <AccessPhotoStrip
       name={name}
-      photos={photos.map((p) => ({ id: String(p.accessPhotoId), thumbUrl: p.thumbUrl ?? null }))}
+      photos={photos.map((p) => ({
+        id: String(p.accessPhotoId),
+        thumbUrl: p.thumbUrl ?? null,
+        url: p.url,
+        canRemove: p.canRemove,
+      }))}
       uploading={uploading}
       error={error ?? drafts.error}
       onAdd={add}
       onRemove={(accessPhotoId) =>
-        void detach({ accessPhotoId: accessPhotoId as Id<'accessPhotos'> })
+        // The server says who may (`canRemove`), and can still say no: a photo flagged meanwhile.
+        void detach({ accessPhotoId: accessPhotoId as Id<'accessPhotos'> }).catch(
+          (err: unknown) => {
+            if (toastServerRefusal(err)) return;
+            toast({ title: 'We couldn’t remove that photo. Try again.', tone: 'bad' });
+          },
+        )
       }
     />
   );

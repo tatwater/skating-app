@@ -1,7 +1,12 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faComment, faThumbsUp } from '@fortawesome/sharp-light-svg-icons';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
-import { buildFeedCardView, type FeedCardData, type FeedCardView } from '@skating/core';
+import {
+  buildFeedCardView,
+  type FeedCardData,
+  type FeedCardView,
+  waterBodyDisplayName,
+} from '@skating/core';
 
 import { cn } from '@/lib/utils';
 
@@ -82,7 +87,11 @@ export function ReportCard({
   selected = false,
   last = false,
 }: ReportCardProps) {
-  const card = buildFeedCardView(report, now);
+  // A pond nobody named still gets a heading.
+  const card = buildFeedCardView(
+    { ...report, bodyName: waterBodyDisplayName(report.bodyName) },
+    now,
+  );
   const link = navLinkProps(href, () => onOpen());
   // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
@@ -283,7 +292,8 @@ function BlockBody({
   return (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-(--space-2_5)">
-        <span className="flex items-baseline gap-(--space-2)">
+        {/* The finer place drops under the lake's name before either is squeezed to a sliver. */}
+        <span className="flex flex-wrap items-baseline gap-x-(--space-2) gap-y-(--space-1)">
           {card.isFavorite && <FavoriteStar />}
           <b className="font-semibold text-fg">{card.locationPrimary}</b>
           {secondary !== null && <span className="text-assist text-fg2">{secondary}</span>}
@@ -294,9 +304,13 @@ function BlockBody({
           )}
         </span>
         {showAuthor ? (
-          <span className="flex items-center gap-(--space-2) text-assist text-fg2">
+          <span className="flex items-center gap-(--space-2) text-assist text-fg2 max-xl:flex-col max-xl:items-start max-xl:gap-(--space-1_5)">
             <Byline card={card} credit={credit} compact />
-            {card.durationLabel !== null && <span>· on the ice {card.durationLabel}</span>}
+            {card.durationLabel !== null && (
+              <span className="max-xl:first-letter:uppercase">
+                <span className="max-xl:hidden">· </span>on the ice {card.durationLabel}
+              </span>
+            )}
           </span>
         ) : (
           // One run of text, as the row's place line: a narrow column wraps it, never clips it.
@@ -350,7 +364,8 @@ function HikeIn() {
   );
 }
 
-export function Thumbs({ urls, className }: { urls: readonly string[]; className?: string }) {
+/** A row's photos, as a hint of what's in it: the row is one link, and its report opens them. */
+function Thumbs({ urls, className }: { urls: readonly string[]; className?: string }) {
   if (urls.length === 0) return null;
   return (
     <span data-slot="report-thumbs" className="flex gap-(--space-1_5) overflow-hidden">

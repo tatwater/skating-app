@@ -140,3 +140,23 @@
 
 /* `pressed:` — the pointer or key is down on a live control. */
 @custom-variant pressed (&:where(:not([data-disabled], [aria-busy="true"])):active);
+
+/*
+ * The skater's narrow screen: a phone, or a laptop zoomed until it is one. Never the console, whose
+ * tables count on a button's one line and set height at every width.
+ */
+@custom-variant skater-narrow {
+  @media (width < 48rem) {
+    &:where(:not([data-surface="admin"], [data-surface="admin"] *)) {
+      @slot;
+    }
+  }
+}
+/* The same, in Firefox alone: it has no content height to grow a set one by. */
+@custom-variant skater-narrow-moz {
+  @supports (-moz-orient: inline) {
+    @variant skater-narrow {
+      @slot;
+    }
+  }
+}

@@ -21,7 +21,7 @@ export interface PhoneTabBarViewProps {
 }
 
 const ITEM = cn(
-  'relative flex flex-1 cursor-pointer flex-col items-center justify-center gap-(--space-1_5)',
+  'relative flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-(--space-1_5)',
   'rounded-control border-0 bg-transparent p-0 no-underline outline-none focus-visible:shadow-focus',
   'text-[0.59375rem] leading-none font-semibold tracking-head text-fg3 uppercase',
 );
@@ -57,7 +57,7 @@ export function PhoneTabBarView({
       data-slot="phone-tab-bar"
       className={cn(
         'fixed inset-x-0 bottom-0 z-(--z-raised) flex h-16 items-stretch',
-        'border-0 border-t border-solid border-line bg-bg px-(--space-2) pb-(--space-2)',
+        'border-0 border-t border-solid border-line bg-bg px-[min(var(--space-2),2vw)] pb-(--space-2)',
         className,
       )}
     >

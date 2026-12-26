@@ -139,7 +139,7 @@ type MapModeBarProps = Omit<ComponentProps<'div'>, 'children'> & {
   step?: ReactNode;
   /** Leaves the mode. The Esc cap becomes a button; the pane binds Escape to the same call. */
   onExit?: () => void;
-  /** The exit button's name. */
+  /** The exit button's name — and, where there's no Esc to press, its visible word. */
   exitLabel?: string;
 };
 
@@ -163,9 +163,13 @@ function MapModeBar({
         // The mock's 3 px wash ring and 22 px glow (drawing values, px) — as the go bar wears them.
         'shadow-[0_0_0_3px_var(--acc-wash),0_0_22px_var(--acc-glow)]',
         'font-(family-name:--family-sans) leading-none whitespace-nowrap',
+        // Under a finger the bar grows for a real button and an instruction of two lines, which on a
+        // phone take the width under the mode and its way out.
+        'pointer-coarse:py-(--space-1_5) pointer-coarse:max-md:inset-x-(--space-3)',
+        'pointer-coarse:max-md:flex-wrap pointer-coarse:max-md:gap-y-(--space-1)',
         className,
       )}
-      style={{ top: MODE_TOP, height: MODE_HEIGHT, ...style }}
+      style={{ top: MODE_TOP, minHeight: MODE_HEIGHT, ...style }}
       {...props}
     >
       <span
@@ -177,7 +181,7 @@ function MapModeBar({
       {children != null && (
         <span
           data-slot="map-mode-bar-line"
-          className="min-w-0 truncate text-row leading-none text-fg"
+          className="min-w-0 truncate text-row leading-none text-fg pointer-coarse:line-clamp-2 pointer-coarse:leading-snug pointer-coarse:whitespace-normal pointer-coarse:max-md:order-last pointer-coarse:max-md:w-full pointer-coarse:max-md:pb-(--space-1)"
         >
           {children}
         </span>
@@ -200,9 +204,18 @@ function MapModeBar({
             aria-label={exitLabel}
             aria-keyshortcuts="Escape"
             onClick={onExit}
-            className="hit inline-flex cursor-pointer rounded-key outline-none focus-visible:shadow-focus"
+            className={cn(
+              'hit inline-flex cursor-pointer items-center rounded-key outline-none focus-visible:shadow-focus',
+              'pointer-coarse:h-btn-sm pointer-coarse:rounded-control pointer-coarse:px-(--space-3) pointer-coarse:inset-ring pointer-coarse:inset-ring-line2',
+            )}
           >
             <Kbd aria-hidden>Esc</Kbd>
+            <span
+              aria-hidden="true"
+              className="hidden text-kick leading-none font-semibold tracking-head text-fg uppercase pointer-coarse:inline"
+            >
+              {exitLabel}
+            </span>
           </button>
         )}
       </span>

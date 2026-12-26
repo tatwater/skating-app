@@ -8,7 +8,8 @@ import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
-import { Counts, ReportCard, Thumbs } from './ReportCard';
+import { PostThumbs } from './PostPhotos';
+import { Counts, ReportCard } from './ReportCard';
 
 /**
  * One post (boards 4.1, 6.1; A10 / D186): the author's words over the lakes they skated, each lake a
@@ -55,7 +56,6 @@ export function FeedCard({
   const view = buildPostCardView(post, now);
   const [expanded, setExpanded] = useState(false);
   const sequence = post.reports.length > 1;
-  const photos = post.reports.flatMap((r) => r.photoThumbUrls);
   const long =
     view.body !== null &&
     (view.body.length > FOLD_CHARS || view.body.split('\n').length > FOLD_LINES);
@@ -165,7 +165,7 @@ export function FeedCard({
       {view.omittedLabel !== null && (
         <p className="m-0 text-[0.75rem] text-fg3">{view.omittedLabel}</p>
       )}
-      <Thumbs urls={photos} className="size-20" />
+      <PostThumbs post={post} />
       <Counts helpful={helpfulCount} comments={commentCount} />
     </article>
   );

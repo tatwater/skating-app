@@ -21,6 +21,7 @@ import { Textarea } from '@/components/kit/textarea';
 import { useAnalytics } from '@/lib/analytics';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
+import { PointerWords } from '../lake/PointerWords';
 import { INK_PRIMARY } from '../styles';
 
 /**
@@ -108,7 +109,7 @@ export function RequestLakeView({
     );
   }, [ax, ay, popup]);
   return (
-    <Dialog open modal={modal} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open ownsAddress modal={modal} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         ref={setPopup}
         data-slot="request-lake"
@@ -308,7 +309,10 @@ export function SkaterRequestLakeHost() {
 export function RequestLakePane() {
   return (
     <p data-slot="request-lake-hint" className="m-0 text-row text-fg2 [text-wrap:pretty]">
-      Click water we don’t list on the map to ask us to add it. Right-click works too.
+      <PointerWords
+        click="Click water we don’t list on the map to ask us to add it. Right-click works too."
+        tap="Tap water we don’t list on the map to ask us to add it. Press and hold works too."
+      />
     </p>
   );
 }

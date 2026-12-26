@@ -7,7 +7,7 @@ import { MailLinked } from '@/components/public/MailLinked';
 import { SUPPORT_EMAIL } from '@/lib/links';
 
 import { Button } from '../../kit/button';
-import { Block, PaneHead, Row, Rows } from './SettingsParts';
+import { Block, EmailText, PaneHead, Row, Rows } from './SettingsParts';
 
 /**
  * What the account's connected accounts amount to, in one line (7.1). `soon` is the Strava gate's
@@ -146,7 +146,7 @@ export function AccountSection({
               )
             }
           >
-            {email ?? 'No email on this account'}
+            {email === null ? 'No email on this account' : <EmailText address={email} />}
           </Row>
           <Row
             label="Connected accounts"

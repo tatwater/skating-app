@@ -1,12 +1,17 @@
 import { SERVER_TROUBLE_WORDS } from '@skating/core';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
+const m = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('convex/react', () => convexReact);
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: m.toast,
+}));
 
 import { RatingsRow, RatingsRowView, writeError } from './RatingsRow';
 
@@ -49,11 +54,6 @@ describe('RatingsRowView', () => {
     expect(screen.getByRole('button', { name: 'Helpful, 4' })).not.toHaveTextContent('Helpful');
     expect(screen.queryByRole('button', { name: 'Not helpful' })).toBeNull();
   });
-
-  it('says when a thumb didn’t land', () => {
-    render(<RatingsRowView helpful={1} mine={null} canRate error="Not saved." onRate={vi.fn()} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Not saved.');
-  });
 });
 
 describe('RatingsRow', () => {
@@ -69,17 +69,28 @@ describe('RatingsRow', () => {
     });
   });
 
-  it('shows the server’s refusal', async () => {
+  it('toasts the server’s refusal, and a thumb that never landed: never words in the foot', async () => {
     fakes.queries.set('ratings:summaryForTarget', { helpful: 0, unhelpful: 0, mine: null });
     fakes.mutations.set(
       'ratings:rate',
-      vi.fn().mockRejectedValue(new ConvexError('You can’t rate your own')),
+      vi
+        .fn()
+        .mockRejectedValueOnce(new ConvexError('You can’t rate your own'))
+        .mockRejectedValueOnce(new Error('network')),
     );
     render(<RatingsRow targetType="hazard" targetId="h1" canRate compact withUnhelpful />);
-    await act(async () => {
-      await userEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
-    });
-    expect(await screen.findByRole('alert')).toHaveTextContent('You can’t rate your own');
+    await userEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({ title: 'You can’t rate your own', tone: 'bad' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({
+        title: 'Not saved. Check your connection and try again.',
+        tone: 'bad',
+      }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('holds its place while the counts load', () => {

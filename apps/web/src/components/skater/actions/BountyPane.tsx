@@ -90,7 +90,7 @@ export function BountyView({
   const refused = refusal ?? limitRefusal(limit);
   const notice = refused ?? error;
   return (
-    <Dialog open modal={modal} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open ownsAddress modal={modal} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         data-slot="bounty-pane"
         className="w-[min(30rem,calc(100vw-2rem))]"

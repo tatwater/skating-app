@@ -87,7 +87,11 @@ export function SheetChip({
       className={cn(
         'relative inline-flex cursor-pointer items-center gap-(--space-1_5) rounded-control border border-solid font-(family-name:--family-sans) outline-none',
         'transition-[background-color,color] duration-(--duration-fast) ease-standard focus-visible:shadow-focus',
-        compact ? 'h-6.5 px-(--space-2) text-assist' : 'h-7.5 px-(--space-2_5) text-row',
+        // Under a finger, tall enough to press. A name longer than the row wraps rather than spills.
+        'max-w-full py-(--space-0_5) text-left leading-snug',
+        compact
+          ? 'min-h-6.5 px-(--space-2) text-assist in-data-phone:min-h-9 in-data-phone:px-(--space-2_5) pointer-coarse:min-h-9'
+          : 'min-h-7.5 px-(--space-2_5) text-row in-data-phone:min-h-10 pointer-coarse:min-h-10',
         tier === 'solid' && 'border-fg bg-fg text-bg',
         tier === 'extracted' && 'border-fg2 bg-fg2 text-bg',
         tier === 'ghost' && 'border-dashed border-line2 bg-transparent text-fg2',

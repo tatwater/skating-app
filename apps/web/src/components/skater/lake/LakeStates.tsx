@@ -25,7 +25,7 @@ export function LakeSidebarSkeleton() {
         <div
           aria-hidden="true"
           data-slot="lake-header-skeleton"
-          className="flex flex-col gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-5_5) pb-(--space-5)"
+          className="flex flex-col gap-(--space-3_5) border-0 border-b border-solid border-line px-gutter pt-(--space-5_5) pb-(--space-5) max-md:px-(--space-5) max-md:pt-(--space-3)"
         >
           <Skeleton className="h-[0.6875rem] w-16" />
           <Skeleton className="h-[1.625rem] w-[62%]" />

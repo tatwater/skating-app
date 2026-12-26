@@ -14,6 +14,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo } from 'react';
 
 import { type FavoriteTargetType, useAnalytics } from '@/lib/analytics';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 
 import { RequestButtons } from '../../RequestLake';
 import { LakeAction } from '../actions/LakeAction';
@@ -47,6 +48,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const nav = usePageNav();
   const { capture } = useAnalytics();
   const { tab, sub, act } = search;
+  const phone = useIsPhone();
 
   const result = useQuery(api.waterBodies.get, { waterBodyId: id as Id<'waterBodies'> });
   const body = result?.available ? result.body : null;
@@ -79,10 +81,11 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     nav.replace(nav.with({ act: null, band: null, frame: null, hazard: null }));
   useEscapeToClose(act !== undefined, closeAct);
 
+  // One drawer whatever the lake's state, or a phone's sheet would close and rise again as it loads.
   if (result === undefined) {
     return (
       <PhoneLakeDrawer label="Loading the lake">
-        <LakeSidebarSkeleton />
+        <LakeSidebarSkeleton key="loading" />
       </PhoneLakeDrawer>
     );
   }
@@ -90,6 +93,7 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     return (
       <PhoneLakeDrawer label="Lake unavailable">
         <LakeUnavailable
+          key="unavailable"
           kind={result === null ? 'not-found' : 'unavailable'}
           explore={nav.link('/')}
         />
@@ -115,17 +119,31 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
     ) : null;
   // Imagery floats over the map it paints (boards 3.14/3.15); every other action covers the tabs.
   const floated = act === 'imagery';
+  // On a phone there's no map left to float over, so the timeline is what the drawer holds until
+  // it's closed, with the lake it paints framed above. Putting it away goes back to the lake.
+  const inDrawer = floated && phone;
 
   return (
-    <PhoneLakeDrawer label={bay ? bay.name : lakeName} escapes={act === undefined}>
-      <LakeSidebarView
-        lake={lake}
-        bay={bay}
-        tab={tab}
-        nav={nav}
-        overlay={floated ? null : action}
-      />
-      {floated && action}
+    <PhoneLakeDrawer
+      view={inDrawer ? 'imagery' : 'lake'}
+      label={inDrawer ? 'Latest imagery' : bay ? bay.name : lakeName}
+      escapes={act === undefined}
+      {...(inDrawer ? { onClose: closeAct } : {})}
+    >
+      {inDrawer ? (
+        action
+      ) : (
+        <>
+          <LakeSidebarView
+            lake={lake}
+            bay={bay}
+            tab={tab}
+            nav={nav}
+            overlay={floated ? null : action}
+          />
+          {floated && action}
+        </>
+      )}
     </PhoneLakeDrawer>
   );
 }
@@ -164,6 +182,7 @@ export function LakeSidebarView({
       }
       body={
         <LakeTabs
+          page={bay?._id ?? lake._id}
           tab={tab}
           onTabChange={(next) => nav.replace(nav.with({ tab: next === 'reports' ? null : next }))}
           overlay={overlay}
@@ -312,7 +331,13 @@ function ConnectedHeader({
     standing: active ? null : (
       <StandingNoticeView
         standing={standingOf(lake)}
-        asks={leaving ? null : <RequestButtons body={lake} />}
+        asks={
+          leaving ? null : (
+            <div className="contents pointer-coarse:[&_button]:min-h-11">
+              <RequestButtons body={lake} />
+            </div>
+          )
+        }
       />
     ),
     newReport: leaving
@@ -331,6 +356,9 @@ function ConnectedHeader({
           onOpen: () => capture('directions_opened', { target: toParking ? 'parking' : 'put_in' }),
         }
       : null,
+    imagery: nav.link(nav.with({ act: 'imagery' }), () =>
+      capture('imagery_opened', { band: 'tc' }),
+    ),
   };
   return <LakeHeader {...props} />;
 }

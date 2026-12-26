@@ -2,6 +2,8 @@ import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 
+import { PHONE_QUERY } from '@/lib/usePhoneLayout';
+
 import { convexReact, fakes } from '../testMocks';
 
 /**
@@ -43,9 +45,17 @@ function fill(to: string, params?: Record<string, string>): string {
   return to.replace(/\$(\w+)/g, (_, key: string) => params?.[key] ?? `$${key}`);
 }
 
+/** One router for good, as the app has: an effect keyed on its history doesn't run every render. */
+const router = {
+  history: {
+    back: () => panelFakes.back(),
+    push: (...args: unknown[]) => fakes.push(...(args as [string])),
+  },
+};
+
 export const panelRouter = {
   useNavigate: () => panelFakes.navigate,
-  useRouter: () => ({ history: { back: panelFakes.back, push: fakes.push } }),
+  useRouter: () => router,
   useCanGoBack: () => panelFakes.canGoBack,
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({ location: { ...fakes.location, state: panelFakes.state } }),
@@ -75,4 +85,18 @@ export function polyfillAnimate(): void {
     cancel: () => {},
     finished: Promise.resolve(),
   })) as never;
+}
+
+/** Makes this window a phone's (`useIsPhone`) until the returned function puts it back. */
+export function stubPhone(): () => void {
+  const original = window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query === PHONE_QUERY,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+  return () => {
+    window.matchMedia = original;
+  };
 }

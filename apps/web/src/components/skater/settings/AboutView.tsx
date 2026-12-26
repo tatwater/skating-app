@@ -8,17 +8,14 @@ import {
   faScaleBalanced,
 } from '@fortawesome/sharp-light-svg-icons';
 import type { CorpusCountLine } from '@skating/core';
-import type { ReactNode } from 'react';
 
-import logoBlack from '@/assets/gli-black-duotone.svg';
-import logoWhite from '@/assets/gli-white-duotone.svg';
 import { DOC_URLS, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 import { cn } from '@/lib/utils';
 
 import { buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
+import { PublicHeader, PublicLink, WAY_IN } from '../../public/PublicFrame';
 import { navLinkProps } from '../chrome';
-import { INK_PRIMARY } from '../styles';
 
 const LINKS = [
   { href: DOC_URLS.license, label: 'AGPL-3.0 license', icon: faScaleBalanced },
@@ -29,9 +26,10 @@ const LINKS = [
 
 /**
  * About Gli (7.16; signed out, 7.17) and the license disclosure (D43), props only. Public: signed
- * in it sits under the top bar; signed out the page is bare but for the logo and the way in. The
+ * in it sits under the top bar; signed out the page is bare but for the public pages' own header: the
+ * logo, home, and the way in (its second button under the words on a phone). The
  * per-state counts come from the corpus (`regionStats.list`) and the block stays away until they
- * load — both numbers, always (A07b): what the map knows and what it recommends.
+ * load — both numbers, always (A07b): what the map knows and what it shows first.
  */
 export function AboutView({
   signedIn,
@@ -58,13 +56,23 @@ export function AboutView({
             peers’ observations at a specific time and place — never a guarantee that ice is safe.
             You alone decide whether to step on the ice.
           </p>
+          {!signedIn && (
+            // Only where the header has no room for it.
+            <PublicLink
+              href="/sign-up"
+              onNavigate={onNavigate}
+              className={cn(WAY_IN, 'self-start @min-[30rem]/about:hidden')}
+            >
+              Create an account
+            </PublicLink>
+          )}
         </div>
         {counts !== undefined && counts.length > 0 && (
           <Section title="The map">
             <p className="m-0 text-pretty text-body text-fg1 leading-body">
               Every lake we know about is on the map when you zoom in. The <em>active</em> ones —
-              the lakes people actually skate and can actually reach — are the ones we recommend,
-              notify about, and show first.
+              the lakes people actually skate and can actually reach — are the ones we show first
+              and notify about.
             </p>
             <table className="w-full border-collapse text-body">
               <thead>
@@ -161,32 +169,10 @@ export function AboutView({
   return (
     <div
       data-surface="skater"
-      className="min-h-(--app-h) bg-bg font-(family-name:--family-sans) text-fg"
+      className="@container/about min-h-(--app-h) bg-bg font-(family-name:--family-sans) text-fg"
     >
-      <header className="flex h-top items-center border-0 border-line border-b border-solid px-bar-x">
-        <Logo />
-        <span className="ml-auto flex gap-(--space-2)">
-          <a {...navLinkProps('/sign-in', onNavigate)} className={buttonVariants()}>
-            Sign in
-          </a>
-          <a
-            {...navLinkProps('/sign-up', onNavigate)}
-            className={cn(buttonVariants({ variant: 'primary' }), INK_PRIMARY)}
-          >
-            Create an account
-          </a>
-        </span>
-      </header>
+      <PublicHeader signedIn={false} onNavigate={onNavigate} />
       <main>{body}</main>
     </div>
-  );
-}
-
-function Logo(): ReactNode {
-  return (
-    <>
-      <img src={logoWhite} alt="Gli" className="hidden h-[1.375rem] dark:block" />
-      <img src={logoBlack} alt="Gli" className="block h-[1.375rem] dark:hidden" />
-    </>
   );
 }

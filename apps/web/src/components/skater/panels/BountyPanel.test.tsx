@@ -12,8 +12,14 @@ import {
   panelRouter,
   polyfillAnimate,
   resetPanelFakes,
+  stubPhone,
 } from './panelTestMocks';
 
+const m = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: m.toast,
+}));
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
 vi.mock('@/lib/analytics', async (load) => ({
@@ -25,6 +31,7 @@ import { BountyPanel, wantersFor } from './BountyPanel';
 import { BountyPanelView, wantLine } from './BountyPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { BOUNTY_MINE, BOUNTY_NORTH } from './panelFixtures';
+import { cardFit } from './panelPhoneFit';
 
 const now = Date.now();
 const DETAIL = {
@@ -155,6 +162,28 @@ describe('BountyPanel', () => {
     expect(screen.queryByRole('button', { name: 'Not helpful' })).toBeNull();
   });
 
+  it('on a phone, frames the lake above its sheet, holding the camera until it knows where', async () => {
+    const restore = stubPhone();
+    try {
+      seed();
+      const { unmount } = renderPanel();
+      await screen.findByRole('dialog', { name: 'Mascoma North' });
+      const framedAs = () => useSkaterMapStore.getState().specs.view?.fit;
+      expect(framedAs()).toBeNull();
+      unmount();
+      const bbox = { minLat: 43.6, maxLat: 43.7, minLng: -72.4, maxLng: -72.3 };
+      fakes.queries.set('waterBodies:get', {
+        available: true,
+        body: { _id: 'w1', name: 'Mascoma Lake', bbox },
+      });
+      renderPanel();
+      await screen.findByRole('dialog', { name: 'Mascoma North' });
+      expect(framedAs()).toEqual(cardFit('bounty:b1', bbox));
+    } finally {
+      restore();
+    }
+  });
+
   it('marks a candidate whose readings carry the thin-ice warning', async () => {
     seed({
       fulfillingReports: [
@@ -191,6 +220,7 @@ describe('BountyPanel', () => {
     const create = vi
       .fn()
       .mockRejectedValueOnce(new ConvexError('There’s a fresh report already'))
+      .mockRejectedValueOnce(new Error('network'))
       .mockResolvedValue('b2');
     panelFakes.actions.set('bounties:create', create);
     renderPanel();
@@ -200,7 +230,20 @@ describe('BountyPanel', () => {
     expect(call.search({})).toEqual({ post: 'new', postBody: 'w1' });
 
     await userEvent.click(screen.getByRole('button', { name: /I want this too/ }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('There’s a fresh report already');
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({
+        title: 'There’s a fresh report already',
+        tone: 'bad',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: /I want this too/ }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({
+        title: 'Not sent. Check your connection and try again.',
+        tone: 'bad',
+      }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: /I want this too/ }));
     expect(create).toHaveBeenLastCalledWith({ waterBodyId: 'w1', subAreaId: 's1' });
     await waitFor(() =>

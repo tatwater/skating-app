@@ -65,7 +65,7 @@ export function WhereCards({
   const handlers = useRef({ onChange: active?.onChange, onClose });
   handlers.current = { onChange: active?.onChange, onClose };
   useEffect(() => {
-    // No instrument (a phone): the picker draws its own lake below and takes the tap there.
+    // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
     if (!instrument) return;
     if (!open || activeCardId === undefined || activeLabel === undefined) {
       setMode(null);
@@ -85,6 +85,14 @@ export function WhereCards({
   }, [open, activeCardId, activeWhere, activeLabel, instrument, setMode]);
 
   if (!open || !active) return null;
+  const openMap = () =>
+    setMode({
+      kind: 'where',
+      label: active.label,
+      ...(active.question !== undefined ? { question: active.question } : {}),
+      where: active.where,
+      onChange: (next) => handlers.current.onChange?.(next),
+    });
   const next = () => {
     const after = cards[(index + 1) % cards.length];
     if (after && cards.length > 1) onActivate(after.id);
@@ -153,7 +161,7 @@ export function WhereCards({
         {...(active.where !== undefined ? { where: active.where } : {})}
         body={body}
         onChange={active.onChange}
-        {...(instrument ? { instrument: true, placing, onPlacing: setPlacing } : {})}
+        {...(instrument ? { placing, onPlacing: setPlacing } : { onOpenMap: openMap })}
       />
       {instrument && placing ? <SheetHint>Click the water where you mean.</SheetHint> : null}
       {active.onAnotherPlace && active.where !== undefined ? (

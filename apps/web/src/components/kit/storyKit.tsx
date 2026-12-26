@@ -132,6 +132,65 @@ export function realTouch(): RealTouch {
   return touch;
 }
 
+/** The real screen the story tests install (`src/test/storybook.setup.ts`). */
+export type RealScreen = {
+  /** The window becomes a phone's: this size, worked by a finger. Undone when the story ends. */
+  phone: (width: number, height: number) => Promise<void>;
+};
+
+declare global {
+  var __kitRealScreen: RealScreen | undefined;
+}
+
+/**
+ * Puts the story on a phone, for one that tests what the media queries do there: the width alone is
+ * a narrow laptop window, and `(pointer: coarse)` needs the browser. Tagged `!dev`, as above; in
+ * Storybook itself, the browser's own device mode shows the same thing.
+ */
+export async function phoneScreen(width = 390, height = 844): Promise<void> {
+  const screen = globalThis.__kitRealScreen;
+  /* v8 ignore next 3 */
+  if (screen === undefined) {
+    throw new Error('This story sets a phone’s screen; it runs under the story tests only.');
+  }
+  await screen.phone(width, height);
+}
+
+/** A finger's press: down at the first point, `hold` ms still, along the rest over `over` ms, up. */
+export type RealFinger = (
+  path: readonly { x: number; y: number }[],
+  how?: { hold?: number; over?: number },
+) => Promise<void>;
+
+declare global {
+  var __kitRealFinger: RealFinger | undefined;
+}
+
+/**
+ * The real finger, for a story whose subject is a tap or a drag, after `phoneScreen()`. A dispatched
+ * event can't stand in: nothing is clicked by it, scrolled by it or takes it away. Tagged `!dev`.
+ */
+export function realFinger(): RealFinger {
+  const press = globalThis.__kitRealFinger;
+  /* v8 ignore next 3 */
+  if (press === undefined) {
+    throw new Error('This story presses with a finger; it runs under the story tests only.');
+  }
+  return press;
+}
+
+/** A finger's way from one point to another, in even steps. */
+export function fingerPath(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  steps = 8,
+): { x: number; y: number }[] {
+  return Array.from({ length: steps + 1 }, (_, i) => ({
+    x: from.x + ((to.x - from.x) * i) / steps,
+    y: from.y + ((to.y - from.y) * i) / steps,
+  }));
+}
+
 /**
  * Resolves once every animation and transition running on `el` has finished (a canceled one
  * counts as done), so what's read next is the state's color, not a frame of the way there.

@@ -9,12 +9,16 @@ import {
   isUnlistedWater,
   type LabelableBody,
   labelAnchor,
+  labelAt,
   labelCountIds,
   markObstacle,
   mergeHazards,
+  nearestBody,
   reportCountsByBody,
   skaterMapKeyKinds,
+  TOUCH_SLOP,
   walkLabel,
+  waterBetween,
   withBayAngles,
   withWalkLabels,
 } from './mapDerive';
@@ -414,5 +418,83 @@ describe('walkLabel', () => {
     const out = withWalkLabels({ type: 'FeatureCollection', features: [line(483), line()] });
     expect(out.features[0]?.properties?.walkLabel).toBe('0.3 mi on foot');
     expect(out.features[1]?.properties).toEqual({});
+  });
+});
+
+describe('what a finger meant', () => {
+  const place = (left: number, top: number) => ({
+    anchor: { x: left - 20, y: top + 30 },
+    mirrored: false,
+    leaderEnd: { x: left, y: top },
+    lockup: { left, top, right: left + 80, bottom: top + 16 },
+    box: { left: left - 20, top, right: left + 80, bottom: top + 30 },
+  });
+  const placed = new Map([
+    ['mascoma', place(100, 100)],
+    ['crystal', place(100, 130)],
+  ]);
+
+  it('a label is pressed by its words, not by the box it keeps clear', () => {
+    expect(labelAt(placed, { x: 150, y: 108 })).toBe('mascoma');
+    // On the leader, inside the box and off the words.
+    expect(labelAt(placed, { x: 90, y: 108 })).toBeUndefined();
+  });
+
+  it('beside two labels, the nearer one', () => {
+    expect(labelAt(placed, { x: 150, y: 120 }, TOUCH_SLOP)).toBe('mascoma');
+    expect(labelAt(placed, { x: 150, y: 126 }, TOUCH_SLOP)).toBe('crystal');
+    expect(labelAt(placed, { x: 150, y: 60 }, TOUCH_SLOP)).toBeUndefined();
+  });
+
+  const pond = (id: unknown, x: number) => ({
+    properties: { _id: id },
+    geometry: {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [x, 0],
+          [x + 10, 0],
+          [x + 10, 10],
+          [x, 10],
+          [x, 0],
+        ],
+      ],
+    },
+  });
+  const flat = ([x, y]: [number, number]) => ({ x, y });
+
+  it('beside two ponds, the one whose shore is nearer', () => {
+    const ponds = [pond('left', 0), pond('right', 40)];
+    expect(nearestBody(ponds, flat, { x: 18, y: 5 })).toEqual({
+      id: 'left',
+      shore: { x: 10, y: 5 },
+    });
+    expect(nearestBody(ponds, flat, { x: 32, y: 5 })?.id).toBe('right');
+    // The middle of a side, not only a corner.
+    expect(nearestBody(ponds, flat, { x: 5, y: 10 + TOUCH_SLOP })?.id).toBe('left');
+    expect(nearestBody(ponds, flat, { x: 5, y: 11 + TOUCH_SLOP })).toBeUndefined();
+  });
+
+  it('reads a lake in several pieces, and passes over what has no shore or no id', () => {
+    const { geometry } = pond('x', 0);
+    const many = {
+      properties: { _id: 'many' },
+      geometry: { type: 'MultiPolygon' as const, coordinates: [geometry.coordinates] },
+    };
+    const point = {
+      properties: { _id: 'dot' },
+      geometry: { type: 'Point' as const, coordinates: [12, 5] },
+    };
+    expect(nearestBody([point, pond(7, 11), many], flat, { x: 13, y: 5 })?.id).toBe('many');
+  });
+
+  it('is the same water only with water all the way to the shore', () => {
+    const upTo = (edge: number) => (at: { x: number }) => at.x >= edge;
+    expect(waterBetween({ x: 20, y: 5 }, { x: 10, y: 5 }, upTo(0))).toBe(true);
+    // Land from 13 to 16.
+    const strip = (at: { x: number }) => at.x < 13 || at.x > 16;
+    expect(waterBetween({ x: 20, y: 5 }, { x: 10, y: 5 }, strip)).toBe(false);
+    // On the shore itself there's no way between to look at.
+    expect(waterBetween({ x: 10, y: 5 }, { x: 10, y: 5 }, () => false)).toBe(true);
   });
 });

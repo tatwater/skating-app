@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { useChromeStore } from '@/stores/chromeStore';
@@ -17,12 +17,13 @@ import { LatestPhoneBar } from '../phone/LatestPhoneBar';
  * Layout only; every piece inside is the kit's or a composition's. Below `xl` the right column
  * steps out; below `md` (row 9) the page shows one column at a time, switched by the phone bar.
  *
- * Recommended never steps out with it (D50): its reports are subtracted from the feed, so a hidden
- * strip would hide them everywhere. Between `md` and `xl` it rides at the top of the feed column —
- * one copy, mounted where it shows; below `md` it stays in the right column the phone bar opens.
+ * What it held never steps out with it — one copy of each, mounted where it shows. Recommended's
+ * reports are subtracted from the feed (D50), so a hidden strip would hide them everywhere: it leads
+ * the feed at every width below `xl`, the phone's included, as the accident strip does (D503). Wanted
+ * leads it too between `md` and `xl`, where nothing else opens it; a phone's bar has its own tab.
  *
- * The accident strip (D503) sits above Recommended in the right column, and at the top of the feed at
- * every narrower width, the phone's included: it can't wait behind a button.
+ * The feed's place belongs to what it lists: a search, or one skater's posts, starts at its top, and
+ * Back to the list before it finds that one's place again (`keepPagePlaces`).
  */
 export function LatestFrame({
   filters,
@@ -32,18 +33,22 @@ export function LatestFrame({
   aside,
   report,
   filterCount = 0,
+  listing = '',
 }: {
   filters: ReactNode;
   feed: ReactNode;
-  /** The accident strip: over Recommended, or the head of the feed below `xl`. */
+  /** The accident strip: over Recommended, wherever that is. */
   accidents?: ReactNode;
-  /** The Recommended strip: the right column's head, or the feed's between `md` and `xl`. */
+  /** The Recommended strip: the right column's head, or the feed's below `xl`. */
   recommended?: ReactNode;
+  /** Wanted: the right column's, the head of the feed's between `md` and `xl`, a phone's third pane. */
   aside: ReactNode;
   /** The report drawer over the page, when `?report=` names one. */
   report?: ReactNode;
   /** How many filters are on: the phone bar shows it beside "Filters" (row 9). */
   filterCount?: number;
+  /** What the feed lists, when it isn't everything: its own place is kept under this name. */
+  listing?: string;
 }) {
   const open = report !== undefined && report !== null;
   // Phone (row 9): one column at a time; an open report goes back to its row in the feed, so the
@@ -53,6 +58,15 @@ export function LatestFrame({
   const midWidth = useIsMidWidth();
   const phone = useIsPhone();
   const oneColumn = midWidth || phone;
+  const feedScroll = useRef<HTMLDivElement>(null);
+  const feedName = listing ? `latest-feed:${listing}` : 'latest-feed';
+  // The scroller outlives its list, and would hand the next one the last one's place.
+  const shown = useRef(feedName);
+  useLayoutEffect(() => {
+    if (shown.current === feedName) return;
+    shown.current = feedName;
+    if (feedScroll.current) feedScroll.current.scrollTop = 0;
+  }, [feedName]);
   const phoneColumn = 'max-md:w-full max-md:flex-1 max-md:px-(--space-4) max-md:pt-(--space-4)';
   return (
     <PanelDrawerHost className="h-full min-h-0" drawer={open ? report : undefined}>
@@ -65,14 +79,16 @@ export function LatestFrame({
         )}
         <aside
           aria-label="Filters"
+          data-scroll-restoration-id="latest-filters"
           className={cn(
-            'h-full min-h-0 w-(--size-latest-filters) shrink-0 overflow-y-auto pt-(--space-7) pb-(--space-14)',
+            'relative h-full min-h-0 w-(--size-latest-filters) shrink-0 overflow-y-auto pt-(--space-7) pb-(--space-14)',
             pane === 'filters' ? phoneColumn : 'max-md:hidden',
           )}
         >
           {filters}
         </aside>
-        <main
+        {/* A named region, not a second `main`: the frame around every page is that (`SkaterFrame`). */}
+        <section
           aria-label="Latest"
           className={cn(
             'h-full min-h-0 w-[40rem] min-w-0 shrink',
@@ -80,7 +96,9 @@ export function LatestFrame({
           )}
         >
           <div
+            ref={feedScroll}
             data-slot="latest-feed-scroll"
+            data-scroll-restoration-id={feedName}
             inert={open || undefined}
             className="h-full overflow-y-auto pt-(--space-7) pb-(--space-14) max-md:px-(--space-4) max-md:pt-(--space-4)"
           >
@@ -89,25 +107,33 @@ export function LatestFrame({
                 {accidents}
               </div>
             )}
-            {midWidth && recommended && (
+            {oneColumn && recommended && (
               <div data-slot="latest-recommended-lead" className="mb-(--space-6)">
                 {recommended}
               </div>
             )}
+            {midWidth && (
+              <div data-slot="latest-wanted-lead" className="mb-(--space-6) empty:hidden">
+                {aside}
+              </div>
+            )}
             {feed}
           </div>
-        </main>
-        <aside
-          aria-label="Recommended and wanted"
-          className={cn(
-            'flex h-full min-h-0 w-[18.75rem] shrink-0 flex-col gap-(--space-6) overflow-y-auto pt-(--space-7) pb-(--space-14) max-xl:hidden',
-            pane === 'wanted' && `max-md:flex ${phoneColumn}`,
-          )}
-        >
-          {!oneColumn && accidents}
-          {!midWidth && recommended}
-          {aside}
-        </aside>
+        </section>
+        {!midWidth && (
+          <aside
+            aria-label={phone ? 'Wanted' : 'Recommended and wanted'}
+            data-scroll-restoration-id="latest-aside"
+            className={cn(
+              'flex h-full min-h-0 w-[18.75rem] shrink-0 flex-col gap-(--space-6) overflow-y-auto pt-(--space-7) pb-(--space-14) max-xl:hidden',
+              pane === 'wanted' && `max-md:flex ${phoneColumn}`,
+            )}
+          >
+            {!phone && accidents}
+            {!phone && recommended}
+            {aside}
+          </aside>
+        )}
       </div>
     </PanelDrawerHost>
   );

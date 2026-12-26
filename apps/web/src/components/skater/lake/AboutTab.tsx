@@ -316,7 +316,7 @@ export function AboutTab({
         <Section title="Wind exposure" level={2}>
           {/* The shipped rose (Review 2: reuse it, don't redraw it); its own heading stands down
               under this section's slug. */}
-          <div className="[&>section>h3]:hidden">
+          <div className="[&>section>h3]:hidden pointer-coarse:[&_summary]:py-(--space-3)">
             <WindExposure
               body={{
                 ...(body.windRose ? { windRose: body.windRose } : {}),

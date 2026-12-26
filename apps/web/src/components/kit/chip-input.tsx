@@ -208,6 +208,7 @@ function ChipInput({
           <Combobox.Popup
             data-slot="chip-input-list"
             className={cn(
+              'data-open:pointer-events-auto',
               'max-h-[min(var(--available-height),18rem)] w-(--anchor-width) overflow-y-auto py-(--space-1)',
               'rounded-container border border-solid border-line2 bg-plate-solid shadow-plate outline-none',
               'font-(family-name:--family-sans)',

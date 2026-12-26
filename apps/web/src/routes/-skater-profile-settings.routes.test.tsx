@@ -7,6 +7,11 @@ import { useChromeStore } from '../stores/chromeStore';
 const m = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
+  back: vi.fn(),
+  navigate: vi.fn(),
+  canGoBack: false,
+  state: {} as Record<string, unknown>,
+  phone: false,
   signedIn: true,
   stats: undefined as unknown,
   settings: vi.fn(),
@@ -17,9 +22,11 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@tanstack/react-router', async (actual) => ({
   ...(await actual<typeof import('@tanstack/react-router')>()),
-  useRouter: () => ({ history: { push: m.push, replace: m.replace } }),
+  useRouter: () => ({ history: { push: m.push, replace: m.replace, back: m.back } }),
+  useNavigate: () => m.navigate,
+  useCanGoBack: () => m.canGoBack,
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: { pathname: '/' } }),
+    select({ location: { pathname: '/', state: m.state } }),
   Outlet: () => <span data-testid="outlet" />,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => ({ isSignedIn: m.signedIn }) }));
@@ -51,6 +58,7 @@ vi.mock('../components/skater/profile/ProfilePage', () => ({
 import { HOME } from '../components/public/publicWords';
 import { EntryRouteContext } from '../lib/entryRouteContext';
 import { SkaterLayout } from '../lib/skaterChunks';
+import { PHONE_QUERY } from '../lib/usePhoneLayout';
 import { Route as SkaterRoute } from './_skater';
 import { Route as SettingsSectionRoute } from './_skater.settings.$section';
 import { Route as SettingsIndexRoute } from './_skater.settings.index';
@@ -65,11 +73,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   m.signedIn = true;
   m.stats = undefined;
+  m.canGoBack = false;
+  m.state = {};
+  m.phone = false;
+  window.matchMedia = ((query: string) => ({
+    matches: query === PHONE_QUERY && m.phone,
+  })) as unknown as typeof window.matchMedia;
   useChromeStore.setState({ overlay: null });
 });
 
 describe('/settings', () => {
-  it('lands on Account', () => {
+  it('lands on Account where the list has room beside it', () => {
     const before = SettingsIndexRoute.options.beforeLoad as () => void;
     let thrown: unknown;
     try {
@@ -86,6 +100,52 @@ describe('/settings', () => {
         replace: true,
       },
     });
+  });
+
+  it('stays on a phone, as the list; a section opened from it says so', () => {
+    m.phone = true;
+    const arrive = SettingsIndexRoute.options.beforeLoad as () => void;
+    expect(arrive()).toBeUndefined();
+    const Page = component(SettingsIndexRoute);
+    render(<Page />);
+    expect(m.navigate).not.toHaveBeenCalled();
+    const { section, onNavigate } = (m.settings.mock.lastCall ?? [])[0] as {
+      section: string | null;
+      onNavigate: (h: string, o?: { replace?: boolean }) => void;
+    };
+    expect(section).toBeNull();
+    onNavigate('/settings/home');
+    expect(m.push).toHaveBeenCalledWith('/settings/home', { fromSettingsList: true });
+    onNavigate('/settings/home', { replace: true });
+    expect(m.replace).toHaveBeenCalledWith('/settings/home');
+  });
+
+  it('moves on to Account once a page the server drew wakes up on a wide window', () => {
+    const Page = component(SettingsIndexRoute);
+    render(<Page />);
+    expect(m.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { section: 'account' }, search: true, replace: true }),
+    );
+  });
+
+  it('goes back to the list by one step when it came from there, else puts the list in its place', () => {
+    vi.spyOn(SettingsSectionRoute, 'useParams').mockReturnValue({ section: 'home' } as never);
+    vi.spyOn(SettingsSectionRoute, 'useSearch').mockReturnValue({} as never);
+    const Page = component(SettingsSectionRoute);
+    const back = () => ((m.settings.mock.lastCall ?? [])[0] as { onBack: () => void }).onBack();
+    m.state = { fromSettingsList: true };
+    m.canGoBack = true;
+    const { unmount } = render(<Page />);
+    back();
+    expect(m.back).toHaveBeenCalledOnce();
+    expect(m.replace).not.toHaveBeenCalled();
+    unmount();
+    // An email's link: there's history (or none), but not the list.
+    m.state = {};
+    render(<Page />);
+    back();
+    expect(m.back).toHaveBeenCalledOnce();
+    expect(m.replace).toHaveBeenCalledWith('/settings');
   });
 
   it('validates the section in the path: a real one parses, anything else is the 404', () => {
@@ -239,8 +299,15 @@ describe('/about', () => {
     );
     fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
     expect(m.push).toHaveBeenCalledWith('/sign-in');
-    fireEvent.click(screen.getByRole('link', { name: 'Create an account' }));
-    expect(m.push).toHaveBeenCalledWith('/sign-up');
+    // In the header, and in the page for a phone, whose header has no room for it: one shows at a time.
+    const ways = screen.getAllByRole('link', { name: 'Create an account' });
+    expect(ways).toHaveLength(2);
+    for (const way of ways) {
+      m.push.mockClear();
+      fireEvent.click(way);
+      expect(m.push).toHaveBeenCalledWith('/sign-up');
+    }
+    expect(screen.getByRole('link', { name: 'Gli' })).toHaveAttribute('href', '/');
   });
 });
 

@@ -4,8 +4,10 @@ import {
   ACCIDENT_WAIT,
   type AccidentInput,
   limitRefusal,
+  movePhotoToReport,
   type PostDraft,
   type PostSheet,
+  reportEndMs,
   sheetReducer,
   WATCH_WORDS,
 } from '@skating/core';
@@ -34,7 +36,9 @@ import {
 } from '@/lib/sheetStore.fixtures';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
+import { PhotoTileMenu } from './PhotoTileMenu';
 import { ReportSheet } from './ReportSheet';
+import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
@@ -42,6 +46,8 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
   queries: new Map<string, unknown>(),
+  asked: [] as string[],
+  lakes: new Map<string, unknown>(),
   status: 'online' as 'online' | 'offline' | 'connecting',
   post: vi.fn(),
   save: vi.fn(),
@@ -54,7 +60,10 @@ const h = vi.hoisted(() => ({
   /** What `convex.query` answers — the photo sort's lake lookup. Unset: it throws, as `{}` did. */
   lakeAt: null as null | { waterBodyId: string; name: string },
 }));
-vi.mock('@/lib/usePhoneLayout', () => ({ useIsPhone: () => h.phone }));
+vi.mock('./sheetLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./sheetLayout')>()),
+  useSheetPhone: () => h.phone,
+}));
 
 vi.mock('@/lib/sheetStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sheetStore')>()),
@@ -105,8 +114,19 @@ vi.mock('convex/react', () => ({
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useConvex: () => convexClient,
   useMutation: () => vi.fn(),
-  useQuery: (ref: unknown, args: unknown) =>
-    args === 'skip' ? undefined : h.queries.get(getFunctionName(ref as never)),
+  useQuery: (ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    h.asked.push(getFunctionName(ref as never));
+    return h.queries.get(getFunctionName(ref as never));
+  },
+  // The lakes' own reads: every lake is one, unless a test says what the server answers.
+  useQueries: (spec: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.keys(spec).map((id) => [
+        id,
+        h.lakes.has(id) ? h.lakes.get(id) : { available: true, body: { _id: id } },
+      ]),
+    ),
 }));
 vi.mock('@/lib/sheetActions', () => ({
   postSheetOnWeb: (...a: unknown[]) => h.post(...a),
@@ -116,13 +136,17 @@ vi.mock('@/lib/sheetActions', () => ({
 vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     label,
+    input,
+    keyDim,
     onPick,
   }: {
     label: string;
+    input: { polygon: { coordinates: number[][][] } | null };
+    keyDim?: boolean;
     onPick?: (at: { lat: number; lng: number }) => void;
   }) => (
-    <section aria-label={label}>
-      {onPick && label.includes('went through') ? (
+    <section aria-label={label} data-west={input.polygon?.coordinates[0]?.[0]?.[0]}>
+      {onPick && (keyDim || /went through|\?$/.test(label)) ? (
         <button type="button" onClick={() => onPick({ lat: 43.65, lng: -72.15 })}>
           Tap the map
         </button>
@@ -137,12 +161,12 @@ vi.mock('./useSheetBody', () => ({
       ? null
       : {
           waterBodyId: id,
-          name: 'Mascoma Lake',
+          name: id === 'b2' ? 'Crystal Lake' : 'Mascoma Lake',
           polygon: {
             type: 'Polygon',
             coordinates: [
               [
-                [-72.2, 43.6],
+                [id === 'b2' ? -72.6 : -72.2, 43.6],
                 [-72.1, 43.6],
                 [-72.1, 43.7],
                 [-72.2, 43.6],
@@ -232,15 +256,116 @@ beforeEach(() => {
   h.notKept = false;
   h.phone = false;
   h.lakeAt = null;
+  h.lakes.clear();
+  h.asked.length = 0;
   toasts.toast.mockReset();
   for (const f of Object.values(exits)) f.mockReset();
 });
 afterEach(() => setSheet(null));
 
+describe('a draft on an id that is no lake’s', () => {
+  const refused = new Error(
+    'Server Error ArgumentValidationError: Value does not match validator.',
+  );
+  const written = (): PostSheet => ({ ...withLake(openSheet()), title: 'Kept words', dirty: true });
+  const lakes = () => getSheet()?.reports.map((r) => r.sheet.waterBodyId);
+
+  it.each([
+    ['refused', refused],
+    ['not found', null],
+  ])('%s: asks which lake again, with the words kept', async (_, answer) => {
+    h.lakes.set('b1', answer);
+    setSheet(written());
+    render(<Connected />);
+    expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+    expect(lakes()).toEqual([undefined]);
+    expect(getSheet()).toMatchObject({ title: 'Kept words', dirty: true });
+    // Never asked with an id the server would throw on.
+    expect(h.asked).not.toContain('groupShares:sheetOffer');
+  });
+
+  it('keeps the lake on a failure that doesn’t say the id is bad, and while nothing has answered', () => {
+    for (const answer of [new Error('[Request ID: 1] Server Error'), undefined]) {
+      h.lakes.set('b1', answer);
+      setSheet(written());
+      const { unmount } = render(<Connected />);
+      expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
+      expect(lakes()).toEqual(['b1']);
+      unmount();
+    }
+  });
+
+  it('takes it off an untouched one on any refusal, and leaves an edit’s alone', async () => {
+    h.lakes.set('b1', new Error('[Request ID: 1] Server Error'));
+    setSheet(withLake(openSheet()));
+    const { unmount } = render(<Connected />);
+    await waitFor(() => expect(lakes()).toEqual([undefined]));
+    expect(getSheet()?.dirty).toBe(false);
+    unmount();
+    h.lakes.set('b1', null);
+    setSheet({ ...withLake(openSheet()), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    expect(lakes()).toEqual(['b1']);
+  });
+});
+
 describe('on a phone (9.8, 9.9)', () => {
-  it('draws the instrument as its strip, the meter in the foot, and Change asks first', () => {
+  it('Change on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
     h.phone = true;
     setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+    expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual([undefined]);
+    // Still untouched, so closing it asks nothing and the next lake's page can fill its own in.
+    expect(getSheet()?.dirty).toBe(false);
+    await waitFor(() =>
+      expect(screen.getByRole('searchbox', { name: 'Find a lake by name' })).toHaveFocus(),
+    );
+  });
+
+  it('says photos that name no lake are in, points at the search, and takes their time once there is one', async () => {
+    h.phone = true;
+    const wasMedia = window.matchMedia;
+    onTestFinished(() => {
+      window.matchMedia = wasMedia;
+    });
+    window.matchMedia = ((query: string) => ({
+      ...wasMedia(query),
+      matches: query === '(pointer: coarse)',
+    })) as typeof window.matchMedia;
+    setSheet(blank());
+    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const { unmount } = render(<Connected />);
+    expect(screen.queryByText(/added$/)).toBeNull();
+    await act(async () => {
+      await pickPhoto({ pool: true }, { takenAtMs: taken });
+      await pickPhoto({ pool: true }, { takenAtMs: taken - 600_000 });
+    });
+    expect(await screen.findByText('2 photos added')).toBeInTheDocument();
+    expect(screen.getByText('Next, find the lake by name.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Find the lake' }));
+    expect(screen.getByRole('searchbox', { name: 'Find a lake by name' })).toHaveFocus();
+    // Nothing guessed of when, with no lake to say it of.
+    expect(getSheet()?.reports.map(reportEndMs)).toEqual([undefined]);
+    act(() => updateSheet((p) => withLake(p)));
+    await waitFor(() => expect(getSheet()?.reports.map(reportEndMs)).toEqual([taken]));
+    // And with a time to go by, they're this Report's.
+    await waitFor(() => expect(getSheet()?.reports[0]?.photos).toHaveLength(2));
+    expect(getSheet()?.photos).toEqual([]);
+    unmount();
+
+    h.phone = false;
+    setSheet(blank());
+    render(<Connected />);
+    await act(async () => void (await pickPhoto({ pool: true })));
+    expect(screen.queryByText('1 photo added')).toBeNull();
+  });
+
+  it('draws the instrument as its strip, the meter in the foot, and Change asks first', () => {
+    h.phone = true;
+    setSheet({ ...withLake(openSheet()), dirty: true });
     render(<Connected />);
     expect(screen.queryByRole('region', { name: 'The lake and the day' })).toHaveAttribute(
       'data-slot',
@@ -250,6 +375,69 @@ describe('on a phone (9.8, 9.9)', () => {
     expect(document.querySelector('[data-slot="sheet-foot-meter"]')).toHaveTextContent(/of 10/);
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
     expect(screen.getByRole('alertdialog', { name: 'Remove Mascoma Lake?' })).toBeInTheDocument();
+  });
+
+  const twoLakes = (): PostSheet => {
+    const post = withLake(openSheet());
+    const first = post.reports[0] as PostSheet['reports'][number];
+    return { ...post, reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }] };
+  };
+
+  it('names its one lake once, in the strip; a second brings the tabs', () => {
+    h.phone = true;
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    expect(screen.queryByRole('tablist')).toBeNull();
+    act(() => setSheet(twoLakes()));
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      expect.stringContaining('Mascoma Lake'),
+      expect.stringContaining('Crystal Lake'),
+    ]);
+  });
+
+  it('another lake starts at the top of the column, not where the last one was scrolled', () => {
+    h.phone = true;
+    setSheet(twoLakes());
+    render(<Connected />);
+    const column = document.querySelector('[data-slot="sheet-column"]') as HTMLElement;
+    column.scrollTop = 900;
+    // Answering a question isn't moving to another lake.
+    act(() => updateSheet((p) => ({ ...p, title: 'Glassy by the inlet', dirty: true })));
+    expect(column.scrollTop).toBe(900);
+    fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
+    expect(column.scrollTop).toBe(0);
+  });
+
+  it('opens the lake over the sheet for a put-in, and Done files the spot', async () => {
+    h.phone = true;
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /^Access/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose on the map' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Where did you get on?' }),
+    ).toBeInTheDocument();
+    const spot = () => getSheet()?.reports[0]?.sheet.scalars.point;
+    fireEvent.click(screen.getByRole('button', { name: 'Tap the map' }));
+    expect(spot()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(spot()).toEqual({ lat: 43.65, lng: -72.15 });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Where did you get on?' })).toBeNull(),
+    );
+  });
+
+  it('shows its short save state, and says it in full to a screen reader', () => {
+    h.phone = true;
+    h.status = 'offline';
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    const saved = document.querySelector('[data-slot="sheet-saved"]') as HTMLElement;
+    expect(saved.querySelector('[aria-hidden="true"].truncate')?.textContent).toMatch(
+      /^(Offline|Not saved yet)$/,
+    );
+    expect(saved.querySelector('.sr-only')?.textContent).toMatch(/saved/i);
   });
 });
 
@@ -671,9 +859,13 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(frame).toContainElement(await screen.findByText('Remove Mascoma Lake?'));
   });
 
-  it('Cancel on an untouched sheet just goes', () => {
+  it('Cancel on an untouched sheet just goes, a question opened to look at it included', () => {
     setSheet(withLake(openSheet()));
     render(<Connected />);
+    const snow = screen.getByRole('button', { name: /^Snow/ });
+    const was = snow.getAttribute('aria-expanded');
+    fireEvent.click(snow);
+    expect(snow.getAttribute('aria-expanded')).not.toBe(was);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(exits.onDiscard).toHaveBeenCalledTimes(1);
   });
@@ -750,6 +942,26 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
     expect(
       screen.queryByRole('button', { name: /Remove Mascoma Lake from the report/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it('has nothing to save until something is changed', () => {
+    setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    const save = () => screen.getByRole('button', { name: 'Save changes' });
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    expect(save()).toBeEnabled();
+  });
+
+  it('left part way, asks about the changes and says the report stays', async () => {
+    setSheet({ ...withLake(openSheet()), mode: { kind: 'edit', reportId: 'r1' } });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    expect(asked).toHaveTextContent('Your changes will be gone. The report stays as it was.');
+    fireEvent.click(within(asked).getByRole('button', { name: 'Leave without saving' }));
+    expect(exits.onDiscard).toHaveBeenCalled();
   });
 
   it('saves an edit and hands over the report', async () => {
@@ -924,6 +1136,97 @@ describe('the rest of the paths', () => {
     expect(tabs).toHaveLength(2);
     fireEvent.click(tabs[1] as HTMLElement);
     expect(tabs[1]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  describe('placing a photo from another tab', () => {
+    /** Two lakes, or a lake and a tab still to be told which: the photo is on the second. */
+    async function photoOnCrystal(firstHasLake = true): Promise<string> {
+      const one = firstHasLake ? withLake(openSheet()) : blank();
+      setSheet(one);
+      const first = one.reports[0] as PostSheet['reports'][number];
+      const photo = await pickPhoto({ pool: true }, { takenAtMs: Date.now() - 3_600_000 });
+      const second = {
+        ...first,
+        id: 'second',
+        idempotencyKey: 'k2',
+        bodyName: 'Crystal Lake',
+        sheet: { ...first.sheet, waterBodyId: 'b2' },
+        photos: [photo],
+      };
+      setSheet({ ...one, photos: [], reports: [first, second] });
+      return photo.id;
+    }
+    const renderWithMenus = () =>
+      render(
+        <SheetSlotsProvider value={{ photoTileMenu: (p) => <PhotoTileMenu {...p} /> }}>
+          <Connected />
+        </SheetSlotsProvider>,
+      );
+    async function askToPlace() {
+      const trigger = document.querySelector('[data-attr="photo-tile-menu"]') as HTMLElement;
+      const user = userEvent.setup();
+      await user.click(trigger);
+      await user.click(await screen.findByRole('menuitem', { name: 'Place it on the lake' }));
+    }
+    const west = () => screen.getByRole('button', { name: 'Tap the map' }).parentElement;
+
+    it('asks on the photo’s own lake, files the spot there, then goes back to the open tab', async () => {
+      const id = await photoOnCrystal();
+      renderWithMenus();
+      fireEvent.click(screen.getAllByRole('tab')[0] as HTMLElement);
+      await askToPlace();
+      // The open tab stays the open tab; only the map is the photo's.
+      expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
+      expect(
+        screen.getByText('On Crystal Lake. Click the water where you took it'),
+      ).toBeInTheDocument();
+      expect(west()).toHaveAttribute('data-west', '-72.6');
+      fireEvent.click(screen.getByRole('button', { name: 'Tap the map' }));
+      const filed = getSheet()?.reports.find((r) => r.id === 'second')?.photos[0];
+      expect([filed?.id, filed?.placeOnMap, filed?.coord]).toEqual([
+        id,
+        true,
+        { lat: 43.65, lng: -72.15 },
+      ]);
+      expect(screen.getByRole('region', { name: /^Mascoma Lake, with/ })).toHaveAttribute(
+        'data-west',
+        '-72.2',
+      );
+    });
+
+    it('has a map to ask on when the open tab has no lake yet, and Done gives the tab back', async () => {
+      await photoOnCrystal(false);
+      renderWithMenus();
+      expect(screen.queryByRole('region', { name: /with your put-in/ })).toBeNull();
+      await askToPlace();
+      expect(west()).toHaveAttribute('data-west', '-72.6');
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      expect(screen.queryByRole('region', { name: /with your put-in/ })).toBeNull();
+    });
+
+    it('follows the photo when it changes reports with the question open', async () => {
+      const id = await photoOnCrystal();
+      renderWithMenus();
+      fireEvent.click(screen.getAllByRole('tab')[0] as HTMLElement);
+      await askToPlace();
+      const first = getSheet()?.reports[0]?.id as string;
+      act(() => updateSheet((p) => movePhotoToReport(p, id, first, [])));
+      expect(west()).toHaveAttribute('data-west', '-72.2');
+      expect(screen.getByText('Click the water where you took it')).toBeInTheDocument();
+    });
+
+    it('on a phone opens that lake over the sheet', async () => {
+      h.phone = true;
+      const id = await photoOnCrystal();
+      renderWithMenus();
+      await askToPlace();
+      await screen.findByRole('dialog', { name: 'Where was this photo taken?' });
+      expect(west()).toHaveAttribute('data-west', '-72.6');
+      fireEvent.click(screen.getByRole('button', { name: 'Tap the map' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      const filed = getSheet()?.reports.find((r) => r.id === 'second')?.photos[0];
+      expect([filed?.id, filed?.coord]).toEqual([id, { lat: 43.65, lng: -72.15 }]);
+    });
   });
 
   it('keeps a lake when the author thinks better of removing it', async () => {
@@ -1101,6 +1404,36 @@ describe('someone went through the ice (D503)', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('half told and left by Back, is all there when the report opens again, a reload between', async () => {
+    h.phone = true;
+    setSheet(withLake(openSheet()));
+    const { unmount } = render(<Connected />);
+    const words = (name: string) => screen.getByRole('textbox', { name });
+    fireEvent.click(
+      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
+    );
+    // Before anything that is needed: words nobody has finished are the ones to lose.
+    fireEvent.change(words(ACCIDENT_QUESTIONS.whyNote), { target: { value: 'thin by the inl' } });
+    fireEvent.change(words(ACCIDENT_QUESTIONS.rescue), { target: { value: 'the dive te' } });
+    // Back over its map closes the map alone.
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.pickSpot }));
+    await screen.findByRole('button', { name: 'Tap the map' });
+    act(() => void closeTopSheetLayer());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Tap the map' })).toBeNull());
+    expect(words(ACCIDENT_QUESTIONS.whyNote)).toHaveValue('thin by the inl');
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_OUTCOME_LABELS.serious }));
+
+    // Back again leaves the report; the page is loaded afresh before it is opened again.
+    unmount();
+    reloadPage('user_1');
+    const restored = await restoreStoredSheet(Date.now());
+    act(() => setSheet(restored?.sheet ?? null, restored?.attempt ?? null));
+    render(<Connected />);
+    expect(words(ACCIDENT_QUESTIONS.whyNote)).toHaveValue('thin by the inl');
+    expect(words(ACCIDENT_QUESTIONS.rescue)).toHaveValue('the dive te');
+    expect(first().sheet.scalars.accident).toMatchObject({ who: [], outcome: 'serious' });
+  });
+
   it('is asked in the form alone: Quick start has no row of its own, with the section on or off', () => {
     const addName = `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}`;
     for (const start of [blank(), wentIn({ who: [] }, blank())]) {
@@ -1269,6 +1602,7 @@ describe('someone went through the ice (D503)', () => {
       h.save.mockResolvedValue('r1');
       setSheet(edit({ who: ['companion'], outcome: 'serious' }));
       render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
       save();
       await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
     });

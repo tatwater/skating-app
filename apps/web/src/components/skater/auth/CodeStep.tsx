@@ -49,7 +49,7 @@ export function resendLabel(cooldown: number, words: string = RESEND): ReactNode
 }
 
 /** A code screen's one main button: full width, taller than anything under it. */
-export const MAIN_BUTTON = 'h-[2.625rem] w-full';
+export const MAIN_BUTTON = 'h-[max(2.625rem,var(--size-btn))] w-full';
 
 /**
  * The code step's submit (*Sign in*, *Create account*, *Confirm*): solid, full width, right under the
@@ -128,19 +128,23 @@ export function ResendButton({
 
 /**
  * The labeled six slots: *Code*, with what's wrong with the code under them in amber
- * (`failureWords` of a code-field failure), as sign-in says it.
+ * (`failureWords` of a code-field failure), as sign-in says it. The sixth digit sends the form by
+ * itself (`CodeInput`); `CodeSubmit` stays for anyone who would rather press it.
  */
 export function CodeField({
   value,
   onValueChange,
   disabled,
   need,
+  refused,
   rootRef,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   disabled: boolean;
   need: string | null;
+  /** The code Clerk refused: the next digit typed over it starts a new one. */
+  refused: string | null;
   rootRef: Ref<HTMLDivElement>;
 }) {
   return (
@@ -150,6 +154,8 @@ export function CodeField({
         value={value}
         disabled={disabled}
         onValueChange={onValueChange}
+        submitWhenFull
+        refused={refused}
       />
     </AuthField>
   );
@@ -159,10 +165,15 @@ export function CodeField({
  * Focus the slot the code field roves to: one tab stop however many slots. A code being typed is left
  * alone: the slot typed into can be a beat ahead of the one the field roves to, and taking focus back
  * there (as a send finished mid-code) put two digits in one slot and lost one. An empty field always
- * starts at its first slot, wherever the last code left off.
+ * starts at its first slot, wherever the last code left off, and so does one still holding a
+ * `refused` code: typing there starts the next one (`CodeInput`).
  */
-export function focusCodeField(root: HTMLElement | null): void {
+export function focusCodeField(root: HTMLElement | null, refused = false): void {
   if (root === null) return;
+  if (refused) {
+    root.querySelector('input')?.focus();
+    return;
+  }
   const filled = [...root.querySelectorAll('input')].some((slot) => slot.value !== '');
   if (filled && root.contains(document.activeElement)) return;
   root.querySelector<HTMLInputElement>(filled ? 'input[tabindex="0"]' : 'input')?.focus();

@@ -223,6 +223,7 @@ export const SIZE_KEYS = [
   'btn-xs',
   'btn-sm',
   'btn',
+  'switch',
   'lane',
   'td',
   'avatar-sm',
@@ -253,6 +254,7 @@ const adminSize = assertUnitClass('size', {
   'btn-xs': rem(22),
   'btn-sm': rem(24),
   btn: rem(28),
+  switch: rem(10), // a switch's track, a kicker tall; it is twice as wide
   lane: rem(28),
   td: rem(32),
   'avatar-sm': rem(16),
@@ -288,6 +290,7 @@ export const size = {
     'btn-xs': rem(28),
     'btn-sm': rem(30),
     btn: rem(36),
+    switch: rem(11),
     td: rem(36),
     'avatar-sm': rem(22),
     avatar: rem(28),
@@ -295,6 +298,35 @@ export const size = {
     search: rem(460),
   }),
 } as const satisfies Record<Surface, Record<SizeKey, Length>>;
+
+/** Where touch sizing stops: below `md`, the edge at which the skater app becomes the phone's. */
+export const TOUCH_MAX_WIDTH = assertUnitClass('breakpoint', { md: rem(768) }).md;
+
+/**
+ * And a phone on its side, which is wider than that but no taller than this (500 px): the same hand.
+ * The report sheet takes its short-screen layout at the same edge. A tablet is taller either way up.
+ */
+export const TOUCH_MAX_HEIGHT = assertUnitClass('size', { short: rem(500) }).short;
+
+/**
+ * The skater sizes a finger gets: on a phone (`pointer: coarse`, narrower than `TOUCH_MAX_WIDTH` or
+ * shorter than `TOUCH_MAX_HEIGHT`) these replace the ones above, so every control grows from one place. A button is 44, the small
+ * one 40 (a row of them still fits 320 px across), the ones that live in a row 36, and a switch's
+ * track 16. Skater only: the console is a desk tool and keeps its density on any screen.
+ */
+export const touchSize = assertUnitClass('size', {
+  'btn-row': rem(36),
+  'btn-xs': rem(36),
+  'btn-sm': rem(40),
+  btn: rem(44),
+  switch: rem(16),
+}) satisfies Partial<Record<SizeKey, Length>>;
+
+/**
+ * The type a field is typed in on a touch screen, at any width: iPhone and iPad Safari zoom the
+ * whole page into a focused field set smaller than 16 px, and leave it zoomed.
+ */
+export const touchFieldType = assertUnitClass('fontSize', { min: rem(16) }).min;
 
 /**
  * Breakpoints, in rem so they move with the user's font size (D233). Shared by both surfaces.

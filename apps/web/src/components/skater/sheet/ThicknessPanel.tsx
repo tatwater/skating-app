@@ -20,11 +20,12 @@ import {
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useConsoleMode } from './ConsoleMode';
+import { cn } from '@/lib/utils';
 import { HeldChips } from './HeldChips';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
+import { TOUCH_FIELD } from './sheetLayout';
 import { ThinIceQuestions } from './ThinIceQuestions';
 import { WhereCards } from './WhereCards';
 
@@ -97,7 +98,6 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // One where question open at a time, for a reading still on the sheet: a reading that goes takes
   // its question, and with it the console's mode — and forgets it, so a later reading minted under
   // the same key does not open on its own.
-  const { instrument } = useConsoleMode();
   const openKey =
     whereFor !== null && (whereFor === addingKey || precise.some((c) => c.key === whereFor))
       ? whereFor
@@ -117,33 +117,28 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     const newSpot = key === addingKey && addingSpot && adding === null;
     const question = newSpot || onlyHeld(reading) ? 'Where was that?' : 'Where did you measure?';
     return openKey === key ? (
-      <>
-        <WhereCards
-          cards={[
-            {
-              id: `thickness:${key}`,
-              label: newSpot ? 'New spot' : readingLabel(reading),
-              question,
-              where: reading.where,
-              onChange,
-            },
-          ]}
-          body={body}
-          open
-          onClose={() => setWhereFor(null)}
-          activeId={`thickness:${key}`}
-          onActivate={() => {}}
-        />
-        {instrument || body?.silhouette ? null : (
-          <SheetHint>A point on the lake is placed on the map, on a wider screen.</SheetHint>
-        )}
-      </>
+      <WhereCards
+        cards={[
+          {
+            id: `thickness:${key}`,
+            label: newSpot ? 'New spot' : readingLabel(reading),
+            question,
+            where: reading.where,
+            onChange,
+          },
+        ]}
+        body={body}
+        open
+        onClose={() => setWhereFor(null)}
+        activeId={`thickness:${key}`}
+        onActivate={() => {}}
+      />
     ) : (
       <div className="flex flex-wrap items-center gap-2">
         <SubLabel>{question}</SubLabel>
         <SheetChip
           compact
-          label={placeLabel(reading.where, bayNames, instrument)}
+          label={placeLabel(reading.where, bayNames)}
           {...(reading.where ? { tier: 'solid' as const } : {})}
           onClick={() => setWhereFor(key)}
         />
@@ -270,10 +265,16 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" onClick={() => add(false)}>
+        <Button size="sm" variant="ghost" className="in-data-phone:h-10" onClick={() => add(false)}>
           + A measurement
         </Button>
-        <Button size="sm" variant="ghost" data-attr="sheet-add-spot" onClick={() => add(true)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="in-data-phone:h-10"
+          data-attr="sheet-add-spot"
+          onClick={() => add(true)}
+        >
           {ADD_SPOT}
         </Button>
       </div>
@@ -310,12 +311,8 @@ export function readingLabel(reading: ThicknessReadingInput): string {
 }
 
 /** The closed chip: what was picked, in words, or the way to pick it. */
-function placeLabel(
-  where: Where | undefined,
-  bayNames: Readonly<Record<string, string>>,
-  instrument: boolean,
-): string {
-  if (where === undefined) return instrument ? 'Choose on the lake' : 'Choose a place';
+function placeLabel(where: Where | undefined, bayNames: Readonly<Record<string, string>>): string {
+  if (where === undefined) return 'Choose on the lake';
   const words = describeWhere(where, bayNames);
   if (words) return `${words[0]?.toUpperCase()}${words.slice(1)}`;
   return where.point ? 'A point on the lake' : 'Somewhere on the lake';
@@ -447,14 +444,14 @@ function ReadingEditor({
           />
         ))}
         <span className="flex-1" />
-        <Button size="xs" variant="ghost" onClick={onRemove}>
+        <Button size="xs" variant="ghost" className="in-data-phone:h-9" onClick={onRemove}>
           Remove
         </Button>
       </div>
       {mode === 'single' ? (
         <Input
           inputMode="decimal"
-          className="max-w-40"
+          className={cn(TOUCH_FIELD, 'max-w-40')}
           placeholder="inches"
           aria-label="Thickness in inches"
           value={value}
@@ -466,6 +463,7 @@ function ReadingEditor({
       ) : mode === 'range' ? (
         <div className="flex max-w-80 items-center gap-2">
           <Input
+            className={TOUCH_FIELD}
             inputMode="decimal"
             placeholder="at least"
             aria-label="At least, in inches"
@@ -477,6 +475,7 @@ function ReadingEditor({
           />
           <span className="text-foreground-muted">–</span>
           <Input
+            className={TOUCH_FIELD}
             inputMode="decimal"
             placeholder="at most"
             aria-label="At most, in inches"
@@ -490,6 +489,7 @@ function ReadingEditor({
       ) : mode === 'poke' ? (
         <div className="flex max-w-96 items-center gap-2">
           <Input
+            className={TOUCH_FIELD}
             inputMode="numeric"
             placeholder="pokes to go through"
             aria-label="Pokes to go through"
@@ -500,6 +500,7 @@ function ReadingEditor({
             }}
           />
           <Input
+            className={TOUCH_FIELD}
             inputMode="decimal"
             placeholder="your guess, in"
             aria-label="Your guess, in inches"

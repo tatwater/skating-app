@@ -12,6 +12,7 @@ function Field({ value }: { value: string }) {
         value={value}
         disabled={false}
         need={null}
+        refused={null}
         onValueChange={() => {}}
       />
       <button type="button" onClick={() => focusCodeField(root.current)}>

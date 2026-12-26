@@ -154,7 +154,6 @@ describe('useReverification, answered by our dialog', () => {
     // A whole code pasted from the first slot, as from an email.
     (await codeBox()).focus();
     await user.paste(RIGHT);
-    await user.keyboard('{Enter}');
 
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Add a passkey', hidden: true })).toHaveTextContent(
@@ -229,7 +228,7 @@ describe('useReverification, answered by our dialog', () => {
     await waitFor(() => expect(change).toHaveBeenCalledTimes(2));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     await waitFor(async () => expect(await codeBox()).toHaveFocus());
-    await user.keyboard(`${RIGHT}{Enter}`);
+    await user.keyboard(RIGHT);
     await waitFor(() => {
       expect(screen.getByRole('status', { name: 'First', hidden: true })).toHaveTextContent(
         'done: changed',
@@ -293,7 +292,7 @@ describe('useReverification, answered by our dialog', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Go' }));
     await waitFor(async () => expect(await codeBox()).toHaveFocus());
-    await user.keyboard(`${RIGHT}{Enter}`);
+    await user.keyboard(RIGHT);
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Go' })).toHaveTextContent('still'),
     );

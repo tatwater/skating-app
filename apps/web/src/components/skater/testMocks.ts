@@ -17,6 +17,9 @@ export const fakes = {
   paginatedArgs: [] as unknown[],
   isAuthenticated: true,
   push: vi.fn(),
+  /** `history.replace` and `history.back`, for whoever navigates from over an overlay. */
+  replace: vi.fn(),
+  back: vi.fn(),
   location: { pathname: '/', searchStr: '' },
   capture: vi.fn(),
   auth: { isLoaded: true, isSignedIn: true, userId: 'user_1' as string | null | undefined },
@@ -40,6 +43,8 @@ export function resetFakes(): void {
   fakes.paginatedArgs = [];
   fakes.isAuthenticated = true;
   fakes.push = vi.fn();
+  fakes.replace = vi.fn();
+  fakes.back = vi.fn();
   fakes.location = { pathname: '/', searchStr: '' };
   fakes.capture = vi.fn();
   fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_1' };
@@ -100,8 +105,19 @@ export const convexReact = {
   useConvexAuth: () => ({ isAuthenticated: fakes.isAuthenticated, isLoading: false }),
 };
 
+/** The history a composition gets: its location carries a state, and nothing ever notifies. */
+const history = {
+  push: (...args: unknown[]) => fakes.push(...args),
+  replace: (...args: unknown[]) => fakes.replace(...args),
+  back: (...args: unknown[]) => fakes.back(...args),
+  get location() {
+    return { href: `${fakes.location.pathname}${fakes.location.searchStr}`, state: {} };
+  },
+  subscribe: () => () => {},
+};
+
 export const router = {
-  useRouter: () => ({ history: { push: fakes.push } }),
+  useRouter: () => ({ history }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
-    select({ location: fakes.location }),
+    select({ location: fakes.location, matches: [{ pathname: fakes.location.pathname }] }),
 };

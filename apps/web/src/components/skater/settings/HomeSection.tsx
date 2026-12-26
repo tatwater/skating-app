@@ -285,7 +285,7 @@ function TravelForm(props: HomeSectionProps & { travel: NonNullable<HomeSectionP
         <FontAwesomeIcon icon={faCar} aria-hidden="true" className="h-[0.9375rem] text-fg2" />
         Temporary base
       </div>
-      <div className="flex items-end gap-(--space-5)">
+      <div className="flex items-end gap-(--space-5) max-md:flex-col max-md:items-stretch max-md:gap-(--space-4)">
         <div className="min-w-0 flex-1">
           <AddressField
             label="Address"
@@ -297,7 +297,7 @@ function TravelForm(props: HomeSectionProps & { travel: NonNullable<HomeSectionP
             autoFocus
           />
         </div>
-        <Field className="w-[13.75rem] flex-none">
+        <Field className="w-[13.75rem] flex-none max-md:w-full">
           <FieldLabel>Until</FieldLabel>
           <Select value={travel.until} onValueChange={(v) => travel.onUntilChange(String(v))}>
             <SelectTrigger aria-label="Until">

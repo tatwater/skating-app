@@ -9,6 +9,7 @@ import {
   type PostCardData,
   thresholdLabel,
   type WeatherDiscoveryFilter,
+  waterBodyDisplayName,
 } from '@skating/core';
 
 import type { LatestFilter } from '@/lib/analytics';
@@ -262,8 +263,8 @@ export function groupWanted(rows: readonly OpenBountyRow[], limit: number): Want
       groups.set(key, {
         key,
         bountyId: row._id,
-        place: row.subAreaName ?? row.waterBodyName,
-        lake: row.subAreaName !== undefined ? row.waterBodyName : null,
+        place: row.subAreaName ?? waterBodyDisplayName(row.waterBodyName),
+        lake: row.subAreaName !== undefined ? waterBodyDisplayName(row.waterBodyName) : null,
         count: 1,
         firstAsker: row.requester,
         expiresAt: row.expiresAt,

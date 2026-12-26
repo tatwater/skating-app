@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faBullseyeArrow, faPlus } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { isLeaving, SKATE_QUALITY_LABELS } from '@skating/core';
+import { isLeaving, SKATE_QUALITY_LABELS, waterBodyDisplayName } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
@@ -10,7 +10,9 @@ import { useMemo, useState } from 'react';
 import { accidentMarkOf } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { expiryLabel } from '../../BountyList';
 import {
   AlertDialog,
@@ -26,6 +28,7 @@ import {
   AlertDialogTrigger,
 } from '../../kit/alert-dialog';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
 import { panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
@@ -34,6 +37,7 @@ import { thinIceMark } from '../thinIce/thinIceWords';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { cardFit } from './panelPhoneFit';
 import { whenLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { PANEL_LOADING_SPEC } from './ReportPanel';
@@ -98,15 +102,27 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   );
   const create = useAction(api.bounties.create);
   const [asking, setAsking] = useState(false);
-  const [askError, setAskError] = useState<string | null>(null);
 
-  const spec = useMemo(
-    () =>
-      bodyId === undefined
-        ? PANEL_LOADING_SPEC
-        : panelMapSpec(bodyId, subAreaId !== undefined ? { subAreaId } : {}),
-    [bodyId, subAreaId],
+  // A phone frames the lake again for the card (`panelPhoneFit`), so it needs the lake's box.
+  const phone = useIsPhone();
+  const body = useQuery(
+    api.waterBodies.get,
+    phone && bodyId !== undefined ? { waterBodyId: bodyId } : 'skip',
   );
+  const bodyBbox = body?.available ? body.body.bbox : undefined;
+  const spec = useMemo(() => {
+    if (bodyId === undefined) return PANEL_LOADING_SPEC;
+    // `null` holds the camera until the box is in, or it would fly there twice.
+    const fit = !phone
+      ? undefined
+      : body === undefined
+        ? null
+        : cardFit(`bounty:${bountyId}`, bodyBbox);
+    return panelMapSpec(bodyId, {
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+      ...(fit !== undefined ? { fit } : {}),
+    });
+  }, [bodyId, subAreaId, phone, bountyId, body, bodyBbox]);
   useMapSpec(spec);
   usePanelViewed('bounty_viewed', bountyId);
   const lake = useMemo(
@@ -142,7 +158,8 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const isOpen = detail.status === 'open';
   const leaving = isLeaving(me);
   const subAreaName = detail.subArea?.name ?? null;
-  const target = subAreaName ?? detail.waterBody?.name ?? 'Bounty';
+  const lakeName = detail.waterBody ? waterBodyDisplayName(detail.waterBody.name) : null;
+  const target = subAreaName ?? lakeName ?? 'Bounty';
   const requester: BountyWanter = {
     displayName: detail.requester.displayName,
     ...(detail.requester.profileImageUrl !== undefined
@@ -171,8 +188,8 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     wanters,
     scope:
       subAreaName !== null
-        ? `${subAreaName}, in ${detail.waterBody?.name ?? 'this lake'}`
-        : `Any part of ${detail.waterBody?.name ?? 'this lake'}`,
+        ? `${subAreaName}, in ${lakeName ?? 'this lake'}`
+        : `Any part of ${lakeName ?? 'this lake'}`,
     candidates: detail.fulfillingReports.map((r) => ({
       reportId: r._id,
       authorName: r.authorName,
@@ -187,12 +204,13 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const ask = async () => {
     if (bodyId === undefined) return;
     setAsking(true);
-    setAskError(null);
     try {
       await create({ waterBodyId: bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) });
       analytics.capture('bounty_posted', { scoped_to_sub_area: subAreaId !== undefined });
     } catch (err) {
-      setAskError(writeError(err, 'Not sent. Check your connection and try again.'));
+      if (!toastServerRefusal(err)) {
+        toast({ title: 'Not sent. Check your connection and try again.', tone: 'bad' });
+      }
     } finally {
       setAsking(false);
     }
@@ -203,53 +221,17 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     foot = <CancelBounty bountyId={bountyId} />;
   } else if (isOpen && me && !leaving && bodyId !== undefined) {
     foot = (
-      <>
-        <Button
-          variant="primary"
-          size="sm"
-          data-attr="bounty-add-report"
-          className={INK_PRIMARY}
-          onClick={() =>
-            void navigate({
-              to: '/bounty/$id',
-              params: { id: bountyId },
-              search: (prev) => ({ ...prev, post: 'new', postBody: bodyId }),
-            })
-          }
-        >
-          <FontAwesomeIcon icon={faPlus} aria-hidden="true" className="h-[0.8125rem]" />
-          Add a report
-        </Button>
-        {!alreadyWants && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  size="sm"
-                  data-attr="bounty-want-too"
-                  loading={asking}
-                  onClick={() => void ask()}
-                />
-              }
-            >
-              <FontAwesomeIcon
-                icon={faBullseyeArrow}
-                aria-hidden="true"
-                className="h-[0.8125rem]"
-              />
-              I want this too
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              Adds you to the people who want a report here
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {askError !== null && (
-          <span role="alert" className="min-w-0 truncate text-assist text-bad">
-            {askError}
-          </span>
-        )}
-      </>
+      <BountyAnswers
+        onAdd={() =>
+          void navigate({
+            to: '/bounty/$id',
+            params: { id: bountyId },
+            search: (prev) => ({ ...prev, post: 'new', postBody: bodyId }),
+          })
+        }
+        {...(alreadyWants ? {} : { onWant: () => void ask() })}
+        asking={asking}
+      />
     );
   }
 
@@ -282,8 +264,52 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   );
 }
 
+/**
+ * What anyone else can do about a bounty: answer it, or ask too. The narrowest foot (`CARD_FOOT`)
+ * drops both icons, so the two stay on one line there.
+ */
+export function BountyAnswers({
+  onAdd,
+  onWant,
+  asking = false,
+}: {
+  onAdd: () => void;
+  /** Absent once they've asked. */
+  onWant?: () => void;
+  asking?: boolean;
+}) {
+  const icon = 'h-[0.8125rem] @max-[20rem]/card-foot:hidden';
+  return (
+    <>
+      <Button
+        variant="primary"
+        size="sm"
+        data-attr="bounty-add-report"
+        className={INK_PRIMARY}
+        onClick={onAdd}
+      >
+        <FontAwesomeIcon icon={faPlus} aria-hidden="true" className={icon} />
+        Add a report
+      </Button>
+      {onWant !== undefined && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button size="sm" data-attr="bounty-want-too" loading={asking} onClick={onWant} />
+            }
+          >
+            <FontAwesomeIcon icon={faBullseyeArrow} aria-hidden="true" className={icon} />I want
+            this too
+          </TooltipTrigger>
+          <TooltipContent side="top">Adds you to the people who want a report here</TooltipContent>
+        </Tooltip>
+      )}
+    </>
+  );
+}
+
 /** Cancel is the requester's, and it takes the ask away: it asks first, and arms red (Review 2). */
-function CancelBounty({ bountyId }: { bountyId: string }) {
+export function CancelBounty({ bountyId }: { bountyId: string }) {
   const cancel = useMutation(api.bounties.cancel);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

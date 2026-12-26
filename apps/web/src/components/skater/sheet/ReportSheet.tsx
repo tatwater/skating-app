@@ -4,6 +4,8 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   DELETE_WITH_PINS_WORDS,
+  type DraftPhoto,
+  findPhoto,
   isMinor,
   type PostSheet,
   postCreateSent,
@@ -16,13 +18,13 @@ import {
   type SheetReport,
   sectionsFilled,
   sheetThinIce,
+  unassignedPhotos,
   updateReport,
 } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
@@ -43,7 +45,7 @@ import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
 import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
 import { sheetCandidates } from '@/lib/sheetCandidates';
-import { addSheetPhoto } from '@/lib/sheetPhotos';
+import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
   dismissSheetPhotosLost,
@@ -59,21 +61,26 @@ import {
   useSheetResend,
 } from '@/lib/sheetStore';
 import { useConnection } from '@/lib/useConnection';
-import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
 import { graveReport } from './accidentModel';
-import { ConsoleModeProvider } from './ConsoleMode';
+import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { endFromPhotos, guessedEndMs } from './endGuess';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
+import { LeaveQuestion, portalInto } from './LeaveQuestion';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
+import { PlacingFrame } from './PlacingFrame';
+import { dayKey } from './photoSort';
 import { ReportPanels } from './ReportPanels';
 import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
+import { SHEET_COLUMN } from './sheetFrame';
+import { useSheetPhone } from './sheetLayout';
 import {
   defaultFold,
   gapsFor,
@@ -86,9 +93,11 @@ import {
   removeLake,
   savedState,
   setReportBody,
+  withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
 import { useAccidentSpot } from './useAccidentSpot';
+import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -124,8 +133,8 @@ const SENT_COPY =
  * (`postSheet`, `flushPost`, `sendSheet`) — the same sheet the phone draws; this is the composition.
  */
 export function ReportSheet(props: SheetProps) {
-  // Phone (row 9): the instrument is a summary strip, which takes no mode.
-  const phone = useIsPhone();
+  // Phone (row 9): the instrument is a summary strip, and a question opens the map over the sheet.
+  const phone = useSheetPhone();
   return (
     <ConsoleModeProvider instrument={!phone}>
       <Sheet {...props} />
@@ -158,8 +167,11 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   // The sheet is a viewer, a layer above an ordinary dialog: its own questions open inside it, or
   // they open unseen behind it (Cancel looked dead).
   const container = useSheetContainer();
-  // Phone (row 9): one column, the instrument as its summary strip — no second map instance.
-  const phone = useIsPhone();
+  // Phone (row 9): one column, the instrument as its summary strip; its map opens over the sheet
+  // while a question is asked on it (`PlacingFrame`).
+  const phone = useSheetPhone();
+  const { mode, setMode } = useConsoleMode();
+  const { anotherReport } = useSheetSlots();
 
   const [activeId, setActiveId] = useState(post.reports[0]?.id ?? '');
   const spot = useAccidentSpot(post);
@@ -197,15 +209,34 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
+  // Any photo can be placed from any tab, and its spot is filed with the report it is on: the lake
+  // to press is that report's, or the pin lands on a lake the photo was never taken at. Read from the
+  // sheet rather than the mode, since the photo can change reports while the question is open.
+  const placing = mode?.kind === 'place' ? mode : null;
+  const placingId =
+    placing === null ? undefined : (findPhoto(post, placing.photoId)?.reportId ?? placing.reportId);
+  const placed = post.reports.find((r) => r.id === placingId && r.id !== active?.id);
+  const placedBody = useSheetBody(placed?.sheet.waterBodyId);
   const lakeIds = useMemo(
     () =>
       [...new Set(post.reports.flatMap((r) => r.sheet.waterBodyId ?? []))] as Id<'waterBodies'>[],
     [post.reports],
   );
+  const lakeReads = useLakeReads(lakeIds);
+  // An address or a stored draft can name a lake that isn't one: ask again, rather than draw nothing.
+  // Not quiet: the Post isn't what they pressed *Post* on anymore, so it doesn't resend itself.
+  useEffect(() => {
+    if (editing) return;
+    for (const id of lakeIds) {
+      if (isNoLake(lakeReads[id], post.dirty)) updateSheet((p) => withoutNoLake(p, id));
+    }
+  }, [editing, lakeIds, lakeReads, post.dirty]);
   const shareDay = useShareDay();
   const shareOffer = useQuery(
     api.groupShares.sheetOffer,
-    !editing && lakeIds.length > 0 ? { waterBodyIds: lakeIds, day: shareDay } : 'skip',
+    !editing && lakeIds.length > 0 && lakeIds.every((id) => isLake(lakeReads[id]))
+      ? { waterBodyIds: lakeIds, day: shareDay }
+      : 'skip',
   );
   const sharing = !editing && sheetShares(shareOffer, shareTicked);
   shareRef.current = sharing;
@@ -236,14 +267,28 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
     }
   }, [post.reports]);
 
-  // The photo pool re-runs its rules when a lake's outline arrives (A10-7). Quiet: the sheet's doing.
+  // The photo pool re-runs its rules when a lake's outline arrives (A10-7), or the sheet guesses when
+  // a Report ended: photos with no place join it by their time. Quiet: the sheet's doing.
+  const guesses = post.reports.map(guessedEndMs).join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new guess is a reason to run it again; the update reads the sheet as it stands.
   useEffect(() => {
     if (!post.photos || post.photos.length === 0) return;
     updateSheet((p) => reassignPool(p, sheetCandidates(p, outlines)), {
       quiet: true,
     });
-  }, [outlines, post.photos]);
+  }, [outlines, post.photos, guesses]);
   usePlaceAlongTracks(post.reports);
+
+  // One long column on a phone: a lake picked at its foot, or another lake's tab, starts at the top,
+  // where its name is, not wherever the last one was scrolled to.
+  const column = useRef<HTMLDivElement>(null);
+  const showing = `${active?.id}:${active?.sheet.waterBodyId}`;
+  const shown = useRef(showing);
+  useEffect(() => {
+    if (shown.current === showing) return;
+    shown.current = showing;
+    if (phone && column.current !== null) column.current.scrollTop = 0;
+  }, [showing, phone]);
 
   const sender =
     (now: number): SheetSender =>
@@ -375,6 +420,7 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
     }
   };
 
+  const dayZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const canPin = profile?.canPostHazards !== false;
   if (!active) return null;
@@ -382,15 +428,34 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
+  /**
+   * *Change*, on the one lake. A report nobody has touched has no answers to lose (it was opened from
+   * the lake's page), so it goes straight to *Quick start*, and is still untouched there.
+   */
+  const changeLake = (report: SheetReport) => {
+    if (post.dirty) return setRemoving(report);
+    updateSheet((p) => ({
+      ...removeLake(p, report.id, Date.now(), () => crypto.randomUUID()),
+      dirty: false,
+    }));
+    // The button pressed is gone with the strip: on to the search, which is what comes next.
+    requestAnimationFrame(() =>
+      column.current
+        ?.querySelector<HTMLElement>('[data-attr="which-lake-search"]')
+        ?.focus({ preventScroll: true }),
+    );
+  };
   const offlineCreate = !online && !editing;
 
   return (
     <div
       data-slot="report-sheet"
       data-posting={posting ? '' : undefined}
+      data-phone={phone ? '' : undefined}
       className="flex size-full min-h-0 flex-col"
     >
       <SheetTop
+        phone={phone}
         ordered={ordered}
         activeId={active.id}
         refusals={refusals}
@@ -407,12 +472,18 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
           keep reading reports in the meantime.
         </p>
       ) : (
-        <div className="flex min-h-0 flex-1 max-md:flex-col max-md:overflow-y-auto">
-          {waitingForLake ? (
+        <div
+          ref={column}
+          data-slot="sheet-column"
+          // The foot is stuck over the column's end: a field scrolled to must clear it.
+          className={SHEET_COLUMN}
+        >
+          {waitingForLake && (phone || placed === undefined) ? (
             <WhichLake
               ordinal={ordinal}
               reportId={active.id}
               photosBusy={photosBusy}
+              photosAdded={[...active.photos, ...unassignedPhotos(post)]}
               onPhotos={(files) => void addPhotosFromCards(files)}
             />
           ) : phone ? (
@@ -421,22 +492,25 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
               report={active}
               body={body}
               inert={posting || sent}
-              {...(!editing && ordered.length === 1 ? { onChange: () => setRemoving(active) } : {})}
+              {...(!editing && ordered.length === 1 ? { onChange: () => changeLake(active) } : {})}
             />
           ) : (
             <InstrumentPane
-              key={active.id}
-              report={active}
+              key={placed?.id ?? active.id}
+              report={placed ?? active}
               ordered={ordered}
-              body={body}
+              body={placed === undefined ? body : placedBody}
+              elsewhere={
+                placed !== undefined && placed.sheet.waterBodyId !== active.sheet.waterBodyId
+              }
               inert={posting || sent}
             />
           )}
           <aside
             aria-label="Your report"
-            className="flex w-[29.25rem] shrink-0 flex-col min-h-0 max-md:min-h-fit max-md:w-full max-md:flex-1"
+            className="flex w-[29.25rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
-            <div className="flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) max-md:overflow-visible max-md:px-(--space-4)">
+            <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
               <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
               <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
               <div
@@ -456,6 +530,10 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
                     editing={editing}
+                    photoEnd={endFromPhotos(post, active, {
+                      now: Date.now(),
+                      dayOf: (ms) => dayKey(ms, dayZone),
+                    })}
                     accident={{
                       spot,
                       canPin,
@@ -464,6 +542,15 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                   />
                 </div>
               </div>
+              {phone && !editing && ordered.length === 1 && !waitingForLake ? (
+                <div inert={posting} className={cn('pt-(--space-2)', posting && 'opacity-50')}>
+                  {anotherReport?.({
+                    activeReportId: active.id,
+                    onAdded: setActiveId,
+                    variant: 'button',
+                  })}
+                </div>
+              ) : null}
               <div className="h-9 shrink-0" />
             </div>
             {!editing && sheetOffers(shareOffer) && (
@@ -480,8 +567,11 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                 ? {
                     meter: (
                       <span className="flex items-center gap-(--space-2_5)">
-                        <SectionMeter answered={sectionsFilled(active.sheet)} needed={0} />
-                        <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
+                        <SectionMeter
+                          answered={sectionsFilled(active.sheet)}
+                          needed={gapsFor(refusals, active.id).size}
+                        />
+                        <span className="font-(family-name:--family-mono) text-mono-sm leading-none whitespace-nowrap text-fg2">
                           {sectionsFilled(active.sheet)} of 10
                         </span>
                       </span>
@@ -489,6 +579,7 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                   }
                 : {})}
               editing={editing}
+              unchanged={editing && !post.dirty}
               sharing={sharing}
               sent={sent}
               posting={posting}
@@ -555,6 +646,14 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
           }}
         />
       ) : null}
+      {phone && mode !== null ? (
+        <PlacingFrame
+          mode={mode}
+          report={placed ?? active}
+          container={container}
+          onClose={() => setMode(null)}
+        />
+      ) : null}
       {spotFor !== undefined ? (
         <AccidentSpotFrame
           report={spotFor}
@@ -567,6 +666,7 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
 
       <LeaveDialog
         open={discarding}
+        editing={editing}
         sent={sent}
         pinsOut={pinsOut}
         container={container}
@@ -581,17 +681,13 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
 }
 
 /**
- * Where the sheet's own questions open: inside its frame when there is one. Never a `null` container
- * — Base UI reads that as "not mounted yet" and draws nothing.
- */
-const portalInto = (container: HTMLElement | null | undefined) => (container ? { container } : {});
-
-/**
  * 5.31: *Leave without posting?* — Leave or Keep writing. Shared by Cancel and by the host's blocker
- * (Back, a link) when leaving would lose the draft.
+ * (Back, a link) when leaving would lose the draft. An edit was posted long ago: what it can lose is
+ * its changes, and it says the report itself is untouched.
  */
 export function LeaveDialog({
   open,
+  editing = false,
   sent,
   pinsOut = false,
   container,
@@ -599,6 +695,7 @@ export function LeaveDialog({
   onLeave,
 }: {
   open: boolean;
+  editing?: boolean;
   sent: boolean;
   /** A failed send put this post's open water or thin ice on the map already (B07). */
   pinsOut?: boolean;
@@ -607,39 +704,33 @@ export function LeaveDialog({
   onKeep: () => void;
   onLeave: () => void;
 }) {
+  const leave = editing ? 'Leave without saving' : 'Leave without posting';
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !next && onKeep()}>
-      {/* On top: the host asks it over whatever is up, a hazard stacked on the sheet included. */}
-      <AlertDialogContent data-slot="leave-dialog" layer="top" {...portalInto(container)}>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {sent ? 'Leave without finding out?' : 'Leave without posting?'}
-          </AlertDialogTitle>
-        </AlertDialogHeader>
-        <AlertDialogBody>
-          <p className="m-0 text-row text-fg1">
-            {sent
-              ? 'This post may already be up. Check your profile before posting it again.'
-              : 'What you wrote here will be gone.'}
-          </p>
-          {pinsOut ? <p className="m-0 mt-2 text-row text-fg1">{DELETE_WITH_PINS_WORDS}</p> : null}
-        </AlertDialogBody>
-        <AlertDialogFooter>
-          <AlertDialogAction data-attr="leave-confirm" onClick={onLeave}>
-            Leave without posting
-          </AlertDialogAction>
-          <AlertDialogCancel data-attr="leave-keep" className={INK_PRIMARY}>
-            Keep writing
-          </AlertDialogCancel>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <LeaveQuestion
+      open={open}
+      title={sent ? 'Leave without finding out?' : `${leave}?`}
+      leave={leave}
+      container={container}
+      onKeep={onKeep}
+      onLeave={onLeave}
+    >
+      <p className="m-0 text-row text-fg1">
+        {sent
+          ? 'This post may already be up. Check your profile before posting it again.'
+          : editing
+            ? 'Your changes will be gone. The report stays as it was.'
+            : 'What you wrote here will be gone.'}
+      </p>
+      {pinsOut ? <p className="m-0 mt-2 text-row text-fg1">{DELETE_WITH_PINS_WORDS}</p> : null}
+    </LeaveQuestion>
   );
 }
 
 // ── The top: kicker, a tab per Report, the status, Close ────────────────────────────────────────
 
-function SheetTop({
+/** Exported for the phone's stories: which row holds what is only true in a browser. */
+export function SheetTop({
+  phone,
   ordered,
   activeId,
   refusals,
@@ -650,6 +741,7 @@ function SheetTop({
   onRemove,
   onClose,
 }: {
+  phone: boolean;
   ordered: readonly SheetReport[];
   activeId: string;
   refusals: readonly ReportRefusal[];
@@ -662,72 +754,126 @@ function SheetTop({
 }) {
   const { anotherReport } = useSheetSlots();
   const many = ordered.length > 1;
-  return (
+  const row = useRef<HTMLDivElement>(null);
+  // More lakes than a phone's row holds: the open one is brought into it, and again as its tab grows
+  // (a time set, its lake picked).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `ordered` is what the tabs draw.
+  useEffect(() => {
+    if (!phone) return;
+    row.current
+      ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [phone, activeId, ordered]);
+  const tabs = (
     <div
-      data-slot="sheet-top"
-      className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) max-md:grid max-md:h-auto max-md:grid-cols-[minmax(0,1fr)_auto] max-md:pl-(--space-4)"
+      ref={row}
+      role="tablist"
+      aria-label="The lakes in this post"
+      inert={inert}
+      className={cn(
+        // Narrower than a laptop, the tabs give way before Close does.
+        'flex items-stretch max-lg:min-w-0 max-lg:overflow-x-auto in-data-phone:min-w-0 in-data-phone:flex-1 in-data-phone:overflow-x-auto',
+        inert && 'opacity-50',
+      )}
     >
-      <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase max-md:col-start-1 max-md:row-start-1">
-        {editing ? 'Editing a post' : 'New report'}
-      </span>
-      <div
-        role="tablist"
-        aria-label="The lakes in this post"
-        inert={inert}
-        className={cn(
-          'flex items-stretch',
-          // Phone: the lakes' tabs take a row of their own (one lake is named in the strip below).
-          'max-md:col-start-1 max-md:row-start-2 max-md:-ml-(--space-4) max-md:h-12 max-md:overflow-x-auto max-md:border-0 max-md:border-t max-md:border-solid max-md:border-line',
-          !many && 'max-md:hidden',
-          inert && 'opacity-50',
-        )}
-      >
-        {ordered.map((report, i) => (
-          <ReportTab
-            key={report.id}
-            report={report}
-            n={many ? i + 1 : null}
-            full={report.id === activeId || ordered.length < 3}
-            selected={report.id === activeId}
-            needed={gapsFor(refusals, report.id).size}
-            removable={!editing && (many || report.sheet.waterBodyId !== undefined)}
-            onSelect={() => onSelect(report.id)}
-            onRemove={() => onRemove(report)}
-          />
-        ))}
+      {ordered.map((report, i) => (
+        <ReportTab
+          key={report.id}
+          report={report}
+          n={many ? i + 1 : null}
+          full={report.id === activeId || ordered.length < 3}
+          // A phone's foot draws the open lake's cells; the tabs keep their names.
+          meter={!phone}
+          selected={report.id === activeId}
+          needed={gapsFor(refusals, report.id).size}
+          removable={!editing && (many || report.sheet.waterBodyId !== undefined)}
+          onSelect={() => onSelect(report.id)}
+          onRemove={() => onRemove(report)}
+        />
+      ))}
+    </div>
+  );
+  const another =
+    !editing && anotherReport !== undefined ? (
+      <div inert={inert} className={cn('flex shrink-0 items-stretch', inert && 'opacity-50')}>
+        {anotherReport({
+          activeReportId: activeId,
+          onAdded: onSelect,
+          ...(phone ? { variant: 'icon' as const } : {}),
+        })}
       </div>
-      {!editing && anotherReport !== undefined ? (
+    ) : null;
+  return (
+    <>
+      <div
+        data-slot="sheet-top"
+        className="flex h-13 shrink-0 items-stretch border-0 border-b border-solid border-line pl-(--space-5_5) in-data-phone:pl-(--space-4)"
+      >
+        <span className="mr-(--space-5_5) self-center text-kick leading-none font-medium tracking-head text-fg2 uppercase in-data-phone:mr-(--space-3) in-data-phone:shrink-0">
+          {editing ? 'Editing a post' : 'New report'}
+        </span>
+        {phone ? null : (
+          <>
+            {tabs}
+            {another}
+          </>
+        )}
+        <div className="ml-auto flex items-center gap-(--space-4) max-lg:not-in-data-phone:shrink-0 in-data-phone:min-w-0 pr-(--space-3_5) in-data-phone:gap-(--space-3)">
+          <span
+            data-slot="sheet-saved"
+            className={cn(
+              'inline-flex items-center gap-(--space-2) in-data-phone:min-w-0 font-(family-name:--family-mono) text-mono-sm',
+              saved.tone === 'warn' ? 'text-warn' : 'text-fg2',
+            )}
+          >
+            {phone && saved.short === null ? null : (
+              <StatusSquare
+                state={
+                  saved.tone === 'hollow' ? 'empty' : saved.tone === 'warn' ? 'needed' : 'filled'
+                }
+              />
+            )}
+            {phone ? (
+              <>
+                <span className="sr-only">{saved.text}</span>
+                {saved.short !== null ? (
+                  <span aria-hidden="true" className="truncate">
+                    {saved.short}
+                  </span>
+                ) : null}
+              </>
+            ) : saved.short === null ? (
+              saved.text
+            ) : (
+              // On a tablet held up, the line in full pushed Close off the edge.
+              <>
+                <span className="max-lg:sr-only">{saved.text}</span>
+                <span aria-hidden="true" className="whitespace-nowrap lg:hidden">
+                  {saved.short}
+                </span>
+              </>
+            )}
+          </span>
+          <Button size="sm" data-attr="sheet-close" onClick={onClose}>
+            Close
+            <Kbd variant="dim" aria-hidden="true" className="in-data-phone:hidden">
+              Esc
+            </Kbd>
+          </Button>
+        </div>
+      </div>
+      {/* Phone: with more than one lake the tabs take a row of their own, the plus held at its end;
+          one lake is named in the strip below, and *Another report* waits under the questions. */}
+      {phone && many ? (
         <div
-          inert={inert}
-          className={cn(
-            'flex items-stretch max-md:col-start-2 max-md:row-start-2 max-md:h-12',
-            inert && 'opacity-50',
-          )}
+          data-slot="sheet-tabs"
+          className="flex h-12 shrink-0 items-stretch border-0 border-b border-solid border-line"
         >
-          {anotherReport({ activeReportId: activeId, onAdded: onSelect })}
+          {tabs}
+          {another}
         </div>
       ) : null}
-      <div className="ml-auto flex items-center gap-(--space-4) pr-(--space-3_5) max-md:col-start-2 max-md:row-start-1 max-md:h-13 max-md:gap-(--space-3)">
-        <span
-          data-slot="sheet-saved"
-          className={cn(
-            'inline-flex items-center gap-(--space-2) font-(family-name:--family-mono) text-mono-sm',
-            saved.tone === 'warn' ? 'text-warn' : 'text-fg2',
-          )}
-        >
-          <StatusSquare
-            state={saved.tone === 'hollow' ? 'empty' : saved.tone === 'warn' ? 'needed' : 'filled'}
-          />
-          {saved.text}
-        </span>
-        <Button size="sm" data-attr="sheet-close" onClick={onClose}>
-          Close
-          <Kbd variant="dim" aria-hidden="true" className="max-md:hidden">
-            Esc
-          </Kbd>
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }
 
@@ -735,6 +881,7 @@ function ReportTab({
   report,
   n,
   full,
+  meter,
   selected,
   needed,
   removable,
@@ -744,6 +891,8 @@ function ReportTab({
   report: SheetReport;
   n: number | null;
   full: boolean;
+  /** Whether a full tab also draws its cells. */
+  meter: boolean;
   selected: boolean;
   needed: number;
   removable: boolean;
@@ -756,8 +905,9 @@ function ReportTab({
   const name = report.bodyName ?? 'Which lake?';
   return (
     <div
+      data-report={report.id}
       className={cn(
-        'relative flex items-center border-0 border-r border-solid border-line',
+        'relative flex items-center border-0 border-r border-solid border-line in-data-phone:shrink-0',
         selected &&
           'bg-panel after:absolute after:right-0 after:-bottom-px after:left-0 after:h-0.5 after:bg-fg',
       )}
@@ -768,7 +918,7 @@ function ReportTab({
         aria-selected={selected}
         data-attr="sheet-tab"
         onClick={onSelect}
-        className="flex h-full cursor-pointer items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left outline-none focus-visible:shadow-focus"
+        className="flex h-full cursor-pointer items-center gap-(--space-3) border-0 bg-transparent px-(--space-4_5) text-left outline-none focus-visible:shadow-focus in-data-phone:whitespace-nowrap in-data-phone:px-(--space-4)"
       >
         {n !== null ? (
           <span className="flex size-4.5 items-center justify-center bg-fg1 font-(family-name:--family-mono) text-[0.625rem] text-bg">
@@ -784,7 +934,7 @@ function ReportTab({
             {clock(end)}
           </span>
         ) : null}
-        {full ? <SectionMeter answered={answered} needed={needed} /> : null}
+        {full && meter ? <SectionMeter answered={answered} needed={needed} /> : null}
         {needed > 0 ? <span className="sr-only">, needs answers</span> : null}
       </button>
       {removable && selected ? (
@@ -793,7 +943,7 @@ function ReportTab({
           aria-label={`Remove ${name} from the report`}
           data-attr="sheet-tab-remove"
           onClick={onRemove}
-          className="mr-(--space-3) flex size-5 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"
+          className="mr-(--space-3) flex size-5 in-data-phone:mr-(--space-1) in-data-phone:size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"
         >
           <FontAwesomeIcon icon={faXmark} />
         </button>
@@ -829,11 +979,14 @@ function WhichLake({
   ordinal,
   reportId,
   photosBusy,
+  photosAdded,
   onPhotos,
 }: {
   ordinal: number;
   reportId: string;
   photosBusy: boolean;
+  /** This Report's photos and the ones on none yet: both are waiting for the lake asked for here. */
+  photosAdded: readonly DraftPhoto[];
   onPhotos: (files: File[]) => void;
 }) {
   const gpxEnabled = useFeatureFlag('gpx-import', false);
@@ -845,7 +998,7 @@ function WhichLake({
     <section
       aria-labelledby={headingId}
       // On a phone the sheet is one scrolling column: the cards keep their height above the words.
-      className="flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line max-md:flex-none"
+      className="flex min-h-0 min-w-0 flex-1 flex-col border-0 border-r border-solid border-line in-data-phone:flex-none"
     >
       <WhichLakeCards
         headingId={headingId}
@@ -855,6 +1008,7 @@ function WhichLake({
           ? { gpx: (lead) => gpxImport({ reportId, onImported: () => {}, lead }) }
           : {})}
         photosBusy={photosBusy}
+        photosAdded={photosAdded.map(({ id }) => ({ id, preview: sheetPhotoPreview(id) }))}
         onPhotos={onPhotos}
         {...(googlePhotos !== undefined
           ? {
@@ -949,9 +1103,11 @@ function Notice({
   );
 }
 
-function SheetFoot({
+/** Exported for the phone's stories, as the top is. */
+export function SheetFoot({
   meter,
   editing,
+  unchanged = false,
   sharing,
   sent,
   posting,
@@ -963,6 +1119,8 @@ function SheetFoot({
   /** Phone (row 9): the ten cells and "N of 10", where the desktop draws them on the lake's tab. */
   meter?: ReactNode;
   editing: boolean;
+  /** An edit nobody has changed yet: there is nothing to save. */
+  unchanged?: boolean;
   /** "Also share" ticked: *Post* reads *Post and share*. */
   sharing: boolean;
   sent: boolean;
@@ -986,39 +1144,63 @@ function SheetFoot({
   const line =
     message ??
     (offline ? 'Your draft is saved on this device. Post once you’re back online.' : null);
+  const says =
+    line !== null ? (
+      <span
+        role={message !== null ? 'alert' : 'status'}
+        data-slot="sheet-foot-message"
+        className={cn(
+          'flex min-w-0 flex-1 items-start gap-(--space-2) text-assist leading-body [text-wrap:pretty]',
+          message !== null ? 'text-warn' : 'text-fg2',
+        )}
+      >
+        {line}
+      </span>
+    ) : null;
+  const cancel = (
+    <Button data-attr="sheet-cancel" disabled={posting} onClick={onCancel}>
+      Cancel
+    </Button>
+  );
+  const post = (
+    <Button
+      variant="primary"
+      data-attr="sheet-post"
+      className={cn('min-w-35 in-data-phone:flex-1', INK_PRIMARY)}
+      loading={posting}
+      disabled={offline || unchanged}
+      onClick={onPost}
+    >
+      {label}
+    </Button>
+  );
+  if (meter !== undefined) {
+    return (
+      <div
+        data-slot="sheet-foot"
+        // What it says, then the buttons across the foot. It wraps by itself: two rows on a phone
+        // held up, one on a phone on its side, where height is what's short.
+        className="sticky bottom-0 z-(--z-raised) flex shrink-0 flex-wrap items-center gap-x-(--space-4) gap-y-(--space-2) border-0 border-t border-solid border-line bg-bg px-(--space-4) pt-(--space-2_5) pb-[max(var(--space-3_5),env(safe-area-inset-bottom))]"
+      >
+        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-(--space-1)">
+          <span data-slot="sheet-foot-meter">{meter}</span>
+          {says}
+        </div>
+        <div className="flex min-w-0 flex-1 basis-60 items-center gap-(--space-3)">
+          {cancel}
+          {post}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       data-slot="sheet-foot"
-      className="flex shrink-0 items-center gap-(--space-3) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5) max-md:sticky max-md:bottom-0 max-md:bg-bg max-md:px-(--space-4) max-md:pb-(--space-5_5)"
+      className="flex shrink-0 items-center gap-(--space-3) border-0 border-t border-solid border-line px-(--space-6) py-(--space-3_5)"
     >
-      {meter !== undefined && <span data-slot="sheet-foot-meter">{meter}</span>}
-      <Button data-attr="sheet-cancel" disabled={posting} onClick={onCancel}>
-        Cancel
-      </Button>
-      {line !== null ? (
-        <span
-          role={message !== null ? 'alert' : 'status'}
-          data-slot="sheet-foot-message"
-          className={cn(
-            'flex min-w-0 flex-1 items-start gap-(--space-2) text-assist leading-body [text-wrap:pretty]',
-            message !== null ? 'text-warn' : 'text-fg2',
-          )}
-        >
-          {line}
-        </span>
-      ) : (
-        <span className="flex-1" />
-      )}
-      <Button
-        variant="primary"
-        data-attr="sheet-post"
-        className={cn('min-w-35', INK_PRIMARY)}
-        loading={posting}
-        disabled={offline}
-        onClick={onPost}
-      >
-        {label}
-      </Button>
+      {cancel}
+      {says ?? <span className="flex-1" />}
+      {post}
     </div>
   );
 }

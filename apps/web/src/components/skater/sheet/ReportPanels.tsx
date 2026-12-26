@@ -86,6 +86,7 @@ export function ReportPanels({
   gaps,
   editing,
   accident,
+  photoEnd,
 }: {
   report: SheetReport;
   /** The Report's lake, read once by the console and handed down (one body, one subscription set). */
@@ -94,16 +95,20 @@ export function ReportPanels({
   editing: boolean;
   /** What the accident section needs from the sheet around it (D503). */
   accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin'>;
+  photoEnd?: SectionProps['photoEnd'];
 }) {
   const timeZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const id = report.id;
   const dispatch = useCallback(
-    (action: SheetAction, opts?: DispatchOpts) =>
+    (action: SheetAction, asked?: DispatchOpts) => {
+      // Opening a question to look at it writes nothing, so leaving afterward loses nothing.
+      const opts = action.type === 'setCollapsed' ? { quiet: true } : asked;
       updateSheet(
         (post) =>
           updateReport(post, id, (r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }), opts),
         opts,
-      ),
+      );
+    },
     [id],
   );
   const setReport = useCallback(
@@ -127,7 +132,7 @@ export function ReportPanels({
         {...accident}
       />
       <ObservedFromPanel {...props} />
-      <EndTimePanel {...props} />
+      <EndTimePanel {...props} photoEnd={photoEnd} />
       <IceAndSurface {...props} />
       <Snow {...props} />
       <ThicknessPanel {...props} />
@@ -392,7 +397,7 @@ function FoldChip({ open, onClick }: { open: boolean; onClick: () => void }) {
       data-attr="sheet-ice-more"
       onClick={onClick}
       className={cn(
-        'inline-flex h-7.5 cursor-pointer items-center self-start rounded-control border border-dashed border-line2 bg-transparent px-(--space-2_5) text-row text-fg2 outline-none',
+        'inline-flex h-7.5 in-data-phone:h-10 pointer-coarse:h-10 cursor-pointer items-center self-start rounded-control border border-dashed border-line2 bg-transparent px-(--space-2_5) text-row text-fg2 outline-none',
         'transition-colors duration-(--duration-fast) ease-standard hover:bg-lift-08 focus-visible:shadow-focus',
       )}
     >

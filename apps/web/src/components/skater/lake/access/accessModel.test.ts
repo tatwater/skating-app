@@ -108,6 +108,9 @@ describe('putInCards', () => {
       label: 'Directions to the put-in',
     });
     expect(byId('dam').directions.tip).toMatch(/approximate/);
+    // Said on the card too, where there's no hover for the tip.
+    expect(byId('dam').directions.approximate).toBe(true);
+    expect(byId('launch').directions.approximate).toBeUndefined();
   });
 
   it('names the maps app per platform, and an official spot is not approximate', () => {

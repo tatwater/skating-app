@@ -72,6 +72,11 @@ export interface AnotherReportSlotProps {
   activeReportId: string;
   /** A Report was added: the sheet opens its tab. */
   onAdded: (reportId: string) => void;
+  /**
+   * How its button draws: `tab` — the last of the lakes' tabs; on a phone `icon`, a plus held at the
+   * end of their row, or `button`, under the questions of a post that has one lake and so no row.
+   */
+  variant?: 'tab' | 'icon' | 'button';
 }
 
 export interface SheetSlots {

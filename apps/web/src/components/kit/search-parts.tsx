@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
-import { Kbd } from './kbd';
+import { Kbd, KbdHint } from './kbd';
 
 /**
  * What a grouped search list shares, whichever surface draws it — the skater's search plate and
@@ -13,7 +13,7 @@ import { Kbd } from './kbd';
  * list's own.
  *
  * - **`FootKey`** — a foot's key hint: one dim cap per key, then what it does. The words are the
- *   caller's, in the caller's case.
+ *   caller's, in the caller's case. Gone on a touch screen, which has no keys to press.
  * - **`SearchGroupLabel`** — a group's kicker inside Base UI's Autocomplete. Two looks: `plate`
  *   (the search plate's 30 px row) and `palette` (the palette's padded kicker); either can end in
  *   a count (` · 12`, when the group shows only some) and a hairline run to the edge.
@@ -33,17 +33,14 @@ type FootKeyProps = {
 
 function FootKey({ keys, children }: FootKeyProps) {
   return (
-    <span
-      data-slot="foot-key"
-      className="inline-flex items-center gap-(--space-1_5) whitespace-nowrap"
-    >
+    <KbdHint data-slot="foot-key" className="whitespace-nowrap">
       {keys.map((k) => (
         <Kbd key={k} variant="dim" aria-hidden="true">
           {k}
         </Kbd>
       ))}
       {children}
-    </span>
+    </KbdHint>
   );
 }
 

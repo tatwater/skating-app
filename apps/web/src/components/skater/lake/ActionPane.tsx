@@ -1,9 +1,10 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft } from '@fortawesome/sharp-light-svg-icons';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, type Ref, useEffect, useRef } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
+import { cn } from '@/lib/utils';
 
 import type { LakeAct } from './lakeSearch';
 
@@ -15,6 +16,33 @@ export const LAKE_ACT_TITLES: Readonly<Record<LakeAct | 'request', string>> = {
   'access-problem': 'Report an access problem',
   request: 'Request a lake',
 };
+
+/** The way back out of an action: what's under it, by name. */
+export function BackButton({
+  backTo,
+  onBack,
+  ref,
+  className,
+}: {
+  backTo: string;
+  onBack: () => void;
+  ref?: Ref<HTMLButtonElement>;
+  className?: string;
+}) {
+  return (
+    <Button
+      ref={ref}
+      variant="bare"
+      size="sm"
+      data-attr="lake-action-back"
+      onClick={onBack}
+      className={cn('min-w-0 max-w-full max-md:min-h-11', className)}
+    >
+      <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-[0.9em]" />
+      <span className="truncate">Back to {backTo}</span>
+    </Button>
+  );
+}
 
 /**
  * An action over the lake's sidebar (`?act=`, row 3) — views stack, so it opens as an inset over
@@ -61,10 +89,7 @@ export function ActionPane({
       className="flex flex-col gap-(--space-4) border border-solid border-line2 bg-panel p-(--space-4)"
     >
       <div className="flex items-center gap-(--space-2)">
-        <Button ref={back} variant="bare" size="sm" data-attr="lake-action-back" onClick={onBack}>
-          <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-[0.9em]" />
-          Back to {backTo}
-        </Button>
+        <BackButton ref={back} backTo={backTo} onBack={onBack} />
         <Kbd className="ms-auto" aria-hidden="true">
           Esc
         </Kbd>

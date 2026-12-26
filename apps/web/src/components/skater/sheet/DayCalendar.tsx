@@ -54,6 +54,7 @@ export function DayCalendar({
         className={cn(
           'inline-flex h-6.5 cursor-pointer items-center gap-(--space-1_5) self-start rounded-control border border-solid border-line2 bg-transparent px-(--space-2) text-assist text-fg1 outline-none',
           'focus-visible:shadow-focus data-popup-open:bg-raise',
+          'in-data-phone:h-9 pointer-coarse:h-9',
         )}
       >
         {label}
@@ -104,6 +105,7 @@ export function DayCalendar({
                   'flex h-9 cursor-pointer flex-col items-center justify-center rounded-control border-0 bg-transparent font-(family-name:--family-mono) text-mono-sm text-fg1 outline-none',
                   'hover:bg-lift-08 focus-visible:shadow-focus',
                   'disabled:cursor-default disabled:text-fg-disabled disabled:hover:bg-transparent',
+                  'in-data-phone:h-10 pointer-coarse:h-10',
                   chosen && 'bg-inv-bg text-inv-fg hover:bg-inv-bg',
                 )}
               >
