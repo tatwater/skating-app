@@ -499,6 +499,73 @@ describe('hazards clip-to-body (Phase 09b)', () => {
   });
 });
 
+describe('a hazard is on its lake (D508)', () => {
+  /** `m` meters west of the lake's western shore. */
+  const west = (m: number, lat = 0.5) => [-m / 111_195, lat];
+
+  test('one that only reaches the water from the bank has its middle brought to the shore', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardId = await user.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { geometry: { type: 'Point', coordinates: west(30) } }),
+    );
+    const hazard = await t.run((ctx) => ctx.db.get(hazardId));
+    const middle = hazard?.geometry as unknown as { coordinates: [number, number] };
+    expect(middle.coordinates[0]).toBeCloseTo(0, 6);
+    // As big as it was said to be, and none of it shown on land.
+    expect(hazard?.radiusMeters).toBe(40);
+    expect(hazard?.bbox.minLng).toBeGreaterThanOrEqual(-1e-6);
+  });
+
+  test('one nowhere on the water is refused in words, whatever it was drawn as', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const file = (overrides: object) =>
+      user.as.mutation(api.hazards.create, createArgs(waterBodyId, overrides));
+    await expect(file({ geometry: { type: 'Point', coordinates: west(60) } })).rejects.toThrow(
+      'off the lake',
+    );
+    await expect(
+      file({
+        geometryKind: 'line',
+        geometry: { type: 'LineString', coordinates: [west(300), west(100)] },
+        radiusMeters: undefined,
+        bufferMeters: 10,
+      }),
+    ).rejects.toThrow('off the lake');
+    expect(await t.run((ctx) => ctx.db.query('hazards').collect())).toEqual([]);
+  });
+
+  test('open water seen at a spot on land is a line on the card, and the report still posts', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const seen = (coordinates: number[]) => ({
+      type: 'open' as const,
+      where: {
+        point: { coord: { lng: coordinates[0] ?? 0, lat: coordinates[1] ?? 0 }, radiusMeters: 50 },
+      },
+    });
+    const { reportIds } = await user.as.mutation(api.posts.create, {
+      reports: [
+        {
+          ...OBSERVED,
+          waterBodyId,
+          skateEndTime: Date.now() - 60_000,
+          observedFrom: 'on_ice',
+          sightings: [seen(west(500)), seen([0.3, 0.3])],
+        },
+      ],
+    });
+    const report = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(report?.sightings).toHaveLength(2);
+    expect(report?.hazardIdsCreated).toHaveLength(1);
+  });
+});
+
 describe('hazards.create idempotency (offline flush)', () => {
   // A hazard is flagged standing next to it, which is exactly where there's no signal — so the
   // offline flush is the common path, and a lost ack must not drop a second pin meters from the

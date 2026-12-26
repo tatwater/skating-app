@@ -1,4 +1,5 @@
 import type { HazardDraft as HazardShapeDraft, HazardType, LatLng } from '@skating/core';
+import type { MultiPolygon, Polygon } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useMemo, useRef } from 'react';
 
@@ -52,11 +53,12 @@ export interface HazardInstrument {
 export function draftOverlay(
   shape: HazardShapeDraft | null,
   type: HazardType | null,
+  outline: Polygon | MultiPolygon | null = null,
 ): MapOverlay | null {
   if (shape === null) return null;
-  const data = hazardDraftToFeatureCollection(shape, type);
+  const data = hazardDraftToFeatureCollection(shape, type, outline);
   if (data.features.length === 0) return null;
-  return { key: `${type ?? ''}|${JSON.stringify(shape)}`, data };
+  return { key: `${type ?? ''}|${outline !== null}|${JSON.stringify(shape)}`, data };
 }
 
 /** Is a map click the flow's right now? The area belongs to terra-draw, so it isn't. */
@@ -107,6 +109,7 @@ export function useHazardMap({
   bodyId,
   subAreaId,
   draft,
+  outline = null,
   instrument,
   onCapture,
   onAreaRing,
@@ -117,6 +120,8 @@ export function useHazardMap({
   bodyId: string;
   subAreaId?: string;
   draft: HazardDraft | null;
+  /** The lake's, once it's here: what's drawn is shown trimmed at the shore, as it will be filed. */
+  outline?: Polygon | MultiPolygon | null;
   instrument?: HazardInstrument;
   onCapture: (coord: LatLng) => void;
   /** The ring closed, or a corner of it was dragged. */
@@ -138,8 +143,8 @@ export function useHazardMap({
   // go round for as long as the map waits.
   const mode = useMemo(() => (draft ? mapModeFor(draft, press) : null), [draft, press]);
   const overlay = useMemo(
-    () => (draft ? draftOverlay(draft.shape, draft.hazardType) : null),
-    [draft],
+    () => (draft ? draftOverlay(draft.shape, draft.hazardType, outline) : null),
+    [draft, outline],
   );
   const capturing = draft ? capturesClicks(draft) : false;
   const latest = useLatest({ onCapture, onAreaRing, onAreaCorners, onExit, onLeave });

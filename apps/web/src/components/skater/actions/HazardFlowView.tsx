@@ -76,6 +76,8 @@ export interface NudgeView {
 
 export interface HazardFlowViewProps {
   draft: HazardDraft;
+  /** What's drawn is wholly off the lake (D508). */
+  offLake?: boolean;
   photos: readonly PhotoPreview[];
   /** How many photos a restored draft had that didn't come back (`0` hides the note). */
   lostPhotos: number;
@@ -109,11 +111,11 @@ const PRESSABLE =
   'cursor-pointer rounded-control border border-solid border-line2 bg-transparent text-left text-fg1 outline-none transition-[background-color,border-color,color] duration-(--duration-fast) ease-standard hover:bg-lift-05 hover:text-fg focus-visible:shadow-focus disabled:cursor-default disabled:text-fg-disabled';
 
 export function HazardFlowView(props: HazardFlowViewProps) {
-  const { draft, photos, lostPhotos, nudge, error, submitting, container } = props;
+  const { draft, offLake, photos, lostPhotos, nudge, error, submitting, container } = props;
   const step = stepOf(draft);
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
-  const blocker = postBlocker(draft);
+  const blocker = postBlocker(draft, offLake);
   const held =
     blocker ??
     (nudge !== null ? 'Confirm the one already here, or say this is a different hazard' : null);
@@ -455,6 +457,7 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
 /** Where is it (3.2–3.6): the draw chips, what's placed, and the controls of the current mode. */
 function WhereBody({
   draft,
+  offLake,
   container,
   onChooseDrawKind,
   onStopPlacing,
@@ -507,7 +510,7 @@ function WhereBody({
           aria-live="polite"
           className="m-0 min-w-[12rem] flex-1 text-row text-fg2 [text-wrap:pretty]"
         >
-          {whereLine(draft, press)}
+          {whereLine(draft, press, offLake)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
           {!drawingInFoot && (

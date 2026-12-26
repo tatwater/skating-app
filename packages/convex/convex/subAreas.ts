@@ -389,7 +389,11 @@ export async function resolveReportSubAreas(
   } else if (report.pointPlaced === true) {
     // A pin names the bay it's in. A pinless report's point is its lake's default, which says
     // nothing about where on the lake they skated, so it names none (2026-12-17).
-    const match = smallestContainingSubArea(report.point, candidates);
+    // Its shore counts as in it: a put-in is on the line the bay was cut along (D508), where
+    // containment is a coin flip.
+    const match =
+      smallestContainingSubArea(report.point, candidates) ??
+      subAreaForPutIn(report.point, candidates);
     if (match) members = [match];
   }
   if (members.length === 0) return none;

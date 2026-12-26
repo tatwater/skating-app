@@ -2,6 +2,9 @@ import {
   ACCESS_CONDITION_REASONS,
   ACCESS_REASON_LABELS,
   type AccessConditionReason,
+  type LatLng,
+  PUT_IN_OFF_SHORE_WORDS,
+  putInOnShore,
   putInsByDistance,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
@@ -24,8 +27,8 @@ const NAMED_PUT_INS = 4;
  * *Access* (A10 §7 / D197, D198): the put-in and the lot, then what the skater found there.
  *
  * The picker is the lake itself — the known launches drawn on the silhouette with their names,
- * the nearest few as chips too — and a tap on a dot chooses it. *Somewhere else* takes a tap on
- * the water as a coarse point (the report's `point`, with no `putInId`), which is also how a
+ * the nearest few as chips too — and a tap on a dot chooses it. *Somewhere else* takes the shore
+ * nearest a tap (D508) as the report's `point`, with no `putInId`, which is also how a
  * launch the corpus lacks gets proposed: every such point is a candidate for the moderator
  * (`putIns.listForBody` already clusters them). *Use my location* is the offline path. A track
  * door snaps its start to a launch inside `PUT_IN_SNAP_METERS` before the sheet opens.
@@ -87,6 +90,18 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   const chooseLot = (id: string | undefined) =>
     dispatch({ type: 'setScalar', key: 'parkingAreaId', value: id });
 
+  /** *Somewhere else*, on the shore; one well away from the lake says so and changes nothing. */
+  const chooseShore = (coord: LatLng) => {
+    const shore = body?.polygon ? putInOnShore(coord, body.polygon) : coord;
+    if (shore === null) {
+      setError(PUT_IN_OFF_SHORE_WORDS);
+      return;
+    }
+    setError(null);
+    dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
+    dispatch({ type: 'setScalar', key: 'point', value: shore });
+    setPlacing(false);
+  };
   const locateMe = async () => {
     setError(null);
     setLocating(true);
@@ -97,12 +112,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
         return;
       }
       const pos = await Location.getCurrentPositionAsync({});
-      dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
-      dispatch({
-        type: 'setScalar',
-        key: 'point',
-        value: { lat: pos.coords.latitude, lng: pos.coords.longitude },
-      });
+      chooseShore({ lat: pos.coords.latitude, lng: pos.coords.longitude });
     } catch {
       setError("Couldn't get your current location.");
     } finally {
@@ -173,15 +183,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
               height={200}
               litPins
               onTapPin={(pin) => (pin.kind === 'putIn' ? choosePutIn(pin.id) : chooseLot(pin.id))}
-              onTap={
-                placing
-                  ? (coord) => {
-                      dispatch({ type: 'setScalar', key: 'putInId', value: undefined });
-                      dispatch({ type: 'setScalar', key: 'point', value: coord });
-                      setPlacing(false);
-                    }
-                  : undefined
-              }
+              onTap={placing ? chooseShore : undefined}
             />
           ) : null}
           <SheetHint>

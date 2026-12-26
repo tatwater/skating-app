@@ -248,6 +248,30 @@ function clipAgainst(
   }
 }
 
+/**
+ * Whether any of a footprint is on the body's water. A clipper that fails says yes: a hazard is never
+ * turned away for what couldn't be measured (D3).
+ */
+export function meetsBody(
+  footprint: Polygon | MultiPolygon,
+  body: Polygon | MultiPolygon,
+): boolean {
+  try {
+    const near = shoreNear(body, paddedBoxOf(footprint));
+    if (near.kind === 'off') return false;
+    const outline = near.kind === 'cropped' ? near.outline : body;
+    const shared = intersect(
+      featureCollection([
+        truncate(feature(footprint), { precision: 9 }),
+        truncate(feature(outline), { precision: 9 }),
+      ]),
+    );
+    return shared !== null && area(shared) > 0;
+  } catch {
+    return true;
+  }
+}
+
 /** Fractional area a clip must remove to be worth storing (0.5%) — below this the footprint is "inside". */
 const CLIP_SIGNIFICANCE = 0.005;
 

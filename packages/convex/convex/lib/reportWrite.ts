@@ -27,6 +27,7 @@ import {
   hasMeasuredThickness,
   ICE_TYPES,
   isMinor,
+  type LatLng,
   type LocatedSighting,
   locatedNamedSpots,
   locatedParts,
@@ -39,6 +40,7 @@ import {
   PRECIP_TYPES,
   postPhotoIds,
   postPhotosRefusal,
+  putInOnShore,
   REPORT_MAX_CHIPS_PER_FIELD,
   type ReportInput,
   reportPhotosRefusal,
@@ -229,6 +231,20 @@ export async function assertPutInOfBody(
     });
   }
   return putIn._id;
+}
+
+/**
+ * Where a Report's own put-in is stored: on its lake's shore (D508). A launch the lake lists says
+ * where it is itself. One sent from too far away to mean a place on the shore (a fix taken at home)
+ * is no put-in, and the Report goes without it rather than being refused for it.
+ */
+export function placedPutIn(
+  sent: LatLng | undefined,
+  putInId: Id<'putIns'> | undefined,
+  body: Pick<Doc<'waterBodies'>, 'polygon'>,
+): LatLng | undefined {
+  if (sent === undefined || putInId !== undefined) return sent;
+  return putInOnShore(sent, body.polygon as unknown as Polygon | MultiPolygon) ?? undefined;
 }
 
 /**
@@ -563,7 +579,9 @@ export async function createReportRow(
   // Stamp the point-derived location label (Phase 05) from the resolved put-in point (else the
   // body centroid) against the `adminAreas` boundaries — so the feed reads `{town/county, state}`
   // directly with no per-read geocode. Absent when the point is outside the imported region.
-  const point = n.point ?? body.centroid;
+  const putInId = await assertPutInOfBody(ctx, n.putInId, body._id);
+  const placed = placedPutIn(n.point, putInId, body);
+  const point = placed ?? body.centroid;
   const place = await resolvePlaceForCoord(ctx, point);
   // And the named bays, if this lake has any (A02/D60, widened in A09/D175) — the same
   // maintain-on-write shape as `place`. A pin-only report takes the smallest bay containing its
@@ -580,13 +598,12 @@ export async function createReportRow(
     body._id,
     locatedParts(n).map((part) => part.where),
   );
-  const putInId = await assertPutInOfBody(ctx, n.putInId, body._id);
   const subAreas = await resolveReportSubAreas(
     ctx,
     {
       waterBodyId: body._id,
       point,
-      pointPlaced: n.point !== undefined,
+      pointPlaced: placed !== undefined,
       ...(args.activityId !== undefined ? { activityId: args.activityId } : {}),
     },
     candidates,
@@ -598,7 +615,7 @@ export async function createReportRow(
     waterBodyId: body._id, // the resolved survivor, not the (possibly merged) requested id
     point,
     // Only a point the author gave is a put-in; the lake's default stands in for the geo index.
-    ...(n.point !== undefined ? { pointPlaced: true } : {}),
+    ...(placed !== undefined ? { pointPlaced: true } : {}),
     skateEndTime: n.skateEndTime,
     ...(n.skateStartTime !== undefined ? { skateStartTime: n.skateStartTime } : {}),
     ...(place !== undefined ? { place } : {}),

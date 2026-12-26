@@ -15,6 +15,7 @@ import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
 import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
+import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
@@ -156,14 +157,18 @@ export function InstrumentPane({
 
   // A sub-mode's answer is a click on the water (`pickOnInstrument`: the ring's sectors, a snap to
   // a launch, a point).
-  const onPick = (coord: LatLng) =>
+  const onPick = (coord: LatLng) => {
+    forgetRefusedSpot();
     pickOnInstrument(mode, coord, {
       ...(glMap !== null ? { projection: mapProjection(glMap) } : {}),
       origin: body?.silhouette?.origin ?? null,
       pins: input.pins,
       landmarks: body?.landmarks ?? [],
       reach: mobile ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
+      outline: body?.polygon ?? null,
+      onRefuse: sayRefusedSpot,
     });
+  };
 
   const name = report.bodyName ?? body?.name ?? 'This lake';
   // The watch it came from, beside the lake, when the linked skate is one from a watch.

@@ -21,11 +21,13 @@ import {
   findDuplicateCandidate,
   HAZARD_BUFFER_STEPS_M,
   HAZARD_DEFAULT_BUFFER_M,
+  HAZARD_OFF_WATER_WORDS,
   HAZARD_TYPE_LABELS,
   HAZARD_TYPE_PRESETS,
   HAZARD_TYPES,
   type HazardShape,
   type HazardType,
+  hazardOnWater,
   isPassageMarker,
   type LatLng,
   offersShoreBand,
@@ -312,8 +314,25 @@ export function HazardCapture() {
     if (!wanted) reset();
   }, [wanted]);
 
-  function keepSpot() {
+  /**
+   * What's drawn, on its lake (D508): brought to the shore when it only reaches the water, `null` when
+   * none of it does, with the reason said and the map listening for a better spot. A lake whose
+   * outline isn't on the phone yet is the server's to answer for.
+   */
+  function shapeOnLake(): HazardShape | null {
     const shape = hazardDraft ? draftToShape(hazardDraft) : null;
+    const outline = capturedBodyId ? cachedBodyPolygon(capturedBodyId) : null;
+    if (!shape || !outline) return shape;
+    const held = hazardOnWater(shape, outline);
+    if (held === null) {
+      setError(HAZARD_OFF_WATER_WORDS);
+      setHazardDropMode(true);
+    }
+    return held;
+  }
+
+  function keepSpot() {
+    const shape = shapeOnLake();
     if (!accident || !shape) return;
     keepDrawnSpot(accident.reportId, shape);
     resetDraftState();
@@ -564,8 +583,9 @@ export function HazardCapture() {
    * in a glove.
    */
   async function post(dismissed: string | null = dismissedDuplicateOf) {
-    const shape = hazardDraft ? draftToShape(hazardDraft) : null;
-    if (!hazardDraftType || !shape || !capturedBodyId) return;
+    if (!hazardDraftType || !capturedBodyId) return;
+    const shape = shapeOnLake();
+    if (!shape) return;
 
     // **The nudge** (D80, layer 1), and mobile is where it earns its keep: two skaters, one ridge, no
     // signal, both flagging it. `liveHazards` is `undefined` when the query has never loaded, in which

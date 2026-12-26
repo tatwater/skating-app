@@ -19,7 +19,7 @@
 import { polygonUnion } from './geometry';
 import type { HazardFreshness } from './hazardDecay';
 import { draftToShape, draftVertices, type HazardDraft } from './hazardDraft';
-import { type HazardShape, hazardFootprint } from './hazardGeometry';
+import { clipFootprintToBody, type HazardShape, hazardFootprint } from './hazardGeometry';
 import { type HazardType, isPassageMarker } from './types';
 
 /**
@@ -235,21 +235,25 @@ export const DRAFT_VERTEX_DOT_LIMIT = 24;
  * - a **vertex** point per placement, up to `DRAFT_VERTEX_DOT_LIMIT`. Without these, the first tap on
  *   a line would land with no feedback at all and the second would appear to come from nowhere.
  *
+ * With the lake's `outline`, the footprint is trimmed at the shore, as the stored one will be.
+ *
  * `passage` rides along so a `ridge_crossing` draft previews in its own positive-but-cautious green
  * rather than danger red — you should not watch yourself draw a warning while marking a way across.
  */
 export function hazardDraftToFeatureCollection(
   draft: HazardDraft | null,
   type: HazardType | null,
+  outline?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
 ): GeoJSON.FeatureCollection {
   if (!draft) return { type: 'FeatureCollection', features: [] };
   const passage = type !== null && isPassageMarker(type);
   const shape = draftToShape(draft);
-  const footprint = shape
+  const whole = shape ? hazardFootprint(shape) : null;
+  const footprint = whole
     ? [
         {
           type: 'Feature' as const,
-          geometry: hazardFootprint(shape),
+          geometry: (outline && clipFootprintToBody(whole, outline)) || whole,
           properties: { role: 'footprint', passage, healing: false },
         },
       ]

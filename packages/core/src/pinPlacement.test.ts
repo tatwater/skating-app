@@ -1,0 +1,204 @@
+import fc from 'fast-check';
+import type { MultiPolygon, Polygon } from 'geojson';
+import { describe, expect, it } from 'vitest';
+import { OPERATOR_PUT_IN_SNAP_MAX_M } from './access';
+import {
+  distanceToPolygonMeters,
+  distanceToShorelineMeters,
+  haversineMeters,
+  pointInPolygon,
+} from './geometry';
+import {
+  clipFootprintToBody,
+  type HazardShape,
+  hazardFootprint,
+  meetsBody,
+} from './hazardGeometry';
+import { hazardOnWater, putInOnShore, spotOnWater } from './pinPlacement';
+
+const LAT = 43.6;
+const LNG = -72.1;
+const PER_LAT = 111_195;
+const PER_LNG = PER_LAT * Math.cos((LAT * Math.PI) / 180);
+/** Meters east and north of the lake's southwest corner. */
+const at = (east: number, north: number) => ({
+  lat: LAT + north / PER_LAT,
+  lng: LNG + east / PER_LNG,
+});
+const pos = (east: number, north: number) => {
+  const { lat, lng } = at(east, north);
+  return [lng, lat];
+};
+const box = (w: number, s: number, e: number, n: number) => [
+  pos(w, s),
+  pos(e, s),
+  pos(e, n),
+  pos(w, n),
+  pos(w, s),
+];
+/** A lake a kilometer square, with an island 200 m square in the middle of it. */
+const LAKE: Polygon = {
+  type: 'Polygon',
+  coordinates: [box(0, 0, 1000, 1000), box(400, 400, 600, 600).reverse()],
+};
+const spot = (east: number, north: number, radiusMeters = 50): HazardShape => ({
+  geometryKind: 'point_radius',
+  geometry: { type: 'Point', coordinates: pos(east, north) },
+  radiusMeters,
+});
+const middleOf = (shape: HazardShape) => {
+  const [lng = 0, lat = 0] = shape.geometry.coordinates as number[];
+  return { lat, lng };
+};
+
+describe('a hazard on its lake', () => {
+  it('stays where it was put when that’s on the water', () => {
+    const shape = spot(200, 200);
+    expect(hazardOnWater(shape, LAKE)).toBe(shape);
+  });
+
+  it('is brought to the shore when only its edge reaches the water', () => {
+    const moved = hazardOnWater(spot(-30, 500), LAKE);
+    expect(moved?.radiusMeters).toBe(50);
+    expect(haversineMeters(middleOf(moved as HazardShape), at(0, 500))).toBeLessThan(0.5);
+  });
+
+  it('is nothing on land, on an island, or on the next lake', () => {
+    expect(hazardOnWater(spot(-60, 500), LAKE)).toBeNull();
+    expect(hazardOnWater(spot(500, 500), LAKE)).toBeNull();
+    expect(hazardOnWater(spot(5000, 500), LAKE)).toBeNull();
+    // An island's shore is a shore.
+    expect(hazardOnWater(spot(420, 500), LAKE)).not.toBeNull();
+  });
+
+  it('answers a tap the same way', () => {
+    expect(spotOnWater(at(200, 200), 50, LAKE)).toEqual(at(200, 200));
+    expect(haversineMeters(spotOnWater(at(-30, 500), 50, LAKE) as never, at(0, 500))).toBeLessThan(
+      0.5,
+    );
+    expect(spotOnWater(at(-60, 500), 50, LAKE)).toBeNull();
+  });
+
+  it('reads a lake in two parts', () => {
+    const two: MultiPolygon = {
+      type: 'MultiPolygon',
+      coordinates: [[box(0, 0, 100, 100)], [box(300, 0, 400, 100)]],
+    };
+    expect(hazardOnWater(spot(350, 50), two)).not.toBeNull();
+    expect(hazardOnWater(spot(200, 50, 20), two)).toBeNull();
+  });
+
+  it('keeps a line or an area as drawn while any of it is on the water', () => {
+    const line = (...points: number[][]): HazardShape => ({
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: points },
+      bufferMeters: 10,
+    });
+    const over = line(pos(-200, 300), pos(200, 300));
+    expect(hazardOnWater(over, LAKE)).toBe(over);
+    // From one shore to the other, with neither end on the water.
+    const across = line(pos(-50, 300), pos(1050, 300));
+    expect(hazardOnWater(across, LAKE)).toBe(across);
+    expect(hazardOnWater(line(pos(-200, 300), pos(-50, 300)), LAKE)).toBeNull();
+
+    const area = (ring: number[][]): HazardShape => ({
+      geometryKind: 'polygon',
+      geometry: { type: 'Polygon', coordinates: [ring] },
+      bufferMeters: 0,
+    });
+    const cove = area(box(-100, -100, 100, 100));
+    expect(hazardOnWater(cove, LAKE)).toBe(cove);
+    // Round the whole lake: none of its corners are on the water, and all of the water is in it.
+    const round = area(box(-100, -100, 1100, 1100));
+    expect(hazardOnWater(round, LAKE)).toBe(round);
+    expect(hazardOnWater(area(box(420, 420, 580, 580)), LAKE)).toBeNull();
+    expect(hazardOnWater(area(box(-300, 0, -100, 100)), LAKE)).toBeNull();
+  });
+
+  it('is kept as it is by an outline that can’t be measured', () => {
+    const none = { type: 'Polygon', coordinates: [] } as Polygon;
+    const bad = { type: 'Polygon', coordinates: null } as unknown as Polygon;
+    const shape = spot(200, 200);
+    expect(hazardOnWater(shape, none)).toBe(shape);
+    expect(meetsBody(hazardFootprint(shape), bad)).toBe(true);
+  });
+
+  it('is on the water or refused, wherever it’s drawn, and never loses water it covered', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -300, max: 1300, noNaN: true }),
+        fc.double({ min: -300, max: 1300, noNaN: true }),
+        fc.double({ min: 5, max: 200, noNaN: true }),
+        (east, north, radius) => {
+          const shape = spot(east, north, radius);
+          const held = hazardOnWater(shape, LAKE);
+          const off = distanceToPolygonMeters(at(east, north), LAKE);
+          if (held === null) {
+            expect(off).toBeGreaterThan(radius);
+            return;
+          }
+          expect(off).toBeLessThanOrEqual(radius);
+          expect(distanceToPolygonMeters(middleOf(held), LAKE)).toBeLessThan(0.01);
+          expect(haversineMeters(middleOf(held), at(east, north))).toBeLessThanOrEqual(
+            radius * 1.01 + 0.01,
+          );
+        },
+      ),
+    );
+  });
+
+  it('shows nothing on land once it’s trimmed', () => {
+    const held = hazardOnWater(spot(-30, 500), LAKE) as HazardShape;
+    const shown = clipFootprintToBody(hazardFootprint(held), LAKE);
+    expect(shown).not.toBeNull();
+    expect(pointInPolygon(at(-20, 500), shown as Polygon)).toBe(false);
+    expect(pointInPolygon(at(20, 500), shown as Polygon)).toBe(true);
+  });
+});
+
+describe('a put-in on its shore', () => {
+  it('is the nearest shore, from the water or from land', () => {
+    expect(haversineMeters(putInOnShore(at(100, 480), LAKE) as never, at(0, 480))).toBeLessThan(
+      0.5,
+    );
+    expect(haversineMeters(putInOnShore(at(-80, 480), LAKE) as never, at(0, 480))).toBeLessThan(
+      0.5,
+    );
+    expect(haversineMeters(putInOnShore(at(390, 500), LAKE) as never, at(400, 500))).toBeLessThan(
+      0.5,
+    );
+  });
+
+  it('one already there isn’t moved by a hair', () => {
+    const there = putInOnShore(at(100, 480), LAKE) as { lat: number; lng: number };
+    expect(putInOnShore(there, LAKE)).toBe(there);
+  });
+
+  it('is nothing well away from the lake', () => {
+    expect(putInOnShore(at(-(OPERATOR_PUT_IN_SNAP_MAX_M + 20), 480), LAKE)).toBeNull();
+  });
+
+  it('is kept as it is by an outline with no shore to it', () => {
+    const coord = at(10, 10);
+    expect(putInOnShore(coord, { type: 'Polygon', coordinates: [] })).toBe(coord);
+  });
+
+  it('is on the shore wherever it’s tapped', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -400, max: 1400, noNaN: true }),
+        fc.double({ min: -400, max: 1400, noNaN: true }),
+        (east, north) => {
+          const shore = putInOnShore(at(east, north), LAKE);
+          if (shore === null) {
+            expect(distanceToPolygonMeters(at(east, north), LAKE)).toBeGreaterThan(
+              OPERATOR_PUT_IN_SNAP_MAX_M,
+            );
+            return;
+          }
+          expect(distanceToShorelineMeters(shore, LAKE)).toBeLessThanOrEqual(1);
+        },
+      ),
+    );
+  });
+});
