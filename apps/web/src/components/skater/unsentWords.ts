@@ -33,6 +33,8 @@ export interface UnsentWords {
 }
 
 interface UnsentRequest {
+  /** Its own for as long as it's kept: `at` follows the latest tap, so an answer can't go by that. */
+  id: number;
   at: LatLng;
   note: string;
   /** The words out with the server, while they are: what's here may have been changed since. */
@@ -92,13 +94,19 @@ export interface UnsentRequestNote {
   /** An ask for this water is out, whichever box sent it. */
   sending: boolean;
   type: (note: string) => void;
-  /** The ask went out with the words as they stand. */
-  sent: () => void;
+  /** The ask went out with the words as they stand; its answer goes to what this returns. */
+  sent: () => SentRequest;
+}
+
+/** One ask that's out, told how it ended: the very note it took, wherever that one is by now. */
+export interface SentRequest {
   /** It didn't go: the words stay. */
   failed: () => void;
   /** The ask is done with (filed, or the water turned out to be listed): the words it took go. */
   done: () => void;
 }
+
+let lastRequestId = 0;
 
 /**
  * The note asking for the water at `at`, the signed-in person's own. The same water is never tapped
@@ -113,23 +121,44 @@ export function useUnsentRequestNote(at: LatLng, reachM: number): UnsentRequestN
     at,
     reachM,
   );
-  const put = (from: (was: UnsentRequest | undefined) => UnsentRequest | undefined) =>
+  const put = (from: (was: UnsentRequest | undefined) => UnsentRequest) =>
     useStore.setState((s) => {
       const mine = s[me] ?? EMPTY;
       const was = noteNear(mine.requests, at, reachM);
-      const next = from(was);
-      const others = mine.requests.filter((r) => r !== was);
-      return { [me]: { ...mine, requests: next === undefined ? others : [...others, next] } };
+      return {
+        [me]: { ...mine, requests: [...mine.requests.filter((r) => r !== was), from(was)] },
+      };
     });
-  const answered = ({ sending: _, ...rest }: UnsentRequest): UnsentRequest => rest;
+  const fresh = (): UnsentRequest => {
+    lastRequestId += 1;
+    return { id: lastRequestId, at, note: '' };
+  };
   return {
     note: held?.note ?? '',
     empty: held === undefined,
     sending: held?.sending !== undefined,
-    type: (note) => put((was) => ({ ...was, at, note })),
-    sent: () => put((was) => ({ at, note: '', ...was, sending: was?.note ?? '' })),
-    failed: () => put((was) => was && answered(was)),
-    done: () => put((was) => (was && was.note !== was.sending ? answered(was) : undefined)),
+    type: (note) => put((was) => ({ ...(was ?? fresh()), at, note })),
+    sent: () => {
+      let id = 0;
+      put((was) => {
+        const out = was ?? fresh();
+        id = out.id;
+        return { ...out, sending: out.note };
+      });
+      const answer = (filed: boolean) =>
+        useStore.setState((s) => {
+          const mine = s[me];
+          // Forgotten since, at a sign-out.
+          if (mine === undefined) return s;
+          const requests = mine.requests.flatMap((r) => {
+            if (r.id !== id) return [r];
+            const { sending, ...kept } = r;
+            return filed && kept.note === sending ? [] : [kept];
+          });
+          return { [me]: { ...mine, requests } };
+        });
+      return { failed: () => answer(false), done: () => answer(true) };
+    },
   };
 }
 

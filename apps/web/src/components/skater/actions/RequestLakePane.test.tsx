@@ -248,6 +248,53 @@ describe('the note, unsent', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
+  it.each([
+    ['filed', true],
+    ['refused', false],
+  ])('an ask %s reaches its note after a wider tap has moved it', async (_, filed) => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    const zoom = (z: number) =>
+      act(() =>
+        useSkaterMapStore.setState({ camera: { center: [CLICK.lng, CLICK.lat], zoom: z } }),
+      );
+    zoom(16);
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    // Farther out, a tap well past the first box's reach is still this water.
+    zoom(11);
+    tap(north(300));
+    write('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await act(async () => (filed ? answers[0]?.land() : answers[0]?.fail(new Error('offline'))));
+    expect(field()).toHaveValue('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('an ask answered after a sign-out leaves nothing behind', async () => {
+    let land = () => {};
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((yes) => (land = yes))),
+    );
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    act(() => forgetAccountScoped());
+    await act(async () => land());
+    tap(CLICK);
+    expect(field()).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
   it('a box opened again on an ask still out closes when it’s filed, and stays if it isn’t', async () => {
     const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
     fakes.mutations.set(

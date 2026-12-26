@@ -75,7 +75,7 @@ function RequestForCoord({
   const create = useMutation(api.corpusRequests.create);
   // Measured once, as the box opens: the map's rest under it isn't another tap.
   const [reach] = useState(() => sameSpotM(coord.lat));
-  const { note, empty, sending, type, sent, failed, done } = useUnsentRequestNote(coord, reach);
+  const { note, empty, sending, type, sent } = useUnsentRequestNote(coord, reach);
   const [error, setError] = useState<string | null>(null);
 
   // Still up: an ask that answers after they've gone Back mustn't close the next box or move the page.
@@ -107,18 +107,18 @@ function RequestForCoord({
   if (resolved !== null) return null;
 
   const send = async () => {
-    sent();
+    const ask = sent();
     setError(null);
     try {
       await create({ kind: 'admit', coord, ...(note.trim() ? { note: note.trim() } : {}) });
       // The kind only: never the note, never the coordinate.
       capture('water_body_request_submitted', { request_kind: 'admit' });
-      done();
+      ask.done();
       if (mounted.current) onClose();
     } catch (e) {
       const known = knownWaterOf(e);
-      if (known) done();
-      else failed();
+      if (known) ask.done();
+      else ask.failed();
       if (known && mounted.current) {
         onOpenLake(known);
         return;
