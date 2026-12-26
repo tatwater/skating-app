@@ -1081,6 +1081,28 @@ describe('contact support', () => {
     });
   });
 
+  it('takes no change while it’s on its way, and does again once it’s refused', async () => {
+    let refuse: (error: Error) => void = () => {};
+    mutation('support:create').mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    page('support');
+    const message = screen.getByLabelText('Message');
+    fireEvent.change(message, { target: { value: 'Hello' } });
+    expect(message).not.toHaveAttribute('readonly');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    // A word added now would be cleared with the rest, never sent.
+    expect(message).toHaveAttribute('readonly');
+    const topics = screen.getByRole('group', { name: /What’s it about/ });
+    expect(topics).toBeDisabled();
+    await act(async () => refuse(new Error('x')));
+    expect(message).not.toHaveAttribute('readonly');
+    expect(message).toHaveValue('Hello');
+    expect(topics).toBeEnabled();
+  });
+
   it('sends without a topic as "other"; a failure is a toast, and the words stay to send again', async () => {
     const create = mutation('support:create').mockRejectedValue(new Error('x'));
     page('support');

@@ -68,7 +68,10 @@ export function SupportSection({
             if (body.trim()) onSend(topic ?? 'other', body.trim());
           }}
         >
-          <fieldset className="m-0 flex flex-col gap-(--space-2) border-0 p-0">
+          <fieldset
+            disabled={state === 'sending'}
+            className="m-0 flex flex-col gap-(--space-2) border-0 p-0"
+          >
             <legend className="mb-(--space-2) flex w-full items-baseline p-0 font-medium text-fg3 text-kick uppercase leading-none tracking-kick">
               What’s it about?
               <span className="ml-auto text-assist text-fg3 normal-case tracking-normal">
@@ -95,6 +98,8 @@ export function SupportSection({
             <Textarea
               value={body}
               onChange={(e) => onBodyChange(e.target.value)}
+              // What's on its way is what was written: a word added now would be cleared unsent.
+              readOnly={state === 'sending'}
               maxLength={MAX_SUPPORT_BODY_LENGTH}
               className="min-h-[10rem]"
               data-attr="settings-support-message"

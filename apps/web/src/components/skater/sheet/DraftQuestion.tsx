@@ -37,8 +37,8 @@ export function DraftQuestion({
   onAnswer,
 }: {
   post: PostSheet;
-  /** The lake they asked to report on. */
-  lake: string;
+  /** The lake they asked to report on; `null` when it couldn't be read, so can't be added either. */
+  lake: string | null;
   onAnswer: (answer: DraftAnswer) => void;
 }) {
   return (
@@ -50,23 +50,30 @@ export function DraftQuestion({
         </AlertDialogHeader>
         <AlertDialogBody>
           <p className="m-0 text-row text-fg1">
-            You haven’t posted it yet. Pick up where you left off, or add {lake} and post them
-            together.
+            {lake !== null
+              ? `You haven’t posted it yet. Pick up where you left off, or add ${lake} and post them together.`
+              : 'You haven’t posted it yet. We can’t reach this lake’s details right now, so it can’t be added here. Once you’re connected, you can add it from inside the report.'}
           </p>
         </AlertDialogBody>
         {/* A long lake name wraps the three of them; on a phone they stack, the first choice on top. */}
         <AlertDialogFooter className="[&>span]:flex-wrap [&>span]:justify-end">
           <AlertDialogCancel data-attr="draft-question-close">Not now</AlertDialogCancel>
-          <Button data-attr="draft-question-keep" onClick={() => onAnswer('keep')}>
+          <Button
+            data-attr="draft-question-keep"
+            {...(lake === null ? { variant: 'primary' as const, className: INK_PRIMARY } : {})}
+            onClick={() => onAnswer('keep')}
+          >
             Keep writing it
           </Button>
-          <AlertDialogAction
-            data-attr="draft-question-add"
-            className={INK_PRIMARY}
-            onClick={() => onAnswer('add')}
-          >
-            Add {lake} to it
-          </AlertDialogAction>
+          {lake !== null ? (
+            <AlertDialogAction
+              data-attr="draft-question-add"
+              className={INK_PRIMARY}
+              onClick={() => onAnswer('add')}
+            >
+              Add {lake} to it
+            </AlertDialogAction>
+          ) : null}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

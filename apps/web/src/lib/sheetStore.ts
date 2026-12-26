@@ -757,6 +757,14 @@ export function resendSheet(send: SheetSender): Promise<SheetSendResult> {
   return getSheetResend() === 'waiting' ? sendSheet(send) : Promise.resolve({ kind: 'skipped' });
 }
 
+/** The author took the open sheet up again without changing it: *Post* is theirs to press, as after a change. */
+export function disarmResend(): void {
+  if (!resendArmed) return;
+  resendArmed = false;
+  persist();
+  emit();
+}
+
 /** Where the open sheet stands on resending, read outside React. */
 export function getSheetResend(): SheetResendState {
   if (current === null) return 'none';

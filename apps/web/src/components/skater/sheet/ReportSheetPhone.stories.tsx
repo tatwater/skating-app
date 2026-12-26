@@ -354,7 +354,7 @@ async function answersFit(size: [number, number], dialog: string, answers: reado
 }
 
 /** *New report* on another lake with one begun: long names wrap, and every answer is on the screen. */
-function draftStory(lakes: number, lake: string, size: [number, number]): Story {
+function draftStory(lakes: number, lake: string | null, size: [number, number]): Story {
   return {
     render: () => {
       const started = post(lakes);
@@ -368,11 +368,13 @@ function draftStory(lakes: number, lake: string, size: [number, number]): Story 
       answersFit(size, 'draft-question', [
         'draft-question-close',
         'draft-question-keep',
-        'draft-question-add',
+        ...(lake !== null ? ['draft-question-add'] : []),
       ]),
   };
 }
 export const DraftOnAnotherLake = draftStory(1, 'Lake Morey', [320, 568]);
+/** The lake asked for couldn't be read, so there's nothing to add. */
+export const DraftOnAnotherLakeOffline = draftStory(1, null, [320, 568]);
 export const DraftOnTwoLakes = draftStory(2, LAKES[1] as string, [320, 568]);
 export const DraftOnAnotherLakeOnItsSide = draftStory(2, 'Lake Morey', [844, 390]);
 export const DraftOnAnotherLakeOnALaptop = draftStory(1, LAKES[1] as string, [1440, 900]);
