@@ -197,6 +197,61 @@ describe('GlobalSearch', () => {
     expect(screen.queryByText(/No lakes, bays/)).toBeNull();
   });
 
+  it.each(['bar', 'phone'] as const)(
+    'Enter opens nothing from the last results, then opens the new ones (%s)',
+    async (layout) => {
+      const sunapee = { ...lake, _id: 'w2', waterBodyId: 'w2', name: 'Lake Sunapee' };
+      let answered = false;
+      fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+        args.query === 'mas' ? [lake] : answered ? [sunapee] : undefined,
+      );
+      fakes.queries.set('profiles:searchProfiles', []);
+      fakes.queries.set('reports:recentCardsForBodies', []);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      const { rerender } = render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      const enter = () => fireEvent.keyDown(box, { key: 'Enter' });
+      const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+      fireEvent.change(box, { target: { value: 'mas' } });
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+
+      // Typed, and not asked yet.
+      fireEvent.change(box, { target: { value: 'sunap' } });
+      enter();
+      // Asked, and not answered yet: the last results are still up.
+      await waitFor(() =>
+        expect(fakes.calls.some((c) => (c.args as { query?: string }).query === 'sunap')).toBe(
+          true,
+        ),
+      );
+      expect(highlighted()).toHaveTextContent('Mascoma Lake');
+      enter();
+      expect(fakes.push).not.toHaveBeenCalled();
+      expect(useChromeStore.getState().overlay).toBe('search');
+
+      answered = true;
+      rerender(<GlobalSearch layout={layout} />);
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
+      enter();
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    },
+  );
+
+  it('Enter opens nothing from results the field was just emptied of', async () => {
+    fakes.queries.set('waterBodies:searchByName', [lake]);
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    act(() => useChromeStore.getState().setOverlay('search'));
+    render(<GlobalSearch />);
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'mas' } });
+    await screen.findByText('Lakes');
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(fakes.push).not.toHaveBeenCalled();
+    expect(useChromeStore.getState().overlay).toBe('search');
+  });
+
   it('shows the recents with no query, resolved in one read', async () => {
     useSearchStore.setState({
       owner: 'user_1',

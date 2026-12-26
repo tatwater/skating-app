@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogTitle } from '../../kit/dialog';
 import {
   EmptyNote,
   type GlobalSearchViewProps,
+  holdEnter,
   ResultRow,
   SEARCH_LABEL,
 } from '../GlobalSearchView';
@@ -32,6 +33,7 @@ export function PhoneSearchView({
   onQueryChange,
   groups,
   loading = false,
+  stale = false,
   noResultsFor = null,
   onPick,
   container,
@@ -98,6 +100,7 @@ export function PhoneSearchView({
               </IconButton>
               <Autocomplete.Input
                 ref={inputRef}
+                onKeyDown={holdEnter(stale)}
                 aria-label={SEARCH_LABEL}
                 placeholder={SEARCH_LABEL}
                 className="ph-no-capture h-full min-w-0 flex-1 bg-transparent p-0 text-[1rem] leading-none text-fg caret-fg outline-none placeholder:text-fg3"

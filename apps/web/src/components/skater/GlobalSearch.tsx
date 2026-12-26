@@ -193,7 +193,9 @@ export function GlobalSearch({
   const groups = fresh ?? last.current;
 
   const typing = text.trim() !== debounced;
-  const loading = open && text.trim().length >= 2 && (typing || !settled);
+  // The rows up are the last answer, not this one's.
+  const stale = typing || fresh === null;
+  const loading = open && text.trim().length >= 2 && stale;
   const noResults = settled && !typing && groups.length === 0;
 
   useEffect(() => {
@@ -225,6 +227,7 @@ export function GlobalSearch({
       onQueryChange={setText}
       groups={groups}
       loading={loading}
+      stale={stale}
       noResultsFor={noResults ? text.trim() : null}
       onPick={onPick}
       {...(container !== undefined ? { container } : {})}

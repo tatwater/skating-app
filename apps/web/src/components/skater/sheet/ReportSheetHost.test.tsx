@@ -297,6 +297,16 @@ describe('opening', () => {
     expect(h.openWebDoor).not.toHaveBeenCalled();
   });
 
+  it('forgets what was typed in the lake search when it closes, over a kept draft too', async () => {
+    const router = renderAt('/?post=new');
+    const field = () => screen.findByRole('textbox', { name: 'Find a lake by name' });
+    fireEvent.change(await field(), { target: { value: 'masc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+    await act(() => router.navigate({ to: '/', search: { post: 'new' } } as never));
+    expect(await field()).toHaveValue('');
+  });
+
   it('sits in the window it shares with the hazard sheet, over the top bar', async () => {
     setSheet(freshSheet());
     renderAt('/?post=new');

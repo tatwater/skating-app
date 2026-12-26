@@ -33,6 +33,7 @@ import {
   stubObjectUrls,
 } from '@/lib/sheetStore.fixtures';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
+import { addDifferentLake } from './AnotherReport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { ReportSheet } from './ReportSheet';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
@@ -296,6 +297,21 @@ describe('Which lake? (5.2)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mascoma Lake/ }));
     expect(await screen.findByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Quick start' })).not.toBeInTheDocument();
+  });
+
+  it('gives each report with no lake its own empty search', () => {
+    let minted = 0;
+    setSheet(addDifferentLake(blank(), Date.now(), () => `other-${++minted}`).post);
+    render(<Connected />);
+    const box = () => screen.getByRole('searchbox', { name: 'Find a lake by name' });
+    const tabs = () => screen.getAllByRole('tab', { name: /Which lake/ });
+    expect(tabs()).toHaveLength(2);
+    fireEvent.change(box(), { target: { value: 'masc' } });
+    fireEvent.click(tabs()[1] as HTMLElement);
+    expect(box()).toHaveValue('');
+    fireEvent.change(box(), { target: { value: 'sunapee' } });
+    fireEvent.click(tabs()[0] as HTMLElement);
+    expect(box()).toHaveValue('');
   });
 
   it('shows the GPX import’s mount point when the flag is on', () => {

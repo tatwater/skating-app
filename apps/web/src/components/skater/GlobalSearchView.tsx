@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { ringsToPath, silhouetteProjection } from '@skating/core';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -33,6 +33,8 @@ export interface GlobalSearchViewProps {
   groups: readonly SearchGroup[];
   /** A search is in flight; earlier results stay up meanwhile. */
   loading?: boolean;
+  /** The groups answer something typed before: Enter waits for the query's own (`holdEnter`). */
+  stale?: boolean;
   /** The query came back empty: the "click it on the map" note, naming what was typed. */
   noResultsFor?: string | null;
   onPick: (row: SearchRow) => void;
@@ -42,6 +44,18 @@ export interface GlobalSearchViewProps {
 }
 
 export const SEARCH_LABEL = 'Search lakes, bays, and skaters';
+
+/**
+ * Enter opens the lit row, which while the search catches up with the field is one from before: it
+ * waits, so a fast typist never lands on a lake they didn't look for. A press on a row still opens it.
+ */
+export function holdEnter(stale: boolean) {
+  return (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void }) => {
+    if (!stale || event.key !== 'Enter') return;
+    event.preventDefault();
+    event.preventBaseUIHandler?.();
+  };
+}
 
 /** Close reasons that mean the person dismissed the plate; typing it empty is not one of them. */
 const DISMISS = new Set(['escape-key', 'outside-press', 'focus-out', 'item-press', 'close-press']);
@@ -53,6 +67,7 @@ export function GlobalSearchView({
   onQueryChange,
   groups,
   loading = false,
+  stale = false,
   noResultsFor = null,
   onPick,
   container,
@@ -96,7 +111,7 @@ export function GlobalSearchView({
         openOnInputClick={false}
       >
         {open ? (
-          <SearchField refocus={refocus} loading={loading && count > 0} />
+          <SearchField refocus={refocus} loading={loading && count > 0} stale={stale} />
         ) : (
           <SearchTrigger
             ref={triggerRef}
@@ -168,7 +183,15 @@ export function GlobalSearchView({
 }
 
 /** The open field: the trigger's metrics with the rule lit, the query, and Esc at the end. */
-function SearchField({ refocus, loading }: { refocus: { current: boolean }; loading: boolean }) {
+function SearchField({
+  refocus,
+  loading,
+  stale,
+}: {
+  refocus: { current: boolean };
+  loading: boolean;
+  stale: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -194,6 +217,7 @@ function SearchField({ refocus, loading }: { refocus: { current: boolean }; load
       />
       <Autocomplete.Input
         ref={inputRef}
+        onKeyDown={holdEnter(stale)}
         aria-label={SEARCH_LABEL}
         placeholder={SEARCH_LABEL}
         className="ph-no-capture min-w-0 flex-1 bg-transparent p-0 text-assist leading-none text-fg caret-fg outline-none placeholder:text-fg3"

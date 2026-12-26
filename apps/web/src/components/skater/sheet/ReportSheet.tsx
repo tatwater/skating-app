@@ -865,7 +865,9 @@ function WhichLake({
             }
           : {})}
         search={
+          // Keyed by the Report: what's typed is one lake's, never the next one's.
           <LakeNameSearch
+            key={reportId}
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
         }
