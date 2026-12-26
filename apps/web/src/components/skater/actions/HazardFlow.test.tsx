@@ -54,6 +54,11 @@ vi.mock('@/lib/polygonDraw', () => ({
     return draw.control;
   }),
 }));
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('../../kit/toast', async (load) => ({
+  ...(await load<typeof import('../../kit/toast')>()),
+  toast: toasts.toast,
+}));
 vi.mock('../../photoPipeline', () => ({
   processPhoto: vi.fn(async (file: File) => ({ full: file, thumb: file })),
   uploadToStorage: vi.fn(async () => 'storage_1'),
@@ -149,6 +154,36 @@ function mountFramed(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
 
 const capture = (lat: number, lng: number) =>
   act(() => activeMapHandlers().onCapture?.({ lat, lng }));
+
+describe('a spot off the lake (D508)', () => {
+  it('isn’t taken: the map says why and goes on listening', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.12);
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'That’s off the lake. Pick a spot on the water.',
+    });
+    expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: true });
+    toasts.toast.mockClear();
+    capture(43.63, -72.15);
+    // The second half of a double tap is nobody's, and isn't told it missed.
+    capture(43.63, -72.12);
+    expect(toasts.toast).not.toHaveBeenCalled();
+    expect(screen.getByText('Placed on the map.')).toBeInTheDocument();
+  });
+
+  it('a line put down off it can’t be posted, and says so', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    capture(43.63, -72.12);
+    capture(43.631, -72.121);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(
+      screen.getAllByText('That’s off the lake. Pick a spot on the water.').length,
+    ).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('aria-disabled');
+  });
+});
 
 describe('opening', () => {
   it('starts a fresh draft for the account and says where it came from', async () => {
@@ -431,10 +466,10 @@ describe('the other ways to draw', () => {
         type: 'Polygon',
         coordinates: [
           [
-            [-72.1324, 43.6135],
-            [-72.1285, 43.6128],
-            [-72.1293, 43.6097],
-            [-72.1324, 43.6135],
+            [-72.1524, 43.6335],
+            [-72.1485, 43.6328],
+            [-72.1493, 43.6297],
+            [-72.1524, 43.6335],
           ],
         ],
       }),
@@ -473,9 +508,9 @@ describe('the other ways to draw', () => {
       await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
       act(() =>
         draw.onCorners?.([
-          [-72.1324, 43.6135],
-          [-72.1285, 43.6128],
-          [-72.1293, 43.6097],
+          [-72.1524, 43.6335],
+          [-72.1485, 43.6328],
+          [-72.1493, 43.6297],
         ]),
       );
       await waitFor(() => expect(held()).toBe(true));
@@ -507,8 +542,8 @@ describe('the other ways to draw', () => {
     fireEvent.click(screen.getByRole('button', { name: 'An area' }));
     await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalledWith([]));
     const corners = [
-      [-72.1324, 43.6135],
-      [-72.1285, 43.6128],
+      [-72.1524, 43.6335],
+      [-72.1485, 43.6328],
     ];
     expect(screen.getByRole('button', { name: 'Undo corner' })).toBeDisabled();
     act(() => draw.onCorners?.(corners));
@@ -528,7 +563,7 @@ describe('the other ways to draw', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }));
     await waitFor(() => expect(draw.control.startDrawing).toHaveBeenLastCalledWith(corners));
     // The third, then Done: the ring closes itself.
-    act(() => draw.onCorners?.([...corners, [-72.1293, 43.6097]]));
+    act(() => draw.onCorners?.([...corners, [-72.1493, 43.6297]]));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
       'aria-disabled',
@@ -542,10 +577,10 @@ describe('the other ways to draw', () => {
     fireEvent.click(screen.getByRole('button', { name: 'An area' }));
     await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
     const ring = [
-      [-72.1324, 43.6135],
-      [-72.1285, 43.6128],
-      [-72.1293, 43.6097],
-      [-72.1324, 43.6135],
+      [-72.1524, 43.6335],
+      [-72.1485, 43.6328],
+      [-72.1493, 43.6297],
+      [-72.1524, 43.6335],
     ];
     act(() => {
       draw.onFinish?.();

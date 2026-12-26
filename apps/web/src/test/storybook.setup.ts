@@ -14,7 +14,7 @@ import type { Swipe } from './swipe.commands';
 declare module 'vitest/browser' {
   interface BrowserCommands {
     /** Move the real pointer off the page (`pointer.commands.ts`). */
-    parkPointer: () => Promise<void>;
+    parkPointer: (stuck?: boolean) => Promise<void>;
     /** Drag a real finger across the story (`swipe.commands.ts`). */
     swipe: (gesture: Swipe) => Promise<void>;
     /** Make the page's pointer a finger, or a mouse again (`pointer.commands.ts`). */
@@ -39,6 +39,12 @@ configure({ asyncUtilTimeout: 5_000 });
  */
 beforeEach(async () => {
   await commands.parkPointer();
+  // After a touch story the page can still be turning back into a mouse's when the pointer is parked,
+  // and what the finger pressed stays hovered: every story left in the file failed on it once on CI.
+  for (let tries = 0; tries < 10 && document.querySelector(':hover') !== null; tries++) {
+    await new Promise((done) => setTimeout(done, 50));
+    await commands.parkPointer(true);
+  }
   // A park that didn't take fails here, by name, not as a stray hover color three files later.
   const hovered = document.querySelector(':hover');
   if (hovered !== null) {

@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapZoom } from '@/components/kit/map-controls';
+import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
@@ -127,6 +128,8 @@ interface PlacingProps {
   words?: { question: string; hint: string; picked: string };
   /** What to draw at the spot, when it isn't one of the map's marks. */
   draftOf?: (coord: LatLng) => FeatureCollection;
+  /** Where a spot stands, when it can't be just anywhere: `null` for one that isn't taken. */
+  spotFor?: (coord: LatLng) => LatLng | null;
 }
 
 /**
@@ -156,6 +159,7 @@ export function PlacingFrameView({
   onClose,
   words,
   draftOf,
+  spotFor,
 }: PlacingProps & { body: SheetBody | null }) {
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
@@ -189,11 +193,17 @@ export function PlacingFrameView({
       case 'lot':
         return { ...mode, onPickPin: (pinId: string) => place({ pinId }) };
       case 'place':
-        return { ...mode, onPlace: (coord) => place({ coord }) };
+        return {
+          ...mode,
+          onPlace: (coord) => {
+            const at = spotFor ? spotFor(coord) : coord;
+            if (at !== null) place({ coord: at });
+          },
+        };
       default:
         return mode;
     }
-  }, [mode, pending.where]);
+  }, [mode, pending.where, spotFor]);
 
   const has = picked(mode, pending);
   const had = picked(mode, pendingOf(mode));
@@ -258,15 +268,18 @@ export function PlacingFrameView({
           {body?.polygon ? (
             <InstrumentMap
               input={input}
-              onPick={(coord) =>
+              onPick={(coord) => {
+                forgetRefusedSpot();
                 pickOnInstrument(local, coord, {
                   ...(glMap !== null ? { projection: mapProjection(glMap) } : {}),
                   origin: body.silhouette?.origin ?? null,
                   pins: input.pins,
                   landmarks: body.landmarks,
                   reach: coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
-                })
-              }
+                  outline: body.polygon,
+                  onRefuse: sayRefusedSpot,
+                });
+              }}
               onMap={setGlMap}
               label={`${name}: ${asks.question}`}
               className="absolute inset-0"

@@ -1223,10 +1223,14 @@ yesterday's (`yearIfOld`, past 183 days, on the phone app and in accident emails
 **Words typed and not sent** (a comment, a support message, feedback, a lake request's note) are kept in memory for the tab, for
 the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
 
-**Known and left:** the same draft open in two tabs keeps only the last one's words; a hazard or a put-in
-can be placed off the lake, since neither the page nor the server measures it; and Chromium can, about once
-in sixty random runs of presses, leave the address on another page than the screen (an address replaced
-within a few milliseconds of a Back).
+**Pins stay on their lake (D508).** A tester put a hazard beside a highway, and the founder ruled the same day:
+a hazard is on the water, a put-in is on the shore, and parking is where the cars are. The web, the phone
+app and the server ask one rule in core. Launches imported from OpenStreetMap were stored where the map
+has them, up to 30 m off the shore, and are not moved by this.
+
+**Known and left:** the same draft open in two tabs keeps only the last one's words; and Chromium can, about
+once in sixty random runs of presses, leave the address on another page than the screen (an address
+replaced within a few milliseconds of a Back).
 
 **Only a real phone can prove:** the keyboard over a field, autofill of an emailed code, swipe-back, pinch
 in the photo viewer, and Google and Apple's own sign-in pages.

@@ -30,10 +30,12 @@ import {
   freshnessWithMultiplier,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_DEFAULT_RADIUS_M,
+  HAZARD_OFF_WATER_WORDS,
   type HazardConsensus,
   type HazardShape,
   hazardBbox,
   hazardFootprint,
+  hazardOnWater,
   hazardPlaceLine,
   initialLifecycleState,
   isInSeason,
@@ -215,8 +217,12 @@ export async function insertHazard(
   const body = lake ?? (await resolveSurvivor(ctx, args.waterBodyId));
   if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
-  const shape = toShape(args);
-  if (!isValidHazardShape(shape)) throw new ConvexError('Invalid hazard geometry');
+  const drawn = toShape(args);
+  if (!isValidHazardShape(drawn)) throw new ConvexError('Invalid hazard geometry');
+  // On its lake, or not at all (D508): a circle that only reaches the water from the bank has its
+  // middle brought to the shore, and one that reaches none is refused, in words that say so.
+  const shape = hazardOnWater(drawn, body.polygon as Polygon | MultiPolygon);
+  if (shape === null) throw new ConvexError(HAZARD_OFF_WATER_WORDS);
 
   if (args.description !== undefined && args.description.length > HAZARD_MAX_DESCRIPTION_LEN) {
     throw new ConvexError('Hazard description is too long');
@@ -1299,8 +1305,8 @@ export async function loadVisibleHazard(
  * **Bounded on purpose** (CLAUDE.md: bound every corpus-wide read). Convex has no projection, so
  * `listedBodiesNearCoord`'s box reads each candidate's whole document, `polygon` included — the
  * A06d parking pass spent 105 GB and disabled the deployment by accepting the default margin.
- * 300 m is the same parking-approach buffer coord→lake resolution uses, and a hazard's center is
- * on the water by construction, so it is already generous.
+ * 300 m is the same parking-approach buffer coord→lake resolution uses, and a hazard is on its lake
+ * (D508), so it is already generous.
  */
 const REFILE_MARGIN_M = 300;
 

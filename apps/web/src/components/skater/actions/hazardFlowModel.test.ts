@@ -23,11 +23,13 @@ import {
   drawKindOf,
   drawKindsFor,
   flipShore,
+  isOffLake,
   mapModeFor,
   postBlocker,
   replaceLabel,
   resize,
   shapeOf,
+  shapeOnLake,
   shoreToggleLabel,
   sizeCopy,
   startDraft,
@@ -120,12 +122,44 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
       line: 'Click where it is',
       exitLabel: 'Done',
     });
-    const placed = applyMapClick(d, at(43.62, -72.14), POLY);
+    const placed = applyMapClick(d, at(43.627, -72.147), POLY);
     expect(placed.placing).toBe(false);
     expect(whereLine(placed)).toBe('Placed on the map.');
     expect(replaceLabel(placed)).toBe('Move on map');
     // A click after the mode ended is not the flow's.
     expect(applyMapClick(placed, at(1, 1), POLY)).toBe(placed);
+  });
+
+  it('a spot off the lake isn’t taken, and one a step up the bank is brought to the shore (D508)', () => {
+    const d = chooseType(base, 'thin_ice');
+    // The lake's east shore is about 890 m out from its middle.
+    const inland = at(CENTER.lat, CENTER.lng + 0.013);
+    expect(applyMapClick(d, inland, POLY)).toBe(d);
+    const bank = at(CENTER.lat, (LAKE[0] as LatLng).lng + 0.0001);
+    const placed = applyMapClick(d, bank, POLY);
+    expect(placed.placing).toBe(false);
+    expect(
+      haversineMeters((placed.shape as { coord: LatLng }).coord, LAKE[0] as LatLng),
+    ).toBeLessThan(0.5);
+    // With no outline yet it's taken as tapped: the server has one.
+    expect(applyMapClick(d, inland, null).shape).toMatchObject({ coord: inland });
+  });
+
+  it('a line off the lake says so once it’s put down, and can’t be posted', () => {
+    const off = [at(CENTER.lat, CENTER.lng + 0.015), at(CENTER.lat, CENTER.lng + 0.017)];
+    let d = chooseType(base, 'pressure_ridge');
+    for (const p of off) d = applyMapClick(d, p, POLY);
+    expect(isOffLake(d, POLY)).toBe(true);
+    expect(isOffLake(d, null)).toBe(false);
+    expect(shapeOnLake(d, POLY)).toBeNull();
+    expect(whereLine(d, 'tap', true)).toBe('Traced with 2 points.');
+    expect(whereLine(stopPlacing(d), 'tap', true)).toMatch(/off the lake/);
+    expect(postBlocker(d, true)).toMatch(/off the lake/);
+    // On to the water, it's a hazard on the lake.
+    d = applyMapClick(d, CENTER, POLY);
+    expect(isOffLake(d, POLY)).toBe(false);
+    expect(shapeOnLake(d, POLY)).toEqual(shapeOf(d));
+    expect(isOffLake(base, POLY)).toBe(false);
   });
 
   it('a line appends until Done, and undo steps back one point', () => {
@@ -243,7 +277,7 @@ describe('the screen’s order', () => {
     expect(postBlocker(base)).toBe('Pick what you saw, then place it on the map');
     const d = chooseType(base, 'thin_ice');
     expect(stepOf(d)).toBe('where');
-    const placed = applyMapClick(d, at(43.62, -72.14), POLY);
+    const placed = applyMapClick(d, at(43.627, -72.147), POLY);
     expect(stepOf(placed)).toBe('details');
     expect(stepOf({ ...placed, nearbyHazardId: 'h1' })).toBe('confirm');
   });
