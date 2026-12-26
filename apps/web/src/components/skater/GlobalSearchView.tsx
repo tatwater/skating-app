@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 
 import { Avatar } from '../kit/avatar';
 import { Kbd } from '../kit/kbd';
-import { FootKey, SearchGroupLabel, SearchStatus } from '../kit/search-parts';
+import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from '../kit/search-parts';
 import { SearchTrigger } from '../kit/top-bar-parts';
 import { type SearchGroup, type SearchRow, splitMatch } from './searchModel';
 import { PLATE } from './styles';
@@ -35,6 +35,8 @@ export interface GlobalSearchViewProps {
   groups: readonly SearchGroup[];
   /** A search is in flight; earlier results stay up meanwhile. */
   loading?: boolean;
+  /** The groups aren't an answer to the query: the keyboard picks none of them (`holdKeys`). */
+  keysHeld?: boolean;
   /** The query came back empty: the "click it on the map" note, naming what was typed. */
   noResultsFor?: string | null;
   onPick: (row: SearchRow) => void;
@@ -55,6 +57,7 @@ export function GlobalSearchView({
   onQueryChange,
   groups,
   loading = false,
+  keysHeld = false,
   noResultsFor = null,
   onPick,
   container,
@@ -101,7 +104,7 @@ export function GlobalSearchView({
         openOnInputClick={false}
       >
         {open ? (
-          <SearchField refocus={refocus} loading={loading && count > 0} />
+          <SearchField refocus={refocus} loading={loading && count > 0} keysHeld={keysHeld} />
         ) : (
           <SearchTrigger
             ref={triggerRef}
@@ -174,7 +177,15 @@ export function GlobalSearchView({
 }
 
 /** The open field: the trigger's metrics with the rule lit, the query, and Esc at the end. */
-function SearchField({ refocus, loading }: { refocus: { current: boolean }; loading: boolean }) {
+function SearchField({
+  refocus,
+  loading,
+  keysHeld,
+}: {
+  refocus: { current: boolean };
+  loading: boolean;
+  keysHeld: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const input = inputRef.current;
@@ -200,6 +211,7 @@ function SearchField({ refocus, loading }: { refocus: { current: boolean }; load
       />
       <Autocomplete.Input
         ref={inputRef}
+        onKeyDown={holdKeys(keysHeld)}
         aria-label={SEARCH_LABEL}
         placeholder={SEARCH_LABEL}
         className="ph-no-capture min-w-0 flex-1 bg-transparent p-0 text-assist leading-none text-fg caret-fg outline-none placeholder:text-fg3"

@@ -425,15 +425,13 @@ console's count is ours). Dev has no Strava app and Strava allows one subscripti
 never subscribes; the rest is proven by the convex suite with Strava stubbed. The steps below are
 kept for a rerun (a new secret, or a new app).
 
-**The subscription made that day has its secret in the address's path**, which Convex's log prints
-beside every line the route logs; the query, where new subscriptions carry it, isn't printed. It
-gets a new secret and a new address by the steps just below. Until then the route takes both forms,
-and no line of its log is pasted anywhere.
+**Subscribed again on 2026-12-25, with a new secret, by the steps just below.** The first
+subscription had its secret in the address's path, which Convex's log prints beside every line the
+route logs; the query, where the secret is now, isn't printed. The route takes only the query form.
 
 #### Giving Strava a new secret and address
 
-On production, after a *Deploy production* run that has `stravaCallback` in
-`lib/stravaWebhookRoute.ts`. From the repository's folder, in this order:
+On production, whenever the secret needs replacing. From the repository's folder, in this order:
 
 1. **Make a new secret and replace the old one.** This copies it to the clipboard and prints nothing:
    ```sh
@@ -448,9 +446,10 @@ On production, after a *Deploy production* run that has `stravaCallback` in
    doesn't hear of anyone removing it in Strava's settings: such a person's connection stays until
    their next push to Strava finds it gone. Nothing else stops. Connecting, pushing and disconnecting
    in Gli all go on as usual.
-2. **Check that the old address is refused.** The one subscription should read `pointsHere: true`,
-   `secretMatches: false` and `secretInPath: true`: it holds the old secret, and the route takes only
-   today's:
+2. **Check that the old address is refused.** The one subscription should read `pointsHere: true`
+   and `secretMatches: false`: it holds the old secret, and the route takes only today's.
+   `secretInPath` is `false`; `true` would be an address of the first form, which the route no
+   longer takes, and these same steps replace it:
    ```sh
    pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:viewSubscription
    ```
@@ -463,13 +462,11 @@ On production, after a *Deploy production* run that has `stravaCallback` in
    ```sh
    pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:subscribe
    ```
-   Strava's documentation doesn't say whether an address may have a query of its own. If this
-   answers with a fault about the callback, Strava won't take one: stop there and say so. Gli then
+   Strava's documentation doesn't say whether an address may have a query of its own; it took this
+   one on 2026-12-25. If it ever answers with a fault about the callback, stop there and say so: Gli
    goes on as in step 1's note until it is settled.
 5. **Check the new one**, with step 2's command: `pointsHere: true`, `secretMatches: true` and
    `secretInPath: false`.
-
-Then the path form comes out of the route (`addressSecret` in `lib/stravaWebhookRoute.ts`).
 
 #### Setting it up from nothing
 

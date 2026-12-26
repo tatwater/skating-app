@@ -67,6 +67,9 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     open ? { query: term, limit: MAX_ROWS } : 'skip',
   );
   const rows = (hits ?? []).slice(0, MAX_ROWS);
+  // Until the search catches up with the field, the rows up are for what was typed before: they stay
+  // to be read and pressed, and the keyboard, which may be ahead of the eye, picks none of them.
+  const typing = text.trim() !== term;
   const pick = (i: number) => {
     const hit = rows[i];
     if (hit === undefined) return;
@@ -99,14 +102,14 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
             setActive(0);
           }}
           onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
+            e.preventDefault();
+            if (typing) return;
             if (e.key === 'ArrowDown') {
-              e.preventDefault();
               setActive((a) => Math.min(a + 1, Math.max(rows.length - 1, 0)));
             } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
               setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
+            } else {
               pick(active);
             }
           }}
@@ -126,7 +129,10 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                     type="button"
                     data-attr="which-lake-result"
                     data-active={i === active ? '' : undefined}
-                    onClick={() => pick(i)}
+                    // A key's click on a button counts no presses (`detail` 0).
+                    onClick={(e) => {
+                      if (!typing || e.detail > 0) pick(i);
+                    }}
                     className={cn(
                       'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
                       'hover:bg-lift-08 focus-visible:shadow-focus',

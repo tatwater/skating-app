@@ -181,6 +181,39 @@ describe('AddressField', () => {
     expect(document.querySelector('[data-slot="geocoder-attribution"]')).toHaveTextContent(ATTR);
   });
 
+  it('the keyboard picks nothing while the list is an earlier address’s; a press still does', () => {
+    const earlier: AddressLookup = { ...LIST, state: 'loading' };
+    const { input, onPick, rerender } = field(earlier, '9 Elm');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-selected', 'true');
+    // Held, not let through: the form around the field never takes this Enter for its own.
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    const elm = { label: '9 Elm Street, Lebanon, NH', lat: 43.6, lng: -72.2 };
+    const draw = (lookup: AddressLookup) =>
+      rerender(
+        <AddressField
+          label="Home address"
+          hint="h"
+          value="9 Elm"
+          onValueChange={() => {}}
+          lookup={lookup}
+          onPick={onPick}
+        />,
+      );
+    draw({ state: 'ok', attribution: ATTR, suggestions: [elm] });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(elm);
+  });
+
+  it('a press on an earlier address’s suggestion takes it', () => {
+    const { onPick } = field({ ...LIST, state: 'loading' }, '9 Elm');
+    fireEvent.click(screen.getAllByRole('option')[1] as HTMLElement);
+    expect(onPick).toHaveBeenCalledWith(LIST.state === 'ok' && LIST.suggestions[1]);
+  });
+
   it('says so when suggestions fail, and draws no list', () => {
     field({ state: 'error', attribution: null }, 'Elm');
     expect(screen.getByText(/didn’t load/)).toBeInTheDocument();

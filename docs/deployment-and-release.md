@@ -527,8 +527,8 @@ has is not the one above, or a variable is missing (either is answered as a page
 whose contents Gli doesn't take: most likely another kind of data was switched on at Garmin.
 `unreadable` is a call Gli couldn't parse; `failed` is one of ours, and the call comes again.
 **Never paste a line of a webhook route's log anywhere** (`/garmin/notify/`, `/strava/webhook/`): Convex
-prints the route's whole path, and Strava's first address has its secret there. Say the words after it
-instead.
+prints the whole path that was called, and a wrongly made address can have its secret there. Say the
+words after it instead.
 
 **If the address keeps failing, Garmin may stop calling it**, and Gli has no alert for that. Look in two
 places after the first skates, and whenever someone says theirs never came: Convex's log for errors on

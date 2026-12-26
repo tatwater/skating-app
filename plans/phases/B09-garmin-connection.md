@@ -1316,8 +1316,8 @@ platform refuses a large call sooner is not known.
 **A webhook's secret goes in the query.** On the same backend, Convex's log named the whole path of an
 HTTP action beside each line it logged, and never the query. Garmin's address therefore carries its
 secret as `?key=`. Strava's, live since 2026-12-21, had it in the path and a comment saying the log hid
-it. The founder ruled it moved now: new subscriptions use the query, the route takes both forms until
-production subscribes again with a new secret, and the steps are in `backlog/partnerships.md`.
+it. The founder ruled it moved now. Production subscribed again with a new secret on 2026-12-25, and the
+route takes only the query form; the steps are in `backlog/partnerships.md`.
 
 **Left as it is.** When Garmin was too busy to take a disconnect, Gli tries again over ten minutes. If
 the person signs in again in that time, and a try lands in the few seconds between Garmin connecting
@@ -1325,7 +1325,7 @@ them and Gli storing it, the new sign-in is undone. They would see Garmin
 as not connected, and could connect again.
 
 **Owed.** The first real sign-in and the first real skate, on production, with everything §21 to §23 wait
-on; Strava's new subscription, then its path form out of the route.
+on.
 
 ## §26 — Quick start for everyone (B09-7)
 

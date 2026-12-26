@@ -34,7 +34,7 @@ import { EMAIL_IMAGE_PATH, preflightEmailImage, serveEmailImage } from './lib/em
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import {
   receiveStravaEvent,
-  STRAVA_WEBHOOK_PREFIX,
+  STRAVA_WEBHOOK_PATH,
   validateStravaWebhook,
 } from './lib/stravaWebhookRoute';
 import { receiveResendInbound } from './lib/supportInboundRoute';
@@ -316,17 +316,18 @@ http.route({
 
 /**
  * Strava's deauthorization webhook (D487, `lib/stravaWebhookRoute.ts`): the subscription's
- * validation `GET` and its event `POST`, at an address carrying `STRAVA_WEBHOOK_SECRET`. Strava
- * signs nothing, so the address is the key: anything else is answered as a path this router doesn't
- * route. An event is only a hint, checked at Strava before a connection goes (`stravaWebhook.ts`).
+ * validation `GET` and its event `POST`, at an address carrying `STRAVA_WEBHOOK_SECRET` in its
+ * query. Strava signs nothing, so the address is the key: anything else is answered as a path this
+ * router doesn't route. An event is only a hint, checked at Strava before a connection goes
+ * (`stravaWebhook.ts`).
  */
 http.route({
-  pathPrefix: STRAVA_WEBHOOK_PREFIX,
+  path: STRAVA_WEBHOOK_PATH,
   method: 'GET',
   handler: httpAction(validateStravaWebhook),
 });
 http.route({
-  pathPrefix: STRAVA_WEBHOOK_PREFIX,
+  path: STRAVA_WEBHOOK_PATH,
   method: 'POST',
   handler: httpAction(receiveStravaEvent),
 });

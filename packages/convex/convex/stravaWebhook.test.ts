@@ -2,7 +2,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
-import { deauthorizedAthlete, STRAVA_WEBHOOK_PREFIX } from './lib/stravaWebhookRoute';
+import { deauthorizedAthlete, STRAVA_WEBHOOK_PATH } from './lib/stravaWebhookRoute';
 import { sameSecret } from './lib/webhookAddress';
 import schema from './schema';
 import {
@@ -18,9 +18,9 @@ const modules = import.meta.glob('./**/*.*s');
 const SECRET = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const SITE = 'https://example-animal-123.convex.site';
 const ATHLETE = '4242';
-const HOOK = `${STRAVA_WEBHOOK_PREFIX}?key=${SECRET}`;
-/** The first subscription's address, the secret in the path: taken until it is made again. */
-const PATH_HOOK = `${STRAVA_WEBHOOK_PREFIX}${SECRET}`;
+const HOOK = `${STRAVA_WEBHOOK_PATH}?key=${SECRET}`;
+/** The old address, the secret in the path: refused, since Convex's log prints a path. */
+const PATH_HOOK = `${STRAVA_WEBHOOK_PATH}${SECRET}`;
 
 const NOTIF_PREFS = {
   activityDetected: true,
@@ -175,31 +175,30 @@ describe('the address is the key, and a wrong one reads as no route at all', () 
     expect(await res.json()).toEqual({ 'hub.challenge': '15f7d1a91c1f40f8a748fd134752feb3' });
   });
 
-  test('the handshake is answered however Strava joins its parameters to ours, and at the first form', async () => {
+  test('the handshake is answered however Strava joins its parameters to ours', async () => {
     const t = convexTest(schema, modules);
     const query = `hub.verify_token=${SECRET}&hub.challenge=c1&hub.mode=subscribe`;
-    for (const address of [`${HOOK}&${query}`, `${HOOK}?${query}`, `${PATH_HOOK}?${query}`]) {
+    for (const address of [`${HOOK}&${query}`, `${HOOK}?${query}`]) {
       const res = await t.fetch(address, { method: 'GET' });
       expect(res.status, address).toBe(200);
       expect(await res.json()).toEqual({ 'hub.challenge': 'c1' });
     }
     // Neither join lets a wrong key through.
-    const wrong = `${STRAVA_WEBHOOK_PREFIX}?key=${'w'.repeat(64)}`;
+    const wrong = `${STRAVA_WEBHOOK_PATH}?key=${'w'.repeat(64)}`;
     for (const address of [`${wrong}&${query}`, `${wrong}?${query}`]) {
       expect((await t.fetch(address, { method: 'GET' })).status, address).toBe(404);
     }
   });
 
-  test('an event at the first form is still taken, and not with a secret since changed', async () => {
+  test('an event is taken with today’s secret, and not with one since changed', async () => {
     const t = convexTest(schema, modules);
     const user = await seedUser(t, 'skater');
     await seedConnection(t, user.id);
     vi.stubEnv('STRAVA_WEBHOOK_SECRET', 'n'.repeat(64));
-    expect((await post(t, deauthorization(), PATH_HOOK)).status).toBe(404);
     expect((await post(t, deauthorization(), HOOK)).status).toBe(404);
     expect(await scheduled(t)).toEqual([]);
     vi.stubEnv('STRAVA_WEBHOOK_SECRET', SECRET);
-    expect((await post(t, deauthorization(), PATH_HOOK)).status).toBe(200);
+    expect((await post(t, deauthorization(), HOOK)).status).toBe(200);
     expect(await scheduled(t)).toHaveLength(1);
   });
 
@@ -223,10 +222,10 @@ describe('the address is the key, and a wrong one reads as no route at all', () 
     );
     const res = await t.fetch(`${HOOK}&${query.toString()}`, { method: 'GET' });
     expect(res.status).toBe(404);
-    expect(await res.text()).toBe(`No HttpAction routed for ${STRAVA_WEBHOOK_PREFIX}`);
+    expect(await res.text()).toBe(`No HttpAction routed for ${STRAVA_WEBHOOK_PATH}`);
   });
 
-  test('a wrong, missing or extended secret answers exactly as a path nobody routes', async () => {
+  test('a wrong, missing or extended secret, or the right one in the path, answers exactly as a path nobody routes', async () => {
     const t = convexTest(schema, modules);
     const user = await seedUser(t, 'skater');
     await seedConnection(t, user.id);
@@ -236,13 +235,17 @@ describe('the address is the key, and a wrong one reads as no route at all', () 
     expect(unrouted.status).toBe(404);
     expect(await unrouted.text()).toBe('No HttpAction routed for /no/such/route');
     for (const path of [
-      `${STRAVA_WEBHOOK_PREFIX}?key=${SECRET.slice(0, -1)}1`,
-      `${STRAVA_WEBHOOK_PREFIX}${SECRET.slice(0, -1)}1`,
-      `${STRAVA_WEBHOOK_PREFIX}?key=`,
-      `${STRAVA_WEBHOOK_PREFIX}?`,
+      `${STRAVA_WEBHOOK_PATH}?key=${SECRET.slice(0, -1)}1`,
+      `${STRAVA_WEBHOOK_PATH}${SECRET.slice(0, -1)}1`,
+      `${STRAVA_WEBHOOK_PATH}?key=`,
+      `${STRAVA_WEBHOOK_PATH}?`,
+      // The right secret in the path, alone and beside itself in the query.
+      PATH_HOOK,
+      `${PATH_HOOK}/`,
+      `${PATH_HOOK}?key=${SECRET}`,
       `${PATH_HOOK}/extra?`,
       `${HOOK}0`,
-      `${STRAVA_WEBHOOK_PREFIX}elsewhere?key=${SECRET}`,
+      `${STRAVA_WEBHOOK_PATH}elsewhere?key=${SECRET}`,
     ]) {
       for (const method of ['GET', 'POST']) {
         const res =
@@ -273,10 +276,10 @@ describe('the address is the key, and a wrong one reads as no route at all', () 
     const t = convexTest(schema, modules);
     const user = await seedUser(t, 'skater');
     await seedConnection(t, user.id);
-    const path = `${STRAVA_WEBHOOK_PREFIX}${encodeURIComponent(value ?? '')}`;
+    const path = `${STRAVA_WEBHOOK_PATH}?key=${encodeURIComponent(value ?? '')}`;
     const res = await post(t, deauthorization(), path);
     expect(res.status).toBe(404);
-    const get = await t.fetch(`${path}?hub.mode=subscribe&hub.challenge=x`, { method: 'GET' });
+    const get = await t.fetch(`${path}&hub.mode=subscribe&hub.challenge=x`, { method: 'GET' });
     expect(get.status).toBe(404);
     expect(await scheduled(t)).toEqual([]);
   });
@@ -716,7 +719,7 @@ describe('the one-time setup says nothing secret', () => {
     const text = JSON.stringify(result);
     expect(text).not.toContain(SECRET);
     expect(text).not.toContain('client-secret-value');
-    expect(text).not.toContain(STRAVA_WEBHOOK_PREFIX);
+    expect(text).not.toContain(STRAVA_WEBHOOK_PATH);
   }
 
   test('subscribe sends this deployment’s address and the secret as the verify token', async () => {
@@ -856,7 +859,7 @@ describe('the one-time setup says nothing secret', () => {
     });
   });
 
-  test('view says when the secret is still in the path', async () => {
+  test('view says when the secret is in the path, which the route doesn’t take', async () => {
     stubFetch([
       {
         match: /push_subscriptions\?/,
@@ -865,7 +868,7 @@ describe('the one-time setup says nothing secret', () => {
     ]);
     const t = convexTest(schema, modules);
     expect(await t.action(internal.stravaWebhook.viewSubscription, {})).toMatchObject({
-      subscriptions: [{ pointsHere: true, secretMatches: true, secretInPath: true }],
+      subscriptions: [{ pointsHere: true, secretMatches: false, secretInPath: true }],
     });
   });
 

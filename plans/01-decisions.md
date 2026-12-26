@@ -13993,16 +13993,16 @@ Strava's own settings with a dead row until their next push, and with ten places
 holds one nobody uses. Strava's push subscription says so at once.
 
 - **The address is the key.** Strava signs nothing (its webhooks page gives no way to authenticate
-  an event), so the routes live at `/strava/webhook/<STRAVA_WEBHOOK_SECRET>` on the Convex HTTP
+  an event), so the routes live at `/strava/webhook/?key=<STRAVA_WEBHOOK_SECRET>` on the Convex HTTP
   router: the subscription's validation `GET`, which echoes `hub.challenge` when `hub.verify_token`
   is the same secret, and the event `POST`. The secret is 32 to 128 URL-safe characters, compared
   in constant time (both sides hashed first). A wrong or missing secret, or the variable unset or of
   any other shape, is answered with the status and words the router gives a path it doesn't route,
   so a prober learns nothing about the secret (that the route exists shows in its timing). Nothing logs
-  the secret or the address. **Amended (2026-12-23, the founder):** Convex's own log prints the
-  route's whole path beside each line, though not its query, so a new subscription's address is
-  `/strava/webhook/?key=<STRAVA_WEBHOOK_SECRET>`. The route takes the first form too until
-  production has subscribed again with a new secret.
+  the secret or the address. **Amended (2026-12-23, the founder):** the secret was first the path's
+  last segment, and Convex's own log prints a route's whole path beside each line, though not its
+  query. Production subscribed again with a new secret on 2026-12-25, and the route takes only the
+  query form.
 - **An event is a hint, never proof.** Every call with the right address is answered 200 at once
   (Strava retries anything else, three attempts in all). Only an athlete `update` whose `updates`
   hold `authorized: "false"` is read, for its `owner_id`; anything else is ignored. One mutation

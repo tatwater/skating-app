@@ -106,13 +106,15 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
   const attribution = useRef<string | null>(known?.attribution ?? null);
   const suggestRef = useRef(suggest);
   suggestRef.current = suggest;
+  // A space at either end is the same question: it asks nothing, and the answer up still stands.
+  const query = text.trim();
   // What the field says now, and the newest ask whose answer is drawn: an answer that lands after
   // the skater typed on is still drawn when the field still starts with what it asked (a narrower
   // address keeps its broader one's places until its own come), never over a newer one's
   // (founder, 2026-12-15: dropping every answer that lost the race to the next keystroke left the
   // list empty until typing stopped, then opened it under the pointer as they clicked away).
-  const current = useRef(text.trim());
-  current.current = text.trim();
+  const current = useRef(query);
+  current.current = query;
   const asked = useRef(0);
   const drawn = useRef(0);
 
@@ -140,7 +142,6 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
       setLookup({ state: latch });
       return;
     }
-    const query = text.trim();
     if (query.length < SUGGEST_MIN_CHARS) {
       setLookup((now) =>
         now.state === 'unknown' ? now : { state: 'idle', attribution: attribution.current },
@@ -192,7 +193,7 @@ export function useAddressSuggestions(text: string, suggest: SuggestFn): Address
       live = false;
       clearTimeout(timer);
     };
-  }, [text]);
+  }, [query]);
 
   return lookup;
 }

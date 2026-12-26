@@ -28,7 +28,7 @@ describe('the address the setup steps give', () => {
 
   test('Strava is subscribed at that form, built in one place', () => {
     expect(read('packages/convex/convex/lib/stravaWebhookRoute.ts')).toMatch(
-      /\$\{site\}\$\{STRAVA_WEBHOOK_PREFIX\}\?key=\$\{secret\}`;/,
+      /\$\{site\}\$\{STRAVA_WEBHOOK_PATH\}\?key=\$\{secret\}`;/,
     );
     expect(read('packages/convex/convex/stravaWebhook.ts')).toContain(
       'const callback = stravaCallback(site, secret);',

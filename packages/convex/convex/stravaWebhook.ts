@@ -27,7 +27,7 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
-import { STRAVA_WEBHOOK_PREFIX, stravaCallback, webhookSecret } from './lib/stravaWebhookRoute';
+import { STRAVA_WEBHOOK_PATH, stravaCallback, webhookSecret } from './lib/stravaWebhookRoute';
 import { refreshConnection, stravaConfigured } from './strava';
 
 /**
@@ -254,11 +254,11 @@ interface SubscriptionView {
   updatedAt: string | null;
   /** The host the callback names (a `.convex.site` host is public). */
   callbackHost: string | null;
-  /** Its callback is this deployment's webhook route. */
+  /** Its callback is this deployment's webhook route, or an old-style address under it. */
   pointsHere: boolean;
   /** Its callback is this deployment's route with today's secret, so events would be accepted. */
   secretMatches: boolean;
-  /** Its callback has something after the route's path, where the first form's secret was. */
+  /** Its callback has something after the route's path, where an old-style address had its secret. */
   secretInPath: boolean;
 }
 
@@ -275,10 +275,7 @@ async function listSubscriptions(app: {
   if (!answer.ok || !Array.isArray(answer.body)) return stravaSaid(answer.status, answer.body);
   const site = siteUrl();
   const secret = webhookSecret();
-  const ours =
-    site !== null && secret !== null
-      ? [stravaCallback(site, secret), `${site}${STRAVA_WEBHOOK_PREFIX}${secret}`]
-      : [];
+  const ours = site !== null && secret !== null ? stravaCallback(site, secret) : null;
   const subscriptions = answer.body.flatMap((raw): SubscriptionView[] => {
     const s = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     if (typeof s.id !== 'number') return [];
@@ -293,7 +290,7 @@ async function listSubscriptions(app: {
       parsed !== null &&
       site !== null &&
       parsed.origin === new URL(site).origin &&
-      parsed.pathname.startsWith(STRAVA_WEBHOOK_PREFIX);
+      parsed.pathname.startsWith(STRAVA_WEBHOOK_PATH);
     const when = (x: unknown) => (typeof x === 'string' && /^[\dT:.Z+-]{1,40}$/.test(x) ? x : null);
     return [
       {
@@ -302,8 +299,8 @@ async function listSubscriptions(app: {
         updatedAt: when(s.updated_at),
         callbackHost: parsed?.host ?? null,
         pointsHere,
-        secretMatches: ours.includes(callback),
-        secretInPath: pointsHere && parsed?.pathname !== STRAVA_WEBHOOK_PREFIX,
+        secretMatches: ours !== null && callback === ours,
+        secretInPath: pointsHere && parsed?.pathname !== STRAVA_WEBHOOK_PATH,
       },
     ];
   });
