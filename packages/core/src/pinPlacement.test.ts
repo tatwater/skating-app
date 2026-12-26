@@ -14,6 +14,7 @@ import {
   hazardFootprint,
   meetsBody,
 } from './hazardGeometry';
+import { hazardDraftToFeatureCollection } from './hazardLayer';
 import { hazardOnWater, putInOnShore, spotOnWater } from './pinPlacement';
 
 const LAT = 43.6;
@@ -153,6 +154,46 @@ describe('a hazard on its lake', () => {
     expect(shown).not.toBeNull();
     expect(pointInPolygon(at(-20, 500), shown as Polygon)).toBe(false);
     expect(pointInPolygon(at(20, 500), shown as Polygon)).toBe(true);
+  });
+});
+
+describe('a hazard being drawn', () => {
+  const drawn = (coord: { lat: number; lng: number }, outline?: Polygon) => {
+    const { features } = hazardDraftToFeatureCollection(
+      { geometryKind: 'point_radius', coord, radiusMeters: 50 },
+      'open_water',
+      outline,
+    );
+    const [lng = 0, lat = 0] =
+      features[1]?.geometry.type === 'Point' ? features[1].geometry.coordinates : [];
+    return { ground: features[0]?.geometry as Polygon, middle: { lat, lng } };
+  };
+
+  it('is shown where it will be filed: from the bank, with its middle on the shore', () => {
+    const { ground, middle } = drawn(at(-30, 500), LAKE);
+    expect(haversineMeters(middle, at(0, 500))).toBeLessThan(0.5);
+    expect(pointInPolygon(at(-20, 500), ground)).toBe(false);
+    expect(pointInPolygon(at(40, 500), ground)).toBe(true);
+  });
+
+  it('is shown where it was put when it’s off the lake, or the outline isn’t here', () => {
+    for (const { ground, middle } of [drawn(at(-300, 500), LAKE), drawn(at(-300, 500))]) {
+      expect(haversineMeters(middle, at(-300, 500))).toBeLessThan(0.5);
+      expect(pointInPolygon(at(-300, 500), ground)).toBe(true);
+    }
+  });
+
+  it('keeps the dots of a line where they were tapped', () => {
+    const vertices = [at(-100, 200), at(100, 200)];
+    const { features } = hazardDraftToFeatureCollection(
+      { geometryKind: 'line', vertices, bufferMeters: 10 },
+      'open_water',
+      LAKE,
+    );
+    expect(features.slice(1).map((f) => f.geometry)).toEqual(
+      vertices.map((v) => ({ type: 'Point', coordinates: [v.lng, v.lat] })),
+    );
+    expect(pointInPolygon(at(-50, 200), features[0]?.geometry as Polygon)).toBe(false);
   });
 });
 

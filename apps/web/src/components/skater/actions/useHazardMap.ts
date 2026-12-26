@@ -58,7 +58,8 @@ export function draftOverlay(
   if (shape === null) return null;
   const data = hazardDraftToFeatureCollection(shape, type, outline);
   if (data.features.length === 0) return null;
-  return { key: `${type ?? ''}|${outline !== null}|${JSON.stringify(shape)}`, data };
+  // Keyed by what's drawn, so an outline that arrives, or changes, draws it again.
+  return { key: JSON.stringify(data), data };
 }
 
 /** Is a map click the flow's right now? The area belongs to terra-draw, so it isn't. */

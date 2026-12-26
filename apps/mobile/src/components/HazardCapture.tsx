@@ -106,6 +106,7 @@ export function HazardCapture() {
     setHazardDraft,
     hazardDraftType,
     setHazardDraftType,
+    setHazardOutline,
     hazardDropMode,
     setHazardDropMode,
     hazardCaptureNonce,
@@ -330,6 +331,18 @@ export function HazardCapture() {
     }
     return held;
   }
+
+  /** The map previews it on the same outline, read again at each placement: the lake can load late. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a placement is the trigger.
+  useEffect(() => {
+    setHazardOutline(capturedBodyId ? cachedBodyPolygon(capturedBodyId) : null);
+  }, [capturedBodyId, hazardDropMode, setHazardOutline]);
+
+  /** A new spot answers the refusal of the last one. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the draft is the trigger.
+  useEffect(() => {
+    setError((was) => (was === HAZARD_OFF_WATER_WORDS ? null : was));
+  }, [hazardDraft]);
 
   function keepSpot() {
     const shape = shapeOnLake();
