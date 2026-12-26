@@ -7,7 +7,8 @@ import { useSheetContainer } from './sheetSlots';
 
 /**
  * One question of the report sheet (B03 §5, boards 5.1–5.12): the folded line is the 44 px row —
- * the square (hollow, filled once answered, amber while a refused *Post* needs it), the title in
+ * the square (hollow, filled once answered, amber while a refused *Post* needs it or it's left
+ * half done), the title in
  * caps, the answer's summary at the right in mono, the chevron — and the whole row opens it.
  *
  * **No helper lines under a head** (Review 3): what a control needs explaining says so in a tooltip
@@ -23,6 +24,7 @@ export function SheetPanel({
   collapsed,
   onToggle,
   gap = false,
+  unfinished,
   children,
   id,
 }: {
@@ -32,10 +34,13 @@ export function SheetPanel({
   onToggle: () => void;
   /** A refused *Post* needs this section (D189). */
   gap?: boolean;
+  /** Something in it was begun and isn't done, in a few words: said on the folded line, in amber. */
+  unfinished?: string | undefined;
   children: ReactNode;
   id?: string;
 }) {
   const filled = summary.length > 0;
+  const amber = gap || unfinished !== undefined;
   return (
     <Collapsible
       {...(id !== undefined ? { id } : {})}
@@ -55,7 +60,7 @@ export function SheetPanel({
           'focus-visible:shadow-focus',
         )}
       >
-        <StatusSquare state={gap ? 'needed' : filled ? 'filled' : 'empty'} />
+        <StatusSquare state={amber ? 'needed' : filled ? 'filled' : 'empty'} />
         <span className="text-kick leading-none font-semibold tracking-head text-fg uppercase">
           {label}
         </span>
@@ -63,10 +68,10 @@ export function SheetPanel({
           data-slot="sheet-section-value"
           className={cn(
             'ml-auto min-w-0 truncate font-(family-name:--family-mono) text-mono-sm leading-none',
-            gap ? 'text-warn' : 'text-fg2',
+            amber ? 'text-warn' : 'text-fg2',
           )}
         >
-          {gap ? 'Needed' : collapsed ? summary : ''}
+          {gap ? 'Needed' : collapsed ? (unfinished ?? summary) : ''}
         </span>
         <CollapsibleChevron className="text-fg3 group-data-panel-open/collapsible:rotate-90" />
       </CollapsiblePrimitive.Trigger>

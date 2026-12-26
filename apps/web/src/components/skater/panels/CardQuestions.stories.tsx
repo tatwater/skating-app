@@ -9,7 +9,7 @@ import { CancelBounty } from './BountyPanel';
 import { DeleteComment } from './CommentThread';
 import { FlagDialogView } from './FlagDialog';
 import { CardHead, InsetCard, PanelColumn } from './InsetCard';
-import { OwnActions } from './ReportPanel';
+import { OwnActions } from './OwnActions';
 import { StoryRouter } from './storyRouter';
 
 /**

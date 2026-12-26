@@ -305,7 +305,8 @@ export function MapMarksLayer({
               FINGER_ROOM,
             )}
             onClick={(e) => {
-              if (heldId === m.id && tapped.current !== null) {
+              // A second press of the same pin: by finger, or by a key, which has no pointer to hold it.
+              if (heldId === m.id && (tapped.current !== null || e.detail === 0)) {
                 setHover(null);
                 onOpenPutIn?.(m);
                 return;
@@ -374,7 +375,14 @@ export function MapMarksLayer({
           style={{ visibility: 'hidden' }}
         />
       ))}
-      <MapHoverPlate at={hover} title={hover?.title} caption={hover?.caption}>
+      <MapHoverPlate
+        at={hover}
+        title={hover?.title}
+        caption={hover?.caption}
+        {...(reserved !== undefined ? { clearOf: reserved } : {})}
+        // Never wider than the map beside its zoom buttons.
+        className="max-w-[min(20rem,calc(100%-5.5rem))]"
+      >
         {hover?.body}
       </MapHoverPlate>
     </div>

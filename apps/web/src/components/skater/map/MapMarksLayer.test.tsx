@@ -343,6 +343,26 @@ describe('MapMarksLayer', () => {
       expect(plate()).toBeNull();
     });
 
+    it('a key shows a put-in’s name and then opens it too: it has no finger to tap again', () => {
+      const onOpenPutIn = vi.fn();
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onOpenPutIn={onOpenPutIn}
+        />,
+      );
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      fireEvent.click(beach, { detail: 0 });
+      expect(plate()).toHaveTextContent('Tap again for getting there');
+      expect(onOpenPutIn).not.toHaveBeenCalled();
+      fireEvent.click(beach, { detail: 0 });
+      expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(putIns[0]);
+    });
+
     it('a press anywhere else, or the map moving, puts the name away', () => {
       const { map } = fakeMap();
       render(

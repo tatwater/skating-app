@@ -96,6 +96,8 @@ import {
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
+import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
+import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
@@ -150,9 +152,11 @@ interface SheetProps {
    * kept, so one question is up at a time and the leave's answer leaves nothing behind it.
    */
   leaveAsked?: boolean;
+  /** The Report it opens on: the lake it was opened from. The first, when it wasn't from one. */
+  startOn?: string;
 }
 
-function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
+function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const convex = useConvex();
   const { capture } = useAnalytics();
   const profile = useQuery(api.profiles.current, {});
@@ -171,13 +175,19 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   // while a question is asked on it (`PlacingFrame`).
   const phone = useSheetPhone();
   const { mode, setMode } = useConsoleMode();
-  const { anotherReport } = useSheetSlots();
+  const { anotherReport, stackedHazard } = useSheetSlots();
 
-  const [activeId, setActiveId] = useState(post.reports[0]?.id ?? '');
+  const [activeId, setActiveId] = useState(startOn ?? post.reports[0]?.id ?? '');
   const spot = useAccidentSpot(post);
   /** *You might want to wait a little* is up; answered once, it isn't asked again on a retry. */
   const [waiting, setWaiting] = useState(false);
   const waitAnswered = useRef(false);
+  /** *Your hazard isn't posted yet*, asked at *Post*: the Report whose lake has one half told. */
+  const findUnfinished = useUnfinishedHazards();
+  const [unfinishedOn, setUnfinishedOn] = useState<string | null>(null);
+  const goesWithout = useRef(new Set<string>());
+  /** The Report whose hazard they went back to finish. */
+  const [finishingOn, setFinishingOn] = useState<string | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -356,6 +366,18 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
       if (gapReport) setActiveId(gapReport.id);
       return;
     }
+    // A hazard left half told stays behind, and nothing on the way out would have said so.
+    if (!sent && !editing) {
+      const left = ordered.find((r) => {
+        const hazard = findUnfinished(r.sheet.waterBodyId);
+        return hazard !== null && !goesWithout.current.has(hazard.key);
+      });
+      if (left !== undefined) {
+        setActiveId(left.id);
+        setUnfinishedOn(left.id);
+        return;
+      }
+    }
     // Badly hurt, or worse: the three reminders again, and they decide (D503). Never on a resend of
     // a Post that may be up, nor on an edit of a report that already said so.
     if (!sent && !waitAnswered.current && needsWait) {
@@ -424,6 +446,9 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const canPin = profile?.canPostHazards !== false;
   if (!active) return null;
+  const asksAbout = post.reports.find((r) => r.id === unfinishedOn);
+  const finishing = post.reports.find((r) => r.id === finishingOn)?.sheet.waterBodyId;
+  const unfinished = findUnfinished(asksAbout?.sheet.waterBodyId);
   const spotFor = post.reports.find((r) => r.id === spot.pickingFor);
   const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
@@ -508,7 +533,8 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
           )}
           <aside
             aria-label="Your report"
-            className="flex w-[29.25rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
+            // A tablet held up gives the lake and the day as much room as the questions.
+            className="flex w-[29.25rem] max-lg:not-in-data-phone:w-[22rem] shrink-0 flex-col min-h-0 in-data-phone:min-h-fit in-data-phone:w-full in-data-phone:flex-1"
           >
             <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
               <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
@@ -624,6 +650,31 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <UnfinishedHazardDialog
+        hazard={unfinished}
+        lake={asksAbout?.bodyName}
+        container={container}
+        onKeep={() => setUnfinishedOn(null)}
+        onPost={() => {
+          if (unfinished !== null) goesWithout.current.add(unfinished.key);
+          setUnfinishedOn(null);
+          void onPost();
+        }}
+        onFinish={() => {
+          capture('hazard_flow_started', { entry: 'report_sheet' });
+          setFinishingOn(unfinishedOn);
+          setUnfinishedOn(null);
+        }}
+      />
+      {finishingOn !== null && finishing !== undefined
+        ? stackedHazard?.({
+            waterBodyId: finishing,
+            reportId: finishingOn,
+            container,
+            onClose: () => setFinishingOn(null),
+          })
+        : null}
 
       {grave !== undefined ? (
         <AccidentWaitDialog
@@ -760,9 +811,14 @@ export function SheetTop({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `ordered` is what the tabs draw.
   useEffect(() => {
     if (!phone) return;
-    row.current
-      ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
-      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const bringIn = () =>
+      row.current
+        ?.querySelector(`[data-report="${CSS.escape(activeId)}"]`)
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    bringIn();
+    // Turned on its side and back, the row is as wide as before and scrolled somewhere else.
+    window.addEventListener('resize', bringIn);
+    return () => window.removeEventListener('resize', bringIn);
   }, [phone, activeId, ordered]);
   const tabs = (
     <div
@@ -929,12 +985,17 @@ function ReportTab({
           {name}
         </span>
         {full && end !== undefined && report.sheet.waterBodyId !== undefined ? (
-          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2">
+          <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
             {start !== undefined ? `${clock(start)}–` : ''}
             {clock(end)}
           </span>
         ) : null}
-        {full && meter ? <SectionMeter answered={answered} needed={needed} /> : null}
+        {full && meter ? (
+          // A tablet's row holds the times or the cells, and the cells are the questions' own squares.
+          <span className="max-lg:hidden">
+            <SectionMeter answered={answered} needed={needed} />
+          </span>
+        ) : null}
         {needed > 0 ? <span className="sr-only">, needs answers</span> : null}
       </button>
       {removable && selected ? (

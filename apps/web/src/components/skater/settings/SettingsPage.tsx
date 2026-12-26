@@ -29,6 +29,7 @@ import { toast } from '../../kit/toast';
 import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { readConsentRefusal, toastSaveRefusal } from '../onboarding/consentRefusal';
 import { toastSupportRefusal } from '../supportRefusal';
+import { useUnsentWords } from '../unsentWords';
 import { AccountSection, type StravaState } from './AccountSection';
 import { type BlockedPerson, BlockedSection } from './BlockedSection';
 import { ChangeEmailView } from './ChangeEmail';
@@ -47,7 +48,7 @@ import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
 import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog } from './SignOutGuard';
-import { SupportSection, type SupportState, type SupportTopic } from './SupportSection';
+import { SupportSection, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
 import { linkedSocialSignIns } from './signInLinks';
 import { useChangeEmail } from './useChangeEmail';
@@ -487,19 +488,34 @@ function Blocked() {
 function Support() {
   const create = useMutation(api.support.create);
   const email = useChangeEmail();
-  const [state, setState] = useState<SupportState>('idle');
+  const [words, write] = useUnsentWords();
+  const { supportState: state, supportTopic: topic, supportBody: body } = words;
+  // The thanks is read once: a later visit is a fresh form.
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (state === 'sent') write({ supportState: 'idle' });
+  };
+  useEffect(() => () => leave.current(), []);
   return (
     <SupportSection
       replyTo={email.currentEmail}
       state={state}
-      onAnother={() => setState('idle')}
-      onSend={(category: SupportTopic, body: string) => {
-        setState('sending');
-        create({ category, body, context: supportContext({ appVersion: APP_VERSION }) }).then(
-          () => setState('sent'),
+      topic={topic}
+      body={body}
+      onTopicChange={(next) => write({ supportTopic: next })}
+      onBodyChange={(next) => write({ supportBody: next })}
+      onAnother={() => write({ supportState: 'idle' })}
+      onSend={(category: SupportTopic, message: string) => {
+        write({ supportState: 'sending' });
+        create({
+          category,
+          body: message,
+          context: supportContext({ appVersion: APP_VERSION }),
+        }).then(
+          () => write({ supportState: 'sent', supportTopic: null, supportBody: '' }),
           (error: unknown) => {
             // A refusal is a toast (D268); the words stay in the form to send again.
-            setState('idle');
+            write({ supportState: 'idle' });
             toastSupportRefusal(error);
           },
         );

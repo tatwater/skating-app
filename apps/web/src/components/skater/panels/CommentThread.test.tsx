@@ -7,6 +7,7 @@ import { panelRouter, polyfillAnimate, resetPanelFakes } from './panelTestMocks'
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 const m = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
@@ -17,7 +18,9 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
-import { type CommentNodeData, Comments, CommentThreadView, DeleteComment } from './CommentThread';
+import { forgetAccountScoped } from '@/lib/accountScoped';
+import { Comments } from './Comments';
+import { type CommentNodeData, CommentThreadView, DeleteComment } from './CommentThread';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 
 // The armed action's dots ask jsdom for Web Animations.
@@ -79,6 +82,17 @@ const NODES: CommentNodeData[] = [
   },
 ];
 
+/** A send that lands, or doesn't, when told to. */
+function pending() {
+  let resolve = () => {};
+  let reject = (_error: Error) => {};
+  const promise = new Promise<void>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve: () => resolve(), reject: (error: Error) => reject(error) };
+}
+
 /** The compose box's own action — "Reply" is also the toggle on each comment. */
 function submitOf(box: HTMLElement, name: string): HTMLElement {
   return within(box.closest('[data-slot="comment-compose"]') as HTMLElement).getByRole('button', {
@@ -88,6 +102,7 @@ function submitOf(box: HTMLElement, name: string): HTMLElement {
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   resetPanelFakes();
 });
 
@@ -231,6 +246,93 @@ describe('Comments', () => {
     });
     // Anyone else's comment can be flagged.
     expect(screen.getAllByRole('button', { name: 'Flag' }).length).toBeGreaterThan(0);
+  });
+
+  describe('typed and not posted', () => {
+    const box = () => screen.getByRole('textbox', { name: 'Add a comment' });
+    const replyBox = () => screen.getByRole('textbox', { name: 'Write a reply' });
+    const thread = (reportId = 'r1') => <Comments reportId={reportId} now={now} />;
+    beforeEach(() => {
+      fakes.queries.set('comments:listByReport', NODES);
+      fakes.queries.set('profiles:current', adult);
+    });
+
+    it('is there when they come back to the report, and only to that one', async () => {
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Was the lead');
+      await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
+      await userEvent.type(replyBox(), 'Still ste');
+      unmount();
+
+      const other = render(thread('r2'));
+      expect(box()).toHaveValue('');
+      expect(screen.queryByRole('textbox', { name: 'Write a reply' })).toBeNull();
+      other.unmount();
+
+      render(thread());
+      expect(box()).toHaveValue('Was the lead');
+      // The reply's box is open again, or nobody would know; it doesn't take the page's focus.
+      expect(replyBox()).toHaveValue('Still ste');
+      expect(replyBox()).not.toHaveFocus();
+      // Canceling a reply is done with it.
+      await userEvent.click(submitOf(replyBox(), 'Cancel'));
+      await userEvent.click(screen.getAllByRole('button', { name: 'Reply' })[0] as HTMLElement);
+      expect(replyBox()).toHaveValue('');
+      expect(replyBox()).toHaveFocus();
+    });
+
+    it('is never another person’s, and is gone at sign-out', async () => {
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Was the lead');
+      unmount();
+      fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_2' };
+      const second = render(thread());
+      expect(box()).toHaveValue('');
+      second.unmount();
+      forgetAccountScoped();
+      fakes.auth = { isLoaded: true, isSignedIn: true, userId: 'user_1' };
+      render(thread());
+      expect(box()).toHaveValue('');
+    });
+
+    it('is cleared once posted, even from another page, and is never sent twice', async () => {
+      const landed = pending();
+      fakes.mutations.set(
+        'comments:create',
+        vi.fn(() => landed.promise),
+      );
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Nice.');
+      await userEvent.click(submitOf(box(), 'Post'));
+      unmount();
+      // Back while it's still on its way: the words show, and there's nothing to press again.
+      render(thread());
+      expect(box()).toHaveValue('Nice.');
+      expect(submitOf(box(), 'Post')).toHaveAttribute('aria-busy', 'true');
+      landed.resolve();
+      await waitFor(() => expect(box()).toHaveValue(''));
+    });
+
+    it('stays when it couldn’t be posted, and lands on nobody after a sign-out', async () => {
+      const refused = pending();
+      const late = pending();
+      const create = vi.fn().mockReturnValueOnce(refused.promise).mockReturnValueOnce(late.promise);
+      fakes.mutations.set('comments:create', create);
+      const { unmount } = render(thread());
+      await userEvent.type(box(), 'Nice.');
+      await userEvent.click(submitOf(box(), 'Post'));
+      refused.reject(new Error('offline'));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Not posted.');
+      expect(box()).toHaveValue('Nice.');
+
+      await userEvent.click(submitOf(box(), 'Post'));
+      expect(create).toHaveBeenCalledTimes(2);
+      unmount();
+      forgetAccountScoped();
+      late.reject(new Error('signed out'));
+      render(thread());
+      await waitFor(() => expect(box()).toHaveValue(''));
+    });
   });
 
   it('keeps a minor read-only (D41)', () => {

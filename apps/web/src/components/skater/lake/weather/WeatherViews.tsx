@@ -40,6 +40,7 @@ import { cn } from '@/lib/utils';
 import { GLYPH_ICON } from '../../../weatherGlyphs';
 import { PastWeatherChart, useChartMode } from './PastWeatherChart';
 import {
+  dayFullName,
   dayShortName,
   dayTotals,
   hourAmount,
@@ -492,9 +493,7 @@ export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Co
           aria-hidden="true"
           className="m-0 hidden text-assist text-fg2 [text-wrap:pretty] pointer-coarse:block"
         >
-          <span className="font-medium text-fg">
-            {chosen.label} · {chosen.dateLabel}
-          </span>{' '}
+          <span className="font-medium text-fg">{dayFullName(chosen)}</span>{' '}
           {dayDetails(chosen).join(' · ')}
         </p>
       )}
@@ -601,7 +600,7 @@ function DayCard({
           <button
             type="button"
             aria-pressed={selected}
-            aria-label={`${day.label}, ${day.dateLabel}, high ${day.highF}°, low ${day.lowF}°, ${details.join(', ')}`}
+            aria-label={`${dayFullName(day).replace(' · ', ', ')}, high ${day.highF}°, low ${day.lowF}°, ${details.join(', ')}`}
             data-attr="forecast-day"
             onClick={onSelect}
             className={cn(
@@ -624,7 +623,7 @@ function DayCard({
           {day.snowfallIn >= 0.1 ? `${day.snowfallIn}″` : ''}
         </span>
       </TooltipTrigger>
-      <TooltipContent title={`${day.label} · ${day.dateLabel}`} {...portal(container)}>
+      <TooltipContent title={dayFullName(day)} {...portal(container)}>
         {details.join(' · ')}
       </TooltipContent>
     </Tooltip>

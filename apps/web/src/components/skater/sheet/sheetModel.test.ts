@@ -15,6 +15,7 @@ import {
   ago,
   defaultFold,
   gapsFor,
+  lakesOf,
   meterCells,
   meterLabel,
   missingCount,
@@ -23,8 +24,10 @@ import {
   openGaps,
   refusalMessage,
   removeLake,
+  reportOnLake,
   savedState,
   setReportBody,
+  withLake,
   withoutNoLake,
 } from './sheetModel';
 
@@ -258,6 +261,38 @@ describe('an id that is no lake’s', () => {
     expect(off?.photos.map((p) => p.id)).toEqual(['p']);
     expect(other).toBe(good);
     expect(withoutNoLake(next, 'nonsense')).toBe(next);
+  });
+});
+
+describe('the lakes on a post', () => {
+  const on = () =>
+    openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Mascoma Lake' }, NOW, mint);
+  const morey = { waterBodyId: 'b2', name: 'Lake Morey' };
+
+  it('names each once, in the order of the day', () => {
+    const post = withLake(on(), morey, NOW + 60_000, mint);
+    const again = { ...post, reports: [...post.reports, { ...on().reports[0], id: 'again' }] };
+    expect(lakesOf(again as PostSheet)).toEqual(['Mascoma Lake', 'Lake Morey']);
+    expect(lakesOf(openPostSheet('page', {}, NOW, mint))).toEqual([]);
+  });
+
+  it('puts another lake beside the ones there', () => {
+    const post = on();
+    const next = withLake(post, morey, NOW, mint);
+    expect(next.reports[0]).toBe(post.reports[0]);
+    expect(reportOnLake(next, 'b2')).toBe(next.reports[1]);
+    expect(reportOnLake(next, 'b2')?.bodyName).toBe('Lake Morey');
+    expect(reportOnLake(post, 'b2')).toBeUndefined();
+    expect(next.dirty).toBe(true);
+  });
+
+  it('gives it to a stop still waiting for its lake, with what that says already', () => {
+    const blank = openPostSheet('page', {}, NOW, mint);
+    const next = withLake({ ...blank, title: 'Typed' }, morey, NOW, mint);
+    expect(next.reports).toHaveLength(1);
+    expect(next.title).toBe('Typed');
+    expect(next.reports[0]?.id).toBe(blank.reports[0]?.id);
+    expect(lakesOf(next)).toEqual(['Lake Morey']);
   });
 });
 

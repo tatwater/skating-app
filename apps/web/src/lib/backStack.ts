@@ -46,6 +46,14 @@ const HELD = 'overlayEntry';
  * one that was only slow would then be two, and off the page.
  */
 const LOST_MS = 3000;
+/** A page that said it was leaving and hasn't: a download, or someone who chose to stay. */
+const STAYED_MS = 20_000;
+
+/** The held entry's page: its key and its place. */
+interface Page {
+  key: unknown;
+  place: number;
+}
 
 type EntryState = Record<string, unknown> | null;
 const keyOf = (state: unknown) => (state as EntryState)?.__TSR_key;
@@ -90,7 +98,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
 
   const layers: BackLayer[] = [];
   /** The held entry, while the browser is on it: its page's own key and place. */
-  let held: { key: unknown; place: number } | null = null;
+  let held: Page | null = null;
   /** The address the page changed to while its entry was under the held one. */
   let carry: { state: unknown; url: string } | null = null;
   /** Where the browser stands, by the router's count. */
@@ -99,20 +107,55 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
    * A step of our own that the browser hasn't made yet; it answers a beat later, as an event. An
    * entry changed in between would be the wrong one, so whatever wants the history waits.
    */
-  let step: { to: (state: unknown) => boolean; landed: () => void; lost: number } | null = null;
+  let step: {
+    to: (state: unknown) => boolean;
+    landed: () => void;
+    lost: number;
+    /** The page it was going back over, if something is still open there. */
+    over: Page | null;
+  } | null = null;
   const waiting: Array<() => void> = [];
+  /** Taken down (`destroy`): what closes after that isn't ours to follow. */
+  let done = false;
   /** The app itself is going back, rather than the person: not a press to close anything. */
   let leaving = false;
   /** The page is changing: what's open is mostly on its way out with it, so nothing is held yet. */
   let changing = false;
+  /**
+   * The timer that runs while the whole document is on its way out (to sign in at Strava, say).
+   * Chromium drops that for a step asked for meanwhile, so what closes now keeps its entry.
+   */
+  let departing: number | null = null;
 
-  function take(to: (state: unknown) => boolean, delta: number, landed: () => void): void {
+  function depart(): void {
+    window.clearTimeout(departing ?? undefined);
+    departing = window.setTimeout(stay, STAYED_MS);
+  }
+
+  function stay(): void {
+    if (departing === null) return;
+    window.clearTimeout(departing);
+    departing = null;
+    settleSoon();
+  }
+
+  function take(
+    to: (state: unknown) => boolean,
+    delta: number,
+    landed: () => void,
+    over: Page | null = null,
+  ): void {
     const lost = window.setTimeout(() => {
       step = null;
       held = null;
+      // A Back as something was still opening beat its entry there, and left nothing to return to:
+      // it's made after all.
+      const { state } = history;
+      const astray = !isHeld(state) && keyOf(state) !== keyOf(router.history.location.state);
+      if (astray && waiting.length === 0) tell();
       resume();
     }, LOST_MS);
-    step = { to, landed, lost };
+    step = { to, landed, lost, over };
     native.go.call(history, delta);
   }
 
@@ -132,27 +175,32 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     carry = null;
   }
 
-  /** Off the held entry, on to its page. `tell`: the router is somewhere else, and must hear of it. */
-  function stepOff(key: unknown, tell = false): void {
+  /** The browser is on another page than the router, which didn't hear it get there. */
+  function tell(): void {
+    window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+  }
+
+  /** Off the held entry, on to its page. `heard`: `false` if the router is on another. */
+  function stepOff(key: unknown, heard = true): void {
     take(
       (state) => !isHeld(state) && keyOf(state) === key,
       -1,
       () => {
         held = null;
         bringAddress();
-        if (tell) window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        if (!heard) tell();
       },
     );
   }
 
   /** Holds an entry while something is open, and lets go of it once nothing is. */
   function settle(): void {
-    if (step !== null || changing) return;
+    if (done || step !== null || changing) return;
     // The router writes a beat after it's asked: a link pressed as its menu closes comes first.
     router.history.flush();
     if (step !== null || changing) return;
     if (layers.length === 0) {
-      if (held !== null) stepOff(held.key);
+      if (held !== null && departing === null) stepOff(held.key);
       return;
     }
     if (held !== null) return;
@@ -193,9 +241,11 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     leaving = false;
     /** Ours alone: the router is where it was. */
     const swallow = () => event.stopImmediatePropagation();
+    // Moving about in here is staying, unless it's a step from before.
+    if (step === null || !step.to(state)) stay();
 
     if (step !== null) {
-      const { to, landed, lost } = step;
+      const { to, landed, lost, over } = step;
       window.clearTimeout(lost);
       step = null;
       if (to(state)) {
@@ -204,7 +254,12 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
         resume();
         return;
       }
-      // A press of the person's own got in first, and went further.
+      // A press of the person's own got in first, and went further: past the page, with more open on it.
+      if (over !== null && layers.length > 0 && place !== null && place < over.place) {
+        swallow();
+        onto(over.place - place + 1, over, closeTop);
+        return;
+      }
       held = null;
       carry = null;
       window.setTimeout(resume);
@@ -212,20 +267,20 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
     }
 
     if (held !== null) {
-      const { key, place: page } = held;
+      const page = held;
       held = null;
-      if (!isHeld(state) && keyOf(state) === key) {
+      if (!isHeld(state) && keyOf(state) === page.key) {
         swallow();
         bringAddress();
         if (app) return;
         closeTop();
-        if (layers.length > 0) onto(1, keyOf(history.state), page);
+        if (layers.length > 0) onto(1, { ...page, key: keyOf(history.state) });
         return;
       }
       // Further than the page: the browser skipped it, or an older one was picked.
-      if (!app && layers.length > 0 && place !== null && place < page) {
+      if (!app && layers.length > 0 && place !== null && place < page.place) {
         swallow();
-        onto(page - place + 1, key, page, closeTop);
+        onto(page.place - place + 1, page, closeTop);
         return;
       }
       carry = null;
@@ -237,7 +292,7 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
       // Forward, on to one left behind.
       const key = keyOf(state);
       swallow();
-      stepOff(key, keyOf(router.history.location.state) !== key);
+      stepOff(key, keyOf(router.history.location.state) === key);
       return;
     }
 
@@ -256,11 +311,12 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
   }
 
   /** Back on to the held entry. */
-  function onto(delta: number, key: unknown, place: number, then?: () => void): void {
-    take(isHeld, delta, () => {
-      held = { key, place };
+  function onto(delta: number, page: Page, then?: () => void): void {
+    const landed = () => {
+      held = page;
       then?.();
-    });
+    };
+    take(isHeld, delta, landed, page);
   }
 
   // ── What the router does meanwhile ────────────────────────────────────────────────────────────
@@ -308,6 +364,8 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
 
   hearBackFirst();
   heardFirst = onPop;
+  window.addEventListener('beforeunload', depart);
+  window.addEventListener('pageshow', stay);
   const stop = router.subscribe('onResolved', () => {
     changing = false;
     settleSoon();
@@ -329,9 +387,13 @@ export function createBackStack(router: BackRouter): BackStack & { destroy: () =
       };
     },
     destroy() {
+      done = true;
       if (heardFirst === onPop) heardFirst = null;
+      window.removeEventListener('beforeunload', depart);
+      window.removeEventListener('pageshow', stay);
       Object.assign(history, outer);
-      if (step !== null) window.clearTimeout(step.lost);
+      window.clearTimeout(departing ?? undefined);
+      window.clearTimeout(step?.lost);
       stop();
     },
   };

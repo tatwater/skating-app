@@ -1,7 +1,12 @@
 import { emptySheet, NO_KNOWN_HAZARDS, type SheetReport, sheetReducer } from '@skating/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  EMPTY_HAZARD_DRAFT,
+  type HazardDraft,
+  useHazardDraftStore,
+} from '@/stores/hazardDraftStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
 import type { SheetBody, SheetHazard } from './useSheetBody';
@@ -12,7 +17,9 @@ vi.mock('@/components/HazardBundlePrompt', () => ({
 }));
 vi.mock('./sheetSlots', () => ({
   useSheetContainer: () => null,
-  ReportHazardButton: () => <button type="button">Mark one here</button>,
+  ReportHazardButton: ({ resume }: { resume?: boolean }) => (
+    <button type="button">{resume ? 'Finish it' : 'Mark one here'}</button>
+  ),
 }));
 
 const { HazardsPanel } = await import('./HazardsPanel');
@@ -97,6 +104,63 @@ function renderPanel(
 beforeEach(() => {
   resetFakes();
   fakes.queries.set('profiles:current', { _id: 'me' });
+  useHazardDraftStore.setState({ draft: null, aside: {} });
+});
+
+const begun = (waterBodyId: string, over: Partial<HazardDraft> = {}): HazardDraft => ({
+  ...EMPTY_HAZARD_DRAFT,
+  draftId: 'd1',
+  waterBodyId,
+  hazardType: 'pressure_ridge',
+  note: 'Runs from the point',
+  ...over,
+});
+
+describe('a hazard begun and never posted', () => {
+  const note = () => document.querySelector('[data-slot="unfinished-hazard"]')?.textContent;
+  const square = () => document.querySelector('[data-state]')?.getAttribute('data-state');
+
+  it('says it won’t go with the report, and the way back into it', () => {
+    useHazardDraftStore.setState({ draft: begun('wb1') });
+    renderPanel(bodyWith([]));
+    expect(note()).toMatch(/^Pressure ridge: you started this one .* won’t go up with this report/);
+    expect(screen.getByRole('button', { name: 'Finish it' })).toBeInTheDocument();
+    expect(square()).toBe('needed');
+    // Folded, the line says it still.
+    const line = screen.getByRole('button', { name: /^Hazards/ });
+    if (line.getAttribute('aria-expanded') === 'true') fireEvent.click(line);
+    const folded = line.querySelector('[data-slot="sheet-section-value"]');
+    expect(folded).toHaveTextContent('One not posted yet');
+  });
+
+  it('finds one set aside for this lake while another’s is open', () => {
+    useHazardDraftStore.setState({
+      draft: begun('elsewhere', { draftId: 'd2' }),
+      aside: {
+        wb1: { draft: begun('wb1', { hazardType: null }), restored: false, photoFiles: [] },
+      },
+    });
+    renderPanel(bodyWith([]));
+    expect(note()).toMatch(/^A hazard: you started/);
+  });
+
+  it.each([
+    ['another lake’s', begun('elsewhere')],
+    ['one with nothing in it but its kind', begun('wb1', { note: '' })],
+  ])('says nothing about %s', (_, draft) => {
+    useHazardDraftStore.setState({ draft });
+    renderPanel(bodyWith([]));
+    expect(note()).toBeUndefined();
+    expect(square()).toBe('empty');
+    expect(screen.getByRole('button', { name: 'Mark one here' })).toBeInTheDocument();
+  });
+
+  it('keeps the button it was opened from as the draft appears behind it', () => {
+    renderPanel(bodyWith([]));
+    const button = screen.getByRole('button', { name: 'Mark one here' });
+    act(() => useHazardDraftStore.setState({ draft: begun('wb1') }));
+    expect(screen.getByRole('button', { name: 'Finish it' })).toBe(button);
+  });
 });
 
 describe('HazardsPanel', () => {

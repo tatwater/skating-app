@@ -17,6 +17,7 @@ import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { useBackToClose } from '@/lib/useBackToClose';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
@@ -192,6 +193,14 @@ export function HazardFlow({
     onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
     onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
     onExit: leave,
+  });
+
+  // Back puts the drawing down first, as Done does, at every width: a map that's listening is the thing
+  // on top, and the hazard under it isn't what the press was about. What's drawn stays.
+  useBackToClose({
+    open: ready && draft.placing,
+    onClose: () => apply(stopPlacing),
+    enabled: true,
   });
 
   if (!ready) {

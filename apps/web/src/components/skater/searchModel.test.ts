@@ -214,27 +214,55 @@ describe('rows', () => {
 });
 
 describe('buildResultGroups', () => {
+  const QUERY = 'mascoma';
   it('groups lakes, bays and skaters in that order and drops the empty ones', () => {
-    const groups = buildResultGroups([lake('w1'), bay('s1', 'w1')], [skater(1)], [], NOW);
+    const groups = buildResultGroups(QUERY, [lake('w1'), bay('s1', 'w1')], [skater(1)], [], NOW);
     expect(groups.map((g) => g.label)).toEqual(['Lakes', 'Bays', 'Skaters']);
-    expect(buildResultGroups([lake('w1')], [], [], NOW).map((g) => g.id)).toEqual(['lakes']);
-    expect(buildResultGroups([], [], [], NOW)).toEqual([]);
+    expect(buildResultGroups(QUERY, [lake('w1')], [], [], NOW).map((g) => g.id)).toEqual(['lakes']);
+    expect(buildResultGroups(QUERY, [], [], [], NOW)).toEqual([]);
+  });
+
+  it('leads with the group whose name is what was typed', () => {
+    const front = lake('w1', 'Front Bay');
+    const malletts = { ...bay('s1', 'w2', 'Malletts Bay'), aliases: ['Mallett Bay'] };
+    const ids = (query: string, water: WaterHit[], people = [skater(1)]) =>
+      buildResultGroups(query, water, people, [], NOW).map((g) => g.id);
+    for (const query of [
+      'malletts bay',
+      "Mallett's Bay",
+      'Mallett Bay',
+      'malletts b',
+      ' malletts ',
+    ]) {
+      expect(ids(query, [malletts, front]), query).toEqual(['bays', 'lakes', 'skaters']);
+    }
+    // As good a match either way, or neither one: lakes first, as ever.
+    expect(ids('bay', [front, malletts])).toEqual(['lakes', 'bays', 'skaters']);
+    expect(ids('inland', [front, malletts])).toEqual(['lakes', 'bays', 'skaters']);
+    // A lake is found by any word of its name: "Champlain" is Lake Champlain before a bay of it.
+    expect(
+      ids('champlain', [lake('w3', 'Lake Champlain'), bay('s2', 'w3', 'Champlain Bridge')]),
+    ).toEqual(['lakes', 'bays', 'skaters']);
+    // A person goes over water only where no water has the name.
+    expect(ids('skater', [front, malletts])).toEqual(['skaters', 'lakes', 'bays']);
+    expect(ids('skater', [lake('w4', 'Skaters Pond')])).toEqual(['lakes', 'skaters']);
+    expect(ids('skater 1', [lake('w4', 'Skater 1 Pond')])).toEqual(['lakes', 'skaters']);
   });
 
   it('caps the plate at six rows and keeps two for skaters', () => {
     const water = Array.from({ length: 10 }, (_, i) => lake(`w${i}`));
     const people = Array.from({ length: 5 }, (_, i) => skater(i));
-    const groups = buildResultGroups(water, people, [], NOW);
+    const groups = buildResultGroups(QUERY, water, people, [], NOW);
     const flat = groups.flatMap((g) => g.items);
     expect(flat).toHaveLength(MAX_SEARCH_ROWS);
     expect(flat.filter((r) => r.kind === 'skater')).toHaveLength(2);
     // With little water, skaters take the room.
-    const few = buildResultGroups([lake('w1')], people, [], NOW).flatMap((g) => g.items);
+    const few = buildResultGroups(QUERY, [lake('w1')], people, [], NOW).flatMap((g) => g.items);
     expect(few.filter((r) => r.kind === 'skater')).toHaveLength(5);
   });
 
   it('ranks across groups from one', () => {
-    const groups = buildResultGroups([lake('w1'), bay('s1', 'w1')], [skater(1)], [], NOW);
+    const groups = buildResultGroups(QUERY, [lake('w1'), bay('s1', 'w1')], [skater(1)], [], NOW);
     expect(rankOf(groups, 'water_body:w1')).toBe(1);
     expect(rankOf(groups, 'skater:u1')).toBe(3);
   });

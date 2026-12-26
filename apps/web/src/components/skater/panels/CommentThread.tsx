@@ -1,22 +1,13 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faReply } from '@fortawesome/sharp-light-svg-icons';
-import { api } from '@skating/convex/api';
-import type { Id } from '@skating/convex/dataModel';
 import {
   COMMENT_BODY_MAX_LENGTH,
-  isLeaving,
-  isMinor,
   isValidCommentBody,
   REDACTED_COMMENT_NOTICE,
 } from '@skating/core';
 import { Link } from '@tanstack/react-router';
-import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useRef, useState } from 'react';
 
-import { useAnalytics } from '@/lib/analytics';
-import { useRole } from '@/lib/useRole';
-import { limitToasted } from '../../../lib/limitToast';
-import { useSignedInArgs } from '../../../lib/signedInArgs';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,12 +24,11 @@ import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
 import { toast } from '../../kit/toast';
-import { ModeratorActions } from '../../ModeratorActions';
 import { PersonName } from '../../PersonName';
 import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
-import { FlagDialog } from './FlagDialog';
 import { ageLabel } from './panelTime';
 import { writeError } from './RatingsRow';
+import { type UnsentComments, useOwnComments } from './unsentComments';
 
 /** A comment's author as the server sends it (`publicAuthor`). */
 export interface CommentAuthor {
@@ -83,6 +73,8 @@ export interface CommentThreadViewProps {
   onRemove: (commentId: string) => Promise<void>;
   /** A line over the compose box, for someone about to write (D503). */
   note?: string;
+  /** What's typed and not posted, kept past this thread. Without it, the thread's own to forget. */
+  unsent?: UnsentComments;
   /** Flag and moderator controls, injected so the thread stays Convex-free. */
   renderActions?: (node: CommentNodeData) => ReactNode;
 }
@@ -100,8 +92,11 @@ export function CommentThreadView({
   onEdit,
   onRemove,
   note,
+  unsent,
   renderActions,
 }: CommentThreadViewProps) {
+  const own = useOwnComments();
+  const words = unsent ?? own;
   return (
     <section data-slot="comment-thread" className="flex flex-col gap-(--space-4)">
       <SectionSlug
@@ -120,6 +115,7 @@ export function CommentThreadView({
               depth={0}
               now={now}
               canComment={viewer !== null}
+              words={words}
               onCreate={onCreate}
               onEdit={onEdit}
               onRemove={onRemove}
@@ -134,11 +130,32 @@ export function CommentThreadView({
           {...(note !== undefined ? { note } : {})}
           submitLabel="Post"
           placeholder="Add a comment…"
+          box={boxFor(words)}
           onSubmit={(body) => onCreate(body)}
         />
       )}
     </section>
   );
+}
+
+/** What a compose box holds, and what it says as it goes: `UnsentComments` for one place. */
+interface ComposeBox {
+  body: string;
+  sending: boolean;
+  onType: (body: string) => void;
+  onSending: () => void;
+  onSent: (body: string) => void;
+  onFailed: () => void;
+}
+
+function boxFor(words: UnsentComments, parentId?: string): ComposeBox {
+  return {
+    ...words.read(parentId),
+    onType: (body) => words.type(body, parentId),
+    onSending: () => words.sending(parentId),
+    onSent: (body) => words.sent(body, parentId),
+    onFailed: () => words.failed(parentId),
+  };
 }
 
 function countVisible(nodes: readonly CommentNodeData[]): number {
@@ -153,6 +170,7 @@ function CommentRow({
   depth,
   now,
   canComment,
+  words,
   onCreate,
   onEdit,
   onRemove,
@@ -162,12 +180,16 @@ function CommentRow({
   depth: number;
   now: number;
   canComment: boolean;
+  words: UnsentComments;
   onCreate: (body: string, parentId?: string) => Promise<void>;
   onEdit: (commentId: string, body: string) => Promise<void>;
   onRemove: (commentId: string) => Promise<void>;
   renderActions?: ((node: CommentNodeData) => ReactNode) | undefined;
 }) {
-  const [replying, setReplying] = useState(false);
+  // A reply left half written is open again, or nobody would know it's there.
+  const [replying, setReplying] = useState<false | 'kept' | 'asked'>(() =>
+    words.read(node.id).body === '' ? false : 'kept',
+  );
   const [editing, setEditing] = useState(false);
   const c = node.comment;
   const name = c?.author?.displayName ?? 'Unknown';
@@ -195,15 +217,10 @@ function CommentRow({
               </span>
             </div>
             {editing ? (
-              <Compose
-                initial={c.body}
-                submitLabel="Save"
-                placeholder="Edit your comment…"
-                onCancel={() => setEditing(false)}
-                onSubmit={async (body) => {
-                  await onEdit(node.id, body);
-                  setEditing(false);
-                }}
+              <EditComment
+                body={c.body}
+                onDone={() => setEditing(false)}
+                onSave={(body) => onEdit(node.id, body)}
               />
             ) : (
               <p
@@ -221,8 +238,8 @@ function CommentRow({
                 <Button
                   size="xs"
                   data-attr="comment-reply"
-                  aria-expanded={replying}
-                  onClick={() => setReplying((r) => !r)}
+                  aria-expanded={replying !== false}
+                  onClick={() => setReplying((was) => (was === false ? 'asked' : false))}
                 >
                   <FontAwesomeIcon icon={faReply} aria-hidden="true" className="h-2.5" />
                   Reply
@@ -241,13 +258,17 @@ function CommentRow({
           </div>
         </div>
       )}
-      {replying && (
+      {replying !== false && (
         <div className="pl-[2.375rem]">
           <Compose
             submitLabel="Reply"
             placeholder="Write a reply…"
-            autoFocus
-            onCancel={() => setReplying(false)}
+            autoFocus={replying === 'asked'}
+            box={boxFor(words, node.id)}
+            onCancel={() => {
+              words.type('', node.id);
+              setReplying(false);
+            }}
             onSubmit={async (body) => {
               await onCreate(body, node.id);
               setReplying(false);
@@ -264,6 +285,7 @@ function CommentRow({
               depth={depth + 1}
               now={now}
               canComment={canComment}
+              words={words}
               onCreate={onCreate}
               onEdit={onEdit}
               onRemove={onRemove}
@@ -290,11 +312,34 @@ function AuthorName({ author, name }: { author: CommentAuthor | null; name: stri
   );
 }
 
+function EditComment({
+  body,
+  onDone,
+  onSave,
+}: {
+  body: string;
+  onDone: () => void;
+  onSave: (body: string) => Promise<void>;
+}) {
+  return (
+    <Compose
+      submitLabel="Save"
+      placeholder="Edit your comment…"
+      box={boxFor(useOwnComments(body))}
+      onCancel={onDone}
+      onSubmit={async (next) => {
+        await onSave(next);
+        onDone();
+      }}
+    />
+  );
+}
+
 /** The compose box: a face (top level), the boxed field, the action. */
 function Compose({
   viewer,
   note,
-  initial = '',
+  box,
   submitLabel,
   placeholder,
   autoFocus = false,
@@ -303,28 +348,26 @@ function Compose({
 }: {
   viewer?: CommentViewer;
   note?: string;
-  initial?: string;
+  box: ComposeBox;
   submitLabel: string;
   placeholder: string;
   autoFocus?: boolean;
   onSubmit: (body: string) => Promise<void>;
   onCancel?: () => void;
 }) {
-  const [body, setBody] = useState(initial);
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const valid = isValidCommentBody(body.trim());
+  const valid = isValidCommentBody(box.body.trim());
 
   const submit = async () => {
-    setBusy(true);
+    // This render's box, to the end: whoever pressed Post is whose words are done with.
+    box.onSending();
     setFailed(false);
     try {
-      await onSubmit(body.trim());
-      setBody('');
+      await onSubmit(box.body.trim());
+      box.onSent(box.body);
     } catch {
+      box.onFailed();
       setFailed(true);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -349,14 +392,14 @@ function Compose({
           autoFocus={autoFocus}
           rows={2}
           className="min-h-10 flex-1"
-          value={body}
-          onValueChange={(value) => setBody(value)}
+          value={box.body}
+          onValueChange={box.onType}
         />
         <Button
           size="sm"
           data-attr="comment-submit"
           disabled={!valid}
-          loading={busy}
+          loading={box.sending}
           onClick={() => void submit()}
         >
           {submitLabel}
@@ -450,72 +493,5 @@ export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
-  );
-}
-
-/**
- * The live thread: `comments.listByReport`, `create`, `update`, `remove`. Flag on anyone else's
- * comment; a moderator's takedown beside it.
- */
-export function Comments({
-  reportId,
-  now,
-  note,
-}: {
-  reportId: string;
-  now: number;
-  note?: string;
-}) {
-  const analytics = useAnalytics();
-  const rid = reportId as Id<'reports'>;
-  const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
-  const me = useQuery(api.profiles.current, {});
-  const { canModerate } = useRole();
-  // A limit's refusal is a toast too (B07-2); the box keeps the words either way.
-  const create = limitToasted(useMutation(api.comments.create));
-  const edit = useMutation(api.comments.update);
-  const remove = useMutation(api.comments.remove);
-
-  // Signed-in, active adults may comment; minors read (D41), and a pending deletion reads too (D62).
-  const canComment =
-    me != null && me.status === 'active' && !isMinor(me.dateOfBirth, now) && !isLeaving(me);
-
-  return (
-    <CommentThreadView
-      // Unknown is never "none" (B07-2): the thread draws no count until the read answers.
-      nodes={nodes as CommentNodeData[] | undefined}
-      now={now}
-      viewer={
-        canComment
-          ? {
-              displayName: me.displayName,
-              ...(me.profileImageUrl !== undefined ? { profileImageUrl: me.profileImageUrl } : {}),
-            }
-          : null
-      }
-      {...(note !== undefined ? { note } : {})}
-      onCreate={async (body, parentId) => {
-        await create({
-          reportId: rid,
-          body,
-          ...(parentId !== undefined ? { parentCommentId: parentId as Id<'comments'> } : {}),
-        });
-        analytics.capture('comment_created', { is_reply: parentId !== undefined });
-      }}
-      onEdit={async (commentId, body) => {
-        await edit({ commentId: commentId as Id<'comments'>, body });
-      }}
-      onRemove={async (commentId) => {
-        await remove({ commentId: commentId as Id<'comments'> });
-      }}
-      renderActions={(node) =>
-        node.comment && !node.comment.isOwn ? (
-          <>
-            <FlagDialog target="comment" targetId={node.id} size="xs" />
-            {canModerate ? <ModeratorActions targetType="comment" targetId={node.id} /> : null}
-          </>
-        ) : null
-      }
-    />
   );
 }

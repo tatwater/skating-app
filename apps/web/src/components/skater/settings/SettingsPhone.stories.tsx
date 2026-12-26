@@ -13,6 +13,8 @@ import {
 import { AccountSection } from './AccountSection';
 import { AddressField } from './AddressField';
 import { NotificationsSection } from './NotificationsSection';
+import { ProfilePhoto } from './ProfilePhoto';
+import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
 import type { SettingsSection } from './sections';
 import { WatchExplainer } from './WatchExplainer';
@@ -152,6 +154,70 @@ export const Section: Story = {
     }
     await userEvent.click(link);
     await expect(back).toHaveBeenCalled();
+  },
+};
+
+/** A photo's two actions: *Remove photo* goes under *Change photo* where they can't share a row. */
+export const PhotoActions: Story = {
+  render: () => (
+    <Page section="profile">
+      <ProfilePhoto
+        name={LONG.name}
+        imageUrl="data:image/gif;base64,R0lGODlhAQABAAAAACw="
+        busy={null}
+        error={null}
+        offline={false}
+        onChange={() => {}}
+        onRemove={async () => true}
+      />
+    </Page>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(320, 568);
+    await waitFor(() => expect(window.innerWidth).toBe(320));
+    const remove = within(canvasElement).getByRole('button', { name: 'Remove photo' });
+    await expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(320);
+    await fits(canvasElement);
+  },
+};
+
+/** What a connected account does has the width beside its tile; its badge stands by the name. */
+export const ConnectedAccounts: Story = {
+  render: () => (
+    <Page section="reporting">
+      <ReportingSection
+        excludeTracks={false}
+        strava="not-connected"
+        stravaSince={null}
+        canConnect
+        stravaBusy={false}
+        stravaFailed={false}
+        onShowPutInChange={() => {}}
+        onExcludeTracksChange={() => {}}
+        onConnectStrava={() => {}}
+        onDisconnectStrava={() => {}}
+      />
+    </Page>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => expect(window.innerWidth).toBe(width));
+      await fits(canvasElement);
+      for (const row of canvasElement.querySelectorAll('[data-slot="connected-account"]')) {
+        const words = must(row.querySelector('small')).getBoundingClientRect();
+        const tile = must(row.firstElementChild).getBoundingClientRect();
+        await expect(words.left).toBeGreaterThan(tile.right);
+        await expect(words.width).toBeGreaterThan(row.getBoundingClientRect().width * 0.7);
+      }
+      const badge = within(canvasElement).getByText('Coming soon').getBoundingClientRect();
+      const name = within(canvasElement).getByText('Garmin Connect™').getBoundingClientRect();
+      await expect(badge.left).toBeGreaterThan(name.left);
+      await expect(badge.top).toBeLessThan(name.bottom);
+    }
   },
 };
 

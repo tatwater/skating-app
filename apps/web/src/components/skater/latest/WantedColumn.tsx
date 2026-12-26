@@ -8,7 +8,8 @@ import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { PersonName } from '../../PersonName';
 import { panelTriggerProps } from '../panels/panelNavigation';
-import { answeredLabel, expiresLabel, type WantedPlace } from './latestModel';
+import { expiresLabel } from '../panels/panelTime';
+import { answeredLabel, type WantedPlace } from './latestModel';
 
 /**
  * *Wanted near you* (boards 4.16, 4.17): the places skaters are asking a fresh look at, under

@@ -132,6 +132,12 @@ describe('the ask, in people', () => {
 });
 
 describe('BountyPanel', () => {
+  it('says when it runs out as Latest does: whole days left, never rounded up', async () => {
+    seed({ expiresAt: Date.now() + 25.6 * 86_400_000, subArea: null });
+    renderPanel();
+    expect(await screen.findByText(/^Open · expires in 25 days/)).toBeInTheDocument();
+  });
+
   it('loads in the frame, then says when the bounty isn’t there', async () => {
     const { unmount } = renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Bounty' })).toBeInTheDocument();

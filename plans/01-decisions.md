@@ -14715,8 +14715,9 @@ held to it.
 - **A phone may lay it out differently, never leave it out.** What it does leave out is named: the list of
   lakes in view, which filters will replace; keyboard hints; and hover, whose words open by a tap instead.
 - **Back puts away what is open before it leaves the page**, and never leaves the site for a menu.
-- **New report fills in the lake being looked at**, at every width. A draft someone has begun always wins.
-  On a phone it starts with search, then devices, then photos.
+- **New report fills in the lake being looked at**, at every width. A draft someone has begun is
+  never dropped for it: where that draft is about another lake, the page asks whether to keep writing it or
+  add this lake to it. On a phone it starts with search, then devices, then photos.
 - **A photo opens in the viewer**, at every width, on reports, hazards, feeds and launches.
 
 **Why:** most people will first open the app from a link on a phone, often outdoors, and marking a spot or

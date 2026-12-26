@@ -69,14 +69,15 @@ export function WeatherBand({
   }
   return (
     <div className={cn('flex flex-col', dim && 'sheet-dim')}>
-      <ul className="relative mx-9 h-[92px] list-none p-0">
+      {/* A tablet's ruler is too short to stand the cards under their hours: there they're a row. */}
+      <ul className="relative mx-9 h-[92px] list-none p-0 max-lg:mx-4 max-lg:flex max-lg:overflow-x-auto">
         {cells.map((cell) => {
           const left = fractionOf(cell.startMs) * 100;
           const right = fractionOf(cell.startMs + HOUR) * 100;
           return (
             <li
               key={cell.startMs}
-              className="absolute top-1 flex h-[84px] min-w-14 flex-col items-center justify-center gap-0.5 border-border border-y border-l px-1 last:border-r"
+              className="absolute top-1 flex h-[84px] min-w-14 flex-col items-center justify-center gap-0.5 border-border border-y border-l px-1 last:border-r max-lg:static max-lg:mt-1 max-lg:flex-1"
               style={{ left: `${left}%`, width: `${Math.max(right - left, 4)}%` }}
               aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperatureF}°F${
                 cell.windMph !== undefined

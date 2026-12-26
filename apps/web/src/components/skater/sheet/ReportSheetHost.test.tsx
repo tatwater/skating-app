@@ -38,6 +38,8 @@ const h = vi.hoisted(() => ({
   toastRefusal: vi.fn(),
   openSkateDoor: vi.fn(),
   toast: vi.fn(),
+  /** `waterBodies.get`: the lake a door names, `null` for an id that is no lake's. */
+  lake: vi.fn(),
   /** This browser couldn't keep a photo that's on the sheet. */
   photosNotKept: false,
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
@@ -60,8 +62,9 @@ vi.mock('@/lib/limitToast', async (importOriginal) => ({
 }));
 vi.mock('convex/react', async () => {
   const { useSyncExternalStore } = await import('react');
+  const client = { query: (_ref: unknown, args: unknown) => h.lake(args) };
   return {
-    useConvex: () => ({}),
+    useConvex: () => client,
     useConvexAuth: () =>
       useSyncExternalStore(
         (tell) => {
@@ -97,8 +100,10 @@ vi.mock('./ReportSheet', async (importOriginal) => {
       post,
       exits,
       leaveAsked,
+      startOn,
     }: {
       leaveAsked?: boolean;
+      startOn?: string;
       post: PostSheet;
       exits: {
         onClose: () => void;
@@ -112,6 +117,7 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         data-testid="sheet"
         data-draft={post.draftId}
         data-mode={post.mode.kind}
+        data-start-on={startOn}
         data-leave-asked={leaveAsked ? '' : undefined}
       >
         <input data-attr="which-lake-search" aria-label="Find a lake by name" />
@@ -198,6 +204,11 @@ beforeEach(() => {
   h.toastRefusal.mockReset();
   h.openSkateDoor.mockReset();
   h.toast.mockReset();
+  h.lake.mockReset();
+  h.lake.mockImplementation(async ({ waterBodyId }: { waterBodyId: string }) => ({
+    available: true,
+    body: { _id: waterBodyId, name: `Lake ${waterBodyId}` },
+  }));
   h.openWebDoor.mockImplementation(async () => freshSheet());
 });
 afterEach(() => {
@@ -860,20 +871,6 @@ describe('the restore', () => {
     expect(window.localStorage.getItem('skating.reportSheet.v2')).toBeNull();
   });
 
-  it.each([
-    ['still open in this page', false],
-    ['kept by the browser', true],
-  ])('a touched draft, %s, wins over the lake New report was pressed on', async (_, reloaded) => {
-    const draft = { ...freshSheet('b1'), title: 'Typed', dirty: true };
-    setSheet(draft);
-    if (reloaded) reloadPage('user_1');
-    renderAt('/?post=new&postBody=b2');
-    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
-    expect(getSheet()).toMatchObject({ title: 'Typed', dirty: true });
-    expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual(['b1']);
-    expect(h.openWebDoor).not.toHaveBeenCalled();
-  });
-
   it('a lake filled in and left untouched is not on the next blank report', async () => {
     const seeded: PostSheet = { ...freshSheet('b1'), door: 'body', dirty: false };
     const blank: PostSheet = { ...freshSheet(), door: 'page' };
@@ -892,6 +889,167 @@ describe('the restore', () => {
     await screen.findByTestId('sheet');
     expect(h.openWebDoor).toHaveBeenCalledTimes(1);
     expect(h.capture).not.toHaveBeenCalledWith('report_draft_restored');
+  });
+});
+
+describe('a report begun on another lake', () => {
+  const begun = (): PostSheet => {
+    const sheet = freshSheet('b1');
+    return {
+      ...sheet,
+      title: 'Typed',
+      dirty: true,
+      reports: sheet.reports.map((r) => ({ ...r, bodyName: 'Mascoma Lake' })),
+    };
+  };
+  const lakes = () => getSheet()?.reports.map((r) => r.sheet.waterBodyId);
+  const question = () => screen.queryByRole('alertdialog');
+  const answer = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it.each([
+    ['still open in this page', false],
+    ['kept by the browser', true],
+  ])('asks before a draft %s opens on another lake', async (_, reloaded) => {
+    const draft = begun();
+    setSheet(draft);
+    if (reloaded) reloadPage('user_1');
+    const router = renderAt('/latest?post=new&postBody=b2');
+    expect(await screen.findByRole('alertdialog')).toHaveAccessibleName(
+      'You have a report started for Mascoma Lake',
+    );
+    // Nothing of the other lake's report is up behind it, nor a frame waiting for one.
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(screen.queryByText('Opening the report')).toBeNull();
+
+    answer('Keep writing it');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+    expect(getSheet()).toMatchObject({ title: 'Typed', dirty: true });
+    expect(lakes()).toEqual(['b1']);
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    // A reload of the report they went back to isn't asked about the lake they turned down.
+    await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+  });
+
+  it('adds the lake as another stop on the same post, and opens on it', async () => {
+    const draft = begun();
+    setSheet(draft);
+    const router = renderAt('/latest?post=new&postBody=b2');
+    await screen.findByRole('alertdialog');
+    answer('Add Lake b2 to it');
+    const sheet = await screen.findByTestId('sheet');
+    expect(sheet).toHaveAttribute('data-draft', draft.draftId);
+    expect(lakes()).toEqual(['b1', 'b2']);
+    expect(getSheet()?.reports[1]?.bodyName).toBe('Lake b2');
+    expect(sheet).toHaveAttribute('data-start-on', getSheet()?.reports[1]?.id);
+    // The draft is about it now, so the address still says so.
+    expect(search(router)).toEqual({ post: 'new', postBody: 'b2' });
+  });
+
+  it.each([
+    ['Not now', () => answer('Not now')],
+    ['Escape', () => fireEvent.keyDown(question() as HTMLElement, { key: 'Escape' })],
+  ])('%s leaves them on the page, and the draft as it was', async (_, leave) => {
+    const draft = begun();
+    setSheet(draft);
+    const router = renderAt('/latest?post=new&postBody=b2');
+    await screen.findByRole('alertdialog');
+    leave();
+    await waitFor(() => expect(search(router)).toEqual({}));
+    expect(router.state.location.pathname).toBe('/latest');
+    expect(question()).toBeNull();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(getSheet()).toBe(draft);
+  });
+
+  it('Back from the question is the page before, and it asks again next time', async () => {
+    setSheet(begun());
+    const router = renderAt('/latest');
+    const ask = () =>
+      act(() =>
+        router.navigate({ to: '/latest', search: { post: 'new', postBody: 'b2' } } as never),
+      );
+    await ask();
+    await screen.findByRole('alertdialog');
+    act(() => router.history.back());
+    await waitFor(() => expect(question()).toBeNull());
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(lakes()).toEqual(['b1']);
+    await ask();
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
+
+  it('opens on the lake’s own stop without asking, when the draft has one', async () => {
+    const draft = begun();
+    const other = { ...draft.reports[0], id: 'stop-2' } as PostSheet['reports'][number];
+    const both = {
+      ...draft,
+      reports: [
+        ...draft.reports,
+        { ...other, bodyName: 'Lake Morey', sheet: { ...other.sheet, waterBodyId: 'b2' } },
+      ],
+    };
+    setSheet(both);
+    renderAt('/?post=new&postBody=b2');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-start-on', 'stop-2');
+    expect(h.lake).not.toHaveBeenCalled();
+    expect(question()).toBeNull();
+  });
+
+  it('gives an untouched draft’s place to the new lake, as it always did', async () => {
+    setSheet({ ...begun(), dirty: false });
+    renderAt('/?post=new&postBody=b2');
+    await screen.findByTestId('sheet');
+    expect(h.openWebDoor.mock.calls[0]?.[1]).toEqual({ body: 'b2' });
+    expect(question()).toBeNull();
+  });
+
+  it('opens a Post that went out as it is: it takes no lake', async () => {
+    const sheet = begun();
+    setSheet(sheet);
+    setSheetAttempt({
+      kind: 'post',
+      id: sheet.draftId,
+      idempotencyKey: sheet.idempotencyKey,
+      status: 'creating',
+      reports: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    renderAt('/?post=new&postBody=b2');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', sheet.draftId);
+    expect(h.lake).not.toHaveBeenCalled();
+  });
+
+  it('opens the draft when the address names no lake at all', async () => {
+    h.lake.mockResolvedValue(null);
+    const draft = begun();
+    setSheet(draft);
+    renderAt('/?post=new&postBody=nonsense');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draft.draftId);
+    expect(question()).toBeNull();
+    expect(lakes()).toEqual(['b1']);
+  });
+
+  it('asks nothing of someone who changes the lake in the report they opened', async () => {
+    const router = renderAt('/?post=new&postBody=b1');
+    h.openWebDoor.mockResolvedValue(freshSheet('b1'));
+    const before = await screen.findByTestId('sheet');
+    act(() =>
+      updateSheet((p) => ({
+        ...p,
+        dirty: true,
+        reports: p.reports.map((r) => ({ ...r, sheet: { ...r.sheet, waterBodyId: 'b3' } })),
+      })),
+    );
+    await waitFor(() => expect(search(router)).toEqual({ post: 'new' }));
+    // The very same sheet: rebuilt, it would lose which tab and which question they were on.
+    expect(screen.getByTestId('sheet')).toBe(before);
+    expect(question()).toBeNull();
+    expect(lakes()).toEqual(['b3']);
+    expect(opened()).toHaveLength(1);
   });
 });
 

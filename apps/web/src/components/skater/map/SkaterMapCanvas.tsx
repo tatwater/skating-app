@@ -31,6 +31,7 @@ import {
 import { env } from '@/lib/env';
 import { type LabelPlacement, type Rect, rectsOverlap } from '@/lib/lakeLabelLayout';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import {
   boundsForBody,
   DEMO_PMTILES_URL,
@@ -425,15 +426,22 @@ export default function SkaterMapCanvas() {
     setPendingFit(null);
   }, [pendingFit, focusBody, liveMap, specRef]);
 
-  // A phone's sheet can grow after the lake was framed over it (an alert arrives, the phone turns):
-  // the lake is framed again, unless the skater has moved the map since.
+  // A phone's sheet can grow after the lake was framed over it (an alert arrives), or go as the phone
+  // turns on its side: the lake is framed again, unless the skater has moved the map since.
   const cover = useMapCover((s) => s.bottom);
+  const phone = useIsPhone();
+  const wasPhone = useRef(phone);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the sheet's change is the cue; the fit is read then.
   useEffect(() => {
+    const turned = wasPhone.current !== phone;
+    wasPhone.current = phone;
     const { fit } = specRef.current;
-    if (cover === 0 || movedByHand.current || fit?.kind !== 'body') return;
-    if (lastFitKey.current === fitKey(fit)) setPendingFit(fit);
-  }, [cover]);
+    if ((cover === 0 && !turned) || movedByHand.current || fit?.kind !== 'body') return;
+    if (lastFitKey.current !== fitKey(fit)) return;
+    // The map hears its new size only in a while, and would frame the lake for the old one.
+    if (turned) liveMap()?.resize();
+    setPendingFit(fit);
+  }, [cover, phone]);
 
   // On first open of a view with no framing of its own and no camera this session, frame on the
   // skater's own water when the device says they're in the region (D12/D20). Never stored.

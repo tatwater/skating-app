@@ -109,7 +109,7 @@ export function RequestLakeView({
     );
   }, [ax, ay, popup]);
   return (
-    <Dialog open ownsAddress modal={modal} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open modal={modal} onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         ref={setPopup}
         data-slot="request-lake"

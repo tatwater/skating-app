@@ -1210,7 +1210,18 @@ at, at every width, and a draft already begun wins; photos open full screen in a
 **Bugs it found on a laptop too:** a card's Flag and Delete dialogs opened under the map; a photo with a
 place could be put on the wrong lake; a hazard page drew itself again without end; a lake id that names no
 lake crashed New report, and a stored draft holding one crashed it on every load; and *Remove* was drawn on
-everyone's launch photos, over the middle of the picture.
+everyone's launch photos, over the middle of the picture. The last round of testers found four more: Back
+while drawing a hazard area crashed the app; *Add a report* on one lake opened an unfinished report about
+another without a word; a hazard begun inside a report and never posted left no sign that it hadn't gone;
+and photos taken at another lake joined the report that was open and set its end time, on a phone.
+
+**Words typed and not sent** (a comment, a support message, feedback) are kept in memory for the tab, for
+the person who typed them (`skater/unsentWords.ts`). A reload loses them, on purpose: they are private.
+
+**Known and left:** the same draft open in two tabs keeps only the last one's words; a hazard or a put-in
+can be placed off the lake, since neither the page nor the server measures it; and Chromium can, about once
+in sixty random runs of presses, leave the address on another page than the screen (an address replaced
+within a few milliseconds of a Back).
 
 **Only a real phone can prove:** the keyboard over a field, autofill of an emailed code, swipe-back, pinch
 in the photo viewer, and Google and Apple's own sign-in pages.

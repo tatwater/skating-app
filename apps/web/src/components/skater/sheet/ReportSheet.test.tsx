@@ -34,6 +34,11 @@ import {
   reloadPage,
   stubObjectUrls,
 } from '@/lib/sheetStore.fixtures';
+import {
+  EMPTY_HAZARD_DRAFT,
+  type HazardDraft,
+  useHazardDraftStore,
+} from '@/stores/hazardDraftStore';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { PhotoTileMenu } from './PhotoTileMenu';
@@ -58,7 +63,7 @@ const h = vi.hoisted(() => ({
   notKept: false,
   phone: false,
   /** What `convex.query` answers — the photo sort's lake lookup. Unset: it throws, as `{}` did. */
-  lakeAt: null as null | { waterBodyId: string; name: string },
+  lakeAt: null as null | 'nowhere' | { waterBodyId: string; name: string },
 }));
 vi.mock('./sheetLayout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./sheetLayout')>()),
@@ -105,7 +110,7 @@ vi.mock('@/lib/useConnection', () => ({ useConnection: () => ({ status: h.status
 const convexClient = vi.hoisted(() => ({
   query: async () => {
     if (h.lakeAt === null) throw new Error('No lookup in this test');
-    return h.lakeAt;
+    return h.lakeAt === 'nowhere' ? null : h.lakeAt;
   },
   mutation: (...a: unknown[]) => h.pin(...a),
 }));
@@ -335,6 +340,7 @@ describe('on a phone (9.8, 9.9)', () => {
       ...wasMedia(query),
       matches: query === '(pointer: coarse)',
     })) as typeof window.matchMedia;
+    h.lakeAt = 'nowhere';
     setSheet(blank());
     const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
     const { unmount } = render(<Connected />);
@@ -361,6 +367,34 @@ describe('on a phone (9.8, 9.9)', () => {
     render(<Connected />);
     await act(async () => void (await pickPhoto({ pool: true })));
     expect(screen.queryByText('1 photo added')).toBeNull();
+  });
+
+  it('leaves photos from another lake for that lake, and guesses no end from them', async () => {
+    h.phone = true;
+    const wasMedia = window.matchMedia;
+    onTestFinished(() => {
+      window.matchMedia = wasMedia;
+    });
+    window.matchMedia = ((query: string) => ({
+      ...wasMedia(query),
+      matches: query === '(pointer: coarse)',
+    })) as typeof window.matchMedia;
+    h.lakeAt = { waterBodyId: 'b2', name: 'Crystal Lake' };
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const coord = { lat: 43.65, lng: -72.15 };
+    await act(async () => {
+      await pickPhoto({ pool: true }, { coord, takenAtMs: taken });
+      await pickPhoto({ pool: true }, { coord, takenAtMs: taken - 600_000 });
+    });
+    await waitFor(() => expect(getSheet()?.reports).toHaveLength(2));
+    const lakes = getSheet()?.reports.map((r) => [r.bodyName, r.photos.length]);
+    expect(lakes).toEqual([
+      ['Mascoma Lake', 0],
+      ['Crystal Lake', 2],
+    ]);
+    expect(getSheet()?.reports.map(reportEndMs)[0]).not.toBe(taken);
   });
 
   it('draws the instrument as its strip, the meter in the foot, and Change asks first', () => {
@@ -1122,6 +1156,113 @@ describe('the rest of the paths', () => {
     );
     // A photo nobody has placed waits on the Post: its tile says so.
     expect(document.querySelector('[data-unassigned]')).not.toBeNull();
+  });
+
+  describe('a hazard begun on one of its lakes and never posted', () => {
+    const begun = (over: Partial<HazardDraft> = {}): HazardDraft => ({
+      ...EMPTY_HAZARD_DRAFT,
+      draftId: 'd1',
+      waterBodyId: 'b1',
+      hazardType: 'pressure_ridge',
+      note: 'Runs from the point',
+      ...over,
+    });
+    const stacked = vi.fn((p: { waterBodyId: string; reportId: string; onClose: () => void }) => (
+      <button type="button" onClick={p.onClose}>{`Hazard form on ${p.waterBodyId}`}</button>
+    ));
+    const asked = () => screen.queryByRole('alertdialog', { name: 'Your hazard isn’t posted yet' });
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    /** A post that would go out, on a lake with a half-told hazard. */
+    function ready(post = withEnd(withLake(openSheet()))) {
+      h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+      setSheet(post);
+      render(
+        <SheetSlotsProvider value={{ stackedHazard: stacked }}>
+          <Connected />
+        </SheetSlotsProvider>,
+      );
+      press('Good');
+      fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    }
+    beforeEach(() => {
+      stacked.mockClear();
+      useHazardDraftStore.setState({ draft: begun(), aside: {} });
+    });
+    afterEach(() => useHazardDraftStore.setState({ draft: null, aside: {} }));
+
+    it('asks at Post, and posts without it when told to, the hazard kept', async () => {
+      ready();
+      press('Post');
+      expect(asked()).toHaveTextContent(/Pressure ridge on Mascoma Lake: you started it/);
+      expect(h.post).not.toHaveBeenCalled();
+      press('Post without it');
+      await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+      expect(h.post).toHaveBeenCalledTimes(1);
+      expect(useHazardDraftStore.getState().draft?.draftId).toBe('d1');
+    });
+
+    it('goes back into it, and asks again while it’s still not posted', () => {
+      ready();
+      press('Post');
+      press('Finish the hazard');
+      expect(asked()).toBeNull();
+      expect(stacked.mock.lastCall?.[0]).toMatchObject({
+        waterBodyId: 'b1',
+        reportId: getSheet()?.reports[0]?.id,
+      });
+      expect(h.capture).toHaveBeenCalledWith('hazard_flow_started', { entry: 'report_sheet' });
+      press('Hazard form on b1');
+      expect(screen.queryByRole('button', { name: 'Hazard form on b1' })).toBeNull();
+      press('Post');
+      expect(asked()).not.toBeNull();
+      expect(h.post).not.toHaveBeenCalled();
+    });
+
+    it('Escape goes back to the report, with nothing sent or opened', () => {
+      ready();
+      press('Post');
+      fireEvent.keyDown(asked() as HTMLElement, { key: 'Escape' });
+      expect(asked()).toBeNull();
+      expect(stacked).not.toHaveBeenCalled();
+      expect(h.post).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing once the hazard has gone, or about another lake’s', async () => {
+      useHazardDraftStore.setState({ draft: begun({ waterBodyId: 'elsewhere' }) });
+      ready();
+      press('Post');
+      expect(asked()).toBeNull();
+      await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    });
+  });
+
+  it('brings the open lake’s tab back into the row when the phone is turned', () => {
+    h.phone = true;
+    const post = withLake(openSheet());
+    const first = post.reports[0] as PostSheet['reports'][number];
+    setSheet({
+      ...post,
+      reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }],
+    });
+    const into = vi.fn(function (this: Element) {
+      return this.getAttribute('data-report');
+    });
+    const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    onTestFinished(() => {
+      if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    });
+    Element.prototype.scrollIntoView = into;
+    const { unmount } = render(<Connected />);
+    fireEvent.click(screen.getAllByRole('tab')[1] as HTMLElement);
+    into.mockClear();
+    fireEvent(window, new Event('resize'));
+    expect(into).toHaveReturnedWith('second');
+    unmount();
+    into.mockClear();
+    fireEvent(window, new Event('resize'));
+    expect(into).not.toHaveBeenCalled();
   });
 
   it('switches between the lakes of a Post by their tabs', () => {

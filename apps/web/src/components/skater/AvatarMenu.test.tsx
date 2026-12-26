@@ -10,6 +10,7 @@ const signOut = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 // A written sheet, as the report sheet's store holds it; `null` is no sheet open.
 const sheet = vi.hoisted(() => ({ value: null as unknown }));
 
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => router);
 vi.mock('@/lib/analytics', async (load) => ({

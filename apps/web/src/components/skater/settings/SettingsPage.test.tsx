@@ -37,6 +37,7 @@ vi.mock('../../kit/toast', async (original) => ({
   toast: m.toast,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
+  useAuth: () => fakes.auth,
   useUser: () => ({ user: m.user }),
   // Clerk's live user, which the settings flows read after each call: the same fake.
   useClerk: () => ({
@@ -76,6 +77,7 @@ vi.mock('@/lib/sheetStore', () => ({
   }),
 }));
 
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { resetGeocoderSession } from './geocoder';
 import { DATA_CANT_ACT, SettingsPage } from './SettingsPage';
@@ -139,6 +141,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   resetFakes();
+  forgetAccountScoped();
   resetGeocoderSession();
   navigate.mockClear();
   m.signOut.mockClear();
@@ -973,6 +976,10 @@ describe('blocked people', () => {
 });
 
 describe('contact support', () => {
+  const as = (userId: string) => {
+    fakes.auth = { isLoaded: true, isSignedIn: true, userId };
+  };
+
   it('sends with a topic, says thanks, and can send another', async () => {
     const create = mutation('support:create');
     page('support');
@@ -1000,6 +1007,58 @@ describe('contact support', () => {
       'false',
     );
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+
+  it('keeps what was typed for a way back to it, and shows it to nobody else', () => {
+    const message = () => screen.getByLabelText('Message');
+    const left = page('support');
+    fireEvent.click(screen.getByRole('button', { name: 'Bug report' }));
+    fireEvent.change(message(), { target: { value: 'The map is off.' } });
+    left.unmount();
+    const back = page('support');
+    expect(message()).toHaveValue('The map is off.');
+    expect(screen.getByRole('button', { name: 'Bug report' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // Someone else in this tab, on the very render that says so.
+    as('user_2');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(message()).toHaveValue('');
+    as('user_1');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(message()).toHaveValue('The map is off.');
+    // Signing out forgets it.
+    act(() => forgetAccountScoped());
+    expect(message()).toHaveValue('');
+  });
+
+  it('is one send however often the page is left, and clears only its writer’s words', async () => {
+    let landed = () => {};
+    mutation('support:create').mockReturnValue(
+      new Promise<void>((done) => {
+        landed = done;
+      }),
+    );
+    const left = page('support');
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    left.unmount();
+    const back = page('support');
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(mutation('support:create')).toHaveBeenCalledOnce();
+    as('user_2');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Mine' } });
+    await act(async () => landed());
+    expect(screen.getByLabelText('Message')).toHaveValue('Mine');
+    as('user_1');
+    back.rerender(<SettingsPage section="support" onNavigate={navigate} />);
+    expect(screen.getByText(/^Thanks — we got it/)).toBeInTheDocument();
+    // Read once: the next visit is a fresh form.
+    back.unmount();
+    page('support');
+    expect(screen.getByLabelText('Message')).toHaveValue('');
   });
 
   it('holds the message to the server’s cap, and says the server’s words when it is past it', async () => {

@@ -285,21 +285,6 @@ export function groupWanted(rows: readonly OpenBountyRow[], limit: number): Want
   return [...groups.values()].slice(0, Math.max(0, limit)).map(({ firstAt: _f, ...g }) => g);
 }
 
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-
-/** "Expires in 5 days" — how long the ask stays open, said plainly. */
-export function expiresLabel(expiresAt: number, now: number): string {
-  const left = expiresAt - now;
-  if (left < HOUR) return 'Expires within the hour';
-  if (left < DAY) {
-    const hours = Math.floor(left / HOUR);
-    return `Expires in ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-  }
-  const days = Math.floor(left / DAY);
-  return `Expires in ${days} ${days === 1 ? 'day' : 'days'}`;
-}
-
 /** "No reports yet" · "1 report so far" — reports already answering the place's asks. */
 export function answeredLabel(answered: number): string {
   if (answered === 0) return 'No reports yet';

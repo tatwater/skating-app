@@ -198,6 +198,11 @@ describe('ForecastPlanner', () => {
     expect(document.querySelector('[data-slot="forecast-day-details"]')?.textContent).toMatch(
       /^Tomorrow · Sun 17 .+ · /,
     );
+    fireEvent.click(days[2] as HTMLElement);
+    expect(document.querySelector('[data-slot="forecast-day-details"]')?.textContent).toMatch(
+      /^Mon 18 /,
+    );
+    expect(days[2]?.getAttribute('aria-label')).toMatch(/^Mon 18, high /);
 
     // jsdom has no layout: lay the cards out 70 px apart, then scroll to Tuesday's first hour.
     const list = screen.getByRole('list', { name: 'Hourly forecast' });

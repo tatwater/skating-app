@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
+import { PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { fakes, resetFakes } from '../testMocks';
 import {
   convexWithActions,
@@ -25,6 +26,7 @@ import {
 
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -41,7 +43,7 @@ import { InsetCard, PanelColumn } from './InsetCard';
 import { PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT } from './panelFixtures';
 import { cardFit } from './panelPhoneFit';
-import { PANEL_LOADING_SPEC, ReportPanel } from './ReportPanel';
+import { ReportPanel } from './ReportPanel';
 import { ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
@@ -489,6 +491,17 @@ describe('ReportPanel', () => {
       await screen.findByRole('button', { name: /Back to Latest/ });
       expect(key()).toBeNull();
     });
+  });
+
+  it('says which day the weather since runs from', async () => {
+    seed({ skateEndTime: Date.now() - 3 * 24 * HOUR });
+    panelFakes.actions.set(
+      'weather:getWeatherSinceForBody',
+      vi.fn().mockResolvedValue({ hours: 72, peakTempC: -2, minTempC: -9, snowfallCm: 0 }),
+    );
+    renderPanel();
+    // A bare "9:06 AM" reads as this morning's.
+    expect(await screen.findByText(/^Since \w+day, \d+:\d\d [AP]M$/)).toBeVisible();
   });
 
   it('frames the stored lake when the body hasn’t resolved, and shows the weather since', async () => {

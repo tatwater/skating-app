@@ -3,6 +3,7 @@ import {
   type PostSheet,
   type SheetReport,
   sheetReducer,
+  timelineModel,
   updateReport,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
@@ -22,12 +23,15 @@ import {
 import { AnotherReport } from './AnotherReport';
 import type { ConsoleMode } from './ConsoleMode';
 import { DayCalendar } from './DayCalendar';
+import { DraftQuestion } from './DraftQuestion';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { PlacingFrameView } from './PlacingFrame';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { PhotoTile, type Tile } from './SheetWords';
 import { SHEET_CLIP, SHEET_COLUMN, SHEET_FRAME } from './sheetFrame';
 import { SheetSlotsProvider } from './sheetSlots';
+import { Timeline } from './Timeline';
+import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import type { SheetBody } from './useSheetBody';
 import { WhereCards } from './WhereCards';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -227,6 +231,72 @@ export const TopOnATablet: Story = {
   },
 };
 
+const at = (h: number, m = 0) => Date.UTC(2027, 0, 16, h + 5, m);
+/** Skates at each end of the day and across it, and one with no start yet. */
+const SKATES: readonly (readonly [number | undefined, number | undefined])[] = [
+  [undefined, undefined],
+  [at(14), at(16, 6)],
+  [at(7, 30), at(9)],
+  [at(18, 30), at(20)],
+  [at(7), at(19, 30)],
+  [undefined, at(16)],
+];
+
+/** An hour is narrower than its name on a tablet: every word on the ruler is still its own. */
+export const TheRulerOnATablet: Story = {
+  render: () => (
+    <div className="w-[22rem]">
+      {SKATES.map(([startMs, endMs]) => (
+        <Timeline
+          key={`${startMs}-${endMs}`}
+          model={timelineModel({
+            timeZone: 'America/New_York',
+            nowMs: at(20, 22),
+            ...(startMs !== undefined ? { startMs } : {}),
+            ...(endMs !== undefined ? { endMs } : {}),
+            sun: { sunriseMs: at(7, 20), sunsetMs: at(16, 16) },
+          })}
+          onSetStart={fn()}
+          onSetEnd={fn()}
+        />
+      ))}
+    </div>
+  ),
+  play: async () => {
+    await phoneScreen(768, 1024);
+    const rulers = [...document.querySelectorAll('fieldset')];
+    await expect(rulers).toHaveLength(SKATES.length);
+    for (const ruler of rulers) {
+      const words = [...ruler.querySelectorAll('span')]
+        .filter((el) => el.childElementCount === 0 && el.textContent !== '' && el.checkVisibility())
+        .map((el) => {
+          const text = document.createRange();
+          text.selectNodeContents(el);
+          return { text: el.textContent, box: text.getBoundingClientRect() };
+        });
+      await expect(words.length).toBeGreaterThan(6);
+      const over = words.flatMap((a, i) =>
+        words
+          .slice(i + 1)
+          .filter(
+            (b) =>
+              a.box.left < b.box.right &&
+              b.box.left < a.box.right &&
+              // Lines of type sit a pixel or two into each other's box, never into its letters.
+              a.box.top + 3 < b.box.bottom &&
+              b.box.top + 3 < a.box.bottom,
+          )
+          .map((b) => `${a.text} over ${b.text}`),
+      );
+      await expect(over).toEqual([]);
+      for (const { box } of words) {
+        await expect(box.left).toBeGreaterThanOrEqual(0);
+        await expect(box.right).toBeLessThanOrEqual(22 * 16);
+      }
+    }
+  },
+};
+
 /** *When*'s day is as tall as the chips beside it, and so is each day it opens (an edit always has one). */
 export const TheDay: Story = {
   render: () => (
@@ -265,6 +335,68 @@ const leaveStory = (editing: boolean): Story => ({
 });
 export const Leave = leaveStory(false);
 export const LeaveAnEdit = leaveStory(true);
+
+/** Every answer of a question is inside it, whole, and tall enough for a finger where there is one. */
+async function answersFit(size: [number, number], dialog: string, answers: readonly string[]) {
+  await phoneScreen(...size);
+  await settled(await waitFor(() => slot(dialog)));
+  const box = slot(dialog).getBoundingClientRect();
+  for (const name of answers) {
+    const button = attr(name);
+    await reachable(button);
+    const b = button.getBoundingClientRect();
+    await expect(b.left).toBeGreaterThanOrEqual(box.left);
+    await expect(b.right).toBeLessThanOrEqual(box.right);
+    await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    if (size[0] < 768) await expect(b.height).toBeGreaterThanOrEqual(FINGER);
+  }
+  await noSideways();
+}
+
+/** *New report* on another lake with one begun: long names wrap, and every answer is on the screen. */
+function draftStory(lakes: number, lake: string, size: [number, number]): Story {
+  return {
+    render: () => {
+      const started = post(lakes);
+      const reports = started.reports.map((r, i) => ({
+        ...r,
+        sheet: { ...r.sheet, waterBodyId: `b${i}` },
+      }));
+      return <DraftQuestion post={{ ...started, reports }} lake={lake} onAnswer={fn()} />;
+    },
+    play: () =>
+      answersFit(size, 'draft-question', [
+        'draft-question-close',
+        'draft-question-keep',
+        'draft-question-add',
+      ]),
+  };
+}
+export const DraftOnAnotherLake = draftStory(1, 'Lake Morey', [320, 568]);
+export const DraftOnTwoLakes = draftStory(2, LAKES[1] as string, [320, 568]);
+export const DraftOnAnotherLakeOnItsSide = draftStory(2, 'Lake Morey', [844, 390]);
+export const DraftOnAnotherLakeOnALaptop = draftStory(1, LAKES[1] as string, [1440, 900]);
+
+/** *Post* with a hazard on the lake begun and never posted. */
+const unfinishedStory = (size: [number, number]): Story => ({
+  render: () => (
+    <UnfinishedHazardDialog
+      hazard={{ key: 'd1', label: 'Pressure ridge' }}
+      lake={LAKES[1]}
+      onFinish={fn()}
+      onPost={fn()}
+      onKeep={fn()}
+    />
+  ),
+  play: () =>
+    answersFit(size, 'unfinished-hazard-dialog', [
+      'unfinished-hazard-post',
+      'unfinished-hazard-finish',
+    ]),
+});
+export const HazardLeftUnposted = unfinishedStory([320, 568]);
+export const HazardLeftUnpostedOnItsSide = unfinishedStory([844, 390]);
+export const HazardLeftUnpostedOnALaptop = unfinishedStory([1440, 900]);
 
 const LAKE = {
   waterBodyId: 'b0',

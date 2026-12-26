@@ -63,3 +63,23 @@ export function whenLabel(ms: number, now: number): string {
         : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(ms);
   return `${day} · ${clockLabel(ms)}`;
 }
+
+/** When something started, in a sentence: "11:40 AM" today, "yesterday, 9:06 AM", "Monday, 9:06 AM". */
+export function sinceLabel(ms: number, now: number): string {
+  const day = dayLabel(ms, now);
+  if (day === 'Today') return clockLabel(ms);
+  return `${day === 'Yesterday' ? 'yesterday' : day}, ${clockLabel(ms)}`;
+}
+
+/**
+ * How long an ask stays open: "Expires in 5 days". Whole days and hours still left, never rounded
+ * up, and the one rule everywhere a bounty says it, so its card and its own page can't disagree.
+ */
+export function expiresLabel(expiresAt: number, now: number): string {
+  const left = expiresAt - now;
+  if (left <= 0) return 'Expiring';
+  if (left < HOUR) return 'Expires within the hour';
+  const [count, unit] =
+    left < DAY ? [Math.floor(left / HOUR), 'hour'] : [Math.floor(left / DAY), 'day'];
+  return `Expires in ${count} ${unit}${count === 1 ? '' : 's'}`;
+}

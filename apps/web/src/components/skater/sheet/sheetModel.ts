@@ -5,6 +5,7 @@
  */
 
 import {
+  addLake,
   type DraftPhoto,
   type MinimumSetTerm,
   type Mint,
@@ -13,8 +14,10 @@ import {
   type ReportRefusal,
   type ReportSheetState,
   removeReport,
+  reportsInTimeOrder,
   SHEET_SECTION_COUNT,
   SHEET_SECTIONS,
+  type SheetReport,
   type SheetSection,
   sheetReducer,
   unplacedByTheApp,
@@ -140,6 +143,40 @@ export function setReportBody(
       photos: same ? r.photos : unplaced(r.photos),
     };
   });
+}
+
+/** The lakes a Post is about, by name, in the order its tabs have them. */
+export function lakesOf(post: PostSheet): string[] {
+  const names = new Map<string, string>();
+  for (const { sheet, bodyName } of reportsInTimeOrder(post)) {
+    if (sheet.waterBodyId !== undefined) names.set(sheet.waterBodyId, bodyName ?? 'another lake');
+  }
+  return [...names.values()];
+}
+
+/** The Report a Post has on this lake: the latest visit, when there are several. */
+export function reportOnLake(post: PostSheet, waterBodyId: string): SheetReport | undefined {
+  return reportsInTimeOrder(post)
+    .filter((r) => r.sheet.waterBodyId === waterBodyId)
+    .at(-1);
+}
+
+/**
+ * Put a lake on a Post being written. A Report still waiting for its lake takes it, with whatever it
+ * says already; else the lake is another stop, beside the ones there.
+ */
+export function withLake(
+  post: PostSheet,
+  lake: { waterBodyId: string; name: string },
+  now: number,
+  mint: Mint,
+): PostSheet {
+  const waiting = post.reports.find(
+    (r) => r.sheet.waterBodyId === undefined && r.coord === undefined,
+  );
+  return waiting !== undefined
+    ? setReportBody(post, waiting.id, lake)
+    : addLake(post, { waterBodyId: lake.waterBodyId, bodyName: lake.name }, now, mint);
 }
 
 /**

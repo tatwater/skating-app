@@ -11,7 +11,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 import { computedColor, sameColor } from '../../kit/measure';
-import { must, realTouch } from '../../kit/storyKit';
+import { must, phoneScreen, realTouch } from '../../kit/storyKit';
 import { stageGlobals } from '../auth/storyFrame';
 import type { AddressLookup, AddressSuggestion } from '../settings/geocoder';
 import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
@@ -1088,24 +1088,37 @@ export const HomeTypingPhone: Story = { ...phone, render: () => <Home phone typi
 /** 11.11 */
 export const HomePickedPhone: Story = { ...phone, render: () => <Home phone /> };
 
-/** 11.11 on the narrowest phone: *Skip for now* inside the page, whole, under the primary. */
+/**
+ * 11.11 on a phone's own screen, where a label can wrap: both actions stay on one line, and on the
+ * narrowest *Skip for now* goes whole under the primary.
+ */
 export const HomePickedNarrow: Story = {
   ...phone,
+  tags: ['!dev'],
   render: () => (
-    <div data-slot="phone" className="w-[20rem] [&>*]:w-full">
+    <div data-slot="phone" className="max-w-screen overflow-hidden [&>*]:w-full">
       <Home phone />
     </div>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const page = must(canvasElement.querySelector('[data-slot="phone"]')).getBoundingClientRect();
     const save = c.getByRole('button', { name: 'Save and continue' });
     const skip = c.getByRole('button', { name: 'Skip for now' });
-    for (const button of [save, skip]) {
-      const box = button.getBoundingClientRect();
-      await expect(box.left).toBeGreaterThan(page.left);
-      await expect(box.right).toBeLessThan(page.right);
-      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => expect(window.innerWidth).toBe(width));
+      for (const button of [save, skip]) {
+        const box = button.getBoundingClientRect();
+        await expect(box.left).toBeGreaterThan(0);
+        await expect(box.right).toBeLessThan(width);
+        // One line of words.
+        const label = must(button.querySelector('[data-slot="label"]')).getBoundingClientRect();
+        await expect(label.height).toBeLessThan(20);
+        await expect(label.width).toBeLessThan(box.width);
+      }
     }
     await expect(skip.getBoundingClientRect().top).toBeGreaterThan(
       save.getBoundingClientRect().bottom,

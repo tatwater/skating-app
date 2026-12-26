@@ -13,7 +13,6 @@ import { cn } from '@/lib/utils';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
-import { expiryLabel } from '../../BountyList';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +29,7 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
-import { panelMapSpec } from '../map/mapSpec';
+import { PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
 import { thinIceMark } from '../thinIce/thinIceWords';
@@ -38,9 +37,8 @@ import { type BountyPanelData, BountyPanelView, type BountyWanter } from './Boun
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
-import { whenLabel } from './panelTime';
+import { expiresLabel, whenLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
-import { PANEL_LOADING_SPEC } from './ReportPanel';
 
 const STATUS: Record<string, string> = {
   open: 'Open',
@@ -178,7 +176,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     title: target,
     status: [
       STATUS[detail.status] ?? detail.status,
-      isOpen ? expiryLabel(detail.expiresAt, now) : null,
+      isOpen ? expiresLabel(detail.expiresAt, now).toLowerCase() : null,
       isOpen && subAreaName !== null ? 'only a report from this bay fulfills it' : null,
     ]
       .filter((part): part is string => part !== null)

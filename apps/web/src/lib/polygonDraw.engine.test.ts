@@ -48,7 +48,13 @@ const tap = (at: At, over?: Partial<TerraDrawMouseEvent>) =>
   engine.callbacks?.onClick(event(at, over));
 const move = (at: At) => engine.callbacks?.onMouseMove(event(at, { button: 'neither' }));
 
-const MAP = {} as maplibregl.Map;
+/** All the control asks of the map itself: the rest goes through the adapter stood in for above. */
+const MAP = {
+  style: {},
+  on: () => {},
+  off: () => {},
+  getCanvas: () => ({ addEventListener: () => {}, removeEventListener: () => {} }),
+} as unknown as maplibregl.Map;
 const A: At = [-72.16, 43.62];
 const B: At = [-72.14, 43.62];
 const C: At = [-72.14, 43.64];

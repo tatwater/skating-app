@@ -1,4 +1,5 @@
 import {
+  mayBeAnothers,
   type PostSheet,
   reportEndMs,
   type SheetReport,
@@ -58,7 +59,8 @@ const MINUTE_MS = 60_000;
 /**
  * What a Report's photos say of when it ended: the last one's minute. `null` when they can't say (two
  * days of them, or a camera whose clock is ahead), and then neither can the time the sheet opened;
- * `undefined` when none has a time. Photos no Report has taken yet count where there is only the one.
+ * `undefined` when none has a time. Photos no Report has taken yet count where there is only the one,
+ * unless their place may be another lake's (`mayBeAnothers`).
  */
 export function endFromPhotos(
   post: PostSheet,
@@ -66,7 +68,9 @@ export function endFromPhotos(
   { now, dayOf }: { now: number; dayOf: (ms: number) => string },
 ): number | null | undefined {
   const photos =
-    post.reports.length === 1 ? [...report.photos, ...unassignedPhotos(post)] : report.photos;
+    post.reports.length === 1
+      ? [...report.photos, ...unassignedPhotos(post).filter((p) => !mayBeAnothers(p))]
+      : report.photos;
   const times = photos.flatMap((p) => (p.takenAtMs === undefined ? [] : [p.takenAtMs]));
   if (times.length === 0) return undefined;
   const last = Math.max(...times);

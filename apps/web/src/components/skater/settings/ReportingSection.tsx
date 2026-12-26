@@ -389,6 +389,7 @@ function DisconnectWidth({ children }: { children: ReactNode }) {
 /**
  * One service's row: its tile, as tall as the name and state beside it, what it does, its button.
  * `soon` dims the name and nothing else: a tile is drawn as its owner draws it in every state.
+ * On a phone the button or badge stands beside the name alone, and what it does runs under both.
  */
 function Account({
   mark,
@@ -413,20 +414,24 @@ function Account({
     <div
       data-slot="connected-account"
       data-attr={dataAttr}
-      className="flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_1fr] items-start gap-x-(--space-3_5) [&>:first-child]:row-span-2 border-0 border-line border-b border-solid py-(--space-4)"
     >
       {mark}
-      <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+      <div className="flex min-w-0 flex-col gap-(--space-1)">
         <span className={soon ? 'font-medium text-body text-fg2' : 'font-medium text-body text-fg'}>
           {name}
         </span>
         <span className="text-assist text-fg2">{state}</span>
+      </div>
+      {action != null && (
+        <div className="col-start-3 row-start-1 mt-[0.125rem] md:row-span-2">{action}</div>
+      )}
+      <div className="col-start-2 row-start-2 mt-(--space-1) flex min-w-0 flex-col gap-(--space-1) max-md:col-end-4 max-md:mt-(--space-2)">
         <small className="mt-[0.125rem] block max-w-[32.5rem] text-assist text-fg3 leading-[1.45]">
           {children}
         </small>
         {after}
       </div>
-      {action != null && <div className="mt-[0.125rem] flex-none">{action}</div>}
     </div>
   );
 }

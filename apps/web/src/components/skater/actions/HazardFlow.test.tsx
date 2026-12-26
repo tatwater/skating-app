@@ -1,3 +1,9 @@
+import {
+  createBrowserHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
@@ -53,6 +59,7 @@ vi.mock('../../photoPipeline', () => ({
 }));
 
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
+import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { HazardFlow } from './HazardFlow';
 import type { HazardFlowMapState } from './useHazardMap';
@@ -420,6 +427,58 @@ describe('the other ways to draw', () => {
     await waitFor(() => expect(draw.control.startEditing).toHaveBeenCalled());
     expect(draw.control.setPolygon).toHaveBeenCalled();
   });
+
+  // Over the browser's own history, whichever way the pointer points: Back is Back on a laptop too.
+  for (const overlays of [true, false]) {
+    it(`Back puts the drawing down and leaves the hazard open (${overlays ? 'phone' : 'laptop'})`, async () => {
+      window.history.pushState(null, '', '/latest');
+      window.history.pushState(null, '', '/water/mascoma?act=hazard');
+      const onClose = vi.fn();
+      const component = () => (
+        <BackToCloseProvider overlays={overlays}>
+          <Binding />
+          <HazardFlow waterBodyId="mascoma" onClose={onClose} />
+        </BackToCloseProvider>
+      );
+      const history = createBrowserHistory();
+      const router = createRouter({ routeTree: createRootRoute({ component }), history });
+      act(() => publishMapInstance({} as maplibregl.Map, true));
+      render(<RouterProvider router={router as never} />);
+      const held = () => (window.history.state as { overlayEntry?: boolean }).overlayEntry === true;
+      // The person's own: `history.back()` is the app's.
+      const back = () => act(async () => History.prototype.back.call(window.history));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+      fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+      await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
+      act(() =>
+        draw.onCorners?.([
+          [-72.1324, 43.6135],
+          [-72.1285, 43.6128],
+          [-72.1293, 43.6097],
+        ]),
+      );
+      await waitFor(() => expect(held()).toBe(true));
+      await back();
+      await waitFor(() => expect(draw.control.destroy).toHaveBeenCalled());
+      expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false });
+      expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+      expect(window.location.search).toBe('?act=hazard');
+      // Adjusting is the same map, listening again.
+      fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
+      await waitFor(() => expect(held()).toBe(true));
+      await back();
+      expect(await screen.findByRole('button', { name: 'Adjust corners' })).toBeInTheDocument();
+      expect(window.location.search).toBe('?act=hazard');
+      expect(onClose).not.toHaveBeenCalled();
+      // With nothing on top, Back is the page before.
+      await back();
+      await waitFor(() => expect(window.location.pathname).toBe('/latest'));
+      cleanup();
+      backStackOf(router as never).destroy();
+      history.destroy();
+    });
+  }
 
   it('an area left with two corners down comes back with them, and carries on', async () => {
     act(() => publishMapInstance({} as maplibregl.Map, true));

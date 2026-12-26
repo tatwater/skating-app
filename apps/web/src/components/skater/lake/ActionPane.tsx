@@ -35,6 +35,7 @@ export function BackButton({
       variant="bare"
       size="sm"
       data-attr="lake-action-back"
+      data-sheet-back=""
       onClick={onBack}
       className={cn('min-w-0 max-w-full max-md:min-h-11', className)}
     >

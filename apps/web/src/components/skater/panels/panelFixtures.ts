@@ -130,7 +130,7 @@ export const REPORT_THIN: ReportPanelData = {
 /** 2.6: the open ask on Mascoma North — three want a report. */
 export const BOUNTY_NORTH: BountyPanelData = {
   title: 'Mascoma North',
-  status: 'Open · expires in 2d · only a report from this bay fulfills it',
+  status: 'Open · expires in 2 days · only a report from this bay fulfills it',
   open: true,
   mine: false,
   // Newest first, as the server lists them: Rob asked first.
@@ -161,7 +161,7 @@ export const BOUNTY_NORTH: BountyPanelData = {
 /** 2.7: Kate's own, on the whole lake. */
 export const BOUNTY_MINE: BountyPanelData = {
   title: 'Mascoma Lake',
-  status: 'Open · expires in 5d',
+  status: 'Open · expires in 5 days',
   open: true,
   mine: true,
   wanters: [{ displayName: 'Kate Donovan' }],

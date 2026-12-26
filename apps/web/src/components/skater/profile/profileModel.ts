@@ -6,6 +6,7 @@ import {
   type TrustClass,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
+import { expiresLabel } from '../panels/panelTime';
 import { thinIceMark } from '../thinIce/thinIceWords';
 
 /**
@@ -70,19 +71,6 @@ export function trustMark(
   return points === undefined
     ? { label: TRUST_CLASS_LABELS[trustClass] }
     : { label: TRUST_CLASS_LABELS[trustClass], points };
-}
-
-/** "Expires in 5 days", "Expires in 3 hours", "Expiring". */
-export function expiresLabel(expiresAt: number, now: number): string {
-  const ms = expiresAt - now;
-  if (ms <= 0) return 'Expiring';
-  const hours = ms / 3_600_000;
-  if (hours < 24) {
-    const h = Math.max(1, Math.round(hours));
-    return `Expires in ${h} hour${h === 1 ? '' : 's'}`;
-  }
-  const d = Math.round(hours / 24);
-  return `Expires in ${d} day${d === 1 ? '' : 's'}`;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {

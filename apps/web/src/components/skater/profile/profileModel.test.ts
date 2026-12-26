@@ -4,7 +4,6 @@ import {
   type BountyDetail,
   bountyCards,
   dayKicker,
-  expiresLabel,
   plural,
   profileSubLine,
   shortDay,
@@ -27,14 +26,6 @@ describe('dates', () => {
   it('formats short days', () => {
     expect(shortDay(new Date(2026, 11, 28).getTime())).toBe('Dec 28');
     expect(shortDay(Date.UTC(2026, 11, 28, 12), 'UTC')).toBe('Dec 28');
-  });
-
-  it('counts down an expiry in days, then hours', () => {
-    expect(expiresLabel(NOW + 5 * DAY, NOW)).toBe('Expires in 5 days');
-    expect(expiresLabel(NOW + DAY + 1, NOW)).toBe('Expires in 1 day');
-    expect(expiresLabel(NOW + 3 * 3_600_000, NOW)).toBe('Expires in 3 hours');
-    expect(expiresLabel(NOW + 60_000, NOW)).toBe('Expires in 1 hour');
-    expect(expiresLabel(NOW - 1, NOW)).toBe('Expiring');
   });
 
   it('pluralizes', () => {

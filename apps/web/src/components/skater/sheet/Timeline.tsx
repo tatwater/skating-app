@@ -7,6 +7,7 @@ import {
   timelineMsAt,
 } from '@skating/core';
 import {
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   useEffect,
@@ -22,7 +23,23 @@ const QUARTER_MS = 15 * MINUTE_MS;
  * that changes its digits never moves the box (no layout shift as it follows the handle).
  */
 const CARET_LABEL =
-  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums';
+  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums max-lg:translate-x-(--lean)';
+
+/**
+ * On a tablet's ruler an hour is narrower than a caret's label, so START and END, centered on their
+ * carets, were set over one another. There each leans away from the other, both the same way where
+ * leaning apart would take one off the pane.
+ */
+function leans(start: number | undefined, end: number | undefined) {
+  const at = (start: string, end: string) => ({
+    start: { '--lean': start } as CSSProperties,
+    end: { '--lean': end } as CSSProperties,
+  });
+  if (start === undefined || end === undefined || end - start > 0.4) return at('0', '0');
+  if (start < 0.2) return at('0', '100%');
+  if (end > 0.8) return at('-100%', '0');
+  return at('-50%', '50%');
+}
 
 /**
  * The timeline (A10-6 / D206): core's `timelineModel` drawn as a ruler. Hour ticks with their
@@ -163,13 +180,27 @@ export function Timeline({
   const startMark = marks.find((m) => m.kind === 'start');
   const endMark = marks.find((m) => m.kind === 'end');
 
+  /** The start a skate with only an end waits at, for the author to drag. */
+  const waitingStart = () => {
+    if (startMark !== undefined || endMark === undefined || onSetStart === undefined) return null;
+    const { min, max } = timelineCaretBounds(model, 'start');
+    const restMs = Math.min(max, Math.max(min, endMark.ms - 3_600_000));
+    const ms = drag?.kind === 'start' ? drag.ms : restMs;
+    return { restMs, ms, fraction: timelineFraction(model, ms) };
+  };
+  const waiting = waitingStart();
+  const lean = leans(startMark?.fraction ?? waiting?.fraction, endMark?.fraction);
+  // Every third hour is named where a name is wider than an hour, NOON always one of them.
+  const noon = model.ticks.findIndex((t) => t.label === 'NOON');
+  const named = (i: number) => (i - Math.max(noon, 0)) % 3 === 0;
+
   return (
     <fieldset
       ref={ref}
       // Stepped back in a sub-mode: `sheet-dim` stops the pointer, `inert` the keyboard.
       inert={dim || undefined}
       className={cn(
-        'relative mx-9 h-[72px] select-none border-0 p-0 font-mono',
+        'relative mx-9 h-[72px] max-lg:h-[84px] select-none border-0 p-0 font-mono',
         dim && 'sheet-dim',
       )}
       aria-label="The day, as a timeline"
@@ -202,13 +233,19 @@ export function Timeline({
         />
       ) : null}
       {/* Hour ticks */}
-      {model.ticks.map((t) => (
+      {model.ticks.map((t, i) => (
         <div
           key={t.ms}
           className="absolute top-9 h-[9px] w-px bg-border-strong"
           style={{ left: pct(t.fraction) }}
         >
-          <span className="-translate-x-1/2 absolute top-[14px] left-0 whitespace-nowrap text-[10px] text-foreground-muted">
+          <span
+            data-hour-label
+            className={cn(
+              '-translate-x-1/2 absolute top-[14px] left-0 whitespace-nowrap text-[10px] text-foreground-muted',
+              !named(i) && 'max-lg:hidden',
+            )}
+          >
             {t.label}
           </span>
         </div>
@@ -251,38 +288,31 @@ export function Timeline({
         />
       ))}
       {/* No start yet: a dimmed caret an hour before the end — dragging it places the start. */}
-      {startMark === undefined && endMark !== undefined && onSetStart !== undefined
-        ? (() => {
-            const bounds = timelineCaretBounds(model, 'start');
-            const restMs = Math.min(bounds.max, Math.max(bounds.min, endMark.ms - 3_600_000));
-            const ms = drag?.kind === 'start' ? drag.ms : restMs;
-            return (
-              <button
-                type="button"
-                {...slider('start', ms)}
-                aria-label="Place the start, drag to set"
-                // No start yet: the minute it waits at is not a value the author gave.
-                {...(drag?.kind === 'start' ? {} : { 'aria-valuetext': 'Not set yet' })}
-                onKeyDown={key('start', restMs, true)}
-                onPointerDown={begin('start', restMs)}
-                onPointerMove={move}
-                onPointerUp={end}
-                onPointerCancel={() => setDrag(null)}
-                className="-translate-x-1/2 absolute top-3 flex h-10 w-6 cursor-ew-resize flex-col items-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                style={{ left: pct(timelineFraction(model, ms)) }}
-              >
-                <span className={cn(CARET_LABEL, 'text-foreground-muted')}>
-                  {drag?.kind === 'start' ? caretLabel('start', drag.ms, model.timeZone) : 'START?'}
-                </span>
-                <span
-                  aria-hidden
-                  className="mt-0.5 size-0 border-x-[5px] border-x-transparent border-t-[7px] border-t-primary/40"
-                />
-                <span className="h-4 w-px bg-primary/40" />
-              </button>
-            );
-          })()
-        : null}
+      {waiting !== null ? (
+        <button
+          type="button"
+          {...slider('start', waiting.ms)}
+          aria-label="Place the start, drag to set"
+          // No start yet: the minute it waits at is not a value the author gave.
+          {...(drag?.kind === 'start' ? {} : { 'aria-valuetext': 'Not set yet' })}
+          onKeyDown={key('start', waiting.restMs, true)}
+          onPointerDown={begin('start', waiting.restMs)}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={() => setDrag(null)}
+          className="-translate-x-1/2 absolute top-3 flex h-10 w-6 cursor-ew-resize flex-col items-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          style={{ left: pct(waiting.fraction) }}
+        >
+          <span className={cn(CARET_LABEL, 'text-foreground-muted')} style={lean.start}>
+            {drag?.kind === 'start' ? caretLabel('start', drag.ms, model.timeZone) : 'START?'}
+          </span>
+          <span
+            aria-hidden
+            className="mt-0.5 size-0 border-x-[5px] border-x-transparent border-t-[7px] border-t-primary/40"
+          />
+          <span className="h-4 w-px bg-primary/40" />
+        </button>
+      ) : null}
       {/* Marks */}
       {marks.map((m) => {
         if (m.kind === 'sunrise' || m.kind === 'sunset') {
@@ -292,7 +322,7 @@ export function Timeline({
               className="absolute top-[34px] h-3 w-px bg-warning"
               style={{ left: pct(m.fraction) }}
             >
-              <span className="-translate-x-1/2 absolute top-[-16px] left-0 whitespace-nowrap text-[10px] text-warning">
+              <span className="-translate-x-1/2 absolute top-[-16px] left-0 whitespace-nowrap text-[10px] text-warning max-lg:top-[-34px]">
                 {m.label}
               </span>
             </div>
@@ -305,7 +335,7 @@ export function Timeline({
               className="absolute top-7 h-5 w-px bg-foreground"
               style={{ left: pct(m.fraction) }}
             >
-              <span className="-translate-x-1/2 absolute top-[24px] left-0 whitespace-nowrap font-semibold text-[10px] text-foreground">
+              <span className="-translate-x-1/2 absolute top-[24px] left-0 whitespace-nowrap font-semibold max-lg:top-[38px] text-[10px] text-foreground">
                 {m.label}
               </span>
             </div>
@@ -330,7 +360,12 @@ export function Timeline({
             )}
             style={{ left: pct(m.fraction) }}
           >
-            <span className={cn(CARET_LABEL, 'text-foreground')}>{m.label}</span>
+            <span
+              className={cn(CARET_LABEL, 'text-foreground')}
+              style={m.kind === 'end' ? lean.end : lean.start}
+            >
+              {m.label}
+            </span>
             <span
               className={cn(
                 'mt-0.5 size-0 border-x-[5px] border-x-transparent border-t-[7px]',

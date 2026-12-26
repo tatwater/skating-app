@@ -20,6 +20,7 @@ import { BackLayerScope, BackToCloseProvider, backStackOf, useBackToClose } from
  */
 let history: RouterHistory;
 let destroy = () => {};
+const { go } = History.prototype;
 let steps: { mock: { calls: unknown[][] } };
 const heard = vi.fn();
 let set: Record<string, (open: boolean) => void> = {};
@@ -74,7 +75,9 @@ const at = () => ({
   path: `${window.location.pathname}${window.location.search}`,
   held: (window.history.state as { overlayEntry?: boolean }).overlayEntry === true,
 });
-const settled = () => act(async () => new Promise((r) => setTimeout(r, 40)));
+/** Real, whatever clock a test is on. */
+const wait = globalThis.setTimeout;
+const settled = () => act(async () => new Promise((r) => wait(r, 40)));
 const open = async (...names: string[]) => {
   await act(async () => {
     for (const name of names) set[name]?.(true);
@@ -87,10 +90,7 @@ const close = async (name: string) => {
 };
 /** The person's own: past the app's `history`, whose steps are counted. */
 const press = async (delta: number) => {
-  const { calls } = steps.mock;
-  const before = calls.length;
-  await act(async () => History.prototype.go.call(window.history, delta));
-  calls.splice(before, 1);
+  await act(async () => go.call(window.history, delta));
   await settled();
 };
 const back = () => press(-1);
@@ -413,5 +413,102 @@ describe('useBackToClose', () => {
     // The entry it never left is stepped off on the way back.
     await back();
     expect(at()).toEqual({ path: LAKE, held: false });
+  });
+
+  describe('a second Back before the first has been answered', () => {
+    /** Two pressed together: the browser goes on before our step back on to the entry is made. */
+    const backTwice = async () => {
+      vi.mocked(History.prototype.go).mockImplementationOnce(() => {});
+      await back();
+      await back();
+    };
+
+    it('closes the next one down, and stays on the page', async () => {
+      await onLake(
+        <Overlay as="sheet">
+          <Overlay as="dialog">
+            <Overlay as="list" />
+          </Overlay>
+        </Overlay>,
+      );
+      await open('sheet', 'dialog', 'list');
+      await backTwice();
+      expect(shown).toEqual({ sheet: true, dialog: false, list: false });
+      expect(at()).toEqual({ path: LAKE, held: true });
+      expect(heard).not.toHaveBeenCalled();
+      await back();
+      expect(shown.sheet).toBe(false);
+      expect(at()).toEqual({ path: LAKE, held: false });
+    });
+
+    it('answers the question the first one asked, and keeps the words', async () => {
+      await onLake(
+        <Overlay as="form" onBack={() => set.question?.(true)}>
+          <Overlay as="question" />
+        </Overlay>,
+      );
+      await open('form');
+      await backTwice();
+      expect(shown).toEqual({ form: true, question: false });
+      expect(at()).toEqual({ path: LAKE, held: true });
+      expect(heard).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the whole document on its way out', () => {
+    const leave = () => window.dispatchEvent(new Event('beforeunload'));
+
+    it('takes no step for what closes, which would call it off', async () => {
+      await onLake(<Overlay as="menu" />);
+      await open('menu');
+      leave();
+      await close('menu');
+      expect(asked()).toEqual([]);
+      // Back from there, to the page as it was kept.
+      window.dispatchEvent(new Event('pageshow'));
+      await settled();
+      expect(asked()).toEqual([-1]);
+      expect(at()).toEqual({ path: LAKE, held: false });
+    });
+
+    it('takes it after all when the document never went', async () => {
+      await onLake(<Overlay as="menu" />);
+      await open('menu');
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      leave();
+      await act(async () => set.menu?.(false));
+      expect(asked()).toEqual([]);
+      await act(async () => void vi.advanceTimersByTime(20_000));
+      vi.useRealTimers();
+      await settled();
+      expect(asked()).toEqual([-1]);
+      expect(at()).toEqual({ path: LAKE, held: false });
+    });
+
+    it('still closes on Back what opens meanwhile', async () => {
+      await onLake(<Overlay as="menu" />);
+      leave();
+      await open('menu');
+      expect(at()).toEqual({ path: LAKE, held: true });
+      await back();
+      expect(shown.menu).toBe(false);
+      expect(at()).toEqual({ path: LAKE, held: false });
+    });
+  });
+
+  it('goes back after all when the Back came first and left no entry to return to', async () => {
+    await onLake(<Overlay as="menu" />);
+    await open('menu');
+    // The entry was never made: nothing answers the step on to it.
+    vi.mocked(History.prototype.go).mockImplementationOnce(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await press(-2);
+    expect(at().path).toBe('/second');
+    expect(history.location.pathname).toBe('/water/mascoma');
+    await act(async () => void vi.advanceTimersByTime(3000));
+    vi.useRealTimers();
+    await settled();
+    expect(at().path).toBe('/second');
+    expect(history.location.pathname).toBe('/second');
   });
 });

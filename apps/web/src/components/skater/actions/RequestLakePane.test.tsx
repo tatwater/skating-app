@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { hearBackFirst } from '@/lib/backStack';
+import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -129,6 +131,37 @@ describe('the layout’s one host', () => {
     act(() => useSkaterMapStore.getState().setPendingMapClick(CLICK));
     expect(router.history.push).toHaveBeenCalledWith('/water/george');
     expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+  });
+});
+
+describe('Back, with the dialog up on a phone', () => {
+  it('closes it, and stays on the map', async () => {
+    const { createBrowserHistory, createRootRoute, createRouter } =
+      await vi.importActual<typeof import('@tanstack/react-router')>('@tanstack/react-router');
+    hearBackFirst();
+    const history = createBrowserHistory();
+    await act(async () => history.push('/latest'));
+    await act(async () => history.push('/'));
+    const real = createRouter({ routeTree: createRootRoute(), history });
+    const was = { ...router };
+    Object.assign(router, { history, subscribe: real.subscribe });
+    onTestFinished(() => {
+      backStackOf(real as never).destroy();
+      history.destroy();
+      Object.assign(router, was);
+    });
+    render(
+      <BackToCloseProvider overlays>
+        <RequestLakeHost onOpenLake={vi.fn()} />
+      </BackToCloseProvider>,
+    );
+    act(() => useSkaterMapStore.getState().setPendingMapClick(CLICK));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    // The person's own press: `history.back()` is the app's.
+    act(() => History.prototype.back.call(window.history));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+    expect(window.location.pathname).toBe('/');
   });
 });
 

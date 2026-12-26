@@ -1,7 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faEnvelope } from '@fortawesome/sharp-light-svg-icons';
 import { MAX_SUPPORT_BODY_LENGTH } from '@skating/core';
-import { useState } from 'react';
 
 import { Button } from '../../kit/button';
 import { Field, FieldLabel } from '../../kit/input';
@@ -24,23 +23,30 @@ export type SupportState = 'idle' | 'sending' | 'sent';
 /**
  * Contact support (7.11, D35): a topic if you like, and the message, held to the server's cap. A
  * suspended or banned person can still write (an appeal), which is why nothing here checks
- * standing. The words are the person's: `ph-no-capture`. *Send another* starts a fresh form: the
- * message that went, and its topic, are gone.
+ * standing. The words are the person's: `ph-no-capture`; the page holds them (`useUnsentWords`), so
+ * they outlive this form. *Send another* starts a fresh one: the message that went, and its topic,
+ * are gone.
  */
 export function SupportSection({
   replyTo,
   state,
+  topic,
+  body,
+  onTopicChange,
+  onBodyChange,
   onSend,
   onAnother,
 }: {
   replyTo: string | null;
   state: SupportState;
+  topic: SupportTopic | null;
+  body: string;
+  onTopicChange: (topic: SupportTopic | null) => void;
+  onBodyChange: (body: string) => void;
   /** No topic picked sends as "Something else". */
   onSend: (topic: SupportTopic, body: string) => void;
   onAnother: () => void;
 }) {
-  const [topic, setTopic] = useState<SupportTopic | null>(null);
-  const [body, setBody] = useState('');
   return (
     <>
       <PaneHead title="Contact support">
@@ -51,15 +57,7 @@ export function SupportSection({
         <Block>
           <BlockText>Thanks — we got it. We’ll follow up if we need more.</BlockText>
           <Actions>
-            <Button
-              onClick={() => {
-                setTopic(null);
-                setBody('');
-                onAnother();
-              }}
-            >
-              Send another
-            </Button>
+            <Button onClick={onAnother}>Send another</Button>
           </Actions>
         </Block>
       ) : (
@@ -85,7 +83,7 @@ export function SupportSection({
                   size="sm"
                   aria-pressed={topic === t.value}
                   className="aria-pressed:bg-fg1 aria-pressed:text-bg aria-pressed:inset-ring-fg1"
-                  onClick={() => setTopic((now) => (now === t.value ? null : t.value))}
+                  onClick={() => onTopicChange(topic === t.value ? null : t.value)}
                 >
                   {t.label}
                 </Button>
@@ -96,7 +94,7 @@ export function SupportSection({
             <FieldLabel>Message</FieldLabel>
             <Textarea
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => onBodyChange(e.target.value)}
               maxLength={MAX_SUPPORT_BODY_LENGTH}
               className="min-h-[10rem]"
               data-attr="settings-support-message"

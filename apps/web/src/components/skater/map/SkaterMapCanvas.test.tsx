@@ -7,8 +7,9 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { PHONE_QUERY } from '@/lib/usePhoneLayout';
 import { BOARD_NOON } from '@/test/boardNow';
 
 // ── The fake map ──────────────────────────────────────────────────────────────────────────────
@@ -499,6 +500,41 @@ describe('the spec, applied', () => {
     act(() => useMapCover.getState().set(sheet, 500));
     expect(map().fitBounds).toHaveBeenCalledTimes(2);
     act(() => useMapCover.getState().set(sheet, null));
+  });
+
+  it('frames the lake again when the phone turns, for the map’s new size, unless it’s been moved', async () => {
+    let portrait = true;
+    const heard = new Set<() => void>();
+    const real = window.matchMedia;
+    onTestFinished(() => {
+      window.matchMedia = real;
+    });
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return query === PHONE_QUERY && portrait;
+      },
+      addEventListener: (_: string, onChange: () => void) => heard.add(onChange),
+      removeEventListener: (_: string, onChange: () => void) => heard.delete(onChange),
+    })) as unknown as typeof window.matchMedia;
+    const turn = (up: boolean) => {
+      portrait = up;
+      for (const onChange of heard) onChange();
+    };
+    const sheet = {};
+    act(() => useMapCover.getState().set(sheet, 400));
+    await mount();
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    map().resize.mockClear();
+    act(() => {
+      turn(false);
+      useMapCover.getState().set(sheet, null);
+    });
+    expect(map().resize).toHaveBeenCalled();
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    expect(map().fitBounds.mock.calls[1]?.[1]).toMatchObject({ padding: fitPaddingFor(0) });
+    act(() => map().fire('movestart', { originalEvent: new Event('touchstart') }));
+    act(() => turn(true));
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
   });
 
   it('frames the lake once its bounds arrive, and doesn’t again for the same key', async () => {

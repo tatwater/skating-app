@@ -194,7 +194,8 @@ const SCROLLED_PAST = 12;
  * phone reads over the map: a lake, a report's card.
  *
  * `--sheet-stick` is where a row inside sticks (`top-(--sheet-stick,0px)`): under the sheet's bar,
- * which draws once the content has scrolled so the × never lies over a control.
+ * which draws once the content has scrolled so the × never lies over a control. A row inside that
+ * leads back (`data-sheet-back`) is that sheet's first, and takes its own taps from edge to edge.
  */
 export function PhoneLakeSheet({
   label,
@@ -321,6 +322,7 @@ export function PhoneLakeSheet({
             }}
             data-slot="phone-lake-drawer"
             data-snap={snap}
+            data-scrolled={scrolled ? '' : undefined}
             className={cn(
               // The page area is the drawer's whole height (it already sits under the top bar);
               // the sidebar loses its column rule; its body takes touch scrolling back.
@@ -332,6 +334,10 @@ export function PhoneLakeSheet({
               '[--sheet-stick:1.625rem]',
               // Over the sheet's bar, with the ×: where to take hold never scrolls away.
               '[&>[data-slot=drawer-grab]]:relative [&>[data-slot=drawer-grab]]:z-2',
+              // A sheet that starts with a way back: the bar keeps a strip of its own, and the row
+              // under it is all the row's, with the × beside it until the row scrolls away.
+              'has-data-sheet-back:[--sheet-strip:1.5rem] not-data-scrolled:has-data-sheet-back:[--sheet-x:1.5rem]',
+              'has-data-sheet-back:[&>[data-slot=drawer-grab]]:h-(--sheet-strip)',
             )}
           >
             <DrawerTitle className="sr-only">{label}</DrawerTitle>
@@ -343,8 +349,9 @@ export function PhoneLakeSheet({
               onClick={() => setSnap(full ? 'half' : 'full')}
               // Over the grab bar. A mouse's press passes through, so its drag still drags; a
               // finger's drag is a drag wherever it lands, so its tap can be this button's. At half it
-              // reaches down to the lake's first control; at full, to where the tabs stick.
-              className="pointer-events-none absolute inset-x-0 top-0 z-2 h-(--space-4_5) rounded-control border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus pointer-coarse:pointer-events-auto pointer-coarse:h-(--sheet-stick) pointer-coarse:in-data-[snap=half]:h-[2.375rem]"
+              // reaches down to the lake's first control; at full, to where the tabs stick; over a
+              // sheet that starts with a way back, only to that (`--sheet-strip`).
+              className="pointer-events-none absolute inset-x-0 top-0 z-2 h-(--space-4_5) rounded-control border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus pointer-coarse:pointer-events-auto pointer-coarse:h-(--sheet-strip,var(--sheet-stick)) pointer-coarse:in-data-[snap=half]:h-(--sheet-strip,2.375rem)"
             />
             <Button
               variant="bare"
@@ -352,7 +359,7 @@ export function PhoneLakeSheet({
               data-attr="phone-lake-close"
               aria-label={`Close ${label}`}
               onClick={() => close.current()}
-              className="absolute top-0 right-(--space-1) z-2 text-fg2"
+              className="absolute top-(--sheet-x,0px) right-(--space-1) z-2 text-fg2 transition-[top] duration-(--duration-fast) ease-standard"
             >
               <FontAwesomeIcon icon={faXmark} aria-hidden="true" className="h-3.25" />
             </Button>

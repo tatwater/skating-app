@@ -319,9 +319,11 @@ export function InsetCard({
                         variant="bare"
                         size="sm"
                         data-attr="inset-card-back"
+                        data-sheet-back=""
                         onClick={onClose}
-                        // Clear of the sheet's × at the right, and one block with the head under it.
-                        className="mr-(--space-8) -mb-(--space-5_5) max-w-full shrink justify-start self-start text-fg2 [&>[data-slot=label]]:min-w-0"
+                        // The whole row, from the sheet's bar above to its × at the right, and one
+                        // block with the head, whose top padding it reaches into.
+                        className="relative mt-0 mr-(--space-8) -mb-[calc(var(--space-5_5)+var(--space-3))] min-h-11 max-w-full shrink justify-start text-fg2 [&>[data-slot=label]]:min-w-0"
                       >
                         <FontAwesomeIcon icon={faArrowLeft} aria-hidden="true" className="h-3" />
                         <span className="truncate">

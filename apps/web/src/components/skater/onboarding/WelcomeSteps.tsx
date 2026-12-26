@@ -17,11 +17,13 @@ import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
 
 /**
  * The two buttons at a welcome step's foot: the primary takes two parts of the row, Skip one. Where
- * the row can't hold both labels (a 320 px phone), Skip takes its own line under the primary.
+ * the row can't hold both labels, each on one line (a 320 px phone), Skip takes its own line under
+ * the primary. A phone's labels can wrap, so there each is measured by its words, not by what it
+ * could shrink to.
  */
 function TwoActions({ primary, skip }: { primary: ReactNode; skip: ReactNode }) {
   return (
-    <div className="flex flex-wrap gap-2 [&>*]:h-[2.625rem] @max-[48rem]/entry:[&>*]:h-[2.875rem]">
+    <div className="flex flex-wrap gap-2 [&>*]:min-h-[2.625rem] @max-[48rem]/entry:[&>*]:min-h-[2.875rem] @max-[48rem]/entry:[&>*]:basis-auto">
       <div className="flex flex-[2]">{primary}</div>
       <div className="flex flex-1">{skip}</div>
     </div>
@@ -97,7 +99,7 @@ export function HomeStep({
           primary={
             <Button
               variant="primary"
-              className={cn(ENTRY_PRIMARY, 'h-full w-full')}
+              className={cn(ENTRY_PRIMARY, 'h-auto w-full')}
               // Never held by a location being read: saving the picked address supersedes it.
               disabled={chosen === null || skipping}
               loading={saving}
@@ -109,7 +111,7 @@ export function HomeStep({
           }
           skip={
             <Button
-              className="h-full w-full"
+              className="h-auto w-full"
               // Never held by a location being read: skipping supersedes it.
               disabled={saving}
               loading={skipping}
@@ -219,7 +221,7 @@ export function ProfileStep({
           primary={
             <Button
               variant="primary"
-              className={cn(ENTRY_PRIMARY, 'h-full w-full')}
+              className={cn(ENTRY_PRIMARY, 'h-auto w-full')}
               disabled={skipping}
               loading={saving}
               onClick={onDone}
@@ -230,7 +232,7 @@ export function ProfileStep({
           }
           skip={
             <Button
-              className="h-full w-full"
+              className="h-auto w-full"
               disabled={saving}
               loading={skipping}
               onClick={onSkip}

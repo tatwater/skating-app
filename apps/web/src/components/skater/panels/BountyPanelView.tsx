@@ -41,7 +41,7 @@ export interface BountyCandidate {
 export interface BountyPanelData {
   /** The bay or the lake the ask is for: "Mascoma North". */
   title: string;
-  /** "Open · expires in 2d · only a report from this bay fulfills it". */
+  /** "Open · expires in 2 days · only a report from this bay fulfills it". */
   status: string;
   open: boolean;
   /** The viewer is this bounty's requester. */

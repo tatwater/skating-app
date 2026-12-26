@@ -234,6 +234,12 @@ export function lakeMapSpec(
   });
 }
 
+/** While the card resolves, the map stays where it is: no focus, no fit. */
+export const PANEL_LOADING_SPEC = defineMapSpec({
+  id: 'panel-loading',
+  dock: { zoom: true, layers: true },
+});
+
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
  * and the fit has the lake's own key, so opening a card from the lake doesn't move the camera. A

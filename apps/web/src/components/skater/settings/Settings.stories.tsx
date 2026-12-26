@@ -24,7 +24,7 @@ import { ReportingSection, type WatchRowProps } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
 import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog, type UnsentDraft } from './SignOutGuard';
-import { SupportSection } from './SupportSection';
+import { SupportSection, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
 import { HIDDEN_APPLE_ADDRESS, type SignInLink } from './signInLinks';
 
@@ -1246,6 +1246,24 @@ export const BlockedPeople: Story = {
 
 const supportSent = fn();
 
+/** The form over the words its page would hold. */
+function SupportForm() {
+  const [topic, setTopic] = useState<SupportTopic | null>(null);
+  const [body, setBody] = useState('');
+  return (
+    <SupportSection
+      replyTo="kate@donovan.net"
+      state="idle"
+      topic={topic}
+      body={body}
+      onTopicChange={setTopic}
+      onBodyChange={setBody}
+      onSend={(about, message) => supportSent(about, message)}
+      onAnother={() => {}}
+    />
+  );
+}
+
 /**
  * 7.11: contact support. Four topics — Feedback is its own door, in the avatar menu — and a failed
  * send is a toast the page says, never a line on the form, so the form holds only what was written.
@@ -1254,12 +1272,7 @@ export const ContactSupport: Story = {
   args: {} as never,
   render: () => (
     <Frame section="support">
-      <SupportSection
-        replyTo="kate@donovan.net"
-        state="idle"
-        onSend={(topic, body) => supportSent(topic, body)}
-        onAnother={() => {}}
-      />
+      <SupportForm />
     </Frame>
   ),
   play: async ({ canvasElement }) => {

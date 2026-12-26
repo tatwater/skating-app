@@ -19,6 +19,7 @@ import {
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
+import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
@@ -26,6 +27,7 @@ import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
 import { spotWords } from './spotWords';
+import { useUnfinishedHazard } from './unfinishedHazard';
 import type { SheetHazard } from './useSheetBody';
 
 const VERDICT_LABELS: Record<PassedVerdict, string> = {
@@ -140,6 +142,9 @@ export function HazardsPanel({
     [setReport],
   );
 
+  const found = useUnfinishedHazard(body?.waterBodyId);
+  const unfinished = editing ? null : found;
+
   const summaryBase = sectionSummary(sheet, 'hazards', timeZone);
   const summary = [summaryBase, bundle.length > 0 ? `${bundle.length} of yours` : '']
     .filter(Boolean)
@@ -154,9 +159,31 @@ export function HazardsPanel({
         dispatch({ type: 'setCollapsed', section: 'hazards', collapsed: !sheet.collapsed.hazards })
       }
       gap={gaps.has('hazards')}
+      unfinished={unfinished !== null ? 'One not posted yet' : undefined}
     >
       {body && !editing ? (
-        <ReportHazardButton waterBodyId={body.waterBodyId} reportId={report.id} />
+        // One element with the note or without it: the form opened from the button is the button's,
+        // and the note comes up behind it with the first thing they fill in.
+        <div
+          data-slot={unfinished !== null ? 'unfinished-hazard' : undefined}
+          className={cn(
+            'flex flex-col gap-(--space-3)',
+            unfinished !== null &&
+              'border border-warn-line border-solid bg-warn-wash p-(--space-3)',
+          )}
+        >
+          {unfinished !== null ? (
+            <p className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
+              <strong className="font-semibold">{unfinished.label}</strong>: you started this one
+              and haven’t posted it. It won’t go up with this report.
+            </p>
+          ) : null}
+          <ReportHazardButton
+            waterBodyId={body.waterBodyId}
+            reportId={report.id}
+            resume={unfinished !== null}
+          />
+        </div>
       ) : null}
       {body && !editing && end !== undefined ? (
         <HazardBundlePrompt

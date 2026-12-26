@@ -200,7 +200,8 @@ export function createPointDraw(
       map.off('mouseenter', MARK, onEnterMark);
       map.off('mouseleave', MARK, onLeaveMark);
       for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
-      for (const id of SOURCES) map.removeSource(id);
+      // A map that went first took them with it, and refuses to be asked.
+      for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
     },
   };
 }

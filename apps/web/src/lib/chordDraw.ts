@@ -445,7 +445,8 @@ export function createChordDraw(map: ChordMap, options: ChordDrawOptions): Chord
       map.off('mousedown', 'chord-handle', onHandleDown);
       map.off('mouseup', onMouseUp);
       for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
-      for (const id of SOURCES) map.removeSource(id);
+      // A map that went first took them with it, and refuses to be asked.
+      for (const id of SOURCES) if (map.getSource(id)) map.removeSource(id);
     },
   };
 }

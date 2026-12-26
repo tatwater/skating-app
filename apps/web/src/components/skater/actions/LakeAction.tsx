@@ -1,12 +1,12 @@
 import { useIsPhone } from '@/lib/usePhoneLayout';
-import { ActionPane, BackButton } from '../lake/ActionPane';
-import { LakeSidebar, SidebarBody } from '../lake/LakeSidebar';
+import { ActionPane } from '../lake/ActionPane';
 import type { PageNav } from '../lake/lakeNav';
 import type { LakeAct } from '../lake/lakeSearch';
 import { MapFloat } from '../map/MapFloat';
 import { BountyPane } from './BountyPane';
 import { HazardSheetHost } from './HazardSheetHost';
 import { ImageryPane } from './ImageryPane';
+import { ImagerySheet } from './ImagerySheet';
 
 /**
  * The lake's `?act=` actions (row 3): the imagery plate floated over the map (`MapFloat`; Esc
@@ -72,15 +72,9 @@ export function LakeAction({
       // On a phone the timeline is the drawer's content, under the lake it paints (`LakePage`).
       if (phone) {
         return (
-          <LakeSidebar
-            label="Latest imagery"
-            body={
-              <SidebarBody className="gap-(--space-4) px-(--space-5) pt-0">
-                <BackButton backTo={backTo} onBack={onBack} className="self-start" />
-                <ImageryPane {...pane} />
-              </SidebarBody>
-            }
-          />
+          <ImagerySheet backTo={backTo} onBack={onBack}>
+            <ImageryPane {...pane} />
+          </ImagerySheet>
         );
       }
       // Floated over the map it paints (boards 3.14/3.15), not over the tabs: the sidebar stays.

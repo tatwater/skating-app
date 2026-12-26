@@ -23,7 +23,8 @@
  */
 
 import type * as maplibregl from 'maplibre-gl';
-import type { TerraDrawMouseEvent } from 'terra-draw';
+import type { TerraDraw, TerraDrawExtend, TerraDrawMouseEvent } from 'terra-draw';
+import type { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 
 /** The subset of terra-draw this app touches, so the dynamic import needs no `any` at call sites. */
 export interface PolygonDrawControl {
@@ -79,8 +80,117 @@ export interface PolygonDrawOptions {
   singleShape?: boolean;
 }
 
+/**
+ * The engine holds nine places, and quietly takes no shape with more: a map click has fifteen, so a line
+ * traced by clicks and then adjusted as an area came up with no corners to drag.
+ */
+const engineSized = (at: GeoJSON.Position): GeoJSON.Position => at.map((n) => Number(n.toFixed(9)));
+
 /** A click this near a ring's first corner, or its last again, closes it: the engine's own default. */
 const CLOSES_WITHIN_PX = 40;
+
+/**
+ * **The map goes when it likes.** A page that closes takes its map down before or after the tool that
+ * was drawing on it, whichever React gets to first, and a removed map has none of the engine's sources
+ * left: the engine wiping them threw, and took the whole app with it. So the engine stops as the map
+ * does, without touching what is gone; whatever is asked of the control after that does nothing.
+ *
+ * Returns the control's `destroy`, which can come before the map goes, after it, or twice.
+ */
+function endWithMap(
+  map: maplibregl.Map,
+  draw: TerraDraw,
+  adapter: TerraDrawMapLibreGLAdapter<maplibregl.Map>,
+  Base: typeof TerraDrawExtend.TerraDrawBaseAdapter,
+): () => void {
+  const unregister = adapter.unregister.bind(adapter);
+  adapter.unregister = () => {
+    // `remove` takes the map's style, and every source and layer on it.
+    if (map.style) {
+      unregister();
+      return;
+    }
+    adapter.clear = () => {};
+    // The listeners are still the engine's to take off, and what it had left to draw to drop.
+    Base.prototype.unregister.call(adapter);
+  };
+  const stop = () => {
+    map.off('remove', stop);
+    draw.stop();
+  };
+  map.on('remove', stop);
+  return stop;
+}
+
+/**
+ * A control whose every call does nothing once the engine has stopped, which refuses them all by
+ * throwing: the map can go while a caller still holds this.
+ */
+// biome-ignore lint/suspicious/noExplicitAny: any arguments at all, handed on as they came
+function whileEnabled<Control extends Record<keyof Control, (...args: any[]) => void>>(
+  draw: TerraDraw,
+  control: Control,
+): Control {
+  const safe = {} as Control;
+  for (const name of Object.keys(control) as (keyof Control)[]) {
+    safe[name] = ((...args: unknown[]) => {
+      if (draw.enabled) control[name](...args);
+    }) as Control[typeof name];
+  }
+  return safe;
+}
+
+/**
+ * **A pinch is for the map.** The engine follows the first finger only, so zooming in on a corner
+ * dragged the corner along under it, and lifting off put one down. A second finger calls off what the
+ * first was doing (`callOff`, given the way to end the engine's drag), and nothing more is heard from
+ * the first until it has been lifted and put down again.
+ */
+function leavePinchesToMap(
+  map: maplibregl.Map,
+  adapter: TerraDrawMapLibreGLAdapter<maplibregl.Map>,
+  { onDragStart, callOff }: { onDragStart: () => void; callOff: (endDrag: () => void) => void },
+): void {
+  let pinching = false;
+  /** Ends the engine's drag where the finger last was; `null` while there isn't one. */
+  let endDrag: (() => void) | null = null;
+  const onPointerDown = (event: PointerEvent) => {
+    pinching = !event.isPrimary;
+    if (!pinching || endDrag === null) return;
+    const end = endDrag;
+    endDrag = null;
+    callOff(end);
+  };
+  const register = adapter.register.bind(adapter);
+  adapter.register = (callbacks) => {
+    register({
+      ...callbacks,
+      onClick: (event) => {
+        if (!pinching) callbacks.onClick(event);
+      },
+      onDragStart: (event, setMapDraggability) => {
+        if (pinching) return;
+        onDragStart();
+        endDrag = () => callbacks.onDragEnd(event, setMapDraggability);
+        callbacks.onDragStart(event, setMapDraggability);
+      },
+      onDrag: (event, setMapDraggability) => {
+        if (!pinching) callbacks.onDrag(event, setMapDraggability);
+      },
+      onDragEnd: (event, setMapDraggability) => {
+        endDrag = null;
+        if (!pinching) callbacks.onDragEnd(event, setMapDraggability);
+      },
+    });
+    // Ahead of the engine's own, so it's known to be a pinch by the time the engine is told anything.
+    map.getCanvas().addEventListener('pointerdown', onPointerDown, true);
+  };
+  const unregister = adapter.unregister.bind(adapter);
+  adapter.unregister = () => {
+    map.getCanvas().removeEventListener('pointerdown', onPointerDown, true);
+    unregister();
+  };
+}
 
 /**
  * Attach a polygon draw control to a map.
@@ -98,14 +208,40 @@ export async function createPolygonDraw(
   options: PolygonDrawOptions,
 ): Promise<PolygonDrawControl> {
   const [
-    { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode, ValidateNotSelfIntersecting },
+    {
+      TerraDraw,
+      TerraDrawExtend,
+      TerraDrawPolygonMode,
+      TerraDrawSelectMode,
+      ValidateNotSelfIntersecting,
+    },
     { TerraDrawMapLibreGLAdapter },
   ] = await Promise.all([import('terra-draw'), import('terra-draw-maplibre-gl-adapter')]);
 
+  const adapter = new TerraDrawMapLibreGLAdapter({ map });
+  // Picking the ring, or putting it back as it was, is a change to the engine, and none to the ring.
+  let quiet = false;
+  let beforeDrag: GeoJSON.Polygon | null = null;
+  leavePinchesToMap(map, adapter, {
+    onDragStart: () => {
+      // Nothing is dragged while a ring is drawn: what's open then is the pointer's as much as ours.
+      beforeDrag = draw.getMode() === 'select' ? currentPolygon() : null;
+    },
+    callOff: (endDrag) => {
+      const ring = beforeDrag;
+      quiet = true;
+      endDrag();
+      if (ring !== null) {
+        setPolygon(ring);
+        startEditing();
+      }
+      quiet = false;
+      if (ring !== null) options.onChange?.(ring);
+    },
+  });
   // Every click passes through here on its way to the engine: that's when a corner lands, and how an
   // open ring is put down again, the way it was drawn.
   let press: ((event: TerraDrawMouseEvent) => void) | null = null;
-  const adapter = new TerraDrawMapLibreGLAdapter({ map });
   const register = adapter.register.bind(adapter);
   adapter.register = (callbacks) => {
     press = callbacks.onClick;
@@ -128,8 +264,6 @@ export async function createPolygonDraw(
     });
   };
 
-  // Picking the ring is a change to the engine, and none to the ring.
-  let selecting = false;
   const draw = new TerraDraw({
     adapter,
     modes: [
@@ -156,6 +290,7 @@ export async function createPolygonDraw(
       }),
     ],
   });
+  const destroy = endWithMap(map, draw, adapter, TerraDrawExtend.TerraDrawBaseAdapter);
   draw.start();
 
   /** The one ring this control tracks — everything here is single-shape by construction. */
@@ -203,6 +338,7 @@ export async function createPolygonDraw(
   };
 
   draw.on('finish', (id) => {
+    if (quiet) return;
     const feature = draw.getSnapshotFeature(id);
     if (feature?.geometry?.type !== 'Polygon') return;
     options.onFinish?.(feature.geometry as GeoJSON.Polygon);
@@ -214,7 +350,7 @@ export async function createPolygonDraw(
   // render the drag and then store the shape as it was before it.
   draw.on('change', (_ids, type) => {
     if (options.onCorners && openFeature() !== undefined) return; // `onCorners` tells of this one
-    if (type === 'create' || selecting) return; // covered by `finish`; a mid-draw ring isn't a draft yet
+    if (type === 'create' || quiet) return; // covered by `finish`; a mid-draw ring isn't a draft yet
     options.onChange?.(currentPolygon());
   });
 
@@ -233,8 +369,33 @@ export async function createPolygonDraw(
       });
     }
   };
+  const startEditing = () => {
+    draw.setMode('select');
+    const ring = draw.getSnapshot().find((f) => f.geometry.type === 'Polygon');
+    if (ring?.id === undefined) return;
+    const was = quiet;
+    quiet = true;
+    draw.selectFeature(ring.id);
+    quiet = was;
+  };
+  const setPolygon = (polygon: GeoJSON.Polygon | null) => {
+    draw.clear();
+    if (!polygon) return;
+    // `mode` is how terra-draw's store knows which mode owns a feature; without it the ring is
+    // rendered but not selectable, which is the whole point of handing it over.
+    draw.addFeatures([
+      {
+        type: 'Feature',
+        geometry: {
+          type: 'Polygon',
+          coordinates: polygon.coordinates.map((ring) => ring.map(engineSized)),
+        },
+        properties: { mode: 'polygon' },
+      },
+    ] as Parameters<typeof draw.addFeatures>[0]);
+  };
 
-  return {
+  return whileEnabled(draw, {
     startDrawing,
     undoCorner: () => {
       const corners = openCorners();
@@ -243,29 +404,12 @@ export async function createPolygonDraw(
       startDrawing(left);
       options.onCorners?.(left);
     },
-    startEditing: () => {
-      draw.setMode('select');
-      const ring = draw.getSnapshot().find((f) => f.geometry.type === 'Polygon');
-      if (ring?.id === undefined) return;
-      selecting = true;
-      draw.selectFeature(ring.id);
-      selecting = false;
-    },
+    startEditing,
     stopDrawing: () => draw.setMode('static'),
-    setPolygon: (polygon) => {
-      draw.clear();
-      if (!polygon) return;
-      // `mode` is how terra-draw's store knows which mode owns a feature; without it the ring is
-      // rendered but not selectable, which is the whole point of handing it over.
-      draw.addFeatures([
-        { type: 'Feature', geometry: polygon, properties: { mode: 'polygon' } },
-      ] as Parameters<typeof draw.addFeatures>[0]);
-    },
+    setPolygon,
     clear: () => draw.clear(),
-    destroy: () => {
-      draw.stop();
-    },
-  };
+    destroy,
+  });
 }
 
 /** The line's control (B01-6b): a known feature drawn as a line with a width. The ring's shape. */
@@ -297,13 +441,32 @@ export async function createLineDraw(
   options: LineDrawOptions,
 ): Promise<LineDrawControl> {
   const [
-    { TerraDraw, TerraDrawLineStringMode, TerraDrawSelectMode },
+    { TerraDraw, TerraDrawExtend, TerraDrawLineStringMode, TerraDrawSelectMode },
     { TerraDrawMapLibreGLAdapter },
   ] = await Promise.all([import('terra-draw'), import('terra-draw-maplibre-gl-adapter')]);
 
-  let selecting = false;
+  const adapter = new TerraDrawMapLibreGLAdapter({ map });
+  // As the ring's: picking it or putting it back is no change to the line.
+  let quiet = false;
+  let beforeDrag: GeoJSON.LineString | null = null;
+  leavePinchesToMap(map, adapter, {
+    onDragStart: () => {
+      beforeDrag = draw.getMode() === 'select' ? currentLine() : null;
+    },
+    callOff: (endDrag) => {
+      const line = beforeDrag;
+      quiet = true;
+      endDrag();
+      if (line !== null) {
+        setLine(line);
+        startEditing();
+      }
+      quiet = false;
+      if (line !== null) options.onChange?.(line);
+    },
+  });
   const draw = new TerraDraw({
-    adapter: new TerraDrawMapLibreGLAdapter({ map }),
+    adapter,
     modes: [
       new TerraDrawLineStringMode(),
       new TerraDrawSelectMode({
@@ -320,6 +483,7 @@ export async function createLineDraw(
       }),
     ],
   });
+  const destroy = endWithMap(map, draw, adapter, TerraDrawExtend.TerraDrawBaseAdapter);
   draw.start();
 
   const currentLine = (): GeoJSON.LineString | null => {
@@ -330,38 +494,45 @@ export async function createLineDraw(
   };
 
   draw.on('finish', (id) => {
+    if (quiet) return;
     const feature = draw.getSnapshotFeature(id);
     if (feature?.geometry?.type !== 'LineString') return;
     options.onFinish?.(feature.geometry as GeoJSON.LineString);
     options.onChange?.(feature.geometry as GeoJSON.LineString);
   });
   draw.on('change', (_ids, type) => {
-    if (type === 'create' || selecting) return; // a line still being drawn isn't a draft yet
+    if (type === 'create' || quiet) return; // a line still being drawn isn't a draft yet
     options.onChange?.(currentLine());
   });
 
-  return {
-    startDrawing: () => draw.setMode('linestring'),
-    startEditing: () => {
-      draw.setMode('select');
-      const line = draw.getSnapshot().find((f) => f.geometry.type === 'LineString');
-      if (line?.id === undefined) return;
-      selecting = true;
-      draw.selectFeature(line.id);
-      selecting = false;
-    },
-    setLine: (line) => {
-      draw.clear();
-      if (!line) return;
-      draw.addFeatures([
-        { type: 'Feature', geometry: line, properties: { mode: 'linestring' } },
-      ] as Parameters<typeof draw.addFeatures>[0]);
-    },
-    clear: () => draw.clear(),
-    destroy: () => {
-      draw.stop();
-    },
+  const startEditing = () => {
+    draw.setMode('select');
+    const line = draw.getSnapshot().find((f) => f.geometry.type === 'LineString');
+    if (line?.id === undefined) return;
+    const was = quiet;
+    quiet = true;
+    draw.selectFeature(line.id);
+    quiet = was;
   };
+  const setLine = (line: GeoJSON.LineString | null) => {
+    draw.clear();
+    if (!line) return;
+    draw.addFeatures([
+      {
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: line.coordinates.map(engineSized) },
+        properties: { mode: 'linestring' },
+      },
+    ] as Parameters<typeof draw.addFeatures>[0]);
+  };
+
+  return whileEnabled(draw, {
+    startDrawing: () => draw.setMode('linestring'),
+    startEditing,
+    setLine,
+    clear: () => draw.clear(),
+    destroy,
+  });
 }
 
 /**

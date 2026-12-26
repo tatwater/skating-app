@@ -71,7 +71,7 @@ export function ProfilePhoto({
         className="size-[4rem] text-body"
       />
       <div className="flex min-w-0 flex-col gap-(--space-2)">
-        <div className="flex items-center gap-(--space-3)">
+        <div className="flex flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2)">
           <Button
             size="sm"
             data-attr="settings-photo-change"

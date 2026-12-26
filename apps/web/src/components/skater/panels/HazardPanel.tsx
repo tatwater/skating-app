@@ -26,7 +26,7 @@ import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytic
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
-import { panelMapSpec, strayHazardFit } from '../map/mapSpec';
+import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { FlagDialog } from './FlagDialog';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
@@ -35,7 +35,6 @@ import { panelSourceOf, panelTriggerKey, useClosePanel, usePanelViewed } from '.
 import { hazardCardFit } from './panelPhoneFit';
 import { dayLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
-import { PANEL_LOADING_SPEC } from './ReportPanel';
 import { WeatherSince } from './WeatherSince';
 
 /**

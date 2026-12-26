@@ -35,6 +35,7 @@ import { must, phoneScreen, rootPx, settled } from './storyKit';
 import { Switch } from './switch';
 import { Textarea } from './textarea';
 import { createToastManager, Toaster, toast } from './toast';
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip';
 
 /**
  * What the kit does on a phone, measured on one: 320 px across (the narrowest in use) and worked by
@@ -400,6 +401,39 @@ export const ConsoleLabelsKeepOneLine: Story = {
     await phoneScreen(195, 422);
     await waitFor(() => expect(window.innerWidth).toBe(195));
     await expect(read()).toEqual(laptop);
+  },
+};
+
+/**
+ * On a touch screen a tip never opens on focus the page moved itself, whatever was typed before it;
+ * a keyboard's Tab still opens it.
+ */
+export const TipsWaitForAKey: Story = {
+  render: () => (
+    <div className="p-(--space-10)">
+      <Input aria-label="Search" />
+      <Tooltip>
+        <TooltipTrigger render={<Button />}>Settings</TooltipTrigger>
+        <TooltipContent>Notification settings</TooltipContent>
+      </Tooltip>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(W, H);
+    await waitFor(() => expect(window.matchMedia('(pointer: coarse)').matches).toBe(true));
+    const c = within(canvasElement);
+    const search = c.getByRole('textbox', { name: 'Search' });
+    await userEvent.type(search, 'ice');
+    const trigger = c.getByRole('button', { name: 'Settings' });
+    trigger.focus();
+    await expect(trigger).toHaveFocus();
+    // Focus opens a tip at once, so two frames on it would be here.
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await expect(slot('tooltip-content')).toBeNull();
+    await userEvent.click(search);
+    await userEvent.tab();
+    await expect(trigger).toHaveFocus();
+    await waitFor(() => expect(slot('tooltip-content')).toBeVisible());
   },
 };
 

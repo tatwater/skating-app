@@ -65,6 +65,23 @@ describe('assignPhoto', () => {
   it('never assigns by time to a Report with no end', () => {
     expect(assignPhoto({ takenAtMs: T0 }, [{ reportId: 'x' }])).toBeNull();
   });
+
+  it('by an end the sheet guessed, takes no photo from somewhere else', () => {
+    const at = { takenAtMs: T0 - H };
+    const elsewhere = { ...at, coord: { lat: 43.64, lng: -72.13 } };
+    const onMascoma = { ...at, coord: { lat: 43.68, lng: -72.15 } };
+    const said = { reportId: 'm', endMs: T0, bbox: mascoma };
+    const guessed = { ...said, endGuessed: true };
+    // The author's own time still outranks the place.
+    expect(assignPhoto(elsewhere, [said])).toEqual({ reportId: 'm', by: 'time' });
+    expect(assignPhoto(elsewhere, [guessed])).toBeNull();
+    expect(assignPhoto(onMascoma, [guessed])).toEqual({ reportId: 'm', by: 'time' });
+    expect(assignPhoto(at, [guessed])).toEqual({ reportId: 'm', by: 'time' });
+    // Looked up, and it's no lake of ours: the time may say.
+    expect(assignPhoto({ ...elsewhere, coordUnlisted: true }, [guessed])?.reportId).toBe('m');
+    // Its lake's outline hasn't come: it can't say, so it waits.
+    expect(assignPhoto(onMascoma, [{ reportId: 'm', endMs: T0, endGuessed: true }])).toBeNull();
+  });
 });
 
 describe('the window and the lake', () => {

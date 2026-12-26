@@ -1,5 +1,3 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPen } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
@@ -26,54 +24,33 @@ import {
   timeOnIce,
   waterBodyDisplayName,
 } from '@skating/core';
-import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { useRole } from '../../../lib/useRole';
 import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogBody,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogError,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '../../kit/alert-dialog';
-import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
 import { accidentStory } from '../accident/accidentStoryModel';
-import { defineMapSpec, HIDDEN_MAP_SPEC, panelMapSpec } from '../map/mapSpec';
+import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
-import { Comments } from './CommentThread';
-import { DELETE_OWN_POST_WORDS } from './deleteWords';
+import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
+import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';
 import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
 import { cardFit, overlaysBox } from './panelPhoneFit';
-import { clockLabel, dayLabel } from './panelTime';
-import { RatingsRow, writeError } from './RatingsRow';
+import { clockLabel, dayLabel, sinceLabel } from './panelTime';
+import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
 import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
-
-/** While the card resolves, the map stays where it is: no focus, no fit. */
-export const PANEL_LOADING_SPEC = defineMapSpec({
-  id: 'panel-loading',
-  dock: { zoom: true, layers: true },
-});
 
 /**
  * A page that hosts the card somewhere other than over its lake — Latest, as a drawer from the right
@@ -295,7 +272,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       <WeatherSince
         reportId={reportId}
         label="Weather since this report"
-        since={`Since ${clockLabel(report.skateEndTime)}`}
+        since={`Since ${sinceLabel(report.skateEndTime, now)}`}
       />
     ) : undefined;
 
@@ -394,82 +371,5 @@ function AccidentTools({ reportId }: { reportId: string }) {
   if (!canModerate || !told) return null;
   return (
     <AccidentStaffActions reportId={reportId} accident={told.accident} canStrip={told.inStrip} />
-  );
-}
-
-/**
- * The author's own: Edit opens the report sheet over this card (`?post=<id>`, D242); Delete is
- * soft and audited (A10-3) — it takes the report off the lake and the feed, so it asks first, and
- * it's red only once armed.
- */
-export function OwnActions({ reportId }: { reportId: string }) {
-  const navigate = useNavigate();
-  const remove = useMutation(api.reports.remove);
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <>
-      <Button
-        size="sm"
-        data-attr="report-edit"
-        onClick={() =>
-          void navigate({
-            to: '/report/$id',
-            params: { id: reportId },
-            search: (prev) => ({ ...prev, post: reportId }),
-          })
-        }
-      >
-        <FontAwesomeIcon icon={faPen} aria-hidden="true" className="h-[0.8125rem]" />
-        Edit report
-      </Button>
-      <AlertDialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) setError(null);
-        }}
-      >
-        <AlertDialogTrigger
-          data-attr="report-delete"
-          render={<Button size="sm" className="ml-auto text-bad inset-ring-bad" />}
-        >
-          Delete
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete this report?</AlertDialogTitle>
-            <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {error !== null && (
-            <AlertDialogBody>
-              <AlertDialogError title="Not deleted.">{error}</AlertDialogError>
-            </AlertDialogBody>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel />
-            <AlertDialogAction
-              destructive
-              loading={busy}
-              onClick={async () => {
-                setBusy(true);
-                setError(null);
-                try {
-                  await remove({ reportId: reportId as Id<'reports'> });
-                  setOpen(false);
-                } catch (err) {
-                  setError(writeError(err, 'Check your connection and try again.'));
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Delete report
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
   );
 }

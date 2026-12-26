@@ -16,7 +16,8 @@ import { type OverlayBackProps, useOverlayBack } from './overlay-back';
  *   the page's scroll; Esc or a press outside closes it and focus returns to the trigger. A close
  *   only screen readers reach is built in, for touch readers who can't press Esc.
  * - It sits 6 px off its trigger, fades on the motion tokens, and scrolls inside when it would run
- *   past the viewport.
+ *   past the viewport: its `PopoverBody` where it has one, the head and foot staying put, and the
+ *   whole plate where it doesn't.
  */
 
 function Popover({
@@ -75,7 +76,7 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            'flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-hidden',
+            'relative flex max-h-(--available-height) max-w-(--available-width) flex-col overflow-x-hidden overflow-y-auto overscroll-contain',
             POPOVER_PLATE,
             // Live even in a container that passes presses through (a map's overlay layer).
             'data-open:pointer-events-auto',

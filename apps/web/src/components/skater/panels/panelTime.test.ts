@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import { BOARD_NOON } from '@/test/boardNow';
 
-import { ageLabel, clockLabel, dayLabel, daysBetween, whenLabel } from './panelTime';
+import {
+  ageLabel,
+  clockLabel,
+  dayLabel,
+  daysBetween,
+  expiresLabel,
+  sinceLabel,
+  whenLabel,
+} from './panelTime';
 
 // Saturday 16 January 2027, noon local — the boards' "today".
 const now = BOARD_NOON;
@@ -70,6 +78,26 @@ describe('panelTime', () => {
     expect(whenLabel(ahead, now)).toBe('Today · 2:00 PM');
     // A fixture a whole day ahead still reads as today, which is the trap.
     expect(dayLabel(now + 24 * 60 * 60_000, now)).toBe('Today');
+  });
+
+  it('says since when with its day, unless that is today', () => {
+    expect(sinceLabel(at(16, 11, 40), now)).toBe('11:40 AM');
+    expect(sinceLabel(at(15, 9, 6), now)).toBe('yesterday, 9:06 AM');
+    expect(sinceLabel(at(11, 9, 6), now)).toBe('Monday, 9:06 AM');
+    expect(sinceLabel(at(4, 9, 5), now)).toBe('Jan 4, 9:05 AM');
+  });
+
+  it('says how long an ask stays open, in what is left of it', () => {
+    const MIN = 60_000;
+    const HOUR = 60 * MIN;
+    const DAY = 24 * HOUR;
+    expect(expiresLabel(now - 1, now)).toBe('Expiring');
+    expect(expiresLabel(now + 10 * MIN, now)).toBe('Expires within the hour');
+    expect(expiresLabel(now + HOUR, now)).toBe('Expires in 1 hour');
+    expect(expiresLabel(now + 5 * HOUR + 50 * MIN, now)).toBe('Expires in 5 hours');
+    expect(expiresLabel(now + DAY, now)).toBe('Expires in 1 day');
+    // Never more than there is: 25 and a half days left is 25.
+    expect(expiresLabel(now + 25.6 * DAY, now)).toBe('Expires in 25 days');
   });
 
   it('gives a report’s corner its day and clock', () => {

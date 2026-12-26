@@ -8,13 +8,18 @@ import { FIVE } from '../../kit/photoFixtures';
 import { SETTLED_MS } from '../../kit/settled-presses';
 import { fingerPath, must, phoneScreen, realFinger, settled } from '../../kit/storyKit';
 import { Dialog, DialogContent, DialogTitle } from '../../ui/dialog';
+import { ImagerySheet } from '../actions/ImagerySheet';
 import { LakeSidebar, LakeTabs } from '../lake/LakeSidebar';
 import type { LakeTab } from '../lake/lakeSearch';
 import { PastWeatherChart } from '../lake/weather/PastWeatherChart';
 import { timelineDays } from '../lake/weather/weatherFixtures';
+import { BountyPanelView } from '../panels/BountyPanelView';
 import { CardPhotos } from '../panels/CardPhotos';
 import { CommentThreadView } from '../panels/CommentThread';
+import { HazardPanelView } from '../panels/HazardPanelView';
 import { CardHead, InsetCard, PanelColumn } from '../panels/InsetCard';
+import { BOUNTY_NORTH, HAZARD_LEAD, REPORT_PAT } from '../panels/panelFixtures';
+import { ReportPanelView } from '../panels/ReportPanelView';
 import { StoryRouter } from '../panels/storyRouter';
 import { StoryRegion } from '../storySupport';
 import { PhoneLakeDrawer } from './PhoneLakeDrawer';
@@ -268,6 +273,146 @@ export const DialogTakesATouch: Story = {
     );
     // Only the dialog went.
     await expect(sheet()).toBeVisible();
+  },
+};
+
+// ── A sheet with a way back ────────────────────────────────────────────────────────────────────
+
+const back = fn();
+
+function CardSheet({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Page>
+      <PanelColumn>
+        <InsetCard backTo="Mascoma Lake" onClose={back} returnKey="story" label={label}>
+          {children}
+        </InsetCard>
+      </PanelColumn>
+    </Page>
+  );
+}
+
+/**
+ * "Back to the lake" takes a tap anywhere on its row, and the × anywhere on it, at half and at full;
+ * the bar over them still takes a tap and a drag. A tap on the row used to raise the sheet.
+ */
+const backRow: Story['play'] = async () => {
+  await phoneScreen(390, 844);
+  back.mockClear();
+  await sheetAt('half');
+  await wait(SETTLED_MS);
+  const finger = realFinger();
+  const row = () => must(document.querySelector<HTMLElement>('[data-sheet-back]'));
+  const close = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-close"]'));
+  const bar = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-snap"]'));
+  /** The middle, and a hair inside each edge: every one of them has to be the control's. */
+  const spots = (el: HTMLElement) => {
+    const { left, right, top, bottom, width, height } = el.getBoundingClientRect();
+    const mid = middle(el);
+    return [
+      mid,
+      { x: mid.x, y: top + 1 },
+      { x: mid.x, y: bottom - 1 },
+      { x: left + Math.min(4, width / 4), y: mid.y },
+      { x: right - Math.min(4, width / 4), y: top + height / 4 },
+      { x: right - Math.min(4, width / 4), y: bottom - 1 },
+    ];
+  };
+  // The row is the way back for its whole width, up to the ×.
+  await expect(row().getBoundingClientRect().left).toBeLessThanOrEqual(20);
+  await expect(row().getBoundingClientRect().right).toBeGreaterThanOrEqual(
+    close().getBoundingClientRect().left - 1,
+  );
+  let went = 0;
+  for (const snap of ['half', 'full'] as const) {
+    if (snap === 'full') {
+      await finger([middle(bar())]);
+      await sheetAt('full');
+      await wait(SETTLED_MS);
+    }
+    for (const control of [row, close]) {
+      await expect(control().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      for (const at of spots(control())) {
+        await finger([at]);
+        went += 1;
+        await waitFor(() => expect(back).toHaveBeenCalledTimes(went));
+        await expect(sheet().dataset.snap).toBe(snap);
+      }
+    }
+    await expect(bar().getBoundingClientRect().height).toBeGreaterThanOrEqual(24);
+  }
+  // The bar: a tap puts it back to half, and a drag from it, or from the row, still moves the sheet.
+  await finger([middle(bar())]);
+  await sheetAt('half');
+  for (const from of [bar, row]) {
+    await finger(fingerPath(middle(from()), { x: 195, y: 90 }));
+    await sheetAt('full');
+    await finger(fingerPath(middle(from()), { x: 195, y: 480 }));
+    await sheetAt('half');
+  }
+  await expect(back).toHaveBeenCalledTimes(went);
+};
+
+export const BackFromAReport: Story = {
+  render: () => (
+    <CardSheet label="Report">
+      <ReportPanelView data={REPORT_PAT} />
+    </CardSheet>
+  ),
+  play: backRow,
+};
+
+export const BackFromAHazard: Story = {
+  render: () => (
+    <CardSheet label="Hazard">
+      <HazardPanelView data={HAZARD_LEAD} />
+    </CardSheet>
+  ),
+  play: backRow,
+};
+
+export const BackFromABounty: Story = {
+  render: () => (
+    <CardSheet label="Bounty">
+      <BountyPanelView data={BOUNTY_NORTH} />
+    </CardSheet>
+  ),
+  play: backRow,
+};
+
+export const BackFromImagery: Story = {
+  render: () => (
+    <Page>
+      <PhoneLakeDrawer label="Latest imagery" onClose={back}>
+        <ImagerySheet backTo="Mascoma Lake" onBack={back}>
+          <div className="h-[60rem] text-body text-fg1">The timeline</div>
+        </ImagerySheet>
+      </PhoneLakeDrawer>
+    </Page>
+  ),
+  play: backRow,
+};
+
+/** On the lake's own sheet the bar's button reaches down to the first control, at either height. */
+export const BarOverALake: Story = {
+  render: () => (
+    <Page>
+      <LakeSheet />
+    </Page>
+  ),
+  play: async () => {
+    await phoneScreen(390, 844);
+    await sheetAt('half');
+    await wait(SETTLED_MS);
+    const bar = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-snap"]'));
+    await expect(bar().getBoundingClientRect().height).toBe(38);
+    await realFinger()([{ x: 195, y: bar().getBoundingClientRect().bottom - 2 }]);
+    await sheetAt('full');
+    await expect(bar().getBoundingClientRect().height).toBe(26);
+    await realFinger()([middle(bar())]);
+    await sheetAt('half');
+    await realFinger()(fingerPath(middle(bar()), { x: 195, y: 90 }));
+    await sheetAt('full');
   },
 };
 

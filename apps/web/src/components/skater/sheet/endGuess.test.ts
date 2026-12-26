@@ -102,6 +102,12 @@ describe('what the photos say of when it ended', () => {
     const two = { ...post, reports: [only(post), only(guessed())] };
     expect(endFromPhotos(two, only(two), by)).toBeUndefined();
   });
+  it('doesn’t count one with a place that no Report has taken: it may be another lake’s', () => {
+    expect(says(photo(FRI, ON_LAKE))).toBeUndefined();
+    expect(says(photo(FRI - HOUR), photo(FRI, ON_LAKE))).toBe(FRI - HOUR);
+    // Until it's looked up, and there's no lake there.
+    expect(says({ ...photo(FRI, ON_LAKE), coordUnlisted: true })).toBe(FRI);
+  });
 });
 
 describe('photos against a phone’s guess', () => {
