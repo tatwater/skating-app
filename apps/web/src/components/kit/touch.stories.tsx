@@ -393,14 +393,18 @@ export const ConsoleLabelsKeepOneLine: Story = {
   globals: { surface: 'admin', mode: 'dark' },
   render: () => <Labels />,
   play: async ({ canvasElement }) => {
-    const read = () =>
-      faces(canvasElement)
-        .slice(1)
-        .map((f) => [Math.round(f.width / 2), f.height, f.inside]);
+    const read = () => faces(canvasElement).slice(1);
     const laptop = read();
     await phoneScreen(195, 422);
     await waitFor(() => expect(window.innerWidth).toBe(195));
-    await expect(read()).toEqual(laptop);
+    const phone = read();
+    await expect(phone).toHaveLength(laptop.length);
+    for (const [i, was] of laptop.entries()) {
+      const face = must(phone[i]);
+      await expect(face).toMatchObject({ height: was.height, inside: was.inside });
+      // A pixel or so either way is the font's rounding at another scale, not a second line.
+      await expect(Math.abs(face.width - was.width)).toBeLessThanOrEqual(2);
+    }
   },
 };
 
