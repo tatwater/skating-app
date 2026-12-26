@@ -40,10 +40,12 @@ type CommandContext = {
   };
 };
 
-export const parkPointer = async (ctx: CommandContext): Promise<void> => {
+/** `stuck`: something is hovered with the mouse already off the page, which only a fresh visit leaves. */
+export const parkPointer = async (ctx: CommandContext, stuck = false): Promise<void> => {
   if (ctx.provider.name !== 'playwright') {
     throw new Error(`parkPointer drives Playwright's mouse; this run uses ${ctx.provider.name}.`);
   }
+  if (stuck) await ctx.page.mouse.move(1, 1);
   // Well outside the page: no element is under it, so nothing is hovered.
   await ctx.page.mouse.move(-1000, -1000);
 };
@@ -69,8 +71,7 @@ export const touchScreen = async (ctx: CommandContext, on: boolean): Promise<voi
   if (on) return;
   // What a finger pressed last stays hovered, and a mouse already off the page can't leave it: in, and
   // out again.
-  await ctx.page.mouse.move(1, 1);
-  await parkPointer(ctx);
+  await parkPointer(ctx, true);
 };
 
 /**

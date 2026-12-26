@@ -296,7 +296,7 @@ describe('the membership stamp', () => {
     await mod.as.mutation(api.subAreas.create, {
       waterBodyId: body,
       name: 'Malletts Bay',
-      polygon: rect(-73.2, 44.4, -72.9, 44.6),
+      polygon: rect(-73.5, 44.4, -72.9, 44.6),
     });
     await settle(t);
 
@@ -314,7 +314,7 @@ describe('the membership stamp', () => {
       ...OBSERVED,
       waterBodyId: body,
       skateEndTime: Date.now() - 60_000,
-      point: at,
+      point: { lat: 44.5, lng: -73.4 },
     });
     expect((await t.run((ctx) => ctx.db.get(fresh)))?.subAreaName).toBeUndefined();
     expect((await t.run((ctx) => ctx.db.get(placed)))?.subAreaName).toBe('Malletts Bay');
@@ -469,7 +469,7 @@ describe('the stamp at create', () => {
     await mod.as.mutation(api.subAreas.create, {
       waterBodyId: body,
       name: 'Malletts Bay',
-      polygon: rect(-73.2, 44.2, -73.0, 44.4),
+      polygon: rect(-73.5, 44.2, -73.0, 44.4),
     });
 
     const reportId = await author.as.mutation(api.reports.create, {
@@ -512,7 +512,7 @@ describe('the stamp at create', () => {
     await mod.as.mutation(api.subAreas.create, {
       waterBodyId: body,
       name: 'Malletts Bay',
-      polygon: rect(-73.2, 44.2, -73.0, 44.4),
+      polygon: rect(-73.5, 44.2, -73.0, 44.4),
     });
     const reportId = await author.as.mutation(api.reports.create, {
       ...OBSERVED,
@@ -1056,7 +1056,7 @@ describe('sub-area bounty targeting', () => {
       await mod.as.mutation(api.subAreas.create, {
         waterBodyId: body,
         name: 'Malletts Bay',
-        polygon: rect(-73.2, 44.2, -73.0, 44.4),
+        polygon: rect(-73.5, 44.2, -73.0, 44.4),
       })
     ).subAreaId;
     return { t, body, bay, mod };

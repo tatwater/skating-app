@@ -70,7 +70,15 @@ describe('pickOnInstrument', () => {
     const mode: ConsoleMode = { kind: 'where', label: 'Snow covered', where: w, onChange };
     return { mode, onChange };
   };
-  const ctx = { projection, origin: ORIGIN, pins: [] as InstrumentPin[], landmarks: [] };
+  const onRefuse = vi.fn();
+  const ctx = {
+    projection,
+    origin: ORIGIN,
+    pins: [] as InstrumentPin[],
+    landmarks: [],
+    outline: null,
+    onRefuse,
+  };
 
   it('does nothing with no mode open', () => {
     expect(() => pickOnInstrument(null, ORIGIN, ctx)).not.toThrow();
@@ -119,6 +127,32 @@ describe('pickOnInstrument', () => {
     expect(onPickShore).toHaveBeenCalledWith(coordAt(200, 200));
     pickOnInstrument(mode, coordAt(100, 100), { ...ctx, pins, projection: undefined });
     expect(onPickShore).toHaveBeenCalledTimes(2);
+  });
+
+  it('a put-in is on the shore, and nowhere near the lake is refused in words (D508)', () => {
+    const onPickShore = vi.fn();
+    const mode: ConsoleMode = { kind: 'putIn', onPickPin: vi.fn(), onPickShore };
+    const corner = (x: number, y: number) => {
+      const { lng, lat } = coordAt(x, y);
+      return [lng, lat];
+    };
+    const outline = {
+      type: 'Polygon' as const,
+      coordinates: [
+        [corner(100, 100), corner(300, 100), corner(300, 300), corner(100, 300), corner(100, 100)],
+      ],
+    };
+    // Out on the water: the shore nearest there.
+    pickOnInstrument(mode, coordAt(110, 200), { ...ctx, outline });
+    const shore = onPickShore.mock.calls[0]?.[0] as { lat: number; lng: number };
+    expect(shore.lng).toBeCloseTo(coordAt(100, 200).lng, 5);
+    expect(shore.lat).toBeCloseTo(coordAt(100, 200).lat, 5);
+    expect(onRefuse).not.toHaveBeenCalled();
+    pickOnInstrument(mode, coordAt(20, 200), { ...ctx, outline });
+    expect(onPickShore).toHaveBeenCalledTimes(1);
+    expect(onRefuse).toHaveBeenCalledWith(
+      'That’s too far from the lake. Pick a spot on the shore.',
+    );
   });
 
   // Between the two reaches: a thumb means the launch it covers, a pointer means where it is.

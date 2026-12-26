@@ -1,5 +1,5 @@
 import type { BBox, HazardDraft, HazardType } from '@skating/core';
-import type { LineString } from 'geojson';
+import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 
 /**
@@ -77,6 +77,9 @@ interface MapSelectionValue {
   /** What's being captured — the map needs it so a `ridge_crossing` previews as a passage, not a danger. */
   hazardDraftType: HazardType | null;
   setHazardDraftType: (type: HazardType | null) => void;
+  /** Its lake's outline, when the phone has it: the map previews the hazard as it will be filed (D508). */
+  hazardOutline: Polygon | MultiPolygon | null;
+  setHazardOutline: (outline: Polygon | MultiPolygon | null) => void;
   /**
    * True while capture has armed map-tap placement. A circle disarms on the tap that moves it; a
    * polyline **stays armed**, taking one vertex per tap until Done.
@@ -174,6 +177,7 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
   const requestDrawerPeek = useCallback(() => setDrawerPeekNonce((n) => n + 1), []);
   const [hazardDraft, setHazardDraft] = useState<HazardDraft | null>(null);
   const [hazardDraftType, setHazardDraftType] = useState<HazardType | null>(null);
+  const [hazardOutline, setHazardOutline] = useState<Polygon | MultiPolygon | null>(null);
   const [hazardDropMode, setHazardDropMode] = useState(false);
   const [hazardCaptureNonce, setHazardCaptureNonce] = useState(0);
   const requestHazardCapture = useCallback(() => setHazardCaptureNonce((n) => n + 1), []);
@@ -208,6 +212,8 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
       setHazardDraft,
       hazardDraftType,
       setHazardDraftType,
+      hazardOutline,
+      setHazardOutline,
       hazardDropMode,
       setHazardDropMode,
       hazardCaptureNonce,
@@ -239,6 +245,7 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
       requestDrawerPeek,
       hazardDraft,
       hazardDraftType,
+      hazardOutline,
       hazardDropMode,
       hazardCaptureNonce,
       requestHazardCapture,

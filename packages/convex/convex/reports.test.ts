@@ -561,7 +561,7 @@ describe('reports.create', () => {
     const t = convexTestWithGeo();
     const { id } = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
-    const point = { lat: 0.4, lng: 0.6 };
+    const point = { lat: 0.4, lng: 1 };
     const reportId = await asUser.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: id,
@@ -569,6 +569,40 @@ describe('reports.create', () => {
       point,
     });
     expect((await t.run((ctx) => ctx.db.get(reportId)))?.point).toEqual(point);
+  });
+
+  test('a put-in is stored on its lake’s shore, and one nowhere near it isn’t stored at all (D508)', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const post = async (point: { lat: number; lng: number }) => {
+      const reportId = await asUser.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: id,
+        skateEndTime: SKATE_TIME,
+        point,
+      });
+      return { reportId, row: await t.run((ctx) => ctx.db.get(reportId)) };
+    };
+    // Out on the ice, and a parking lot's walk inland: both the shore nearest them.
+    for (const lng of [0.2, -0.002]) {
+      const { row } = await post({ lat: 0.5, lng });
+      expect(row?.point.lng).toBeCloseTo(0, 6);
+      expect(row?.pointPlaced).toBe(true);
+    }
+    // A fix taken at home: the report goes without a put-in, at its lake's default.
+    const { reportId, row } = await post({ lat: 0.5, lng: -3 });
+    expect(row).not.toHaveProperty('pointPlaced');
+    expect(row?.point.lng).toBeGreaterThan(0);
+    // An edit can't move it off the lake either: it stays where it was.
+    await asUser.mutation(api.reports.update, {
+      reportId,
+      skateEndTime: SKATE_TIME,
+      notes: 'ok',
+      point: { lat: 0.5, lng: -4 },
+    });
+    expect(await t.run((ctx) => ctx.db.get(reportId))).toMatchObject({ point: row?.point });
+    expect(await t.run((ctx) => ctx.db.get(reportId))).not.toHaveProperty('pointPlaced');
   });
 
   test('stores the put-in opt-out, and leaves it unset when the form does not send it', async () => {
@@ -1148,7 +1182,7 @@ describe('reports.get (single, moderation-checked)', () => {
     const t = convexTestWithGeo();
     const { id } = await seedBody(t);
     const asAuthor = await seedUser(t, 'clerk_author');
-    const launch = { lat: 0.9, lng: 0.1 }; // inside the polygon, far from the anchor
+    const launch = { lat: 0.9, lng: 0 }; // on the shore, far from the anchor
     const reportId = await asAuthor.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: id,
@@ -1280,7 +1314,7 @@ describe('reports.update (author-only LWW, D25)', () => {
     expect((await read())?.pointPlaced).toBeUndefined();
 
     // Moved, it's placed; an edit that sends no point after that keeps it placed.
-    const moved = { lat: fallback.lat + 0.001, lng: fallback.lng };
+    const moved = { lat: fallback.lat + 0.001, lng: 0 };
     await asAuthor.mutation(api.reports.update, {
       reportId,
       skateEndTime: SKATE_TIME,

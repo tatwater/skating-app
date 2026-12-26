@@ -220,6 +220,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     hazardDraft,
     setHazardDraft,
     hazardDraftType,
+    hazardOutline,
     hazardDropMode,
     setHazardDropMode,
     hazardShoreTaps,
@@ -676,8 +677,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     [bodyFeatures],
   );
   const hazardDraftFC = useMemo(
-    () => hazardDraftToFeatureCollection(hazardDraft, hazardDraftType),
-    [hazardDraft, hazardDraftType],
+    () => hazardDraftToFeatureCollection(hazardDraft, hazardDraftType, hazardOutline),
+    [hazardDraft, hazardDraftType, hazardOutline],
   );
 
   // ── Bathymetric contours for the open lake (A06b / D81 / D82).

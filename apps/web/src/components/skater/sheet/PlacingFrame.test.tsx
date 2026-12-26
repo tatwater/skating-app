@@ -87,7 +87,10 @@ const report = { id: 'r1', photos: [], sheet: { waterBodyId: 'wb1' } } as unknow
 const tap = (at: LatLng) => act(() => h.pick?.(at));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-function open(mode: ConsoleMode, over: { body?: SheetBody | null } = {}) {
+function open(
+  mode: ConsoleMode,
+  over: { body?: SheetBody | null; spotFor?: (c: LatLng) => LatLng | null } = {},
+) {
   const onClose = vi.fn();
   const view = render(
     <PlacingFrameView
@@ -96,6 +99,7 @@ function open(mode: ConsoleMode, over: { body?: SheetBody | null } = {}) {
       body={over.body === undefined ? body : over.body}
       container={null}
       onClose={onClose}
+      {...(over.spotFor !== undefined ? { spotFor: over.spotFor } : {})}
     />,
   );
   return { onClose, view };
@@ -136,6 +140,17 @@ describe('PlacingFrame', () => {
     expect(onPlace).toHaveBeenCalledTimes(1);
     expect(onPlace).toHaveBeenCalledWith(OTHER);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a spot its question can’t take leaves the one before it, and one it moves is where it moved', () => {
+    const { mode, onPlace } = photoMode();
+    open(mode, { spotFor: (c) => (c.lat > 43.655 ? null : { ...c, lng: -72.1 }) });
+    tap(OTHER);
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing picked yet');
+    tap(SPOT);
+    tap(OTHER);
+    press('Done');
+    expect(onPlace).toHaveBeenCalledWith({ lat: SPOT.lat, lng: -72.1 });
   });
 
   // The three ways out, each over a spot already placed: none may lose or move it.

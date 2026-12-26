@@ -5,16 +5,19 @@ import {
   draftToShape,
   HAZARD_BUFFER_STEPS_M,
   HAZARD_DEFAULT_BUFFER_M,
+  HAZARD_OFF_WATER_WORDS,
   type HazardAuthorableKind,
   type HazardShape,
   type HazardDraft as HazardShapeDraft,
   type HazardType,
+  hazardOnWater,
   type LatLng,
   metersToFeet,
   offersShoreBand,
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  spotOnWater,
   stepSize,
   switchDraftKind,
   undoDraftPlacement,
@@ -102,6 +105,20 @@ export function startDraft(
 /** The storable shape, or `null` while the draft can't post yet: core's definition, the server's too. */
 export function shapeOf(draft: HazardDraft): HazardShape | null {
   return draft.shape === null ? null : draftToShape(draft.shape);
+}
+
+/**
+ * The shape as it will be filed, on its lake (D508): `null` too when it's drawn wholly off it. Until
+ * the outline is here it's taken as drawn, and the server, which has it, answers.
+ */
+export function shapeOnLake(draft: HazardDraft, polygon: BodyPolygon | null): HazardShape | null {
+  const shape = shapeOf(draft);
+  return shape === null || polygon === null ? shape : hazardOnWater(shape, polygon);
+}
+
+/** Is it drawn, and none of it on the lake? */
+export function isOffLake(draft: HazardDraft, polygon: BodyPolygon | null): boolean {
+  return shapeOf(draft) !== null && shapeOnLake(draft, polygon) === null;
 }
 
 /**
@@ -264,7 +281,7 @@ export function deriveShore(draft: HazardDraft, polygon: BodyPolygon | null): Ha
 
 /**
  * A click on the map while placing. A spot takes the click and the mode ends (a sub-mode is left by
- * a click); a line appends and keeps listening until Done; an area belongs to terra-draw, so a map
+ * a click), unless it's off the lake: then nothing changes, and `HazardFlow` says why; a line appends and keeps listening until Done; an area belongs to terra-draw, so a map
  * click is ignored here; the shore takes two clicks, then derives and stops.
  */
 export function applyMapClick(
@@ -280,7 +297,9 @@ export function applyMapClick(
     return deriveShore({ ...next, placing: false }, polygon);
   }
   if (draft.shape.geometryKind === 'point_radius') {
-    return settle({ ...draft, shape: { ...draft.shape, coord }, placing: false });
+    const at = polygon ? spotOnWater(coord, draft.shape.radiusMeters, polygon) : coord;
+    if (at === null) return draft;
+    return settle({ ...draft, shape: { ...draft.shape, coord: at }, placing: false });
   }
   if (draft.shape.geometryKind === 'line') {
     return settle({
@@ -345,9 +364,11 @@ export function shoreToggleLabel(shore: ShorePick): string {
 }
 
 /** "Where is it?" — what's placed so far, as a description rather than a field. */
-export function whereLine(draft: HazardDraft, press: Press = 'click'): string {
+export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = false): string {
   const shape = draft.shape;
   if (shape === null) return 'Not placed yet.';
+  // Not while it's being drawn: a line can start on the bank.
+  if (offLake && !draft.placing) return HAZARD_OFF_WATER_WORDS;
   if (draft.drawKind === 'shore' && draft.shore) {
     const { taps, arcLengthMeters } = draft.shore;
     if (arcLengthMeters !== null) {
@@ -428,10 +449,11 @@ export function sizeCopy(draft: HazardDraft): SizeCopy | null {
 }
 
 /** Why Post is asleep, as its tooltip; `null` when it can go. */
-export function postBlocker(draft: HazardDraft): string | null {
+export function postBlocker(draft: HazardDraft, offLake = false): string | null {
   if (draft.hazardType === null) return 'Pick what you saw, then place it on the map';
   if (isBrokenArea(draft)) return 'That doesn’t close into an area. Draw it again';
   if (shapeOf(draft) === null) return 'Place it on the map first';
+  if (offLake) return HAZARD_OFF_WATER_WORDS;
   return null;
 }
 

@@ -14726,3 +14726,28 @@ drawing a hazard used to end in "on a wider screen".
 **Cost:** each new skater feature is designed and tested at both widths.
 
 **Related:** D40, D237, D238, [`phase-B03`](./phases/B03-skater-web.md) §8.10.
+
+## D508 — A hazard is on its lake's water, and a put-in is on its shore (extends D506, D313)
+
+**Decided (2026-12-25, the founder's ruling).** *"A hazard must be within the polygon of a body, and a put-in
+must be on the border – neither can float in space outside of a body. Parking can, though."*
+
+- **A hazard is judged by the ground it covers.** One whose circle reaches the water from the bank has its
+  middle brought to the nearest shore and keeps its size: outlines are drawn by hand and a lake rises and
+  falls, so that pin is about the ice beside it. A line or an area keeps the shape it was drawn in, and is
+  shown trimmed at the shore, while it's being drawn too. One that covers no water is refused, in words.
+- **A report's put-in is the shore nearest where it was put**, from the water or from up to 500 m inland (the
+  console's own reach). Farther than that the page says so, and a report that arrives with one anyway posts
+  without a put-in rather than being refused for it. A launch the lake lists says where it is itself.
+- **One rule in core** (`pinPlacement.ts`) for the web, the phone app and the server, so nothing taken on
+  the map is turned down when it's sent. Where someone went through is a hazard, and keeps the rule. A
+  sighting whose spot is off the lake stays a line on the card and files no pin.
+- **A report's put-in on a bay's shore is in that bay**, as a launch there already was.
+
+**Why:** a tester put a hazard beside a highway. A warning about ice belongs on ice, and directions to a
+put-in out on the water send someone there.
+
+**Cost:** a real hazard past an outline drawn too small is refused. The words say why; the
+outline itself is fixed in the console, and a skater has no way yet to say it's wrong but a message to support.
+
+**Related:** D3, D42, D62, D313, D503, D506, [`phase-B03`](./phases/B03-skater-web.md) §8.10.

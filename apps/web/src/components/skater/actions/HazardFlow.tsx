@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   duplicateNudge,
   findDuplicateCandidate,
+  HAZARD_OFF_WATER_WORDS,
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
@@ -22,6 +23,7 @@ import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
+import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
@@ -34,8 +36,9 @@ import {
   clearType,
   flipShore,
   hasWork,
+  isOffLake,
   resize,
-  shapeOf,
+  shapeOnLake,
   startDraft,
   stepOf,
   stopPlacing,
@@ -212,7 +215,18 @@ export function HazardFlow({
     ...(subAreaId !== undefined ? { subAreaId } : {}),
     draft: ready ? draft : null,
     ...(instrument !== undefined ? { instrument } : {}),
-    onCapture: (coord: LatLng) => apply((d) => applyMapClick(d, coord, polygon)),
+    outline: polygon,
+    onCapture: (coord: LatLng) => {
+      let taken = true;
+      apply((d) => {
+        const next = applyMapClick(d, coord, polygon);
+        taken = next !== d || !d.placing;
+        return next;
+      });
+      // A spot off the lake isn't taken: the map goes on listening for one that's on it.
+      if (taken) forgetRefusedSpot();
+      else sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
+    },
     onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
     onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
     onExit: () => apply(stopPlacing),
@@ -282,7 +296,7 @@ export function HazardFlow({
   };
 
   const post = () => {
-    const shape = shapeOf(draft);
+    const shape = shapeOnLake(draft, polygon);
     const type = draft.hazardType;
     if (shape === null || type === null) return;
     // The nudge (D80): an open hazard of the same family already sits here. Asked once, at Post,
@@ -351,7 +365,7 @@ export function HazardFlow({
   // One tap: dismiss and file. The id goes straight to `file`, so the pin lands on this tap.
   const fileDistinct = () => {
     const dismissed = draft.nearbyHazardId;
-    const shape = shapeOf(draft);
+    const shape = shapeOnLake(draft, polygon);
     setNudge(null);
     const next = {
       ...draft,
@@ -374,6 +388,7 @@ export function HazardFlow({
       {instrument === undefined && <RegionFlowSpec spec={map.spec} handlers={map.handlers} />}
       <HazardFlowView
         draft={draft}
+        offLake={isOffLake(draft, polygon)}
         photos={photos}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,

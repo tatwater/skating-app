@@ -56,6 +56,12 @@ vi.mock('./InstrumentOverlay', () => ({
   ),
 }));
 
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
+}));
+
 const POLY = {
   type: 'Polygon' as const,
   coordinates: [
@@ -266,7 +272,13 @@ describe('InstrumentPane (5.1)', () => {
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore }));
     expect(screen.getByText('Where did you get on?')).toBeInTheDocument();
     act(() => h.pick?.({ lat: 43.61, lng: -72.15 }));
-    expect(onPickShore).toHaveBeenCalledWith({ lat: 43.61, lng: -72.15 });
+    // The shore nearest the press.
+    expect(onPickShore).toHaveBeenCalledWith({ lat: expect.closeTo(43.6, 5), lng: -72.15 });
+    act(() => h.pick?.({ lat: 43.5, lng: -72.15 }));
+    expect(onPickShore).toHaveBeenCalledTimes(1);
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'That’s too far from the lake. Pick a spot on the shore.',
+    });
     const onPlace = vi.fn();
     act(() => mode.set({ kind: 'place', photoId: 'ph', reportId: 'r1', onPlace }));
     expect(screen.getByText('Where was this photo taken?')).toBeInTheDocument();

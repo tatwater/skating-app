@@ -15,6 +15,7 @@ import {
   describeSighting,
   drawnCoversDerived,
   type HazardShape,
+  hazardOnWater,
   type LocatedSighting,
   sightingHazardShape,
 } from '@skating/core';
@@ -121,7 +122,13 @@ export async function deriveSightingHazards(
       continue;
     }
     const derived = sightingHazardShape(sighting, geometry);
-    if (!derived || drawnCoversDerived(derived, args.drawn)) {
+    // One nowhere near the water (D508) stays a line on the card, as one with no shape does: a
+    // refusal here would refuse the whole Report for a spot tapped on the bank.
+    if (
+      !derived ||
+      hazardOnWater(derived.shape, geometry.outline) === null ||
+      drawnCoversDerived(derived, args.drawn)
+    ) {
       if (key !== undefined) args.settled?.set(key, null);
       continue;
     }

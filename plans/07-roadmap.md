@@ -942,7 +942,7 @@ then conduct rules written into the terms.
 
 - ⚪ **Parking lots' photos on the web** — the server stores them and the web asks only for launches' → B03 §8.10
 - ⚪ **A photo's taken-at time in the viewer** — the photo reads don't send it, and showing it is a privacy call → B03 §8.10
-- ⚪ **A pin off the lake is refused** — a hazard or a put-in can be placed on dry land, since neither the page nor the server measures it; how far off is too far is the founder's call → B03 §8.10
+- 🟢 **A pin off the lake is refused** — a hazard is on the water and a put-in is on the shore; parking can be anywhere (D508) → B03 §8.10
 - ⚪ **One draft open in two tabs** — the last tab to write keeps its words and the other's are lost → B03 §8.10
 - ⚪ **Filters for Explore on a phone** — the list of lakes in view came off phones for them (founder, 2026-12-25); the design is theirs → B03 §8.10
 

@@ -2,15 +2,18 @@ import {
   ACCIDENT_QUESTIONS,
   accidentPinType,
   HAZARD_DEFAULT_RADIUS_M,
+  HAZARD_OFF_WATER_WORDS,
   hazardDraftToFeatureCollection,
   isPassageMarker,
   type LatLng,
   type SheetReport,
+  spotOnWater,
 } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
+import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { spotOf } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
@@ -51,11 +54,27 @@ interface AccidentSpotProps {
 }
 
 /** The pin as it would file, drawn at a spot. */
-function pinDraft(report: SheetReport, coord: LatLng) {
+function pinDraft(report: SheetReport, coord: LatLng, body: SheetBody | null) {
   const type = accidentPinType(report.sheet.scalars.accident);
   return hazardDraftToFeatureCollection(
     { geometryKind: 'point_radius', coord, radiusMeters: HAZARD_DEFAULT_RADIUS_M[type] },
     type,
+    body?.polygon,
+  );
+}
+
+/** The pin is a hazard, so it stands on the lake (D508): a tap off it says so and changes nothing. */
+function useSpotOnLake(report: SheetReport, body: SheetBody | null) {
+  const radius = HAZARD_DEFAULT_RADIUS_M[accidentPinType(report.sheet.scalars.accident)];
+  const outline = body?.polygon ?? null;
+  return useCallback(
+    (coord: LatLng) => {
+      const at = outline === null ? coord : spotOnWater(coord, radius, outline);
+      if (at === null) sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
+      else forgetRefusedSpot();
+      return at;
+    },
+    [radius, outline],
   );
 }
 
@@ -65,9 +84,10 @@ const SPOT_WORDS = {
   picked: ACCIDENT_QUESTIONS.spotPicked,
 };
 
-function AccidentSpotPhone({ report, container, onPlace, onClose }: AccidentSpotProps) {
+function AccidentSpotPhone({ report, body, container, onPlace, onClose }: AccidentSpotProps) {
   // The spot as it was on opening: the frame holds the new one until Done.
   const [placed] = useState(() => spotOf(report));
+  const spotFor = useSpotOnLake(report, body);
   const mode = useMemo<ConsoleMode>(
     () => ({
       kind: 'place',
@@ -86,7 +106,8 @@ function AccidentSpotPhone({ report, container, onPlace, onClose }: AccidentSpot
       container={container}
       onClose={onClose}
       words={SPOT_WORDS}
-      draftOf={(coord) => pinDraft(report, coord)}
+      draftOf={(coord) => pinDraft(report, coord, body)}
+      spotFor={spotFor}
     />
   );
 }
@@ -97,6 +118,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
   useEffect(() => holdInstrument(), []);
   useSheetLayer(onClose);
   const spot = spotOf(report);
+  const spotFor = useSpotOnLake(report, body);
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
@@ -112,8 +134,8 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
     [body],
   );
   const draft = useMemo(
-    () => (spot === undefined ? null : pinDraft(report, spot.coord)),
-    [spot, report],
+    () => (spot === undefined ? null : pinDraft(report, spot.coord, body)),
+    [spot, report, body],
   );
   const name = body?.name ?? report.bodyName ?? '';
   return (
@@ -140,7 +162,10 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
           map={
             <InstrumentMap
               input={input}
-              onPick={onPlace}
+              onPick={(coord) => {
+                const at = spotFor(coord);
+                if (at !== null) onPlace(at);
+              }}
               onMap={setGlMap}
               label={`${name}: where someone went through`}
               className="absolute inset-0 cursor-crosshair"

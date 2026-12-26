@@ -1383,7 +1383,7 @@ describe('the silhouette on a card (A10 §12.3)', () => {
     expect(s?.rings[0]?.length).toBe(5); // the square, whole
     expect(s?.bbox).toEqual({ minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 });
     expect(s?.origin.lat).toBeGreaterThan(0);
-    expect(s?.putIn).toEqual({ lat: 0.5, lng: 0.2 });
+    expect(s?.putIn).toEqual({ lat: 0.5, lng: 0 }); // the shore nearest where it was put
     expect(s?.path?.[0]).toEqual([0.2, 0.5]); // whole: the author sees their own put-in
     expect(s?.sector).toBe('N');
     expect(s?.bayRing?.length).toBe(5);
@@ -1414,7 +1414,7 @@ describe('the silhouette on a card (A10 §12.3)', () => {
       ],
     });
     const mine = (await author.as.query(api.posts.listFeed, ALL)).page[0]?.reports[0]?.silhouette;
-    expect(mine?.putIn).toEqual({ lat: 0.5, lng: 0.2 });
+    expect(mine?.putIn).toEqual({ lat: 0.5, lng: 0 });
     expect(mine?.path?.[0]).toEqual([0.2, 0.5]);
     const theirs = (await stranger.as.query(api.posts.listFeed, ALL)).page[0]?.reports[0]
       ?.silhouette;

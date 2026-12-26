@@ -84,6 +84,7 @@ import {
   createPost,
   editPostWords,
   inlineReportArgs,
+  placedPutIn,
   postWordsArgs,
   reportContent,
   toReportInput,
@@ -710,19 +711,21 @@ export const update = mutation({
 
     // Re-resolve the point-derived place (Phase 05) from the final point — an edited put-in pin moves
     // the location label with it. `place` is cleared to undefined when the new point resolves nowhere.
-    const point = n.point ?? existing.point;
+    const body = await ctx.db.get(existing.waterBodyId);
+    const putInId = await assertPutInOfBody(ctx, n.putInId, existing.waterBodyId);
     // The sheet re-sends the point it was seeded with, the lake's default included, so a point is
     // newly placed only when it moved; a placed one stays placed.
-    const pointPlaced =
-      existing.pointPlaced === true ||
-      (n.point !== undefined &&
-        (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng));
+    const moved =
+      n.point !== undefined &&
+      (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng);
+    const placed = moved && body !== null ? placedPutIn(n.point, putInId, body) : undefined;
+    const point = placed ?? existing.point;
+    const pointPlaced = existing.pointPlaced === true || placed !== undefined;
     const place = await resolvePlaceForCoord(ctx, point);
     // Moving the put-in pin can move the report into (or out of) a bay, so the membership is
     // re-resolved alongside `place` — through the same rule as create, so an activity-sourced
     // report keeps its track's list rather than collapsing to the pin's bay on its first edit.
     // Cleared to undefined when the new point sits in none.
-    const body = await ctx.db.get(existing.waterBodyId);
     const candidates = await stampCandidates(ctx, existing.waterBodyId);
     assertLocatedSubAreas(n, candidates);
     // Landmark ids settled as at create (D202); an edit never counts toward prominence.
@@ -731,7 +734,6 @@ export const update = mutation({
       existing.waterBodyId,
       locatedParts(n).map((part) => part.where),
     );
-    const putInId = await assertPutInOfBody(ctx, n.putInId, existing.waterBodyId);
     const subAreas = await resolveReportSubAreas(
       ctx,
       {

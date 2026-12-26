@@ -80,6 +80,8 @@ const backs = (size?: readonly [number, number]): Story => ({
     const thumb = await waitFor(() =>
       within(document.body).getByRole('button', { name: /^Open photo 3 of 5/ }),
     );
+    // The card is a line taller until its own font is in, and where it stands is measured here.
+    await document.fonts.ready;
     thumb.scrollIntoView({ block: 'center' });
     const body = must(document.querySelector('[data-slot="inset-card-body"]'));
     const scrolled = body.scrollTop;

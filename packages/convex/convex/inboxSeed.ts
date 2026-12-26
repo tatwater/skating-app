@@ -1965,12 +1965,12 @@ function mergeProofSteps(): StepDef[] {
       label: 'a report on the merge-proof drawing',
       as: 'ada',
       fn: 'reports:create',
-      // In the cove's own bay, so the proof carries a bay join for the merge to move and put back.
+      // On the shore of the cove's own bay, so the proof carries a bay join for the merge to move and put back.
       after: ['mp-bounty', 'mp-bay-cove'],
       args: (r) => ({
         waterBodyId: cove(r),
         idempotencyKey: seedKey('mp-report'),
-        point: offset(proofCenter(r), 0, -150),
+        point: offset(proofCenter(r), 0, -360),
         skateEndTime: r.now - 6 * HOUR,
         conditions: { airTempC: -9, windSpeedKph: 5 },
         surfaceTags: ['smooth'],
@@ -2084,7 +2084,7 @@ function mergeProofSteps(): StepDef[] {
     accessReport('mp-flag-pond', 'gus', 'survivor'),
     // Gus reported the survivor first: on a merge this one stays behind.
     accessReport('mp-flag-cove-gus', 'gus', 'cove', ['mp-flag-pond']),
-    bay('mp-bay-cove', 'cove', 'Proof Inlet', 0, -150),
+    bay('mp-bay-cove', 'cove', 'Proof Inlet', 0, -340),
     bay('mp-bay-clash-cove', 'cove', 'Proof Bay', 0, 150),
     bay('mp-bay-clash-pond', 'survivor', 'Proof Bay', 0, 150),
     landmark('mp-landmark-cove', 'cove'),
