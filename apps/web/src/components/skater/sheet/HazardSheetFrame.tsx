@@ -56,9 +56,9 @@ export const PHONE_MODE_BAR =
  * contract) arrives through `onMapState`: the mode bar, the draft drawn over the map, the click
  * fed to the flow while it is placing. The right is J's flow, its questions only.
  *
- * **One Esc per screen**: the frame's dialog takes the first Esc (a nested dialog stacks above the
- * report's) and leaves through the flow's own way out, so the draft and the map's listening mode
- * end together. A sub-mode inside is left by a click.
+ * **One Esc per screen**: with something being drawn, the flow takes Esc and puts the drawing down.
+ * Otherwise the frame's dialog does (a nested dialog stacks above the report's), and leaves through
+ * the flow's own way out, as Close does at any time.
  */
 export function HazardSheetFrame({
   waterBodyId,
@@ -98,7 +98,7 @@ export function HazardSheetFrame({
 
   // Every way out runs once: the flow's leave (which closes this) and a direct close race on Esc.
   const exitRef = useRef<() => void>(onClose);
-  exitRef.current = mapState?.onExitMode ?? onClose;
+  exitRef.current = mapState?.onLeave ?? onClose;
 
   const input: InstrumentInput = useMemo(
     () => ({
@@ -169,13 +169,13 @@ export function HazardSheetFrame({
                     mode={mapState.mode.mode}
                     {...(phone ? { className: PHONE_MODE_BAR } : {})}
                     step={mapState.mode.step}
-                    // A phone draws the bar right under the sheet's own Close, which is the same way
-                    // out: a second one there only squeezed the line that says what to do.
+                    // On a phone the pane has its own Done and there's no Esc to press: a button
+                    // here only squeezed the line that says what to do.
                     {...(phone
                       ? {}
                       : {
                           onExit: mapState.onExitMode,
-                          exitLabel: mapState.mode.exitLabel ?? 'Close',
+                          exitLabel: mapState.mode.exitLabel ?? 'Done',
                         })}
                   >
                     {mapState.mode.line}

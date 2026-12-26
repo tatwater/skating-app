@@ -4,6 +4,8 @@
  * a day says the hour unless the line asks for it.
  */
 
+import { runtimeTimeZone, skateTimeRange, yearIfOld } from '@skating/core';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -24,13 +26,19 @@ export function clockLabel(ms: number): string {
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
 }
 
+/** "Jan 4", or "Jan 4, 2026" once it could be read as this winter's. */
+function dateLabel(ms: number, now: number): string {
+  const options = { month: 'short', day: 'numeric', ...yearIfOld(ms, now) } as const;
+  return new Intl.DateTimeFormat('en-US', options).format(ms);
+}
+
 /** "Today", "Yesterday", "Thursday" inside the week, then "Jan 4". */
 export function dayLabel(ms: number, now: number): string {
   const days = daysBetween(ms, now);
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(ms);
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(ms);
+  return dateLabel(ms, now);
 }
 
 /**
@@ -49,19 +57,36 @@ export function ageLabel(ms: number, now: number): string {
   if (diff < DAY) return `${Math.floor(diff / HOUR)} h`;
   const days = daysBetween(ms, now);
   if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(ms);
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(ms);
+  return dateLabel(ms, now);
+}
+
+/** The day in a corner: "Today", "Thu" inside the week, then "Jan 4". */
+function cornerDay(ms: number, now: number): string {
+  const days = daysBetween(ms, now);
+  if (days <= 0) return 'Today';
+  if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(ms);
+  return dateLabel(ms, now);
 }
 
 /** A report's corner: "Today · 11:40 AM", "Thu · 3:15 PM", "Jan 4 · 9:05 AM". */
 export function whenLabel(ms: number, now: number): string {
-  const days = daysBetween(ms, now);
-  const day =
-    days <= 0
-      ? 'Today'
-      : days < 7
-        ? new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(ms)
-        : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(ms);
-  return `${day} · ${clockLabel(ms)}`;
+  return `${cornerDay(ms, now)} · ${clockLabel(ms)}`;
+}
+
+/**
+ * A skate's day and hours, in `whenLabel`'s words: "Thu" and "9:40–11:40 AM", or when it ended alone
+ * ("3:15 PM") if the start wasn't given. One that ran past midnight names both its days: "Thu–Fri".
+ */
+export function skateWhen(
+  { start, end }: { start?: number | undefined; end: number },
+  now: number,
+): { day: string; hours: string } {
+  const from = start !== undefined && start < end ? start : end;
+  const last = cornerDay(end, now);
+  return {
+    day: daysBetween(from, end) === 0 ? last : `${cornerDay(from, now)}–${last}`,
+    hours: skateTimeRange(from, end, runtimeTimeZone()),
+  };
 }
 
 /** When something started, in a sentence: "11:40 AM" today, "yesterday, 9:06 AM", "Monday, 9:06 AM". */

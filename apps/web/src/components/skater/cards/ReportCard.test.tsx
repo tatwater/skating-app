@@ -1,4 +1,4 @@
-import { type FeedCardData, SUITABILITY_LABELS } from '@skating/core';
+import { type FeedCardData, type PostCardData, SUITABILITY_LABELS } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -168,7 +168,7 @@ describe('ReportCard', () => {
     );
     const card = screen.getByRole('link');
     expect(card).toHaveAttribute('data-variant', 'block');
-    expect(within(card).getByText('9:40–11:40')).toBeInTheDocument();
+    expect(card.querySelector('[data-slot="report-when"]')).toHaveTextContent('Today9:40–11:40 AM');
     expect(within(card).getByText('On the ice 2h')).toBeInTheDocument();
     expect(card.querySelector('svg')).not.toBeNull();
     rerender(
@@ -184,7 +184,8 @@ describe('ReportCard', () => {
     );
     expect(screen.getByText('Sarah Berman')).toBeInTheDocument();
     expect(screen.getByText('Hike-in')).toBeInTheDocument();
-    expect(screen.getByText('3:15')).toBeInTheDocument();
+    expect(screen.getByText('Thu')).toBeInTheDocument();
+    expect(screen.getByText('3:15 PM')).toBeInTheDocument();
   });
 
   it('says "Watched from shore" for a block that wasn’t skated', () => {
@@ -407,5 +408,55 @@ describe('FeedCard', () => {
     );
     expect(screen.queryByRole('heading')).toBeNull();
     expect(screen.getByText('Pat Lacasse')).toBeInTheDocument();
+  });
+
+  describe('which day each report was', () => {
+    const on = (day: number, h: number, m = 0) => new Date(2027, 0, day, h, m).getTime();
+    const whens = (post: PostCardData, head: 'author' | 'date' = 'author') => {
+      const { container, unmount } = render(
+        <FeedCard
+          post={post}
+          now={now}
+          head={head}
+          reportHref={(id) => `/report/${id}`}
+          onOpenReport={vi.fn()}
+        />,
+      );
+      const said = [...container.querySelectorAll('[data-slot="report-when"]')].map((when) =>
+        [...when.children].map((line) => line.textContent),
+      );
+      unmount();
+      return said;
+    };
+    const { title: _title, ...wordless } = POST_ANA;
+    const { skateStartTime: _start, ...ended } = CARD_PAT;
+
+    it.each(['author', 'date'] as const)('is on a post with no words (head: %s)', (head) => {
+      const report = { ...ended, skateEndTime: on(14, 8, 5) };
+      const post = { ...wordless, latestSkateEndTime: report.skateEndTime, reports: [report] };
+      expect(whens(post, head)).toEqual([['Thu', '8:05 AM']]);
+    });
+
+    it.each(['author', 'date'] as const)('isn’t said again under its head (head: %s)', (head) => {
+      expect(whens(POST_ANA, head)).toEqual([['2:10–2:55 PM'], ['3:40–4:10 PM']]);
+    });
+
+    it('is on each report of another day than the head’s, and on one past midnight', () => {
+      const [first, second] = POST_ANA.reports;
+      if (!first || !second) throw new Error('two reports');
+      const post = {
+        ...POST_ANA,
+        reports: [
+          { ...first, skateStartTime: on(8, 11), skateEndTime: on(8, 13, 15) },
+          { ...second, skateStartTime: on(15, 23), skateEndTime: on(16, 0, 45) },
+          second,
+        ],
+      };
+      expect(whens(post)).toEqual([
+        ['Jan 8', '11:00 AM–1:15 PM'],
+        ['Fri–Today', '11:00 PM–12:45 AM'],
+        ['3:40–4:10 PM'],
+      ]);
+    });
   });
 });

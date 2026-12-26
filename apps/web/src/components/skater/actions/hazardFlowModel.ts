@@ -441,9 +441,8 @@ export function postBlocker(draft: HazardDraft): string | null {
  */
 export function mapModeFor(draft: HazardDraft, press: Press = 'click'): MapMode | null {
   const mode = placingMode(draft, press === 'tap' ? 'Tap' : 'Click');
-  // The bar's exit closes the whole flow (one Esc per screen), so it says what the sheet's own
-  // button says: Close.
-  return mode === null ? null : { ...mode, exitLabel: 'Close' };
+  // The bar's exit puts the drawing down and keeps it, so it says what the flow's own button says.
+  return mode === null ? null : { ...mode, exitLabel: 'Done' };
 }
 
 function placingMode(draft: HazardDraft, does: 'Click' | 'Tap'): MapMode | null {

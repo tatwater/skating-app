@@ -264,7 +264,7 @@ describe('HazardPanel', () => {
     });
     renderPanel();
     expect(
-      await screen.findByText(accidentPinLine(now - 2 * DAY, 'America/New_York')),
+      await screen.findByText(accidentPinLine(now - 2 * DAY, 'America/New_York', now)),
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: ACCIDENT_READ })).toHaveAttribute(
       'href',

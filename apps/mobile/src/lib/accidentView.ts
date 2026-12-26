@@ -56,7 +56,7 @@ export function accidentStory(
     when: `${when.charAt(0).toUpperCase()}${when.slice(1)}`,
     rows: accidentStoryRows(accident),
     ...(accident.rescue !== undefined
-      ? { rescueLine: rescueAddedLine(accident.rescue.updatedAt, args.timeZone) }
+      ? { rescueLine: rescueAddedLine(accident.rescue.updatedAt, args.timeZone, args.now) }
       : {}),
   };
 }

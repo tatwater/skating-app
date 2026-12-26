@@ -21,7 +21,7 @@ import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { dayStartOf } from './reportCalendar';
-import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT } from './SheetWords';
+import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 import { NUDGE_ADD, NUDGE_ADDED, NUDGE_DEBOUNCE_MS } from './WritingNudges';
@@ -104,13 +104,52 @@ describe('DayCalendar (5.6/5.7)', () => {
   });
 });
 
+describe('the title’s hint', () => {
+  const at = (bodyName?: string, ms?: number) => {
+    const report = openPostSheet('body', {}, NOW, () => 'r').reports[0] as SheetReport;
+    const sheet =
+      ms === undefined
+        ? report.sheet
+        : sheetReducer(report.sheet, {
+            type: 'select',
+            field: 'endTime',
+            key: 'chosen',
+            value: { ms, precision: 'minute' },
+          });
+    return { ...report, sheet, ...(bodyName === undefined ? {} : { bodyName }) };
+  };
+
+  it('names the report’s own lake, and its day there once that’s known', () => {
+    expect(titleHint([at('Caspian Lake')], 'America/New_York')).toBe('Title — Caspian Lake');
+    // 11 PM on the 16th there, already the 17th in UTC.
+    const late = Date.UTC(2027, 0, 17, 4);
+    expect(titleHint([at('Caspian Lake', late)], 'America/New_York')).toBe(
+      'Title — Caspian Lake 1/16',
+    );
+  });
+
+  it('names no lake before there is one, nor one of several', () => {
+    const plain = 'Title — the lake and the day';
+    expect(titleHint([at()], 'UTC')).toBe(plain);
+    expect(titleHint([at('Caspian Lake'), at('Goose Pond')], 'UTC')).toBe(plain);
+  });
+});
+
 describe('SheetWords — the words and photos', () => {
   function Connected({ editing = false }: { editing?: boolean }) {
     const post = useSheet();
     if (post === null) return null;
     const first = post.reports[0];
     if (first === undefined) return null;
-    return <SheetWords post={post} ordered={post.reports} editing={editing} activeReport={first} />;
+    return (
+      <SheetWords
+        post={post}
+        ordered={post.reports}
+        editing={editing}
+        activeReport={first}
+        timeZone="UTC"
+      />
+    );
   }
 
   it('writes the title and the story into the Post, and keeps them out of analytics', () => {
@@ -829,7 +868,15 @@ describe('SheetWords — the rest of the strip', () => {
     const post = useSheet();
     const first = post?.reports[0];
     if (post === null || first === undefined) return null;
-    return <SheetWords post={post} ordered={post.reports} editing={editing} activeReport={first} />;
+    return (
+      <SheetWords
+        post={post}
+        ordered={post.reports}
+        editing={editing}
+        activeReport={first}
+        timeZone="UTC"
+      />
+    );
   }
 
   it('in an edit, adds new photos to the Report and removes one again', async () => {

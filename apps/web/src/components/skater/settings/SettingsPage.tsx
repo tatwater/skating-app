@@ -259,6 +259,22 @@ function Account({
   );
 }
 
+/**
+ * What a setting that didn't save says, once its switch has gone back or its field reads *Not
+ * saved*. A refusal is a toast here as everywhere (D268): a switch that only flips back looks like a
+ * missed tap, and someone could leave thinking they'd turned a thing off.
+ */
+export const NOT_SAVED = {
+  town: 'Your town wasn’t saved. Try again in a moment.',
+  bio: 'Your bio wasn’t saved. Try again in a moment.',
+  stillPrivate: 'That didn’t save, so your profile is still private. Try again in a moment.',
+  stillPublic: 'That didn’t save, so your profile is still public. Try again in a moment.',
+  notifications: 'That notification setting wasn’t saved. Try again in a moment.',
+  putIn: 'Your choice about showing where you got on the ice wasn’t saved. Try again in a moment.',
+  heatmaps: 'Your choice about community heatmaps wasn’t saved. Try again in a moment.',
+  stillBlocked: 'That didn’t go through, so they’re still blocked. Try again in a moment.',
+};
+
 function YourProfile({ profile }: { profile: Profile }) {
   const update = useMutation(api.profiles.updateProfile);
   const photo = useProfilePhoto();
@@ -271,8 +287,13 @@ function YourProfile({ profile }: { profile: Profile }) {
       canGoPublic={!isMinor(profile.dateOfBirth, Date.now())}
       onSaveTown={(homeTownLabel) => update({ homeTownLabel })}
       onSaveBio={(bio) => update({ bio })}
+      onSaveFailed={(field, error) =>
+        toastSaveRefusal(error, NOT_SAVED[field], `settings:${field}`)
+      }
       onPublicChange={(on) =>
-        void update({ profileVisibility: on ? 'public' : 'private' }).catch(() => {})
+        void update({ profileVisibility: on ? 'public' : 'private' }).catch((error: unknown) =>
+          toastSaveRefusal(error, on ? NOT_SAVED.stillPrivate : NOT_SAVED.stillPublic),
+        )
       }
     />
   );
@@ -381,7 +402,8 @@ function HomeForm({ profile, view, onNavigate }: HomeProps) {
 function Notifications({ profile }: { profile: Profile }) {
   const setPrefs = useMutation(api.profiles.setNotificationPrefs);
   const setChannels = useMutation(api.profiles.setChannelPrefs);
-  const quiet = (p: Promise<unknown>) => void p.catch(() => {});
+  const save = (p: Promise<unknown>) =>
+    void p.catch((error: unknown) => toastSaveRefusal(error, NOT_SAVED.notifications));
   return (
     <NotificationsSection
       // A switch newer than the profile reads as its default (thin ice: off).
@@ -390,15 +412,15 @@ function Notifications({ profile }: { profile: Profile }) {
       allRadius={profile.allRadiusMinutes}
       greatRadius={profile.greatRadiusMinutes}
       hasHome={profile.homeCoord !== undefined}
-      onPrefChange={(key, on) => quiet(setPrefs({ prefs: { [key]: on } }))}
+      onPrefChange={(key, on) => save(setPrefs({ prefs: { [key]: on } }))}
       onRadiusChange={(which, minutes) =>
-        quiet(
+        save(
           setPrefs(
             radiusPatch(which, minutes, profile.allRadiusMinutes, profile.greatRadiusMinutes),
           ),
         )
       }
-      onChannelChange={(channel, on) => quiet(setChannels({ [channel]: on }))}
+      onChannelChange={(channel, on) => save(setChannels({ [channel]: on }))}
     />
   );
 }
@@ -439,9 +461,15 @@ function Reporting({ profile }: { profile: Profile }) {
       canConnect={!leaving && strava.loading !== true}
       stravaBusy={busy}
       stravaFailed={failed}
-      onShowPutInChange={(on) => void setPutIn({ showPutIn: on }).catch(() => {})}
+      onShowPutInChange={(on) =>
+        void setPutIn({ showPutIn: on }).catch((error: unknown) =>
+          toastSaveRefusal(error, NOT_SAVED.putIn),
+        )
+      }
       onExcludeTracksChange={(on) =>
-        void setOptOut({ excludeTracksFromAggregate: on }).catch(() => {})
+        void setOptOut({ excludeTracksFromAggregate: on }).catch((error: unknown) =>
+          toastSaveRefusal(error, NOT_SAVED.heatmaps),
+        )
       }
       onConnectStrava={() =>
         void run(async () => {
@@ -472,7 +500,7 @@ function Blocked() {
       onUnblock={(p) => {
         setPending((s) => new Set(s).add(p.userId));
         unblock({ targetUserId: p.userId as Id<'profiles'> })
-          .catch(() => {})
+          .catch((error: unknown) => toastSaveRefusal(error, NOT_SAVED.stillBlocked))
           .finally(() =>
             setPending((s) => {
               const next = new Set(s);

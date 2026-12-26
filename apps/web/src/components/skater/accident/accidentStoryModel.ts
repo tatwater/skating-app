@@ -43,7 +43,9 @@ export function accidentStory(
     ),
     rows: accidentStoryRows(shown),
     rescueLine:
-      shown.rescue !== undefined ? rescueAddedLine(shown.rescue.updatedAt, report.timeZone) : null,
+      shown.rescue !== undefined
+        ? rescueAddedLine(shown.rescue.updatedAt, report.timeZone, report.now)
+        : null,
     rescue: shown.rescue?.text ?? null,
   };
 }

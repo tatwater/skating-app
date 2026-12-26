@@ -7,7 +7,7 @@ import {
   updateReport,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapModeBar } from '@/components/kit/map-controls';
@@ -24,9 +24,11 @@ import { AnotherReport } from './AnotherReport';
 import type { ConsoleMode } from './ConsoleMode';
 import { DayCalendar } from './DayCalendar';
 import { DraftQuestion } from './DraftQuestion';
+import { goToFirstGap } from './firstGap';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
 import { PlacingFrameView } from './PlacingFrame';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
+import { SheetPanel } from './SheetPanel';
 import { PhotoTile, type Tile } from './SheetWords';
 import { SHEET_CLIP, SHEET_COLUMN, SHEET_FRAME } from './sheetFrame';
 import { SheetSlotsProvider } from './sheetSlots';
@@ -676,3 +678,93 @@ export const DrawingAHazardOnItsSide: Story = {
     for (const name of ['hazard-undo', 'hazard-done']) await reachable(attr(name));
   },
 };
+
+/** The questions between the sheet's top and its foot, `gapAt` of them asked and folded away. */
+function Refused({ phone, gapAt }: { phone: boolean; gapAt: number }) {
+  const [refused, setRefused] = useState(false);
+  const column = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (refused && column.current !== null) return goToFirstGap(column.current);
+  }, [refused]);
+  const questions = (
+    <div className="px-(--space-4)">
+      <div className="h-60" />
+      {Array.from({ length: 10 }, (_, i) => `Question ${i + 1}`).map((label, i) => (
+        <SheetPanel
+          key={label}
+          label={label}
+          summary=""
+          collapsed={!(refused && i === gapAt)}
+          gap={refused && i === gapAt}
+          onToggle={fn()}
+        >
+          <div className="h-30" />
+        </SheetPanel>
+      ))}
+    </div>
+  );
+  const foot = (
+    <SheetFoot
+      meter={null}
+      editing={false}
+      sharing={false}
+      sent={false}
+      posting={false}
+      offline={false}
+      message={refused ? 'Before this can post, add when you got off the ice.' : null}
+      onCancel={fn()}
+      onPost={() => setRefused(true)}
+    />
+  );
+  return (
+    <div data-phone={phone ? '' : undefined} className="flex h-svh flex-col bg-bg">
+      <div className="h-13 shrink-0" />
+      <div ref={column} data-slot="sheet-column" className={SHEET_COLUMN}>
+        <div className="flex min-h-0 flex-1 flex-col in-data-phone:min-h-fit">
+          <div
+            data-scrolls={phone ? undefined : ''}
+            className="min-h-0 flex-1 overflow-y-auto in-data-phone:overflow-visible"
+          >
+            {questions}
+          </div>
+          {foot}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * *Post* with an answer missing, pressed from the end of the sheet: the question is up, open, and
+ * clear of the top and the foot — the last one too, which has nothing under it until it's open.
+ */
+function refusedStory(phone: boolean, size: [number, number], gapAt: number): Story {
+  return {
+    render: () => <Refused phone={phone} gapAt={gapAt} />,
+    play: async ({ canvasElement }) => {
+      await phoneScreen(...size);
+      const scroller = () => (phone ? slot('sheet-column') : inside(document, '[data-scrolls]'));
+      await waitFor(() => expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight));
+      scroller().scrollTop = scroller().scrollHeight;
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Post' }));
+      const row = () =>
+        within(canvasElement).getByRole('button', { name: `Question ${gapAt + 1} Needed` });
+      const answers = () =>
+        inside(must(row().closest('[data-gap]')), '[data-slot="collapsible-content"]');
+      await expect(row()).toHaveFocus();
+      await waitFor(() => expect(answers().getBoundingClientRect().height).toBeGreaterThan(130));
+      await waitFor(async () => {
+        const top = scroller().getBoundingClientRect().top;
+        await expect(row().getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+        await expect(answers().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          slot('sheet-foot').getBoundingClientRect().top,
+        );
+      });
+      await reachable(row());
+    },
+  };
+}
+export const PostNeedsAnAnswer = refusedStory(true, [320, 568], 3);
+export const PostNeedsTheLastAnswer = refusedStory(true, [320, 568], 9);
+export const PostNeedsAnAnswerOnALaptop = refusedStory(false, [1024, 500], 3);
+export const PostNeedsTheLastAnswerOnALaptop = refusedStory(false, [1024, 500], 9);

@@ -13,7 +13,7 @@
  *   the server asks that at the moment it would send.
  */
 
-import { zonedInstantOnDayOf, zonedParts } from './zonedTime';
+import { yearIfOld, zonedInstantOnDayOf, zonedParts } from './zonedTime';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -65,14 +65,16 @@ function dayNumber(ms: number, timeZone: string): number {
 
 /**
  * **Which day a skate was, as a sentence says it**, read at `now` in `timeZone`: *today*,
- * *yesterday*, *on Saturday* within the week, then *on Jan 9*.
+ * *yesterday*, *on Saturday* within the week, then *on Jan 9*, with its year once it's old (`yearIfOld`).
  */
 export function skateDayWords(startTime: number, now: number, timeZone: string): string {
   const back = dayNumber(now, timeZone) - dayNumber(startTime, timeZone);
   if (back <= 0) return 'today';
   if (back === 1) return 'yesterday';
   const options: Intl.DateTimeFormatOptions =
-    back < 7 ? { weekday: 'long', timeZone } : { month: 'short', day: 'numeric', timeZone };
+    back < 7
+      ? { weekday: 'long', timeZone }
+      : { month: 'short', day: 'numeric', ...yearIfOld(startTime, now, timeZone), timeZone };
   return `on ${new Intl.DateTimeFormat('en-US', options).format(startTime)}`;
 }
 

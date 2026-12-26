@@ -14,6 +14,8 @@ export interface ProfileSectionProps {
   canGoPublic: boolean;
   onSaveTown: (town: string) => Promise<unknown>;
   onSaveBio: (bio: string) => Promise<unknown>;
+  /** A field's words didn't save: heard after the page is left too, when no *Not saved* shows. */
+  onSaveFailed?: (field: 'town' | 'bio', error: unknown) => void;
   onPublicChange: (isPublic: boolean) => void;
   /** The profile photo control (`ProfilePhoto`), drawn first, inside the masked region. */
   photo?: ReactNode;
@@ -33,11 +35,12 @@ export function ProfileSection({
   canGoPublic,
   onSaveTown,
   onSaveBio,
+  onSaveFailed,
   onPublicChange,
   photo,
 }: ProfileSectionProps) {
-  const townField = useAutosave(town, onSaveTown);
-  const bioField = useAutosave(bio, onSaveBio);
+  const townField = useAutosave(town, onSaveTown, (e) => onSaveFailed?.('town', e));
+  const bioField = useAutosave(bio, onSaveBio, (e) => onSaveFailed?.('bio', e));
   return (
     <>
       <PaneHead title="Your profile">

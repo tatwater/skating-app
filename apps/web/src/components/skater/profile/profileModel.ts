@@ -4,6 +4,7 @@ import {
   type ThinIce,
   TRUST_CLASS_LABELS,
   type TrustClass,
+  yearIfOld,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
 import { expiresLabel } from '../panels/panelTime';
@@ -27,7 +28,7 @@ function dayKey(ms: number, timeZone?: string): string {
 
 /**
  * A post's day, as its kicker reads: "Today", "Yesterday", the weekday within the week, then
- * "January 9".
+ * "January 9" ("January 9, 2026" once it's old).
  */
 export function dayKicker(ms: number, now: number, timeZone?: string): string {
   if (dayKey(ms, timeZone) === dayKey(now, timeZone)) return 'Today';
@@ -36,14 +37,20 @@ export function dayKicker(ms: number, now: number, timeZone?: string): string {
   if (now - ms < 6 * DAY_MS && ms <= now) {
     return new Date(ms).toLocaleDateString('en-US', { weekday: 'long', ...zone });
   }
-  return new Date(ms).toLocaleDateString('en-US', { month: 'long', day: 'numeric', ...zone });
+  return new Date(ms).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    ...yearIfOld(ms, now, timeZone),
+    ...zone,
+  });
 }
 
-/** "Dec 28" */
-export function shortDay(ms: number, timeZone?: string): string {
+/** "Dec 28", or "Dec 28, 2025" once it's old. */
+export function shortDay(ms: number, now: number, timeZone?: string): string {
   return new Date(ms).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
+    ...yearIfOld(ms, now, timeZone),
     ...(timeZone ? { timeZone } : {}),
   });
 }
@@ -167,7 +174,9 @@ export function bountyCards(
         return {
           id: b._id,
           place: place(b),
-          status: b.fulfilledAt ? `Fulfilled · ${shortDay(b.fulfilledAt, timeZone)}` : 'Fulfilled',
+          status: b.fulfilledAt
+            ? `Fulfilled · ${shortDay(b.fulfilledAt, now, timeZone)}`
+            : 'Fulfilled',
           ...(by ? { answeredBy: by } : { note: 'A report answered it' }),
         };
       }
@@ -175,7 +184,7 @@ export function bountyCards(
         return {
           id: b._id,
           place: place(b),
-          status: `Expired · ${shortDay(b.expiresAt, timeZone)}`,
+          status: `Expired · ${shortDay(b.expiresAt, now, timeZone)}`,
           note: 'No reports came in before it ran out',
         };
       }

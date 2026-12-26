@@ -207,6 +207,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             line: accidentPinLine(
               wentThroughAt,
               lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+              now,
             ),
             reportId: hazard.wentThroughReportId ?? null,
           }

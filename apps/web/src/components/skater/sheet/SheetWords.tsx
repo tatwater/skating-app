@@ -13,6 +13,7 @@ import {
   dropPhoto,
   POST_TITLE_MAX_CHARS,
   type PostSheet,
+  reportEndMs,
   type SheetReport,
   sheetReducer,
   updateReport,
@@ -49,11 +50,14 @@ export function SheetWords({
   ordered,
   editing,
   activeReport,
+  timeZone,
 }: {
   post: PostSheet;
   ordered: readonly SheetReport[];
   editing: boolean;
   activeReport: SheetReport;
+  /** The lake's, for the day the title's hint names. */
+  timeZone: string;
 }) {
   const story = useRef<HTMLInputElement>(null);
   useGrowingStory(story, post.body, useSheetPhone());
@@ -65,7 +69,7 @@ export function SheetWords({
       <Input
         aria-label="Title"
         data-attr="sheet-title"
-        placeholder="Title — Mascoma Lake, Enfield 1/16"
+        placeholder={titleHint(post.reports, timeZone)}
         maxLength={POST_TITLE_MAX_CHARS}
         value={post.title}
         onChange={(e) => updateSheet((p) => ({ ...p, title: e.target.value, dirty: true }))}
@@ -104,6 +108,21 @@ export function SheetWords({
       <PhotoStrip post={post} ordered={ordered} editing={editing} activeReport={activeReport} />
     </div>
   );
+}
+
+/**
+ * How a title usually goes, in this Post's own lake and day: another lake's name there reads as a
+ * title already filled in, and wrong. Several lakes share the one title, so none of them is named.
+ */
+export function titleHint(reports: readonly SheetReport[], timeZone: string): string {
+  const [report] = reports;
+  if (report?.bodyName === undefined || reports.length > 1) return 'Title — the lake and the day';
+  const endMs = reportEndMs(report);
+  const day =
+    endMs === undefined
+      ? ''
+      : ` ${new Intl.DateTimeFormat('en-US', { timeZone, month: 'numeric', day: 'numeric' }).format(endMs)}`;
+  return `Title — ${report.bodyName}${day}`;
 }
 
 /**

@@ -9,8 +9,9 @@ import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import type * as maplibregl from 'maplibre-gl';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { useChromeStore } from '@/stores/chromeStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 
@@ -58,6 +59,7 @@ vi.mock('../../photoPipeline', () => ({
   uploadToStorage: vi.fn(async () => 'storage_1'),
 }));
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
@@ -114,6 +116,7 @@ beforeEach(() => {
 
 afterEach(() => publishMapInstance(null, false));
 
+const IGNORE = () => {};
 const flowSpec = () => useSkaterMapStore.getState().specs.flow;
 
 function mount(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
@@ -125,6 +128,23 @@ function mount(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
     </>,
   );
   return { ...utils, onClose };
+}
+
+/** In its frame, whose map and Close the flow is handed: the region map has no way out of its own. */
+function mountFramed(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
+  let state: HazardFlowMapState | null = null;
+  const instrument = {
+    map: null,
+    loaded: false,
+    onMapState: (next: HazardFlowMapState | null) => {
+      state = next;
+    },
+  };
+  return {
+    ...mount({ instrument, ...props }),
+    tap: (lat: number, lng: number) => act(() => state?.onCapture({ lat, lng })),
+    close: () => act(() => state?.onLeave()),
+  };
 }
 
 const capture = (lat: number, lng: number) =>
@@ -216,7 +236,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     expect(flowSpec()?.mode).toEqual({
       mode: 'Placing a spot',
       line: 'Click where it is',
-      exitLabel: 'Close',
+      exitLabel: 'Done',
     });
     expect(flowSpec()?.interactions.click).toBe('capture');
     // Post sleeps until it's placed, and says why.
@@ -498,7 +518,7 @@ describe('the other ways to draw', () => {
     // Taking the tool off empties it, which is nobody's edit.
     draw.control.destroy.mockImplementationOnce(() => draw.onChange?.(null));
     act(() => activeMapHandlers().onExitMode?.());
-    expect(onClose).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
     cleanup();
     mount();
     expect(
@@ -634,21 +654,86 @@ describe('leaving', () => {
     expect(useHazardDraftStore.getState().draft).toBeNull();
   });
 
-  it('the mode bar’s Esc closes the flow once, keeping the draft, mode off', async () => {
-    const { onClose, unmount } = mount();
+  it('Close leaves while the map is listening, once, keeping the draft, mode off', async () => {
+    const { onClose, close, unmount } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    act(() => {
-      activeMapHandlers().onExitMode?.();
-      activeMapHandlers().onExitMode?.();
-    });
+    close();
+    close();
     expect(onClose).toHaveBeenCalledOnce();
     expect(useHazardDraftStore.getState().draft).toMatchObject({
       hazardType: 'thin_ice',
       placing: false,
     });
     unmount();
+  });
+
+  it('Esc puts the drawing down and keeps it; the next is the page’s', async () => {
+    const { onClose, unmount } = mount();
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    onTestFinished(() => window.removeEventListener('keydown', page));
+    const esc = () => fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A line' }));
+    capture(43.63, -72.15);
+    capture(43.631, -72.151);
+    expect(flowSpec()?.mode).toMatchObject({ mode: 'Tracing a line', step: '2 points' });
+    const drawn = useHazardDraftStore.getState().draft?.shape;
+
+    // The top bar's search over it goes first.
+    act(() => useChromeStore.setState({ overlay: 'search' }));
+    esc();
+    expect(flowSpec()?.mode).not.toBeNull();
+    act(() => useChromeStore.setState({ overlay: null }));
+    page.mockClear();
+
+    esc();
+    expect(page).not.toHaveBeenCalled();
+    expect(flowSpec()?.mode).toBeNull();
+    expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false, shape: drawn });
+    esc();
+    expect(page).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    unmount();
     // The flow's spec goes with it, so the view's comes back.
     expect(flowSpec()).toBeNull();
+  });
+
+  it('in its sheet, the first Esc puts the drawing down and the second is the sheet’s', async () => {
+    const asked = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Dialog open onOpenChange={asked}>
+        <DialogContent>
+          <DialogTitle>Report a hazard</DialogTitle>
+          <Binding />
+          <HazardFlow
+            waterBodyId="mascoma"
+            instrument={{ map: null, loaded: false, onMapState: IGNORE }}
+            onClose={vi.fn()}
+          />
+        </DialogContent>
+      </Dialog>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(asked).not.toHaveBeenCalled();
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(asked).toHaveBeenCalledWith(false, expect.anything());
+  });
+
+  it('Esc on the question about discarding is the question’s, not the drawing’s', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'A line' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const question = await screen.findByRole('alertdialog');
+    fireEvent.keyDown(question, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(useHazardDraftStore.getState().draft?.placing).toBe(true);
   });
 
   it('a Post still in flight when the flow closes still clears the filed draft', async () => {
@@ -656,12 +741,12 @@ describe('leaving', () => {
     const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
     fakes.mutations.set('hazards:create', create);
     const onDone = vi.fn();
-    const { onClose, unmount } = mount({ onDone });
+    const { onClose, tap, close, unmount } = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    capture(43.63, -72.15);
+    tap(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    act(() => activeMapHandlers().onExitMode?.());
+    close();
     expect(onClose).toHaveBeenCalledOnce();
     unmount();
     await act(async () => land('h_late'));
@@ -675,12 +760,12 @@ describe('leaving', () => {
     let land: (id: string) => void = () => {};
     const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
     fakes.mutations.set('hazards:create', create);
-    mount();
+    const { tap, close } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    capture(43.63, -72.15);
+    tap(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    act(() => activeMapHandlers().onExitMode?.());
+    close();
     cleanup();
     mount({ waterBodyId: 'crystal' });
     fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
@@ -699,15 +784,15 @@ describe('leaving', () => {
     const create = vi.fn(() => new Promise<string>((resolve) => (land = resolve)));
     fakes.mutations.set('hazards:create', create);
     const onDone = vi.fn();
-    const first = mount({ onDone });
+    const first = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    capture(43.63, -72.15);
+    first.tap(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const filed = useHazardDraftStore.getState().draft?.draftId;
     expect(filed).toEqual(expect.any(String));
     // Close while it's in flight, reopen on the same lake, throw the old draft away, start another.
-    act(() => activeMapHandlers().onExitMode?.());
+    first.close();
     first.unmount();
     const second = mount();
     // The old draft comes back (same lake, same draft); Cancel throws it away.

@@ -9,7 +9,7 @@ import { PersonName } from '../../PersonName';
 import { DeviceCredit } from '../credit/DeviceCredit';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
 import { PostThumbs } from './PostPhotos';
-import { Counts, ReportCard } from './ReportCard';
+import { Corner, Counts, ReportCard } from './ReportCard';
 
 /**
  * One post (boards 4.1, 6.1; A10 / D186): the author's words over the lakes they skated, each lake a
@@ -97,12 +97,13 @@ export function FeedCard({
                 {dayLabel(post.latestSkateEndTime, now)}
               </span>
             )}
-            <span className="ml-auto font-(family-name:--family-mono) text-[0.71875rem] font-medium whitespace-nowrap text-fg2">
-              {head === 'author'
-                ? whenLabel(post.latestSkateEndTime, now)
-                : clockLabel(post.latestSkateEndTime)}
-              {view.edited ? ' · edited' : ''}
-            </span>
+            <Corner
+              words={`${
+                head === 'author'
+                  ? whenLabel(post.latestSkateEndTime, now)
+                  : clockLabel(post.latestSkateEndTime)
+              }${view.edited ? ' · edited' : ''}`}
+            />
           </header>
           {view.title !== null && (
             <h3 className="m-0 text-[1.1875rem] leading-[1.25] font-semibold text-fg">
@@ -154,6 +155,7 @@ export function FeedCard({
               now={now}
               variant="block"
               showAuthor={!view.hasHeader}
+              {...(view.hasHeader ? { dayShown: post.latestSkateEndTime } : {})}
               creditShown={view.hasHeader && head === 'author' && i === 0}
               href={reportHref(report.reportId)}
               onOpen={() => onOpenReport(report.reportId)}

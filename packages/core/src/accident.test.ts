@@ -353,7 +353,16 @@ describe('the words', () => {
     expect(accidentHereLine(at(NOON), ZONE, now)).toBe(
       'Someone went through the ice here around noon on Saturday.',
     );
-    expect(accidentPinLine(NOON, ZONE)).toBe('Someone went through the ice here on Sat, Jan 9.');
+    expect(accidentPinLine(NOON, ZONE, NOON + 30 * DAY)).toBe(
+      'Someone went through the ice here on Sat, Jan 9.',
+    );
+    // The next winter, on the lake's page and the pin alike.
+    expect(accidentPinLine(NOON, ZONE, NOON + 360 * DAY)).toBe(
+      'Someone went through the ice here on Sat, Jan 9, 2027.',
+    );
+    expect(accidentWhen({ skateEndTime: NOON }, ZONE, NOON + 360 * DAY)).toBe(
+      'on Sat, Jan 9, 2027',
+    );
   });
 
   it('gives the alert a part of the day', () => {
@@ -399,7 +408,12 @@ describe('the words', () => {
     expect(out(['group', 'bystander', 'crew'])).toBe(
       'With help from their group, someone nearby and a rescue crew',
     );
-    expect(rescueAddedLine(NOON + 2 * DAY, ZONE)).toBe('Rescue details added Jan 11');
+    expect(rescueAddedLine(NOON + 2 * DAY, ZONE, NOON + 3 * DAY)).toBe(
+      'Rescue details added Jan 11',
+    );
+    expect(rescueAddedLine(NOON + 2 * DAY, ZONE, NOON + 360 * DAY)).toBe(
+      'Rescue details added Jan 11, 2027',
+    );
   });
 
   it('writes the email’s block with who of them it was, and never how they are', () => {

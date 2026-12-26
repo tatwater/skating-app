@@ -9,6 +9,7 @@ import {
   daysBetween,
   expiresLabel,
   sinceLabel,
+  skateWhen,
   whenLabel,
 } from './panelTime';
 
@@ -104,5 +105,30 @@ describe('panelTime', () => {
     expect(whenLabel(at(16, 11, 40), now)).toBe('Today · 11:40 AM');
     expect(whenLabel(at(14, 15, 15), now)).toBe('Thu · 3:15 PM');
     expect(whenLabel(at(4, 9, 5), now)).toBe('Jan 4 · 9:05 AM');
+  });
+
+  it('says the year of a day that could be last winter’s or this one’s, in every form', () => {
+    const last = new Date(2026, 0, 15, 11, 40).getTime();
+    expect(dayLabel(last, now)).toBe('Jan 15, 2026');
+    expect(ageLabel(last, now)).toBe('Jan 15, 2026');
+    expect(whenLabel(last, now)).toBe('Jan 15, 2026 · 11:40 AM');
+    expect(sinceLabel(last, now)).toBe('Jan 15, 2026, 11:40 AM');
+    expect(skateWhen({ end: last }, now).day).toBe('Jan 15, 2026');
+    // This season's stay as they are, the other side of New Year too.
+    expect(dayLabel(new Date(2026, 10, 28, 9).getTime(), now)).toBe('Nov 28');
+  });
+
+  it('gives a skate its day and hours, AM or PM always said', () => {
+    const skate = (start: number | undefined, end: number) => skateWhen({ start, end }, now);
+    expect(skate(at(16, 9, 40), at(16, 11, 40))).toEqual({ day: 'Today', hours: '9:40–11:40 AM' });
+    expect(skate(at(14, 11), at(14, 13, 15))).toEqual({ day: 'Thu', hours: '11:00 AM–1:15 PM' });
+    // No start, or one that isn't before the end: when it ended.
+    expect(skate(undefined, at(4, 8, 5))).toEqual({ day: 'Jan 4', hours: '8:05 AM' });
+    expect(skate(at(4, 9), at(4, 8, 5))).toEqual({ day: 'Jan 4', hours: '8:05 AM' });
+    // Past midnight: both its days, or 11 PM would read as the second one's.
+    expect(skate(at(14, 23), at(15, 1, 15))).toEqual({
+      day: 'Thu–Fri',
+      hours: '11:00 PM–1:15 AM',
+    });
   });
 });

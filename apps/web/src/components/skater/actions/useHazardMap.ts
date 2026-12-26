@@ -34,8 +34,10 @@ export interface HazardFlowMapState {
   capturing: boolean;
   /** A left-click while `capturing`. */
   onCapture: (coord: LatLng) => void;
-  /** The mode bar's exit (its Esc cap). Closes the flow — one Esc per screen. */
+  /** The mode bar's exit (its Esc cap): puts the drawing down, and keeps it. */
   onExitMode: () => void;
+  /** The host's own Close: the flow's way out, whatever the map is doing. */
+  onLeave: () => void;
 }
 
 /** What a host that owns its own map hands a stacked flow (board 5.10.1). */
@@ -110,6 +112,7 @@ export function useHazardMap({
   onAreaRing,
   onAreaCorners,
   onExit,
+  onLeave,
 }: {
   bodyId: string;
   subAreaId?: string;
@@ -120,7 +123,10 @@ export function useHazardMap({
   onAreaRing: (ring: LatLng[] | null) => void;
   /** A corner went down on a ring still open. */
   onAreaCorners: (corners: LatLng[]) => void;
+  /** Out of the drawing. */
   onExit: () => void;
+  /** Out of the flow. */
+  onLeave: () => void;
 }): {
   spec: MapSpec;
   handlers: { onCapture: (coord: LatLng) => void; onExitMode: () => void };
@@ -136,7 +142,7 @@ export function useHazardMap({
     [draft],
   );
   const capturing = draft ? capturesClicks(draft) : false;
-  const latest = useLatest({ onCapture, onAreaRing, onAreaCorners, onExit });
+  const latest = useLatest({ onCapture, onAreaRing, onAreaCorners, onExit, onLeave });
 
   // Explore: the flow slot over the lake's view. Stacked with an instrument: the host's map, so the
   // region map behind the report's scrim is left exactly as its view declared it.
@@ -155,8 +161,14 @@ export function useHazardMap({
   const onMapState = instrument?.onMapState;
   useEffect(() => {
     if (!onMapState) return;
-    onMapState({ mode, draft: overlay, capturing, ...handlers });
-  }, [onMapState, mode, overlay, capturing, handlers]);
+    onMapState({
+      mode,
+      draft: overlay,
+      capturing,
+      ...handlers,
+      onLeave: () => latest.current.onLeave(),
+    });
+  }, [onMapState, mode, overlay, capturing, handlers, latest]);
   useEffect(() => (onMapState ? () => onMapState(null) : undefined), [onMapState]);
 
   // The area tool, on whichever map the flow draws on.

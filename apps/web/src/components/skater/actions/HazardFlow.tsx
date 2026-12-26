@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
+import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
@@ -96,6 +97,28 @@ function polygonOf(geometry: unknown): BodyPolygon | null {
 }
 
 /**
+ * Esc is Back's answer from the keyboard: the drawing goes down first and is kept, and the next Esc
+ * is the form's. In the capture phase, or the page's Esc or the sheet's would take the hazard with
+ * it. The top bar's own overlay still closes first, being over all of it.
+ */
+function usePutDownOnEscape(drawing: boolean, putDown: () => void): void {
+  const latest = useRef(putDown);
+  latest.current = putDown;
+  useEffect(() => {
+    if (!drawing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (useChromeStore.getState().overlay !== null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      latest.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [drawing]);
+}
+
+/**
  * Report a hazard (boards 3.1–3.8), connected: the draft store, the lake's outline for the shore
  * pick, the live hazards for the nearby nudge, `hazards.create`, and the map.
  */
@@ -151,7 +174,7 @@ export function HazardFlow({
       useHazardDraftStore.getState().setDraft(change(current));
   };
 
-  // Every way out runs once, whichever got there first (the page's Esc and the mode bar's both fire).
+  // Every way out runs once, whichever got there first.
   const left = useRef(false);
   const leave = () => {
     if (left.current) return;
@@ -192,7 +215,8 @@ export function HazardFlow({
     onCapture: (coord: LatLng) => apply((d) => applyMapClick(d, coord, polygon)),
     onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
     onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
-    onExit: leave,
+    onExit: () => apply(stopPlacing),
+    onLeave: leave,
   });
 
   // Back puts the drawing down first, as Done does, at every width: a map that's listening is the thing
@@ -202,6 +226,7 @@ export function HazardFlow({
     onClose: () => apply(stopPlacing),
     enabled: true,
   });
+  usePutDownOnEscape(ready && draft.placing && !discarding, () => apply(stopPlacing));
 
   if (!ready) {
     return instrument === undefined ? (

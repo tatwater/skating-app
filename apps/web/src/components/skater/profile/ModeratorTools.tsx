@@ -71,7 +71,7 @@ export function statusLabel(user: Pick<ModeratedUser, 'status' | 'suspendedUntil
 } {
   if (user.status === 'suspended') {
     return user.suspendedUntil
-      ? { value: 'Suspended', sub: `Until ${shortDay(user.suspendedUntil)}` }
+      ? { value: 'Suspended', sub: `Until ${shortDay(user.suspendedUntil, Date.now())}` }
       : { value: 'Suspended' };
   }
   if (user.status === 'banned') return { value: 'Banned' };

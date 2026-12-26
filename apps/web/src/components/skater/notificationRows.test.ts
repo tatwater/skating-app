@@ -28,6 +28,9 @@ describe('notificationWhen', () => {
       'Fri',
     );
     expect(notificationWhen(new Date('2027-01-09T17:00:00Z').getTime(), NOW, ZONE)).toBe('9 Jan');
+    expect(notificationWhen(new Date('2026-01-09T17:00:00Z').getTime(), NOW, ZONE)).toBe(
+      '9 Jan 2026',
+    );
     expect(notificationWhen(NOW - 30 * 24 * 60 * MIN, NOW)).toMatch(/^\d{1,2} [A-Z][a-z]{2}$/);
     expect(notificationWhen(NOW - 3 * 24 * 60 * MIN, NOW)).toMatch(/^[A-Z][a-z]{2}$/);
   });

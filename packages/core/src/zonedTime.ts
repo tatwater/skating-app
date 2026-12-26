@@ -174,6 +174,20 @@ export function dayKeyIn(timeZone: string): (ms: number) => number {
   };
 }
 
+/** Past this many days ago (about six months), a month and a day could be last winter's or this one's. */
+export const YEAR_SAID_AFTER_DAYS = 183;
+
+/**
+ * **Whether a day says its year**: "Dec 24", but "Dec 24, 2025" once it's more than
+ * {@link YEAR_SAID_AFTER_DAYS} calendar days before `now` in `timeZone` (the runtime's, when omitted).
+ * Read on Christmas, last winter's "Dec 24" would pass for yesterday's, and a report's age is what a
+ * reader weighs it by (D3). Spread into the `Intl` options beside `month` and `day`.
+ */
+export function yearIfOld(ms: number, now: number, timeZone?: string): { year?: 'numeric' } {
+  const keyOf = dayKeyIn(timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone);
+  return keyOf(now) - keyOf(ms) > YEAR_SAID_AFTER_DAYS * DAY_MS ? { year: 'numeric' } : {};
+}
+
 /**
  * The instant a calendar day's key (`dayKeyIn`'s) begins in `timeZone`: its local midnight, or, in a
  * zone whose clocks skip midnight (Havana and Santiago spring from 00:00 to 01:00), the first instant

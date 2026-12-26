@@ -32,6 +32,7 @@ import { addAccident } from '@/lib/sheetDoors';
 import { cn } from '@/lib/utils';
 import { AnswerRow } from './AnswerRow';
 import { accidentInstant, movedWithEnd, patchAccident, togglePick } from './accidentModel';
+import { bringTo } from './firstGap';
 import { SheetChip } from './SheetChip';
 import { SheetHint, StatusSquare, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -191,7 +192,7 @@ function AccidentSection({
         </div>
         <Emergency />
 
-        <div ref={who} className="flex flex-col gap-(--space-2)">
+        <div ref={who} data-slot="accident-who" className="flex flex-col gap-(--space-2)">
           <AnswerRow
             question={ACCIDENT_QUESTIONS.who}
             options={ACCIDENT_WHO}
@@ -295,11 +296,6 @@ function AccidentSection({
       </div>
     </section>
   );
-}
-
-function bringTo(node: HTMLElement | null) {
-  node?.scrollIntoView?.({ block: 'start' });
-  node?.focus({ preventScroll: true });
 }
 
 /** The author's own words, the question in the box until they start. */

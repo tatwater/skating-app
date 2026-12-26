@@ -69,6 +69,7 @@ import { AccidentWaitDialog } from './AccidentWaitDialog';
 import { graveReport } from './accidentModel';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { endFromPhotos, guessedEndMs } from './endGuess';
+import { goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveQuestion, portalInto } from './LeaveQuestion';
@@ -299,6 +300,13 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     shown.current = showing;
     if (phone && column.current !== null) column.current.scrollTop = 0;
   }, [showing, phone]);
+  // A refused *Post* goes to what it asks for, every time it's pressed: once the tab it's on is up
+  // and its section is open, so after the effect above has put a new tab at its top.
+  const [goTo, setGoTo] = useState<{ photos: boolean } | null>(null);
+  useEffect(() => {
+    if (goTo === null || column.current === null) return;
+    return goToFirstGap(column.current, goTo);
+  }, [goTo]);
 
   const sender =
     (now: number): SheetSender =>
@@ -364,6 +372,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       }
       const gapReport = post.reports.find((r) => r.id === found[0]?.reportId);
       if (gapReport) setActiveId(gapReport.id);
+      setGoTo({ photos: gapReport === undefined });
       return;
     }
     // A hazard left half told stays behind, and nothing on the way out would have said so.
@@ -543,7 +552,13 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                 inert={posting || sent}
                 className={cn('flex flex-col gap-(--space-5_5)', (posting || sent) && 'opacity-50')}
               >
-                <SheetWords post={post} ordered={ordered} editing={editing} activeReport={active} />
+                <SheetWords
+                  post={post}
+                  ordered={ordered}
+                  editing={editing}
+                  activeReport={active}
+                  timeZone={dayZone}
+                />
                 <div
                   inert={waitingForLake}
                   className={cn(waitingForLake && 'opacity-30')}

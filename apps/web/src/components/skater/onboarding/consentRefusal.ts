@@ -65,16 +65,17 @@ export function toastRefusal(error: unknown): ConsentRefusal {
 /**
  * A welcome step's own write failed (`setHome`, `updateProfile`): the profile gate's can't-act
  * refusal is said in the server's words (`toastRefusal`), as from any way-in call; anything else is
- * the step's `notSaved` line.
+ * the step's `notSaved` line. `id` is for a field that saves itself and tries again as it's typed in:
+ * its failures are one toast, updated in place.
  */
-export function toastSaveRefusal(error: unknown, notSaved: string): void {
+export function toastSaveRefusal(error: unknown, notSaved: string, id?: string): void {
   const read = readConsentRefusal(error);
   // A limit's refusal (B07-2: a home changed often today, or drive times resting) says when.
   if (read.cannotAct || read.code === LIMIT_REFUSAL_CODE) {
     toastRefusal(error);
     return;
   }
-  toast({ title: notSaved, tone: 'bad' });
+  toast({ title: notSaved, tone: 'bad', ...(id !== undefined ? { id } : {}) });
 }
 
 /** What a consent write reports about the browser it came from (stored labeled client-reported). */

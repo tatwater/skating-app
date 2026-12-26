@@ -214,7 +214,11 @@ async function fireHazardNotification(alert: SessionAlert): Promise<void> {
     // and "is it still there?" would send someone over to look.
     const ask =
       alert.wentThroughAt !== undefined
-        ? accidentPinLine(alert.wentThroughAt, Intl.DateTimeFormat().resolvedOptions().timeZone)
+        ? accidentPinLine(
+            alert.wentThroughAt,
+            Intl.DateTimeFormat().resolvedOptions().timeZone,
+            Date.now(),
+          )
         : alert.kind === 'warning'
           ? 'Tap to view — is it still there?'
           : 'Tap to check — can you see it?';

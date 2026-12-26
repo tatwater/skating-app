@@ -1,4 +1,5 @@
 import { useAuth } from '@clerk/tanstack-react-start';
+import { haversineMeters, type LatLng } from '@skating/core';
 import { useCallback, useMemo } from 'react';
 import { create } from 'zustand';
 
@@ -9,8 +10,8 @@ import type { SupportState, SupportTopic } from './settings/SupportSection';
 
 /**
  * **Words written and not sent yet** (Contact support's message, Send feedback's, a comment under a
- * report), kept for this tab, so Back, a look at another page or a wrong tap doesn't cost someone
- * what they typed.
+ * report, the note asking for a lake), kept for this tab, so Back, a look at another page or a wrong
+ * tap doesn't cost someone what they typed.
  *
  * - **The writer's alone.** Kept under the person's own id and read only by it, so another account
  *   in the same tab never sees them, even for the moment before the change of person is noticed;
@@ -27,6 +28,13 @@ export interface UnsentWords {
   supportState: SupportState;
   /** By what they're under: a report, or a comment of someone's (`commentsUnder`). */
   comments: UnsentByPlace;
+  /** The notes asking for a lake, each where its water was tapped: in memory only, like the click. */
+  requests: readonly UnsentRequest[];
+}
+
+interface UnsentRequest {
+  at: LatLng;
+  note: string;
 }
 
 const EMPTY: UnsentWords = {
@@ -36,6 +44,7 @@ const EMPTY: UnsentWords = {
   supportBody: '',
   supportState: 'idle',
   comments: {},
+  requests: [],
 };
 
 const useStore = create<Readonly<Record<string, UnsentWords>>>(() => ({}));
@@ -72,4 +81,50 @@ export function useUnsentComments(reportId: string): UnsentComments {
       ),
     [me, comments, reportId],
   );
+}
+
+export interface UnsentRequestNote {
+  note: string;
+  type: (note: string) => void;
+  /** The ask is done with (sent, or the water turned out to be listed). */
+  done: () => void;
+}
+
+/**
+ * The note asking for the water at `at`, the signed-in person's own. The same water is never tapped
+ * at quite the same point twice, so the nearest note within `reachM` is this spot's; a tap farther
+ * off is different water, and starts empty. Like a comment's, `done` answers whoever wrote it.
+ */
+export function useUnsentRequestNote(at: LatLng, reachM: number): UnsentRequestNote {
+  const me = useAuth().userId ?? '';
+  const held = noteNear(
+    useStore((s) => (s[me] ?? EMPTY).requests),
+    at,
+    reachM,
+  );
+  const put = (note: string | null) =>
+    useStore.setState((s) => {
+      const mine = s[me] ?? EMPTY;
+      const was = noteNear(mine.requests, at, reachM);
+      const others = mine.requests.filter((r) => r !== was);
+      return { [me]: { ...mine, requests: note === null ? others : [...others, { at, note }] } };
+    });
+  return { note: held?.note ?? '', type: put, done: () => put(null) };
+}
+
+function noteNear(
+  requests: readonly UnsentRequest[],
+  at: LatLng,
+  reachM: number,
+): UnsentRequest | undefined {
+  let nearest: UnsentRequest | undefined;
+  let nearestM = reachM;
+  for (const request of requests) {
+    const away = haversineMeters(request.at, at);
+    if (away <= nearestM) {
+      nearest = request;
+      nearestM = away;
+    }
+  }
+  return nearest;
 }

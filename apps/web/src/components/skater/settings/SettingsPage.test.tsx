@@ -80,7 +80,7 @@ vi.mock('@/lib/sheetStore', () => ({
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { resetGeocoderSession } from './geocoder';
-import { DATA_CANT_ACT, SettingsPage } from './SettingsPage';
+import { DATA_CANT_ACT, NOT_SAVED, SettingsPage } from './SettingsPage';
 
 const PREFS = {
   activityDetected: true,
@@ -506,6 +506,86 @@ describe('your profile', () => {
     const sw = screen.getByRole('switch', { name: 'Public profile' });
     expect(sw).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByText(/Under-18 profiles stay private/)).toBeInTheDocument();
+  });
+});
+
+describe('a setting that didn’t save is a toast (D268)', () => {
+  const flip = (name: string) =>
+    act(async () => fireEvent.click(screen.getByRole('switch', { name })));
+
+  it.each([
+    [
+      'notifications',
+      'profiles:setNotificationPrefs',
+      'Someone found my report helpful, or backed it up',
+      NOT_SAVED.notifications,
+    ],
+    [
+      'notifications',
+      'profiles:setChannelPrefs',
+      'Email me the ones worth an email',
+      NOT_SAVED.notifications,
+    ],
+    ['profile', 'profiles:updateProfile', 'Public profile', NOT_SAVED.stillPublic],
+    ['reporting', 'profiles:setShowPutInDefault', 'Show where I got on the ice', NOT_SAVED.putIn],
+    [
+      'reporting',
+      'profiles:setAggregateTracksOptOut',
+      "Don't use my paths in community heatmaps",
+      NOT_SAVED.heatmaps,
+    ],
+  ] as const)('%s, %s', async (section, name, label, words) => {
+    mutation(name)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new ConvexError('Account is suspended'));
+    page(section);
+    await flip(label);
+    expect(m.toast).toHaveBeenCalledWith({ title: words, tone: 'bad' });
+    await flip(label);
+    expect(m.toast).toHaveBeenLastCalledWith({ title: 'Account is suspended', tone: 'bad' });
+  });
+
+  it('a private profile that couldn’t go public says it’s still private', async () => {
+    fakes.queries.set('profiles:current', me({ profileVisibility: 'private' }));
+    mutation('profiles:updateProfile').mockRejectedValue(new Error('offline'));
+    page('profile');
+    await flip('Public profile');
+    expect(m.toast).toHaveBeenCalledWith({ title: NOT_SAVED.stillPrivate, tone: 'bad' });
+  });
+
+  it('the town and bio, one toast each however often they’re tried, and after the page is left', async () => {
+    mutation('profiles:updateProfile').mockRejectedValue(new Error('offline'));
+    const view = page('profile');
+    const town = screen.getByDisplayValue('Hanover, NH');
+    fireEvent.change(town, { target: { value: 'Norwich, VT' } });
+    await act(async () => fireEvent.blur(town));
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: NOT_SAVED.town,
+      tone: 'bad',
+      id: 'settings:town',
+    });
+    fireEvent.change(screen.getByDisplayValue('Lunchtime skater.'), {
+      target: { value: 'Mornings.' },
+    });
+    await act(async () => view.unmount());
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: NOT_SAVED.bio,
+      tone: 'bad',
+      id: 'settings:bio',
+    });
+  });
+
+  it('an unblock that didn’t go through', async () => {
+    fakes.queries.set('blocks:myBlocks', [
+      { userId: 'u9', username: 'dfortin', displayName: 'Dale Fortin' },
+    ]);
+    mutation('blocks:unblock').mockRejectedValue(new Error('offline'));
+    page('blocked');
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Unblock Dale Fortin' })),
+    );
+    expect(m.toast).toHaveBeenCalledWith({ title: NOT_SAVED.stillBlocked, tone: 'bad' });
+    expect(screen.getByRole('button', { name: 'Unblock Dale Fortin' })).toBeEnabled();
   });
 });
 

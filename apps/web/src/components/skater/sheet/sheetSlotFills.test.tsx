@@ -155,6 +155,7 @@ describe('HazardSheetFrame', () => {
     capturing: boolean;
     onCapture: (c: unknown) => void;
     onExitMode: () => void;
+    onLeave: () => void;
   };
   const instrumentOf = () =>
     h.flow?.instrument as { onMapState: (s: MapState | null) => void; loaded: boolean };
@@ -171,6 +172,7 @@ describe('HazardSheetFrame', () => {
 
     const onCapture = vi.fn();
     const onExitMode = vi.fn();
+    const onLeave = vi.fn();
     act(() =>
       instrumentOf().onMapState({
         mode: { mode: 'Placing a spot', line: 'Click the water where it is', step: '1 of 1' },
@@ -186,6 +188,7 @@ describe('HazardSheetFrame', () => {
         capturing: true,
         onCapture,
         onExitMode,
+        onLeave,
       }),
     );
     expect(screen.getByText('Placing a spot')).toBeInTheDocument();
@@ -193,12 +196,16 @@ describe('HazardSheetFrame', () => {
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));
     expect(onCapture).toHaveBeenCalledWith({ lat: 43.65, lng: -72.15 });
 
-    // One Esc: the flow's own way out, which ends the map's listening too.
+    // The mode bar's button is the drawing's way out.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+    expect(onExitMode).toHaveBeenCalledOnce();
+    expect(onLeave).not.toHaveBeenCalled();
+    // An Esc the flow leaves alone, and the sheet's Close, are the flow's own way out.
     fireEvent.keyDown(dialog, { key: 'Escape' });
-    await waitFor(() => expect(onExitMode).toHaveBeenCalled());
-    // The sheet's Close and the mode bar's (named Close too) leave the same way.
+    await waitFor(() => expect(onLeave).toHaveBeenCalledOnce());
     fireEvent.click(dialog.querySelector('[data-attr="hazard-sheet-close"]') as HTMLElement);
-    expect(onExitMode).toHaveBeenCalledTimes(2);
+    expect(onLeave).toHaveBeenCalledTimes(2);
+    expect(onExitMode).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
   });
 

@@ -224,7 +224,7 @@ export function AccidentPinNote({
   return (
     <YStack gap="1">
       <Text color="foreground" fontWeight="600">
-        {accidentPinLine(wentThroughAt, timeZone)}
+        {accidentPinLine(wentThroughAt, timeZone, Date.now())}
       </Text>
       {report && reportId !== undefined ? (
         <ReadLink

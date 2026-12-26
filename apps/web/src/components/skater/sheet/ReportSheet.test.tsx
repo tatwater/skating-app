@@ -8,6 +8,7 @@ import {
   type PostDraft,
   type PostSheet,
   reportEndMs,
+  type SheetReport,
   sheetReducer,
   WATCH_WORDS,
 } from '@skating/core';
@@ -597,6 +598,77 @@ describe('posting (5.23–5.27)', () => {
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
   });
 
+  describe('where a refused Post goes', () => {
+    const post = () => fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    const needed = (id: string) =>
+      document.querySelector(`#${id} [data-slot="sheet-section-trigger"]`) as HTMLElement;
+    /** What was scrolled to, in turn. */
+    function watchScrolls(): Element[] {
+      const seen: Element[] = [];
+      const had = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+      onTestFinished(() => {
+        if (had) Object.defineProperty(Element.prototype, 'scrollIntoView', had);
+        else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      });
+      Element.prototype.scrollIntoView = function (this: Element) {
+        seen.push(this);
+      };
+      return seen;
+    }
+
+    for (const phone of [true, false]) {
+      it(`opens the first question it needs and goes there, each time (${phone ? 'phone' : 'laptop'})`, async () => {
+        h.phone = phone;
+        const seen = watchScrolls();
+        setSheet(withLake(openSheet()));
+        render(<Connected />);
+        if (needed('section-when').getAttribute('aria-expanded') === 'true') {
+          fireEvent.click(needed('section-when'));
+        }
+        post();
+        await screen.findByRole('alert');
+        const first = document.querySelector('[data-gap] [data-slot="sheet-section-trigger"]');
+        expect(first).toHaveFocus();
+        expect(first).toHaveAttribute('aria-expanded', 'true');
+        expect(seen).toContain(first);
+        screen.getByRole('textbox', { name: 'Title' }).focus();
+        seen.length = 0;
+        post();
+        await waitFor(() => expect(first).toHaveFocus());
+        expect(seen).toContain(first);
+      });
+    }
+
+    it('goes to the report that needs it, on its own tab', async () => {
+      const bare = withLake(openSheet());
+      const [first] = withEnd(bare).reports as [SheetReport];
+      // Whole: when, and who went in, is all an accident's report is held to.
+      const whole = {
+        ...first,
+        sheet: sheetReducer(first.sheet, {
+          type: 'setScalar',
+          key: 'accident',
+          value: { who: ['me'] },
+        }),
+      };
+      const second = { ...(bare.reports[0] as SheetReport), id: 'second' };
+      setSheet({ ...bare, reports: [whole, { ...second, bodyName: 'Crystal Lake' }] });
+      render(<Connected />);
+      post();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Crystal Lake');
+      expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Crystal Lake');
+      expect(document.activeElement?.closest('[data-gap]')).not.toBeNull();
+    });
+
+    it('goes to the search while a report has no lake', async () => {
+      setSheet(blank());
+      render(<Connected />);
+      post();
+      await screen.findByRole('alert');
+      expect(document.activeElement).toHaveAttribute('data-attr', 'which-lake-search');
+    });
+  });
+
   it('folds Ice and surface to the board’s row, the whole list under More (5.9)', () => {
     setSheet(withLake(openSheet()));
     render(<Connected />);
@@ -619,6 +691,15 @@ describe('posting (5.23–5.27)', () => {
     fireEvent.click(within(section).getByRole('button', { name: 'Black ice' }));
     fireEvent.click(within(section).getByRole('button', { name: 'Fewer' }));
     expect(chipNames()).toEqual(['Black ice', 'Glass', 'Smooth', 'Rough', 'Bumpy']);
+  });
+
+  it('hints at a title in the report’s own lake', () => {
+    setSheet(withLake(openSheet(), 'Caspian Lake'));
+    render(<Connected />);
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveAttribute(
+      'placeholder',
+      'Title — Caspian Lake',
+    );
   });
 
   it('writes the story on the underline, as the board draws it (5.1)', () => {

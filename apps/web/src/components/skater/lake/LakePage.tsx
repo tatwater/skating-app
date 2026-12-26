@@ -21,6 +21,7 @@ import { LakeAction } from '../actions/LakeAction';
 import { withNewReport } from '../chrome';
 import { lakeMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
+import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { PhoneLakeDrawer } from '../phone/PhoneLakeDrawer';
 import { reportSheetLinkState } from '../sheet/sheetHostModel';
 import { AboutTab } from './AboutTab';
@@ -284,14 +285,23 @@ function ConnectedHeader({
         waterBodyId: lakeId,
         ...(bay && target === 'sub_area' ? { subAreaId: bay._id } : {}),
       };
-      // A refused toggle is swallowed: the reactive read is the truth, so the star stays put.
+      // The reactive read is the truth, so a refused toggle leaves the star where it was; the toast
+      // says so, or it would look like a missed tap.
       void toggle(args)
         .then(({ favorited }) =>
           capture(favorited ? 'water_body_favorited' : 'water_body_unfavorited', {
             target_type: target,
           }),
         )
-        .catch(() => {});
+        .catch((error: unknown) => {
+          const place = args.subAreaId !== undefined ? 'bay' : 'lake';
+          toastSaveRefusal(
+            error,
+            on === true
+              ? `That didn’t save, so this ${place} is still in your favorites. Try again in a moment.`
+              : `This ${place} wasn’t added to your favorites. Try again in a moment.`,
+          );
+        });
     },
   });
 

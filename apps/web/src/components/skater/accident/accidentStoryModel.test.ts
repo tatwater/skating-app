@@ -29,7 +29,7 @@ describe('what happened, in words', () => {
       lead: accidentLead(['companion'], 'Pat'),
       when: expect.stringMatching(/1 PM on Friday/),
       rows: accidentRows(shown),
-      rescueLine: rescueAddedLine(RESCUE.updatedAt, ZONE),
+      rescueLine: rescueAddedLine(RESCUE.updatedAt, ZONE, RESCUE.updatedAt),
       rescue: RESCUE.text,
     });
   });

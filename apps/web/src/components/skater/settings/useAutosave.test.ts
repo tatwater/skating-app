@@ -85,12 +85,28 @@ describe('useAutosave', () => {
   it('a stale failure leaves the newer value alone', async () => {
     let reject: () => void = () => {};
     const save = vi.fn(() => new Promise<void>((_, r) => (reject = () => r(new Error('x')))));
-    const { result } = renderHook(() => useAutosave('', save));
+    const failed = vi.fn();
+    const { result } = renderHook(() => useAutosave('', save, failed));
     act(() => result.current.setValue('one'));
     act(() => result.current.flush());
     act(() => result.current.setValue('two'));
     await act(async () => reject());
     expect(result.current.status).toBe('typing');
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('says a failure once the page is left too, whichever save it was', async () => {
+    const save = vi.fn().mockRejectedValue(new Error('x'));
+    const failed = vi.fn();
+    const one = renderHook(() => useAutosave('', save, failed));
+    act(() => one.result.current.setValue('typed'));
+    await act(async () => one.unmount());
+    expect(failed).toHaveBeenCalledTimes(1);
+    const two = renderHook(() => useAutosave('', save, failed));
+    act(() => two.result.current.setValue('typed'));
+    act(() => two.result.current.flush());
+    await act(async () => two.unmount());
+    expect(failed).toHaveBeenCalledTimes(2);
   });
 
   it('leaving mid-pause still saves what was typed', () => {

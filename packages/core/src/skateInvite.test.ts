@@ -89,6 +89,7 @@ describe('the words for when', () => {
     expect(skateDayWords(Date.UTC(2026, 0, 15, 4), now, tz)).toBe('yesterday');
     expect(skateDayWords(Date.UTC(2026, 0, 10, 15), now, tz)).toBe('on Saturday');
     expect(skateDayWords(Date.UTC(2026, 0, 2, 15), now, tz)).toBe('on Jan 2');
+    expect(skateDayWords(Date.UTC(2025, 0, 15, 15), now, tz)).toBe('on Jan 15, 2025');
     // A start a little ahead of the clock still reads as today.
     expect(skateDayWords(now + HOUR, now, tz)).toBe('today');
     expect(skateDayLabel(Date.UTC(2026, 0, 15, 14), now, tz)).toBe('Today');

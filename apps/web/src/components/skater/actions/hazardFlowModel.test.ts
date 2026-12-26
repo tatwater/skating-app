@@ -66,8 +66,8 @@ describe('choosing what you saw (3.1)', () => {
       mode: 'Tracing a line',
       line: 'Click along it, then Done',
       step: '0 points',
-      // The bar's exit closes the flow, so it says Close, as the sheet's button does.
-      exitLabel: 'Close',
+      // The bar's exit puts the drawing down, so it says Done, as the flow's own button does.
+      exitLabel: 'Done',
     });
   });
 
@@ -118,7 +118,7 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(mapModeFor(d)).toEqual({
       mode: 'Placing a spot',
       line: 'Click where it is',
-      exitLabel: 'Close',
+      exitLabel: 'Done',
     });
     const placed = applyMapClick(d, at(43.62, -72.14), POLY);
     expect(placed.placing).toBe(false);

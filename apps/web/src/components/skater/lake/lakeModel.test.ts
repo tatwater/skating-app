@@ -258,5 +258,6 @@ describe('reportWhen', () => {
     expect(reportWhen(NOW - 12 * 60_000, NOW, TZ)).toBe('Today · 11:40 AM');
     expect(reportWhen(NOW - 2 * 86_400_000, NOW, TZ)).toMatch(/^Thu · /);
     expect(reportWhen(NOW - 10 * 86_400_000, NOW, TZ)).toBe('Jan 6');
+    expect(reportWhen(NOW - 365 * 86_400_000, NOW, TZ)).toBe('Jan 16, 2026');
   });
 });
