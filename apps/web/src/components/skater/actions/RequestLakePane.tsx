@@ -75,9 +75,8 @@ function RequestForCoord({
   const create = useMutation(api.corpusRequests.create);
   // Measured once, as the box opens: the map's rest under it isn't another tap.
   const [reach] = useState(() => sameSpotM(coord.lat));
-  const { note, type, done } = useUnsentRequestNote(coord, reach);
+  const { note, empty, sending, type, sent, failed, done } = useUnsentRequestNote(coord, reach);
   const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
 
   // Still up: an ask that answers after they've gone Back mustn't close the next box or move the page.
   const mounted = useRef(true);
@@ -87,6 +86,15 @@ function RequestForCoord({
       mounted.current = false;
     };
   }, []);
+
+  // Opened again while an earlier box's ask was still out, and that one has gone with these words:
+  // there's nothing left to ask for here.
+  const [reopened, setReopened] = useState(sending);
+  useEffect(() => {
+    if (!reopened || sending) return;
+    setReopened(false);
+    if (empty) onClose();
+  }, [reopened, sending, empty, onClose]);
 
   // A body under the click is what the click was about: its page has the asks its standing allows.
   const handedOff = useRef(false);
@@ -99,7 +107,7 @@ function RequestForCoord({
   if (resolved !== null) return null;
 
   const send = async () => {
-    setPending(true);
+    sent();
     setError(null);
     try {
       await create({ kind: 'admit', coord, ...(note.trim() ? { note: note.trim() } : {}) });
@@ -110,6 +118,7 @@ function RequestForCoord({
     } catch (e) {
       const known = knownWaterOf(e);
       if (known) done();
+      else failed();
       if (known && mounted.current) {
         onOpenLake(known);
         return;
@@ -119,8 +128,6 @@ function RequestForCoord({
       // With the box gone, a toast is the only place left to say it.
       if (mounted.current) setError(messageOf(e));
       else toast({ title: messageOf(e), tone: 'bad' });
-    } finally {
-      if (mounted.current) setPending(false);
     }
   };
 
@@ -130,7 +137,7 @@ function RequestForCoord({
       {...(anchor !== undefined ? { anchor } : {})}
       note={note}
       error={error}
-      pending={pending}
+      pending={sending}
       onNoteChange={type}
       onSend={() => void send()}
       onClose={onClose}

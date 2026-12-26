@@ -251,7 +251,7 @@ export function AccessPhotoStrip({
       ? []
       : [{ id: photo.id, thumb: photo.thumbUrl, src: photo.url ?? photo.thumbUrl, caption: name }],
   );
-  const { open, viewer } = usePhotoViewer();
+  const { open, viewer } = usePhotoViewer(shown);
   return (
     <div data-slot="access-photos" className="flex flex-col gap-(--space-2)">
       <span className="text-kick leading-none font-medium tracking-kick text-fg3 uppercase max-md:leading-snug">

@@ -35,6 +35,8 @@ export interface UnsentWords {
 interface UnsentRequest {
   at: LatLng;
   note: string;
+  /** The words out with the server, while they are: what's here may have been changed since. */
+  sending?: string;
 }
 
 const EMPTY: UnsentWords = {
@@ -85,15 +87,24 @@ export function useUnsentComments(reportId: string): UnsentComments {
 
 export interface UnsentRequestNote {
   note: string;
+  /** Nothing is written here and no ask is out: one that was has been filed. */
+  empty: boolean;
+  /** An ask for this water is out, whichever box sent it. */
+  sending: boolean;
   type: (note: string) => void;
-  /** The ask is done with (sent, or the water turned out to be listed). */
+  /** The ask went out with the words as they stand. */
+  sent: () => void;
+  /** It didn't go: the words stay. */
+  failed: () => void;
+  /** The ask is done with (filed, or the water turned out to be listed): the words it took go. */
   done: () => void;
 }
 
 /**
  * The note asking for the water at `at`, the signed-in person's own. The same water is never tapped
  * at quite the same point twice, so the nearest note within `reachM` is this spot's; a tap farther
- * off is different water, and starts empty. Like a comment's, `done` answers whoever wrote it.
+ * off is different water, and starts empty. Like a comment's, a send answers whoever wrote it, and
+ * clears only the words it took: any written since, in a box opened again meanwhile, were never sent.
  */
 export function useUnsentRequestNote(at: LatLng, reachM: number): UnsentRequestNote {
   const me = useAuth().userId ?? '';
@@ -102,14 +113,24 @@ export function useUnsentRequestNote(at: LatLng, reachM: number): UnsentRequestN
     at,
     reachM,
   );
-  const put = (note: string | null) =>
+  const put = (from: (was: UnsentRequest | undefined) => UnsentRequest | undefined) =>
     useStore.setState((s) => {
       const mine = s[me] ?? EMPTY;
       const was = noteNear(mine.requests, at, reachM);
+      const next = from(was);
       const others = mine.requests.filter((r) => r !== was);
-      return { [me]: { ...mine, requests: note === null ? others : [...others, { at, note }] } };
+      return { [me]: { ...mine, requests: next === undefined ? others : [...others, next] } };
     });
-  return { note: held?.note ?? '', type: put, done: () => put(null) };
+  const answered = ({ sending: _, ...rest }: UnsentRequest): UnsentRequest => rest;
+  return {
+    note: held?.note ?? '',
+    empty: held === undefined,
+    sending: held?.sending !== undefined,
+    type: (note) => put((was) => ({ ...was, at, note })),
+    sent: () => put((was) => ({ at, note: '', ...was, sending: was?.note ?? '' })),
+    failed: () => put((was) => was && answered(was)),
+    done: () => put((was) => (was && was.note !== was.sending ? answered(was) : undefined)),
+  };
 }
 
 function noteNear(

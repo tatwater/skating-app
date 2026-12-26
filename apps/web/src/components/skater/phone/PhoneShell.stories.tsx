@@ -216,11 +216,12 @@ export const LakeUnderAMenu: Story = {
       document.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]')?.dataset.snap;
     // The sheet's own button is a thumb's at half; at full it stops where the tabs stick.
     const more = await body.findByRole('button', { name: /Show more of Mascoma/ });
-    await expect(more.getBoundingClientRect().height).toBe(2.375 * rootPx());
+    // Within a pixel: the sheet's transform can leave a height a hair off its round number.
+    await expect(more.getBoundingClientRect().height).toBeCloseTo(2.375 * rootPx(), 0);
     await userEvent.click(more);
     await waitFor(() => expect(snap()).toBe('full'));
     const less = body.getByRole('button', { name: /Show less of Mascoma/ });
-    await expect(less.getBoundingClientRect().height).toBe(1.625 * rootPx());
+    await expect(less.getBoundingClientRect().height).toBeCloseTo(1.625 * rootPx(), 0);
     lake().scrollTop = 200;
     await userEvent.click(
       must(

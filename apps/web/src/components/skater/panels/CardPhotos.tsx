@@ -30,7 +30,7 @@ export function CardPhotos({
   'data-attr'?: string;
 }) {
   const shown = viewerPhotos(photos, by);
-  const { open, viewer } = usePhotoViewer();
+  const { open, viewer } = usePhotoViewer(shown);
   if (shown.length === 0) return null;
   const grid = (
     <PhotoGrid

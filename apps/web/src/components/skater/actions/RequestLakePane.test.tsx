@@ -228,6 +228,49 @@ describe('the note, unsent', () => {
     });
   });
 
+  it('words changed while an ask is out were never sent, so they stay', async () => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    mount();
+    tap(CLICK);
+    write('A pond behind the school');
+    send();
+    close();
+    tap(CLICK);
+    // The ask is still out, so the box opened again can't send it twice.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    write('A pond behind the school, by the old mill');
+    await act(async () => answers[0]?.land());
+    expect(field()).toHaveValue('A pond behind the school, by the old mill');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  it('a box opened again on an ask still out closes when it’s filed, and stays if it isn’t', async () => {
+    const answers: Array<{ land: () => void; fail: (e: Error) => void }> = [];
+    fakes.mutations.set(
+      'corpusRequests:create',
+      vi.fn(() => new Promise<void>((land, fail) => answers.push({ land, fail }))),
+    );
+    mount();
+    tap(CLICK);
+    send();
+    close();
+    tap(CLICK);
+    await act(async () => answers[0]?.fail(new Error('offline')));
+    expect(toasts.toast).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    write('A pond behind the school');
+    send();
+    close();
+    tap(CLICK);
+    expect(field()).toHaveValue('A pond behind the school');
+    await act(async () => answers[1]?.land());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('known water found after Back moves nobody', async () => {
     let fail = (_: Error) => {};
     fakes.mutations.set(

@@ -405,10 +405,10 @@ export const BarOverALake: Story = {
     await sheetAt('half');
     await wait(SETTLED_MS);
     const bar = () => must(document.querySelector<HTMLElement>('[data-attr="phone-lake-snap"]'));
-    await expect(bar().getBoundingClientRect().height).toBe(38);
+    await expect(bar().getBoundingClientRect().height).toBeCloseTo(38, 0);
     await realFinger()([{ x: 195, y: bar().getBoundingClientRect().bottom - 2 }]);
     await sheetAt('full');
-    await expect(bar().getBoundingClientRect().height).toBe(26);
+    await expect(bar().getBoundingClientRect().height).toBeCloseTo(26, 0);
     await realFinger()([middle(bar())]);
     await sheetAt('half');
     await realFinger()(fingerPath(middle(bar()), { x: 195, y: 90 }));
