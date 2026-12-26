@@ -30,8 +30,8 @@ const PICK_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
 /**
  * The key handler for the field over a search list. While `held`, the rows up aren't for what the
  * field says, and Enter and the arrows do nothing: a fast typist never lands on a row they didn't
- * look for, and a row lit among the old ones doesn't pass its place to a new one. A press on a row
- * still opens it.
+ * look for, and an arrow over the old rows doesn't choose a place among the new ones. A press on a
+ * row still opens it.
  */
 function holdKeys(held: boolean) {
   return (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void }) => {

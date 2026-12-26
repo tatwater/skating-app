@@ -35,7 +35,7 @@ import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from './search-part
  *   never jumps as results come and go. Loading over earlier results keeps them, with a spinner
  *   in the input row; loading with nothing yet shows the spinner where the rows will be.
  * - **The keyboard waits for its answer.** While a group is `stale`, ⏎ opens none of its rows and
- *   ↑↓ stay put; the groups matched as the caller types still open at once.
+ *   ↑↓ don't step onto one; the rows above it still move and open at once.
  * - **⌘K (or Ctrl K) anywhere** toggles it, even from inside a text field (`hotkey`).
  * - It fades on the motion tokens (the kit Dialog), so reduced motion makes it instant.
  */
@@ -72,7 +72,7 @@ type CommandGroup = {
   items: readonly CommandItem[];
   /**
    * The rows answer something typed before, or may yet move as the rest comes in. They stay up to be
-   * read and pressed, and ⏎ opens none of them (`holdKeys`).
+   * read and pressed, and the keyboard chooses none of them (`holdKeys`).
    */
   stale?: boolean;
 };
@@ -210,8 +210,16 @@ function PaletteBody({
   const actions = highlighted?.actions ?? [];
   const lit = actionIndex === null ? undefined : actions[actionIndex];
   const count = groups.reduce((n, g) => n + g.items.length, 0);
-  const stale = groups.filter((g) => g.stale);
-  const litIsStale = stale.some((g) => g.items.some((item) => item.id === highlighted?.id));
+  // Whether each row, in the order drawn, is one the keyboard may not choose yet.
+  const rows = groups.flatMap((g) => g.items.map((i) => ({ id: i.id, stale: g.stale === true })));
+  const at = rows.findIndex((row) => row.id === highlighted?.id);
+  /** ⏎ over a stale row, or an arrow from one or onto one (↑↓ wrap at the ends), is held. */
+  const held = (key: string) => {
+    if (at === -1) return rows.some((row) => row.stale);
+    const step = key === 'ArrowDown' ? 1 : key === 'ArrowUp' ? -1 : 0;
+    const to = (at + step + rows.length) % rows.length;
+    return rows[at]?.stale === true || rows[to]?.stale === true;
+  };
 
   const onKeyDown = (
     event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void },
@@ -224,7 +232,7 @@ function PaletteBody({
       else setActionIndex((i) => (i === null ? 0 : Math.min(i + 1, actions.length - 1)));
       return;
     }
-    holdKeys(event.key === 'Enter' ? litIsStale : stale.length > 0)(event);
+    holdKeys(held(event.key))(event);
     if (event.defaultPrevented) return;
     if (event.key === 'Enter' && highlighted !== undefined && lit !== undefined) {
       event.preventBaseUIHandler?.();

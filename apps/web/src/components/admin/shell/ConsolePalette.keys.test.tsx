@@ -17,7 +17,7 @@ vi.mock('convex/react', () => ({
   },
 }));
 
-const { ConsolePalette } = await import('./ConsolePalette');
+const { ConsolePalette, placeItems } = await import('./ConsolePalette');
 
 const can = (c: Capability) => canUse('moderator', false, c, {});
 const body = (id: string, name: string) => ({
@@ -94,6 +94,36 @@ describe('the console palette’s keys while the search catches up', () => {
     expect(onGo).toHaveBeenCalledExactlyOnceWith({
       to: expect.stringMatching(/standing/),
     });
+  });
+
+  it('the arrows still move among the pages, and stop short of a row that isn’t an answer yet', async () => {
+    h.bodies = () => [body('b1', 'Standing Pond')];
+    h.people = () => undefined;
+    const { onGo, type, press } = draw();
+    type('stan');
+    await waitFor(() => expect(screen.getByText('Standing Pond')).toBeInTheDocument());
+    // The pages are for 'in' at once; the body under them is still for 'stan'.
+    type('in');
+    const pages = placeItems('in', can);
+    expect(pages.length).toBeGreaterThan(1);
+    const last = pages.at(-1);
+    for (const _ of pages) press('ArrowDown');
+    expect(lit()).toHaveTextContent(last?.label ?? '');
+    press('ArrowUp');
+    expect(lit()).toHaveTextContent(pages.at(-2)?.label ?? '');
+    press('ArrowDown');
+    press('Enter');
+    expect(onGo).toHaveBeenCalledExactlyOnceWith({ to: last?.id });
+  });
+
+  it('Enter opens a body once the bodies are in, whether or not the people below are', async () => {
+    h.bodies = () => [body('b1', 'Mascoma Lake')];
+    h.people = () => undefined;
+    const { onGo, type, press } = draw();
+    type('masc');
+    await waitFor(() => expect(lit()).toHaveTextContent('Mascoma Lake'));
+    press('Enter');
+    expect(onGo).toHaveBeenCalledExactlyOnceWith({ to: '/admin/body/b1' });
   });
 
   it('a press on a row from the last search still opens it', async () => {

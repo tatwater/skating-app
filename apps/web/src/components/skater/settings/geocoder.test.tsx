@@ -99,6 +99,20 @@ describe('useAddressSuggestions', () => {
     expect(result.current).toEqual({ state: 'idle', attribution: ATTR });
   });
 
+  it('a space at either end asks nothing new, and the answer up still stands', async () => {
+    const suggest = vi.fn<SuggestFn>().mockResolvedValue(ok(['9 Elm Street, Lebanon, NH']));
+    const { result, rerender } = hook(suggest);
+    await settle();
+    rerender({ t: '9 Elm' });
+    await settle();
+    expect(result.current.state).toBe('ok');
+    const calls = suggest.mock.calls.length;
+    rerender({ t: ' 9 Elm ' });
+    expect(result.current.state).toBe('ok');
+    await settle();
+    expect(suggest).toHaveBeenCalledTimes(calls);
+  });
+
   it('draws an answer that lands after typing went on, while the field still starts with it', async () => {
     // Each ask is answered when the test says, as a slow action is.
     const answers: Array<(r: SuggestResult) => void> = [];
