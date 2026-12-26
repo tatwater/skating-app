@@ -1,7 +1,7 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, KeyboardEvent, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -20,7 +20,26 @@ import { Kbd } from './kbd';
  * - **`SearchStatus`** — the list's live status in place of rows: the spinner while a search with
  *   nothing to show yet is in flight, else whatever the caller says about an empty result. The
  *   caller sizes it; it centers what it holds.
+ * - **`holdKeys`** — the list's keys, held while its rows aren't an answer to what's typed.
  */
+
+// ── Keys ─────────────────────────────────────────────────────────────────────────────────────
+
+const PICK_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
+
+/**
+ * The key handler for the field over a search list. While `held`, the rows up aren't for what the
+ * field says, and Enter and the arrows do nothing: a fast typist never lands on a row they didn't
+ * look for, and a row lit among the old ones doesn't pass its place to a new one. A press on a row
+ * still opens it.
+ */
+function holdKeys(held: boolean) {
+  return (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void }) => {
+    if (!held || !PICK_KEYS.has(event.key)) return;
+    event.preventDefault();
+    event.preventBaseUIHandler?.();
+  };
+}
 
 // ── Foot key ─────────────────────────────────────────────────────────────────────────────────
 
@@ -126,6 +145,7 @@ function SearchStatus({ loading = false, className, children, ...props }: Search
 export {
   FootKey,
   type FootKeyProps,
+  holdKeys,
   SearchGroupLabel,
   type SearchGroupLabelProps,
   SearchStatus,

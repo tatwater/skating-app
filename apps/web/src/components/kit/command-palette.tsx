@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './dialog';
 import { Kbd } from './kbd';
 import { ScrollArea } from './scroll-area';
-import { FootKey, SearchGroupLabel, SearchStatus } from './search-parts';
+import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from './search-parts';
 
 /**
  * The kit's command palette (⌘K): Base UI's Autocomplete inside the kit Dialog — not shadcn's
@@ -34,6 +34,8 @@ import { FootKey, SearchGroupLabel, SearchStatus } from './search-parts';
  * - **Empty and loading reserve the size**: the list region is one fixed height, so the palette
  *   never jumps as results come and go. Loading over earlier results keeps them, with a spinner
  *   in the input row; loading with nothing yet shows the spinner where the rows will be.
+ * - **The keyboard waits for its answer.** While a group is `stale`, ⏎ opens none of its rows and
+ *   ↑↓ stay put; the groups matched as the caller types still open at once.
  * - **⌘K (or Ctrl K) anywhere** toggles it, even from inside a text field (`hotkey`).
  * - It fades on the motion tokens (the kit Dialog), so reduced motion makes it instant.
  */
@@ -68,6 +70,11 @@ type CommandGroup = {
   /** How many there are in all, when the group shows only some. */
   count?: number;
   items: readonly CommandItem[];
+  /**
+   * The rows answer something typed before, or may yet move as the rest comes in. They stay up to be
+   * read and pressed, and ⏎ opens none of them (`holdKeys`).
+   */
+  stale?: boolean;
 };
 
 type CommandPaletteProps = {
@@ -203,6 +210,8 @@ function PaletteBody({
   const actions = highlighted?.actions ?? [];
   const lit = actionIndex === null ? undefined : actions[actionIndex];
   const count = groups.reduce((n, g) => n + g.items.length, 0);
+  const stale = groups.filter((g) => g.stale);
+  const litIsStale = stale.some((g) => g.items.some((item) => item.id === highlighted?.id));
 
   const onKeyDown = (
     event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void },
@@ -215,6 +224,8 @@ function PaletteBody({
       else setActionIndex((i) => (i === null ? 0 : Math.min(i + 1, actions.length - 1)));
       return;
     }
+    holdKeys(event.key === 'Enter' ? litIsStale : stale.length > 0)(event);
+    if (event.defaultPrevented) return;
     if (event.key === 'Enter' && highlighted !== undefined && lit !== undefined) {
       event.preventBaseUIHandler?.();
       event.preventDefault();

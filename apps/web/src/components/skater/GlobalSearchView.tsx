@@ -3,13 +3,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { ringsToPath, silhouetteProjection } from '@skating/core';
-import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Avatar } from '../kit/avatar';
 import { Kbd } from '../kit/kbd';
-import { FootKey, SearchGroupLabel, SearchStatus } from '../kit/search-parts';
+import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from '../kit/search-parts';
 import { SearchTrigger } from '../kit/top-bar-parts';
 import { type SearchGroup, type SearchRow, splitMatch } from './searchModel';
 import { PLATE } from './styles';
@@ -33,8 +33,8 @@ export interface GlobalSearchViewProps {
   groups: readonly SearchGroup[];
   /** A search is in flight; earlier results stay up meanwhile. */
   loading?: boolean;
-  /** The groups answer something typed before: the keyboard picks none of them (`holdKeys`). */
-  stale?: boolean;
+  /** The groups aren't an answer to the query: the keyboard picks none of them (`holdKeys`). */
+  keysHeld?: boolean;
   /** The query came back empty: the "click it on the map" note, naming what was typed. */
   noResultsFor?: string | null;
   onPick: (row: SearchRow) => void;
@@ -44,21 +44,6 @@ export interface GlobalSearchViewProps {
 }
 
 export const SEARCH_LABEL = 'Search lakes, bays, and skaters';
-
-const PICK_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
-
-/**
- * While the search catches up with the field, the rows up are from before, and Enter and the arrows
- * do nothing: a fast typist never lands on a lake they didn't look for, and a row lit among the old
- * ones doesn't pass its place to a new one. A press on a row still opens it.
- */
-export function holdKeys(stale: boolean) {
-  return (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void }) => {
-    if (!stale || !PICK_KEYS.has(event.key)) return;
-    event.preventDefault();
-    event.preventBaseUIHandler?.();
-  };
-}
 
 /** Close reasons that mean the person dismissed the plate; typing it empty is not one of them. */
 const DISMISS = new Set(['escape-key', 'outside-press', 'focus-out', 'item-press', 'close-press']);
@@ -70,7 +55,7 @@ export function GlobalSearchView({
   onQueryChange,
   groups,
   loading = false,
-  stale = false,
+  keysHeld = false,
   noResultsFor = null,
   onPick,
   container,
@@ -114,7 +99,7 @@ export function GlobalSearchView({
         openOnInputClick={false}
       >
         {open ? (
-          <SearchField refocus={refocus} loading={loading && count > 0} stale={stale} />
+          <SearchField refocus={refocus} loading={loading && count > 0} keysHeld={keysHeld} />
         ) : (
           <SearchTrigger
             ref={triggerRef}
@@ -189,11 +174,11 @@ export function GlobalSearchView({
 function SearchField({
   refocus,
   loading,
-  stale,
+  keysHeld,
 }: {
   refocus: { current: boolean };
   loading: boolean;
-  stale: boolean;
+  keysHeld: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -220,7 +205,7 @@ function SearchField({
       />
       <Autocomplete.Input
         ref={inputRef}
-        onKeyDown={holdKeys(stale)}
+        onKeyDown={holdKeys(keysHeld)}
         aria-label={SEARCH_LABEL}
         placeholder={SEARCH_LABEL}
         className="ph-no-capture min-w-0 flex-1 bg-transparent p-0 text-assist leading-none text-fg caret-fg outline-none placeholder:text-fg3"

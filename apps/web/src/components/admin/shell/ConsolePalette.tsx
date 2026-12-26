@@ -83,6 +83,13 @@ export function ConsolePalette({
     open && can('people.read') && personTerm.length > 0 ? { query: personTerm } : 'skip',
   );
 
+  // Typed past what the server has answered: say so with the spinner, keep the rows, and leave them
+  // to be pressed: the keyboard waits for both answers (the places are matched here, as typed).
+  const loading =
+    query !== rested ||
+    (bodyArg !== 'skip' && bodies === undefined) ||
+    (personTerm.length > 0 && can('people.read') && people === undefined);
+
   const groups = useMemo<CommandGroup[]>(() => {
     const out: CommandGroup[] = [];
     const places = placeItems(query, can);
@@ -91,6 +98,7 @@ export function ConsolePalette({
       out.push({
         id: 'bodies',
         label: 'Bodies',
+        stale: loading,
         items: bodies.map((b) => ({
           id: `body:${b.waterBodyId}`,
           label: b.name,
@@ -103,6 +111,7 @@ export function ConsolePalette({
       out.push({
         id: 'people',
         label: 'People',
+        stale: loading,
         items: people.map((p) => ({
           id: `person:${p.userId}`,
           label: p.displayName,
@@ -112,13 +121,7 @@ export function ConsolePalette({
       });
     }
     return out;
-  }, [query, can, bodies, people]);
-
-  // Typed past what the server has answered: say so with the spinner, keep the rows.
-  const loading =
-    query !== rested ||
-    (bodyArg !== 'skip' && bodies === undefined) ||
-    (personTerm.length > 0 && can('people.read') && people === undefined);
+  }, [query, can, bodies, people, loading]);
 
   return (
     <CommandPalette

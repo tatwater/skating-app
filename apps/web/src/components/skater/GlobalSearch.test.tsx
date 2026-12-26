@@ -348,6 +348,66 @@ describe('GlobalSearch', () => {
     });
   });
 
+  describe.each(['bar', 'phone'] as const)('over the recents (%s)', (layout) => {
+    const open = async () => {
+      useSearchStore.setState({
+        owner: 'user_1',
+        recents: [
+          { kind: 'water_body', id: 'w1' },
+          { kind: 'water_body', id: 'w2' },
+        ],
+      });
+      const row = (id: string, name: string) => ({ ...lake, kind: 'water_body', id, name });
+      fakes.queries.set('search:resolveRecents', [
+        { ...row('w1', 'Mascoma Lake'), waterBodyId: 'w1' },
+        { ...row('w2', 'Lake Sunapee'), waterBodyId: 'w2' },
+      ]);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      return { box, press: (key: string) => fireEvent.keyDown(box, { key }) };
+    };
+    const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+    // One letter asks nothing, so the recents stay up under it, once the field has rested.
+    const typeOne = async (box: HTMLElement) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        fireEvent.input(box, { target: { value: 's' }, inputType: 'insertText' });
+        act(() => void vi.advanceTimersByTime(1_000));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(screen.getByText('Recent')).toBeInTheDocument();
+    };
+
+    it('Enter and the arrows do nothing in the field with one letter typed', async () => {
+      const { box, press } = await open();
+      await typeOne(box);
+      press('Enter');
+      press('ArrowDown');
+      expect(highlighted()).toHaveTextContent('Mascoma Lake');
+      press('Enter');
+      expect(fakes.push).not.toHaveBeenCalled();
+      expect(useChromeStore.getState().overlay).toBe('search');
+    });
+
+    it('a press on a row still opens it with one letter typed', async () => {
+      const { box } = await open();
+      await typeOne(box);
+      fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    });
+
+    it('Enter in the empty field opens the lit one, and the arrows move it', async () => {
+      const { press } = await open();
+      press('ArrowDown');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
+      press('Enter');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    });
+  });
+
   it('prompts for a name when there are no recents yet', async () => {
     act(() => useChromeStore.getState().setOverlay('search'));
     render(<GlobalSearch />);
