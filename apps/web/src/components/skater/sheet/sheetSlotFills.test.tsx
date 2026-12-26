@@ -527,6 +527,45 @@ describe('GPX import (flag on)', () => {
   });
 });
 
+describe('the GPX import across two Reports', () => {
+  // One Report's import stands where the other's did: the sheet draws the same control for both.
+  const control = (id: string) => <GpxImport reportId={id} onImported={vi.fn()} />;
+
+  it('keeps a refusal with the Report whose file it was', async () => {
+    vi.useRealTimers();
+    setSheet(openPostSheet('page', {}, Date.now(), mint));
+    const { rerender } = render(control('one'));
+    fireEvent.change(screen.getByLabelText('A GPX file'), {
+      target: { files: [new File(['<html/>'], 'x.gpx')] },
+    });
+    const words = "That file isn't a GPX track with times in it.";
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    rerender(control('two'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(control('one'));
+    expect(screen.getByRole('alert')).toHaveTextContent(words);
+  });
+
+  it('keeps the reading with its Report, and its answer lands there', async () => {
+    vi.useRealTimers();
+    setSheet(openPostSheet('page', {}, Date.now(), mint));
+    let refuse: (e: unknown) => void = () => {};
+    const ingest = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
+    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
+    const { rerender } = render(control('one'));
+    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
+    await waitFor(() => expect(ingest).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
+    rerender(control('two'));
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    await act(async () => refuse(new ConvexError('That skate is in the future.')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    rerender(control('one'));
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+  });
+});
+
 describe('the GPX import as one row', () => {
   it('takes a file dropped on its words, and says a refusal under them', () => {
     const onFile = vi.fn();

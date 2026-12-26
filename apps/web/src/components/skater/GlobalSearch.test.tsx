@@ -197,6 +197,100 @@ describe('GlobalSearch', () => {
     expect(screen.queryByText(/No lakes, bays/)).toBeNull();
   });
 
+  it.each(['bar', 'phone'] as const)(
+    'Enter opens nothing from the last results, then opens the new ones (%s)',
+    async (layout) => {
+      const sunapee = { ...lake, _id: 'w2', waterBodyId: 'w2', name: 'Lake Sunapee' };
+      let answered = false;
+      fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+        args.query === 'mas' ? [lake] : answered ? [sunapee] : undefined,
+      );
+      fakes.queries.set('profiles:searchProfiles', []);
+      fakes.queries.set('reports:recentCardsForBodies', []);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      const { rerender } = render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      const enter = () => fireEvent.keyDown(box, { key: 'Enter' });
+      const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+      fireEvent.change(box, { target: { value: 'mas' } });
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+
+      // Typed, and not asked yet.
+      fireEvent.change(box, { target: { value: 'sunap' } });
+      enter();
+      // Asked, and not answered yet: the last results are still up.
+      await waitFor(() =>
+        expect(fakes.calls.some((c) => (c.args as { query?: string }).query === 'sunap')).toBe(
+          true,
+        ),
+      );
+      expect(highlighted()).toHaveTextContent('Mascoma Lake');
+      enter();
+      expect(fakes.push).not.toHaveBeenCalled();
+      expect(useChromeStore.getState().overlay).toBe('search');
+
+      answered = true;
+      rerender(<GlobalSearch layout={layout} />);
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
+      enter();
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    },
+  );
+
+  it.each(['bar', 'phone'] as const)(
+    'an arrow pressed over the last results lights nothing in the new ones (%s)',
+    async (layout) => {
+      const named = (id: string, name: string) => ({ ...lake, _id: id, waterBodyId: id, name });
+      const before = [named('w1', 'Mascoma Lake'), named('w2', 'Mascuppic Lake')];
+      const after = [named('w3', 'Mascot Pond'), named('w4', 'Mascot Lake')];
+      let answered = false;
+      fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+        args.query === 'mas' ? before : answered ? after : undefined,
+      );
+      fakes.queries.set('profiles:searchProfiles', []);
+      fakes.queries.set('reports:recentCardsForBodies', []);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      const { rerender } = render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      // Typed, as the field tells it from an autofill: that is what puts the light back on row one.
+      const type = (value: string) =>
+        fireEvent.input(box, { target: { value }, inputType: 'insertText' });
+      const press = (key: string) => fireEvent.keyDown(box, { key });
+      const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+      type('mas');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      press('ArrowDown');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascuppic Lake'));
+
+      // Typing on starts again at the first row, and an arrow doesn't leave it for one of the old.
+      type('masco');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      press('ArrowDown');
+      press('ArrowUp');
+      press('ArrowDown');
+      answered = true;
+      rerender(<GlobalSearch layout={layout} />);
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascot Pond'));
+      press('Enter');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w3');
+    },
+  );
+
+  it('Enter opens nothing from results the field was just emptied of', async () => {
+    fakes.queries.set('waterBodies:searchByName', [lake]);
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    act(() => useChromeStore.getState().setOverlay('search'));
+    render(<GlobalSearch />);
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'mas' } });
+    await screen.findByText('Lakes');
+    fireEvent.change(box, { target: { value: '' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(fakes.push).not.toHaveBeenCalled();
+    expect(useChromeStore.getState().overlay).toBe('search');
+  });
+
   it('shows the recents with no query, resolved in one read', async () => {
     useSearchStore.setState({
       owner: 'user_1',
@@ -251,6 +345,66 @@ describe('GlobalSearch', () => {
       result_kind: 'sub_area',
       rank: 2,
       query_length_bucket: 'recent',
+    });
+  });
+
+  describe.each(['bar', 'phone'] as const)('over the recents (%s)', (layout) => {
+    const open = async () => {
+      useSearchStore.setState({
+        owner: 'user_1',
+        recents: [
+          { kind: 'water_body', id: 'w1' },
+          { kind: 'water_body', id: 'w2' },
+        ],
+      });
+      const row = (id: string, name: string) => ({ ...lake, kind: 'water_body', id, name });
+      fakes.queries.set('search:resolveRecents', [
+        { ...row('w1', 'Mascoma Lake'), waterBodyId: 'w1' },
+        { ...row('w2', 'Lake Sunapee'), waterBodyId: 'w2' },
+      ]);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      return { box, press: (key: string) => fireEvent.keyDown(box, { key }) };
+    };
+    const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+    // One letter asks nothing, so the recents stay up under it, once the field has rested.
+    const typeOne = async (box: HTMLElement) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        fireEvent.input(box, { target: { value: 's' }, inputType: 'insertText' });
+        act(() => void vi.advanceTimersByTime(1_000));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(screen.getByText('Recent')).toBeInTheDocument();
+    };
+
+    it('Enter and the arrows do nothing in the field with one letter typed', async () => {
+      const { box, press } = await open();
+      await typeOne(box);
+      press('Enter');
+      press('ArrowDown');
+      expect(highlighted()).toHaveTextContent('Mascoma Lake');
+      press('Enter');
+      expect(fakes.push).not.toHaveBeenCalled();
+      expect(useChromeStore.getState().overlay).toBe('search');
+    });
+
+    it('a press on a row still opens it with one letter typed', async () => {
+      const { box } = await open();
+      await typeOne(box);
+      fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    });
+
+    it('Enter in the empty field opens the lit one, and the arrows move it', async () => {
+      const { press } = await open();
+      press('ArrowDown');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Lake Sunapee'));
+      press('Enter');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
     });
   });
 

@@ -69,9 +69,10 @@ export function linkifyAttribution(text: string): ReactNode[] {
 
 /**
  * A typed address with the provider's suggestions under it (7.18): the primary way to set a home
- * or a traveling base. A combobox — ↑↓ move through the suggestions, Enter takes the lit one, Esc
- * closes the list — and the provider's attribution sits under the suggestions wherever they show.
- * What's typed is someone's address: `ph-no-capture`, never in the URL, never in an event.
+ * or a traveling base. A combobox — ↑↓ move through the suggestions and Enter takes the lit one, both
+ * only once they are for what's typed; Esc closes the list — and the provider's attribution sits
+ * under the suggestions wherever they show. What's typed is someone's address: `ph-no-capture`,
+ * never in the URL, never in an event.
  */
 export function AddressField({
   label,
@@ -100,6 +101,9 @@ export function AddressField({
   const pressingList = useRef(false);
   const suggestions = lookup.state === 'ok' || lookup.state === 'loading' ? lookup.suggestions : [];
   const open = !closed && suggestions.length > 0;
+  // The list is an earlier address's until the field's own answer lands: it stays to be read and
+  // pressed, and the keyboard takes nothing from it.
+  const stale = lookup.state === 'loading';
   useEffect(() => onOpenChange?.(open), [open, onOpenChange]);
   const attribution =
     lookup.state === 'ok'
@@ -139,12 +143,14 @@ export function AddressField({
         return;
       }
       event.preventDefault();
+      if (stale) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
       setLit((at) => (at + step + suggestions.length) % suggestions.length);
       return;
     }
     if (event.key === 'Enter' && open) {
       event.preventDefault();
+      if (stale) return;
       const chosen = suggestions[lit];
       if (chosen) pick(chosen);
     }

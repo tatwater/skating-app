@@ -33,8 +33,11 @@ vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture })
 vi.mock('convex/react', () => ({
   // Signed in: the gated reads (B07-2) ask at once.
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
-  useQuery: (ref: unknown, args: unknown) =>
-    args === 'skip' ? undefined : h.queries.get(getFunctionName(ref as never)),
+  useQuery: (ref: unknown, args: unknown) => {
+    if (args === 'skip') return undefined;
+    const answer = h.queries.get(getFunctionName(ref as never));
+    return typeof answer === 'function' ? answer(args) : answer;
+  },
 }));
 
 const NH = 'America/New_York';
@@ -404,6 +407,91 @@ describe('LakeNameSearch — the keyboard path', () => {
     await screen.findByRole('button', { name: /Mascoma North/ });
     await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowDown}{Enter}');
     expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+  });
+
+  describe('while the results are for what was typed before', () => {
+    const hit = (id: string, name: string) => ({
+      kind: 'body',
+      _id: id,
+      waterBodyId: id,
+      name,
+      type: 'lake',
+      states: ['NH'],
+    });
+    const box = () => screen.getByRole('searchbox', { name: 'Find a lake by name' });
+    const type = (value: string) => fireEvent.change(box(), { target: { value } });
+    const press = (key: string) => fireEvent.keyDown(box(), { key });
+    const rest = () => act(() => vi.advanceTimersByTime(NAME_SEARCH_DEBOUNCE_MS));
+    /** What the server has answered so far, by query. */
+    let answers: Record<string, unknown[]>;
+    const onPick = vi.fn();
+    /** The field with *masc* typed and its two lakes under it. */
+    const found = () => {
+      render(<LakeNameSearch onPick={onPick} />);
+      type('masc');
+      rest();
+      expect(screen.getAllByRole('button')).toHaveLength(2);
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onPick.mockReset();
+      answers = { masc: [hit('b1', 'Mascoma Lake'), hit('b2', 'Mascot Pond')] };
+      h.queries.set('waterBodies:searchByName', (args: { query: string }) => answers[args.query]);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('Enter picks nothing until the new ones are up, then picks from those', () => {
+      found();
+      type('sunapee');
+      press('Enter');
+      expect(onPick).not.toHaveBeenCalled();
+      // Asked for, and not answered yet.
+      rest();
+      press('Enter');
+      expect(onPick).not.toHaveBeenCalled();
+      answers.sunapee = [hit('b3', 'Lake Sunapee')];
+      type('sunapee ');
+      rest();
+      press('Enter');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b3', name: 'Lake Sunapee' });
+    });
+
+    it('Enter picks nothing from a field just emptied, or cut to a letter', () => {
+      found();
+      type('m');
+      press('Enter');
+      type('');
+      press('Enter');
+      expect(onPick).not.toHaveBeenCalled();
+    });
+
+    it('arrows don’t choose a place in a list that’s about to go', () => {
+      found();
+      answers.masco = [hit('b1', 'Mascoma Lake'), hit('b4', 'Mascoutah Pond')];
+      type('masco');
+      press('ArrowDown');
+      rest();
+      press('Enter');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+    });
+
+    it('a lake tabbed to isn’t picked from the keyboard either, and one pressed on still is', () => {
+      found();
+      type('sunapee');
+      const row = screen.getByRole('button', { name: /Mascot Pond/ });
+      // The click a browser makes of Enter or Space on a button counts no presses.
+      fireEvent.click(row, { detail: 0 });
+      expect(onPick).not.toHaveBeenCalled();
+      fireEvent.click(row, { detail: 1 });
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b2', name: 'Mascot Pond' });
+    });
+
+    it('a space at the end asks for nothing new, so Enter still picks', () => {
+      found();
+      type('masc ');
+      press('Enter');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
+    });
   });
 
   it('says when nothing matches', async () => {

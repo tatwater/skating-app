@@ -7,6 +7,7 @@ import { type ReactNode, useRef } from 'react';
 import { cn } from '@/lib/utils';
 
 import { Dialog, DialogContent, DialogTitle } from '../../kit/dialog';
+import { holdKeys } from '../../kit/search-parts';
 import {
   EmptyNote,
   type GlobalSearchViewProps,
@@ -32,6 +33,7 @@ export function PhoneSearchView({
   onQueryChange,
   groups,
   loading = false,
+  keysHeld = false,
   noResultsFor = null,
   onPick,
   container,
@@ -98,6 +100,7 @@ export function PhoneSearchView({
               </IconButton>
               <Autocomplete.Input
                 ref={inputRef}
+                onKeyDown={holdKeys(keysHeld)}
                 aria-label={SEARCH_LABEL}
                 placeholder={SEARCH_LABEL}
                 className="ph-no-capture h-full min-w-0 flex-1 bg-transparent p-0 text-[1rem] leading-none text-fg caret-fg outline-none placeholder:text-fg3"

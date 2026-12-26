@@ -1151,7 +1151,6 @@ one directory behind an interface any watch maker can use.
 
 #### Owed
 - B09-5 (the Garmin adapter, #324) released to production and switched on, then the first real sign-in, skate and disconnect; dev can't sign in to Garmin → [plan §25](./phases/B09-garmin-connection.md), `docs/deployment-and-release.md` *Switching Garmin on*
-- Strava's webhook given a new secret and address on production, then the old path form taken out of its route → [`backlog/partnerships.md`](./backlog/partnerships.md) *Giving Strava a new secret and address*
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
 - B09-2 (the invitation, the device credit and the marks, D496–D499; #318) merged and switched off: one invitation, its evening reminder and its push seen to arrive for a real held skate, on production once Garmin is on → [plan §21](./phases/B09-garmin-connection.md)
 - B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row; #319) merged and switched off: walked by eye against a real maker sign-in, on production once Garmin is on → [plan §22](./phases/B09-garmin-connection.md)

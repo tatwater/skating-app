@@ -131,6 +131,13 @@ function longDay(ms: number, timeZone: string): string {
   }).format(ms);
 }
 
+/** Where one Report's import stands: a file being read, and why the last one didn't land. */
+interface GpxRun {
+  busy: boolean;
+  error: string | null;
+}
+const NO_RUN: GpxRun = { busy: false, error: null };
+
 /**
  * The `gpxImport` slot (5.2, flag `gpx-import`): choose or drop a GPX file → parsed and thinned on
  * this device (`planGpxFile`) → `gpsActivities.ingestTrack({ provider: 'gpx' })`, which resolves the
@@ -148,18 +155,21 @@ export function GpxImport({
   const convex = useConvex();
   const ingest = useMutation(api.gpsActivities.ingestTrack);
   const { capture } = useAnalytics();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Kept by Report: the sheet draws this one control for whichever Report is up, and a file being
+  // read, or refused, is the Report's it was chosen on.
+  const [runs, setRuns] = useState<Readonly<Record<string, GpxRun>>>({});
+  const { busy, error } = runs[reportId] ?? NO_RUN;
 
   const run = async (file: File | undefined) => {
     if (file === undefined) return;
-    setError(null);
-    setBusy(true);
+    const note = (next: Partial<GpxRun>) =>
+      setRuns((all) => ({ ...all, [reportId]: { ...(all[reportId] ?? NO_RUN), ...next } }));
+    note({ busy: true, error: null });
     capture('gpx_import_started');
     try {
       const plan: GpxIngestPlan = await planGpxFile(file, reportId);
       if (!plan.ok) {
-        setError(plan.message);
+        note({ error: plan.message });
         return;
       }
       const activityId = await ingest({
@@ -174,7 +184,7 @@ export function GpxImport({
       const report = getSheet()?.reports.find((r) => r.id === reportId);
       const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
       if (refused !== null) {
-        setError(refused);
+        note({ error: refused });
         return;
       }
       // The points with their times stay in this tab: the server keeps the line, not the minutes,
@@ -184,9 +194,9 @@ export function GpxImport({
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
       onImported();
     } catch (e) {
-      setError(ingestMessage(e));
+      note({ error: ingestMessage(e) });
     } finally {
-      setBusy(false);
+      note({ busy: false });
     }
   };
 
