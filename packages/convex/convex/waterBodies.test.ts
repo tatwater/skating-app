@@ -15,6 +15,7 @@ import { patchBody } from '../test/bodyFixtures';
 import { bodiesCoveringBox } from '../test/oldNearRead';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { rebuildBodyLibrary } from './lib/bodyLibrary';
 import { bodyWeatherCell } from './lib/sampling';
 import schema from './schema';
 import {
@@ -23,6 +24,7 @@ import {
   MAP_TILE_LIMIT,
   RESOLVE_BUFFER_MAX_M,
   resolveBuffer,
+  searchByNameImpl,
 } from './waterBodies';
 
 /**
@@ -2804,6 +2806,178 @@ describe('waterBodies.searchByName (map search box)', () => {
     for (let i = 0; i < 5; i++) await seedNamed(t, `Mill Pond ${i}`);
     const results = await t.query(api.waterBodies.searchByName, { query: 'mill pond', limit: 2 });
     expect(results.length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('waterBodies.searchByName: dormant namesakes and stray bays never hide an active lake', () => {
+  type T = ReturnType<typeof convexTest>;
+  let made = 0;
+  const DORMANT = { dormant: { since: 1, reason: 'inactive' as const } };
+  /** A body as a deployment holds it: with its library row, which every write of one keeps. */
+  async function lake(
+    t: T,
+    name: string,
+    surfaceAreaSqM: number,
+    extra: Record<string, unknown> = {},
+    library = true,
+  ): Promise<Id<'waterBodies'>> {
+    const externalId = `osm/way/n${made++}`;
+    return t.run(async (ctx) => {
+      const id = await ctx.db.insert('waterBodies', {
+        ...SAMPLE_BODY,
+        name,
+        searchText: name,
+        source: 'osm' as const,
+        externalId,
+        osmId: externalId,
+        surfaceAreaSqM,
+        states: ['MA'],
+        dedupStatus: 'clean' as const,
+        createdAt: 1,
+        ...extra,
+      });
+      if (library) await rebuildBodyLibrary(ctx, id);
+      return id;
+    });
+  }
+  const bay = (t: T, waterBodyId: Id<'waterBodies'>, name: string) =>
+    t.run(async (ctx) => {
+      const drawnBy = await ctx.db.query('profiles').first();
+      if (!drawnBy) throw new Error('seed a moderator first');
+      return ctx.db.insert('waterBodySubAreas', {
+        waterBodyId,
+        name,
+        searchText: name,
+        polygon: SAMPLE_BODY.polygon,
+        bbox: SAMPLE_BODY.bbox,
+        centroid: SAMPLE_BODY.centroid,
+        surfaceAreaSqM: 5_000,
+        displayScore: 1,
+        minVisibleZoom: 10,
+        createdByUserId: drawnBy._id,
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+  const search = (t: T, query: string, limit = 6, bodiesOnly?: boolean) =>
+    t.query(api.waterBodies.searchByName, {
+      query,
+      limit,
+      ...(bodiesOnly !== undefined ? { bodiesOnly } : {}),
+    });
+  const ids = (hits: { _id: string }[]) => hits.map((h) => h._id);
+
+  test.each([undefined, true])(
+    'forty dormant namesakes ahead in the index: the active come first, larger first (bodiesOnly %s)',
+    async (bodiesOnly) => {
+      const t = convexTestWithGeo();
+      for (let i = 0; i < 40; i++) await lake(t, 'Goose Pond', 1_000 + i, DORMANT);
+      const small = await lake(t, 'Goose Pond', 160_000);
+      const large = await lake(t, 'Goose Pond', 1_000_000);
+      const hits = await search(t, 'goose pond', 6, bodiesOnly);
+      expect(ids(hits).slice(0, 2)).toEqual([large, small]);
+      expect(hits).toHaveLength(6);
+      const rest = hits.slice(2);
+      expect(rest.every((h) => h.inactive)).toBe(true);
+      // The dormant ones too, larger first.
+      const areas = rest.map((h) => h.surfaceAreaSqM ?? 0);
+      expect(areas).toEqual([...areas].sort((a, b) => b - a));
+    },
+  );
+
+  test('more active namesakes than rows: the largest are the ones shown', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < 30; i++) await lake(t, 'Great Pond', 1_000 * (i + 1));
+    const largest = await lake(t, 'Great Pond', 34_000_000);
+    const hits = await search(t, 'great pond', 3);
+    expect(ids(hits)[0]).toBe(largest);
+    expect(hits.map((h) => h.surfaceAreaSqM)).toEqual([34_000_000, 30_000, 29_000]);
+  });
+
+  test('bays that only share a word take no row from a lake whose name matches', async () => {
+    const t = convexTestWithGeo();
+    await seedUser(t, 'mod', 'moderator');
+    const parent = await lake(t, 'Stillwater Reservoir', 9_000_000);
+    for (const name of ['Broad Lake', 'Loon Lake', 'Big Burnt Lake']) await bay(t, parent, name);
+    for (let i = 0; i < 4; i++) await lake(t, 'Crystal Lake', 1_000 + i, DORMANT);
+    const active = [
+      await lake(t, 'Crystal Lake', 684_000),
+      await lake(t, 'Crystal Lake', 50_000),
+      await lake(t, 'Crystal Lake', 40_000),
+    ];
+    const hits = await search(t, 'crystal lake');
+    expect(ids(hits).slice(0, 3)).toEqual(active);
+    expect(hits.map((h) => h.name)).toEqual(Array(6).fill('Crystal Lake'));
+  });
+
+  test('a bay whose name matches keeps its share of a page the lakes would fill', async () => {
+    const t = convexTestWithGeo();
+    await seedUser(t, 'mod', 'moderator');
+    const parent = await lake(t, 'Stillwater Reservoir', 9_000_000);
+    const cove = await bay(t, parent, 'Crystal Lake Cove');
+    for (let i = 0; i < 9; i++) await lake(t, 'Crystal Lake', 1_000 + i);
+    const hits = await search(t, 'crystal lake');
+    expect(hits).toHaveLength(6);
+    expect(hits.at(-1)?._id).toBe(cove);
+    expect(ids(await search(t, 'crystal lake', 6, true))).not.toContain(cove);
+  });
+
+  test('an active lake matching in part keeps rows beside dormant exact ones, which keep some too', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < 12; i++) await lake(t, 'Mill Pond', 1_000 + i, DORMANT);
+    const old = await lake(t, 'Old Mill Pond', 90_000);
+    const hits = await search(t, 'mill pond');
+    expect(ids(hits)).toContain(old);
+    expect(hits.filter((h) => h.name === 'Mill Pond' && h.inactive)).toHaveLength(5);
+    // And with active ones to spare, the dormant pond typed exactly is still found.
+    for (let i = 0; i < 12; i++) await lake(t, 'Upper Mill Pond', 2_000 + i);
+    const full = await search(t, 'mill pond');
+    expect(full.filter((h) => h.inactive)).toHaveLength(3);
+    expect(full.filter((h) => !h.inactive)).toHaveLength(3);
+  });
+
+  test('the words typed in another order still match the name', async () => {
+    const t = convexTestWithGeo();
+    await lake(t, 'Morey East Bay', 900_000);
+    const morey = await lake(t, 'Lake Morey', 200_000);
+    expect(ids(await search(t, 'morey lake'))[0]).toBe(morey);
+  });
+
+  test('a stale library row never shows a dormant or removed lake as active', async () => {
+    const t = convexTestWithGeo();
+    const dormant = await lake(t, 'Loon Pond', 80_000);
+    const removed = await lake(t, 'Loon Pond', 90_000);
+    const live = await lake(t, 'Loon Pond', 10_000);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(dormant, DORMANT);
+      await ctx.db.patch(removed, { removedAt: 1 });
+    });
+    const hits = await search(t, 'loon pond');
+    expect(ids(hits)).toEqual([live, dormant]);
+    expect(hits[1]?.inactive).toBe(true);
+  });
+
+  test('an active lake with no library row yet is found through the body index', async () => {
+    const t = convexTestWithGeo();
+    const bare = await lake(t, 'Heron Pond', 10_000, {}, false);
+    expect(ids(await search(t, 'heron pond'))).toEqual([bare]);
+  });
+
+  test('one search reads no more than it says, at the largest page', async () => {
+    const t = convexTestWithGeo();
+    await seedUser(t, 'mod', 'moderator');
+    const parent = await lake(t, 'Long Pond', 9_000_000);
+    for (let i = 0; i < 90; i++) await lake(t, 'Long Pond', 1_000 + i, DORMANT);
+    for (let i = 0; i < 90; i++) await lake(t, 'Long Pond', 5_000 + i);
+    for (let i = 0; i < 90; i++) await bay(t, parent, `Long Pond Cove ${i}`);
+    const read = await t.run(async (ctx) => {
+      const before = (await ctx.meta.getTransactionMetrics()).documentsRead.used;
+      await searchByNameImpl(ctx, { query: 'long pond', limit: 20 });
+      return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
+    });
+    // Bodies, library rows and the bodies they name, survivors, bays and their parents.
+    expect(read).toBeLessThanOrEqual(4 * 20 + 64 + 20 + 8 + 2 * 4 * 20);
+    expect(read).toBeGreaterThan(64);
   });
 });
 
