@@ -237,6 +237,45 @@ describe('GlobalSearch', () => {
     },
   );
 
+  it.each(['bar', 'phone'] as const)(
+    'an arrow pressed over the last results lights nothing in the new ones (%s)',
+    async (layout) => {
+      const named = (id: string, name: string) => ({ ...lake, _id: id, waterBodyId: id, name });
+      const before = [named('w1', 'Mascoma Lake'), named('w2', 'Mascuppic Lake')];
+      const after = [named('w3', 'Mascot Pond'), named('w4', 'Mascot Lake')];
+      let answered = false;
+      fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+        args.query === 'mas' ? before : answered ? after : undefined,
+      );
+      fakes.queries.set('profiles:searchProfiles', []);
+      fakes.queries.set('reports:recentCardsForBodies', []);
+      act(() => useChromeStore.getState().setOverlay('search'));
+      const { rerender } = render(<GlobalSearch layout={layout} />);
+      const box = await screen.findByRole('combobox');
+      // Typed, as the field tells it from an autofill: that is what puts the light back on row one.
+      const type = (value: string) =>
+        fireEvent.input(box, { target: { value }, inputType: 'insertText' });
+      const press = (key: string) => fireEvent.keyDown(box, { key });
+      const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+      type('mas');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      press('ArrowDown');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascuppic Lake'));
+
+      // Typing on starts again at the first row, and an arrow doesn't leave it for one of the old.
+      type('masco');
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+      press('ArrowDown');
+      press('ArrowUp');
+      press('ArrowDown');
+      answered = true;
+      rerender(<GlobalSearch layout={layout} />);
+      await waitFor(() => expect(highlighted()).toHaveTextContent('Mascot Pond'));
+      press('Enter');
+      expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w3');
+    },
+  );
+
   it('Enter opens nothing from results the field was just emptied of', async () => {
     fakes.queries.set('waterBodies:searchByName', [lake]);
     fakes.queries.set('profiles:searchProfiles', []);

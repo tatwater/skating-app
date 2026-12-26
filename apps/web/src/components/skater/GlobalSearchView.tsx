@@ -33,7 +33,7 @@ export interface GlobalSearchViewProps {
   groups: readonly SearchGroup[];
   /** A search is in flight; earlier results stay up meanwhile. */
   loading?: boolean;
-  /** The groups answer something typed before: Enter waits for the query's own (`holdEnter`). */
+  /** The groups answer something typed before: the keyboard picks none of them (`holdKeys`). */
   stale?: boolean;
   /** The query came back empty: the "click it on the map" note, naming what was typed. */
   noResultsFor?: string | null;
@@ -45,13 +45,16 @@ export interface GlobalSearchViewProps {
 
 export const SEARCH_LABEL = 'Search lakes, bays, and skaters';
 
+const PICK_KEYS = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
+
 /**
- * Enter opens the lit row, which while the search catches up with the field is one from before: it
- * waits, so a fast typist never lands on a lake they didn't look for. A press on a row still opens it.
+ * While the search catches up with the field, the rows up are from before, and Enter and the arrows
+ * do nothing: a fast typist never lands on a lake they didn't look for, and a row lit among the old
+ * ones doesn't pass its place to a new one. A press on a row still opens it.
  */
-export function holdEnter(stale: boolean) {
+export function holdKeys(stale: boolean) {
   return (event: KeyboardEvent<HTMLInputElement> & { preventBaseUIHandler?: () => void }) => {
-    if (!stale || event.key !== 'Enter') return;
+    if (!stale || !PICK_KEYS.has(event.key)) return;
     event.preventDefault();
     event.preventBaseUIHandler?.();
   };
@@ -217,7 +220,7 @@ function SearchField({
       />
       <Autocomplete.Input
         ref={inputRef}
-        onKeyDown={holdEnter(stale)}
+        onKeyDown={holdKeys(stale)}
         aria-label={SEARCH_LABEL}
         placeholder={SEARCH_LABEL}
         className="ph-no-capture min-w-0 flex-1 bg-transparent p-0 text-assist leading-none text-fg caret-fg outline-none placeholder:text-fg3"

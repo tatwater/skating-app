@@ -297,14 +297,16 @@ describe('opening', () => {
     expect(h.openWebDoor).not.toHaveBeenCalled();
   });
 
-  it('forgets what was typed in the lake search when it closes, over a kept draft too', async () => {
+  it('is made afresh when it is opened again on the same draft, so nothing typed in a field carries over', async () => {
     const router = renderAt('/?post=new');
     const field = () => screen.findByRole('textbox', { name: 'Find a lake by name' });
     fireEvent.change(await field(), { target: { value: 'masc' } });
+    const draft = screen.getByTestId('sheet').dataset.draft;
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
     await act(() => router.navigate({ to: '/', search: { post: 'new' } } as never));
     expect(await field()).toHaveValue('');
+    expect(screen.getByTestId('sheet').dataset.draft).toBe(draft);
   });
 
   it('sits in the window it shares with the hazard sheet, over the top bar', async () => {
