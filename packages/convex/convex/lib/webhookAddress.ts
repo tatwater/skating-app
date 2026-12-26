@@ -6,12 +6,11 @@
  *
  * Nothing here logs the secret or the address, but **Convex's own log names the whole path** of an
  * HTTP action beside each line it logs (seen on a local backend, 2026-12-22), and never the query
- * string. So a secret goes in the query where the service's form takes one, and whoever reads the
- * log of a route that keeps its secret in the path is reading the secret too.
+ * string. So a secret goes in the query, never in the path.
  */
 
 /**
- * What a usable secret looks like: URL-safe, so it sits in the path as it is, and long enough that
+ * What a usable secret looks like: URL-safe, so it sits in the address as it is, and long enough that
  * guessing it is hopeless (`openssl rand -hex 32` makes 64 characters). Anything else reads as unset.
  */
 const SECRET_SHAPE = /^[A-Za-z0-9_-]{32,128}$/;
@@ -34,16 +33,6 @@ export async function sameSecret(given: string, secret: string): Promise<boolean
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= (a[i] as number) ^ (b[i] as number);
   return diff === 0;
-}
-
-/** Whether the address is `prefix` followed by exactly `secret`; never, with no usable secret. */
-export async function pathCarries(
-  url: URL,
-  prefix: string,
-  secret: string | null,
-): Promise<boolean> {
-  if (secret === null || !url.pathname.startsWith(prefix)) return false;
-  return await sameSecret(url.pathname.slice(prefix.length), secret);
 }
 
 /** Whether the address is exactly `path` with `secret` as its `key`; never, with no usable secret. */

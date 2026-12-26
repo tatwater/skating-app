@@ -133,7 +133,7 @@ const RULES: Readonly<Record<string, Rule>> = {
       'second disconnect finds none.',
     by: 'scheduleLetGo',
   },
-  'http.ts#POST STRAVA_WEBHOOK_PREFIX': {
+  'http.ts#POST STRAVA_WEBHOOK_PATH': {
     bounded:
       'Strava’s deauthorization webhook (D487), at an address carrying its secret: one check per ' +
       'connection per hour (three token refreshes at most), and none for an athlete we hold no ' +
