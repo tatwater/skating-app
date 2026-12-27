@@ -299,7 +299,7 @@ async function main(): Promise<void> {
   if (!noTrails) {
     const { graph, refusedLines: refusedTrailLines } = await buildTrails(selected, refresh);
     const unpairedPutIns = pairing.putIns
-      .filter((p) => !p.parkingExternalId)
+      .filter((p) => !p.parkingExternalId && !p.refused)
       .map((p) => ({ externalId: p.externalId, point: p.point }));
     const unpairedLots = pairing.parking
       .filter((p) => !p.paired)

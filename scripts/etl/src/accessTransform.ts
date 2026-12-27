@@ -35,6 +35,9 @@ import {
 } from '@skating/core';
 import type { Feature, Geometry, MultiPolygon, Point, Polygon } from 'geojson';
 
+/** Why a candidate is no launch: nobody may use it, or it is the water itself. */
+export type LaunchRefusal = 'closed' | 'water';
+
 /** What an extracted OSM feature turned out to be. */
 export type AccessFeatureKind = 'put_in' | 'parking' | 'toilets';
 
@@ -47,6 +50,10 @@ export interface AccessFeature {
   name?: string;
   /** A launch you can put a boat down. Promotes the paired lot's `boat_ramp` amenity. */
   isSlipway: boolean;
+  /** A pier or beach as it is drawn: each part's outer ring, thinned ({@link drawnShape}). */
+  shape?: number[][][];
+  /** Why this is no launch, by its own tags ({@link refusalOf}). Kept so the loader can undo one. */
+  refused?: LaunchRefusal;
   capacity?: number;
   fee?: boolean;
 }
@@ -121,6 +128,52 @@ export function accessFeaturePoint(geometry: Geometry | null): LatLng | null {
   return null;
 }
 
+/** `access` values that shut a launch to everyone but its owner. */
+const PRIVATE_ACCESS_VALUES = new Set(['private', 'no']);
+
+/** `landuse` values that are the water itself. */
+const WATER_LANDUSE_VALUES = new Set(['basin', 'reservoir']);
+
+/**
+ * Why a put-in candidate is no launch, by its own tags, or `undefined`.
+ *
+ * **Private or closed** sends somebody onto a dock that isn't theirs. **The water itself**, tagged as a
+ * place to fish, has its middle for a point: Lewiston Reservoir's launch stood 3,600 ft from any shore.
+ */
+function refusalOf(props: OsmAccessProperties): LaunchRefusal | undefined {
+  if (typeof props.access === 'string' && PRIVATE_ACCESS_VALUES.has(props.access)) return 'closed';
+  if (tagIs(props, 'natural', 'water')) return 'water';
+  if (typeof props.landuse === 'string' && WATER_LANDUSE_VALUES.has(props.landuse)) return 'water';
+  return undefined;
+}
+
+/** The most corners a launch's shape carries to the loader. */
+export const MAX_SHAPE_CORNERS = 300;
+
+/**
+ * A drawn launch's outline for the loader, which alone can say whether it reaches our shore: each
+ * part's outer ring, thinned evenly past {@link MAX_SHAPE_CORNERS} and still closed.
+ *
+ * A pier, a beach or a ramp is a thing people walk along. `leisure=fishing` is an *area* people fish
+ * from, water and woods included, so its outline says nothing about where to get on: none is sent.
+ */
+function drawnShape(
+  geometry: Geometry | null,
+  props: OsmAccessProperties,
+): number[][][] | undefined {
+  if (geometry?.type !== 'Polygon' && geometry?.type !== 'MultiPolygon') return undefined;
+  if (tagIs(props, 'leisure', 'fishing')) return undefined;
+  const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+  const rings = parts.flatMap((part) => (part[0] && part[0].length >= 4 ? [part[0]] : []));
+  const corners = rings.reduce((n, ring) => n + ring.length, 0);
+  const step = Math.ceil(corners / MAX_SHAPE_CORNERS);
+  const kept = rings.flatMap((ring) => {
+    const open = ring.slice(0, -1).filter((_, i) => i % step === 0);
+    return open.length >= 3 ? [[...open, open[0] as number[]]] : [];
+  });
+  return kept.length > 0 ? kept : undefined;
+}
+
 /** OSM `capacity` as a count, or nothing. Never inferred from a lot's area — that is a guess. */
 function parseCapacity(raw: unknown): number | undefined {
   if (typeof raw !== 'string') return undefined;
@@ -178,12 +231,16 @@ export function parseAccessFeature(feature: OsmAccessFeature): AccessFeature | n
   }
 
   if (PUT_IN_TAGS.some(([k, val]) => tagIs(props, k, val))) {
+    const refused = refusalOf(props);
+    const shape = refused === undefined ? drawnShape(feature.geometry, props) : undefined;
     return {
       kind: 'put_in',
       externalId,
       point,
       name,
       isSlipway: SLIPWAY_TAGS.some(([k, val]) => tagIs(props, k, val)),
+      ...(shape === undefined ? {} : { shape }),
+      ...(refused === undefined ? {} : { refused }),
     };
   }
 
@@ -232,6 +289,13 @@ export interface PutInRecord {
    * the map can show rather than of this pass.
    */
   approachPath?: LatLng[];
+  /** A pier or beach as it is drawn, for the loader to see whether it reaches the shore. */
+  shape?: number[][][];
+  /**
+   * It is no launch: the loader stores nothing for it and takes off one an earlier load stored. It
+   * carries no lot, so it neither rescues one from the water gate nor spends a route.
+   */
+  refused?: LaunchRefusal;
 }
 
 /** What the pairing produced, plus the counters the run row reports. */
@@ -241,6 +305,8 @@ export interface AccessPairing {
   stats: {
     putInsWithParking: number;
     putInsWithoutParking: number;
+    /** Candidates that are no launch by their own tags, sent only so an old one is taken off. */
+    putInsRefused: number;
     parkingWithoutPutIn: number;
     toiletsMatched: number;
     toiletsOrphaned: number;
@@ -269,7 +335,7 @@ export function applyTrailPairings(
   const newlyPaired = new Set<string>();
 
   const putIns = pairing.putIns.map((putIn) => {
-    if (putIn.parkingExternalId) return putIn;
+    if (putIn.parkingExternalId || putIn.refused) return putIn;
     const parkingExternalId = lotFor.get(putIn.externalId);
     if (!parkingExternalId) return putIn;
     newlyPaired.add(parkingExternalId);
@@ -286,7 +352,7 @@ export function applyTrailPairings(
     stats: {
       ...pairing.stats,
       putInsWithParking: putIns.filter((p) => p.parkingExternalId).length,
-      putInsWithoutParking: putIns.filter((p) => !p.parkingExternalId).length,
+      putInsWithoutParking: putIns.filter((p) => !p.parkingExternalId && !p.refused).length,
       parkingWithoutPutIn: parking.filter((p) => !p.paired).length,
     },
   };
@@ -345,17 +411,18 @@ export function pairAccessFeatures(
 
   const pairedParking = new Set<string>();
   const putIns: PutInRecord[] = putInFeatures.map((candidate) => {
-    const lot = nearestWithin(candidate.point, parkingFeatures, parkingRadiusM);
-    if (!lot)
-      return { externalId: candidate.externalId, point: candidate.point, name: candidate.name };
-    pairedParking.add(lot.externalId);
-    if (candidate.isSlipway) amenitiesByParking.get(lot.externalId)?.add('boat_ramp');
-    return {
+    const launch = {
       externalId: candidate.externalId,
       point: candidate.point,
       name: candidate.name,
-      parkingExternalId: lot.externalId,
+      ...(candidate.shape === undefined ? {} : { shape: candidate.shape }),
     };
+    if (candidate.refused) return { ...launch, refused: candidate.refused };
+    const lot = nearestWithin(candidate.point, parkingFeatures, parkingRadiusM);
+    if (!lot) return launch;
+    pairedParking.add(lot.externalId);
+    if (candidate.isSlipway) amenitiesByParking.get(lot.externalId)?.add('boat_ramp');
+    return { ...launch, parkingExternalId: lot.externalId };
   });
 
   const parking: ParkingRecord[] = parkingFeatures.map((lot) => ({
@@ -375,8 +442,9 @@ export function pairAccessFeatures(
     putIns,
     stats: {
       putInsWithParking: putIns.filter((p) => p.parkingExternalId).length,
-      putInsWithoutParking: putIns.filter((p) => !p.parkingExternalId).length,
+      putInsWithoutParking: putIns.filter((p) => !p.parkingExternalId && !p.refused).length,
       parkingWithoutPutIn: parkingFeatures.length - pairedParking.size,
+      putInsRefused: putIns.filter((p) => p.refused).length,
       toiletsMatched,
       toiletsOrphaned: toiletFeatures.length - toiletsMatched,
     },

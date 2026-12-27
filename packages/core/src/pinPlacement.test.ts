@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { OPERATOR_PUT_IN_SNAP_MAX_M } from './access';
+import { OPERATOR_PUT_IN_SNAP_MAX_M, PUTIN_SHORE_RADIUS_M } from './access';
 import {
   distanceToPolygonMeters,
   distanceToShorelineMeters,
@@ -15,7 +15,7 @@ import {
   meetsBody,
 } from './hazardGeometry';
 import { hazardDraftToFeatureCollection } from './hazardLayer';
-import { hazardOnWater, putInOnShore, spotOnWater } from './pinPlacement';
+import { hazardOnWater, importedLaunchOnLake, putInOnShore, spotOnWater } from './pinPlacement';
 
 const LAT = 43.6;
 const LNG = -72.1;
@@ -238,6 +238,87 @@ describe('a put-in on its shore', () => {
             return;
           }
           expect(distanceToShorelineMeters(shore, LAKE)).toBeLessThanOrEqual(1);
+        },
+      ),
+    );
+  });
+});
+
+describe('a launch from a map we import', () => {
+  const drawn = (w: number, s: number, e: number, n: number): Polygon => ({
+    type: 'Polygon',
+    coordinates: [box(w, s, e, n)],
+  });
+  const off = (got: { lat: number; lng: number } | null, east: number, north: number) =>
+    haversineMeters(got as never, at(east, north));
+
+  it('comes to the shore from the middle of a beach', () => {
+    expect(
+      off(importedLaunchOnLake(at(-28, 300), LAKE, drawn(-56, 250, 0, 350)), 0, 300),
+    ).toBeLessThan(0.5);
+  });
+
+  it('stays out on a pier people walk down, however long', () => {
+    const coord = at(120, 300);
+    expect(importedLaunchOnLake(coord, LAKE, drawn(-5, 297, 245, 303))).toBe(coord);
+    // Only its wide end drawn, the walkway to it left out; and one out from an island.
+    expect(importedLaunchOnLake(coord, LAKE, drawn(PUTIN_SHORE_RADIUS_M - 1, 297, 245, 303))).toBe(
+      coord,
+    );
+    const fromIsland = at(350, 500);
+    expect(importedLaunchOnLake(fromIsland, LAKE, drawn(300, 497, 405, 503))).toBe(fromIsland);
+  });
+
+  it('sees a pier whose side, not its corner, meets a point of the shore', () => {
+    // The lake narrows to a spit whose tip is 4 m from the middle of a long dock's side, and
+    // 50 m from its corners.
+    const spit: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [pos(0, 0), pos(1000, 0), pos(1000, 1000), pos(500, 504), pos(0, 1000), pos(0, 0)],
+      ],
+    };
+    const coord = at(500, 480);
+    expect(importedLaunchOnLake(coord, spit, drawn(450, 460, 550, 500))).toBe(coord);
+  });
+
+  it('is nothing on a float no one can walk to', () => {
+    expect(importedLaunchOnLake(at(105, 300), LAKE, drawn(100, 297, 110, 303))).toBeNull();
+    expect(
+      importedLaunchOnLake(at(40, 300), LAKE, drawn(PUTIN_SHORE_RADIUS_M + 2, 297, 48, 303)),
+    ).toBeNull();
+  });
+
+  it('comes in from a dot on the water when the shore is close, and is nothing when it isn’t', () => {
+    expect(off(importedLaunchOnLake(at(PUTIN_SHORE_RADIUS_M - 5, 300), LAKE), 0, 300)).toBeLessThan(
+      0.5,
+    );
+    expect(importedLaunchOnLake(at(PUTIN_SHORE_RADIUS_M + 5, 300), LAKE)).toBeNull();
+  });
+
+  it('isn’t moved when it’s on the shore already, or the lake has none', () => {
+    const there = at(0.5, 300);
+    expect(importedLaunchOnLake(there, LAKE)).toBe(there);
+    expect(importedLaunchOnLake(there, { type: 'Polygon', coordinates: [] })).toBe(there);
+  });
+
+  it('is on the shore, where its shape stands, or nowhere', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -60, max: 1060, noNaN: true }),
+        fc.double({ min: -60, max: 1060, noNaN: true }),
+        fc.option(fc.double({ min: 1, max: 80, noNaN: true })),
+        (east, north, half) => {
+          const coord = at(east, north);
+          const shape =
+            half === null ? undefined : drawn(east - half, north - half, east + half, north + half);
+          const got = importedLaunchOnLake(coord, LAKE, shape);
+          if (got === null) expect(pointInPolygon(coord, LAKE)).toBe(true);
+          else if (got !== coord) {
+            expect(distanceToShorelineMeters(got, LAKE)).toBeLessThanOrEqual(1);
+          } else if (shape === undefined) {
+            expect(distanceToShorelineMeters(coord, LAKE)).toBeLessThanOrEqual(1);
+          }
         },
       ),
     );

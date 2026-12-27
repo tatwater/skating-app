@@ -36,6 +36,7 @@ import {
   externalIdFits,
   HIKE_IN_ASSERT_M,
   haversineMeters,
+  importedLaunchOnLake,
   isAccessCondition,
   isMinor,
   type LatLng,
@@ -107,6 +108,53 @@ export const IMPORT_SUPPRESS_METERS = 150;
 
 /** Removed lots an import batch reads, at most, to hold back a new lot at one's spot. */
 export const REMOVED_LOTS_SCANNED = 500;
+
+/** Access alerts read on a body, at most, to see whether one is about a launch being removed. */
+const REMOVAL_ALERTS_READ = 100;
+
+/**
+ * Take an imported launch off the map because the import now says it isn't one, or say why it stays.
+ *
+ * **The row is deleted, never hidden**: a hidden coordinate suppresses everything within
+ * {@link IMPORT_SUPPRESS_METERS} of it, so hiding somebody's dock would take the town ramp beside it
+ * too. It stays only where a person has made something of it — an operator's own row, a posted rule or
+ * an approach they set, a photo, a report that names it, an access alert — and that is counted and
+ * named, for someone to look at.
+ */
+async function removeImportedLaunch(
+  ctx: MutationCtx,
+  row: Doc<'putIns'>,
+): Promise<{ held: string | null }> {
+  if (row.source !== 'osm') return { held: 'an operator owns it' };
+  if (row.postedAccess !== undefined || row.approachKindOverride !== undefined) {
+    return { held: 'an operator set a rule or an approach on it' };
+  }
+  const photo = await ctx.db
+    .query('accessPhotos')
+    .withIndex('by_put_in', (q) => q.eq('putInId', row._id))
+    .first();
+  if (photo !== null) return { held: 'someone added a photo of it' };
+  const report = await ctx.db
+    .query('reports')
+    .withIndex('by_put_in', (q) => q.eq('putInId', row._id))
+    .first();
+  if (report !== null) return { held: 'a report names it' };
+  const alerts = await ctx.db
+    .query('accessAlerts')
+    .withIndex('by_water_body_status_kind_expires_at', (q) => q.eq('waterBodyId', row.waterBodyId))
+    .take(REMOVAL_ALERTS_READ + 1);
+  if (alerts.length > REMOVAL_ALERTS_READ || alerts.some((a) => a.putInId === row._id)) {
+    return { held: 'an access alert is, or may be, about it' };
+  }
+  await ctx.db.delete(row._id);
+  return { held: null };
+}
+
+/** What an import says of a candidate that is no launch, for the run's notes. */
+const REFUSED_WORDS = {
+  closed: 'OpenStreetMap marks it private or closed',
+  water: 'it is the lake itself, tagged as a place to fish',
+} as const;
 
 /** The bodies a coordinate is close enough to, nearest first. Shared by both import lanes. */
 async function bodiesWithin(
@@ -494,6 +542,10 @@ export const matchAndImportParking = internalMutation({
  * `noBodyNearby` means the corpus has nothing here — a coastal slipway, a river landing, a pond below
  * the A07a admission floor — and is a scope boundary rather than a fault. `moderatorSuppressed` means we
  * found the body and declined to write, which is the only one worth a human's attention.
+ *
+ * **A launch stands where people get on** (D509, `importedLaunchOnLake`): on the shore, or on a pier or
+ * beach that reaches it. A candidate that is no way onto the ice — private, the lake itself, a float
+ * out in the water — is not stored, and one an earlier load stored is taken off again.
  */
 export const matchAndImportPutIns = internalMutation({
   args: {
@@ -507,6 +559,10 @@ export const matchAndImportPutIns = internalMutation({
         approachAscentM: v.optional(v.number()),
         approachRouted: v.optional(v.boolean()),
         approachPath: v.optional(v.array(latLng)),
+        /** A pier or beach's drawn outline, each part's outer ring, thinned by the transform. */
+        shape: v.optional(v.array(v.array(v.array(v.number())))),
+        /** Why it is no launch, when its own tags say so. */
+        refused: v.optional(v.union(v.literal('closed'), v.literal('water'))),
       }),
     ),
   },
@@ -521,15 +577,43 @@ export const matchAndImportPutIns = internalMutation({
     let parkingMissing = 0;
     let lookupPartial = 0;
     let parkingHeld = 0;
+    let refused = 0;
+    let adrift = 0;
+    let removed = 0;
+    let removalHeld = 0;
     const notes: { key: string; reason: string }[] = [];
     const touchedBodies = new Set<Id<'waterBodies'>>();
     const newlyAccessible = new Set<Id<'waterBodies'>>();
+
+    const storedAs = (externalId: string) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', externalId))
+        .unique();
+    /** Take off a launch an earlier load stored, for `why`. */
+    const takeOff = async (key: string, existing: Doc<'putIns'> | null, why: string) => {
+      if (existing === null) return;
+      const { held } = await removeImportedLaunch(ctx, existing);
+      if (held === null) {
+        removed++;
+        touchedBodies.add(existing.waterBodyId);
+        notes.push({ key, reason: `taken off the map: ${why}` });
+      } else {
+        removalHeld++;
+        notes.push({ key, reason: `left on the map though ${why}: ${held}` });
+      }
+    };
 
     for (const [index, raw] of putIns.entries()) {
       // A name or catalog id past its cap (B01-3h) skips the launch, counted — never the run; a walk
       // past its cap is thinned (a drawing, kept), so a launch row is bounded (`ROW_MAX.launch`).
       if (!externalIdFits(raw.externalId) || nameTooLong(raw.name ?? '', '') !== null) {
         tooLong++;
+        continue;
+      }
+      if (raw.refused !== undefined) {
+        refused++;
+        await takeOff(raw.externalId, await storedAs(raw.externalId), REFUSED_WORDS[raw.refused]);
         continue;
       }
       const candidate = {
@@ -552,10 +636,26 @@ export const matchAndImportPutIns = internalMutation({
         noBodyNearby++;
         continue;
       }
+      const existing = await storedAs(candidate.externalId);
+      const coord = importedLaunchOnLake(
+        candidate.point,
+        nearest.body.polygon as unknown as Polygon | MultiPolygon,
+        candidate.shape === undefined
+          ? undefined
+          : { type: 'MultiPolygon', coordinates: candidate.shape.map((ring) => [ring]) },
+      );
+      if (coord === null) {
+        adrift++;
+        const why = `it is out on "${nearest.body.name}", reaching no shore`;
+        if (existing === null)
+          notes.push({ key: candidate.externalId, reason: `not added: ${why}` });
+        await takeOff(candidate.externalId, existing, why);
+        continue;
+      }
       const waterBodyId = nearest.body._id;
       touchedBodies.add(waterBodyId);
 
-      if (await isModeratorSuppressed(ctx, waterBodyId, candidate.point)) {
+      if (await isModeratorSuppressed(ctx, waterBodyId, coord)) {
         moderatorSuppressed++;
         notes.push({
           key: candidate.externalId,
@@ -563,11 +663,6 @@ export const matchAndImportPutIns = internalMutation({
         });
         continue;
       }
-
-      const existing = await ctx.db
-        .query('putIns')
-        .withIndex('by_external_id', (q) => q.eq('externalId', candidate.externalId))
-        .unique();
 
       // Resolve the lot first: an operator-held put-in still gets its association refreshed, for the
       // same reason an operator-held lot does. Where the car goes is a fact about the world; which
@@ -644,12 +739,12 @@ export const matchAndImportPutIns = internalMutation({
       const pairing = pairingHeld ? {} : { parkingAreaId, ...walk };
       const fields = {
         waterBodyId,
-        coord: candidate.point,
+        coord,
         name: candidate.name,
         ...pairing,
         // The bay this launch serves (A09), by distance to the outline. Written on insert and on
         // the ordinary update alike, so a re-import after a bay was drawn tags the launch too.
-        subAreaId: await resolveSubAreaForPutIn(ctx, waterBodyId, candidate.point),
+        subAreaId: await resolveSubAreaForPutIn(ctx, waterBodyId, coord),
       };
 
       if (!existing) {
@@ -702,6 +797,14 @@ export const matchAndImportPutIns = internalMutation({
       lookupPartial,
       /** Launches a staffer took off their paired lot, left off it (`lotLinkHolds`). */
       parkingHeld,
+      /** Candidates whose own tags say they are no launch: private, closed, or the lake itself. */
+      refused,
+      /** Candidates out on the water that reach no shore. */
+      adrift,
+      /** Launches an earlier load stored that this one took off, for either reason. */
+      removed,
+      /** …and those left, each noted, because a person has made something of them. */
+      removalHeld,
       notes,
     };
   },

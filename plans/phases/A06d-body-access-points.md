@@ -241,6 +241,10 @@ Over the *same* Geofabrik state extract the water pass already downloads
 - Put-in candidates within **~30 m** of a body's polygon boundary attach to that body. **This test runs
   server-side** (correction 3), in `matchAndImportAccessPoints`, against the A01 cell index — the
   transform has no polygons to measure against.
+  *(2026-12-27, D509: where it then stands is `importedLaunchOnLake` in core. The transform sends a pier or
+  beach's outline with its point, and marks one that is private, closed or the lake itself as refused.
+  Measured on dev's 3,587: 1,740 come to the shore, a median of 17 ft and 98 ft at most; 806 stay on their
+  pier or beach; 112 go, 81 of them private or closed.)*
 - Parking within **~250 m** (`PARKING_INFER_RADIUS_M`) of a put-in candidate attaches to it. **This one
   runs in the transform**, because it is an OSM-to-OSM question that needs no corpus — which is what
   lets the ORS leg be computed locally in the same stage. **It bounds the ETL's guessing only** — a

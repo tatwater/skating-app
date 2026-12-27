@@ -280,6 +280,187 @@ describe('accessPoints.matchAndImportParking', () => {
   });
 });
 
+describe('where an imported launch stands (D509)', () => {
+  /** East of the lake's west shore, a third of the way up it, in meters: out on the water. */
+  const outFromWest = (meters: number) => ({
+    lat: 44,
+    lng: -72.01 + meters * (DEG_PER_M / Math.cos((44 * Math.PI) / 180)),
+  });
+  /** A 6 m wide pier running from `from` to `to` meters off the west shore. */
+  const pier = (from: number, to: number) => {
+    const [a, b] = [outFromWest(from), outFromWest(to)];
+    const half = 3 * DEG_PER_M;
+    return [
+      [
+        [a.lng, 44 - half],
+        [b.lng, 44 - half],
+        [b.lng, 44 + half],
+        [a.lng, 44 + half],
+        [a.lng, 44 - half],
+      ],
+    ];
+  };
+  const load = (
+    t: ReturnType<typeof convexTest>,
+    putIns: (typeof internal.accessPoints.matchAndImportPutIns)['_args']['putIns'],
+  ) => t.mutation(internal.accessPoints.matchAndImportPutIns, { putIns });
+  const launches = (t: ReturnType<typeof convexTest>) =>
+    t.run((ctx) => ctx.db.query('putIns').collect());
+
+  test('a launch on land comes to the shore, and a second load moves an old one there', async () => {
+    const t = convexTest(schema, modules);
+    await seedSquareBody(t);
+    await load(t, [{ externalId: 'node/1', point: northOfShore(20) }]);
+    const [row] = await launches(t);
+    expect(row?.coord.lat).toBeCloseTo(44.01, 6);
+    // As the loads before this rule stored it.
+    await t.run((ctx) => ctx.db.patch(row?._id as Id<'putIns'>, { coord: northOfShore(20) }));
+    const again = await load(t, [{ externalId: 'node/1', point: northOfShore(20) }]);
+    expect(again.updated).toBe(1);
+    expect((await launches(t))[0]?.coord.lat).toBeCloseTo(44.01, 6);
+  });
+
+  test('a pier that reaches the shore keeps its place out on it', async () => {
+    const t = convexTest(schema, modules);
+    await seedSquareBody(t);
+    const point = outFromWest(120);
+    const result = await load(t, [{ externalId: 'way/1', point, shape: pier(-2, 240) }]);
+    expect(result).toMatchObject({ created: 1, adrift: 0 });
+    expect((await launches(t))[0]?.coord).toEqual(point);
+  });
+
+  test('a float out on the water isn’t stored, and one stored before is taken off', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t);
+    const float = { externalId: 'way/2', point: outFromWest(105), shape: pier(100, 110) };
+    const fresh = await load(t, [float]);
+    expect(fresh).toMatchObject({ created: 0, adrift: 1, removed: 0 });
+    expect(fresh.notes[0]?.reason).toContain('not added');
+
+    await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: body,
+        coord: float.point,
+        source: 'osm',
+        status: 'visible',
+        externalId: float.externalId,
+        approachMeters: 3_000,
+        createdAt: 1,
+      }),
+    );
+    await t.run((ctx) => ctx.db.patch(body, { accessKind: 'hike_in' }));
+    const again = await load(t, [float]);
+    expect(again).toMatchObject({ adrift: 1, removed: 1, removalHeld: 0 });
+    expect(again.notes[0]?.reason).toContain('taken off the map');
+    expect(await launches(t)).toEqual([]);
+    // Its walk goes with it: the lake no longer warns of a hike to a launch that isn't there.
+    expect((await t.run((ctx) => ctx.db.get(body)))?.accessKind).toBeUndefined();
+  });
+
+  test('a private launch is taken off, and the public one beside it stays', async () => {
+    const t = convexTest(schema, modules);
+    await seedSquareBody(t);
+    const dock = { externalId: 'way/dock', point: northOfShore(5) };
+    const ramp = { externalId: 'node/ramp', point: { ...northOfShore(5), lng: -72.0002 } };
+    await load(t, [dock, ramp]);
+    expect(await launches(t)).toHaveLength(2);
+    const result = await load(t, [{ ...dock, refused: 'closed' }, ramp]);
+    expect(result).toMatchObject({ refused: 1, removed: 1, updated: 1, moderatorSuppressed: 0 });
+    expect((await launches(t)).map((r) => [r.externalId, r.status])).toEqual([
+      ['node/ramp', 'visible'],
+    ]);
+  });
+
+  test('a lake tagged as a place to fish is no launch, wherever its middle is', async () => {
+    const t = convexTest(schema, modules);
+    await seedSquareBody(t);
+    const result = await load(t, [
+      { externalId: 'way/lake', point: { lat: 44, lng: -72 }, refused: 'water' },
+    ]);
+    expect(result).toMatchObject({ created: 0, refused: 1, removed: 0 });
+    expect(await launches(t)).toEqual([]);
+  });
+
+  test('one that people have made something of stays, and is named', async () => {
+    const t = convexTest(schema, modules);
+    const body = await seedSquareBody(t);
+    await seedModerator(t);
+    const keys = ['official', 'rule', 'approach', 'photo', 'report', 'alert'];
+    const at = (i: number) => ({ ...northOfShore(5), lng: -72 + i * 0.001 });
+    await load(
+      t,
+      keys.map((externalId, i) => ({ externalId, point: at(i) })),
+    );
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query('putIns').collect();
+      const id = (key: string) => rows.find((r) => r.externalId === key)?._id as Id<'putIns'>;
+      const me = (await ctx.db.query('profiles').first())?._id as Id<'profiles'>;
+      await ctx.db.patch(id('official'), { source: 'official' });
+      await ctx.db.patch(id('rule'), { postedAccess: { permitRequired: true } });
+      await ctx.db.patch(id('approach'), { approachKindOverride: 'hike_in' });
+      const storageId = await ctx.storage.store(new Blob(['a']));
+      const photoId = await ctx.db.insert('photos', {
+        moderationStatus: 'visible',
+        storageId,
+        thumbStorageId: storageId,
+        uploaderId: me,
+        placeOnMap: false,
+        createdAt: 1,
+      });
+      await ctx.db.insert('accessPhotos', {
+        targetType: 'put_in',
+        putInId: id('photo'),
+        photoId,
+        uploaderId: me,
+        createdAt: 1,
+      });
+      await ctx.db.insert('reports', {
+        authorId: me,
+        waterBodyId: body,
+        putInId: id('report'),
+        point: at(0),
+        skateEndTime: 1,
+        reportTime: 1,
+        source: 'native',
+        iceTypes: [{ type: 'black_ice' }],
+        surfaceTags: [],
+        photoIds: [],
+        moderationStatus: 'visible',
+        hazardIdsCreated: [],
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      await ctx.db.insert('accessAlerts', {
+        targetType: 'put_in',
+        putInId: id('alert'),
+        waterBodyId: body,
+        reason: 'not_plowed',
+        kind: 'blocker',
+        createdByUserId: me,
+        createdAt: 1,
+        season: 2026,
+        status: 'expired',
+        confirmCount: 0,
+        denyCount: 0,
+      });
+    });
+    const result = await load(
+      t,
+      keys.map((externalId, i) => ({ externalId, point: at(i), refused: 'closed' as const })),
+    );
+    expect(result).toMatchObject({ refused: 6, removed: 0, removalHeld: 6 });
+    expect(result.notes.map((n) => n.reason.split(': ')[1])).toEqual([
+      'an operator owns it',
+      'an operator set a rule or an approach on it',
+      'an operator set a rule or an approach on it',
+      'someone added a photo of it',
+      'a report names it',
+      'an access alert is, or may be, about it',
+    ]);
+    expect(await launches(t)).toHaveLength(6);
+  });
+});
+
 describe('accessPoints.matchAndImportPutIns', () => {
   const LAUNCH = { externalId: 'node/launch-1', name: 'Town Beach' };
 

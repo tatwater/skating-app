@@ -1,10 +1,11 @@
 import { AMENITY_NEAR_PARKING_M, destinationPoint, PARKING_INFER_RADIUS_M } from '@skating/core';
-import type { Geometry } from 'geojson';
+import type { Geometry, Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import {
   type AccessFeature,
   accessFeaturePoint,
   applyTrailPairings,
+  MAX_SHAPE_CORNERS,
   type OsmAccessFeature,
   pairAccessFeatures,
   parseAccessFeature,
@@ -142,6 +143,59 @@ describe('parseAccessFeature', () => {
       ).toBeNull();
     },
   );
+
+  test.each([
+    [{ leisure: 'slipway', access: 'private' }, 'closed'],
+    [{ man_made: 'pier', access: 'no' }, 'closed'],
+    [{ leisure: 'fishing', natural: 'water' }, 'water'],
+    [{ leisure: 'fishing', landuse: 'basin' }, 'water'],
+    [{ leisure: 'fishing', landuse: 'reservoir' }, 'water'],
+  ])('a launch tagged %o is sent as refused, so an old one is taken off', (tags, why) => {
+    const parsed = parseAccessFeature(
+      feature({ '@type': 'way', '@id': 5, ...tags }, lotPolygon(LAKE)),
+    );
+    expect(parsed).toMatchObject({ kind: 'put_in', externalId: 'way/5', refused: why });
+    expect(parsed?.shape).toBeUndefined();
+  });
+
+  test.each(['yes', 'permissive', 'permit', 'customers'])(
+    'a launch with access=%s stands',
+    (access) => {
+      const parsed = parseAccessFeature(
+        feature({ '@type': 'node', '@id': 5, leisure: 'slipway', access }, node(LAKE)),
+      );
+      expect(parsed?.refused).toBeUndefined();
+    },
+  );
+
+  test('a pier or a beach carries its outline, and an area people fish from does not', () => {
+    const drawn = lotPolygon(LAKE) as Polygon;
+    const shapeOf = (props: Record<string, unknown>, geometry: Geometry) =>
+      parseAccessFeature(feature({ '@type': 'way', '@id': 5, ...props }, geometry))?.shape;
+    expect(shapeOf({ man_made: 'pier' }, drawn)).toEqual([drawn.coordinates[0]]);
+    expect(
+      shapeOf({ natural: 'beach' }, { type: 'MultiPolygon', coordinates: [drawn.coordinates] }),
+    ).toEqual([drawn.coordinates[0]]);
+    expect(shapeOf({ leisure: 'fishing' }, drawn)).toBeUndefined();
+    expect(shapeOf({ man_made: 'pier' }, node(LAKE))).toBeUndefined();
+  });
+
+  test('a long beach is thinned, and still closed', () => {
+    const ring = Array.from({ length: 2_000 }, (_, i) => {
+      const turn = (i / 2_000) * 2 * Math.PI;
+      return [LAKE.lng + 0.01 * Math.cos(turn), LAKE.lat + 0.01 * Math.sin(turn)];
+    });
+    ring.push(ring[0] as number[]);
+    const shape = parseAccessFeature(
+      feature(
+        { '@type': 'way', '@id': 5, natural: 'beach' },
+        { type: 'Polygon', coordinates: [ring] },
+      ),
+    )?.shape;
+    expect(shape?.[0]?.length).toBeGreaterThan(200);
+    expect(shape?.[0]?.length).toBeLessThanOrEqual(MAX_SHAPE_CORNERS + 1);
+    expect(shape?.[0]?.at(-1)).toEqual(shape?.[0]?.[0]);
+  });
 
   test('access=yes and an untagged lot both survive', () => {
     expect(
@@ -345,6 +399,30 @@ describe('pairAccessFeatures', () => {
     });
     expect(pairAccessFeatures([launch, lot]).putIns[0]?.parkingExternalId).toBeUndefined();
     expect(pairAccessFeatures([launch, lot], 500).putIns[0]?.parkingExternalId).toBe('way/60');
+  });
+});
+
+describe('a refused launch', () => {
+  const dock = access({ kind: 'put_in', externalId: 'way/dock', point: LAKE, refused: 'closed' });
+
+  test('claims no lot, by nearness or by trail, and is counted apart', () => {
+    const near = access({
+      kind: 'parking',
+      externalId: 'way/near',
+      point: destinationPoint(LAKE, 0, 50),
+    });
+    const paired = applyTrailPairings(pairAccessFeatures([dock, near]), [
+      { putInExternalId: 'way/dock', parkingExternalId: 'way/near' },
+    ]);
+    expect(paired.putIns).toEqual([
+      { externalId: 'way/dock', point: LAKE, name: undefined, refused: 'closed' },
+    ]);
+    expect(paired.parking[0]?.paired).toBe(false);
+    expect(paired.stats).toMatchObject({
+      putInsRefused: 1,
+      putInsWithParking: 0,
+      putInsWithoutParking: 0,
+    });
   });
 });
 

@@ -170,6 +170,11 @@ export function loadAccess(args: string[]): void {
         count: totals.moderatorSuppressed ?? 0,
       },
       { reason: "held by an operator's row (fields untouched)", count: totals.operatorHeld ?? 0 },
+      {
+        reason: 'no launch by its own tags: private, closed, or the lake itself',
+        count: totals.refused ?? 0,
+      },
+      { reason: 'out on the water, reaching no shore', count: totals.adrift ?? 0 },
       { reason: 'batch failed and was skipped', count: skippedKeys.length },
       {
         reason: 'lookup partial: more bodies near it than one lookup reads',
@@ -177,6 +182,13 @@ export function loadAccess(args: string[]): void {
       },
     ].filter((o) => o.count > 0),
   });
+  // A launch the import says is none, left on the map because a person made something of it: someone's
+  // call, so it is named on the run row too.
+  for (const note of notes) {
+    if (note.reason.startsWith('left on the map')) {
+      logger.fail({ stage: 'load', key: note.key, reason: note.reason });
+    }
+  }
   // Every row a partial lookup held back (Ma214), named on the run row, past the 50 notes printed:
   // the ones worth another look, as the depth loader names its rejects.
   for (const note of notes) {
@@ -189,10 +201,13 @@ export function loadAccess(args: string[]): void {
     `[access] ${stage}: ${landed}/${rows.length} landed · ${JSON.stringify(totals)}\n`,
   );
   // Itemized, not tallied: "17 declined" is a number an operator can do nothing with.
-  for (const note of notes.slice(0, 50)) {
+  // Every launch taken off the map is printed, however many: a load that removes says what it removed.
+  const taken = notes.filter((note) => note.reason.startsWith('taken off the map'));
+  const rest = notes.filter((note) => !note.reason.startsWith('taken off the map'));
+  for (const note of [...taken, ...rest.slice(0, 50)]) {
     process.stderr.write(`[access]   ${note.key}: ${note.reason}\n`);
   }
-  if (notes.length > 50) process.stderr.write(`[access]   …and ${notes.length - 50} more\n`);
+  if (rest.length > 50) process.stderr.write(`[access]   …and ${rest.length - 50} more\n`);
   if (skippedKeys.length) {
     process.stderr.write(`[access] skipped keys: ${skippedKeys.join(', ')}\n`);
   }

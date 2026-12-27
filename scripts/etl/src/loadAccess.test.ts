@@ -146,6 +146,42 @@ describe.each(STAGES)('the access load: $stage', ({ stage, kind, mutation }) => 
     expect(finish?.failuresTotal).toBe(2);
   });
 
+  it('prints every launch it took off, and puts the ones it left on the run row', () => {
+    const said = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    serve(call, harness, {
+      mutation,
+      answer: () => ({
+        updated: 1,
+        refused: 1,
+        adrift: 6,
+        removed: 6,
+        removalHeld: 1,
+        notes: [
+          ...Array.from({ length: 6 }, (_, i) => ({
+            key: `way/${i}`,
+            reason: 'taken off the map: it is out on "Pond", reaching no shore',
+          })),
+          { key: 'way/kept', reason: 'left on the map though private: a report names it' },
+          { key: 'node/y', reason: 'an operator owns this lot' },
+        ],
+      }),
+    });
+    loadAccess([stage, writeRows(80)]);
+    const lines = said.mock.calls.map(([line]) => String(line));
+    said.mockRestore();
+    expect(lines.filter((l) => l.includes('taken off the map'))).toHaveLength(60);
+    const finish = callsTo(call, 'importRuns:finish')[0];
+    expect(finish?.failuresTotal).toBe(10);
+    expect(finish?.coverage).toEqual(
+      expect.objectContaining({
+        omissions: [
+          { reason: 'no launch by its own tags: private, closed, or the lake itself', count: 10 },
+          { reason: 'out on the water, reaching no shore', count: 60 },
+        ],
+      }),
+    );
+  });
+
   it('aborts after five failed batches in a row with exit 1, as before', () => {
     serve(call, harness, {
       mutation,
