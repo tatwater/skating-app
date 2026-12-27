@@ -308,6 +308,71 @@ export const WhichLakeSearching: Story = {
   },
 };
 
+/** Answers nothing: a search still on its way. */
+const SILENT_CLIENT = {
+  watchQuery: () => ({
+    onUpdate: () => () => {},
+    journal: () => undefined,
+    localQueryResult: () => undefined,
+  }),
+} as unknown as ConvexReactClient;
+
+/**
+ * A search that hasn't answered: once it has taken a moment the field says so at its end, and the
+ * card is as tall as it will be with the lakes in it.
+ */
+export const WhichLakeSearchPending: Story = {
+  render: () => (
+    <SkaterPair height="42rem" columns="one">
+      {() => (
+        <div className="flex h-full">
+          <WhichLakeCards
+            ordinal={1}
+            gpxEnabled={false}
+            photosBusy={false}
+            onPhotos={fn()}
+            search={
+              <ConvexProvider client={SILENT_CLIENT}>
+                <LakeNameSearch onPick={fn()} />
+              </ConvexProvider>
+            }
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const card = within(quad).getByRole('region', { name: 'From a search' });
+      const field = within(card).getByRole('searchbox', { name: 'Find a lake by name' });
+      const spinner = must(card.querySelector<HTMLElement>('[data-slot="search-spinner"]'));
+      await expect(getComputedStyle(spinner).visibility).toBe('hidden');
+      await userEvent.type(field, 'mascoma');
+      await waitFor(() => expect(getComputedStyle(spinner).opacity).toBe('1'));
+      await expect(within(card).getByRole('status')).toHaveTextContent(/^Searching$/);
+      const width = field.getBoundingClientRect().width;
+      const open = card.getBoundingClientRect().height;
+      await userEvent.type(field, ' l');
+      await expect(getComputedStyle(spinner).visibility).toBe('visible');
+      await expect(card.getBoundingClientRect().height).toBe(open);
+      // At the end of the field, before the key hint, inside its rule.
+      const group = must(field.closest<HTMLElement>('[data-slot="input-group"]'));
+      await expect(spinner.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        field.getBoundingClientRect().right,
+      );
+      await expect(spinner.getBoundingClientRect().right).toBeLessThanOrEqual(
+        group.getBoundingClientRect().right,
+      );
+      await userEvent.clear(field);
+      await waitFor(() => expect(getComputedStyle(spinner).visibility).toBe('hidden'));
+      // Gone, it leaves its room: the words in the field have as much as they had.
+      await expect(field.getBoundingClientRect().width).toBe(width);
+      await userEvent.type(field, 'mascoma');
+      await waitFor(() => expect(getComputedStyle(spinner).opacity).toBe('1'));
+    }
+  },
+};
+
 /**
  * The search on a phone's width, finding bays with long names: each stays on one line, its names cut
  * short and its states whole, so the card keeps its height there too.

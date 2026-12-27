@@ -69,6 +69,7 @@ function RosterPicker({ onPick }: { onPick: (entry: RosterEntry) => void }) {
       items={(results ?? []) as LakeHit[]}
       inputValue={text}
       onInputValueChange={setText}
+      stale={text.trim() !== debounced.trim()}
       emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
       onSelect={(hit) => {
         setText('');

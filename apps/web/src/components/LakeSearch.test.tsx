@@ -48,6 +48,7 @@ function renderBox(overrides: Partial<React.ComponentProps<typeof LakeSearchBox>
       onInputValueChange={onInputValueChange}
       onSelect={onSelect}
       emptyVisible={false}
+      stale={false}
       open
       {...overrides}
     />,

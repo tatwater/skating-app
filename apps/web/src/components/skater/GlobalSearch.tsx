@@ -197,7 +197,9 @@ export function GlobalSearch({
   const stale = typing || fresh === null;
   const loading = open && text.trim().length >= 2 && stale;
   // One letter asks nothing and leaves the recents up, which have nothing to do with it.
-  const keysHeld = stale || text.trim().length === 1;
+  const oneLetter = text.trim().length === 1;
+  const keysHeld = stale || oneLetter;
+  const noneLit = oneLetter || (text.trim() !== '' && groups.some((g) => g.id === 'recent'));
   const noResults = settled && !typing && groups.length === 0;
 
   useEffect(() => {
@@ -230,6 +232,7 @@ export function GlobalSearch({
       groups={groups}
       loading={loading}
       keysHeld={keysHeld}
+      noneLit={noneLit}
       noResultsFor={noResults ? text.trim() : null}
       onPick={onPick}
       {...(container !== undefined ? { container } : {})}

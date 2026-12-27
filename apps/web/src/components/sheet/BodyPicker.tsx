@@ -43,6 +43,7 @@ export function BodyPicker({
           items={results ?? []}
           inputValue={text}
           onInputValueChange={setText}
+          stale={text.trim() !== debounced.trim()}
           emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
           onSelect={(hit: LakeHit) => {
             setText('');

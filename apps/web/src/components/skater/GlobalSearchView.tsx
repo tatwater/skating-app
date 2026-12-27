@@ -1,7 +1,6 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
-import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { ringsToPath, silhouetteProjection } from '@skating/core';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
@@ -11,7 +10,13 @@ import { cn } from '@/lib/utils';
 
 import { Avatar } from '../kit/avatar';
 import { Kbd } from '../kit/kbd';
-import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from '../kit/search-parts';
+import {
+  FootKey,
+  holdKeys,
+  SearchGroupLabel,
+  SearchSpinner,
+  SearchStatus,
+} from '../kit/search-parts';
 import { SearchTrigger } from '../kit/top-bar-parts';
 import { type SearchGroup, type SearchRow, splitMatch } from './searchModel';
 import { PLATE } from './styles';
@@ -37,6 +42,12 @@ export interface GlobalSearchViewProps {
   loading?: boolean;
   /** The groups aren't an answer to the query: the keyboard picks none of them (`holdKeys`). */
   keysHeld?: boolean;
+  /**
+   * And the rows up are the recents, or about to be, under something typed that they don't answer: no
+   * row reads as chosen, and the foot offers no key for one. Not for each wait between two answers,
+   * which would blink the light at every letter.
+   */
+  noneLit?: boolean;
   /** The query came back empty: the "click it on the map" note, naming what was typed. */
   noResultsFor?: string | null;
   onPick: (row: SearchRow) => void;
@@ -58,6 +69,7 @@ export function GlobalSearchView({
   groups,
   loading = false,
   keysHeld = false,
+  noneLit = false,
   noResultsFor = null,
   onPick,
   container,
@@ -101,10 +113,17 @@ export function GlobalSearchView({
         itemToStringValue={(row: SearchRow) => row.name}
         autoHighlight="always"
         keepHighlight
+        // Held for the pointer too: a row it crosses would keep its place in the next answer.
+        highlightItemOnHover={!keysHeld}
         openOnInputClick={false}
       >
         {open ? (
-          <SearchField refocus={refocus} loading={loading && count > 0} keysHeld={keysHeld} />
+          <SearchField
+            refocus={refocus}
+            loading={loading && count > 0}
+            keysHeld={keysHeld}
+            noneLit={noneLit}
+          />
         ) : (
           <SearchTrigger
             ref={triggerRef}
@@ -148,7 +167,14 @@ export function GlobalSearchView({
                     </SearchGroupLabel>
                     <Autocomplete.Collection>
                       {(row: SearchRow) => (
-                        <ResultRow key={row.key} row={row} query={query} onPick={onPick} />
+                        <ResultRow
+                          key={row.key}
+                          row={row}
+                          query={query}
+                          onPick={onPick}
+                          keysHeld={keysHeld}
+                          noneLit={noneLit}
+                        />
                       )}
                     </Autocomplete.Collection>
                   </Autocomplete.Group>
@@ -161,10 +187,11 @@ export function GlobalSearchView({
                 className="pointer-coarse:hidden mt-(--space-1_5) flex h-[2.375rem] shrink-0 items-center gap-(--space-4_5) border-0 border-t border-solid border-line px-(--space-4) text-assist leading-none text-fg3"
               >
                 {count > 0 && (
-                  <>
+                  // Hidden in place, so Esc doesn't move.
+                  <span className={cn('contents', noneLit && 'invisible')}>
                     <FootKey keys={['↑', '↓']}>Move</FootKey>
                     <FootKey keys={['↵']}>Open</FootKey>
-                  </>
+                  </span>
                 )}
                 <FootKey keys={['Esc']}>Close</FootKey>
               </div>
@@ -181,10 +208,12 @@ function SearchField({
   refocus,
   loading,
   keysHeld,
+  noneLit,
 }: {
   refocus: { current: boolean };
   loading: boolean;
   keysHeld: boolean;
+  noneLit: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -212,13 +241,12 @@ function SearchField({
       <Autocomplete.Input
         ref={inputRef}
         onKeyDown={holdKeys(keysHeld)}
+        {...(noneLit ? { 'aria-activedescendant': undefined } : {})}
         aria-label={SEARCH_LABEL}
         placeholder={SEARCH_LABEL}
         className="ph-no-capture min-w-0 flex-1 bg-transparent p-0 text-assist leading-none text-fg caret-fg outline-none placeholder:text-fg3"
       />
-      <span aria-hidden="true" className={cn('shrink-0 text-fg3', !loading && 'invisible')}>
-        <FontAwesomeIcon icon={faSpinnerThird} className="h-[1em] motion-safe:animate-spin" />
-      </span>
+      <SearchSpinner loading={loading} />
       <Kbd variant="dim" aria-hidden="true">
         Esc
       </Kbd>
@@ -230,11 +258,13 @@ export function ResultRow({
   row,
   query,
   onPick,
+  keysHeld,
+  noneLit,
 }: {
   row: SearchRow;
   query: string;
   onPick: (row: SearchRow) => void;
-}) {
+} & Required<Pick<GlobalSearchViewProps, 'keysHeld' | 'noneLit'>>) {
   const hit = splitMatch(row.name, query);
   return (
     <Autocomplete.Item
@@ -244,7 +274,10 @@ export function ResultRow({
       onClick={() => onPick(row)}
       className={cn(
         'flex h-12 cursor-pointer items-center gap-(--space-3) rounded-control px-(--space-4) text-fg1 outline-none select-none',
-        'transition-colors duration-(--duration-instant) ease-standard data-highlighted:bg-raise',
+        'transition-colors duration-(--duration-instant) ease-standard',
+        !noneLit && 'data-highlighted:bg-raise',
+        // A press still opens it, so the pointer over it still shows.
+        keysHeld && 'hover:bg-raise',
       )}
     >
       <RowMark row={row} />

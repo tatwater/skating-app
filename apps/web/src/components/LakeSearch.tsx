@@ -10,6 +10,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { useEffect, useState } from 'react';
+import { holdKeys } from './kit/search-parts';
 import {
   Combobox,
   ComboboxContent,
@@ -60,6 +61,7 @@ export function LakeSearchBox({
   onInputValueChange,
   onSelect,
   emptyVisible,
+  stale,
   open,
 }: {
   items: LakeHit[];
@@ -67,6 +69,8 @@ export function LakeSearchBox({
   onInputValueChange: (value: string) => void;
   onSelect: (hit: LakeHit) => void;
   emptyVisible: boolean;
+  /** `items` answer something typed before: the keyboard picks none of them. */
+  stale: boolean;
   open?: boolean;
 }) {
   return (
@@ -89,6 +93,7 @@ export function LakeSearchBox({
         />
         <ComboboxInput
           className="pl-8"
+          onKeyDown={holdKeys(stale)}
           placeholder="Search lakes by name…"
           aria-label="Search lakes by name"
         />
@@ -134,6 +139,7 @@ export function LakeSearch() {
       items={results ?? []}
       inputValue={text}
       onInputValueChange={setText}
+      stale={text.trim() !== debounced.trim()}
       emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
       onSelect={(hit) => {
         setText('');
