@@ -138,7 +138,6 @@ export function PhoneSearchView({
                           row={row}
                           query={query}
                           onPick={onPick}
-                          keysHeld={keysHeld}
                           noneLit={noneLit}
                         />
                       )}

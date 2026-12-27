@@ -11,7 +11,7 @@ import { Button } from '@/components/kit/button';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import { noteGpxRun, useGpxRun } from '@/lib/gpxRuns';
-import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
+import { getSheet, updateSheet } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
@@ -135,17 +135,14 @@ export function GpxImport({
   const ingest = useMutation(api.gpsActivities.ingestTrack);
   const { capture } = useAnalytics();
   // A file being read, or refused, is the Report's it was chosen on, whichever is up now.
-  const { busy, error, misfit } = useGpxRun(reportId);
-  const reportNow = useSheet()?.reports.find((r) => r.id === reportId);
-  const misfitNow =
-    misfit === undefined || reportNow === undefined
-      ? null
-      : trackRefusal(reportNow, misfit, misfit.lake, timeZone);
+  const { busy, error } = useGpxRun(reportId);
 
   const run = async (file: File | undefined) => {
     if (file === undefined) return;
     const refuse = (words: string) => noteGpxRun(reportId, { error: words });
-    noteGpxRun(reportId, { busy: true, error: null, misfit: undefined });
+    const reportUp = () => getSheet()?.reports.find((r) => r.id === reportId);
+    const chosenOn = reportUp();
+    noteGpxRun(reportId, { busy: true, error: null });
     capture('gpx_import_started');
     try {
       const plan: GpxIngestPlan = await planGpxFile(file, reportId);
@@ -162,14 +159,13 @@ export function GpxImport({
         elapsedSeconds: plan.elapsedSeconds,
       });
       const lake = await resolveLake(activityId);
-      const report = getSheet()?.reports.find((r) => r.id === reportId);
-      const fits = report !== undefined && trackRefusal(report, plan, lake, timeZone) === null;
-      if (!fits)
-        noteGpxRun(reportId, {
-          misfit: { startTime: plan.startTime, endTime: plan.endTime, lake },
-        });
-      // Another sheet is up (an edit): the Report is judged when it's back.
-      if (report !== undefined && !fits) return;
+      // With another sheet up (an edit), the Report is judged as it was when the file was chosen.
+      const report = reportUp() ?? chosenOn;
+      const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
+      if (refused !== null) {
+        refuse(refused);
+        return;
+      }
       // The points with their times stay in this tab: the server keeps the line, not the minutes,
       // and the sheet places photos along them (D478).
       recordSheetTrack(activityId as string, plan.points);
@@ -199,7 +195,7 @@ export function GpxImport({
       variant={variant}
       lead={lead}
       busy={busy}
-      error={error ?? misfitNow}
+      error={error}
       onFile={(file) => void run(file)}
     />
   );

@@ -172,7 +172,6 @@ export function GlobalSearchView({
                           row={row}
                           query={query}
                           onPick={onPick}
-                          keysHeld={keysHeld}
                           noneLit={noneLit}
                         />
                       )}
@@ -258,13 +257,12 @@ export function ResultRow({
   row,
   query,
   onPick,
-  keysHeld,
   noneLit,
 }: {
   row: SearchRow;
   query: string;
   onPick: (row: SearchRow) => void;
-} & Required<Pick<GlobalSearchViewProps, 'keysHeld' | 'noneLit'>>) {
+} & Required<Pick<GlobalSearchViewProps, 'noneLit'>>) {
   const hit = splitMatch(row.name, query);
   return (
     <Autocomplete.Item
@@ -275,9 +273,8 @@ export function ResultRow({
       className={cn(
         'flex h-12 cursor-pointer items-center gap-(--space-3) rounded-control px-(--space-4) text-fg1 outline-none select-none',
         'transition-colors duration-(--duration-instant) ease-standard',
-        !noneLit && 'data-highlighted:bg-raise',
-        // A press still opens it, so the pointer over it still shows.
-        keysHeld && 'hover:bg-raise',
+        // With none lit, a press still opens the row under the pointer, so that one shows.
+        noneLit ? 'hover:bg-raise' : 'data-highlighted:bg-raise',
       )}
     >
       <RowMark row={row} />

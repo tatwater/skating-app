@@ -659,14 +659,6 @@ describe('the GPX import across two Reports', () => {
   const NOT_HERE =
     'That track is on Crystal Lake, not mascoma. Add it as another report to keep it.';
 
-  it('drops the sentence about another lake once the Report is on the track’s own', async () => {
-    const { id, land } = await readingCrystal();
-    await land();
-    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_HERE);
-    pickLake(id, 'crystal');
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
   it('says a track is on another lake when its Report is back, if another sheet was up', async () => {
     const { id, land, view } = await readingCrystal();
     const waiting = getSheet() as PostSheet;
