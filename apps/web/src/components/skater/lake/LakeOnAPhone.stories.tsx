@@ -116,14 +116,9 @@ function Lake({ over }: { over?: (close: () => void) => ReactNode }) {
       <PhoneLakeSheet label="Mascoma Lake" escapes={!opened} onClose={() => {}}>
         <LakeSidebar
           label="Mascoma Lake"
-          header={
-            <>
-              <LakeHeader {...HEADER} />
-              <AlertStripView alerts={ALERTS} />
-            </>
-          }
+          header={<LakeHeader {...HEADER} />}
           body={
-            <LakeTabs tab={tab} onTabChange={setTab}>
+            <LakeTabs tab={tab} onTabChange={setTab} notices={<AlertStripView alerts={ALERTS} />}>
               <TabStack>
                 <button type="button" onClick={() => setOpened(true)}>
                   Open the action
@@ -258,14 +253,13 @@ export const OnItsSide: Story = {
       <div className="h-[18rem] w-(--size-sidebar)">
         <LakeSidebar
           label="Mascoma Lake"
-          header={
-            <>
-              <LakeHeader {...HEADER} />
-              <AlertStripView alerts={ALERTS} />
-            </>
-          }
+          header={<LakeHeader {...HEADER} />}
           body={
-            <LakeTabs tab="reports" onTabChange={() => {}}>
+            <LakeTabs
+              tab="reports"
+              onTabChange={() => {}}
+              notices={<AlertStripView alerts={ALERTS} />}
+            >
               <p className="m-0 h-[60rem]">Reports</p>
             </LakeTabs>
           }

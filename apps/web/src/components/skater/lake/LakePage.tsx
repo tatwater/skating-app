@@ -171,21 +171,21 @@ export function LakeSidebarView({
   return (
     <LakeSidebar
       label={bay ? bay.name : lakeName}
-      header={
-        <>
-          <ConnectedHeader lake={lake} bay={bay} nav={nav} />
-          <AlertStrip waterBodyId={lake._id} />
-          <AccidentHere
-            waterBodyId={lake._id}
-            linkTo={(reportId) => nav.link(`/report/${encodeURIComponent(reportId)}`)}
-          />
-        </>
-      }
+      header={<ConnectedHeader lake={lake} bay={bay} nav={nav} />}
       body={
         <LakeTabs
           page={bay?._id ?? lake._id}
           tab={tab}
           onTabChange={(next) => nav.replace(nav.with({ tab: next === 'reports' ? null : next }))}
+          notices={
+            <>
+              <AlertStrip waterBodyId={lake._id} />
+              <AccidentHere
+                waterBodyId={lake._id}
+                linkTo={(reportId) => nav.link(`/report/${encodeURIComponent(reportId)}`)}
+              />
+            </>
+          }
           overlay={overlay}
         >
           <TabBody tab={tab} lake={lake} bay={bay} nav={nav} />

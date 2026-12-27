@@ -330,6 +330,9 @@ describe('the header', () => {
     renderLake();
     const line = document.querySelector('[data-slot="lake-accident"]') as HTMLElement;
     expect(line).toHaveTextContent(/^Someone went through the ice here/);
+    // One of the tabs' notices, which scroll away with them: not in the header, which stays.
+    expect(line.closest('[data-slot="lake-sidebar-notices"]')).not.toBeNull();
+    expect(line.closest('[data-slot="lake-sidebar-head"]')).toBeNull();
     const read = within(line).getByRole('link', { name: ACCIDENT_READ });
     expect(read).toHaveAttribute('href', '/report/r-acc');
     fireEvent.click(read);
@@ -358,6 +361,9 @@ describe('the header', () => {
     const alerts = screen.getByRole('region', { name: 'National Weather Service alerts' });
     expect(alerts).toHaveTextContent('Winter Storm Warning');
     expect(alerts).toHaveTextContent('issued January 16 by NWS Gray ME');
+    // One of the tabs' notices, which scroll away with them: not in the header, which stays.
+    expect(alerts.closest('[data-slot="lake-sidebar-notices"]')).not.toBeNull();
+    expect(alerts.closest('[data-slot="lake-sidebar-head"]')).toBeNull();
   });
 });
 

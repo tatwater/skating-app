@@ -9,7 +9,8 @@ import { LAKE_TAB_LABELS, LAKE_TABS, type LakeTab } from './lakeSearch';
 /**
  * The least the body keeps at `md` and up (10 rem): the tab row and a row or two under it, enough
  * to see that it's there and scroll it. No more, since every rem kept here is one the header's last
- * lines (an alert's button, an accident's line) lose on a laptop's window.
+ * lines (its actions, a standing notice) lose on a laptop's window. A lake's notices come first in
+ * the body, so while any are out the tab row can be a scroll away in a window this short.
  */
 const BODY_MIN = '[@media(width>=48rem)_and_(height>=30rem)]:min-h-40';
 
@@ -43,14 +44,52 @@ const FLAT =
   '[@media(width<48rem)_or_(height<30rem)]:flex-none [@media(width<48rem)_or_(height<30rem)]:overflow-visible!';
 
 /**
+ * **The tabs fill their scroller, whatever is above them in it.** A lake's notices (weather alerts,
+ * an accident's line) scroll away over the tabs, and the tab row sticks where they were. So the tabs
+ * and their body are never shorter than the scroller itself: a tab with one line in it leaves the
+ * row stuck, instead of pulling the notices back down over it.
+ *
+ * The scroller's height is read as a container unit (`cqh`), since the tabs sit several boxes inside
+ * it and a percentage stops at the first box with no height of its own. The container is whichever
+ * box scrolls: the tabs' scroll area (`TABS_SCROLLER`) at `md` and up, the column where it is all
+ * one scroller (`COLUMN_SIZED`, only around tabs: sizing by containment would empty a column that
+ * takes its height from what it holds).
+ */
+const TABS_FILL =
+  '[@media(width>=48rem)_and_(height>=30rem)]:min-h-[100cqh] [@media(width<48rem)_or_(height<30rem)]:min-h-[calc(100cqh-var(--sheet-stick,0px))]';
+/** The scroll area around the tabs. Its bar draws over the stuck tab row, which is raised itself. */
+const TABS_SCROLLER =
+  '[@media(width>=48rem)_and_(height>=30rem)]:[container-type:size] [&>[data-slot=scroll-area-scrollbar]]:z-2';
+const COLUMN_SIZED =
+  '[@media(width<48rem)_or_(height<30rem)]:has-[[data-slot=lake-tab-strip]]:[container-type:size]';
+/**
+ * The stuck tab row covers the top of the tabs' scroller, which a browser doesn't account for: a
+ * link that takes the focus there would stay behind the row, and one brought into view would stop
+ * behind it. So whatever takes the focus under the row keeps the row's height clear above itself
+ * (the tabs' height, the strip's padding and its rule). On each of them, not as the scroller's own
+ * padding: that counts the row's tabs as out of view too, and the scroller jumps whenever one
+ * takes the focus. Where the column scrolls instead, what is scrolled to keeps clear by a margin
+ * of its own.
+ */
+const CLEAR_OF_ROW =
+  '[@media(width>=48rem)_and_(height>=30rem)]:[&_:is(a,button,input,select,textarea,summary,[tabindex])]:scroll-mt-[calc(var(--size-btn-sm)+2*var(--space-3)+1px)]';
+
+/** The body's own box: the gutter on both sides, the sections a gap apart. */
+const BODY_BOX =
+  'flex flex-1 flex-col gap-(--space-7) px-gutter pt-(--space-5_5) pb-(--space-6) max-md:px-(--space-5)';
+
+/**
  * The sidebar column: a header that stays and the body that scrolls. `label` names the region for a
  * screen reader. It fills the
  * skater layout's 27.5 rem view column, beside the region map (`MapFrame`); below `md` it takes
  * the width.
  *
- * **The body always keeps some height** (`md` and up). The header is as tall as what it holds — the
- * lake's name and actions, the weather alerts, an accident's line, a standing notice — and on a
- * short window that could leave the body no height at all: nothing to scroll, the tabs off the
+ * **The header holds only what stays**: the lake's name, facts and actions, a standing notice. What
+ * comes and goes with the day (weather alerts, an accident's line) is the tabs' `notices`, which
+ * scroll away with the body (`LakeTabs`).
+ *
+ * **The body always keeps some height** (`md` and up). The header is as tall as what it holds, and
+ * on a short window that could leave the body no height at all: nothing to scroll, the tabs off the
  * bottom. So the body never drops under `BODY_MIN`, and a header that can't fit above it scrolls in
  * its own box instead. On a phone, or a screen too short for either, it is all one scroller
  * (`ONE_SCROLLER`); in a phone's drawer, one the sheet holds still at half (`data-sheet-scroller`).
@@ -85,6 +124,7 @@ export function LakeSidebar({
       className={cn(
         'relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg',
         ONE_SCROLLER,
+        COLUMN_SIZED,
         'border-0 border-r border-solid border-line',
         className,
       )}
@@ -126,17 +166,22 @@ export function SidebarBody({ children, className }: { children: ReactNode; clas
       gutter={false}
       viewportClassName={cn('[&>div]:flex [&>div]:min-h-full [&>div]:flex-col', FLAT)}
     >
-      <div
-        data-slot="lake-sidebar-body"
-        className={cn(
-          'flex flex-1 flex-col gap-(--space-7) px-gutter pt-(--space-5_5) pb-(--space-6) max-md:px-(--space-5)',
-          className,
-        )}
-      >
+      <div data-slot="lake-sidebar-body" className={cn(BODY_BOX, className)}>
         {children}
       </div>
     </ScrollArea>
   );
+}
+
+/** How far down a scroller's content a box starts: its offset parents' tops, up to the scroller. */
+function topIn(scroller: HTMLElement, box: HTMLElement): number {
+  let top = 0;
+  let node: HTMLElement | null = box;
+  while (node && node !== scroller && scroller.contains(node)) {
+    top += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return top;
 }
 
 /**
@@ -144,13 +189,22 @@ export function SidebarBody({ children, className }: { children: ReactNode; clas
  * Weather, Getting there, About, in that order. An action (`overlay`) opens over the tab it came
  * from — views stack — so the tab stays drawn under it, dimmed and inert.
  *
- * A tab opens at its top. Where the header scrolls away with the body, that's the tab row stuck to
- * the column's top, never further back than the reader was.
+ * **`notices` scroll away, and the tab row sticks where they were.** The founder, of a lake under a
+ * weather alert: *"when the sidebar is scrolled down, I actually want this alert to scroll away –
+ * then the reports/weather/getting-there/about tabs scroll too, until they stick to the bottom of
+ * header block. This way, an active weather alert doesn't shrink the visible, scrollable sidebar
+ * area to just a few hundred pixels."* So the notices are the first thing in the tabs' own scroller,
+ * there when a lake opens and back again at the top of the scroll, never taking height from a tab
+ * being read.
+ *
+ * A tab opens at its top: the tab row stuck where it sticks, never further back than the reader
+ * was. Another lake opens at the top of everything, its notices in view.
  */
 export function LakeTabs({
   page = 'lake',
   tab,
   onTabChange,
+  notices = null,
   overlay = null,
   children,
 }: {
@@ -158,6 +212,8 @@ export function LakeTabs({
   page?: string;
   tab: LakeTab;
   onTabChange: (tab: LakeTab) => void;
+  /** What stands above the tabs and scrolls away with their body: weather alerts, an accident. */
+  notices?: ReactNode;
   overlay?: ReactNode;
   children: ReactNode;
 }) {
@@ -166,9 +222,8 @@ export function LakeTabs({
   const drawn = useRef({ page, tab });
   useLayoutEffect(() => {
     const row = strip.current;
-    const body = row?.parentElement?.querySelector<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
+    const main = row?.parentElement;
+    const body = row?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
     const column = row?.closest<HTMLElement>('[data-slot="lake-sidebar"]');
     // Named by the lake and the tab, for the router's scroll restoration: under one name it carries
     // a scroller's place across every navigation, so a tab would open as far down as the last one.
@@ -176,15 +231,18 @@ export function LakeTabs({
     const was = drawn.current;
     if (was.page === page && was.tab === tab) return;
     drawn.current = { page, tab };
-    if (body) body.scrollTop = 0;
-    if (was.page !== page) {
-      if (column) column.scrollTop = 0;
+    // Either may be what scrolls (the other is at 0 and stays there).
+    const scrollers = [body, column].filter((el) => el != null);
+    if (!row || !main || was.page !== page) {
+      for (const el of scrollers) el.scrollTop = 0;
+      // The header too, where it scrolls in its own box: another lake's name is at its top.
+      const head = column?.querySelector<HTMLElement>('[data-slot="lake-sidebar-head"]');
+      if (head) head.scrollTop = 0;
       return;
     }
-    const main = column?.querySelector<HTMLElement>('[data-slot="lake-sidebar-main"]');
-    if (row && column && main) {
-      const stuck = Number.parseFloat(getComputedStyle(row).top) || 0;
-      column.scrollTop = Math.min(column.scrollTop, Math.max(0, main.offsetTop - stuck));
+    const stuck = Number.parseFloat(getComputedStyle(row).top) || 0;
+    for (const el of scrollers) {
+      el.scrollTop = Math.min(el.scrollTop, Math.max(0, topIn(el, main) - stuck));
     }
   }, [page, tab]);
   return (
@@ -193,39 +251,52 @@ export function LakeTabs({
       onValueChange={(next) => onTabChange(next as LakeTab)}
       className={cn('min-h-0 flex-1 gap-0', FLAT)}
     >
-      <div
-        ref={strip}
-        data-slot="lake-tab-strip"
-        data-sheet-first=""
-        className={cn(
-          'border-0 border-b border-solid border-line px-gutter py-(--space-3) max-md:px-(--space-5) max-md:py-(--space-2) max-md:[@media(height<37.5rem)]:py-(--space-1)',
-          '[@media(width<48rem)_or_(height<30rem)]:sticky [@media(width<48rem)_or_(height<30rem)]:top-(--sheet-stick,0px) [@media(width<48rem)_or_(height<30rem)]:z-1 [@media(width<48rem)_or_(height<30rem)]:bg-bg',
-        )}
+      <ScrollArea
+        className={cn('min-h-0 flex-1', TABS_SCROLLER, FLAT)}
+        gutter={false}
+        viewportClassName={cn('[&>div]:flex [&>div]:min-h-full [&>div]:flex-col', FLAT)}
       >
-        <TabsList aria-label="Lake sections" className="w-full">
-          {LAKE_TABS.map((t) => (
-            <TabsTab
-              key={t}
-              value={t}
-              data-attr={`lake-tab-${t}`}
-              className="flex-1 max-md:px-(--space-1_5) max-[24rem]:px-(--space-1) max-[24rem]:tracking-normal"
+        {notices != null && (
+          <div data-slot="lake-sidebar-notices" data-sheet-first="" className="shrink-0">
+            {notices}
+          </div>
+        )}
+        <div data-slot="lake-tabs-main" className={cn('flex flex-1 flex-col', TABS_FILL)}>
+          <div
+            ref={strip}
+            data-slot="lake-tab-strip"
+            data-sheet-first=""
+            className={cn(
+              'border-0 border-b border-solid border-line px-gutter py-(--space-3) max-md:px-(--space-5) max-md:py-(--space-2) max-md:[@media(height<37.5rem)]:py-(--space-1)',
+              'sticky top-0 z-1 bg-bg [@media(width<48rem)_or_(height<30rem)]:top-(--sheet-stick,0px)',
+            )}
+          >
+            <TabsList aria-label="Lake sections" className="w-full">
+              {LAKE_TABS.map((t) => (
+                <TabsTab
+                  key={t}
+                  value={t}
+                  data-attr={`lake-tab-${t}`}
+                  className="flex-1 max-md:px-(--space-1_5) max-[24rem]:px-(--space-1) max-[24rem]:tracking-normal"
+                >
+                  {LAKE_TAB_LABELS[t]}
+                </TabsTab>
+              ))}
+            </TabsList>
+          </div>
+          <div data-slot="lake-sidebar-body" className={cn(BODY_BOX, CLEAR_OF_ROW)}>
+            {overlay}
+            <TabsPanel
+              value={tab}
+              data-slot="lake-tab-panel"
+              inert={covered}
+              className={cn(covered && 'opacity-25')}
             >
-              {LAKE_TAB_LABELS[t]}
-            </TabsTab>
-          ))}
-        </TabsList>
-      </div>
-      <SidebarBody>
-        {overlay}
-        <TabsPanel
-          value={tab}
-          data-slot="lake-tab-panel"
-          inert={covered}
-          className={cn(covered && 'opacity-25')}
-        >
-          {children}
-        </TabsPanel>
-      </SidebarBody>
+              {children}
+            </TabsPanel>
+          </div>
+        </div>
+      </ScrollArea>
     </Tabs>
   );
 }
