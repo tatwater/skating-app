@@ -1,4 +1,4 @@
-import { type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
+import { openPostSheet, type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -22,7 +22,13 @@ import {
   updateSheet,
   useSheet,
 } from '@/lib/sheetStore';
-import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
+import {
+  installFakeStore,
+  mint,
+  openSheet,
+  reloadPage,
+  stubObjectUrls,
+} from '@/lib/sheetStore.fixtures';
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { ReportSheetHost } from './ReportSheetHost';
@@ -314,6 +320,8 @@ describe('opening', () => {
   });
 
   it('is made afresh when it is opened again on the same draft, so nothing typed in a field carries over', async () => {
+    // What the blank door opens: an untouched draft a lake's page filled in wouldn't be kept for it.
+    h.openWebDoor.mockImplementation(async () => openPostSheet('page', {}, Date.now(), mint));
     const router = renderAt('/?post=new');
     const field = () => screen.findByRole('textbox', { name: 'Find a lake by name' });
     fireEvent.change(await field(), { target: { value: 'masc' } });
