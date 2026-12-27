@@ -11,7 +11,7 @@ import { Button } from '@/components/kit/button';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import { noteGpxRun, useGpxRun } from '@/lib/gpxRuns';
-import { getSheet, updateSheet } from '@/lib/sheetStore';
+import { getSheet, subscribeSheet, updateSheet } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
@@ -140,8 +140,12 @@ export function GpxImport({
   const run = async (file: File | undefined) => {
     if (file === undefined) return;
     const refuse = (words: string) => noteGpxRun(reportId, { error: words });
+    // The Report as it stands, or as it was left if another sheet is up (an edit) by the answer.
     const reportUp = () => getSheet()?.reports.find((r) => r.id === reportId);
-    const chosenOn = reportUp();
+    let report = reportUp();
+    const stopHearing = subscribeSheet(() => {
+      report = reportUp() ?? report;
+    });
     noteGpxRun(reportId, { busy: true, error: null });
     capture('gpx_import_started');
     try {
@@ -159,8 +163,6 @@ export function GpxImport({
         elapsedSeconds: plan.elapsedSeconds,
       });
       const lake = await resolveLake(activityId);
-      // With another sheet up (an edit), the Report is judged as it was when the file was chosen.
-      const report = reportUp() ?? chosenOn;
       const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
       if (refused !== null) {
         refuse(refused);
@@ -175,6 +177,7 @@ export function GpxImport({
     } catch (e) {
       refuse(ingestMessage(e));
     } finally {
+      stopHearing();
       noteGpxRun(reportId, { busy: false });
     }
   };

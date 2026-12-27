@@ -201,7 +201,8 @@ function emit() {
   for (const l of listeners) l();
 }
 
-function subscribe(listener: () => void): () => void {
+/** Hear every change to the store, outside React. Returns the way to stop. */
+export function subscribeSheet(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -786,12 +787,12 @@ const getServerHeld = (): SheetHeld | null => null;
 
 /** Subscribe to the open Post a limit held (the wake's timer). */
 export function useSheetHeld(): SheetHeld | null {
-  return useSyncExternalStore(subscribe, getSheetHeld, getServerHeld);
+  return useSyncExternalStore(subscribeSheet, getSheetHeld, getServerHeld);
 }
 
 /** Subscribe to where the open sheet stands on resending. */
 export function useSheetResend(): SheetResendState {
-  return useSyncExternalStore(subscribe, getSheetResend, getServerResend);
+  return useSyncExternalStore(subscribeSheet, getSheetResend, getServerResend);
 }
 
 /** The open sheet, read outside React. */
@@ -806,12 +807,12 @@ export function getSheetAttempt(): PostDraft | null {
 
 /** Subscribe to the open sheet. */
 export function useSheet(): PostSheet | null {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useSyncExternalStore(subscribeSheet, getSnapshot, getServerSnapshot);
 }
 
 /** Subscribe to the open sheet's last failed attempt. */
 export function useSheetAttempt(): PostDraft | null {
-  return useSyncExternalStore(subscribe, getAttemptSnapshot, getServerSnapshot);
+  return useSyncExternalStore(subscribeSheet, getAttemptSnapshot, getServerSnapshot);
 }
 
 const getPersistedAt = () => persistedAt;
@@ -819,7 +820,7 @@ const getServerPersistedAt = (): number | null => null;
 
 /** When the open sheet last reached storage, or `null` when it has not (an edit never does). */
 export function usePersistedAt(): number | null {
-  return useSyncExternalStore(subscribe, getPersistedAt, getServerPersistedAt);
+  return useSyncExternalStore(subscribeSheet, getPersistedAt, getServerPersistedAt);
 }
 
 const getRestoring = () => restoring;
@@ -827,7 +828,7 @@ const getServerRestoring = () => false;
 
 /** A restore is reading the photos back; the words arrive with them. */
 export function useSheetRestoring(): boolean {
-  return useSyncExternalStore(subscribe, getRestoring, getServerRestoring);
+  return useSyncExternalStore(subscribeSheet, getRestoring, getServerRestoring);
 }
 
 const getPhotosLost = () =>
@@ -836,7 +837,7 @@ const getServerPhotosLost = () => 0;
 
 /** How many of the open sheet's photos the restore could not bring back — the sheet says so. */
 export function useSheetPhotosLost(): number {
-  return useSyncExternalStore(subscribe, getPhotosLost, getServerPhotosLost);
+  return useSyncExternalStore(subscribeSheet, getPhotosLost, getServerPhotosLost);
 }
 
 /** The author has seen it: the sheet stops saying its photos were lost. */
@@ -854,7 +855,7 @@ const getServerPhotosNotKept = () => false;
  * posts; it will not be here after a reload. Cleared when a later change gets every photo stored.
  */
 export function useSheetPhotosNotKept(): boolean {
-  return useSyncExternalStore(subscribe, getPhotosNotKept, getServerPhotosNotKept);
+  return useSyncExternalStore(subscribeSheet, getPhotosNotKept, getServerPhotosNotKept);
 }
 
 /** Test seam: forget the open sheet and its owner without touching storage — a reload, in effect. */

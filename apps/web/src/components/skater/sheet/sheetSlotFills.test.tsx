@@ -659,15 +659,20 @@ describe('the GPX import across two Reports', () => {
   const NOT_HERE =
     'That track is on Crystal Lake, not mascoma. Add it as another report to keep it.';
 
-  it('says a track is on another lake when its Report is back, if another sheet was up', async () => {
+  it.each([
+    ['says a track is on another lake', 'mascoma', NOT_HERE],
+    ['says nothing of a lake put right since the file was chosen', 'crystal', null],
+  ])('%s when its Report is back, if another sheet was up', async (_what, leftOn, words) => {
     const { id, land, view } = await readingCrystal();
+    pickLake(id, leftOn);
     const waiting = getSheet() as PostSheet;
     view.unmount();
     setSheet(openPostSheet('page', {}, Date.now(), mint));
     await land();
     setSheet(waiting);
     render(control(id));
-    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_HERE);
+    expect(await screen.findByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    expect(screen.queryByRole('alert')?.textContent ?? null).toBe(words);
   });
 });
 
