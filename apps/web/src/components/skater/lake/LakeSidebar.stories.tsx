@@ -7,7 +7,7 @@ import {
   UNREPORTED_HAZARDS_POSSIBLE,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { JUNCTION_TOLERANCE_PX, resolvePx } from '../../kit/measure';
@@ -194,14 +194,9 @@ function LakeFrame({
     <div className="grid h-full grid-cols-[var(--size-sidebar)_minmax(0,1fr)]">
       <LakeSidebar
         label={label}
-        header={
-          <>
-            {header}
-            {alert}
-          </>
-        }
+        header={header}
         body={
-          <LakeTabs tab={tab} onTabChange={() => {}} overlay={overlay}>
+          <LakeTabs tab={tab} onTabChange={() => {}} notices={alert} overlay={overlay}>
             {children}
           </LakeTabs>
         }
@@ -311,6 +306,9 @@ export const LakeReports: Story = {
       await userEvent.tab();
       await expect(document.activeElement).toBe(q.getByRole('link', { name }));
     }
+    // Then the tabs' scroller (it takes the arrows and Page keys), and the tabs inside it.
+    await userEvent.tab();
+    await expect(slot(quad, 'scroll-area-viewport')).toHaveFocus();
     await userEvent.tab();
     await expect(q.getByRole('tab', { name: 'Reports' })).toHaveFocus();
     // A populated list carries the (i), and no standing caveat under it (D237).
@@ -570,12 +568,11 @@ export const WeatherAlertsMany: Story = {
     await waitFor(() => expect(line.scrollHeight).toBeGreaterThan(line.clientHeight + 1));
     const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight);
     await expect(line.clientHeight).toBeLessThanOrEqual(2 * lineHeight + 1);
-    // So the header fits with room under it: it doesn't scroll, and the tabs' body has its height.
+    // They stand in the tabs' scroller, not the header: the header holds only what stays.
     const head = slot(quad, 'lake-sidebar-head');
+    await expect(head.contains(alerts)).toBe(false);
+    await expect(slot(quad, 'scroll-area-viewport').contains(alerts)).toBe(true);
     await expect(head.scrollHeight).toBeLessThanOrEqual(head.clientHeight);
-    await expect(slot(quad, 'lake-sidebar-main').getBoundingClientRect().height).toBeGreaterThan(
-      resolvePx(quad, '10rem'),
-    );
     // Every alert, whole, a press away.
     const more = within(alerts).getByRole('button', { name: 'Read all 5 alerts' });
     await userEvent.click(more);
@@ -592,15 +589,103 @@ export const WeatherAlertsMany: Story = {
   },
 };
 
+/** A lake's tabs with a place to go: Reports runs long, About is one line. */
+function TwoTabs({ container }: { container: HTMLElement | null }) {
+  const [tab, setTab] = useState<LakeTab>('reports');
+  return (
+    <div className="grid h-full grid-cols-[var(--size-sidebar)_minmax(0,1fr)]">
+      <LakeSidebar
+        label="Mascoma Lake"
+        header={<LakeHeader {...MASCOMA_HEADER} />}
+        body={
+          <LakeTabs
+            tab={tab}
+            onTabChange={setTab}
+            notices={<AlertStripView alerts={FLOOD_ALERTS} container={container} />}
+          >
+            {tab === 'reports' ? (
+              <ReportsBody container={container} />
+            ) : (
+              <p className="m-0 text-body text-fg1">One line about the lake.</p>
+            )}
+          </LakeTabs>
+        }
+      />
+      <div aria-hidden="true" className="bg-raise" />
+    </div>
+  );
+}
+
 /**
- * A short window with a full header (alerts on a lake): the header can't fit above the body's
- * least height, so the header scrolls in its own box and the tabs stay on the screen, their body
- * still scrolling. Before, the body had no height at all and nothing in the column scrolled.
+ * The alerts scroll away. A lake opens with them under its header; scrolled, they leave over the
+ * tabs, the tab row sticks under the header, and the tab being read has the column's whole height
+ * under it. A tab with one line in it leaves the row where it stuck, and the top of the scroll has
+ * the alerts again.
+ */
+export const AlertsScrollAway: Story = {
+  name: 'Weather alerts scroll away',
+  render: () => <SkaterPair height="44rem">{(_, c) => <TwoTabs container={c} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const alerts = alertsRegion(quad);
+    const sidebar = slot(quad, 'lake-sidebar');
+    const head = slot(quad, 'lake-sidebar-head');
+    const strip = slot(quad, 'lake-tab-strip');
+    const viewport = slot(quad, 'scroll-area-viewport');
+    const top = (el: HTMLElement) => el.getBoundingClientRect().top;
+    const bottom = (el: HTMLElement) => el.getBoundingClientRect().bottom;
+    // A scroll offset is a whole pixel; the boxes it moves need not be.
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+    // What's measured here is kept and compared later: the faces are in first, or a line that
+    // rewraps under the test moves every box below it.
+    await document.fonts.ready;
+    // As the lake opens: the header, the alerts under it, the tabs under them.
+    const under = bottom(head);
+    await waitFor(() => expect(near(top(alerts), under)).toBe(true));
+    await expect(top(strip)).toBeGreaterThanOrEqual(bottom(alerts) - 1);
+    const away = top(strip) - under;
+    // Scrolled: the alerts are gone above, the tab row is stuck under a header that hasn't moved.
+    viewport.scrollTop = viewport.scrollHeight;
+    await waitFor(() => expect(near(top(strip), under)).toBe(true));
+    await expect(bottom(alerts)).toBeLessThanOrEqual(under + 1);
+    await expect(bottom(head)).toBe(under);
+    await expect(getComputedStyle(head).overflowY).toBe('auto');
+    await expect(head.scrollTop).toBe(0);
+    // What scrolls is everything under the header, to the column's end.
+    await expect(near(viewport.clientHeight, bottom(sidebar) - under)).toBe(true);
+    // The focus is never behind the stuck row: a link half under it comes clear of it, and a tab
+    // in the row takes the focus without the scroller moving.
+    const link = must(within(slot(quad, 'lake-tab-panel')).getAllByRole('link')[0]);
+    viewport.scrollTop += top(link) - bottom(strip) + 10;
+    await waitFor(() => expect(top(link)).toBeLessThan(bottom(strip)));
+    link.focus();
+    await waitFor(() => expect(top(link)).toBeGreaterThanOrEqual(bottom(strip) - 1));
+    await expect(near(top(strip), under)).toBe(true);
+    const held = viewport.scrollTop;
+    within(quad).getByRole('tab', { name: 'Reports' }).focus();
+    await expect(viewport.scrollTop).toBe(held);
+    // A tab with one line in it: the row stays stuck, the alerts stay away.
+    await userEvent.click(within(quad).getByRole('tab', { name: 'About' }));
+    await expect(within(quad).getByText('One line about the lake.')).toBeVisible();
+    await waitFor(() => expect(near(viewport.scrollTop, away)).toBe(true));
+    await expect(near(top(strip), under)).toBe(true);
+    await expect(near(viewport.scrollHeight - viewport.clientHeight, away)).toBe(true);
+    // And they're back at the top of the scroll.
+    viewport.scrollTop = 0;
+    await waitFor(() => expect(near(top(alerts), under)).toBe(true));
+    await expect(within(alerts).getByRole('button', { name: 'Read all 5 alerts' })).toBeVisible();
+  },
+};
+
+/**
+ * A short window: the header can't fit above the body's least height, so the header scrolls in its
+ * own box and the body keeps that height and still scrolls: the alerts first, then the tabs, which
+ * stick. Before, the body had no height at all and nothing in the column scrolled.
  */
 export const ShortWindow: Story = {
   name: 'Short window',
   render: () => (
-    <SkaterPair height="30rem">
+    <SkaterPair height="22rem">
       {(_, c) => (
         <LakeFrame
           header={<LakeHeader {...MASCOMA_HEADER} />}
@@ -626,19 +711,26 @@ export const ShortWindow: Story = {
     await expect(
       Math.abs(main.getBoundingClientRect().bottom - sidebar.getBoundingClientRect().bottom),
     ).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX);
-    await expect(within(quad).getByRole('tablist')).toBeVisible();
-    // The header gave way, and scrolls to its end: the alerts' button comes into view.
+    // The header gave way, and scrolls to its end: its last action comes into view.
     await expect(head.scrollHeight).toBeGreaterThan(head.clientHeight);
     await expect(getComputedStyle(head).overflowY).toBe('auto');
-    const more = within(quad).getByRole('button', { name: 'Read all 5 alerts' });
-    more.scrollIntoView({ block: 'nearest' });
+    const last = within(quad).getByRole('link', { name: 'Directions to parking' });
+    last.scrollIntoView({ block: 'nearest' });
     await waitFor(() => expect(head.scrollTop).toBeGreaterThan(0));
-    await expect(more.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       head.getBoundingClientRect().bottom + JUNCTION_TOLERANCE_PX,
     );
-    // And the tabs' body still scrolls under it.
+    // And the body scrolls under it: past the alerts, to the tabs.
     const viewport = must(main.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]'));
     await expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+    viewport.scrollTop = viewport.scrollHeight;
+    const strip = slot(quad, 'lake-tab-strip');
+    await waitFor(() =>
+      expect(
+        Math.abs(strip.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+      ).toBeLessThanOrEqual(JUNCTION_TOLERANCE_PX),
+    );
+    await expect(within(quad).getByRole('tablist')).toBeVisible();
   },
 };
 

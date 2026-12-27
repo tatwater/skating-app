@@ -18,7 +18,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ReportCard } from '../cards/ReportCard';
 import { AccidentHereView } from '../lake/AccidentHere';
 import { LakeHeader } from '../lake/LakeHeader';
-import { LakeSidebar } from '../lake/LakeSidebar';
+import { LakeSidebar, LakeTabs } from '../lake/LakeSidebar';
 import { AccidentStrip } from '../latest/AccidentStrip';
 import { FeedColumn } from '../latest/FeedColumn';
 import { LatestFrame } from '../latest/LatestFrame';
@@ -356,29 +356,36 @@ export const LakePage: Story = {
           <LakeSidebar
             label="Example Pond"
             header={
-              <>
-                <LakeHeader
-                  kicker="Lake · NH"
-                  name="Example Pond"
-                  facts={[]}
-                  favorite={{ on: true, pending: false, onToggle: fn() }}
-                  newReport={link}
-                  reportHazard={link}
-                  postBounty={link}
-                />
-                <AccidentHereView
-                  accident={{
-                    reportId: 'r-accident' as never,
-                    at: WENT_IN,
-                    skateEndTime: OFF_ICE,
-                    timeZone: ZONE,
-                  }}
-                  now={BOARD_NOW}
-                  link={link}
-                />
-              </>
+              <LakeHeader
+                kicker="Lake · NH"
+                name="Example Pond"
+                facts={[]}
+                favorite={{ on: true, pending: false, onToggle: fn() }}
+                newReport={link}
+                reportHazard={link}
+                postBounty={link}
+              />
             }
-            body={null}
+            body={
+              <LakeTabs
+                tab="reports"
+                onTabChange={fn()}
+                notices={
+                  <AccidentHereView
+                    accident={{
+                      reportId: 'r-accident' as never,
+                      at: WENT_IN,
+                      skateEndTime: OFF_ICE,
+                      timeZone: ZONE,
+                    }}
+                    now={BOARD_NOW}
+                    link={link}
+                  />
+                }
+              >
+                {null}
+              </LakeTabs>
+            }
           />
         </StoryRouter>
       )}
