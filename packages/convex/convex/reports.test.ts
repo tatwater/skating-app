@@ -780,6 +780,23 @@ describe('reports.putInId — the known put-in the pin snapped to (A10 §7.1 / D
       ).rejects.toThrow(/not a put-in of this water body/);
     }
   });
+
+  test('a launch taken off while the report waited on a phone costs it the launch, not the report', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const putInId = await seedPutIn(t, id);
+    await t.run((ctx) => ctx.db.delete(putInId));
+    const asUser = await seedUser(t, 'clerk_a');
+    const reportId = await asUser.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: id,
+      skateEndTime: Date.now() - 60_000,
+      putInId,
+    });
+    const report = await t.run((ctx) => ctx.db.get(reportId));
+    expect(report).toMatchObject({ waterBodyId: id });
+    expect(report?.putInId).toBeUndefined();
+  });
 });
 
 describe('reports.listByWaterBody (all public, D13)', () => {

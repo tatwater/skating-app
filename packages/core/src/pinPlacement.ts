@@ -7,12 +7,13 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
-import { OPERATOR_PUT_IN_SNAP_MAX_M } from './access';
+import { OPERATOR_PUT_IN_SNAP_MAX_M, PUTIN_SHORE_RADIUS_M } from './access';
 import {
   distanceToPolygonMeters,
   distanceToShorelineMeters,
   type LatLng,
   pointInPolygon,
+  segmentsIntersect,
 } from './geometry';
 import { type HazardShape, hazardFootprint, meetsBody, pointRadiusShape } from './hazardGeometry';
 import { snapToEdge } from './putIn';
@@ -69,4 +70,80 @@ export function putInOnShore(coord: LatLng, outline: Outline): LatLng | null {
   if (off <= ON_SHORE_M || !Number.isFinite(off)) return coord;
   if (distanceToPolygonMeters(coord, outline) > OPERATOR_PUT_IN_SNAP_MAX_M) return null;
   return snapToEdge(coord, outline);
+}
+
+type Corner = [lng: number, lat: number];
+type Edge = [Corner, Corner];
+
+/** Every edge of an outline, islands' shores included. */
+function edgesOf(outline: Outline): Edge[] {
+  const rings = outline.type === 'Polygon' ? outline.coordinates : outline.coordinates.flat(1);
+  return rings.flatMap((ring) => ring.slice(1).map((to, i) => [ring[i], to] as unknown as Edge));
+}
+
+/**
+ * Does a drawn shape come within `meters` of the lake's edge? Only the shore beside the shape is
+ * measured: Lake Champlain's outline has thousands of corners, and an import asks this of hundreds of
+ * its docks.
+ */
+function reachesShore(shape: Outline, outline: Outline, meters: number): boolean {
+  const drawn = edgesOf(shape);
+  const lngs = drawn.map(([[lng]]) => lng);
+  const lats = drawn.map(([[, lat]]) => lat);
+  // Room to spare round the shape: a degree of longitude is over 30 km anywhere below 74° north.
+  const padLat = meters / 100_000;
+  const padLng = meters / 30_000;
+  const [west, east] = [Math.min(...lngs) - padLng, Math.max(...lngs) + padLng];
+  const [south, north] = [Math.min(...lats) - padLat, Math.max(...lats) + padLat];
+  const beside = edgesOf(outline).filter(
+    ([[aLng, aLat], [bLng, bLat]]) =>
+      Math.max(aLng, bLng) >= west &&
+      Math.min(aLng, bLng) <= east &&
+      Math.max(aLat, bLat) >= south &&
+      Math.min(aLat, bLat) <= north,
+  );
+  const corner = ([lng, lat]: Corner): LatLng => ({ lat, lng });
+  const line = (edge: Edge): Polygon => ({ type: 'Polygon', coordinates: [edge] });
+  // Two edges that don't cross are nearest at an end of one of them.
+  return beside.some(
+    (shore) =>
+      // A beach all the way round its pond holds the shore inside it, however wide the sand.
+      pointInPolygon(corner(shore[0]), shape) ||
+      drawn.some(
+        (side) =>
+          segmentsIntersect(shore[0], shore[1], side[0], side[1]) ||
+          distanceToShorelineMeters(corner(side[0]), line(shore)) <= meters ||
+          distanceToShorelineMeters(corner(shore[0]), line(side)) <= meters ||
+          distanceToShorelineMeters(corner(shore[1]), line(side)) <= meters,
+      ),
+  );
+}
+
+/**
+ * Where a launch from a map we import stands on its lake, or `null` when it's no way onto it (D509).
+ *
+ * - **On land**, it comes to the nearest shore.
+ * - **Out on the water, drawn as a pier or beach**, it stays where it is: people get on from the end of
+ *   the pier or off the sandbar, and the nearest bank may be brush, or the far side.
+ * - **A bare dot on the water** comes in to the shore.
+ * - **Reaching no shore**, it's a float, a mooring or a mistake, and nothing says which shore was meant.
+ *
+ * Reaching is {@link PUTIN_SHORE_RADIUS_M}, measured from the shape where there is one. It has to be
+ * that generous: often only a dock's wide end is drawn, 60 ft out along a walkway that isn't. A swim
+ * raft as near as that is kept with them, since nothing in the map tells the two apart.
+ */
+export function importedLaunchOnLake(
+  coord: LatLng,
+  outline: Outline,
+  shape?: Outline,
+): LatLng | null {
+  const off = distanceToShorelineMeters(coord, outline);
+  if (off <= ON_SHORE_M || !Number.isFinite(off)) return coord;
+  if (!pointInPolygon(coord, outline)) return snapToEdge(coord, outline);
+  if (shape !== undefined) {
+    return off <= PUTIN_SHORE_RADIUS_M || reachesShore(shape, outline, PUTIN_SHORE_RADIUS_M)
+      ? coord
+      : null;
+  }
+  return off <= PUTIN_SHORE_RADIUS_M ? snapToEdge(coord, outline) : null;
 }

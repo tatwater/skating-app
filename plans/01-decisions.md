@@ -14751,3 +14751,32 @@ put-in out on the water send someone there.
 outline itself is fixed in the console, and a skater has no way yet to say it's wrong but a message to support.
 
 **Related:** D3, D42, D62, D313, D503, D506, [`phase-B03`](./phases/B03-skater-web.md) §8.10.
+
+## D509 — An imported launch stands where people get on, not always on the shoreline (amends D508; extends D143)
+
+**Decided (2026-12-27, the founder, over aerial photos of our own pins).** Launches imported from
+OpenStreetMap were stored at one point inside whatever was drawn, so a beach's stood mid-sand and a pier's
+partway along it. Moving them all to the nearest shore was offered and refused: *"people would literally
+get on from the pier, not the shore (approach is blocked by shrubs)"*, and a town beach on a sandbar would
+have moved across the water into the woods.
+
+- **On land, a launch comes to the nearest shore.** A bare dot on the water within 30 m of one does too.
+- **A pier or beach stands as drawn**, pin and all, when its outline comes within 30 m of the shore, which is
+  the reach the import already used. Often only a dock's wide end is drawn, so a tighter reach takes real docks.
+- **One that reaches no shore is not a launch**: a float, a mooring, a point somebody misplaced. Nor is a
+  lake tagged as a place to fish, whose middle was its pin, nor one tagged `access=private` or
+  `no`, unless `foot` lets people walk there.
+- **The import takes off what it no longer calls a launch.** The row is deleted, not hidden, because a hidden
+  coordinate also hides everything within 150 m, and a private dock can be beside the town ramp. One a person
+  has made something of (a posted rule, a lot they chose, a photo, a report, an alert) stays and is named; an
+  operator's own is left where they put it. A report that was waiting on a phone when its launch went is filed
+  without it.
+
+**Why:** a skater follows the pin. It should lead to where people really step onto the lake, never out to a
+float or onto somebody's dock.
+
+**Cost:** a swim raft within 30 m of shore is kept, since nothing in the map tells it from the end of a dock.
+Launches tagged for permit holders, customers or residents are kept too. A real beach whose point was put far
+out on the water goes, until someone places it in the console.
+
+**Related:** D3, D72, D143, D313, D508, [`phase-A06d`](./phases/A06d-body-access-points.md) §2.2.
