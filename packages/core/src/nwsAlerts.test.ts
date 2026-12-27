@@ -54,38 +54,12 @@ describe('isSkatingRelevantAlert', () => {
 });
 
 describe('alertsForBody', () => {
-  it('falls to the state rung when a body has no zone stamp', () => {
+  it('offers a body the alerts polled under its states, and no other state’s', () => {
     const matched = alertsForBody({ states: ['VT'] }, [
       alert({ id: 'a', states: ['VT'] }),
       alert({ id: 'b', states: ['NH'] }),
     ]);
     expect(matched.map((a) => a.id)).toEqual(['a']);
-  });
-
-  /**
-   * The ladder's load-bearing rule: a stamped body uses zones *instead of* the state, not as well
-   * as. Merging would discard the precision while appearing to have used it.
-   */
-  it('uses the zone rung outright when stamped, ignoring the state rung', () => {
-    const matched = alertsForBody({ states: ['VT'], nwsZoneIds: ['VTZ001'] }, [
-      alert({ id: 'in-zone', zones: ['VTZ001'], states: ['VT'] }),
-      alert({ id: 'same-state-other-zone', zones: ['VTZ099'], states: ['VT'] }),
-    ]);
-    expect(matched.map((a) => a.id)).toEqual(['in-zone']);
-  });
-
-  it('treats an empty zone array as unstamped and falls back', () => {
-    const matched = alertsForBody({ states: ['VT'], nwsZoneIds: [] }, [
-      alert({ id: 'a', zones: ['VTZ099'], states: ['VT'] }),
-    ]);
-    expect(matched.map((a) => a.id)).toEqual(['a']);
-  });
-
-  it('matches a county (SAME/FIPS) id as readily as a forecast zone', () => {
-    const matched = alertsForBody({ states: ['VT'], nwsZoneIds: ['VTC007'] }, [
-      alert({ id: 'by-county', zones: ['VTC007'], states: ['VT'] }),
-    ]);
-    expect(matched.map((a) => a.id)).toEqual(['by-county']);
   });
 
   it('orders most severe first, with a stable tie-break', () => {
@@ -154,14 +128,6 @@ describe('cross-state alerts (Greptile P1, 2026-08-10)', () => {
       alert({ id: 'urn:oid:windchill', event: 'Wind Chill Advisory', states: ['VT'] }),
     ]);
     expect(matched).toHaveLength(2);
-  });
-
-  it('dedupes on the zone rung too, where one alert lists several of a body’s zones', () => {
-    const matched = alertsForBody({ states: ['VT'], nwsZoneIds: ['VTZ001', 'VTZ002'] }, [
-      alert({ id: 'urn:oid:storm', zones: ['VTZ001'], states: ['VT'] }),
-      alert({ id: 'urn:oid:storm', zones: ['VTZ002'], states: ['VT'] }),
-    ]);
-    expect(matched).toHaveLength(1);
   });
 });
 

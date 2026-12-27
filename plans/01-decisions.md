@@ -14780,3 +14780,44 @@ Launches tagged for permit holders, customers or residents are kept too. A real 
 out on the water goes, until someone places it in the console.
 
 **Related:** D3, D72, D143, D313, D508, [`phase-A06d`](./phases/A06d-body-access-points.md) §2.2.
+
+
+
+## D510 — A lake is shown the weather alerts whose own area it is in (replaces A06c §2.5's zone stamp; narrows D74's strip)
+
+**Decided (2026-12-27, the founder's ruling).** *"In theory, we should only show warnings that affect the
+actual lake itself, right?"* A lake was matched to every alert polled under its state, so a lake in Grafton
+County listed river Flood Warnings for gauges on other rivers. Against the alerts live on 27 December, that
+lake was matched to five and is in the area of one (a Flood Watch); Lake Placid to 25 and one (a Winter Storm
+Warning); Lake Champlain to 25 and four.
+
+- **An alert says where it applies, and that is what places it.** A product NWS draws an outline for (a river
+  Flood Warning's reach) is placed by the outline alone. Every other product names forecast zones or counties,
+  and is placed by those zones' shapes, which NWS publishes (`/zones/{forecast|county}/{id}`).
+- **A lake is in an alert when its box touches that area.** The box is grown first: 500 m against a zone's
+  shape (the shape is stored simplified to about 110 m), 2 km against an alert's own outline (water rising in
+  a river reaches the ponds beside it). A lake across two zones is in both.
+- **An alert is left off a lake only when we know where the alert is and the lake is not there.** A zone whose
+  shape we do not hold yet, a zone NWS gave no shape for, an alert naming no zone of the lake's states: each
+  is shown to the lake's whole state, as every alert was before. Only the lake's own states' zones are read,
+  so a New York poll's Connecticut zones neither show an alert nor hide one. A shape that encloses nothing (a
+  ring folded onto a line, an outline that trims to a point) would touch no lake at all, so it is not kept: a
+  zone sent that way is a zone with no shape, and an alert drawn that way is placed by its zones. A shape we
+  hold outlives an answer without one (NWS answers 404 for a live zone now and then): the zone keeps the
+  shape it had and is asked for again when it is next old.
+- **Nothing is stamped on a body.** The poll fetches a zone's shape the first time a kept alert names it
+  (40 a poll at most), and again once it is 30 days old; a lake's page reads the shape of a zone only when
+  the zone's box meets the lake's. The plan's `waterBodies.nwsZoneIds` import (A06c §2.5) is withdrawn: a
+  stamp goes stale when a shoreline or a zone is redrawn, and needs a pass over the corpus to exist at all.
+- **One settings block** (`ALERT_AREA`, `@skating/core`) holds the pads, the simplification, the ages, the
+  per-poll count and the least area a kept shape encloses.
+
+**Why:** a strip that lists the next valley's river trains people to stop reading it, which is the one outcome
+that makes a safety surface useless (the reason D74's event filter exists). The area is NWS's own statement,
+so narrowing to it adds no judgment of ours.
+
+**Cost:** this is where an alert is, not what it does: a flood on a river that feeds a lake from outside the
+drawn reach is not shown on that lake, and one drawn over a lake the river never reaches is. Connecting rivers
+to lakes is a hydrography question this does not ask. Holes in a zone's shape are not subtracted.
+
+**Related:** D3, D74, [`phase-A06c`](./phases/A06c-expanded-body-profiles.md) §2.5.

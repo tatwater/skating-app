@@ -3436,9 +3436,13 @@ export default defineSchema({
     sentMs: v.optional(v.number()),
     onsetMs: v.optional(v.number()),
     endsMs: v.optional(v.number()),
-    // Forecast-zone AND county ids, both spaces in one array — rung 1 of the match ladder, unused
-    // until a body carries `nwsZoneIds`. Stored now so the zone import has somewhere to land.
+    // Forecast-zone AND county ids, both spaces in one array. The area step (D510) reads the UGC
+    // ids among them (`NYZ034`, `MAC005`) against `nwsZones`.
     zones: v.array(v.string()),
+    // NWS's own outline of where the alert applies, on the products that draw one (a river Flood
+    // Warning's reach). Where present it places the alert alone (D510). A few vertices; never sent
+    // to a client.
+    polygon: v.optional(outlineGeometry),
     states: v.array(v.string()),
     fetchedAt: v.number(),
   })
@@ -3447,6 +3451,29 @@ export default defineSchema({
     // Staleness sweep. A range read on `fetchedAt` is safe here — unlike the optional-field indexes
     // on `waterBodies`, this column is required, so there is no `undefined` band sorting first.
     .index('by_fetched_at', ['fetchedAt']),
+
+  /**
+   * **The NWS zones an alert has named** (D510): forecast zones and counties of the covered states,
+   * each fetched from NWS the first time a kept alert names it and again when it has gone old
+   * (`ALERT_AREA` in `@skating/core`). A row with a `bbox` has its shape in `nwsZoneShapes`; a row
+   * without one is a zone NWS gave no usable shape for, whose alerts are shown to its whole state.
+   * The box is the prefilter: a lake page reads a shape only when the lake's box meets it.
+   */
+  nwsZones: defineTable({
+    zoneId: v.string(), // NWS's UGC id: "NYZ034" (forecast zone) / "MAC005" (county)
+    state: v.string(), // the id's first two letters; the read key
+    name: v.optional(v.string()), // "Western Clinton", as NWS names it; for a person reading the table
+    bbox: v.optional(bbox),
+    fetchedAt: v.number(),
+  })
+    .index('by_zone_id', ['zoneId'])
+    .index('by_state', ['state']),
+
+  /** A zone's shape, simplified (about 110 m), apart from its row so the box can be read without it. */
+  nwsZoneShapes: defineTable({
+    zoneId: v.string(),
+    polygon: outlineGeometry,
+  }).index('by_zone_id', ['zoneId']),
 
   reports: defineTable({
     authorId: v.id('profiles'),

@@ -13,14 +13,26 @@
  */
 
 import {
+  ALERT_AREA,
+  alertCoversBody,
+  alertPolygonForStorage,
   alertsForBody,
+  alertZoneIdsIn,
+  areaTouchesBox,
+  type BBox,
+  type BodyAlertPlace,
+  bboxIntersects,
   type CronReport,
   isSkatingRelevantAlert,
   KNOWN_STATE_CODES,
   NWS_ALERTS_JOB,
   type NwsAlert,
+  type NwsZoneKind,
+  nwsZoneRef,
   weatherRunFailed,
   zoneIdFromUri,
+  zoneShapeForStorage,
+  zoneTestBox,
 } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -29,16 +41,19 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  type QueryCtx,
   query,
 } from './_generated/server';
 import { resolveSurvivor } from './lib/bodies';
 import { errorClassOf } from './lib/readBudget';
 import { asItem } from './lib/recurringWork';
+import { bbox as bboxValidator, outlineGeometry } from './lib/validators';
 import {
   CAUSE_WORDS,
   type CausedFailure,
   causedFetchFailure,
   StepTally,
+  sampleTextOf,
   statusText,
   thrownText,
 } from './lib/weatherReport';
@@ -60,8 +75,17 @@ const NWS_USER_AGENT = '(wildice.app, support@wildice.app)';
 /** How long an alert row survives without being seen in a poll before the sweep drops it. */
 const ALERT_STALE_MS = 6 * 60 * 60 * 1000;
 
+/**
+ * The most zone rows one state can hold and still be read whole. New York, the largest, has some
+ * 170 forecast zones and counties; a read that fills this is treated as not knowing the state's
+ * zones at all (its alerts are shown), never as a short list.
+ */
+const ZONES_PER_STATE_CAP = 600;
+
 /** NWS's GeoJSON alert feature, narrowed to what we read. */
 interface NwsFeature {
+  /** The alert's own outline, on the products that draw one. Read by `alertPolygonForStorage`. */
+  geometry?: unknown;
   properties?: {
     id?: string;
     event?: string;
@@ -120,6 +144,9 @@ export function alertFromFeature(feature: NwsFeature, state: string): NwsAlert |
   if (onsetMs !== undefined) alert.onsetMs = onsetMs;
   const endsMs = parseMs(p.ends ?? p.expires);
   if (endsMs !== undefined) alert.endsMs = endsMs;
+  // NWS's own outline of the warned area (D510): where it is drawn, it places the alert.
+  const polygon = alertPolygonForStorage(feature.geometry);
+  if (polygon !== undefined) alert.polygon = polygon;
   return alert;
 }
 
@@ -131,6 +158,21 @@ export function alertFromFeature(feature: NwsFeature, state: string): NwsAlert |
 export function nwsAlertsUrl(env: Record<string, string | undefined> = process.env): string {
   const base = standInBaseUrl('NWS_BASE_URL', env);
   return base === null ? NWS_ALERTS_URL : `${base}/alerts/active`;
+}
+
+/** A zone to fetch: its id, and the kind NWS files it under. */
+export interface OwedZone {
+  zoneId: string;
+  kind: NwsZoneKind;
+}
+
+/** Where NWS serves one zone's shape (the same stand-in rule as {@link nwsAlertsUrl}). */
+export function nwsZoneUrl(
+  zone: OwedZone,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const base = standInBaseUrl('NWS_BASE_URL', env) ?? 'https://api.weather.gov';
+  return `${base}/zones/${zone.kind}/${zone.zoneId}`;
 }
 
 /** One state's poll: its alerts, or why it got none (B01-8c: the cause the run reports). */
@@ -197,6 +239,7 @@ export const replaceStateAlerts = internalMutation({
         onsetMs: v.optional(v.number()),
         endsMs: v.optional(v.number()),
         zones: v.array(v.string()),
+        polygon: v.optional(outlineGeometry),
         states: v.array(v.string()),
       }),
     ),
@@ -232,6 +275,7 @@ export const replaceStateAlerts = internalMutation({
         ...(alert.onsetMs !== undefined ? { onsetMs: alert.onsetMs } : {}),
         ...(alert.endsMs !== undefined ? { endsMs: alert.endsMs } : {}),
         zones: alert.zones,
+        ...(alert.polygon !== undefined ? { polygon: alert.polygon } : {}),
         states: alert.states,
         fetchedAt,
       });
@@ -254,6 +298,185 @@ export const sweepStaleAlerts = internalMutation({
   },
 });
 
+/** One state's zone rows, or `null` when the read filled its cap (see {@link ZONES_PER_STATE_CAP}). */
+async function zonesOfState(ctx: QueryCtx, state: string) {
+  const rows = await ctx.db
+    .query('nwsZones')
+    .withIndex('by_state', (q) => q.eq('state', state))
+    .take(ZONES_PER_STATE_CAP);
+  return rows.length < ZONES_PER_STATE_CAP ? rows : null;
+}
+
+/**
+ * Of the zones this poll's alerts named, the ones to fetch now (D510): never fetched first, then
+ * held ones gone old, oldest first, `ALERT_AREA.zonesPerPoll` at most. What is left over is asked
+ * for again by the next poll that still names it.
+ */
+export const zonesOwed = internalQuery({
+  args: { zoneIds: v.array(v.string()), now: v.number() },
+  handler: async (ctx, { zoneIds, now }): Promise<OwedZone[]> => {
+    const wanted = new Map<string, Map<string, NwsZoneKind>>();
+    for (const id of zoneIds) {
+      const ref = nwsZoneRef(id);
+      if (!ref) continue;
+      const ids = wanted.get(ref.state) ?? new Map<string, NwsZoneKind>();
+      ids.set(id, ref.kind);
+      wanted.set(ref.state, ids);
+    }
+    const missing: OwedZone[] = [];
+    const old: (OwedZone & { fetchedAt: number })[] = [];
+    for (const [state, ids] of wanted) {
+      const rows = await zonesOfState(ctx, state);
+      // A state past its cap can't be read whole, and fetching into it would only grow it.
+      if (rows === null) continue;
+      const held = new Map(rows.map((row) => [row.zoneId, row]));
+      for (const [zoneId, kind] of ids) {
+        const row = held.get(zoneId);
+        if (!row) {
+          missing.push({ zoneId, kind });
+          continue;
+        }
+        const keepMs = row.bbox ? ALERT_AREA.zoneFreshMs : ALERT_AREA.zoneRetryMs;
+        if (now - row.fetchedAt > keepMs) old.push({ zoneId, kind, fetchedAt: row.fetchedAt });
+      }
+    }
+    missing.sort((a, b) => a.zoneId.localeCompare(b.zoneId));
+    old.sort((a, b) => a.fetchedAt - b.fetchedAt || a.zoneId.localeCompare(b.zoneId));
+    return [...missing, ...old.map(({ zoneId, kind }) => ({ zoneId, kind }))].slice(
+      0,
+      ALERT_AREA.zonesPerPoll,
+    );
+  },
+});
+
+/**
+ * Keep one zone as NWS answered for it: with its shape, or without one (`bbox` and `polygon`
+ * absent: NWS had none we could use). A shape replaces whatever was held under the id. **An answer
+ * without one never replaces a held shape:** NWS answers 404 for a live zone now and then, and
+ * dropping the shape would show the zone's alerts to the whole state until the retry. The row is
+ * restamped, so the zone is asked for again when it is next old.
+ */
+export const storeZone = internalMutation({
+  args: {
+    zoneId: v.string(),
+    name: v.optional(v.string()),
+    bbox: v.optional(bboxValidator),
+    polygon: v.optional(outlineGeometry),
+    fetchedAt: v.number(),
+  },
+  handler: async (ctx, { zoneId, name, bbox, polygon, fetchedAt }): Promise<void> => {
+    const ref = nwsZoneRef(zoneId);
+    if (!ref) return;
+    const shaped = bbox !== undefined && polygon !== undefined;
+    const rows = await ctx.db
+      .query('nwsZones')
+      .withIndex('by_zone_id', (q) => q.eq('zoneId', zoneId))
+      .collect();
+    const held = shaped ? undefined : rows.find((row) => row.bbox !== undefined);
+    if (held) {
+      await ctx.db.patch(held._id, { fetchedAt });
+      return;
+    }
+    for (const row of rows) await ctx.db.delete(row._id);
+    for (const row of await ctx.db
+      .query('nwsZoneShapes')
+      .withIndex('by_zone_id', (q) => q.eq('zoneId', zoneId))
+      .collect()) {
+      await ctx.db.delete(row._id);
+    }
+    await ctx.db.insert('nwsZones', {
+      zoneId,
+      state: ref.state,
+      ...(name !== undefined ? { name } : {}),
+      ...(shaped ? { bbox } : {}),
+      fetchedAt,
+    });
+    if (shaped) await ctx.db.insert('nwsZoneShapes', { zoneId, polygon });
+  },
+});
+
+/** NWS's answer for one zone: its shape (or none), or that it could not be asked just now. */
+type ZoneAnswer =
+  | { name?: string; shape: ReturnType<typeof zoneShapeForStorage> }
+  | { failed: string; stop: boolean };
+
+/**
+ * Fetch one zone. **A 404 is an answer** (NWS retired the id, or says so of a live one for a
+ * while): a zone we hold no shape for is held without one, so it is not asked for on every poll. Anything else that goes wrong is not an answer, and the zone is
+ * asked for again by the next poll that names it; a 429 also ends this poll's asking.
+ */
+async function fetchZone(zone: OwedZone): Promise<ZoneAnswer> {
+  try {
+    const res = await fetch(nwsZoneUrl(zone), {
+      headers: { 'User-Agent': NWS_USER_AGENT, Accept: 'application/geo+json' },
+    });
+    if (res.status === 404) return { shape: null };
+    if (!res.ok) return { failed: statusText('NWS', res.status), stop: res.status === 429 };
+    const json = (await res.json()) as { geometry?: unknown; properties?: { name?: unknown } };
+    const name = json.properties?.name;
+    return {
+      ...(typeof name === 'string' && name.length > 0 ? { name } : {}),
+      shape: zoneShapeForStorage(json.geometry),
+    };
+  } catch (err) {
+    // Through the sample's rule, as a state's failure is: the text ends up on the run's log line,
+    // and a parse error quotes the body it choked on.
+    return { failed: sampleTextOf(thrownText(err)), stop: false };
+  }
+}
+
+/**
+ * Fetch and keep the shapes of the zones this poll's alerts named and we don't hold (D510). Never
+ * throws: a poll whose zone work fails has still refreshed its alerts, and an alert whose zone has
+ * no shape is shown to its whole state, as every alert was before. (`asItem` is the tests' seam,
+ * as it is for a state's write.)
+ */
+async function refreshZones(
+  ctx: ActionCtx,
+  named: ReadonlySet<string>,
+  tally: StepTally,
+): Promise<{ fetched: number; failed: number }> {
+  let fetched = 0;
+  let failed = 0;
+  if (named.size === 0) return { fetched, failed };
+  let owed: OwedZone[];
+  try {
+    owed = await asItem('zones owed', () =>
+      ctx.runQuery(internal.weatherAlerts.zonesOwed, {
+        zoneIds: [...named].sort(),
+        now: Date.now(),
+      }),
+    );
+  } catch (err) {
+    tally.line('warn', `the zones to fetch couldn't be read (${errorClassOf(err)})`);
+    return { fetched, failed: 1 };
+  }
+  for (const zone of owed) {
+    const answer = await fetchZone(zone);
+    if ('failed' in answer) {
+      failed++;
+      tally.line('warn', `zone ${zone.zoneId}'s shape wasn't fetched (${answer.failed})`);
+      if (answer.stop) break;
+      continue;
+    }
+    try {
+      await asItem(zone.zoneId, () =>
+        ctx.runMutation(internal.weatherAlerts.storeZone, {
+          zoneId: zone.zoneId,
+          ...(answer.name !== undefined ? { name: answer.name } : {}),
+          ...(answer.shape ? { bbox: answer.shape.bbox, polygon: answer.shape.polygon } : {}),
+          fetchedAt: Date.now(),
+        }),
+      );
+      fetched++;
+    } catch (err) {
+      failed++;
+      tally.line('warn', `zone ${zone.zoneId}'s shape couldn't be kept (${errorClassOf(err)})`);
+    }
+  }
+  return { fetched, failed };
+}
+
 const refreshAlertsArgs = {};
 
 /**
@@ -273,6 +496,8 @@ export async function refreshAlertsHandler(
   const active = new Set<string>();
   const started = new Set<string>();
   const ended = new Set<string>();
+  // The covered states' zones named by alerts that are placed by zone (D510).
+  const zonesNamed = new Set<string>();
   for (const state of KNOWN_STATE_CODES) {
     const answer = await fetchStateAlerts(state);
     if ('failed' in answer) {
@@ -304,7 +529,12 @@ export async function refreshAlertsHandler(
       );
       written.push(state);
       refreshed++;
-      for (const alert of alerts) active.add(alert.id);
+      for (const alert of alerts) {
+        active.add(alert.id);
+        if (alert.polygon === undefined) {
+          for (const id of alertZoneIdsIn(alert, KNOWN_STATE_CODES)) zonesNamed.add(id);
+        }
+      }
       for (const id of change.started) started.add(id);
       for (const id of change.ended) ended.add(id);
     } catch (err) {
@@ -318,6 +548,7 @@ export async function refreshAlertsHandler(
       );
     }
   }
+  const zones = await refreshZones(ctx, zonesNamed, tally);
   const swept: number = await ctx.runMutation(internal.weatherAlerts.sweepStaleAlerts, {});
   const { keys }: { keys: string[] } = await ctx.runQuery(internal.recurringJobs.failingKeys, {
     job: 'nwsAlerts',
@@ -340,10 +571,21 @@ export async function refreshAlertsHandler(
   tally.add('started', started.size);
   tally.add('ended', ended.size);
   tally.add('swept', swept);
+  // Named only on a poll that had zone work, so a quiet tick's report reads as it always has.
+  if (zones.fetched > 0 || zones.failed > 0) {
+    tally.add('zonesFetched', zones.fetched);
+    tally.add('zonesFailed', zones.failed);
+  }
   const causes = tally.causes();
   const cronReport: CronReport = {
     // A run row only on a change or a failure: 96 ticks a day stay ticks.
-    worked: statesFailed > 0 || started.size > 0 || ended.size > 0 || swept > 0,
+    worked:
+      statesFailed > 0 ||
+      started.size > 0 ||
+      ended.size > 0 ||
+      swept > 0 ||
+      zones.fetched > 0 ||
+      zones.failed > 0,
     // No state refreshed and one failed: the run failed (core's one rule for the weather jobs).
     ...(weatherRunFailed(NWS_ALERTS_JOB, tally.counts, causes)
       ? { outcome: 'failed' as const }
@@ -369,6 +611,42 @@ export const listAll = internalQuery({
   args: {},
   handler: async (ctx) => await ctx.db.query('weatherAlerts').take(500),
 });
+
+/**
+ * Where a body sits among the zones its alerts name (D510): which of `zoneIds` we hold a shape
+ * for, and which of those the body's box touches. A shape is read only when the zone's box meets
+ * the body's, so a lake page reads a handful of shapes however many zones its state's alerts name.
+ */
+async function placeBody(
+  ctx: QueryCtx,
+  bbox: BBox,
+  states: readonly string[],
+  zoneIds: ReadonlySet<string>,
+): Promise<BodyAlertPlace> {
+  const placed = new Set<string>();
+  const touching = new Set<string>();
+  if (zoneIds.size === 0) return { bbox, placed, touching };
+  const box = zoneTestBox(bbox);
+  for (const state of states) {
+    // A state past its cap is one we can't place anything in: its alerts are all shown.
+    for (const zone of (await zonesOfState(ctx, state)) ?? []) {
+      if (!zoneIds.has(zone.zoneId) || zone.bbox === undefined) continue;
+      if (!bboxIntersects(zone.bbox, box)) {
+        placed.add(zone.zoneId);
+        continue;
+      }
+      const shape = await ctx.db
+        .query('nwsZoneShapes')
+        .withIndex('by_zone_id', (q) => q.eq('zoneId', zone.zoneId))
+        .first();
+      // A row that says it has a shape and has none is a zone we can't place.
+      if (!shape) continue;
+      placed.add(zone.zoneId);
+      if (areaTouchesBox(shape.polygon, box)) touching.add(zone.zoneId);
+    }
+  }
+  return { bbox, placed, touching };
+}
 
 /**
  * Public: the alerts covering a body, most severe first.
@@ -404,11 +682,22 @@ export const listForBody = query({
       if (row.sentMs !== undefined) alert.sentMs = row.sentMs;
       if (row.onsetMs !== undefined) alert.onsetMs = row.onsetMs;
       if (row.endsMs !== undefined) alert.endsMs = row.endsMs;
+      if (row.polygon !== undefined) alert.polygon = row.polygon;
       return alert;
     });
-    // The matcher lives in core so both clients and any future consumer share one ladder. Rung 1
-    // (`nwsZoneIds`) is not stamped on any body yet, so every match falls to the state rung — which
-    // is exactly what the ladder's fallback is for, and why a slipping zone import cannot block this.
-    return alertsForBody({ states: body.states ?? [] }, alerts);
+    // Two steps, both core's (D510): the alerts polled under the body's states, then of those the
+    // ones whose own area the body is in. An alert we cannot place is kept.
+    const states = body.states ?? [];
+    const inState = alertsForBody({ states }, alerts);
+    const zoneIds = new Set<string>();
+    for (const alert of inState) {
+      if (alert.polygon === undefined) {
+        for (const id of alertZoneIdsIn(alert, states)) zoneIds.add(id);
+      }
+    }
+    const place = await placeBody(ctx, body.bbox, states, zoneIds);
+    return inState
+      .filter((alert) => alertCoversBody(alert, states, place))
+      .map(({ polygon: _polygon, ...alert }) => alert);
   },
 });

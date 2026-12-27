@@ -123,7 +123,7 @@ Tables on dev that are no longer in the schema are deleted before the snapshot (
 |---|---|
 | carry | 59: the corpus and its derived tables, bays, landmarks, place names, put-ins and lots, admin areas, geometry facts, bathymetry coverage, the season watch and imagery bookkeeping, import runs, the ledger's invoices, rates and months, the weather archive and registry, and `lotLinkHolds` (#268) |
 | seed-only | 9: `profiles` (the founder's row), `moderationActions`, `auditSnapshots`, `auditBodyLinks`, `waterBodyRequests` (`origin: seed` rows), `externalApiCalls`, and the group archive's `skatingGroups` (real groups only), `groupMail` and `groupMailDays` (§2.5) |
-| rebuild | 5: `bodySummaryRefreshes`, `imageryUnreadable`, `weatherAlerts`, `weatherCache`, `weatherForecastCache` |
+| rebuild | 7: `bodySummaryRefreshes`, `imageryUnreadable`, `weatherAlerts`, `weatherCache`, `weatherForecastCache`, and (D510) `nwsZones`, `nwsZoneShapes` |
 | leave | 80: every person's table, every table of this deployment's machinery, and eleven tables added since the rehearsal that hold people's data or this deployment's state: `authEmails`, `sentEmails`, `emailImages`, `emailImageTotals`, `erasureHolds`, `erasureHoldBackfill`, `groupShares`, `groupMailDeletes`, `supportLegalHolds`, `cronDayCounts`, `geometryWalks` |
 
 **Row rules.** Each applies at the seed alone, or at the seed and on every refresh; a refresh copies

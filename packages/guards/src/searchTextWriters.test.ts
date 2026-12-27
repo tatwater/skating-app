@@ -56,6 +56,7 @@ const OTHER_NAME_WRITERS: Record<string, string> = {
   'putIns.ts:promotePutInImpl': 'a launch',
   'putIns.ts:demotePutInImpl': 'a launch',
   'adminAreas.ts:importCanonical': 'a boundary',
+  'weatherAlerts.ts:storeZone': 'an NWS zone, as NWS names it (`nwsZones`, D510)',
   'accessPoints.ts:matchAndImportParking': 'a parking lot',
   'accessPoints.ts:setOfficialParkingImpl': 'a parking lot',
   // `landmarks.ts:importOneBody` writes a landmark's name through its recorded write (`put`, and an

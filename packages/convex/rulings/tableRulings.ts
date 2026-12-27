@@ -523,6 +523,10 @@ export const TABLE_RULINGS = {
   weatherCache: rebuild('hour-bucketed window cache that expires before it would be read', true),
   weatherForecastCache: rebuild('hour-bucketed forecast that expires', true),
   weatherAlerts: rebuild('NWS alerts, refilled by the next poll', true),
+  nwsZones: rebuild(
+    'NWS zones the alerts name; each is fetched again by the first poll that names it',
+  ),
+  nwsZoneShapes: rebuild('the zones’ shapes; kept and fetched with their rows'),
 
   // ── The Cost Ledger ────────────────────────────────────────────────────────────────────────────
   ledgerInvoices: carry('bills the founder typed: real-world facts, not test data', {
