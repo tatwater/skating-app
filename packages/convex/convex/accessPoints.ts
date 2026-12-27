@@ -595,7 +595,7 @@ export const matchAndImportPutIns = internalMutation({
         approachAscentM: v.optional(v.number()),
         approachRouted: v.optional(v.boolean()),
         approachPath: v.optional(v.array(latLng)),
-        /** A pier or beach's drawn outline, each part's outer ring, thinned by the transform. */
+        /** A pier or beach's drawn outline: each part's outer ring, every corner. */
         shape: v.optional(v.array(v.array(v.array(v.number())))),
         /** Why it is no launch, when its own tags say so. */
         refused: v.optional(v.union(v.literal('closed'), v.literal('water'))),

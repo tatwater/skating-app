@@ -50,7 +50,7 @@ export interface AccessFeature {
   name?: string;
   /** A launch you can put a boat down. Promotes the paired lot's `boat_ramp` amenity. */
   isSlipway: boolean;
-  /** A pier or beach as it is drawn: each part's outer ring, thinned ({@link drawnShape}). */
+  /** A pier or beach as it is drawn: each part's outer ring ({@link drawnShape}). */
   shape?: number[][][];
   /** Whether the map draws it as a shape. Said for every put-in ({@link PutInRecord.drawn}). */
   drawn?: boolean;
@@ -160,15 +160,11 @@ function refusalOf(props: OsmAccessProperties): LaunchRefusal | undefined {
   return undefined;
 }
 
-/** Past this many corners a launch's shape is thinned for the loader. */
-export const MAX_SHAPE_CORNERS = 300;
-
-/** A part this simple is never thinned: a walkway is four corners, and may be all that meets shore. */
-const WHOLE_RING_CORNERS = 12;
-
 /**
  * A drawn launch's outline for the loader, which alone can say whether it reaches our shore: each
- * part's outer ring, the detailed ones thinned past {@link MAX_SHAPE_CORNERS} and still closed.
+ * part's outer ring, **every corner of it**. A corner left out can be the one tip that meets the shore,
+ * and the loader takes off a launch that meets none. (The most detailed of the 10,042 drawn in August
+ * 2026 has 1,627, well within what one row can carry.)
  *
  * A pier, a beach or a ramp is a thing people walk along. `leisure=fishing` by itself is an *area*
  * people fish from, water and woods included, so its outline says nothing about where to get on: none
@@ -182,14 +178,7 @@ function drawnShape(
   if (!WALKED_TAGS.some(([k, val]) => tagIs(props, k, val))) return undefined;
   const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
   const rings = parts.flatMap((part) => (part[0] && part[0].length >= 4 ? [part[0]] : []));
-  const corners = rings.reduce((n, ring) => n + ring.length, 0);
-  const step = Math.ceil(corners / MAX_SHAPE_CORNERS);
-  const kept = rings.flatMap((ring) => {
-    const every = ring.length - 1 > WHOLE_RING_CORNERS * step ? step : 1;
-    const open = ring.slice(0, -1).filter((_, i) => i % every === 0);
-    return [[...open, open[0] as number[]]];
-  });
-  return kept.length > 0 ? kept : undefined;
+  return rings.length > 0 ? rings : undefined;
 }
 
 /** OSM `capacity` as a count, or nothing. Never inferred from a lot's area — that is a guess. */

@@ -5,7 +5,6 @@ import {
   type AccessFeature,
   accessFeaturePoint,
   applyTrailPairings,
-  MAX_SHAPE_CORNERS,
   type OsmAccessFeature,
   pairAccessFeatures,
   parseAccessFeature,
@@ -200,32 +199,22 @@ describe('parseAccessFeature', () => {
     expect(shapeOf({ man_made: 'pier' }, node(LAKE))).toBeUndefined();
   });
 
-  test('a long beach is thinned, and still closed', () => {
+  test('every corner is sent, because one narrow tip may be all that meets the shore', () => {
     const ring = Array.from({ length: 2_000 }, (_, i) => {
       const turn = (i / 2_000) * 2 * Math.PI;
-      return [LAKE.lng + 0.01 * Math.cos(turn), LAKE.lat + 0.01 * Math.sin(turn)];
+      // One corner in the two thousand reaches ten times as far as the rest.
+      const reach = i === 1_237 ? 0.01 : 0.001;
+      return [LAKE.lng + reach * Math.cos(turn), LAKE.lat + reach * Math.sin(turn)];
     });
     ring.push(ring[0] as number[]);
-    const shape = parseAccessFeature(
-      feature(
-        { '@type': 'way', '@id': 5, natural: 'beach' },
-        { type: 'Polygon', coordinates: [ring] },
-      ),
-    )?.shape;
-    expect(shape?.[0]?.length).toBeGreaterThan(200);
-    expect(shape?.[0]?.length).toBeLessThanOrEqual(MAX_SHAPE_CORNERS + 1);
-    expect(shape?.[0]?.at(-1)).toEqual(shape?.[0]?.[0]);
-
-    // Its four-cornered walkway, which may be all of it that meets the shore, is kept whole.
     const walkway = (lotPolygon(LAKE) as Polygon).coordinates;
-    const marina = parseAccessFeature(
+    const shape = parseAccessFeature(
       feature(
         { '@type': 'relation', '@id': 6, man_made: 'pier' },
         { type: 'MultiPolygon', coordinates: [[ring], walkway] },
       ),
     )?.shape;
-    expect(marina).toHaveLength(2);
-    expect(marina?.[1]).toEqual(walkway[0]);
+    expect(shape).toEqual([ring, walkway[0]]);
   });
 
   test('access=yes and an untagged lot both survive', () => {
