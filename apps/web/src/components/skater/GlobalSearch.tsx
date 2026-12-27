@@ -199,7 +199,8 @@ export function GlobalSearch({
   // One letter asks nothing and leaves the recents up, which have nothing to do with it.
   const oneLetter = text.trim().length === 1;
   const keysHeld = stale || oneLetter;
-  const noneLit = oneLetter || (text.trim() !== '' && groups.some((g) => g.id === 'recent'));
+  const recentsUp = groups.some((g) => g.id === 'recent');
+  const noneLit = oneLetter || (text.trim() !== '' && recentsUp);
   const noResults = settled && !typing && groups.length === 0;
 
   useEffect(() => {
@@ -212,7 +213,7 @@ export function GlobalSearch({
       result_kind: row.kind,
       rank: rankOf(groups, row.key),
       // A Recent pick is not a search: no query was asked, so no length is reported (D240).
-      query_length_bucket: showRecents ? 'recent' : bucketQueryLength(text.trim().length),
+      query_length_bucket: recentsUp ? 'recent' : bucketQueryLength(text.trim().length),
     });
     addRecent(row.pick);
     onOpenChange(false);

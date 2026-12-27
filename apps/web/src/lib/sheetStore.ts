@@ -201,8 +201,7 @@ function emit() {
   for (const l of listeners) l();
 }
 
-/** Hear every change to the store, outside React. Returns the way to stop. */
-export function subscribeSheet(listener: () => void): () => void {
+function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -615,6 +614,84 @@ export function updateSheet(
 }
 
 /**
+ * Change a draft that may not be the open sheet any more: what a file read for it brings, however
+ * long that took. An open one is changed as `updateSheet` changes it. One an edit has taken the
+ * screen from is changed where it waits, in the stored record, so it's there when the author comes
+ * back to it. A restore or a send of it under way is waited out first: either would undo the change,
+ * or miss it.
+ *
+ * `false`, and `update` not called, when the draft can't take a change: thrown away, posted, sent
+ * and waiting on its answer (`postCreateSent`), or another account's by now.
+ */
+export async function updateDraft(
+  draftId: string,
+  update: (post: PostSheet) => PostSheet,
+): Promise<boolean> {
+  const by = owner;
+  for (;;) {
+    if (restoreInFlight !== null) {
+      await restoreInFlight.catch(() => null);
+      // Whoever asked for it puts the sheet up when it answers: after them.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } else if (sending?.draftId === draftId) {
+      await new Promise<void>((resolve) => {
+        const stop = subscribe(() => {
+          stop();
+          resolve();
+        });
+      });
+    } else break;
+  }
+  if (owner !== by) return false;
+  if (current?.draftId !== draftId) return updateStored(draftId, update);
+  if (postCreateSent(attempt)) return false;
+  updateSheet(update);
+  return true;
+}
+
+/** `updateDraft` for the draft in the stored record: the same record, changed. */
+function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): boolean {
+  const record = readRecord();
+  if (
+    record === null ||
+    record.owner !== owner ||
+    record.sheet.draftId !== draftId ||
+    isExpired(record, Date.now())
+  ) {
+    return false;
+  }
+  const words = wordsOf(record);
+  if (words === null || postCreateSent(words.attempt)) return false;
+  // With its photo records back in place, so a change that moves or un-places one is kept.
+  const pool = photoList(record.photos?.pool);
+  const post: PostSheet = {
+    ...words.sheet,
+    reports: words.sheet.reports.map((r) => ({
+      ...r,
+      photos: photoList(record.photos?.reports?.[r.id]),
+    })),
+    ...(pool.length > 0 ? { photos: pool } : {}),
+  };
+  const next = update(post);
+  if (next === post) return true;
+  const photos = storedPhotos(next);
+  // No `resendArmed`: a change, so *Post* is the author's to press, as in `updateSheet`.
+  const changed: StoredRecord = {
+    owner: record.owner,
+    sheet: serializable(next),
+    attempt: record.attempt,
+    ...(photos !== undefined ? { photos } : {}),
+  };
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(changed));
+  } catch {
+    return false;
+  }
+  claimStored(claimOf(changed));
+  return true;
+}
+
+/**
  * Record the attempt a failed *Post* returned (or clear it), so the retry resumes from it. A
  * checkpoint the send writes on its way (`webPostDeps.persist`) after another tab changed this draft
  * is kept the way the send's own answer is (`keepAfterElsewhere`): it must not re-arm the resend.
@@ -787,12 +864,17 @@ const getServerHeld = (): SheetHeld | null => null;
 
 /** Subscribe to the open Post a limit held (the wake's timer). */
 export function useSheetHeld(): SheetHeld | null {
-  return useSyncExternalStore(subscribeSheet, getSheetHeld, getServerHeld);
+  return useSyncExternalStore(subscribe, getSheetHeld, getServerHeld);
 }
 
 /** Subscribe to where the open sheet stands on resending. */
 export function useSheetResend(): SheetResendState {
-  return useSyncExternalStore(subscribeSheet, getSheetResend, getServerResend);
+  return useSyncExternalStore(subscribe, getSheetResend, getServerResend);
+}
+
+/** The account the sheet belongs to now, read outside React. */
+export function getSheetOwner(): string | null {
+  return owner;
 }
 
 /** The open sheet, read outside React. */
@@ -807,12 +889,12 @@ export function getSheetAttempt(): PostDraft | null {
 
 /** Subscribe to the open sheet. */
 export function useSheet(): PostSheet | null {
-  return useSyncExternalStore(subscribeSheet, getSnapshot, getServerSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
 /** Subscribe to the open sheet's last failed attempt. */
 export function useSheetAttempt(): PostDraft | null {
-  return useSyncExternalStore(subscribeSheet, getAttemptSnapshot, getServerSnapshot);
+  return useSyncExternalStore(subscribe, getAttemptSnapshot, getServerSnapshot);
 }
 
 const getPersistedAt = () => persistedAt;
@@ -820,7 +902,7 @@ const getServerPersistedAt = (): number | null => null;
 
 /** When the open sheet last reached storage, or `null` when it has not (an edit never does). */
 export function usePersistedAt(): number | null {
-  return useSyncExternalStore(subscribeSheet, getPersistedAt, getServerPersistedAt);
+  return useSyncExternalStore(subscribe, getPersistedAt, getServerPersistedAt);
 }
 
 const getRestoring = () => restoring;
@@ -828,7 +910,7 @@ const getServerRestoring = () => false;
 
 /** A restore is reading the photos back; the words arrive with them. */
 export function useSheetRestoring(): boolean {
-  return useSyncExternalStore(subscribeSheet, getRestoring, getServerRestoring);
+  return useSyncExternalStore(subscribe, getRestoring, getServerRestoring);
 }
 
 const getPhotosLost = () =>
@@ -837,7 +919,7 @@ const getServerPhotosLost = () => 0;
 
 /** How many of the open sheet's photos the restore could not bring back — the sheet says so. */
 export function useSheetPhotosLost(): number {
-  return useSyncExternalStore(subscribeSheet, getPhotosLost, getServerPhotosLost);
+  return useSyncExternalStore(subscribe, getPhotosLost, getServerPhotosLost);
 }
 
 /** The author has seen it: the sheet stops saying its photos were lost. */
@@ -855,7 +937,7 @@ const getServerPhotosNotKept = () => false;
  * posts; it will not be here after a reload. Cleared when a later change gets every photo stored.
  */
 export function useSheetPhotosNotKept(): boolean {
-  return useSyncExternalStore(subscribeSheet, getPhotosNotKept, getServerPhotosNotKept);
+  return useSyncExternalStore(subscribe, getPhotosNotKept, getServerPhotosNotKept);
 }
 
 /** Test seam: forget the open sheet and its owner without touching storage — a reload, in effect. */

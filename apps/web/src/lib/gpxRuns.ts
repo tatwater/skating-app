@@ -1,40 +1,66 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Where each Report's GPX import stands: a file being read, and why the last one didn't land. Kept
- * by Report and outside the control that shows it, because the control comes and goes while a file
- * is read — another lake's tab opened, this Report's own lake picked, the map's key put away — and
- * the answer is the Report's it was chosen on, there when the author comes back to it.
+ * The GPX files being read, and the Report each is for. Kept outside the control they were given to,
+ * which comes and goes while a file is read: another lake's tab opened, this Report's own lake
+ * picked, the map's key put away.
  *
- * In memory only: a file being read doesn't outlive the tab reading it.
+ * One file, one Report. The control's Report takes a file when it isn't already being read one;
+ * a file past that is for a Report of its own in the same Post, which is only made once the file is
+ * in (`landTrack`), so a refused one leaves no empty Report behind.
  */
 export interface GpxRun {
-  busy: boolean;
-  /** Why the last file didn't land, in the words shown. Stands until another file is chosen. */
-  error: string | null;
+  draftId: string;
+  /** The Report the track goes on: the control's, or the id the new one will have. */
+  reportId: string;
+  /** The Report is still to be made. */
+  makes: boolean;
+  /** Another file has been read beside it, so what is said of it names the file. */
+  named: boolean;
 }
 
-const NO_RUN: GpxRun = { busy: false, error: null };
-const runs = new Map<string, GpxRun>();
+const running = new Set<GpxRun>();
 const listeners = new Set<() => void>();
-
-export function noteGpxRun(reportId: string, next: Partial<GpxRun>): void {
-  const run = { ...(runs.get(reportId) ?? NO_RUN), ...next };
-  if (run.busy || run.error !== null) runs.set(reportId, run);
-  else runs.delete(reportId);
+const emit = () => {
   for (const listener of listeners) listener();
+};
+
+export function startGpxRun(draftId: string, reportId: string, mint: () => string): GpxRun {
+  const makes = isReading(reportId);
+  const run = {
+    draftId,
+    reportId: makes ? mint() : reportId,
+    makes,
+    named: running.size > 0,
+  };
+  for (const other of running) other.named = true;
+  running.add(run);
+  emit();
+  return run;
 }
+
+export function endGpxRun(run: GpxRun): void {
+  running.delete(run);
+  emit();
+}
+
+/** How many Reports this Post will gain from the files being read for it. */
+export const gpxReportsToCome = (draftId: string) =>
+  [...running].filter((r) => r.makes && r.draftId === draftId).length;
+
+const isReading = (reportId: string) => [...running].some((r) => r.reportId === reportId);
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
 
-export function useGpxRun(reportId: string): GpxRun {
-  const read = () => runs.get(reportId) ?? NO_RUN;
+/** Whether a file is being read for this Report. */
+export function useGpxReading(reportId: string): boolean {
+  const read = () => isReading(reportId);
   return useSyncExternalStore(subscribe, read, read);
 }
 
 export function resetGpxRunsForTests(): void {
-  runs.clear();
+  running.clear();
 }

@@ -472,6 +472,19 @@ describe('GlobalSearch', () => {
       expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
     });
 
+    it('one opened while two letters are being asked about is still a recent, not a result', async () => {
+      const { box } = await open();
+      fireEvent.input(box, { target: { value: 'su' }, inputType: 'insertText' });
+      await waitFor(() =>
+        expect(fakes.calls.some((c) => c.name === 'waterBodies:searchByName')).toBe(true),
+      );
+      fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
+      expect(fakes.capture).toHaveBeenLastCalledWith(
+        'search_result_opened',
+        expect.objectContaining({ query_length_bucket: 'recent' }),
+      );
+    });
+
     it('Enter in the empty field opens the lit one, and the arrows move it', async () => {
       const { press } = await open();
       press('ArrowDown');

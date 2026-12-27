@@ -103,9 +103,7 @@ function Search() {
 }
 
 /** The GPX import as the first card's foot draws it: its words, then the button. */
-const gpxRow = (lead: ReactNode) => (
-  <GpxImportView lead={lead} busy={false} error={null} onFile={fn()} />
-);
+const gpxRow = (lead: ReactNode) => <GpxImportView lead={lead} busy={false} onFiles={fn()} />;
 
 /** 5.2 / 5.3: three cards, the search's under the other two at their full width, all in view. */
 export const WhichLake: Story = {
@@ -827,44 +825,6 @@ export const WhichLakeFromYourWatchNarrow: Story = {
         );
         await expect(when?.scrollWidth).toBeLessThanOrEqual(when?.clientWidth ?? 0);
       }
-    }
-  },
-};
-
-const REFUSED = 'That track is from Tuesday, December 2, not the day of this report.';
-
-/**
- * A GPX file refused, on cards as narrow as a small laptop's: why takes the row's whole width under
- * the button, inside the card.
- */
-export const WhichLakeGpxRefused: Story = {
-  render: () => (
-    <SkaterPair height="42rem">
-      {() => (
-        <div className="flex h-full w-[38rem] max-w-full">
-          <WhichLakeCards
-            ordinal={1}
-            gpxEnabled
-            gpx={(lead) => <GpxImportView lead={lead} busy={false} error={REFUSED} onFile={fn()} />}
-            photosBusy={false}
-            onPhotos={fn()}
-            search={<Search />}
-            watch={<WatchSoon provider="garmin" />}
-          />
-        </div>
-      )}
-    </SkaterPair>
-  ),
-  play: async ({ canvasElement }) => {
-    for (const quad of pairQuads(canvasElement)) {
-      const card = within(quad).getByRole('region', { name: 'From your devices' });
-      const why = within(card).getByRole('alert');
-      const row = within(card).getByRole('group', { name: 'Import a GPX file' });
-      await expect(why.getBoundingClientRect().width).toBeCloseTo(
-        row.getBoundingClientRect().width,
-        0,
-      );
-      await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     }
   },
 };

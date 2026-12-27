@@ -3,6 +3,7 @@ import {
   limitRefusal,
   openPostSheet,
   type PostSheet,
+  postSheetForEdit,
   reportEndMs,
   selectedValues,
   sheetReducer,
@@ -14,7 +15,15 @@ import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetGpxRunsForTests } from '@/lib/gpxRuns';
-import { getSheet, setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
+import {
+  bindSheetOwner,
+  clearStoredSheet,
+  getSheet,
+  restoreStoredSheet,
+  setSheet,
+  updateSheet,
+  useSheet,
+} from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
@@ -27,6 +36,7 @@ const h = vi.hoisted(() => ({
   flow: null as null | Record<string, unknown>,
   pick: null as null | ((c: { lat: number; lng: number }) => void),
   convexQuery: vi.fn(),
+  toast: vi.fn(),
   body: null as unknown,
 }));
 
@@ -34,6 +44,10 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 vi.mock('convex/react', () => ({
   ...convexReact,
   useConvex: () => ({ query: h.convexQuery }),
+}));
+vi.mock('@/components/kit/toast', async (original) => ({
+  ...(await original<typeof import('@/components/kit/toast')>()),
+  toast: (...args: unknown[]) => h.toast(...args),
 }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
@@ -136,6 +150,7 @@ beforeEach(() => {
   h.flow = null;
   h.pick = null;
   h.convexQuery = vi.fn();
+  h.toast.mockReset();
   h.body = { name: 'Mascoma Lake', polygon: POLY, putIns: [], parking: [], hazards: [] };
   useHazardDraftStore.setState({ bound: false, draft: null, photoFiles: [] });
 });
@@ -413,7 +428,7 @@ describe('Another report', () => {
 // ── 5.2: GPX import ───────────────────────────────────────────────────────────────────────────
 
 /** A GPX file; `zoneless` writes its times without the `Z` some exporters leave off. */
-function gpxFile(points = 30, minutesAgo = 90, zoneless = false): File {
+function gpxText(points: number, minutesAgo: number, zoneless = false): string {
   const start = NOW - minutesAgo * 60_000;
   const time = (ms: number) => new Date(ms).toISOString().slice(0, zoneless ? -1 : undefined);
   const pts = Array.from(
@@ -421,8 +436,10 @@ function gpxFile(points = 30, minutesAgo = 90, zoneless = false): File {
     (_, i) =>
       `<trkpt lat="${(43.62 + i * 0.0003).toFixed(5)}" lon="${(-72.15 + i * 0.0002).toFixed(5)}"><time>${time(start + i * 60_000)}</time></trkpt>`,
   ).join('');
-  return new File([`<gpx><trk><trkseg>${pts}</trkseg></trk></gpx>`], 'skate.gpx');
+  return `<gpx><trk><trkseg>${pts}</trkseg></trk></gpx>`;
 }
+const gpxFile = (points = 30, minutesAgo = 90, zoneless = false) =>
+  new File([gpxText(points, minutesAgo, zoneless)], 'skate.gpx');
 
 describe('GPX import (flag on)', () => {
   beforeEach(() => {
@@ -523,176 +540,362 @@ describe('GPX import (flag on)', () => {
     expect(sheetTracks()).toEqual({});
   });
 
-  it('says what was wrong with the file, or what the server refused', async () => {
+  it('says what was wrong with the file, or what the server refused, in a toast and nowhere else', async () => {
     vi.useRealTimers();
-    setSheet(openPostSheet('page', {}, Date.now(), mint));
+    const post = openPostSheet('page', {}, Date.now(), mint);
+    setSheet(post);
     const ingest = vi.fn().mockRejectedValue(new ConvexError('That skate is in the future.'));
     fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-    render(<GpxImport reportId="r" onImported={vi.fn()} />);
+    render(<GpxImport reportId={post.reports[0]?.id as string} onImported={vi.fn()} />);
     const input = screen.getByLabelText('A GPX file');
     fireEvent.change(input, { target: { files: [new File(['<html/>'], 'x.gpx')] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "That file isn't a GPX track with times in it.",
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    expect(h.toast).toHaveBeenLastCalledWith({
+      title: "That file isn't a GPX track with times in it.",
+      tone: 'bad',
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled(),
     );
     fireEvent.drop(screen.getByRole('group', { name: 'Import a GPX file' }), {
       dataTransfer: { files: [gpxFile()] },
     });
-    expect(await screen.findByText('That skate is in the future.')).toBeInTheDocument();
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(2));
+    expect(h.toast).toHaveBeenLastCalledWith({
+      title: 'That skate is in the future.',
+      tone: 'bad',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(input, { target: { files: [] } });
+    expect(ingest).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('the GPX import across two Reports', () => {
-  // One Report's import stands where the other's did: the sheet draws the same control for both.
-  const control = (id: string) => <GpxImport reportId={id} onImported={vi.fn()} />;
-
-  it('keeps a refusal with the Report whose file it was', async () => {
-    vi.useRealTimers();
-    setSheet(openPostSheet('page', {}, Date.now(), mint));
-    const { rerender } = render(control('one'));
-    fireEvent.change(screen.getByLabelText('A GPX file'), {
-      target: { files: [new File(['<html/>'], 'x.gpx')] },
-    });
-    const words = "That file isn't a GPX track with times in it.";
-    expect(await screen.findByRole('alert')).toHaveTextContent(words);
-    rerender(control('two'));
-    expect(screen.queryByRole('alert')).toBeNull();
-    rerender(control('one'));
-    expect(screen.getByRole('alert')).toHaveTextContent(words);
-  });
-
-  it('keeps the reading with its Report, and its answer lands there', async () => {
-    vi.useRealTimers();
-    setSheet(openPostSheet('page', {}, Date.now(), mint));
-    let refuse: (e: unknown) => void = () => {};
-    const ingest = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
-    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-    const { rerender } = render(control('one'));
-    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
-    await waitFor(() => expect(ingest).toHaveBeenCalled());
-    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
-    rerender(control('two'));
-    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
-    await act(async () => refuse(new ConvexError('That skate is in the future.')));
-    expect(screen.queryByRole('alert')).toBeNull();
-    rerender(control('one'));
-    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
-  });
-
-  /** A file on the first Report, being read, and the server's refusal to answer it with. */
-  const reading = async () => {
-    vi.useRealTimers();
-    const post = openPostSheet('page', {}, Date.now(), mint);
-    setSheet(post);
-    const id = post.reports[0]?.id as string;
-    let refuse: (e: unknown) => void = () => {};
-    const ingest = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
-    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-    const view = render(control(id));
-    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
-    await waitFor(() => expect(ingest).toHaveBeenCalled());
-    return { id, refuse: () => refuse(new ConvexError('That skate is in the future.')), view };
+/**
+ * A server that answers when told to. `h.toast` hears the toasts; each file's activity is its own,
+ * and on Crystal Lake unless said.
+ */
+function slowServer() {
+  vi.useRealTimers();
+  const asked: { answer: (id: string) => void; refuse: (words: string) => void }[] = [];
+  const ingest = vi.fn(
+    () =>
+      new Promise((resolve, reject) =>
+        asked.push({
+          answer: resolve,
+          refuse: (words) => reject(new ConvexError(words)),
+        }),
+      ),
+  );
+  fakes.mutations.set('gpsActivities:ingestTrack', ingest);
+  h.convexQuery.mockResolvedValue(
+    [1, 2, 3].map((n) => ({
+      activityId: `act_${n}`,
+      waterBodyId: 'crystal',
+      waterBodyName: 'Crystal Lake',
+    })),
+  );
+  return {
+    ingest,
+    asked: async (n: number) => {
+      await waitFor(() => expect(asked).toHaveLength(n));
+    },
+    answer: (i: number, id: string) => act(async () => asked[i]?.answer(id)),
+    refuse: (i: number, words: string) => act(async () => asked[i]?.refuse(words)),
   };
+}
+const FUTURE = 'That skate is in the future.';
+const LATE =
+  "That track came in too late to go on its report, so it isn't on one. Add the file to a new report to use it.";
+const toasts = () => h.toast.mock.calls.map(([t]) => t);
+const reportsNow = () => getSheet()?.reports ?? [];
+const give = (...files: File[]) =>
+  fireEvent.drop(screen.getByRole('group', { name: 'Import a GPX file' }), {
+    dataTransfer: { files },
+  });
+const named = (name: string, minutesAgo = 90) => new File([gpxText(30, minutesAgo)], name);
+/** An empty Post up, and the import on its one Report. */
+const openWith = (over: Partial<Parameters<typeof GpxImport>[0]> = {}) => {
+  const post = openPostSheet('page', {}, Date.now(), mint);
+  setSheet(post);
+  const id = post.reports[0]?.id as string;
+  const view = render(<GpxImport reportId={id} onImported={vi.fn()} {...over} />);
+  return { id, view };
+};
+const pickLake = (id: string, waterBodyId: string) =>
+  act(() => updateSheet((p) => setReportBody(p, id, { waterBodyId, name: waterBodyId })));
+/** An edit of a published report takes the screen; the draft waits in the stored record. */
+const openAnEdit = () =>
+  act(() =>
+    setSheet(
+      postSheetForEdit(
+        { reportId: 'rep', waterBodyId: 'morey', skateEndTime: 1, photoIds: [] },
+        null,
+        Date.now(),
+        mint,
+      ),
+    ),
+  );
+const backToTheDraft = async () => {
+  await act(async () => {
+    setSheet(null);
+    const stored = await restoreStoredSheet(Date.now());
+    if (stored !== null) setSheet(stored.sheet, stored.attempt, stored.resendArmed);
+  });
+};
 
-  it('keeps the reading and the refusal while a Report with a lake is up, which draws no such control', async () => {
-    const { id, refuse, view } = await reading();
-    view.unmount();
-    const back = render(control(id));
+describe('a GPX file answered after the author has moved on', () => {
+  it('keeps the reading with its Report, and says a refusal once, wherever they are', async () => {
+    const server = slowServer();
+    const { id, view } = openWith();
+    give(gpxFile());
+    await server.asked(1);
     expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
-    back.unmount();
-    await act(async () => refuse());
-    render(control(id));
-    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+    view.rerender(<GpxImport reportId="two" onImported={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
-  });
-
-  const pickLake = (id: string, waterBodyId: string) =>
-    act(() => updateSheet((p) => setReportBody(p, id, { waterBodyId, name: waterBodyId })));
-
-  it('says a refusal under the lake’s own control when the lake was picked meanwhile', async () => {
-    const { id, refuse, view } = await reading();
     view.unmount();
-    pickLake(id, 'mascoma');
-    await act(async () => refuse());
-    render(<GpxImport reportId={id} onImported={vi.fn()} variant="link" />);
-    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+    openAnEdit();
+    await server.refuse(0, FUTURE);
+    await waitFor(() => expect(toasts()).toEqual([{ title: FUTURE, tone: 'bad' }]));
+    await backToTheDraft();
+    render(<GpxImport reportId={id} onImported={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toasts()).toHaveLength(1);
   });
 
-  it('keeps a refusal that came with no lake picked, once the Report has one', async () => {
-    const { id, refuse } = await reading();
-    await act(async () => refuse());
-    pickLake(id, 'mascoma');
-    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
-  });
-
-  it('keeps a refusal that comes while another sheet is up', async () => {
-    const { id, refuse, view } = await reading();
-    pickLake(id, 'mascoma');
-    const waiting = getSheet() as PostSheet;
+  it('lands on its Report while an edit is up, and is there when they come back', async () => {
+    const server = slowServer();
+    const { id, view } = openWith();
+    give(gpxFile());
+    await server.asked(1);
     view.unmount();
-    setSheet(openPostSheet('page', {}, Date.now(), mint));
-    await act(async () => refuse());
-    setSheet(waiting);
-    render(control(id));
-    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
-  });
-
-  /** A Mascoma report given a track that's on Crystal Lake, its lake not yet answered. */
-  const readingCrystal = async () => {
-    vi.useRealTimers();
-    const post = openPostSheet('page', {}, Date.now(), mint);
-    setSheet(post);
-    const id = post.reports[0]?.id as string;
-    pickLake(id, 'mascoma');
-    let land: (id: string) => void = () => {};
-    const ingest = vi.fn(() => new Promise((resolve) => (land = resolve)));
-    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-    h.convexQuery.mockResolvedValue([
-      { activityId: 'act_9', waterBodyId: 'crystal', waterBodyName: 'Crystal Lake' },
+    openAnEdit();
+    await server.answer(0, 'act_1');
+    await waitFor(() =>
+      expect(fakes.capture).toHaveBeenCalledWith('gpx_import_completed', expect.anything()),
+    );
+    expect(reportsNow()).toMatchObject([{ id: 'rep' }]);
+    expect(reportsNow()[0]?.activityId).toBeUndefined();
+    await backToTheDraft();
+    expect(reportsNow()).toMatchObject([
+      { id, activityId: 'act_1', bodyName: 'Crystal Lake', sheet: { waterBodyId: 'crystal' } },
     ]);
-    const view = render(control(id));
-    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
-    await waitFor(() => expect(ingest).toHaveBeenCalled());
-    return { id, land: () => act(async () => land('act_9')), view };
-  };
-  const NOT_HERE =
-    'That track is on Crystal Lake, not mascoma. Add it as another report to keep it.';
+    expect(toasts()).toEqual([]);
+  });
+
+  it('judges it by the lake the Report has by then', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    pickLake(id, 'mascoma');
+    give(gpxFile());
+    await server.asked(1);
+    pickLake(id, 'crystal');
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    expect(toasts()).toEqual([]);
+  });
+
+  it('says so when it disagrees with that lake, an edit up or not', async () => {
+    const server = slowServer();
+    const { id, view } = openWith();
+    pickLake(id, 'mascoma');
+    give(gpxFile());
+    await server.asked(1);
+    view.unmount();
+    openAnEdit();
+    await server.answer(0, 'act_1');
+    await waitFor(() =>
+      expect(toasts()).toEqual([
+        {
+          title: 'That track is on Crystal Lake, not mascoma. Add it as another report to keep it.',
+          tone: 'warn',
+        },
+      ]),
+    );
+    expect(fakes.capture).not.toHaveBeenCalledWith('gpx_import_completed', expect.anything());
+  });
 
   it.each([
-    ['says a track is on another lake', 'mascoma', NOT_HERE],
-    ['says nothing of a lake put right since the file was chosen', 'crystal', null],
-  ])('%s when its Report is back, if another sheet was up', async (_what, leftOn, words) => {
-    const { id, land, view } = await readingCrystal();
-    pickLake(id, leftOn);
-    const waiting = getSheet() as PostSheet;
-    view.unmount();
-    setSheet(openPostSheet('page', {}, Date.now(), mint));
-    await land();
-    setSheet(waiting);
-    render(control(id));
-    expect(await screen.findByRole('button', { name: 'Choose a file' })).toBeEnabled();
-    expect(screen.queryByRole('alert')?.textContent ?? null).toBe(words);
+    [
+      'the draft was thrown away',
+      () => {
+        setSheet(null);
+        clearStoredSheet();
+      },
+    ],
+    [
+      'its report was taken off the Post',
+      () =>
+        updateSheet((p) => ({
+          ...addDifferentLake(p, NOW, mint).post,
+          reports: addDifferentLake(p, NOW, mint).post.reports.slice(1),
+        })),
+    ],
+  ])('says it has nowhere to go when %s', async (_when, gone) => {
+    const server = slowServer();
+    openWith();
+    give(gpxFile());
+    await server.asked(1);
+    act(gone);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(toasts()).toEqual([{ title: LATE, tone: 'bad' }]));
+    expect(reportsNow().some((r) => r.activityId !== undefined)).toBe(false);
+    expect(fakes.capture).not.toHaveBeenCalledWith('gpx_import_completed', expect.anything());
+  });
+
+  it('says nothing to whoever is signed in next', async () => {
+    const server = slowServer();
+    openWith();
+    give(gpxFile());
+    await server.asked(1);
+    act(() => bindSheetOwner('user_2'));
+    await server.refuse(0, FUTURE);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled(),
+    );
+    expect(toasts()).toEqual([]);
+  });
+});
+
+describe('one GPX file, one Report', () => {
+  it('starts a Report for each file past the first, when several are given at once', async () => {
+    const server = slowServer();
+    const onImported = vi.fn();
+    const { id } = openWith({ onImported });
+    expect(screen.getByLabelText('A GPX file')).toHaveAttribute('multiple');
+    fireEvent.change(screen.getByLabelText('A GPX file'), {
+      target: { files: [named('a.gpx', 300), named('b.gpx', 90)] },
+    });
+    await server.asked(2);
+    // No Report for a file that isn't in yet.
+    expect(reportsNow()).toHaveLength(1);
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()).toHaveLength(2));
+    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    const [first, second] = reportsNow();
+    expect(first?.id).toBe(id);
+    expect(second).toMatchObject({ activityId: 'act_2', bodyName: 'Crystal Lake' });
+    // Each has its own file's times.
+    expect(reportEndMs(second as never) as number).toBeGreaterThan(
+      reportEndMs(first as never) as number,
+    );
+    // The key each was sent under is its own Report's, so neither is the other's on the server.
+    const keys = server.ingest.mock.calls.map(
+      ([args]: unknown[]) => (args as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(keys[0]).toContain(id);
+    expect(keys[1]).toContain(second?.id);
+    expect(toasts()).toEqual([]);
+    expect(onImported).toHaveBeenCalledTimes(1);
+    const captured = fakes.capture.mock.calls.map(([event]) => event);
+    expect(captured.filter((e) => e === 'gpx_import_started')).toHaveLength(2);
+    expect(captured.filter((e) => e === 'gpx_import_completed')).toHaveLength(2);
+  });
+
+  it('starts another for one given while the first is still being read, and names the one refused', async () => {
+    const server = slowServer();
+    openWith();
+    give(named('a.gpx', 300));
+    await server.asked(1);
+    give(named('b.gpx'));
+    await server.asked(2);
+    await server.refuse(1, FUTURE);
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ title: `b.gpx: ${FUTURE}`, tone: 'bad', timeout: 0 }]),
+    );
+    // Its Report was never made, and the first is still being read.
+    expect(reportsNow()).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()).toMatchObject([{ activityId: 'act_1' }]));
+  });
+
+  it('names the first when it is the one refused, and leaves its Report free for the next', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    give(named('a.gpx'), named('b.gpx'));
+    await server.asked(2);
+    await server.refuse(0, FUTURE);
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ title: `a.gpx: ${FUTURE}`, tone: 'bad', timeout: 0 }]),
+    );
+    give(named('c.gpx'));
+    await server.asked(3);
+    await server.answer(2, 'act_3');
+    await waitFor(() => expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_3' }));
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['act_3', 'act_2']));
+  });
+
+  const FULL = "A post can carry at most 10 reports, so this file wasn't added.";
+  const fillTo = (n: number) =>
+    act(() => {
+      while (reportsNow().length < n) updateSheet((p) => addDifferentLake(p, NOW, mint).post);
+    });
+
+  it('refuses the files a Post has no room for before reading them', async () => {
+    const server = slowServer();
+    openWith();
+    fillTo(9);
+    give(named('a.gpx'), named('b.gpx'), named('c.gpx'), named('d.gpx'));
+    await server.asked(2);
+    expect(toasts()).toEqual([
+      { title: `c.gpx: ${FULL}`, tone: 'bad', timeout: 0 },
+      { title: `d.gpx: ${FULL}`, tone: 'bad', timeout: 0 },
+    ]);
+    await server.answer(0, 'act_1');
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()).toHaveLength(10));
+    expect(server.ingest).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses one the Post has filled up behind', async () => {
+    const server = slowServer();
+    openWith();
+    give(named('a.gpx'), named('b.gpx'));
+    await server.asked(2);
+    fillTo(10);
+    await server.answer(1, 'act_2');
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ title: `b.gpx: ${FULL}`, tone: 'bad', timeout: 0 }]),
+    );
+    expect(reportsNow()).toHaveLength(10);
+  });
+
+  /**
+   * Not a ruling, only what it does: a Report that already has its track is asked for another only on
+   * *Which lake?* (a track off every lake we know leaves it there). A second file's track takes the
+   * first's place; the times stay the first's.
+   */
+  it('a file given to a Report that already has its track replaces the track, not the times', async () => {
+    const server = slowServer();
+    openWith();
+    h.convexQuery.mockResolvedValue([]);
+    give(named('a.gpx', 300));
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    const end = reportEndMs(reportsNow()[0] as never);
+    give(named('b.gpx', 299));
+    await server.asked(2);
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_2'));
+    expect(reportsNow()).toHaveLength(1);
+    expect(reportEndMs(reportsNow()[0] as never)).toBe(end);
+    expect(toasts()).toEqual([]);
   });
 });
 
 describe('the GPX import as one row', () => {
-  it('takes a file dropped on its words, and says a refusal under them', () => {
-    const onFile = vi.fn();
-    const refused = 'That skate is in the future.';
-    render(
-      <GpxImportView
-        lead={<span>Drop a GPX file</span>}
-        busy={false}
-        error={refused}
-        onFile={onFile}
-      />,
-    );
-    const file = gpxFile();
-    fireEvent.drop(screen.getByText('Drop a GPX file'), { dataTransfer: { files: [file] } });
-    expect(onFile).toHaveBeenCalledWith(file);
-    expect(screen.getByRole('alert')).toHaveTextContent(refused);
-    expect(screen.getByRole('alert')).toHaveClass('basis-full');
+  it('takes files dropped on its words', () => {
+    const onFiles = vi.fn();
+    render(<GpxImportView lead={<span>Drop a GPX file</span>} busy={false} onFiles={onFiles} />);
+    const files = [gpxFile(), gpxFile()];
+    fireEvent.drop(screen.getByText('Drop a GPX file'), { dataTransfer: { files } });
+    expect(onFiles).toHaveBeenCalledWith(files);
   });
 });
 
@@ -736,7 +939,7 @@ describe('a track added after the lake (the author’s lake and day stand)', () 
       "We couldn't place that track on Mascoma Lake. Start a report from it to keep it.",
     );
     expect(trackRefusal(onLake(NOW - 3 * 86_400_000), plan, mascoma, ZONE)).toMatch(
-      /^That track is from \w+day, \w+ \d+, not the day of this report\.$/,
+      /^That track is from \w+day, \w+ \d+, not the day of your Mascoma Lake report\.$/,
     );
   });
 
@@ -796,7 +999,7 @@ describe('a track added after the lake (the author’s lake and day stand)', () 
     ).toBeNull();
     // More than a day before the track's end: refused as the day it is from.
     expect(trackRefusal(withStart(plan.endTime - 2 * 86_400_000), plan, mascoma, ZONE)).toMatch(
-      /^That track is from .+, not the day of this report\.$/,
+      /^That track is from .+, not the day of your Mascoma Lake report\.$/,
     );
   });
 
@@ -818,8 +1021,12 @@ describe('a track added after the lake (the author’s lake and day stand)', () 
     render(<GpxImport reportId={id} onImported={onImported} variant="link" timeZone={ZONE} />);
     expect(screen.getByRole('button', { name: /Add your GPS track/ })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile(30, 90)] } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'That track is on Crystal Lake, not Mascoma Lake.',
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith({
+        title:
+          'That track is on Crystal Lake, not Mascoma Lake. Add it as another report to keep it.',
+        tone: 'warn',
+      }),
     );
     expect(onImported).not.toHaveBeenCalled();
     let sheet: PostSheet | null = null;

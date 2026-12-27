@@ -9,7 +9,7 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { holdKeys } from './kit/search-parts';
 import {
   Combobox,
@@ -78,6 +78,8 @@ export function LakeSearchBox({
   stale: boolean;
   open?: boolean;
 }) {
+  // Enter with no row chosen would close the list and clear the field: it does nothing instead.
+  const chosen = useRef(false);
   return (
     <Combobox
       items={items}
@@ -90,6 +92,9 @@ export function LakeSearchBox({
       onValueChange={(hit: LakeHit | null) => {
         if (hit) onSelect(hit);
       }}
+      onItemHighlighted={(hit: LakeHit | undefined) => {
+        chosen.current = hit !== undefined;
+      }}
     >
       <div className="relative">
         <FontAwesomeIcon
@@ -98,7 +103,7 @@ export function LakeSearchBox({
         />
         <ComboboxInput
           className="pl-8"
-          onKeyDown={holdKeys(stale)}
+          onKeyDown={(e) => holdKeys(stale || (e.key === 'Enter' && !chosen.current))(e)}
           placeholder="Search lakes by name…"
           aria-label="Search lakes by name"
         />
@@ -112,7 +117,7 @@ export function LakeSearchBox({
             </ComboboxItem>
           )}
         </ComboboxList>
-        {emptyVisible ? (
+        {emptyVisible && !stale ? (
           <div className="px-2 py-4 text-center text-sm text-muted-foreground">No lakes found.</div>
         ) : null}
       </ComboboxContent>

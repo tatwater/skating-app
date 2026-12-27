@@ -538,26 +538,21 @@ export const SortedIntoTabs: Story = {
   },
 };
 
-/** 5.2, GPX on: choose a file; reading; the server's refusal in its own words. */
+/** 5.2, GPX on: choose a file; reading. */
 export const GpxDropZone: Story = {
   render: () => (
     <SkaterPair height="12rem">
       {() => (
         <div className="flex gap-(--space-8) p-(--space-6)">
-          <GpxImportView busy={false} error={null} onFile={fn()} />
-          <GpxImportView busy error={null} onFile={fn()} />
-          <GpxImportView
-            busy={false}
-            error="That skate ended more than 7 days ago, so it can't become a report."
-            onFile={fn()}
-          />
+          <GpxImportView busy={false} onFiles={fn()} />
+          <GpxImportView busy onFiles={fn()} />
         </div>
       )}
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     const q = within(must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]')));
-    await expect(q.getByRole('alert')).toHaveTextContent(/more than 7 days ago/);
+    await expect(q.getByRole('button', { name: 'Reading the track…' })).toBeDisabled();
     await userEvent.tab();
     await expect(document.activeElement?.getAttribute('data-attr')).toBe('gpx-choose');
   },

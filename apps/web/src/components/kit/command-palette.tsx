@@ -255,6 +255,8 @@ function PaletteBody({
       itemToStringValue={(item: CommandItem) => item.label}
       autoHighlight="always"
       keepHighlight
+      // Held for the pointer too: a row it crosses would keep its place in the next answer.
+      highlightItemOnHover={!rows.some((row) => row.stale)}
       onItemHighlighted={(item: CommandItem | undefined) => {
         setHighlighted(item);
         setActionIndex(null);

@@ -154,7 +154,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                 </li>
               ))}
             </ul>
-          ) : hits !== undefined ? (
+          ) : hits !== undefined && !typing ? (
             <p className="m-0 py-(--space-2_5) text-assist text-fg3">
               No lake by that name. Try another spelling, or drop a photo from the water.
             </p>

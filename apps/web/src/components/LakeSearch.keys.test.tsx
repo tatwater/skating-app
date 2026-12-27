@@ -83,6 +83,33 @@ describe.each(PLACES)('$name', ({ draw, took }) => {
     expect(took()).toEqual([]);
   });
 
+  it('keeps the results and what was typed when Enter comes with no row chosen', async () => {
+    render(draw());
+    type('mas');
+    await rest();
+    press('Enter');
+    expect(box()).toHaveValue('mas');
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    expect(took()).toEqual([]);
+    press('ArrowDown');
+    press('Enter');
+    expect(took()).toEqual(['w1']);
+  });
+
+  it('says there’s no such lake only about what’s in the field', async () => {
+    h.answers.zzz = [];
+    render(draw());
+    type('zzz');
+    await rest();
+    expect(screen.getByText('No lakes found.')).toBeInTheDocument();
+    press('Enter');
+    expect(box()).toHaveValue('zzz');
+    type('mas');
+    expect(screen.queryByText('No lakes found.')).toBeNull();
+    await rest();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+
   it('a press on a row still picks it', async () => {
     render(draw());
     type('mas');

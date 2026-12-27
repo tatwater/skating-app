@@ -571,6 +571,18 @@ describe('LakeNameSearch — the keyboard path', () => {
       expect(status()).toBeEmptyDOMElement();
     });
 
+    it('says no lake has that name only about what’s in the field', () => {
+      answers.zzz = [];
+      found();
+      type('zzz');
+      rest();
+      expect(screen.getByText(/No lake by that name/)).toBeInTheDocument();
+      type('masc');
+      expect(screen.queryByText(/No lake by that name/)).toBeNull();
+      rest();
+      expect(screen.getByText('Mascoma Lake')).toBeInTheDocument();
+    });
+
     it('says nothing is searching for under two letters, which ask nothing', () => {
       found();
       type('m');

@@ -431,7 +431,7 @@ function KitToast({ toast: t, defaultTimeout }: { toast: ToastObject; defaultTim
         <span className="flex min-w-0 flex-col gap-(--space-0_5)">
           <ToastPrimitive.Title
             data-slot="toast-title"
-            className="text-row leading-list font-regular text-fg"
+            className="text-row leading-list font-regular text-fg wrap-anywhere"
           />
           <ToastPrimitive.Description
             data-slot="toast-description"
