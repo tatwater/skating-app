@@ -1,22 +1,30 @@
-import { silhouetteRings } from '@skating/core';
+import {
+  FUTURE_REPORT_MESSAGE,
+  openPostSheet,
+  type PostSheet,
+  reportsInTimeOrder,
+  silhouetteRings,
+} from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProvider, type ConvexReactClient } from 'convex/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
+import { createToastManager, Toaster, type ToastOptions, toast } from '@/components/kit/toast';
 import { cn } from '@/lib/utils';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { SkaterTopBarView } from '../SkaterTopBarView';
 import { pairQuads, SkaterPair, undimmed } from '../storySupport';
+import { AnotherReport } from './AnotherReport';
 import { DayCalendar } from './DayCalendar';
-import { GpxImportView } from './GpxImport';
+import { GpxImportView, landTrack } from './GpxImport';
 import { LakeNameSearch } from './LakeNameSearch';
-import { LeaveDialog, SectionMeter } from './ReportSheet';
+import { LeaveDialog, SectionMeter, SheetTop } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_FRAME } from './sheetFrame';
-import { SheetContainerProvider } from './sheetSlots';
+import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { WatchConnect, WatchSoon } from './WatchConnect';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -825,6 +833,155 @@ export const WhichLakeFromYourWatchNarrow: Story = {
         );
         await expect(when?.scrollWidth).toBeLessThanOrEqual(when?.clientWidth ?? 0);
       }
+    }
+  },
+};
+
+// ── GPX files (5.2) ──────────────────────────────────────────────────────────────────────────────
+
+const GPX_POST = openPostSheet('page', {}, NOW, () => 'first');
+const gpxTrack = (activityId: string, hoursAgo: number, name: string) => ({
+  activityId,
+  plan: { startTime: NOW - (hoursAgo + 1.5) * 3_600_000, endTime: NOW - hoursAgo * 3_600_000 },
+  lake: { waterBodyId: name, name },
+});
+const landed = (...args: Parameters<typeof landTrack>) => {
+  const on = landTrack(...args);
+  if ('refused' in on) throw new Error(on.refused);
+  return on.post;
+};
+/** The Post two files make: the first on the Report they were given to, the second on its own. */
+const TWO_FILES = landed(
+  landed(GPX_POST, { reportId: 'first', makes: false }, gpxTrack('a1', 5, 'Mascoma Lake'), NH, NOW),
+  { reportId: 'second', makes: true },
+  gpxTrack('a2', 1, 'Lake Sunapee'),
+  NH,
+  NOW,
+);
+
+/** The sheet's top over what's under it, with the app's dock at its foot. */
+function GpxSheet({
+  post,
+  refusals = [],
+  children,
+}: {
+  post: PostSheet;
+  refusals?: ToastOptions[];
+  children: ReactNode;
+}) {
+  const [active, setActive] = useState(post.reports[0]?.id ?? '');
+  const [manager] = useState(createToastManager);
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  const [said] = useState(refusals);
+  useEffect(() => {
+    if (frame !== null) for (const refusal of said) toast(refusal, manager);
+  }, [frame, manager, said]);
+  return (
+    <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
+      <div ref={setFrame} className="relative flex h-full flex-col">
+        <SheetTop
+          phone={false}
+          ordered={reportsInTimeOrder(post)}
+          activeId={active}
+          refusals={[]}
+          editing={false}
+          inert={false}
+          saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
+          onSelect={setActive}
+          onRemove={fn()}
+          onClose={fn()}
+        />
+        {children}
+        {frame !== null && (
+          <Toaster placement="edge" manager={manager} contained container={frame} />
+        )}
+      </div>
+    </SheetSlotsProvider>
+  );
+}
+
+const gpxCards = (
+  <WhichLakeCards
+    ordinal={1}
+    gpxEnabled
+    gpx={gpxRow}
+    photosBusy={false}
+    onPhotos={fn()}
+    search={<Search />}
+    watch={<WatchSoon provider="garmin" />}
+  />
+);
+
+/** A file refused: a toast in the app's dock, and nothing on the card. */
+export const GpxRefused: Story = {
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => (
+        <GpxSheet post={GPX_POST} refusals={[{ title: FUTURE_REPORT_MESSAGE, tone: 'bad' }]}>
+          {gpxCards}
+        </GpxSheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      await waitFor(() =>
+        expect(quad.querySelector('[data-slot="toast"]')).toHaveTextContent(FUTURE_REPORT_MESSAGE),
+      );
+      const card = within(quad).getByRole('region', { name: 'From your devices' });
+      await expect(card).not.toHaveTextContent(FUTURE_REPORT_MESSAGE);
+    }
+  },
+};
+
+const LONG_NAME = `activity_${'20270116'.repeat(8)}.gpx`;
+
+/** Two refused of several: each says its file, however long the name, and the next waits its turn. */
+export const GpxRefusedNamed: Story = {
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => (
+        <GpxSheet
+          post={GPX_POST}
+          refusals={['morning.gpx', LONG_NAME].map((name) => ({
+            title: `${name}: ${FUTURE_REPORT_MESSAGE}`,
+            tone: 'bad',
+            timeout: 0,
+          }))}
+        >
+          {gpxCards}
+        </GpxSheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = must(pairQuads(canvasElement)[0]);
+    const shown = () => quad.querySelector<HTMLElement>('[data-slot="toast"]:not([data-limited])');
+    await waitFor(() => expect(shown()).toHaveTextContent(LONG_NAME));
+    const title = must(quad.querySelector<HTMLElement>('[data-slot="toast-title"]'));
+    await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    await userEvent.click(must(shown()?.querySelector('[data-slot="toast-dismiss"]')));
+    await waitFor(() => expect(shown()).toHaveTextContent('morning.gpx'));
+  },
+};
+
+/** Two files given at once: two Reports in the Post, a tab each, in the order they were skated. */
+export const TwoGpxFiles: Story = {
+  render: () => (
+    <SkaterPair height="18rem" columns="one">
+      {() => (
+        <GpxSheet post={TWO_FILES}>
+          <Question />
+        </GpxSheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const tabs = within(quad).getAllByRole('tab');
+      await expect(tabs).toHaveLength(2);
+      await expect(tabs[0]).toHaveTextContent('Mascoma Lake');
+      await expect(tabs[1]).toHaveTextContent('Lake Sunapee');
     }
   },
 };

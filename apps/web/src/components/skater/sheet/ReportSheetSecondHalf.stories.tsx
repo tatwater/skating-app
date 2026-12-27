@@ -552,7 +552,10 @@ export const GpxDropZone: Story = {
   ),
   play: async ({ canvasElement }) => {
     const q = within(must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]')));
-    await expect(q.getByRole('button', { name: 'Reading the track…' })).toBeDisabled();
+    await expect(q.getByRole('button', { name: 'Reading the track…' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     await userEvent.tab();
     await expect(document.activeElement?.getAttribute('data-attr')).toBe('gpx-choose');
   },
