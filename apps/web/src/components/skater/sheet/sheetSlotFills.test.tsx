@@ -13,6 +13,7 @@ import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetGpxRunsForTests } from '@/lib/gpxRuns';
 import { setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
@@ -96,6 +97,7 @@ import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
 import { SHEET_FRAME } from './sheetFrame';
+import { setReportBody } from './sheetModel';
 import { SheetContainerProvider } from './sheetSlots';
 
 /**
@@ -125,6 +127,7 @@ const POLY = {
 };
 
 beforeEach(() => {
+  resetGpxRunsForTests();
   window.localStorage.clear();
   stubObjectUrls();
   installFakeStore();
@@ -575,6 +578,46 @@ describe('the GPX import across two Reports', () => {
     rerender(control('one'));
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
     expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+  });
+
+  /** A file on the first Report, being read, and the server's refusal to answer it with. */
+  const reading = async () => {
+    vi.useRealTimers();
+    const post = openPostSheet('page', {}, Date.now(), mint);
+    setSheet(post);
+    const id = post.reports[0]?.id as string;
+    let refuse: (e: unknown) => void = () => {};
+    const ingest = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
+    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
+    const view = render(control(id));
+    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
+    await waitFor(() => expect(ingest).toHaveBeenCalled());
+    return { id, refuse: () => refuse(new ConvexError('That skate is in the future.')), view };
+  };
+
+  it('keeps the reading and the refusal while a Report with a lake is up, which draws no such control', async () => {
+    const { id, refuse, view } = await reading();
+    view.unmount();
+    const back = render(control(id));
+    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
+    back.unmount();
+    await act(async () => refuse());
+    render(control(id));
+    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+  });
+
+  it('says a refusal under the lake’s own control when the lake was picked meanwhile, and lets it go once the lake changes', async () => {
+    const { id, refuse, view } = await reading();
+    view.unmount();
+    const pickLake = (waterBodyId: string) =>
+      act(() => updateSheet((p) => setReportBody(p, id, { waterBodyId, name: waterBodyId })));
+    pickLake('mascoma');
+    await act(async () => refuse());
+    render(<GpxImport reportId={id} onImported={vi.fn()} variant="link" />);
+    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+    pickLake('sunapee');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

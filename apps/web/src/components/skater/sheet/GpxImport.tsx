@@ -6,11 +6,12 @@ import type { Id } from '@skating/convex/dataModel';
 import { type PostSheet, type SheetReport, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Button } from '@/components/kit/button';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
-import { getSheet, updateSheet } from '@/lib/sheetStore';
+import { noteGpxRun, useGpxRun } from '@/lib/gpxRuns';
+import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
@@ -116,13 +117,6 @@ function longDay(ms: number, timeZone: string): string {
   }).format(ms);
 }
 
-/** Where one Report's import stands: a file being read, and why the last one didn't land. */
-interface GpxRun {
-  busy: boolean;
-  error: string | null;
-}
-const NO_RUN: GpxRun = { busy: false, error: null };
-
 /**
  * The `gpxImport` slot (5.2, flag `gpx-import`): choose or drop a GPX file → parsed and thinned on
  * this device (`planGpxFile`) → `gpsActivities.ingestTrack({ provider: 'gpx' })`, which resolves the
@@ -140,21 +134,23 @@ export function GpxImport({
   const convex = useConvex();
   const ingest = useMutation(api.gpsActivities.ingestTrack);
   const { capture } = useAnalytics();
-  // Kept by Report: the sheet draws this one control for whichever Report is up, and a file being
-  // read, or refused, is the Report's it was chosen on.
-  const [runs, setRuns] = useState<Readonly<Record<string, GpxRun>>>({});
-  const { busy, error } = runs[reportId] ?? NO_RUN;
+  // A file being read, or refused, is the Report's it was chosen on, whichever is up now.
+  const { busy, error, refusedAt } = useGpxRun(reportId);
+  const lakeNow = useSheet()?.reports.find((r) => r.id === reportId)?.sheet.waterBodyId;
 
   const run = async (file: File | undefined) => {
     if (file === undefined) return;
-    const note = (next: Partial<GpxRun>) =>
-      setRuns((all) => ({ ...all, [reportId]: { ...(all[reportId] ?? NO_RUN), ...next } }));
-    note({ busy: true, error: null });
+    const refuse = (words: string) =>
+      noteGpxRun(reportId, {
+        error: words,
+        refusedAt: getSheet()?.reports.find((r) => r.id === reportId)?.sheet.waterBodyId,
+      });
+    noteGpxRun(reportId, { busy: true, error: null });
     capture('gpx_import_started');
     try {
       const plan: GpxIngestPlan = await planGpxFile(file, reportId);
       if (!plan.ok) {
-        note({ error: plan.message });
+        refuse(plan.message);
         return;
       }
       const activityId = await ingest({
@@ -169,7 +165,7 @@ export function GpxImport({
       const report = getSheet()?.reports.find((r) => r.id === reportId);
       const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
       if (refused !== null) {
-        note({ error: refused });
+        refuse(refused);
         return;
       }
       // The points with their times stay in this tab: the server keeps the line, not the minutes,
@@ -179,9 +175,9 @@ export function GpxImport({
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
       onImported();
     } catch (e) {
-      note({ error: ingestMessage(e) });
+      refuse(ingestMessage(e));
     } finally {
-      note({ busy: false });
+      noteGpxRun(reportId, { busy: false });
     }
   };
 
@@ -201,7 +197,7 @@ export function GpxImport({
       variant={variant}
       lead={lead}
       busy={busy}
-      error={error}
+      error={refusedAt === lakeNow ? error : null}
       onFile={(file) => void run(file)}
     />
   );
