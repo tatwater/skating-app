@@ -855,6 +855,8 @@ describe('the runs pane’s words', () => {
       'started',
       'ended',
       'swept',
+      'zonesFetched',
+      'zonesFailed',
       'refreshed',
       'skipped',
       'failed',

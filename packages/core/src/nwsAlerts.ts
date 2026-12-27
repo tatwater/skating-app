@@ -15,20 +15,22 @@
  * Nothing in this module is imported by the decay, bounty or contradiction paths, and there is no
  * numeric output here to tempt one — the whole surface is text, a severity ordering and a matcher.
  *
- * ## The zone ladder
+ * ## Which alerts a body sees
  *
- * Alerts are matched to bodies by a two-rung ladder, exactly like A06a's depth sources:
+ * Two steps, the first here and the second in `nwsAlertArea.ts` (D510):
  *
- * | Rung | Basis | When it applies |
- * |---|---|---|
- * | 1 | **Zone** — body stamped with its NWS forecast zone at ETL | whenever the stamp exists |
- * | 2 | **State** — via the existing `states[]` field | any body the zone import missed |
+ * 1. **State.** The poll is per state, and a body is offered the alerts polled under its states
+ *    ({@link alertsForBody}).
+ * 2. **Area.** Each of those is kept only if the body is in the alert's own outline or in one of
+ *    the zones it names (`alertCoversBody`). An alert we cannot place is kept: over-showing is the
+ *    safe direction, since a skater who sees a warning for the next valley loses nothing and one
+ *    who misses a warning for their own loses a great deal.
  *
- * **Rung 2 ships first and rung 1 is not built yet**, which is deliberate rather than incomplete: a
- * slipping zone import cannot block the feature, it just means some bodies over-show for a while.
- * Over-showing is the safe direction — a skater who sees a warning for the next valley loses
- * nothing, and a skater who misses one for their own loses a great deal.
+ * (The plan was a zone stamped on every body at import, A06c §2.5. The area step replaced it:
+ * nothing is stamped, so nothing goes stale when a shoreline or an NWS zone changes.)
  */
+
+import type { MultiPolygon, Polygon } from 'geojson';
 
 /** The alert fields we keep. A superset of what renders, so the drawer can change its mind cheaply. */
 export interface NwsAlert {
@@ -53,7 +55,13 @@ export interface NwsAlert {
    * missing warning looks exactly like no warning.
    */
   zones: string[];
-  /** The 2-letter states this alert was polled under. Rung 2's matcher. */
+  /**
+   * NWS's own outline of where the alert applies (the feature's `geometry`), on the products that
+   * draw one: a river Flood Warning's reach, say. Absent on a product issued over whole zones.
+   * Read by the area step and never sent to a client.
+   */
+  polygon?: Polygon | MultiPolygon;
+  /** The 2-letter states this alert was polled under: what {@link alertsForBody} matches on. */
   states: string[];
   /**
    * `properties.sent` — when **NWS issued this version** of the alert.
@@ -122,24 +130,14 @@ export function isSkatingRelevantAlert(alert: { event: string }): boolean {
 /** The subset of a body the alert matcher reads. */
 export interface AlertMatchBody {
   states?: string[];
-  /** Rung 1, once the zone import lands. Absent everywhere today. */
-  nwsZoneIds?: string[];
 }
 
 /**
- * The alerts that apply to a body, most severe first.
- *
- * **Rung 1 wins outright when the body carries zone stamps** — it does not merge with the state
- * rung. A body with a zone knows precisely which alerts cover it, and adding the whole state's
- * alerts back on top would throw that precision away while looking like it had been used. A body
- * with no stamp falls to the state rung whole.
+ * The alerts polled under a body's states, each once, most severe first: the state step. Whether
+ * the body is in each alert's own area is `alertCoversBody`'s answer, asked of this list.
  */
 export function alertsForBody(body: AlertMatchBody, alerts: readonly NwsAlert[]): NwsAlert[] {
-  const zones = body.nwsZoneIds;
-  const matched =
-    zones && zones.length > 0
-      ? alerts.filter((a) => a.zones.some((z) => zones.includes(z)))
-      : alerts.filter((a) => a.states.some((s) => body.states?.includes(s)));
+  const matched = alerts.filter((a) => a.states.some((s) => body.states?.includes(s)));
 
   // **Deduplicate on NWS's own alert id, keeping the FRESHEST copy.**
   //

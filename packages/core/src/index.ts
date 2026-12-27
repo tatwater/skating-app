@@ -151,6 +151,7 @@ export * from './nameClaims';
 export * from './neighborRank';
 export * from './notifications';
 export * from './notificationsPage';
+export * from './nwsAlertArea';
 export * from './nwsAlerts';
 export * from './oauthRedirect';
 export * from './oauthSession';

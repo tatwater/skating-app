@@ -1110,6 +1110,9 @@ export const COUNT_LABELS: Readonly<Record<string, string>> = {
   started: 'New',
   ended: 'Ended',
   swept: 'Swept',
+  // A zone NWS answered for, kept with its shape or without one (a retired id has none).
+  zonesFetched: 'Zones fetched',
+  zonesFailed: 'Zones failed',
   refreshed: 'Refreshed',
   skipped: 'Skipped',
   failed: 'Failed',
