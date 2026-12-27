@@ -37,7 +37,7 @@ const STAGES = [
 function writeRows(count: number): string {
   const path = join(harness.dir(), 'rows.ndjson');
   const lines = Array.from({ length: count }, (_, i) =>
-    JSON.stringify({ externalId: `node/${i}` }),
+    JSON.stringify({ externalId: `node/${i}`, drawn: false }),
   );
   writeFileSync(path, `${lines.join('\n')}\n`);
   return path;
@@ -182,6 +182,21 @@ describe.each(STAGES)('the access load: $stage', ({ stage, kind, mutation }) => 
     );
   });
 
+  it('says each launch it took off as it goes, so a load that stops has said what went', () => {
+    const said = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    serve(call, harness, {
+      mutation,
+      answer: (i) => {
+        if (i > 0) throw new Error('unwell');
+        return { removed: 1, notes: [{ key: 'way/gone', reason: 'taken off the map: private' }] };
+      },
+    });
+    expect(() => loadAccess([stage, writeRows(80)])).toThrow(Exited);
+    const lines = said.mock.calls.map(([line]) => String(line));
+    said.mockRestore();
+    expect(lines.filter((l) => l.includes('way/gone'))).toHaveLength(1);
+  });
+
   it('aborts after five failed batches in a row with exit 1, as before', () => {
     serve(call, harness, {
       mutation,
@@ -253,5 +268,25 @@ describe('the access load, before it writes', () => {
     });
     loadAccess(['parking', writeRows(24)]);
     expect(recordedCounts(call)).toEqual({ created: 16, read: 24, skippedRows: 8 });
+  });
+});
+
+describe('a put-ins file from before launches carried their outlines', () => {
+  it('is refused before anything is called, because it would take piers off the map', () => {
+    serve(call, harness, { mutation: 'accessPoints:matchAndImportPutIns', answer });
+    const path = join(harness.dir(), 'old.ndjson');
+    writeFileSync(path, `${JSON.stringify({ externalId: 'way/1' })}\n`);
+    expect(() => loadAccess(['put-ins', path])).toThrow(Exited);
+    expect(call).not.toHaveBeenCalled();
+    // A parking file has no outlines to miss.
+    expect(() => loadAccess(['parking', path])).not.toThrow();
+  });
+
+  it('sends the server nothing it doesn’t take', () => {
+    serve(call, harness, { mutation: 'accessPoints:matchAndImportPutIns', answer });
+    loadAccess(['put-ins', writeRows(1)]);
+    expect(callsTo(call, 'accessPoints:matchAndImportPutIns')[0]).toEqual({
+      putIns: [{ externalId: 'node/0' }],
+    });
   });
 });

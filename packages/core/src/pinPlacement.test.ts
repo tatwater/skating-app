@@ -282,6 +282,12 @@ describe('a launch from a map we import', () => {
     expect(importedLaunchOnLake(coord, spit, drawn(450, 460, 550, 500))).toBe(coord);
   });
 
+  it('sees a beach drawn all the way round its pond', () => {
+    const pond: Polygon = { type: 'Polygon', coordinates: [box(0, 0, 120, 120)] };
+    const middle = at(60, 60);
+    expect(importedLaunchOnLake(middle, pond, drawn(-45, -45, 165, 165))).toBe(middle);
+  });
+
   it('is nothing on a float no one can walk to', () => {
     expect(importedLaunchOnLake(at(105, 300), LAKE, drawn(100, 297, 110, 303))).toBeNull();
     expect(

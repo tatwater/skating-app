@@ -98,6 +98,7 @@ describe('parseAccessFeature', () => {
       point: LAKE,
       name: 'Lake Fairlee Boat Ramp',
       isSlipway: true,
+      drawn: false,
     });
   });
 
@@ -158,6 +159,22 @@ describe('parseAccessFeature', () => {
     expect(parsed?.shape).toBeUndefined();
   });
 
+  test('private land people may walk onto is a launch, and one they may not is refused', () => {
+    const dock = (foot: string) =>
+      parseAccessFeature(
+        feature(
+          { '@type': 'way', '@id': 5, man_made: 'pier', access: 'private', foot },
+          lotPolygon(LAKE),
+        ),
+      )?.refused;
+    expect(['yes', 'designated', 'permissive'].map(dock)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(['private', 'no'].map(dock)).toEqual(['closed', 'closed']);
+  });
+
   test.each(['yes', 'permissive', 'permit', 'customers'])(
     'a launch with access=%s stands',
     (access) => {
@@ -177,6 +194,9 @@ describe('parseAccessFeature', () => {
       shapeOf({ natural: 'beach' }, { type: 'MultiPolygon', coordinates: [drawn.coordinates] }),
     ).toEqual([drawn.coordinates[0]]);
     expect(shapeOf({ leisure: 'fishing' }, drawn)).toBeUndefined();
+    expect(shapeOf({ leisure: 'fishing', man_made: 'pier' }, drawn)).toEqual([
+      drawn.coordinates[0],
+    ]);
     expect(shapeOf({ man_made: 'pier' }, node(LAKE))).toBeUndefined();
   });
 
@@ -195,6 +215,17 @@ describe('parseAccessFeature', () => {
     expect(shape?.[0]?.length).toBeGreaterThan(200);
     expect(shape?.[0]?.length).toBeLessThanOrEqual(MAX_SHAPE_CORNERS + 1);
     expect(shape?.[0]?.at(-1)).toEqual(shape?.[0]?.[0]);
+
+    // Its four-cornered walkway, which may be all of it that meets the shore, is kept whole.
+    const walkway = (lotPolygon(LAKE) as Polygon).coordinates;
+    const marina = parseAccessFeature(
+      feature(
+        { '@type': 'relation', '@id': 6, man_made: 'pier' },
+        { type: 'MultiPolygon', coordinates: [[ring], walkway] },
+      ),
+    )?.shape;
+    expect(marina).toHaveLength(2);
+    expect(marina?.[1]).toEqual(walkway[0]);
   });
 
   test('access=yes and an untagged lot both survive', () => {
@@ -415,7 +446,7 @@ describe('a refused launch', () => {
       { putInExternalId: 'way/dock', parkingExternalId: 'way/near' },
     ]);
     expect(paired.putIns).toEqual([
-      { externalId: 'way/dock', point: LAKE, name: undefined, refused: 'closed' },
+      { externalId: 'way/dock', point: LAKE, name: undefined, drawn: false, refused: 'closed' },
     ]);
     expect(paired.parking[0]?.paired).toBe(false);
     expect(paired.stats).toMatchObject({

@@ -105,14 +105,17 @@ function reachesShore(shape: Outline, outline: Outline, meters: number): boolean
   const corner = ([lng, lat]: Corner): LatLng => ({ lat, lng });
   const line = (edge: Edge): Polygon => ({ type: 'Polygon', coordinates: [edge] });
   // Two edges that don't cross are nearest at an end of one of them.
-  return beside.some((shore) =>
-    drawn.some(
-      (side) =>
-        segmentsIntersect(shore[0], shore[1], side[0], side[1]) ||
-        distanceToShorelineMeters(corner(side[0]), line(shore)) <= meters ||
-        distanceToShorelineMeters(corner(shore[0]), line(side)) <= meters ||
-        distanceToShorelineMeters(corner(shore[1]), line(side)) <= meters,
-    ),
+  return beside.some(
+    (shore) =>
+      // A beach all the way round its pond holds the shore inside it, however wide the sand.
+      pointInPolygon(corner(shore[0]), shape) ||
+      drawn.some(
+        (side) =>
+          segmentsIntersect(shore[0], shore[1], side[0], side[1]) ||
+          distanceToShorelineMeters(corner(side[0]), line(shore)) <= meters ||
+          distanceToShorelineMeters(corner(shore[0]), line(side)) <= meters ||
+          distanceToShorelineMeters(corner(shore[1]), line(side)) <= meters,
+      ),
   );
 }
 

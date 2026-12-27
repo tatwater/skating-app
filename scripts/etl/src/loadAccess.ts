@@ -83,10 +83,18 @@ export function loadAccess(args: string[]): void {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as { externalId: string });
+    .map((line) => JSON.parse(line) as { externalId: string; drawn?: boolean });
   if (rows.length === 0) {
     process.stderr.write(`[access] nothing to load: ${inputPath} is empty.\n`);
     return;
+  }
+
+  if (stage === 'put-ins' && rows.some((row) => typeof row.drawn !== 'boolean')) {
+    // `PutInRecord.drawn`: an older file has no piers' outlines, and this stage removes by them.
+    process.stderr.write(
+      `[access] ${inputPath} was written before launches carried their outlines. Run access-transform again.\n`,
+    );
+    process.exit(1);
   }
 
   // The file is read first (an empty one needs no deployment); nothing is called before this.
@@ -108,7 +116,7 @@ export function loadAccess(args: string[]): void {
   let consecutiveFailures = 0;
 
   for (let i = 0; i < rows.length; i += batchSize) {
-    const batch = rows.slice(i, i + batchSize);
+    const batch = rows.slice(i, i + batchSize).map(({ drawn: _, ...row }) => row);
     try {
       const result = call<Record<string, unknown>>(spec.fn, { [spec.arg]: batch });
       if (!result || typeof result !== 'object') {
@@ -118,7 +126,13 @@ export function loadAccess(args: string[]): void {
         if (typeof value === 'number') totals[name] = (totals[name] ?? 0) + value;
       }
       if (Array.isArray(result.notes)) {
-        notes.push(...(result.notes as { key: string; reason: string }[]));
+        for (const note of result.notes as { key: string; reason: string }[]) {
+          // Said as it happens, every one: a load that stops partway has still removed these, and
+          // nothing in the tables says which.
+          if (note.reason.startsWith('taken off the map')) {
+            process.stderr.write(`[access]   ${note.key}: ${note.reason}\n`);
+          } else notes.push(note);
+        }
       }
       consecutiveFailures = 0;
     } catch (err) {
@@ -201,13 +215,10 @@ export function loadAccess(args: string[]): void {
     `[access] ${stage}: ${landed}/${rows.length} landed · ${JSON.stringify(totals)}\n`,
   );
   // Itemized, not tallied: "17 declined" is a number an operator can do nothing with.
-  // Every launch taken off the map is printed, however many: a load that removes says what it removed.
-  const taken = notes.filter((note) => note.reason.startsWith('taken off the map'));
-  const rest = notes.filter((note) => !note.reason.startsWith('taken off the map'));
-  for (const note of [...taken, ...rest.slice(0, 50)]) {
+  for (const note of notes.slice(0, 50)) {
     process.stderr.write(`[access]   ${note.key}: ${note.reason}\n`);
   }
-  if (rest.length > 50) process.stderr.write(`[access]   …and ${rest.length - 50} more\n`);
+  if (notes.length > 50) process.stderr.write(`[access]   …and ${notes.length - 50} more\n`);
   if (skippedKeys.length) {
     process.stderr.write(`[access] skipped keys: ${skippedKeys.join(', ')}\n`);
   }

@@ -618,8 +618,9 @@ pnpm --filter @skating/etl load-access put-ins "$PWD/scripts/etl/.scratch/access
 ```
 
 **The put-in stage also takes launches off** (D509): one the transform marks `refused` (private, closed, or
-the lake itself), and one out on the water that reaches no shore. Each is printed by its OSM key. One that a
-person has made something of stays, and is named on the run's row.
+the lake itself), and one out on the water that reaches no shore. Each is printed by its OSM key as it
+goes. One that a person has made something of stays, and is named on the run's row. A file from before
+launches carried their outlines is refused: run the transform again.
 
 **Split into chunks and run ~4 in parallel.** The bottleneck is `convex run` subprocess startup, not
 Convex: measured **164 lots/min serial vs ~311 at `-P 4`**. A full parking lane is ~12,000 subprocess

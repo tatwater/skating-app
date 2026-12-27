@@ -109,25 +109,28 @@ export const IMPORT_SUPPRESS_METERS = 150;
 /** Removed lots an import batch reads, at most, to hold back a new lot at one's spot. */
 export const REMOVED_LOTS_SCANNED = 500;
 
-/** Access alerts read on a body, at most, to see whether one is about a launch being removed. */
-const REMOVAL_ALERTS_READ = 100;
-
 /**
  * Take an imported launch off the map because the import now says it isn't one, or say why it stays.
  *
  * **The row is deleted, never hidden**: a hidden coordinate suppresses everything within
  * {@link IMPORT_SUPPRESS_METERS} of it, so hiding somebody's dock would take the town ramp beside it
- * too. It stays only where a person has made something of it — an operator's own row, a posted rule or
- * an approach they set, a photo, a report that names it, an access alert — and that is counted and
- * named, for someone to look at.
+ * too. It stays only where a person has made something of it — a posted rule, an approach or a lot they
+ * set, a photo, a report that names it, an access alert — and that is counted and named, for someone to
+ * look at. An operator's own launch never reaches here.
  */
 async function removeImportedLaunch(
   ctx: MutationCtx,
   row: Doc<'putIns'>,
 ): Promise<{ held: string | null }> {
-  if (row.source !== 'osm') return { held: 'an operator owns it' };
   if (row.postedAccess !== undefined || row.approachKindOverride !== undefined) {
     return { held: 'an operator set a rule or an approach on it' };
+  }
+  const lotHold = await ctx.db
+    .query('lotLinkHolds')
+    .withIndex('by_put_in', (q) => q.eq('putInId', row._id))
+    .first();
+  if (row.approachLinkId !== undefined || lotHold !== null) {
+    return { held: 'an operator chose its lot' };
   }
   const photo = await ctx.db
     .query('accessPhotos')
@@ -139,15 +142,48 @@ async function removeImportedLaunch(
     .withIndex('by_put_in', (q) => q.eq('putInId', row._id))
     .first();
   if (report !== null) return { held: 'a report names it' };
-  const alerts = await ctx.db
+  const alert = await ctx.db
     .query('accessAlerts')
-    .withIndex('by_water_body_status_kind_expires_at', (q) => q.eq('waterBodyId', row.waterBodyId))
-    .take(REMOVAL_ALERTS_READ + 1);
-  if (alerts.length > REMOVAL_ALERTS_READ || alerts.some((a) => a.putInId === row._id)) {
-    return { held: 'an access alert is, or may be, about it' };
-  }
+    .withIndex('by_put_in', (q) => q.eq('putInId', row._id))
+    .first();
+  if (alert !== null) return { held: 'an access alert is about it' };
   await ctx.db.delete(row._id);
+  if (row.parkingAreaId !== undefined) {
+    await dropLotOnlyItUsed(ctx, row.parkingAreaId, row.waterBodyId);
+  }
   return { held: null };
+}
+
+/**
+ * Take a lot off a lake it was guessed onto only because a launch since removed used it: too far away
+ * to be the lake's by nearness, and no other launch there uses it. The lot itself stays, for any other
+ * lake it serves; a staffer's link is theirs.
+ */
+async function dropLotOnlyItUsed(
+  ctx: MutationCtx,
+  parkingAreaId: Id<'parkingAreas'>,
+  waterBodyId: Id<'waterBodies'>,
+): Promise<void> {
+  const link = await ctx.db
+    .query('parkingAreaBodies')
+    .withIndex('by_parking_area_water_body', (q) =>
+      q.eq('parkingAreaId', parkingAreaId).eq('waterBodyId', waterBodyId),
+    )
+    .first();
+  if (link?.inferred !== true) return;
+  const users = await ctx.db
+    .query('putIns')
+    .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', parkingAreaId))
+    .take(MAX_PUT_IN_ROWS_SCANNED);
+  if (users.some((p) => p.waterBodyId === waterBodyId)) return;
+  const lot = await ctx.db.get(parkingAreaId);
+  const body = await ctx.db.get(waterBodyId);
+  if (lot === null || body === null) return;
+  const away = distanceToPolygonMeters(
+    lot.coord,
+    body.polygon as unknown as Polygon | MultiPolygon,
+  );
+  if (away > PARKING_INFER_RADIUS_M) await ctx.db.delete(link._id);
 }
 
 /** What an import says of a candidate that is no launch, for the run's notes. */
@@ -613,7 +649,10 @@ export const matchAndImportPutIns = internalMutation({
       }
       if (raw.refused !== undefined) {
         refused++;
-        await takeOff(raw.externalId, await storedAs(raw.externalId), REFUSED_WORDS[raw.refused]);
+        const stored = await storedAs(raw.externalId);
+        // An operator who made it official has settled that it is one, whatever its tags say.
+        if (stored?.source === 'official') operatorHeld++;
+        else await takeOff(raw.externalId, stored, REFUSED_WORDS[raw.refused]);
         continue;
       }
       const candidate = {
@@ -637,13 +676,15 @@ export const matchAndImportPutIns = internalMutation({
         continue;
       }
       const existing = await storedAs(candidate.externalId);
-      const coord = importedLaunchOnLake(
+      const placed = importedLaunchOnLake(
         candidate.point,
         nearest.body.polygon as unknown as Polygon | MultiPolygon,
         candidate.shape === undefined
           ? undefined
           : { type: 'MultiPolygon', coordinates: candidate.shape.map((ring) => [ring]) },
       );
+      // An operator's own launch stands where they put it: only its lot and walk are read below.
+      const coord = placed ?? (existing?.source === 'official' ? existing.coord : null);
       if (coord === null) {
         adrift++;
         const why = `it is out on "${nearest.body.name}", reaching no shore`;

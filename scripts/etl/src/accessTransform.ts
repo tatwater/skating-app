@@ -52,6 +52,8 @@ export interface AccessFeature {
   isSlipway: boolean;
   /** A pier or beach as it is drawn: each part's outer ring, thinned ({@link drawnShape}). */
   shape?: number[][][];
+  /** Whether the map draws it as a shape. Said for every put-in ({@link PutInRecord.drawn}). */
+  drawn?: boolean;
   /** Why this is no launch, by its own tags ({@link refusalOf}). Kept so the loader can undo one. */
   refused?: LaunchRefusal;
   capacity?: number;
@@ -84,6 +86,9 @@ const PUT_IN_TAGS: readonly (readonly [string, string])[] = [
   ['leisure', 'fishing'],
   ['man_made', 'pier'],
 ];
+
+/** The put-in tags that draw a thing people walk along, whose outline shows where it meets shore. */
+const WALKED_TAGS = PUT_IN_TAGS.filter(([, val]) => val !== 'fishing');
 
 const SLIPWAY_TAGS: readonly (readonly [string, string])[] = [
   ['leisure', 'slipway'],
@@ -131,6 +136,9 @@ export function accessFeaturePoint(geometry: Geometry | null): LatLng | null {
 /** `access` values that shut a launch to everyone but its owner. */
 const PRIVATE_ACCESS_VALUES = new Set(['private', 'no']);
 
+/** `foot` values that let people walk there whatever `access` says. */
+const OPEN_ON_FOOT_VALUES = new Set(['yes', 'designated', 'permissive', 'public']);
+
 /** `landuse` values that are the water itself. */
 const WATER_LANDUSE_VALUES = new Set(['basin', 'reservoir']);
 
@@ -141,35 +149,45 @@ const WATER_LANDUSE_VALUES = new Set(['basin', 'reservoir']);
  * place to fish, has its middle for a point: Lewiston Reservoir's launch stood 3,600 ft from any shore.
  */
 function refusalOf(props: OsmAccessProperties): LaunchRefusal | undefined {
-  if (typeof props.access === 'string' && PRIVATE_ACCESS_VALUES.has(props.access)) return 'closed';
+  // `foot` is the narrower tag and wins: a dock barred to cars, or on private land, that people may
+  // walk onto is a launch.
+  const onFoot = typeof props.foot === 'string' && OPEN_ON_FOOT_VALUES.has(props.foot);
+  if (!onFoot && typeof props.access === 'string' && PRIVATE_ACCESS_VALUES.has(props.access)) {
+    return 'closed';
+  }
   if (tagIs(props, 'natural', 'water')) return 'water';
   if (typeof props.landuse === 'string' && WATER_LANDUSE_VALUES.has(props.landuse)) return 'water';
   return undefined;
 }
 
-/** The most corners a launch's shape carries to the loader. */
+/** Past this many corners a launch's shape is thinned for the loader. */
 export const MAX_SHAPE_CORNERS = 300;
+
+/** A part this simple is never thinned: a walkway is four corners, and may be all that meets shore. */
+const WHOLE_RING_CORNERS = 12;
 
 /**
  * A drawn launch's outline for the loader, which alone can say whether it reaches our shore: each
- * part's outer ring, thinned evenly past {@link MAX_SHAPE_CORNERS} and still closed.
+ * part's outer ring, the detailed ones thinned past {@link MAX_SHAPE_CORNERS} and still closed.
  *
- * A pier, a beach or a ramp is a thing people walk along. `leisure=fishing` is an *area* people fish
- * from, water and woods included, so its outline says nothing about where to get on: none is sent.
+ * A pier, a beach or a ramp is a thing people walk along. `leisure=fishing` by itself is an *area*
+ * people fish from, water and woods included, so its outline says nothing about where to get on: none
+ * is sent. A fishing pier is a pier.
  */
 function drawnShape(
   geometry: Geometry | null,
   props: OsmAccessProperties,
 ): number[][][] | undefined {
   if (geometry?.type !== 'Polygon' && geometry?.type !== 'MultiPolygon') return undefined;
-  if (tagIs(props, 'leisure', 'fishing')) return undefined;
+  if (!WALKED_TAGS.some(([k, val]) => tagIs(props, k, val))) return undefined;
   const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
   const rings = parts.flatMap((part) => (part[0] && part[0].length >= 4 ? [part[0]] : []));
   const corners = rings.reduce((n, ring) => n + ring.length, 0);
   const step = Math.ceil(corners / MAX_SHAPE_CORNERS);
   const kept = rings.flatMap((ring) => {
-    const open = ring.slice(0, -1).filter((_, i) => i % step === 0);
-    return open.length >= 3 ? [[...open, open[0] as number[]]] : [];
+    const every = ring.length - 1 > WHOLE_RING_CORNERS * step ? step : 1;
+    const open = ring.slice(0, -1).filter((_, i) => i % every === 0);
+    return [[...open, open[0] as number[]]];
   });
   return kept.length > 0 ? kept : undefined;
 }
@@ -239,6 +257,7 @@ export function parseAccessFeature(feature: OsmAccessFeature): AccessFeature | n
       point,
       name,
       isSlipway: SLIPWAY_TAGS.some(([k, val]) => tagIs(props, k, val)),
+      drawn: feature.geometry?.type !== 'Point',
       ...(shape === undefined ? {} : { shape }),
       ...(refused === undefined ? {} : { refused }),
     };
@@ -291,6 +310,12 @@ export interface PutInRecord {
   approachPath?: LatLng[];
   /** A pier or beach as it is drawn, for the loader to see whether it reaches the shore. */
   shape?: number[][][];
+  /**
+   * Whether the map draws it as a shape rather than a dot. The loader doesn't send it on; it refuses a
+   * file without it, because one written before shapes were carried reads as all dots, and the load
+   * would move every pier's pin to the bank and take the longer ones off.
+   */
+  drawn: boolean;
   /**
    * It is no launch: the loader stores nothing for it and takes off one an earlier load stored. It
    * carries no lot, so it neither rescues one from the water gate nor spends a route.
@@ -415,6 +440,7 @@ export function pairAccessFeatures(
       externalId: candidate.externalId,
       point: candidate.point,
       name: candidate.name,
+      drawn: candidate.drawn === true,
       ...(candidate.shape === undefined ? {} : { shape: candidate.shape }),
     };
     if (candidate.refused) return { ...launch, refused: candidate.refused };

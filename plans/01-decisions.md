@@ -14764,10 +14764,13 @@ have moved across the water into the woods.
 - **A pier or beach stands as drawn**, pin and all, when its outline comes within 30 m of the shore, which is
   the reach the import already used. Often only a dock's wide end is drawn, so a tighter reach takes real docks.
 - **One that reaches no shore is not a launch**: a float, a mooring, a point somebody misplaced. Nor is a
-  lake tagged as a place to fish, whose middle was its pin, nor one tagged `access=private` or `no`.
+  lake tagged as a place to fish, whose middle was its pin, nor one tagged `access=private` or
+  `no`, unless `foot` lets people walk there.
 - **The import takes off what it no longer calls a launch.** The row is deleted, not hidden, because a hidden
   coordinate also hides everything within 150 m, and a private dock can be beside the town ramp. One a person
-  has made something of (an operator's own, a posted rule, a photo, a report, an alert) stays and is named.
+  has made something of (a posted rule, a lot they chose, a photo, a report, an alert) stays and is named; an
+  operator's own is left where they put it. A report that was waiting on a phone when its launch went is filed
+  without it.
 
 **Why:** a skater follows the pin. It should lead to where people really step onto the lake, never out to a
 float or onto somebody's dock.

@@ -6256,7 +6256,10 @@ export default defineSchema({
   })
     // Point lookups, each `eq` on both fields: a lot's hold on one body, or on one put-in.
     .index('by_lot_body', ['parkingAreaId', 'waterBodyId'])
-    .index('by_lot_put_in', ['parkingAreaId', 'putInId']),
+    .index('by_lot_put_in', ['parkingAreaId', 'putInId'])
+    // Has a staffer taken any lot off this launch: asked before an import removes it (D509). `eq()`
+    // only: the field is optional and the index not sparse.
+    .index('by_put_in', ['putInId']),
 
   /**
    * "Temporarily inaccessible" as a decaying community claim (A06d / D73).
@@ -6391,6 +6394,9 @@ export default defineSchema({
      * bucket that optional-field indexes sort first. Pinned rows, which *do* have no expiry, are read
      * by their own status and never touch this bound.
      */
+    // Is any alert about this launch, whichever lake it was filed on: asked before an import removes
+    // the launch (D509). `eq()` only: the field is optional and the index not sparse.
+    .index('by_put_in', ['putInId'])
     .index('by_water_body_status_kind_expires_at', ['waterBodyId', 'status', 'kind', 'expiresAt'])
     .index('by_parking_area_status_kind_expires_at', [
       'parkingAreaId',
