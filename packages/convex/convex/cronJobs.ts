@@ -1116,7 +1116,9 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * NWS active alerts (A06c §2.5). Fifteen minutes because a winter storm warning is issued on that kind
    * of timescale and a skater deciding at 7am should not be reading 6am's picture — and because five
    * requests a quarter-hour is nothing to an unauthenticated public API that asks only for a
-   * `User-Agent`. The sweep that retires a silent state's rows rides the same tick.
+   * `User-Agent`. (A poll whose alerts name zones it holds no shape for asks for those too, 40 at
+   * most, D510: once per zone, then again when the shape is a month old.) The sweep that retires a
+   * silent state's rows rides the same tick.
    */
   {
     name: 'refresh nws alerts',

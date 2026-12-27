@@ -132,8 +132,9 @@ export function halfPoint(height: number, needs: number): number {
 const FIRST_SCREEN = 19.5;
 
 /**
- * The parts of a sheet's first screen, top to bottom: marked by what's inside (a lake's head and its
- * tab row carry `data-sheet-first`), so an alert that arrives late makes room for itself.
+ * The parts of a sheet's first screen, top to bottom: marked by what's inside (a lake's head, its
+ * notices and its tab row carry `data-sheet-first`), so an alert that arrives late makes room for
+ * itself.
  */
 const FIRST = '[data-sheet-first]';
 

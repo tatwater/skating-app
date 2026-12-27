@@ -76,12 +76,13 @@ export const alertMeasure = { cut: anyLineCut };
  * headline is theirs, never paraphrased. Renders nothing when there's no active alert — almost
  * always, and that is the point.
  *
- * **The strip is bounded; the alerts aren't.** It sits in the sidebar's header, above the body
- * that scrolls, so a flood watch that names thirty zones (or a state with a dozen alerts out) would
- * push the tabs off the screen. So it draws the {@link ALERTS_IN_STRIP} most severe, each line cut
- * to two lines, and whenever anything is left out — an alert, or the end of a line — a button under
- * the list opens every alert in full, uncut. Cutting a line is not paraphrasing it: the words
- * shown are still theirs, and the button says how many alerts there are.
+ * **The strip is bounded; the alerts aren't.** It is the first thing in the tabs' scroller, there
+ * when a lake opens and scrolled away over the tabs (`LakeTabs`' `notices`), so a flood watch that
+ * names thirty zones (or a state with a dozen alerts out) would open every lake with its tabs off
+ * the screen. So it draws the {@link ALERTS_IN_STRIP} most severe, each line cut to two lines, and
+ * whenever anything is left out — an alert, or the end of a line — a button under the list opens
+ * every alert in full, uncut. Cutting a line is not paraphrasing it: the words shown are still
+ * theirs, and the button says how many alerts there are.
  *
  * **On a phone, or a screen too short for more, it is one line**: the amber mark, the most severe
  * alert's own first words, and the button, with the whole strip a press. A paragraph of alert there

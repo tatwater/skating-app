@@ -1490,6 +1490,26 @@ some alert types are issued by county (SAME/FIPS) rather than forecast zone. Han
 match silently misses a class of alerts — the failure mode is invisible, since a missing warning looks
 exactly like no warning.
 
+**As built (2026-12-27, D510): by area at the page, with no stamp.** The zone rung was never stamped. What
+the build found, against live alerts for the five states on 23 and 27 December:
+
+- **A zone-coded alert's SAME numbers undo its precision.** An alert for *Coastal Rockingham* (a Wind
+  Advisory in the feed read; the strip's event filter drops that product, and a High Wind Warning is coded
+  the same way) lists the zone (`NHZ014`) and the county it lies in (`033015`); matching a body on either id
+  would show it to all of Rockingham County. Only the UGC ids are read (`NYZ034`, `MAC005`).
+- **River Flood Warnings carry their own outline**, five to nine vertices around a gauge's reach, and are coded
+  to whole counties. The outline places them; all 66 live on 27 December had one.
+- **A state's poll brings its neighbors' zones.** New York's 28 alerts on 27 December named Connecticut, New
+  Jersey and Vermont zones. A body reads only its own states' zones.
+- **Zone shapes are small until the coast.** Southern Grafton is 171 positions; Coastal Hancock is 439
+  islands and 17,928 positions (2 MB as sent). Stored shapes are simplified to about 110 m and trimmed to five
+  decimal places; one still too large is held without a shape, and its alerts are shown.
+- **`/zones?include_geometry=true` returns no geometry** on the collection; each zone is fetched by id.
+- **Rules that changed from this section:** rung 1 no longer "wins outright" over the state, since there is
+  no rung: every alert is first one of the body's states' (the poll's key), then kept or left off by its own
+  area, and anything unplaced is kept. The job's run counts gain `zonesFetched` and `zonesFailed`, named
+  only on a poll that fetched or failed one.
+
 ### 3 — Elevation **blocks** the A06a ETL run ✅
 
 > *"Definitely block A06a ETL run until we're ready for elevation."*

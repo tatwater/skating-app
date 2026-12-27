@@ -247,6 +247,106 @@ describe('the tabs', () => {
     expect(column.dataset.scrollRestorationId).not.toBe(first);
   });
 
+  it('hold the lake’s notices in their own scroller, above a tab row that is the sheet’s first too', () => {
+    const { rerender } = render(
+      <LakeSidebar
+        label="Mascoma Lake"
+        header={<h2>Mascoma Lake</h2>}
+        body={
+          <LakeTabs tab="reports" onTabChange={() => {}} notices={<p>Flood Watch</p>}>
+            <p>reports</p>
+          </LakeTabs>
+        }
+      />,
+    );
+    const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`);
+    const notices = slot('lake-sidebar-notices');
+    expect(notices).toHaveTextContent('Flood Watch');
+    // Not the header's: what scrolls them away is the tabs' scroller, and they come before the row.
+    expect(slot('lake-sidebar-head')?.contains(notices)).toBe(false);
+    expect(slot('scroll-area-viewport')?.contains(notices)).toBe(true);
+    const row = slot('lake-tab-strip');
+    expect(
+      (notices as HTMLElement).compareDocumentPosition(row as HTMLElement) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The phone's sheet sizes its half by these, so a late alert makes room for itself.
+    expect(notices).toHaveAttribute('data-sheet-first');
+    expect(row).toHaveAttribute('data-sheet-first');
+    rerender(tabs('reports'));
+    expect(slot('lake-sidebar-notices')).toBeNull();
+  });
+
+  it('open the next one with the row stuck where the notices were, never further back', () => {
+    const { rerender } = render(tabs('reports'));
+    const slot = (name: string) =>
+      document.querySelector<HTMLElement>(`[data-slot="${name}"]`) as HTMLElement;
+    const body = slot('scroll-area-viewport');
+    const column = slot('lake-sidebar');
+    const root = slot('scroll-area');
+    const tabsMain = slot('lake-tabs-main');
+    // A layout: the tabs start 180 px down their scroll area (the notices), which starts 240 px
+    // down the column (the header). jsdom has none of its own.
+    const place = (el: HTMLElement, top: number, parent: HTMLElement | null) => {
+      Object.defineProperty(el, 'offsetTop', { configurable: true, value: top });
+      Object.defineProperty(el, 'offsetParent', { configurable: true, value: parent });
+    };
+    place(tabsMain, 180, root);
+    place(root, 240, column);
+    place(column, 0, null);
+    // Scrolled deep into a tab: the next opens with the row just stuck, in whichever box scrolls.
+    body.scrollTop = 900;
+    column.scrollTop = 900;
+    rerender(tabs('weather'));
+    expect([body.scrollTop, column.scrollTop]).toEqual([180, 420]);
+    // Reading the notices still: nothing moves.
+    body.scrollTop = 40;
+    column.scrollTop = 100;
+    rerender(tabs('about'));
+    expect([body.scrollTop, column.scrollTop]).toEqual([40, 100]);
+    // Another lake is at the top of everything.
+    rerender(tabs('about', 'sunapee'));
+    expect([body.scrollTop, column.scrollTop]).toEqual([0, 0]);
+  });
+
+  it('another lake has its header at the top too, where the header scrolls in its own box', () => {
+    const under = (tab: LakeTab, page: string) => (
+      <LakeSidebar
+        label="Mascoma Lake"
+        header={<h2>{page}</h2>}
+        body={
+          <LakeTabs page={page} tab={tab} onTabChange={() => {}}>
+            <p>{tab}</p>
+          </LakeTabs>
+        }
+      />
+    );
+    const { rerender } = render(under('reports', 'mascoma'));
+    const head = document.querySelector<HTMLElement>('[data-slot="lake-sidebar-head"]');
+    if (!head) throw new Error('no header');
+    // Another tab of the same lake: the header is the same one, read to the same place.
+    head.scrollTop = 80;
+    rerender(under('about', 'mascoma'));
+    expect(head.scrollTop).toBe(80);
+    rerender(under('about', 'sunapee'));
+    expect(head.scrollTop).toBe(0);
+  });
+
+  it('drawn outside a sidebar, still open each tab at its top', () => {
+    const alone = (tab: LakeTab) => (
+      <LakeTabs tab={tab} onTabChange={() => {}}>
+        <p>{tab}</p>
+      </LakeTabs>
+    );
+    const { rerender } = render(alone('reports'));
+    const body = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!body) throw new Error('no scroller');
+    body.scrollTop = 900;
+    rerender(alone('about'));
+    expect(body.scrollTop).toBe(0);
+    expect(body.dataset.scrollRestorationId).toBeUndefined();
+  });
+
   it('a sidebar with none is named too, so its place isn’t carried to a lake', () => {
     render(<LakeSidebar label="Lakes in view" body={<p>32 lakes</p>} />);
     const column = document.querySelector<HTMLElement>('[data-slot="lake-sidebar"]');

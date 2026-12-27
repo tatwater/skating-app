@@ -25694,7 +25694,8 @@ What the page's builders inherit from 8c-1, in its own terms:
   `missingOpen` (*open gaps now*) is not a run count: the run knows only what it left
   (`stillMissing`, `oldestOpenDay`); *open gaps now* is a read, if the page wants it. Registry
   walk: `scanned`, `cellsFilter`, `cellsBrowse`, `pruned`, `writesFailed`, `superseded`. NWS alerts:
-  `states`, `statesFailed`, `active`, `started`, `ended`, `swept`. Hazard weather: `refreshed`,
+  `states`, `statesFailed`, `active`, `started`, `ended`, `swept`, and on a poll with zone work
+  `zonesFetched`, `zonesFailed` (D510). Hazard weather: `refreshed`,
   `skipped`, `failed`, `calls`, `weighted`, `fetchMs`.
 - **The fold rules** (core's `mergeChainCounts`): a key ending `Max` keeps the larger; one ending
   `Min` or starting `oldest` the smaller (`oldestOpenDay` and `oldestPartialDay` are a `dayMs`: UTC
