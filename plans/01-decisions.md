@@ -14810,7 +14810,8 @@ Warning); Lake Champlain to 25 and four.
   the zone's box meets the lake's. The plan's `waterBodies.nwsZoneIds` import (A06c §2.5) is withdrawn: a
   stamp goes stale when a shoreline or a zone is redrawn, and needs a pass over the corpus to exist at all.
 - **One settings block** (`ALERT_AREA`, `@skating/core`) holds the pads, the simplification, the ages, the
-  per-poll count and the least area a kept shape encloses.
+  per-poll count, the least area a kept shape encloses, one zone request's deadline (10 s) and the time a
+  poll gives to zone shapes in all (60 s), so a stalled NWS never holds up the alerts' sweep or report.
 
 **Why:** a strip that lists the next valley's river trains people to stop reading it, which is the one outcome
 that makes a safety surface useless (the reason D74's event filter exists). The area is NWS's own statement,

@@ -731,6 +731,71 @@ describe('the poll keeps the shapes of the zones its alerts name (D510)', () => 
     expect(run.cronReport.counts).toMatchObject({ zonesFetched: 0, zonesFailed: 1 });
   });
 
+  test('each zone request has a deadline, and one that runs out of it is asked for again', async () => {
+    const t = convexTest(schema, modules);
+    let stalled = true;
+    const fetchMock = nws([zoned('storm', ['VTZ001'])], {
+      VTZ001: () => {
+        if (stalled) throw new DOMException('The operation timed out.', 'TimeoutError');
+        return zoneResponse('Grand Isle', AROUND_LAKE);
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const run = await t.action(internal.weatherAlerts.refreshAlerts, {});
+
+    const asked = fetchMock.mock.calls.filter(([url]) => zonePath(url) !== null);
+    expect(asked.map(([, init]) => init?.signal instanceof AbortSignal)).toEqual([true]);
+    expect(run.cronReport.counts).toMatchObject({ zonesFetched: 0, zonesFailed: 1 });
+    expect(run.cronReport.lines?.map((line) => line.text)).toEqual([
+      "zone VTZ001's shape wasn't fetched (The operation timed out.)",
+    ]);
+    expect(await t.run((ctx) => ctx.db.query('nwsZones').collect())).toEqual([]);
+    // The alerts were refreshed and the sweep ran all the same.
+    expect(await t.run((ctx) => ctx.db.query('weatherAlerts').collect())).toHaveLength(5);
+
+    stalled = false;
+    await t.action(internal.weatherAlerts.refreshAlerts, {});
+    expect(await t.run((ctx) => ctx.db.query('nwsZones').collect())).toHaveLength(1);
+  });
+
+  test('a poll stops fetching shapes when its time for them is up, and the next one goes on', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 27));
+    try {
+      const t = convexTest(schema, modules);
+      let slow = true;
+      const fetchMock = nws([zoned('storm', ['VTZ001', 'VTZ002', 'VTZ003'])], {
+        // The first answer takes the whole of the poll's time for zones.
+        VTZ001: () => {
+          if (slow) vi.setSystemTime(Date.now() + ALERT_AREA.zonesBudgetMs);
+          return zoneResponse('Grand Isle', AROUND_LAKE);
+        },
+        VTZ002: () => zoneResponse('Franklin', FAR_AWAY),
+        VTZ003: () => zoneResponse('Orleans', FAR_AWAY),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const run = await t.action(internal.weatherAlerts.refreshAlerts, {});
+
+      expect(zoneCalls(fetchMock)).toEqual(['forecast/VTZ001']);
+      expect(run.cronReport.counts).toMatchObject({ zonesFetched: 1, zonesFailed: 0 });
+      expect(run.cronReport.lines?.map((line) => line.text)).toEqual([
+        'zone shapes ran out of time: 2 wait for the next poll',
+      ]);
+
+      slow = false;
+      await t.action(internal.weatherAlerts.refreshAlerts, {});
+      expect(zoneCalls(fetchMock)).toEqual([
+        'forecast/VTZ001',
+        'forecast/VTZ002',
+        'forecast/VTZ003',
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('a shape that cannot be kept, or a lookup that fails, costs the poll nothing else', async () => {
     const t = convexTest(schema, modules);
     vi.stubGlobal(

@@ -56,6 +56,10 @@ export const ALERT_AREA = {
   zoneRetryMs: 24 * 60 * 60 * 1000,
   /** Zone shapes fetched in one poll, at most; the rest wait for the next one. */
   zonesPerPoll: 40,
+  /** One zone request's deadline, its body's reading included. */
+  zoneFetchMs: 10_000,
+  /** The time a poll spends fetching zone shapes, at most; the rest wait for the next one. */
+  zonesBudgetMs: 60_000,
 } as const;
 
 export type NwsZoneKind = 'forecast' | 'county';

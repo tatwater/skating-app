@@ -403,12 +403,15 @@ type ZoneAnswer =
 /**
  * Fetch one zone. **A 404 is an answer** (NWS retired the id, or says so of a live one for a
  * while): a zone we hold no shape for is held without one, so it is not asked for on every poll. Anything else that goes wrong is not an answer, and the zone is
- * asked for again by the next poll that names it; a 429 also ends this poll's asking.
+ * asked for again by the next poll that names it; a 429 also ends this poll's asking. Each request
+ * has a deadline (`ALERT_AREA.zoneFetchMs`), and running out of it is one more thing gone wrong.
  */
 async function fetchZone(zone: OwedZone): Promise<ZoneAnswer> {
   try {
     const res = await fetch(nwsZoneUrl(zone), {
       headers: { 'User-Agent': NWS_USER_AGENT, Accept: 'application/geo+json' },
+      // The deadline holds through the body's reading: a stalled NWS costs this zone, not the poll.
+      signal: AbortSignal.timeout(ALERT_AREA.zoneFetchMs),
     });
     if (res.status === 404) return { shape: null };
     if (!res.ok) return { failed: statusText('NWS', res.status), stop: res.status === 429 };
@@ -428,8 +431,10 @@ async function fetchZone(zone: OwedZone): Promise<ZoneAnswer> {
 /**
  * Fetch and keep the shapes of the zones this poll's alerts named and we don't hold (D510). Never
  * throws: a poll whose zone work fails has still refreshed its alerts, and an alert whose zone has
- * no shape is shown to its whole state, as every alert was before. (`asItem` is the tests' seam,
- * as it is for a state's write.)
+ * no shape is shown to its whole state, as every alert was before. Nor does it hold the poll up:
+ * the fetching stops at `ALERT_AREA.zonesBudgetMs`, and what is left waits for the next poll, so
+ * the sweep and the run's report are never far behind the alerts. (`asItem` is the tests' seam, as
+ * it is for a state's write.)
  */
 async function refreshZones(
   ctx: ActionCtx,
@@ -451,7 +456,12 @@ async function refreshZones(
     tally.line('warn', `the zones to fetch couldn't be read (${errorClassOf(err)})`);
     return { fetched, failed: 1 };
   }
-  for (const zone of owed) {
+  const until = Date.now() + ALERT_AREA.zonesBudgetMs;
+  for (const [at, zone] of owed.entries()) {
+    if (Date.now() >= until) {
+      tally.line('warn', `zone shapes ran out of time: ${owed.length - at} wait for the next poll`);
+      break;
+    }
     const answer = await fetchZone(zone);
     if ('failed' in answer) {
       failed++;
