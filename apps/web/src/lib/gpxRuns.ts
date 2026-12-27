@@ -16,6 +16,8 @@ export interface GpxRun {
   reportId: string;
   /** The Report is still to be made. */
   makes: boolean;
+  /** Read on this device, and a track. */
+  read: boolean;
   /** Another file has been read beside it, so what is said of it names the file. */
   named: boolean;
 }
@@ -44,6 +46,7 @@ export function startGpxRun(
     file,
     reportId: makes ? mint() : reportId,
     makes,
+    read: false,
     named: running.size > 0,
   };
   for (const other of running) other.named = true;
@@ -52,14 +55,22 @@ export function startGpxRun(
   return run;
 }
 
+/** A run put on a Report that's there and free, in place of the one it would have started. */
+export function moveGpxRun(run: GpxRun, reportId: string): void {
+  if (isReading(reportId)) return;
+  run.reportId = reportId;
+  run.makes = false;
+  emit();
+}
+
 export function endGpxRun(run: GpxRun): void {
   running.delete(run);
   emit();
 }
 
-/** How many Reports this Post will gain from the files being read for it. */
+/** How many Reports this Post will gain from the tracks on their way to it. */
 export const gpxReportsToCome = (draftId: string) =>
-  [...running].filter((r) => r.makes && r.draftId === draftId).length;
+  [...running].filter((r) => r.makes && r.read && r.draftId === draftId).length;
 
 const isSameFile = (a: File, b: File) =>
   a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;

@@ -883,38 +883,81 @@ describe('one GPX file, one Report', () => {
     expect(toasts()).toEqual([]);
   });
 
-  it('leaves a Post pressed since still owed its resend, unless there’s a new Report to fill in', async () => {
+  it('a landed track disarms a resend, since its route is the author’s to see first; a refused file doesn’t', async () => {
     const server = slowServer();
     openWith();
-    const refusedOffline = () =>
-      act(async () => {
-        await sendSheet(async (sheet) => ({
-          kind: 'refused',
-          message: 'No connection.',
-          draft: {
-            kind: 'post',
-            id: sheet.draftId,
-            idempotencyKey: sheet.idempotencyKey,
-            status: 'pending',
-            reports: [],
-            createdAt: 1,
-            updatedAt: 1,
-          },
-        }));
-      });
-    await refusedOffline();
+    await act(async () => {
+      await sendSheet(async (sheet) => ({
+        kind: 'refused',
+        message: 'No connection.',
+        draft: {
+          kind: 'post',
+          id: sheet.draftId,
+          idempotencyKey: sheet.idempotencyKey,
+          status: 'pending',
+          reports: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      }));
+    });
+    give(new File(['x'], 'x.gpx'));
+    await waitFor(() => expect(toasts()).toHaveLength(1));
     expect(getSheetResend()).toBe('waiting');
-    // Giving a file is a change the author makes.
-    give(named('a.gpx'), named('b.gpx'));
-    expect(getSheetResend()).toBe('none');
-    await server.asked(2);
-    await refusedOffline();
+    give(named('a.gpx'));
+    await server.asked(1);
     await server.answer(0, 'act_1');
     await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
-    expect(getSheetResend()).toBe('waiting');
-    await server.answer(1, 'act_2');
-    await waitFor(() => expect(reportsNow()).toHaveLength(2));
     expect(getSheetResend()).toBe('none');
+  });
+
+  it('a file that’s no track leaves its report to the next one given with it', async () => {
+    const server = slowServer();
+    const onImported = vi.fn();
+    const { id } = openWith({ onImported });
+    fillTo(10);
+    give(new File(['x'], 'IMG_1.jpg'), named('a.gpx'), named('b.gpx'));
+    await server.asked(1);
+    expect(toasts().map(({ title }) => title)).toEqual([
+      "IMG_1.jpg: That file isn't a GPX track with times in it.",
+      `b.gpx: ${FULL}`,
+    ]);
+    expect(screen.getByRole('button', { name: 'Reading the track…' })).toBeInTheDocument();
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' }));
+    expect(reportsNow()).toHaveLength(10);
+    expect(onImported).toHaveBeenCalledTimes(1);
+    const [[sent]] = server.ingest.mock.calls as unknown as [[{ idempotencyKey: string }]];
+    expect(sent.idempotencyKey).toContain(id);
+  });
+
+  it('a file still being read takes none of the room from one given after it', async () => {
+    const server = slowServer();
+    openWith();
+    fillTo(9);
+    let read: (text: string) => void = () => {};
+    const slow = new File(['x'], 'slow.gpx');
+    slow.text = () => new Promise((resolve) => (read = resolve));
+    give(named('a.gpx'), slow);
+    give(named('c.gpx'));
+    await server.asked(1);
+    read('no track');
+    await server.asked(2);
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()).toHaveLength(10));
+  });
+
+  it('sends nothing for whoever is signed in by the time a file is read', async () => {
+    const server = slowServer();
+    openWith();
+    give(gpxFile());
+    act(() => bindSheetOwner('user_2'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled(),
+    );
+    expect(server.ingest).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
   });
 
   it('takes what it said down when the person signs out', async () => {

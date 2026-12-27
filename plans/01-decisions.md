@@ -14828,8 +14828,8 @@ to lakes is a hydrography question this does not ask. Holes in a zone's shape ar
 **Decided (2026-12-27, the founder's ruling):** "if a user uploads two GPX files it should kick off two
 separate lake reports in the same post", and of a refused file, "Just the toast."
 
-- **The first file goes on the report it was given to.** Each one past it, chosen or dropped with it or given
-  while it's being read, starts another report in the same post.
+- **The first track goes on the report it was given to**; a file that isn't a track doesn't count. Each one
+  past it, chosen or dropped with it or given while it's being read, starts another report in the same post.
 - **That report is made once its file is in**, so a refused file leaves no empty one behind. A post that
   can't take another report refuses the file before it's sent.
 - **A track lands on its report wherever the author is by then.** If the report or the post has gone, a toast
@@ -14843,4 +14843,4 @@ moved on was lost without a word.
 **Cost:** nothing shows a further file while it's read, only its report once it's in. The order files are given
 in decides which gets the first report, even when another would have fit it better.
 
-**Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.10.
+**Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.
