@@ -22,11 +22,12 @@ import {
   endGpxRun,
   type GpxRun,
   gpxReportsToCome,
-  moveGpxRun,
+  inGpxTurn,
+  settleGpxRun,
   startGpxRun,
   useGpxReading,
 } from '@/lib/gpxRuns';
-import { getSheet, getSheetOwner, updateDraft } from '@/lib/sheetStore';
+import { getSheet, getSheetOwner, readStoredSheet, updateDraft } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { addDifferentLake } from './AnotherReport';
@@ -155,6 +156,8 @@ const FULL: Refusal = {
   refused: `A post can carry at most ${POST_MAX_REPORTS} reports, so this file wasn't added.`,
   tone: 'bad',
 };
+/** The same skate from another copy of its file: the server gives back the activity it already has. */
+const ALREADY: Refusal = { refused: 'That track is already on this post.', tone: 'warn' };
 /** Its Report, or the whole Post, went while the file was being read. */
 const LATE: Refusal = {
   refused:
@@ -174,6 +177,8 @@ export function landTrack(
   timeZone: string,
   now: number,
 ): { post: PostSheet } | Refusal {
+  if (post.reports.some((r) => r.id !== run.reportId && r.activityId === track.activityId))
+    return ALREADY;
   let on = post;
   if (run.makes) {
     if (post.reports.length >= POST_MAX_REPORTS) return FULL;
@@ -194,8 +199,8 @@ export function landTrack(
  * D239: the track is the route the file describes; nothing here calls it verified.
  *
  * - **One file, one Report** (`gpxRuns`): several at once, or one given while another is being read,
- *   and each past the first starts another Report in the same Post. A file that's no track isn't
- *   counted: the first that is one gets the Report.
+ *   and each past the first starts another Report in the same Post, in the order they were given. A
+ *   file that's no track isn't counted.
  * - **A track lands on the Report its file was given to**, whatever is on screen by then
  *   (`updateDraft`).
  * - **A refusal is a toast** (D268), the server's in its own words, and naming the file when others
@@ -213,57 +218,50 @@ export function GpxImport({
   const { capture } = useAnalytics();
   const busy = useGpxReading(reportId);
 
-  const take = async (files: readonly File[]) => {
+  const take = (files: readonly File[]) => {
     const given = getSheet();
     if (given === null) return;
     const { draftId } = given;
     const owner = getSheetOwner();
+    const had = given.reports.find((r) => r.id === reportId)?.activityId;
     const refuse = (run: GpxRun, why: Refusal) => {
       endGpxRun(run);
       // Signed out meanwhile: it's not for whoever is here now.
       if (getSheetOwner() === owner) say(why, run);
     };
-    const runs = files
-      .map((file) => startGpxRun(draftId, reportId, file, () => crypto.randomUUID()))
-      .filter((run) => run !== null);
-    // All read here before any is sent: a file that's no track takes no Report, and no room.
-    const tracks: { run: GpxRun; plan: GpxPlan }[] = [];
-    await Promise.all(
-      runs.map(async (run) => {
+    const reads = files
+      .map((file) => startGpxRun(draftId, reportId, file))
+      .filter((run) => run !== null)
+      .map(async (run) => {
         capture('gpx_import_started');
         try {
-          const plan = await planGpxFile(run.file, run.reportId);
-          if (plan.ok) {
-            run.read = true;
-            tracks.push({ run, plan });
-          } else refuse(run, { refused: plan.message, tone: 'bad' });
+          const plan = await planGpxFile(run.file, reportId);
+          if (plan.ok) return { run, plan };
+          refuse(run, { refused: plan.message, tone: 'bad' });
         } catch (e) {
           refuse(run, { refused: ingestMessage(e), tone: 'bad' });
         }
-      }),
-    );
-    // Whoever is signed in now, these aren't their skates.
-    if (getSheetOwner() !== owner) {
-      for (const { run } of tracks) endGpxRun(run);
-      return;
-    }
-    tracks.sort((a, b) => runs.indexOf(a.run) - runs.indexOf(b.run));
-    const first = tracks[0];
-    if (first?.run.makes && runs[0]?.reportId === reportId) {
-      const own = first.run.reportId;
-      moveGpxRun(first.run, reportId);
-      first.plan.idempotencyKey = first.plan.idempotencyKey.replace(own, first.run.reportId);
-    }
-    const open = getSheet();
-    const { reports } = open?.draftId === draftId ? open : given;
-    // The last ones given are the ones left out.
-    const over = reports.length + gpxReportsToCome(draftId) - POST_MAX_REPORTS;
-    const makes = tracks.filter(({ run }) => run.makes);
-    const noRoom = new Set(over > 0 ? makes.slice(-over) : []);
-    for (const track of tracks) {
-      if (noRoom.has(track)) refuse(track.run, FULL);
-      else void send(track.run, track.plan, refuse);
-    }
+        return null;
+      });
+    // A file that's no track is refused before any Report is settled: it takes none, and no room.
+    void inGpxTurn(async () => {
+      for (const read of await Promise.all(reads)) {
+        if (read === null) continue;
+        const { run, plan } = read;
+        const open = getSheet();
+        const post = open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
+        if (getSheetOwner() !== owner || post?.draftId !== draftId) {
+          refuse(run, LATE);
+          continue;
+        }
+        // Not free once another track has been put on it since the file was given.
+        const on = post.reports.find((r) => r.id === reportId);
+        settleGpxRun(run, on === undefined || on.activityId === had, () => crypto.randomUUID());
+        if (run.makes && post.reports.length + gpxReportsToCome(draftId) > POST_MAX_REPORTS)
+          refuse(run, FULL);
+        else void send(run, plan, refuse);
+      }
+    });
   };
 
   const send = async (run: GpxRun, plan: GpxPlan, refuse: (run: GpxRun, why: Refusal) => void) => {

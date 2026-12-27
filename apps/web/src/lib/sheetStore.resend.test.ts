@@ -568,8 +568,6 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
   it('refuses one thrown away, another account’s, unreadable, or that the browser won’t store', async () => {
     const post = failedOffline();
     setSheet(editOf());
-    const wait = updateDraft(post.draftId, titled('No'));
-    await wait;
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceededError');
     });

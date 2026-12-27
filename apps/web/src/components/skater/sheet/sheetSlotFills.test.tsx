@@ -786,12 +786,11 @@ describe('one GPX file, one Report', () => {
     expect(reportEndMs(second as never) as number).toBeGreaterThan(
       reportEndMs(first as never) as number,
     );
-    // The key each was sent under is its own Report's, so neither is the other's on the server.
+    // Sent under different keys, so neither is the other's on the server.
     const keys = server.ingest.mock.calls.map(
       ([args]: unknown[]) => (args as { idempotencyKey: string }).idempotencyKey,
     );
-    expect(keys[0]).toContain(id);
-    expect(keys[1]).toContain(second?.id);
+    expect(new Set(keys).size).toBe(2);
     expect(toasts()).toEqual([]);
     expect(onImported).toHaveBeenCalledTimes(1);
     const captured = fakes.capture.mock.calls.map(([event]) => event);
@@ -927,25 +926,98 @@ describe('one GPX file, one Report', () => {
     await waitFor(() => expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' }));
     expect(reportsNow()).toHaveLength(10);
     expect(onImported).toHaveBeenCalledTimes(1);
-    const [[sent]] = server.ingest.mock.calls as unknown as [[{ idempotencyKey: string }]];
-    expect(sent.idempotencyKey).toContain(id);
   });
 
-  it('a file still being read takes none of the room from one given after it', async () => {
+  /** A file whose words come when they're told to, as one a cloud folder has yet to fetch. */
+  const slowFile = (name: string) => {
+    let read: (text: string) => void = () => {};
+    const file = new File(['x'], name);
+    file.text = () => new Promise((resolve) => (read = resolve));
+    return { file, read: (text: string) => read(text) };
+  };
+
+  it('files are taken in the order they were given, however long each takes to read', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    const slow = slowFile('slow.gpx');
+    give(slow.file);
+    give(named('c.gpx'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(server.ingest).not.toHaveBeenCalled();
+    slow.read(gpxText(30, 300));
+    await server.asked(2);
+    await server.answer(1, 'act_2');
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()).toHaveLength(2));
+    expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' });
+  });
+
+  it('one that turns out to be no track leaves its report, and the room, to one given after it', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    fillTo(10);
+    const slow = slowFile('slow.gpx');
+    give(slow.file);
+    give(named('c.gpx'));
+    slow.read('no track');
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]).toMatchObject({ id, activityId: 'act_1' }));
+    expect(reportsNow()).toHaveLength(10);
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it('starts one for a file whose report took a track while it was read', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    const slow = slowFile('slow.gpx');
+    give(slow.file);
+    act(() =>
+      updateSheet((p) => seedFromTrack(p, id, 'watch', { startTime: NOW - 2, endTime: NOW }, null)),
+    );
+    slow.read(gpxText(30, 90));
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['watch', 'act_1']));
+  });
+
+  it('sends nothing for a draft thrown away while a file was read', async () => {
     const server = slowServer();
     openWith();
-    fillTo(9);
-    let read: (text: string) => void = () => {};
-    const slow = new File(['x'], 'slow.gpx');
-    slow.text = () => new Promise((resolve) => (read = resolve));
-    give(named('a.gpx'), slow);
-    give(named('c.gpx'));
-    await server.asked(1);
-    read('no track');
+    give(gpxFile());
+    act(() => {
+      setSheet(null);
+      clearStoredSheet();
+    });
+    await waitFor(() => expect(toasts()).toEqual([{ title: LATE, tone: 'bad' }]));
+    expect(server.ingest).not.toHaveBeenCalled();
+  });
+
+  it('a skate already on the Post isn’t added twice', async () => {
+    const server = slowServer();
+    openWith();
+    const text = gpxText(30, 90);
+    const b = new File([text], 'b.gpx');
+    give(named('a.gpx', 300), b);
     await server.asked(2);
-    await waitFor(() => expect(toasts()).toHaveLength(1));
-    await server.answer(0, 'act_1');
-    await waitFor(() => expect(reportsNow()).toHaveLength(10));
+    await server.refuse(0, FUTURE);
+    // Again while it's being sent: one skate. Again under another name: the server knows it.
+    give(b, new File([text], 'b (1).gpx'));
+    await server.asked(3);
+    const keys = server.ingest.mock.calls.map(
+      ([args]: unknown[]) => (args as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(keys[2]).toBe(keys[1]);
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()).toHaveLength(2));
+    await server.answer(2, 'act_2');
+    await waitFor(() => expect(toasts()).toHaveLength(2));
+    expect(toasts()[1]).toEqual({
+      title: 'b (1).gpx: That track is already on this post.',
+      tone: 'warn',
+      timeout: 0,
+    });
+    expect(reportsNow()).toHaveLength(2);
   });
 
   it('sends nothing for whoever is signed in by the time a file is read', async () => {
