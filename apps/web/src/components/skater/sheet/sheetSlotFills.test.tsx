@@ -14,7 +14,7 @@ import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetGpxRunsForTests } from '@/lib/gpxRuns';
-import { setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
+import { getSheet, setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
@@ -607,17 +607,75 @@ describe('the GPX import across two Reports', () => {
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
   });
 
-  it('says a refusal under the lake’s own control when the lake was picked meanwhile, and lets it go once the lake changes', async () => {
+  const pickLake = (id: string, waterBodyId: string) =>
+    act(() => updateSheet((p) => setReportBody(p, id, { waterBodyId, name: waterBodyId })));
+
+  it('says a refusal under the lake’s own control when the lake was picked meanwhile', async () => {
     const { id, refuse, view } = await reading();
     view.unmount();
-    const pickLake = (waterBodyId: string) =>
-      act(() => updateSheet((p) => setReportBody(p, id, { waterBodyId, name: waterBodyId })));
-    pickLake('mascoma');
+    pickLake(id, 'mascoma');
     await act(async () => refuse());
     render(<GpxImport reportId={id} onImported={vi.fn()} variant="link" />);
     expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
-    pickLake('sunapee');
+  });
+
+  it('keeps a refusal that came with no lake picked, once the Report has one', async () => {
+    const { id, refuse } = await reading();
+    await act(async () => refuse());
+    pickLake(id, 'mascoma');
+    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+  });
+
+  it('keeps a refusal that comes while another sheet is up', async () => {
+    const { id, refuse, view } = await reading();
+    pickLake(id, 'mascoma');
+    const waiting = getSheet() as PostSheet;
+    view.unmount();
+    setSheet(openPostSheet('page', {}, Date.now(), mint));
+    await act(async () => refuse());
+    setSheet(waiting);
+    render(control(id));
+    expect(screen.getByRole('alert')).toHaveTextContent('That skate is in the future.');
+  });
+
+  /** A Mascoma report given a track that's on Crystal Lake, its lake not yet answered. */
+  const readingCrystal = async () => {
+    vi.useRealTimers();
+    const post = openPostSheet('page', {}, Date.now(), mint);
+    setSheet(post);
+    const id = post.reports[0]?.id as string;
+    pickLake(id, 'mascoma');
+    let land: (id: string) => void = () => {};
+    const ingest = vi.fn(() => new Promise((resolve) => (land = resolve)));
+    fakes.mutations.set('gpsActivities:ingestTrack', ingest);
+    h.convexQuery.mockResolvedValue([
+      { activityId: 'act_9', waterBodyId: 'crystal', waterBodyName: 'Crystal Lake' },
+    ]);
+    const view = render(control(id));
+    fireEvent.change(screen.getByLabelText('A GPX file'), { target: { files: [gpxFile()] } });
+    await waitFor(() => expect(ingest).toHaveBeenCalled());
+    return { id, land: () => act(async () => land('act_9')), view };
+  };
+  const NOT_HERE =
+    'That track is on Crystal Lake, not mascoma. Add it as another report to keep it.';
+
+  it('drops the sentence about another lake once the Report is on the track’s own', async () => {
+    const { id, land } = await readingCrystal();
+    await land();
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_HERE);
+    pickLake(id, 'crystal');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says a track is on another lake when its Report is back, if another sheet was up', async () => {
+    const { id, land, view } = await readingCrystal();
+    const waiting = getSheet() as PostSheet;
+    view.unmount();
+    setSheet(openPostSheet('page', {}, Date.now(), mint));
+    await land();
+    setSheet(waiting);
+    render(control(id));
+    expect(await screen.findByRole('alert')).toHaveTextContent(NOT_HERE);
   });
 });
 

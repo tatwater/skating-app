@@ -135,17 +135,17 @@ export function GpxImport({
   const ingest = useMutation(api.gpsActivities.ingestTrack);
   const { capture } = useAnalytics();
   // A file being read, or refused, is the Report's it was chosen on, whichever is up now.
-  const { busy, error, refusedAt } = useGpxRun(reportId);
-  const lakeNow = useSheet()?.reports.find((r) => r.id === reportId)?.sheet.waterBodyId;
+  const { busy, error, misfit } = useGpxRun(reportId);
+  const reportNow = useSheet()?.reports.find((r) => r.id === reportId);
+  const misfitNow =
+    misfit === undefined || reportNow === undefined
+      ? null
+      : trackRefusal(reportNow, misfit, misfit.lake, timeZone);
 
   const run = async (file: File | undefined) => {
     if (file === undefined) return;
-    const refuse = (words: string) =>
-      noteGpxRun(reportId, {
-        error: words,
-        refusedAt: getSheet()?.reports.find((r) => r.id === reportId)?.sheet.waterBodyId,
-      });
-    noteGpxRun(reportId, { busy: true, error: null });
+    const refuse = (words: string) => noteGpxRun(reportId, { error: words });
+    noteGpxRun(reportId, { busy: true, error: null, misfit: undefined });
     capture('gpx_import_started');
     try {
       const plan: GpxIngestPlan = await planGpxFile(file, reportId);
@@ -163,11 +163,13 @@ export function GpxImport({
       });
       const lake = await resolveLake(activityId);
       const report = getSheet()?.reports.find((r) => r.id === reportId);
-      const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
-      if (refused !== null) {
-        refuse(refused);
-        return;
-      }
+      const fits = report !== undefined && trackRefusal(report, plan, lake, timeZone) === null;
+      if (!fits)
+        noteGpxRun(reportId, {
+          misfit: { startTime: plan.startTime, endTime: plan.endTime, lake },
+        });
+      // Another sheet is up (an edit): the Report is judged when it's back.
+      if (report !== undefined && !fits) return;
       // The points with their times stay in this tab: the server keeps the line, not the minutes,
       // and the sheet places photos along them (D478).
       recordSheetTrack(activityId as string, plan.points);
@@ -197,7 +199,7 @@ export function GpxImport({
       variant={variant}
       lead={lead}
       busy={busy}
-      error={refusedAt === lakeNow ? error : null}
+      error={error ?? misfitNow}
       onFile={(file) => void run(file)}
     />
   );

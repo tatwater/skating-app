@@ -71,6 +71,18 @@ describe.each(PLACES)('$name', ({ draw, took }) => {
     expect(took()).toEqual(['w3']);
   });
 
+  it.each([
+    ['before the server’s answer', 'mascom'],
+    ['with one letter typed', 'm'],
+  ])('keeps what was typed when Enter comes %s', async (_when, typed) => {
+    render(draw());
+    type(typed);
+    await rest();
+    press('Enter');
+    expect(box()).toHaveValue(typed);
+    expect(took()).toEqual([]);
+  });
+
   it('a press on a row still picks it', async () => {
     render(draw());
     type('mas');

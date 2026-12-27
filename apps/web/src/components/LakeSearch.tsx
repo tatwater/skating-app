@@ -50,6 +50,11 @@ function hitMeta(hit: LakeHit): string {
   return hit.inactive ? `${INACTIVE_BADGE} · ${meta}` : meta;
 }
 
+/** Whether the lakes for what's typed are still to come: not asked for yet, or not answered. */
+export function awaitingLakes(text: string, asked: string, results: unknown): boolean {
+  return text.trim() !== asked.trim() || (text.trim() !== '' && results === undefined);
+}
+
 /**
  * Presentational lake-search box on the shadcn/Base-UI `Combobox`. Convex-free so it's testable.
  * Client filtering is disabled (`filter={null}`) so the server's typo-tolerant matches survive.
@@ -69,7 +74,7 @@ export function LakeSearchBox({
   onInputValueChange: (value: string) => void;
   onSelect: (hit: LakeHit) => void;
   emptyVisible: boolean;
-  /** `items` answer something typed before: the keyboard picks none of them. */
+  /** `items` don't answer what's typed (`awaitingLakes`): Enter and the arrows do nothing. */
   stale: boolean;
   open?: boolean;
 }) {
@@ -139,7 +144,7 @@ export function LakeSearch() {
       items={results ?? []}
       inputValue={text}
       onInputValueChange={setText}
-      stale={text.trim() !== debounced.trim()}
+      stale={awaitingLakes(text, debounced, results)}
       emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
       onSelect={(hit) => {
         setText('');
