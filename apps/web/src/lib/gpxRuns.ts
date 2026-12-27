@@ -15,6 +15,8 @@ export interface GpxRun {
   file: File;
   /** The Report whose control took the file. */
   givenTo: string;
+  /** The activity that Report had then. With another on it since, it isn't free. */
+  had: string | undefined;
   /** The Report the track goes on, once that's settled: `givenTo`, or the id the new one will have. */
   reportId: string;
   settled: boolean;
@@ -31,12 +33,17 @@ const emit = () => {
 };
 
 /** A file given to a Report. `null` for the very file already being read for it: it's one skate. */
-export function startGpxRun(draftId: string, givenTo: string, file: File): GpxRun | null {
+export function startGpxRun(
+  draftId: string,
+  { id: givenTo, activityId: had }: { id: string; activityId?: string },
+  file: File,
+): GpxRun | null {
   if ([...running].some((r) => r.givenTo === givenTo && isSameFile(r.file, file))) return null;
   const run: GpxRun = {
     draftId,
     file,
     givenTo,
+    had,
     reportId: givenTo,
     settled: false,
     makes: false,
@@ -62,11 +69,15 @@ export function endGpxRun(run: GpxRun): void {
   emit();
 }
 
-let turn: Promise<void> = Promise.resolve();
+const turns = new Map<string, Promise<void>>();
 
-/** Run once everything handed here before it has: files are settled in the order they were given. */
-export function inGpxTurn(work: () => Promise<void>): Promise<void> {
-  turn = turn.then(work, work);
+/**
+ * Run once everything handed here for the same Report has: its files are settled in the order they
+ * were given. One that never finishes reading holds up no other Report's.
+ */
+export function inGpxTurn(givenTo: string, work: () => Promise<void>): Promise<void> {
+  const turn = (turns.get(givenTo) ?? Promise.resolve()).then(work, work);
+  turns.set(givenTo, turn);
   return turn;
 }
 
@@ -90,5 +101,5 @@ export function useGpxReading(reportId: string): boolean {
 
 export function resetGpxRunsForTests(): void {
   running.clear();
-  turn = Promise.resolve();
+  turns.clear();
 }

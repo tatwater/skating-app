@@ -981,6 +981,51 @@ describe('one GPX file, one Report', () => {
     await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['watch', 'act_1']));
   });
 
+  it('starts one, too, when the track was put on it while the file was being sent', async () => {
+    const server = slowServer();
+    const onImported = vi.fn();
+    const { id } = openWith({ onImported });
+    give(gpxFile());
+    await server.asked(1);
+    act(() =>
+      updateSheet((p) => seedFromTrack(p, id, 'watch', { startTime: NOW - 2, endTime: NOW }, null)),
+    );
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['watch', 'act_1']));
+    expect(onImported).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
+  });
+
+  it('a file that never finishes reading holds up no other report', async () => {
+    const server = slowServer();
+    const { view } = openWith();
+    give(slowFile('stuck.gpx').file);
+    act(() => updateSheet((p) => addDifferentLake(p, NOW, mint).post));
+    const other = reportsNow()[1]?.id as string;
+    view.rerender(<GpxImport reportId={other} onImported={vi.fn()} />);
+    give(named('a.gpx'));
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[1]?.activityId).toBe('act_1'));
+  });
+
+  it('sends nothing for a report taken off the Post while its files were read', async () => {
+    const server = slowServer();
+    openWith();
+    give(named('a.gpx'), named('b.gpx'));
+    act(() =>
+      updateSheet((p) => {
+        const { post } = addDifferentLake(p, NOW, mint);
+        return { ...post, reports: post.reports.slice(1) };
+      }),
+    );
+    await waitFor(() =>
+      expect(toasts().map(({ title }) => title)).toEqual([`a.gpx: ${LATE}`, `b.gpx: ${LATE}`]),
+    );
+    expect(server.ingest).not.toHaveBeenCalled();
+    expect(reportsNow()).toHaveLength(1);
+  });
+
   it('sends nothing for a draft thrown away while a file was read', async () => {
     const server = slowServer();
     openWith();

@@ -14830,7 +14830,7 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
 
 - **The first track goes on the report it was given to**; a file that isn't a track doesn't count. Each one
   past it, chosen or dropped with it or given while it's being read, starts another report in the same post,
-  in the order they were given. A second copy of a file already on the post is refused.
+  in the order they were given. The same skate given twice to one report is added once.
 - **That report is made once its file is in**, so a refused file leaves no empty one behind. A post that
   can't take another report refuses the file before it's sent.
 - **A track lands on its report wherever the author is by then.** If the report or the post has gone, a toast

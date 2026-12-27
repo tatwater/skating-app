@@ -172,24 +172,29 @@ const LATE: Refusal = {
  */
 export function landTrack(
   post: PostSheet,
-  run: Pick<GpxRun, 'reportId' | 'makes'>,
+  run: Pick<GpxRun, 'reportId' | 'makes'> & { had?: string | undefined },
   track: ReadTrack,
   timeZone: string,
   now: number,
-): { post: PostSheet } | Refusal {
+): { post: PostSheet; reportId: string } | Refusal {
   if (post.reports.some((r) => r.id !== run.reportId && r.activityId === track.activityId))
     return ALREADY;
   let on = post;
-  if (run.makes) {
+  let { reportId } = run;
+  const there = post.reports.find((r) => r.id === reportId);
+  // A watch's skate put on it while the file was being sent keeps it.
+  const taken = there !== undefined && there.activityId !== run.had;
+  if (run.makes || taken) {
     if (post.reports.length >= POST_MAX_REPORTS) return FULL;
-    const ids = [run.reportId];
+    if (taken) reportId = crypto.randomUUID();
+    const ids = [reportId];
     on = addDifferentLake(post, now, () => ids.shift() ?? crypto.randomUUID()).post;
   }
-  const report = on.reports.find((r) => r.id === run.reportId);
+  const report = on.reports.find((r) => r.id === reportId);
   if (report === undefined) return LATE;
   const refused = trackRefusal(report, track.plan, track.lake, timeZone);
   if (refused !== null) return { refused, tone: 'warn' };
-  return { post: seedFromTrack(on, report.id, track.activityId, track.plan, track.lake) };
+  return { post: seedFromTrack(on, reportId, track.activityId, track.plan, track.lake), reportId };
 }
 
 /**
@@ -223,14 +228,15 @@ export function GpxImport({
     if (given === null) return;
     const { draftId } = given;
     const owner = getSheetOwner();
-    const had = given.reports.find((r) => r.id === reportId)?.activityId;
+    const to = given.reports.find((r) => r.id === reportId);
+    if (to === undefined) return;
     const refuse = (run: GpxRun, why: Refusal) => {
       endGpxRun(run);
       // Signed out meanwhile: it's not for whoever is here now.
       if (getSheetOwner() === owner) say(why, run);
     };
     const reads = files
-      .map((file) => startGpxRun(draftId, reportId, file))
+      .map((file) => startGpxRun(draftId, to, file))
       .filter((run) => run !== null)
       .map(async (run) => {
         capture('gpx_import_started');
@@ -244,19 +250,18 @@ export function GpxImport({
         return null;
       });
     // A file that's no track is refused before any Report is settled: it takes none, and no room.
-    void inGpxTurn(async () => {
+    void inGpxTurn(reportId, async () => {
       for (const read of await Promise.all(reads)) {
         if (read === null) continue;
         const { run, plan } = read;
         const open = getSheet();
         const post = open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
-        if (getSheetOwner() !== owner || post?.draftId !== draftId) {
+        const on = post?.draftId === draftId && post.reports.find((r) => r.id === reportId);
+        if (getSheetOwner() !== owner || !on) {
           refuse(run, LATE);
           continue;
         }
-        // Not free once another track has been put on it since the file was given.
-        const on = post.reports.find((r) => r.id === reportId);
-        settleGpxRun(run, on === undefined || on.activityId === had, () => crypto.randomUUID());
+        settleGpxRun(run, on.activityId === run.had, () => crypto.randomUUID());
         if (run.makes && post.reports.length + gpxReportsToCome(draftId) > POST_MAX_REPORTS)
           refuse(run, FULL);
         else void send(run, plan, refuse);
@@ -276,6 +281,7 @@ export function GpxImport({
       });
       const lake = await resolveLake(activityId);
       const refusals: Refusal[] = [];
+      let landedOn: string | undefined;
       const took = await updateDraft(run.draftId, (post) => {
         const landed = landTrack(post, run, { activityId, plan, lake }, timeZone, Date.now());
         if ('refused' in landed) {
@@ -285,6 +291,7 @@ export function GpxImport({
         // The points with their times stay in this tab: the server keeps the line, not the minutes,
         // and the sheet places photos along them (D478).
         recordSheetTrack(activityId, plan.points);
+        landedOn = landed.reportId;
         return landed.post;
       });
       const refused = took ? refusals[0] : LATE;
@@ -293,7 +300,7 @@ export function GpxImport({
         return;
       }
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
-      if (!run.makes) onImported();
+      if (landedOn === run.givenTo) onImported();
     } catch (e) {
       refuse(run, { refused: ingestMessage(e), tone: 'bad' });
     } finally {
