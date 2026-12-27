@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
  */
 export interface GpxRun {
   draftId: string;
+  file: File;
   /** The Report the track goes on: the control's, or the id the new one will have. */
   reportId: string;
   /** The Report is still to be made. */
@@ -25,10 +26,22 @@ const emit = () => {
   for (const listener of listeners) listener();
 };
 
-export function startGpxRun(draftId: string, reportId: string, mint: () => string): GpxRun {
+/**
+ * A file given to a Report. `null` when it would start another for the very file being read: dropped
+ * twice, it's one skate.
+ */
+export function startGpxRun(
+  draftId: string,
+  reportId: string,
+  file: File,
+  mint: () => string,
+): GpxRun | null {
   const makes = isReading(reportId);
+  if (makes && [...running].some((r) => r.draftId === draftId && isSameFile(r.file, file)))
+    return null;
   const run = {
     draftId,
+    file,
     reportId: makes ? mint() : reportId,
     makes,
     named: running.size > 0,
@@ -47,6 +60,9 @@ export function endGpxRun(run: GpxRun): void {
 /** How many Reports this Post will gain from the files being read for it. */
 export const gpxReportsToCome = (draftId: string) =>
   [...running].filter((r) => r.makes && r.draftId === draftId).length;
+
+const isSameFile = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
 const isReading = (reportId: string) => [...running].some((r) => r.reportId === reportId);
 

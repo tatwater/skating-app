@@ -618,7 +618,7 @@ export function updateSheet(
  * long that took. An open one is changed as `updateSheet` changes it. One an edit has taken the
  * screen from is changed where it waits, in the stored record, so it's there when the author comes
  * back to it. A restore or a send of it under way is waited out first: either would undo the change,
- * or miss it.
+ * or miss it. `quiet` is `updateSheet`'s: a resend the Post is owed stays owed.
  *
  * `false`, and `update` not called, when the draft can't take a change: thrown away, posted, sent
  * and waiting on its answer (`postCreateSent`), or another account's by now.
@@ -626,6 +626,7 @@ export function updateSheet(
 export async function updateDraft(
   draftId: string,
   update: (post: PostSheet) => PostSheet,
+  opts: { quiet?: boolean } = {},
 ): Promise<boolean> {
   const by = owner;
   for (;;) {
@@ -643,14 +644,18 @@ export async function updateDraft(
     } else break;
   }
   if (owner !== by) return false;
-  if (current?.draftId !== draftId) return updateStored(draftId, update);
+  if (current?.draftId !== draftId) return updateStored(draftId, update, opts.quiet === true);
   if (postCreateSent(attempt)) return false;
-  updateSheet(update);
+  updateSheet(update, opts);
   return true;
 }
 
 /** `updateDraft` for the draft in the stored record: the same record, changed. */
-function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): boolean {
+function updateStored(
+  draftId: string,
+  update: (post: PostSheet) => PostSheet,
+  quiet: boolean,
+): boolean {
   const record = readRecord();
   if (
     record === null ||
@@ -675,12 +680,13 @@ function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): 
   const next = update(post);
   if (next === post) return true;
   const photos = storedPhotos(next);
-  // No `resendArmed`: a change, so *Post* is the author's to press, as in `updateSheet`.
   const changed: StoredRecord = {
     owner: record.owner,
     sheet: serializable(next),
     attempt: record.attempt,
     ...(photos !== undefined ? { photos } : {}),
+    // Dropped by a change of the author's, as in `updateSheet`.
+    ...(quiet && record.resendArmed === true ? { resendArmed: true } : {}),
   };
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(changed));

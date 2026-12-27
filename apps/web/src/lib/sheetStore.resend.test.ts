@@ -500,6 +500,17 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     expect(getSheetResend()).toBe('none');
   });
 
+  it('leaves the resend armed for a change that isn’t the author’s, open or stored', async () => {
+    const post = failedOffline();
+    await expect(updateDraft(post.draftId, titled('Landed'), { quiet: true })).resolves.toBe(true);
+    expect(getSheetResend()).toBe('waiting');
+    setSheet(editOf());
+    await expect(updateDraft(post.draftId, titled('Again'), { quiet: true })).resolves.toBe(true);
+    setSheet(null);
+    const back = await restoreStoredSheet(Date.now());
+    expect(back).toMatchObject({ resendArmed: true, sheet: { title: 'Again' } });
+  });
+
   it('changes one an edit has the screen from where it’s stored, its photos kept, and leaves the edit alone', async () => {
     const post = failedOffline();
     const reportId = post.reports[0]?.id as string;

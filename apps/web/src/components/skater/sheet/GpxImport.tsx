@@ -14,7 +14,8 @@ import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { type ReactNode, useRef } from 'react';
 import { Button } from '@/components/kit/button';
-import { toast } from '@/components/kit/toast';
+import { toast, toastManager } from '@/components/kit/toast';
+import { accountScoped } from '@/lib/accountScoped';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import {
@@ -24,7 +25,7 @@ import {
   startGpxRun,
   useGpxReading,
 } from '@/lib/gpxRuns';
-import { getSheet, getSheetOwner, updateDraft } from '@/lib/sheetStore';
+import { disarmResend, getSheet, getSheetOwner, updateDraft } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { addDifferentLake } from './AnotherReport';
@@ -116,7 +117,8 @@ export function trackRefusal(
         hour: 'numeric',
         minute: '2-digit',
       }).format(plan.endTime);
-      return `That track ends at ${at}, before the start you chose.`;
+      const forWhose = report.bodyName !== undefined ? ` for ${whose}` : '';
+      return `That track ends at ${at}, before the start you chose${forWhose}.`;
     }
   }
   return null;
@@ -132,6 +134,8 @@ function longDay(ms: number, timeZone: string): string {
     day: 'numeric',
   }).format(ms);
 }
+
+type GpxPlan = Extract<GpxIngestPlan, { ok: true }>;
 
 /** A file that has been read and taken in: the activity it made, its times, and the lake it's on. */
 interface ReadTrack {
@@ -191,7 +195,8 @@ export function landTrack(
  * - **One file, one Report** (`gpxRuns`): several at once, or one given while another is being read,
  *   and each past the first starts another Report in the same Post.
  * - **A track lands on the Report its file was given to**, whatever is on screen by then
- *   (`updateDraft`).
+ *   (`updateDraft`). Giving the file is the author's change; its landing isn't, so a Post pressed in
+ *   between is still owed its resend. A Report it starts is one to fill in, so that one is theirs.
  * - **A refusal is a toast** (D268), the server's in its own words, and naming the file when others
  *   were being read beside it. Those stay until they're dismissed: the dock shows one at a time.
  */
@@ -207,31 +212,49 @@ export function GpxImport({
   const { capture } = useAnalytics();
   const busy = useGpxReading(reportId);
 
-  const take = (files: readonly File[]) => {
-    const post = getSheet();
-    if (post === null) return;
-    for (const file of files) {
-      const run = startGpxRun(post.draftId, reportId, () => crypto.randomUUID());
-      if (run.makes && post.reports.length + gpxReportsToCome(post.draftId) > POST_MAX_REPORTS) {
-        endGpxRun(run);
-        say(FULL, run, file);
-      } else void read(file, run);
+  const take = async (files: readonly File[]) => {
+    const given = getSheet();
+    if (given === null) return;
+    const { draftId } = given;
+    const owner = getSheetOwner();
+    const refuse = (run: GpxRun, why: Refusal) => {
+      endGpxRun(run);
+      // Signed out meanwhile: it's not for whoever is here now.
+      if (getSheetOwner() === owner) say(why, run);
+    };
+    const runs = files
+      .map((file) => startGpxRun(draftId, reportId, file, () => crypto.randomUUID()))
+      .filter((run) => run !== null);
+    if (runs.length > 0) disarmResend();
+    // All read here before any is sent, so a file that's no track takes none of the Post's room.
+    const tracks: { run: GpxRun; plan: GpxPlan }[] = [];
+    await Promise.all(
+      runs.map(async (run) => {
+        capture('gpx_import_started');
+        try {
+          const plan = await planGpxFile(run.file, run.reportId);
+          if (plan.ok) tracks.push({ run, plan });
+          else refuse(run, { refused: plan.message, tone: 'bad' });
+        } catch (e) {
+          refuse(run, { refused: ingestMessage(e), tone: 'bad' });
+        }
+      }),
+    );
+    tracks.sort((a, b) => runs.indexOf(a.run) - runs.indexOf(b.run));
+    const open = getSheet();
+    const { reports } = open?.draftId === draftId ? open : given;
+    // The last ones given are the ones left out.
+    const over = reports.length + gpxReportsToCome(draftId) - POST_MAX_REPORTS;
+    const makes = tracks.filter(({ run }) => run.makes);
+    const noRoom = new Set(over > 0 ? makes.slice(-over) : []);
+    for (const track of tracks) {
+      if (noRoom.has(track)) refuse(track.run, FULL);
+      else void send(track.run, track.plan, refuse);
     }
   };
 
-  const read = async (file: File, run: GpxRun) => {
-    const owner = getSheetOwner();
-    const refuse = (why: Refusal) => {
-      // Signed out meanwhile: it's not for whoever is here now.
-      if (getSheetOwner() === owner) say(why, run, file);
-    };
-    capture('gpx_import_started');
+  const send = async (run: GpxRun, plan: GpxPlan, refuse: (run: GpxRun, why: Refusal) => void) => {
     try {
-      const plan: GpxIngestPlan = await planGpxFile(file, run.reportId);
-      if (!plan.ok) {
-        refuse({ refused: plan.message, tone: 'bad' });
-        return;
-      }
       const activityId = await ingest({
         idempotencyKey: plan.idempotencyKey,
         provider: 'gpx',
@@ -242,26 +265,30 @@ export function GpxImport({
       });
       const lake = await resolveLake(activityId);
       const refusals: Refusal[] = [];
-      const took = await updateDraft(run.draftId, (post) => {
-        const landed = landTrack(post, run, { activityId, plan, lake }, timeZone, Date.now());
-        if ('refused' in landed) {
-          refusals.push(landed);
-          return post;
-        }
-        // The points with their times stay in this tab: the server keeps the line, not the minutes,
-        // and the sheet places photos along them (D478).
-        recordSheetTrack(activityId, plan.points);
-        return landed.post;
-      });
+      const took = await updateDraft(
+        run.draftId,
+        (post) => {
+          const landed = landTrack(post, run, { activityId, plan, lake }, timeZone, Date.now());
+          if ('refused' in landed) {
+            refusals.push(landed);
+            return post;
+          }
+          // The points with their times stay in this tab: the server keeps the line, not the
+          // minutes, and the sheet places photos along them (D478).
+          recordSheetTrack(activityId, plan.points);
+          return landed.post;
+        },
+        { quiet: !run.makes },
+      );
       const refused = took ? refusals[0] : LATE;
       if (refused !== undefined) {
-        refuse(refused);
+        refuse(run, refused);
         return;
       }
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
       if (!run.makes) onImported();
     } catch (e) {
-      refuse({ refused: ingestMessage(e), tone: 'bad' });
+      refuse(run, { refused: ingestMessage(e), tone: 'bad' });
     } finally {
       endGpxRun(run);
     }
@@ -282,11 +309,21 @@ export function GpxImport({
 }
 
 /** What came of a file, as a toast; one read beside others is named, and stays until dismissed. */
-function say({ refused, tone }: Refusal, run: GpxRun, file: File): void {
-  toast(
-    run.named ? { title: `${file.name}: ${refused}`, tone, timeout: 0 } : { title: refused, tone },
+function say({ refused, tone }: Refusal, run: GpxRun): void {
+  said.push(
+    toast(
+      run.named
+        ? { title: `${run.file.name}: ${refused}`, tone, timeout: 0 }
+        : { title: refused, tone },
+    ),
   );
 }
+
+/** The toasts said, taken down with the person they were for: one that stays would outlast them. */
+const said: string[] = [];
+accountScoped(() => {
+  for (const id of said.splice(0)) toastManager.close(id);
+});
 
 /**
  * The drop zone's controls, Convex-free: choose or drop files. With a `lead` it is a whole row, words

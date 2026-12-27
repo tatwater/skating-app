@@ -14,12 +14,16 @@ import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toastManager } from '@/components/kit/toast';
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import { resetGpxRunsForTests } from '@/lib/gpxRuns';
 import {
   bindSheetOwner,
   clearStoredSheet,
   getSheet,
+  getSheetResend,
   restoreStoredSheet,
+  sendSheet,
   setSheet,
   updateSheet,
   useSheet,
@@ -836,13 +840,19 @@ describe('one GPX file, one Report', () => {
       while (reportsNow().length < n) updateSheet((p) => addDifferentLake(p, NOW, mint).post);
     });
 
-  it('refuses the files a Post has no room for before reading them', async () => {
+  it('refuses the files a Post has no room for before sending them, and a file that’s no track takes no room', async () => {
     const server = slowServer();
     openWith();
     fillTo(9);
-    give(named('a.gpx'), named('b.gpx'), named('c.gpx'), named('d.gpx'));
+    const photo = new File(['not a track'], 'IMG_1.jpg');
+    give(named('a.gpx'), photo, named('b.gpx'), named('c.gpx'), named('d.gpx'));
     await server.asked(2);
     expect(toasts()).toEqual([
+      {
+        title: "IMG_1.jpg: That file isn't a GPX track with times in it.",
+        tone: 'bad',
+        timeout: 0,
+      },
       { title: `c.gpx: ${FULL}`, tone: 'bad', timeout: 0 },
       { title: `d.gpx: ${FULL}`, tone: 'bad', timeout: 0 },
     ]);
@@ -850,6 +860,76 @@ describe('one GPX file, one Report', () => {
     await server.answer(1, 'act_2');
     await waitFor(() => expect(reportsNow()).toHaveLength(10));
     expect(server.ingest).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the same file given again while it’s being read as the one file it is', async () => {
+    const server = slowServer();
+    const { view } = openWith();
+    const file = named('a.gpx');
+    give(file);
+    give(file);
+    await server.asked(1);
+    give(file);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    // Given to another report, it's for that one.
+    act(() => updateSheet((p) => addDifferentLake(p, NOW, mint).post));
+    view.rerender(<GpxImport reportId={reportsNow()[1]?.id as string} onImported={vi.fn()} />);
+    give(file);
+    await server.asked(2);
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['act_1', 'act_2']));
+    expect(server.ingest).toHaveBeenCalledTimes(2);
+    expect(toasts()).toEqual([]);
+  });
+
+  it('leaves a Post pressed since still owed its resend, unless there’s a new Report to fill in', async () => {
+    const server = slowServer();
+    openWith();
+    const refusedOffline = () =>
+      act(async () => {
+        await sendSheet(async (sheet) => ({
+          kind: 'refused',
+          message: 'No connection.',
+          draft: {
+            kind: 'post',
+            id: sheet.draftId,
+            idempotencyKey: sheet.idempotencyKey,
+            status: 'pending',
+            reports: [],
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        }));
+      });
+    await refusedOffline();
+    expect(getSheetResend()).toBe('waiting');
+    // Giving a file is a change the author makes.
+    give(named('a.gpx'), named('b.gpx'));
+    expect(getSheetResend()).toBe('none');
+    await server.asked(2);
+    await refusedOffline();
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    expect(getSheetResend()).toBe('waiting');
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()).toHaveLength(2));
+    expect(getSheetResend()).toBe('none');
+  });
+
+  it('takes what it said down when the person signs out', async () => {
+    // What the tests before this one said.
+    forgetAccountScoped();
+    const close = vi.spyOn(toastManager, 'close');
+    h.toast.mockReturnValueOnce('t1').mockReturnValueOnce('t2');
+    slowServer();
+    openWith();
+    give(new File(['x'], 'a.gpx'), new File(['yy'], 'b.gpx'));
+    await waitFor(() => expect(toasts()).toHaveLength(2));
+    expect(close).not.toHaveBeenCalled();
+    forgetAccountScoped();
+    expect(close.mock.calls).toEqual([['t1'], ['t2']]);
+    close.mockRestore();
   });
 
   it('refuses one the Post has filled up behind', async () => {
@@ -986,7 +1066,16 @@ describe('a track added after the lake (the author’s lake and day stand)', () 
     expect(trackRefusal(withStart(plan.endTime - 600_000), plan, mascoma, ZONE)).toBeNull();
     // After the track's end: refused, so the Report never holds a start after its end.
     expect(trackRefusal(withStart(plan.endTime + 600_000), plan, mascoma, ZONE)).toMatch(
-      /^That track ends at \d{1,2}:\d{2} [AP]M, before the start you chose\.$/,
+      /^That track ends at \d{1,2}:\d{2} [AP]M, before the start you chose for your Mascoma Lake report\.$/,
+    );
+    const blank = openPostSheet('page', {}, NOW, mint).reports[0] as PostSheet['reports'][number];
+    const noLake = sheetReducer(blank.sheet, {
+      type: 'setScalar',
+      key: 'skateStartTime',
+      value: plan.endTime + 600_000,
+    });
+    expect(trackRefusal({ ...blank, sheet: noLake }, plan, mascoma, ZONE)).toMatch(
+      /, before the start you chose\.$/,
     );
     // The night before a track that runs past midnight: it fits (the picker offers last night's
     // starts, and Post's rule is only that the start comes first).
