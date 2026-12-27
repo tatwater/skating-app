@@ -215,6 +215,10 @@ export function toReportInput(
  * check made with the body in hand: a live (`visible`) put-in of *this* body — never another
  * lake's launch, never one a moderator hid. Raised in the validator's own error shape so the sheet
  * shows it beside the picker.
+ *
+ * **One that is gone is no put-in, and the Report goes without it**: an import takes launches off
+ * (D509), and a Report can wait on a phone with no signal while it does. What it says of the ice is
+ * worth more than which pin it was started from.
  */
 export async function assertPutInOfBody(
   ctx: MutationCtx,
@@ -224,6 +228,7 @@ export async function assertPutInOfBody(
   if (putInId === undefined) return undefined;
   const id = ctx.db.normalizeId('putIns', putInId);
   const putIn = id === null ? null : await ctx.db.get(id);
+  if (id !== null && putIn === null) return undefined;
   if (putIn?.status !== 'visible' || putIn.waterBodyId !== waterBodyId) {
     throw new ConvexError({
       code: 'invalid_report',

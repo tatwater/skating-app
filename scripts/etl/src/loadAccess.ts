@@ -83,10 +83,18 @@ export function loadAccess(args: string[]): void {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as { externalId: string });
+    .map((line) => JSON.parse(line) as { externalId: string; drawn?: boolean });
   if (rows.length === 0) {
     process.stderr.write(`[access] nothing to load: ${inputPath} is empty.\n`);
     return;
+  }
+
+  if (stage === 'put-ins' && rows.some((row) => typeof row.drawn !== 'boolean')) {
+    // `PutInRecord.drawn`: an older file has no piers' outlines, and this stage removes by them.
+    process.stderr.write(
+      `[access] ${inputPath} was written before launches carried their outlines. Run access-transform again.\n`,
+    );
+    process.exit(1);
   }
 
   // The file is read first (an empty one needs no deployment); nothing is called before this.
@@ -108,7 +116,7 @@ export function loadAccess(args: string[]): void {
   let consecutiveFailures = 0;
 
   for (let i = 0; i < rows.length; i += batchSize) {
-    const batch = rows.slice(i, i + batchSize);
+    const batch = rows.slice(i, i + batchSize).map(({ drawn: _, ...row }) => row);
     try {
       const result = call<Record<string, unknown>>(spec.fn, { [spec.arg]: batch });
       if (!result || typeof result !== 'object') {
@@ -118,7 +126,13 @@ export function loadAccess(args: string[]): void {
         if (typeof value === 'number') totals[name] = (totals[name] ?? 0) + value;
       }
       if (Array.isArray(result.notes)) {
-        notes.push(...(result.notes as { key: string; reason: string }[]));
+        for (const note of result.notes as { key: string; reason: string }[]) {
+          // Said as it happens, every one: a load that stops partway has still removed these, and
+          // nothing in the tables says which.
+          if (note.reason.startsWith('taken off the map')) {
+            process.stderr.write(`[access]   ${note.key}: ${note.reason}\n`);
+          } else notes.push(note);
+        }
       }
       consecutiveFailures = 0;
     } catch (err) {
@@ -170,6 +184,11 @@ export function loadAccess(args: string[]): void {
         count: totals.moderatorSuppressed ?? 0,
       },
       { reason: "held by an operator's row (fields untouched)", count: totals.operatorHeld ?? 0 },
+      {
+        reason: 'no launch by its own tags: private, closed, or the lake itself',
+        count: totals.refused ?? 0,
+      },
+      { reason: 'out on the water, reaching no shore', count: totals.adrift ?? 0 },
       { reason: 'batch failed and was skipped', count: skippedKeys.length },
       {
         reason: 'lookup partial: more bodies near it than one lookup reads',
@@ -177,6 +196,13 @@ export function loadAccess(args: string[]): void {
       },
     ].filter((o) => o.count > 0),
   });
+  // A launch the import says is none, left on the map because a person made something of it: someone's
+  // call, so it is named on the run row too.
+  for (const note of notes) {
+    if (note.reason.startsWith('left on the map')) {
+      logger.fail({ stage: 'load', key: note.key, reason: note.reason });
+    }
+  }
   // Every row a partial lookup held back (Ma214), named on the run row, past the 50 notes printed:
   // the ones worth another look, as the depth loader names its rejects.
   for (const note of notes) {

@@ -343,8 +343,8 @@ describe('putIns.setOfficial / hide (auth + audit)', () => {
 
   /**
    * `official` was the only rung stored raw (A06f): `derived` clusters are snapped in `listForBody`
-   * because a report's point is where somebody *skated*, and `osm` launches arrive on the shore by
-   * construction. A put-in coord is the directions destination (D#7), and the stated reason put-ins
+   * because a report's point is where somebody *skated*, and the import puts
+   * `osm` launches on the shore, or a pier or beach that reaches it (D509). A put-in coord is the directions destination (D#7), and the stated reason put-ins
    * exist at all is that routing to a point on the water sends you into the middle of the lake — so a
    * hand-placed floating pin reintroduces exactly that, one lake at a time.
    */

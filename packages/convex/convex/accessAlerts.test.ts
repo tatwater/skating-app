@@ -1113,7 +1113,7 @@ describe('a lot alert stops showing on a lake the lot no longer serves', () => {
  *
  * That asymmetry is the right way round — showing nothing beats showing a locked gate to people
  * heading somewhere else — and making it *follow* would need a write-side repair in the import lane
- * (plus the `by_put_in` index back). Deliberately not built: a mapper moving a slipway across a lake
+ * (through the `by_put_in` index). Deliberately not built: a mapper moving a slipway across a lake
  * boundary is not a case worth carrying code for, where a moderator narrowing a lot's associations
  * is an ordinary Tuesday.
  */

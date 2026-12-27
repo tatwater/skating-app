@@ -116,7 +116,7 @@ export async function placePutInImpl(
 
   // **Snap to the shoreline, like every other rung already does** (A06f). `derived` clusters are
   // snapped in `listForBody` because a report's `point` is where somebody *skated*, which is often
-  // mid-lake; `osm` launches arrive on the shore by construction. `official` — the one rung a human
+  // mid-lake; the import puts `osm` launches on the shore, or on a pier or beach that reaches it (D509). `official` — the one rung a human
   // places by hand — was the only one stored raw, so an operator's click landed exactly where they
   // tapped and a slightly-off tap left a pin floating on the water.
   //
