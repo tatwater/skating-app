@@ -11,6 +11,10 @@ import {
 } from '@/components/kit/alert-dialog';
 import { INK_PRIMARY } from '../styles';
 
+/** Said of a Post that went out with no answer, whatever leaving it is about to do. */
+export const SENT_LEAVE_WORDS =
+  'This post may already be up. Check your profile before posting it again.';
+
 /**
  * Where the sheet's own questions open: inside its frame when there is one. Never a `null` container
  * — Base UI reads that as "not mounted yet" and draws nothing.

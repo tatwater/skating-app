@@ -8,7 +8,7 @@
  *   dedup, then one invitation per skate, which sets its reminder's hour); the evening reminders now
  *   due go; and the 14-day expiry is handed out (`deliveries.expireHeld`, in its own transaction).
  * - **The reminder** goes once, only while its owner hasn't dismissed the invitation, opened the
- *   sheet from it or posted, and only while the skate can still be posted. Its bell row takes the
+ *   sheet from it or posted the skate, from this copy of it or another, and only while the skate can still be posted. Its bell row takes the
  *   invitation's place as the flush writes it, rather than sitting under it; the flush drops one
  *   past its last moment (`sendBy`) rather than send it late.
  * - **The skate door's stamp** ({@link markSkateSheetOpened}): opening the sheet from a skate means
@@ -36,6 +36,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, mutation } from './_generated/server';
 import { addToTickRun } from './cronRuns';
+import { reportedCopies } from './deliveries';
 import { recordPromptFailure } from './gpsActivities';
 import { requireProfile } from './lib/auth';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
@@ -70,9 +71,14 @@ const PERSON_ITEM: ItemBudget = {
   limits: { bytesRead: 8 * MiB, documentsRead: 3000, databaseQueries: 300, documentsWritten: 300 },
   reserve: { bytesRead: 1 * MiB, documentsRead: 200, databaseQueries: 100, documentsWritten: 200 },
 };
-/** One reminder: the skate, the person, and the queue's write. */
+/**
+ * The most a reminder reads looking for a report on another copy of its skate: four of the longest
+ * tracks. Past it the reminder goes.
+ */
+const REMIND_COPIES_BYTES = 1 * MiB;
+/** One reminder: the skate, its other copies, the person, and the queue's write. */
 const REMIND_ITEM: ItemBudget = {
-  limits: { bytesRead: 2 * MiB, documentsRead: 400, databaseQueries: 50, documentsWritten: 150 },
+  limits: { bytesRead: 3 * MiB, documentsRead: 400, databaseQueries: 50, documentsWritten: 150 },
   reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 20, documentsWritten: 20 },
 };
 
@@ -261,8 +267,8 @@ export const sendSkateReminders = internalMutation({
  * Internal: **one evening reminder** (B09 §5.1), its own nested transaction. The skate's
  * `reminderDueAt` is cleared whatever happens, so it is asked about once. The reminder goes only
  * while the invitation stands unanswered: still `prompted` (not dismissed, not posted), the sheet
- * never opened from it, never reminded, not superseded, and the skate still postable. Answers
- * whether it went.
+ * never opened from it, never reminded, not superseded, the skate still postable, and no other copy
+ * of it on a report: a file of it they posted from says nothing on this row. Answers whether it went.
  */
 export const remindSkate = internalMutation({
   args: { activityId: v.id('gpsActivities'), now: v.number() },
@@ -290,6 +296,12 @@ export const remindSkate = internalMutation({
       if (person === null || isMinor(person.dateOfBirth, now) || person.canPostReports === false) {
         return false;
       }
+      // Posted already from another copy of it, and taken back since or not.
+      const copies = await reportedCopies(ctx, row.userId, [row], undefined, {
+        maxBytes: REMIND_COPIES_BYTES,
+        takenBack: true,
+      });
+      if (copies.has(row._id)) return false;
       // One reminder a skate, ever: stamped whether or not the person still takes the type.
       await ctx.db.patch(row._id, { remindedAt: now });
       // The invitation's bell rows go when the flush writes this one (`dropInvitationBellRows`), and

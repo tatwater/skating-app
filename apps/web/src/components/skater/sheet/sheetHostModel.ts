@@ -8,6 +8,7 @@
 
 import type { PostDraft, PostSheet } from '@skating/core';
 import { postCreateSent, postHasPinsOut, SKATE_DOOR_PARAM } from '@skating/core';
+import { spotIsOut } from '@/lib/accidentSpot';
 import type { ReportSheetEntry } from '@/lib/analytics';
 import type { WebDoorParams } from '@/lib/sheetDoors';
 import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
@@ -126,30 +127,53 @@ export function sheetOpenEntry(input: {
   return door.waterBodyId !== undefined ? 'water_body' : 'deep_link';
 }
 
+/** Open water or thin ice of this post is on the map already, and stays there if the draft goes (B07). */
+export function sheetPinsOut(sheet: PostSheet, attempt: PostDraft | null): boolean {
+  return (
+    (attempt !== null && postHasPinsOut(attempt)) ||
+    (sheet.mode.kind !== 'edit' && spotIsOut(sheet))
+  );
+}
+
 /**
- * Does leaving the sheet this way lose work, and so ask first (5.31)?
+ * Has the author put anything in it, a GPX file still on its way included (`fileComing`)? What Cancel
+ * and closing both ask about.
+ */
+export function sheetHasWork(
+  sheet: PostSheet,
+  attempt: PostDraft | null,
+  fileComing: boolean,
+): boolean {
+  return sheet.dirty || fileComing || postCreateSent(attempt) || sheetPinsOut(sheet, attempt);
+}
+
+/** What closing asks: nothing, whether to lose the work (`LeaveDialog`), or to keep it (`KeepDraftDialog`). */
+export type LeaveAsk = 'nothing' | 'lose' | 'keep';
+
+/**
+ * What ×, Esc, Back, Forward and a link away ask of the sheet they'd close (5.31).
  *
- * - **Discard** (Cancel) throws the draft away: it asks whenever there is anything to lose — a
- *   touched sheet, or a Post that went out and may be live.
- * - **Close** (×, Esc, back, forward, a link) keeps the draft — "Close instead keeps the draft on
- *   this device" — so it asks only when the draft would *not* be kept: an edit (never stored, the
- *   published Report is the durable copy) the author has touched, or a touched create sheet the
- *   browser refused to store.
+ * - **`keep`**: a new report with anything in it, a file still being read for it included. The
+ *   browser has it, and only its author knows whether they want it back.
+ * - **`lose`**: there's nothing to keep it in. A touched edit (never stored: the published Report is
+ *   the durable copy), or a touched new report the browser refused to store.
+ * - **`nothing`**: untouched, or a Post on its way out, which is no draft to decide about.
  */
 export function leaveAsks(input: {
-  how: 'discard' | 'close';
   sheet: PostSheet | null;
   attempt: PostDraft | null;
   persistedAt: number | null;
-}): boolean {
-  const { how, sheet, attempt, persistedAt } = input;
-  if (sheet === null) return false;
-  const sent = postCreateSent(attempt);
-  // A failed send's pins on the map stay there whatever is discarded: the dialog says so (B07).
-  if (how === 'discard')
-    return sheet.dirty || sent || (attempt !== null && postHasPinsOut(attempt));
-  if (!sheet.dirty) return false;
-  return sheet.mode.kind === 'edit' || persistedAt === null;
+  /** A GPX file is on its way to it. */
+  fileComing: boolean;
+  /** It's being sent right now. */
+  sending: boolean;
+}): LeaveAsk {
+  const { sheet, attempt, persistedAt, fileComing, sending } = input;
+  if (sheet === null) return 'nothing';
+  if (sheet.mode.kind === 'edit') return sheet.dirty ? 'lose' : 'nothing';
+  if (sending) return 'nothing';
+  if (persistedAt === null) return sheet.dirty || fileComing ? 'lose' : 'nothing';
+  return sheetHasWork(sheet, attempt, fileComing) ? 'keep' : 'nothing';
 }
 
 // ── Abandonment (`report_sheet_abandoned`, D240) ────────────────────────────────────────────────

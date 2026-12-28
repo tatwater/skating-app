@@ -25,11 +25,13 @@ import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { AnotherReport } from './AnotherReport';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView, seedFromTrack } from './GpxImport';
+import { KeepDraftDialog } from './KeepDraftDialog';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
-import { SHEET_FRAME } from './sheetFrame';
+import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
+import { useSheetPhone } from './sheetLayout';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { ownReportWords, reportForTrack, type TrackToPlace } from './trackReport';
 import { WatchConnect, WatchSoon } from './WatchConnect';
@@ -1375,6 +1377,94 @@ export const LeaveOverTheSheet: Story = {
     await expect(sheetEscaped).not.toHaveBeenCalled();
     await userEvent.click(leave);
     await waitFor(() => expect(leaveLeft).toHaveBeenCalled());
+  },
+};
+
+const draftAnswer = fn();
+
+/** The whole screen: a new report with a lake and a skate on it, closed. */
+function KeepDraftOverSheet() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const phone = useSheetPhone();
+  return (
+    <Dialog open onOpenChange={(open) => !open && sheetEscaped()}>
+      <DialogContent
+        ref={setEl}
+        size="viewer"
+        data-phone={phone ? '' : undefined}
+        className={cn(SHEET_FRAME, SHEET_CLIP, 'bg-bg data-phone:inset-0')}
+      >
+        <DialogTitle className="sr-only">New report</DialogTitle>
+        <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
+          <div className="flex size-full flex-col">
+            <SheetTop
+              phone={phone}
+              ordered={reportsInTimeOrder(TWO_FILES)}
+              activeId="first"
+              refusals={[]}
+              editing={false}
+              inert={false}
+              saved={{ tone: 'solid', text: 'Saved on this device · just now', short: 'Saved' }}
+              onSelect={fn()}
+              onRemove={fn()}
+              onClose={fn()}
+            />
+            <div className="min-h-0 flex-1" />
+            <SheetFoot
+              meter={<SectionMeter answered={3} needed={0} />}
+              editing={false}
+              sharing={false}
+              sent={false}
+              posting={false}
+              offline={false}
+              message={null}
+              onCancel={fn()}
+              onPost={fn()}
+            />
+          </div>
+        </SheetSlotsProvider>
+        <KeepDraftDialog
+          open
+          sent={false}
+          pinsOut={false}
+          photosNotKept={false}
+          container={el}
+          onWrite={() => draftAnswer('write')}
+          onKeep={() => draftAnswer('keep')}
+          onDiscard={() => draftAnswer('discard')}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Closing a new report with something in it: over the sheet, with each answer its own, and Esc is
+ * *Keep writing* without closing the sheet under it.
+ */
+export const KeepDraftOverTheSheet: Story = {
+  render: () => <KeepDraftOverSheet />,
+  play: async ({ canvasElement }) => {
+    sheetEscaped.mockClear();
+    draftAnswer.mockClear();
+    const doc = canvasElement.ownerDocument;
+    const body = within(doc.body);
+    const keep = await body.findByRole('button', { name: 'Keep draft' });
+    await waitFor(() => expect(keep).toBeVisible());
+    const box = keep.getBoundingClientRect();
+    const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    await expect(keep.contains(hit)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(draftAnswer).toHaveBeenCalledWith('write'));
+    await expect(sheetEscaped).not.toHaveBeenCalled();
+    for (const [name, answer] of [
+      ['Discard', 'discard'],
+      ['Keep draft', 'keep'],
+    ] as const) {
+      draftAnswer.mockClear();
+      await userEvent.click(body.getByRole('button', { name }));
+      await expect(draftAnswer).toHaveBeenCalledWith(answer);
+    }
   },
 };
 

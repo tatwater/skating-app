@@ -1,4 +1,10 @@
-import { openPostSheet, type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
+import {
+  DELETE_WITH_PINS_WORDS,
+  openPostSheet,
+  type PostDraft,
+  type PostSheet,
+  skateDoorPath,
+} from '@skating/core';
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -11,7 +17,7 @@ import {
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
-import { endGpxRun, type GpxRun, startGpxRun } from '@/lib/gpxRuns';
+import { endGpxRun, type GpxRun, gpxDrafts, startGpxRun } from '@/lib/gpxRuns';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
 import {
   bindSheetOwner,
@@ -19,6 +25,8 @@ import {
   getSheet,
   getSheetAttempt,
   getSheetResend,
+  readStoredSheet,
+  sendSheet,
   setSheet,
   setSheetAttempt,
   updateSheet,
@@ -33,6 +41,7 @@ import {
 } from '@/lib/sheetStore.fixtures';
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { ReportSheetHost } from './ReportSheetHost';
 import { SHEET_FRAME } from './sheetFrame';
 import { ABANDON_KEY, reportSheetLinkState } from './sheetHostModel';
@@ -198,7 +207,7 @@ function freshSheet(waterBodyId?: string): PostSheet {
 
 let live: Set<string>;
 /** The leave question, whichever sheet it is about. */
-const LEAVE_ASKED = /^Leave without (posting|saving)\?$/;
+const LEAVE_ASKED = /^(Leave without (posting|saving)|Keep this draft)\?$/;
 
 beforeEach(() => {
   h.photosNotKept = false;
@@ -573,7 +582,7 @@ describe('the leave guard (5.31)', () => {
     expect(leaves()).toBe(false);
   });
 
-  it('asks before the page goes with a GPX file on its way to the draft, but not to close over it', async () => {
+  it('asks before the page goes with a GPX file on its way to the draft, and while it’s kept', async () => {
     const leaves = () => {
       const event = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(event);
@@ -591,9 +600,10 @@ describe('the leave guard (5.31)', () => {
     expect(leaves()).toBe(false);
     give(draftId);
     expect(leaves()).toBe(true);
-    // Closed, it goes on, and leaving the page would still lose it.
-    await act(() => router.navigate({ to: '/latest' } as never));
-    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+    // Closed and kept, it goes on, and leaving the page would still lose it.
+    act(() => void router.navigate({ to: '/latest' } as never));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep draft' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/latest'));
     expect(leaves()).toBe(true);
     // An edit takes the screen, and the draft waits in the browser.
     const draft = getSheet();
@@ -736,6 +746,273 @@ describe('the leave guard (5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+  });
+});
+
+describe('closing a new report with something in it', () => {
+  const QUESTION = 'Keep this draft?';
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const asked = () => screen.findByText(QUESTION);
+  const abandoned = () => h.capture.mock.calls.filter((c) => c[0] === 'report_sheet_abandoned');
+  const pause = () => act(() => new Promise((r) => setTimeout(r, 50)));
+  /** A new report with words in it, opened from the page before it. */
+  async function written(kind: 'memory' | 'browser' = 'memory') {
+    if (kind === 'browser') await pause();
+    const router = renderAt('/latest', kind);
+    await screen.findByText('Latest');
+    await act(async () => {
+      await router.navigate({ to: '/latest', search: { post: 'new' } } as never);
+    });
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((p) => ({ ...p, title: 'Black ice', dirty: true })));
+    return router;
+  }
+  const gone = (router: ReturnType<typeof renderAt>) =>
+    waitFor(() => expect(search(router).post).toBeUndefined());
+
+  it('Keep draft closes it, and the next open has it back', async () => {
+    const router = await written();
+    const draftId = getSheet()?.draftId as string;
+    press('Close');
+    await asked();
+    expect(screen.getByText(/hold on to it on this device/)).toBeVisible();
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+    press('Keep draft');
+    await gone(router);
+    expect(screen.queryByTestId('sheet')).not.toBeInTheDocument();
+    expect(getSheet()?.draftId).toBe(draftId);
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(draftId);
+    expect(abandoned()).toEqual([]);
+    await act(() => router.navigate({ to: '/latest', search: { post: 'new' } } as never));
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', draftId);
+  });
+
+  it('Discard closes it, counts it once, and the next open is blank', async () => {
+    const router = await written();
+    const draftId = getSheet()?.draftId as string;
+    press('Close');
+    await asked();
+    press('Discard');
+    await gone(router);
+    expect(getSheet()).toBeNull();
+    expect(readStoredSheet(Date.now())).toBeNull();
+    expect(abandoned()).toHaveLength(1);
+    await act(() => router.navigate({ to: '/latest', search: { post: 'new' } } as never));
+    await waitFor(() =>
+      expect(screen.getByTestId('sheet').getAttribute('data-draft')).not.toBe(draftId),
+    );
+    expect(abandoned()).toHaveLength(1);
+  });
+
+  it('Keep writing, and Esc, leave it as it was', async () => {
+    const router = await written();
+    const before = getSheet();
+    press('Close');
+    await asked();
+    press('Keep writing');
+    await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+    // Esc on the sheet asks too, and Esc on the question is no answer to it.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await asked();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+    expect(search(router).post).toBe('new');
+    expect(getSheet()).toBe(before);
+  });
+
+  it.each([['Keep draft'], ['Discard']])(
+    'a link away waits for the answer, then goes where it was going: %s',
+    async (answer) => {
+      const router = await written();
+      act(() => void router.navigate({ to: '/report/$id', params: { id: 'r7' } } as never));
+      await asked();
+      expect(router.state.location.pathname).toBe('/latest');
+      press(answer);
+      await waitFor(() => expect(router.state.location.pathname).toBe('/report/r7'));
+      expect(getSheet() === null).toBe(answer === 'Discard');
+    },
+  );
+
+  it.each([['Keep draft'], ['Discard']])(
+    'Back waits for the answer, then goes back: %s',
+    async (answer) => {
+      const router = await written('browser');
+      act(() => router.history.back());
+      await asked();
+      await pause();
+      expect(search(router).post).toBe('new');
+      press(answer);
+      await gone(router);
+      expect(router.state.location.pathname).toBe('/latest');
+      await waitFor(() => expect(screen.queryByTestId('sheet')).toBeNull());
+      expect(getSheet() === null).toBe(answer === 'Discard');
+      await pause();
+    },
+  );
+
+  it('Discard ends a file on its way to it, and nothing holds the page after', async () => {
+    const router = renderAt('/?post=new');
+    await screen.findByTestId('sheet');
+    const draftId = getSheet()?.draftId as string;
+    // Nothing written, and a file given to it: that is something in it.
+    act(() => void startGpxRun(draftId, 'r', new File(['x'], 'a.gpx')));
+    press('Close');
+    await asked();
+    press('Discard');
+    await gone(router);
+    expect(gpxDrafts()).toEqual([]);
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('a file refused while it asks leaves the question to be answered', async () => {
+    const router = renderAt('/?post=new');
+    await screen.findByTestId('sheet');
+    let run: ReturnType<typeof startGpxRun> = null;
+    act(() => {
+      run = startGpxRun(getSheet()?.draftId as string, 'r', new File(['x'], 'a.gpx'));
+    });
+    press('Close');
+    await asked();
+    act(() => endGpxRun(run as NonNullable<typeof run>));
+    expect(screen.getByText(QUESTION)).toBeVisible();
+    press('Keep draft');
+    await gone(router);
+  });
+
+  it('says what discarding can’t undo: a Post that may be up, a pin on the map', async () => {
+    await written();
+    act(() =>
+      setSheetAttempt({
+        kind: 'post',
+        id: getSheet()?.draftId as string,
+        idempotencyKey: 'k',
+        status: 'creating',
+        reports: [{ idempotencyKey: 'k', photos: [], sentPinIds: ['pin-1'] }],
+        createdAt: 1,
+        updatedAt: 1,
+      } as unknown as PostDraft),
+    );
+    press('Close');
+    await asked();
+    expect(screen.getByText(SENT_LEAVE_WORDS)).toBeVisible();
+    expect(screen.getByText(DELETE_WITH_PINS_WORDS)).toBeVisible();
+    expect(screen.queryByText(/its photos if the page reloads/)).toBeNull();
+  });
+
+  it('doesn’t promise photos this browser wouldn’t keep', async () => {
+    await written();
+    h.photosNotKept = true;
+    press('Close');
+    await asked();
+    expect(screen.getByText(/won’t keep its photos if the page reloads/)).toBeVisible();
+  });
+
+  it('Keep draft stores it again when another tab’s draft had taken its place', async () => {
+    const router = await written();
+    const draftId = getSheet()?.draftId as string;
+    window.localStorage.clear();
+    press('Close');
+    await asked();
+    press('Keep draft');
+    await gone(router);
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(draftId);
+  });
+
+  it('Keep draft that can’t store it after all asks whether to lose it', async () => {
+    const router = await written();
+    window.localStorage.clear();
+    press('Close');
+    await asked();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    press('Keep draft');
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(search(router).post).toBe('new');
+    expect(getSheet()?.title).toBe('Black ice');
+    write.mockRestore();
+  });
+
+  it('with nowhere to keep it, asks whether to lose it, and Leave does', async () => {
+    const router = await written();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    act(() => updateSheet((p) => ({ ...p, title: 'More' })));
+    press('Close');
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    press('Leave without posting');
+    await gone(router);
+    expect(getSheet()).toBeNull();
+    // Nor does the older copy the browser did store come back in its place.
+    expect(readStoredSheet(Date.now())).toBeNull();
+    expect(abandoned()).toHaveLength(1);
+    write.mockRestore();
+  });
+
+  it('never asks over Cancel’s own question', async () => {
+    const router = await written();
+    press('Cancel asks');
+    press('Close');
+    await pause();
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    expect(search(router).post).toBe('new');
+    press('Cancel answered');
+    press('Close');
+    await asked();
+  });
+
+  it('doesn’t ask about the draft kept behind another door’s loader', async () => {
+    const router = await written();
+    press('Close');
+    await asked();
+    press('Keep draft');
+    await gone(router);
+    h.openWebDoor.mockImplementation(async () => null);
+    await act(() => router.navigate({ to: '/latest', search: { post: 'r1' } } as never));
+    await screen.findByRole('alert');
+    press('Close');
+    await gone(router);
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    expect(getSheet()?.title).toBe('Black ice');
+  });
+
+  it.each([[true], [false]])(
+    'asks nothing on the way to another new report, which finds this one still up (stored: %s)',
+    async (stored) => {
+      const router = await written();
+      if (!stored) {
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
+        act(() => updateSheet((p) => ({ ...p, title: 'More' })));
+      }
+      act(
+        () =>
+          void router.navigate({ to: '/latest', search: { post: 'new', postBody: 'b9' } } as never),
+      );
+      expect(await screen.findByText(/You have a report started/)).toBeInTheDocument();
+      expect(screen.queryByText(LEAVE_ASKED)).toBeNull();
+      vi.restoreAllMocks();
+    },
+  );
+
+  it('asks nothing while the Post is on its way out', async () => {
+    const router = await written();
+    let land: (v: unknown) => void = () => {};
+    act(
+      () =>
+        void sendSheet(
+          () => new Promise((resolve) => (land = resolve as (v: unknown) => void)) as never,
+        ),
+    );
+    press('Close');
+    await gone(router);
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    await act(async () => land({ kind: 'posted', reportId: 'rep-1' }));
   });
 });
 
@@ -953,9 +1230,9 @@ describe('the restore', () => {
     const run = startGpxRun(draftId, 'r', new File([''], 'a.gpx')) as GpxRun;
     const router = renderAt('/?post=new');
     await screen.findByTestId('sheet');
-    // Up, and saved on this device, so closing it asks nothing.
     await act(() => new Promise((r) => setTimeout(r, 50)));
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep draft' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     await act(async () => endGpxRun(run));
     await act(() => new Promise((r) => setTimeout(r, 0)));
@@ -1401,6 +1678,17 @@ describe('Save it for later (D503)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId),
     );
+  });
+
+  it('stores it again when another tab’s draft had taken its place', async () => {
+    const kept = told();
+    setSheet(kept);
+    renderAt('/?post=new');
+    await settled();
+    window.localStorage.clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(kept.draftId);
   });
 
   it('promises nothing when this browser wouldn’t keep it: the leave asks instead', async () => {

@@ -359,7 +359,7 @@ track on next open and keeps everything else.
 | Not posted within 14 days of arrival | Deleted by an hourly sweep over `pending`, `prompted` and `dismissed` delivered rows past 14 days, through an index on fields that are always present | No expiry exists |
 | Disconnected in Gli | The connection goes (let go at the maker through its adapter), and every delivered row of that maker not on a posted report is deleted, in a job | Strava's disconnect keeps tracks, rightly, since those are ours |
 | Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, once the maker has been asked (`connections.confirmLetGo`, §25) | — |
-| The copy that loses the dedup to our own recorder, or to an earlier copy from the same maker | Deleted as it loses (§16 answer 9); its bell rows are handed to the winner, so the bell's *Add a report* opens the copy that stayed | Kept, superseded |
+| The copy that loses the dedup to one on a report, to our own recorder, or to an earlier copy from the same maker | Deleted as it loses (§16 answer 9); its bell rows are handed to the winner, so the bell's *Add a report* opens the copy that stayed | Kept, superseded |
 | Its report is erased (the author takes it back, or the person's erasure) | Deleted, in a job right after the erasure's tick | Unlinked and kept as `dismissed` |
 | Account deletion final | Deleted, even on a visible report (D485) | Built (#309) |
 
@@ -371,10 +371,10 @@ deletion.
 ### §4.4 — The dedup
 
 A skater who records with Gli and wears the watch makes two copies of one skate. The ladder keeps
-ours (`native` ranks above `garmin`), and the existing rule never moves a report's link onto a
-delivered copy (D485). A delivered copy that loses is deleted as it loses, unless it carries a
-report the dedup couldn't move to the winner (both copies were reported from), which stays as that
-report's track. When the delivered copy was invited first and our recording arrives later and
+ours (`native` ranks above `garmin`), unless one is on a report: the copy its author posted comes
+first, and a report never changes track (D513, 2026-12-28; before it, a report's link moved to the
+copy that won, though never onto a delivered one, D485). A delivered copy that loses is deleted as
+it loses, unless it's on a report of its own, which it stays on as that report's track. When the delivered copy was invited first and our recording arrives later and
 wins, the winner inherits the answer (`prompted` or `dismissed`), and the bell's row is repointed at
 it. An emailed invitation's link still names the deleted copy; the skate door says it's gone and
 points at the person's own list, where the winner is.
@@ -1429,12 +1429,24 @@ a copy nobody has been asked about yet. A watch skate its owner was invited to, 
 file of it, kept being offered for the rest of its seven days. `deliveries.myWatchSkates` now lists it as
 reported, on that report, and `skateForSheet` answers that it's posted: both look at the owner's other tracks
 that start within the dedup's ten minutes of it (`reportedCopies`). A report its author deleted doesn't count.
-Nothing is written, and which copy the report shows doesn't change. What the read found about the dedup itself, left as it is:
+Nothing is written, and which copy the report shows doesn't change. What the read found about the dedup itself:
 
 - **The watch's copy never takes a report over from a file.** An account-bound copy can't take the link (D485),
   so when both meet the watch's copy is deleted and the report keeps its file.
-- **The phone's own recording does**, and so does a longer file of the same skate on no report: the hourly
-  dedup moves the report's link to the recording, or to the file that starts earlier. Someone who trimmed
-  their file on purpose would get the untrimmed track on the report.
-- **The evening reminder still goes** for a skate its owner was invited to and then posted from a file
-  (`skateInvitations.remindSkate` asks only about the watch's own copy).
+- **The phone's own recording did**, and so did a longer file of the same skate on no report: the hourly
+  dedup moved the report's link to the recording, or to the file that starts earlier. Someone who trimmed
+  their file on purpose got the untrimmed track on the report.
+- **The evening reminder still went** for a skate its owner was invited to and then posted from a file
+  (`skateInvitations.remindSkate` asked only about the watch's own copy).
+
+**Since: a report keeps the track its author put on it, and a posted skate gets no reminder** (2026-12-28,
+D513). The last two above are fixed. The sweep puts a copy on a report ahead of every other and never moves a
+link. Filing from a copy the sweep had set aside links that very copy, and it stands for the skate from then on.
+`remindSkate` asks `reportedCopies` before it sends. The first invitation needed nothing: the dedup that runs
+before it removes a watch's copy whose skate is on a report. What's left as it is:
+
+- **A skate posted from its file in the few minutes an invitation waits in the queue** can still be invited or
+  reminded about: the queue's own last check reads only the watch's copy.
+- **A bell row already delivered stays**, and pressing it says the skate is posted.
+- **The phone's own recording its owner was already asked about**, then posted from a file on the web, can still
+  be offered by the phone's own list: neither copy is waiting on the sweep, so nothing brings the two together.

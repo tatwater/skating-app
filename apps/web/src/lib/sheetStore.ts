@@ -347,6 +347,8 @@ function persist(): void {
     const survivor = readRecord();
     claimStored(survivor && claimOf(survivor));
     recordRefused = photos !== undefined;
+    // Whatever was stored before isn't this: nothing may say the draft is kept.
+    persistedAt = null;
   }
 }
 
@@ -561,6 +563,30 @@ export function clearStoredSheet(): void {
   claimStored(null);
 }
 
+/** The new reports their author threw away in this tab, by draft. */
+const thrownAway = new Set<string>();
+
+/**
+ * The author is done with the open sheet: it goes, and its photos. A new report is gone from storage
+ * too, and what was still on its way to it (a file, a skate) has nobody to hear of it (`isWanted`).
+ * A draft that isn't the stored one, an edit or one another tab has replaced, leaves that one be.
+ */
+export function throwSheetAway(): void {
+  const thrown = current;
+  releaseAllSheetPhotos();
+  releaseAllSheetTracks();
+  if (thrown !== null && thrown.mode.kind !== 'edit') thrownAway.add(thrown.draftId);
+  setSheet(null);
+}
+
+/**
+ * Whether anyone is waiting on what comes in for this draft: not once its author threw it away, nor
+ * for whoever is here now when `by` has signed out.
+ */
+export function isWanted(draftId: string, by: string | null): boolean {
+  return owner === by && !thrownAway.has(draftId);
+}
+
 /**
  * Forget the sheet everywhere — memory, its photos, storage. The explicit sign-out's half: the
  * author is leaving this browser, and what they were writing leaves with them.
@@ -582,6 +608,31 @@ export function forgetSheet(): void {
 }
 
 /**
+ * Whether what's stored goes when this sheet does. Not for an edit, which is never stored, nor when
+ * another tab has since stored a draft of its own: there's one record, and it's that one's.
+ */
+function holdsRecord(sheet: PostSheet): boolean {
+  if (sheet.mode.kind === 'edit') return false;
+  const stored = readRecord()?.sheet.draftId;
+  return stored === undefined || stored === sheet.draftId;
+}
+
+/**
+ * The author said to keep the open draft: stored again if another tab took its place, or its copy,
+ * meanwhile. `false` when it couldn't be, and there's nothing kept to promise.
+ */
+export function keepSheet(): boolean {
+  if (current !== null && readRecord()?.sheet.draftId !== current.draftId) {
+    // The other tab's claim took this draft's photos and tracks with it: claimed again too.
+    lastClaim = null;
+    lastTrackClaim = null;
+    persist();
+    emit();
+  }
+  return persistedAt !== null;
+}
+
+/**
  * Replace the open sheet (or close it). The attempt goes with it: a new sheet starts with none, a
  * restored one brings the one it was stored with — and, if it passes `armed` from the restore, the
  * resend it was owed. Off by default: nothing goes out on its own unless a caller asked for that.
@@ -591,14 +642,19 @@ export function setSheet(
   nextAttempt: PostDraft | null = null,
   armed = false,
 ): void {
-  const leavingEdit = next === null && current?.mode.kind === 'edit';
+  // Put up again, from another tab's copy say: what comes in for it is wanted again.
+  if (next !== null) thrownAway.delete(next.draftId);
+  const storedStays = next === null && current !== null && !holdsRecord(current);
   current = next;
   attempt = next === null ? null : nextAttempt;
   resendArmed = armed && canResend(current, attempt);
   // A restore this door turned down brought back photos no sheet is using.
   releaseRestoredPhotosExcept(next === null ? [] : photoIdsOf(next));
-  if (leavingEdit) cancelRestore();
-  else persist();
+  if (storedStays) {
+    cancelRestore();
+    persistedAt = null;
+    recordRefused = false;
+  } else persist();
   emit();
 }
 
@@ -1016,5 +1072,6 @@ export function resetSheetStoreForTests(): void {
   lastClaim = null;
   lastTrackClaim = null;
   swept = false;
+  thrownAway.clear();
   listeners.clear();
 }

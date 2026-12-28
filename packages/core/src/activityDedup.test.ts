@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ACTIVITY_DEDUP_START_WINDOW_MS,
@@ -139,5 +140,104 @@ describe('the precedence ladder', () => {
     const { winners, superseded } = dedupActivities([c, b, a]);
     expect(winners.map((w) => w.id)).toEqual(['a', 'c']);
     expect(superseded.map((s) => [s.loser.id, s.winner.id])).toEqual([['b', 'a']]);
+  });
+});
+
+describe('a copy on a report (D513)', () => {
+  it('stands before a better recording, and an earlier start of its own kind', () => {
+    const trimmed = act({ id: 't', provider: 'gpx', startTime: T0 + 6 * MIN, onReport: true });
+    const whole = act({ id: 'w', provider: 'gpx' });
+    const phone = act({ id: 'p', startTime: T0 + MIN });
+    const { winners, superseded } = dedupActivities([phone, whole, trimmed]);
+    expect(winners.map((w) => w.id)).toEqual(['t']);
+    expect(superseded.map((s) => [s.loser.id, s.winner.id])).toEqual([
+      ['p', 't'],
+      ['w', 't'],
+    ]);
+  });
+
+  it('two of them follow the ladder, and one on no report goes under whichever it matches', () => {
+    // A ~ B ~ C, A ≁ C: C is B's skate, and B is on a report though A's draws.
+    const a = act({ id: 'a', onReport: true });
+    const b = act({ id: 'b', provider: 'gpx', startTime: T0 + 8 * MIN, onReport: true });
+    const c = act({ id: 'c', startTime: T0 + 16 * MIN });
+    const { winners, superseded } = dedupActivities([c, b, a]);
+    expect(winners.map((w) => w.id)).toEqual(['a']);
+    expect(superseded.map((s) => [s.loser.id, s.winner.id])).toEqual([
+      ['b', 'a'],
+      ['c', 'b'],
+    ]);
+  });
+
+  /** One person's copies, close enough together that most match something. */
+  const copies = fc
+    .array(
+      fc.record({
+        provider: fc.constantFrom('native', 'gpx', 'garmin', 'apple_health', 'strava'),
+        startMin: fc.integer({ min: 0, max: 40 }),
+        lengthMin: fc.option(fc.integer({ min: 0, max: 90 }), { nil: undefined }),
+        waterBodyId: fc.option(fc.constantFrom('morey', 'fairlee'), { nil: undefined }),
+        onReport: fc.boolean(),
+      }),
+      { maxLength: 12 },
+    )
+    .map((rows) =>
+      rows.map(({ startMin, lengthMin, ...row }, i): DedupActivity => {
+        const startTime = T0 + startMin * MIN;
+        return {
+          id: String(i),
+          userId: 'u1',
+          startTime,
+          endTime: lengthMin === undefined ? undefined : startTime + lengthMin * MIN,
+          ...row,
+        };
+      }),
+    );
+
+  it('never loses to one that isn’t, and every loser matches what it goes under (property)', () => {
+    fc.assert(
+      fc.property(copies, (rows) => {
+        const { winners, superseded } = dedupActivities(rows);
+        for (const { loser, winner } of superseded) {
+          expect(activitiesMatch(loser, winner)).toBe(true);
+          if (loser.onReport) expect(winner.onReport).toBe(true);
+        }
+        // Each is a winner or a loser, once.
+        expect([...winners, ...superseded.map((s) => s.loser)].map((r) => r.id).sort()).toEqual(
+          rows.map((r) => r.id).sort(),
+        );
+      }),
+    );
+  });
+
+  it('a copy on no report is never a winner beside a reported copy of its skate (property)', () => {
+    fc.assert(
+      fc.property(copies, (rows) => {
+        for (const winner of dedupActivities(rows).winners) {
+          if (winner.onReport) continue;
+          expect(rows.some((r) => r.onReport && activitiesMatch(r, winner))).toBe(false);
+        }
+      }),
+    );
+  });
+
+  it('following losers up always ends at a winner, whatever order the copies came in (property)', () => {
+    fc.assert(
+      fc.property(copies, fc.integer(), (rows, seed) => {
+        const { winners, superseded } = dedupActivities(rows);
+        const above = new Map(superseded.map((s) => [s.loser.id, s.winner.id]));
+        for (const row of rows) {
+          let at = row.id;
+          for (let hops = 0; above.has(at) && hops <= rows.length; hops++) {
+            at = above.get(at) as string;
+          }
+          expect(winners.some((w) => w.id === at)).toBe(true);
+        }
+        const shuffled = [...rows].sort(
+          (a, b) => ((Number(a.id) * 7 + seed) % 13) - ((Number(b.id) * 7 + seed) % 13),
+        );
+        expect(dedupActivities(shuffled)).toEqual({ winners, superseded });
+      }),
+    );
   });
 });

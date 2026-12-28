@@ -996,6 +996,34 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(exits.onDiscard).toHaveBeenCalledTimes(1);
   });
 
+  it('Cancel asks over a file still on its way, with nothing else in the report', async () => {
+    resetGpxRunsForTests();
+    setSheet(openSheet());
+    const { draftId, reports, dirty } = getSheet() as PostSheet;
+    expect(dirty).toBe(false);
+    render(<Connected />);
+    const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    let run: GpxRun | null = null;
+    act(() => {
+      run = startGpxRun(draftId, reports[0]?.id as string, new File([''], 'a.gpx'));
+    });
+    cancel();
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(exits.onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
+    await waitFor(() =>
+      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
+    );
+    // Refused, or another draft's: there's nothing in it again, and it goes without asking.
+    act(() => {
+      endGpxRun(run as unknown as GpxRun);
+      startGpxRun('another', 'r', new File([''], 'b.gpx'));
+    });
+    cancel();
+    expect(exits.onDiscard).toHaveBeenCalledTimes(1);
+    resetGpxRunsForTests();
+  });
+
   // The sheet is a viewer, above an ordinary dialog's layer: on the page's layer its questions open
   // unseen behind it, and Cancel looked dead.
   it("the sheet's own questions open inside its frame: Cancel's and a lake's Remove", async () => {

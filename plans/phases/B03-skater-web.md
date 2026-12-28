@@ -347,7 +347,8 @@ cache after the first load. Never more than two GL contexts live at once.
 
 **Navigation mechanics the URL grammar demands:**
 - The browser's back button closes a `?post=` sheet, bypassing 5.31's leave dialog — the draft guard is a
-  router **`useBlocker`**, not just the × button.
+  router **`useBlocker`**, not just the × button. *(2026-12-28: closing a new report with something in it asks
+  what to do with the draft, §8.11.)*
 - Esc on a *deep-linked* sheet or inset card has no history entry to pop: Esc navigates with the param
   removed (`replace`), never `history.back()`.
 - An inset card is a route, so Base UI's focus return doesn't come free: focus moves into the card on open
@@ -1240,6 +1241,28 @@ replaced within a few milliseconds of a Back).
 
 **Only a real phone can prove:** the keyboard over a field, autofill of an emailed code, swipe-back, pinch
 in the photo viewer, and Google and Apple's own sign-in pages.
+
+### 8.11 Closing a new report asks what to do with its draft
+
+Closing kept the draft on the device and said nothing. The founder (2026-12-28): "I think I'd like to ask,
+rather than just assuming the user knows/expects their draft to be saved. That way they can elect to have their
+draft discarded so they return to a blank slate if they want."
+
+- **×, Esc, Back, Forward and a link away ask** when a new report has something in it, a GPX file still being
+  read for it included: *Keep draft*, *Discard* or *Keep writing* (`KeepDraftDialog`, `leaveAsks`). A held link or
+  Back goes on once it's answered. An untouched sheet closes without asking, and so does one whose Post is on
+  its way out. *Save it for later* has already answered.
+- **Discard is Cancel's discard**: the draft, its photos and its stored copy go, `report_sheet_abandoned` counts one
+  with anything written in it, and the next open is blank. A file on its way ends there: one not yet sent isn't, and nothing more is said of
+  it, nor of a watch's skate being started (`isWanted`). So Cancel asks its own question over a file on its way
+  too, with nothing else in the report (`sheetHasWork`).
+- **What discarding doesn't undo is said**: a Post that may be up, open water or thin ice already on the map. So
+  is what keeping doesn't cover, photos this browser wouldn't store.
+- **With nowhere to keep it**, an edit or a draft the browser refused to store, the question is still *Leave
+  without…?* For the draft, *Leave* now does what it says: it used to stay in the page's memory and come back.
+  A draft whose latest change the browser refused counts as not stored, where the sheet went on saying *Saved*.
+
+A reload still asks nothing of a stored draft, which it brings back.
 
 ---
 

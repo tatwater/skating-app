@@ -27,6 +27,7 @@
 
 import {
   ACTIVITY_DEDUP_START_WINDOW_MS,
+  activitiesMatch,
   type BBox,
   type CronReport,
   changedSomething,
@@ -816,8 +817,8 @@ export const promptSkater = internalMutation({
           await ctx.db.patch(row._id, CLEARED_PROMPT);
           await clearFailure(ctx, 'prompts', row._id);
         }
-        // Link first: a linked row is `converted` whether or not it was also superseded (the loser
-        // loop below leaves a loser its link when the winner has a report of its own).
+        // Link first: a linked row is `converted` whether or not it was also superseded (a copy on a
+        // report keeps its link when it loses to another report's).
         if (row.linkedReportId !== undefined) {
           await ctx.db.patch(row._id, { promptState: 'converted' });
           settled++;
@@ -833,7 +834,14 @@ export const promptSkater = internalMutation({
       let prompted = 0;
       let superseded = 0;
       if (dueRows.length === 0) return { prompted, superseded, settled };
-      const candidates = await sameSkateCandidates(ctx, userId, dueRows);
+      // A copy whose report its author deleted settles nothing here: another may be posted instead,
+      // so it isn't set aside under that one, or deleted.
+      const candidates: Doc<'gpsActivities'>[] = [];
+      const takenBack: DedupActivity[] = [];
+      for (const row of await sameSkateCandidates(ctx, userId, dueRows)) {
+        if (row.linkedReportId === undefined || (await isOnReport(ctx, row))) candidates.push(row);
+        else takenBack.push(toDedupActivity(row));
+      }
       const candidateById = new Map(candidates.map((c) => [c._id, c]));
       const result = dedupActivities(candidates.map(toDedupActivity));
       // A loser the user had already been asked about (`prompted`) or had waved off (`dismissed`)
@@ -841,10 +849,6 @@ export const promptSkater = internalMutation({
       // flushes a day after the watch copy was prompted doesn't ask a second time about the same
       // afternoon — the double prompt A08 §2.4a exists to prevent.
       const inherited = new Map<Id<'gpsActivities'>, 'prompted' | 'dismissed'>();
-      // A watch maker's winner over a copy already reported from, whose link couldn't move onto it
-      // (D485): the skate is reported, so the watch copy has nothing left to invite. It goes below,
-      // and the reported copy stands on its own. Winner → the reported copy.
-      const reportedElsewhere = new Map<Id<'gpsActivities'>, Id<'gpsActivities'>>();
       for (const { loser, winner } of result.superseded) {
         const loserId = loser.id as Id<'gpsActivities'>;
         const winnerId = winner.id as Id<'gpsActivities'>;
@@ -854,75 +858,17 @@ export const promptSkater = internalMutation({
         else if (loserRow.promptState === 'prompted' && !inherited.has(winnerId)) {
           inherited.set(winnerId, 'prompted');
         }
-        // The link moves rather than breaks: a report must never lose its path to a dedup. Moved,
-        // not copied — a loser that kept `linkedReportId` would survive account deletion as a
-        // "published" track, and the winner's report would render the loser's path. Only an intact
-        // pair moves: the report must point back at this loser, the winner must be free, and the
-        // winner must be able to *carry* what the report renders — a stub with no path (a watch
-        // that reported "started 14:02" and nothing else) would leave the report's map empty, which
-        // is the loss this move exists to prevent. When it can't move — both copies were reported
-        // from, or the winner is a stub — the loser keeps its link and stays `converted` (below);
-        // `listTracksForBody` skips superseded rows, so the skate still draws once on the aggregate
-        // layer. The winner is re-read rather than taken from the pre-loop snapshot, because two
-        // losers of one winner would otherwise both see it unlinked and the second would overwrite
-        // the first's link.
-        let moved = false;
-        if (loserRow.linkedReportId !== undefined) {
-          const winnerRow = await ctx.db.get(winnerId);
-          const report = await ctx.db.get(loserRow.linkedReportId);
-          if (
-            winnerRow &&
-            winnerRow.linkedReportId === undefined &&
-            (winnerRow.path !== undefined || loserRow.path === undefined) &&
-            // Never onto a copy that goes with the account (D485): it would take the report's track
-            // with it at deletion, where the copy the report was filed from would have stayed.
-            !isAccountBoundTrackProvider(winnerRow.provider) &&
-            report &&
-            report.activityId === loserId
-          ) {
-            await ctx.db.patch(winnerId, {
-              linkedReportId: loserRow.linkedReportId,
-              promptState: 'converted',
-              // The aggregate layer reaches a track through its body (`by_water_body_start_time`),
-              // so a winner the resolver couldn't place would take the link and vanish from the
-              // lake. It inherits the loser's lake instead — the match rule already vouched for it
-              // (equal, or one side unresolved).
-              ...(winnerRow.waterBodyId === undefined && loserRow.waterBodyId !== undefined
-                ? {
-                    waterBodyId: loserRow.waterBodyId,
-                    ...(loserRow.waterBodyIds !== undefined
-                      ? { waterBodyIds: loserRow.waterBodyIds }
-                      : {}),
-                    // And the lake's bays with it (A09): the stamp is a fact about the same skate.
-                    ...(loserRow.subAreaId !== undefined ? { subAreaId: loserRow.subAreaId } : {}),
-                    ...(loserRow.subAreaIds !== undefined
-                      ? { subAreaIds: loserRow.subAreaIds }
-                      : {}),
-                    ...(loserRow.leftSubArea !== undefined
-                      ? { leftSubArea: loserRow.leftSubArea }
-                      : {}),
-                  }
-                : {}),
-            });
-            await ctx.db.patch(report._id, { activityId: winnerId });
-            moved = true;
-          }
-        }
-        const winnerProvider = candidateById.get(winnerId)?.provider;
-        if (
-          !moved &&
-          loserRow.linkedReportId !== undefined &&
-          winnerProvider !== undefined &&
-          isWatchMaker(winnerProvider) &&
-          !reportedElsewhere.has(winnerId)
-        ) {
-          reportedElsewhere.set(winnerId, loserId);
-        }
+        // Settled by an earlier pass: only a reported copy is read again once it's set aside.
+        if (loserRow.supersededByActivityId === winnerId) continue;
+        // No link moves here (D513): a copy on a report loses only to another copy on a report, and
+        // each report keeps the track its author put on it. `listTracksForBody` draws such a skate
+        // once, from the copy that wins.
+        const onReport = loserRow.linkedReportId !== undefined;
+        await lendLake(ctx, winnerId, loserRow);
         // A watch maker's copy that lost holds nothing anyone can use (the founder's answer 9): it is
         // deleted as it loses, its bell rows handed to the copy that stayed, unless it is still the
-        // track of a report the link couldn't move from.
-        if (isWatchMaker(loserRow.provider) && (moved || loserRow.linkedReportId === undefined)) {
-          if (moved) await ctx.db.patch(loserId, { linkedReportId: undefined });
+        // track of a report.
+        if (isWatchMaker(loserRow.provider) && !onReport) {
           await clearPromptMirror(ctx, loserRow);
           const current = await ctx.db.get(loserId);
           if (current) await deleteDeliveredSkate(ctx, current, { handTo: winnerId });
@@ -931,23 +877,29 @@ export const promptSkater = internalMutation({
         }
         await ctx.db.patch(loserId, {
           supersededByActivityId: winnerId,
-          // `dismissed` takes it off every list and out of the sweep's range. A loser whose link
-          // could *not* move (the winner has a report of its own) is still a reported skate and stays
-          // `converted` — a linked row reading `dismissed` would contradict the lifecycle
-          // `linkActivityToReport` writes, and `dismissed` is not what the person said about it.
-          promptState: !moved && loserRow.linkedReportId !== undefined ? 'converted' : 'dismissed',
-          ...(moved ? { linkedReportId: undefined } : {}),
+          // `dismissed` takes it off every list and out of the sweep's range. One on a report is still
+          // a reported skate and stays `converted`: a linked row reading `dismissed` would contradict
+          // the lifecycle `linkActivityToReport` writes, and `dismissed` is not what the person said.
+          promptState: onReport ? 'converted' : 'dismissed',
         });
         await clearPromptMirror(ctx, loserRow);
         superseded++;
       }
-
-      for (const [winnerId, reportedId] of reportedElsewhere) {
-        const winnerRow = await ctx.db.get(winnerId);
-        if (winnerRow === null || winnerRow.linkedReportId !== undefined) continue;
-        await clearPromptMirror(ctx, winnerRow);
-        await deleteDeliveredSkate(ctx, winnerRow, { handTo: reportedId });
-        superseded++;
+      // Nobody is asked about a skate whose report they took back. It stays on their lists.
+      for (const winner of result.winners) {
+        const id = winner.id as Id<'gpsActivities'>;
+        if (!inherited.has(id) && takenBack.some((copy) => activitiesMatch(copy, winner))) {
+          inherited.set(id, 'prompted');
+        }
+      }
+      // A reported copy an earlier pass had set aside stands on its own now: its pointer goes, or it
+      // and a copy just set aside under it would name each other, and neither would be drawn.
+      for (const winner of result.winners) {
+        const id = winner.id as Id<'gpsActivities'>;
+        const above = candidateById.get(id)?.supersededByActivityId;
+        if (above !== undefined && !(await staysUnder(ctx, above, candidateById))) {
+          await ctx.db.patch(id, { supersededByActivityId: undefined });
+        }
       }
 
       // Who the nudge would go to — and whether they could act on it. A minor can record for
@@ -1004,6 +956,48 @@ export const promptSkater = internalMutation({
 });
 
 /**
+ * Whether a reported winner stays set aside under `above`, a copy outside this pass's read: only under
+ * another report's, and only while the chain from there never comes back to a copy this pass settled.
+ */
+async function staysUnder(
+  ctx: MutationCtx,
+  above: Id<'gpsActivities'>,
+  settled: ReadonlyMap<Id<'gpsActivities'>, unknown>,
+): Promise<boolean> {
+  let next: Id<'gpsActivities'> | undefined = above;
+  for (let hops = 0; next !== undefined && hops < MAX_SUPERSESSION_HOPS; hops++) {
+    if (settled.has(next)) return false;
+    const copy: Doc<'gpsActivities'> | null = await ctx.db.get(next);
+    if (copy === null || !(await isOnReport(ctx, copy))) return false;
+    next = copy.supersededByActivityId;
+  }
+  return true;
+}
+
+/**
+ * **A reported copy the resolver couldn't place takes the lake of a copy set aside under it**, and its
+ * bays with it (A09). The lake's map reaches a track through its body (`by_water_body_start_time`), so
+ * without one a published skate would never draw; the match rule already vouched that the two are one
+ * skate (equal, or one side unresolved). A copy on no report is on no lake's map and takes nothing.
+ */
+async function lendLake(
+  ctx: MutationCtx,
+  toId: Id<'gpsActivities'>,
+  from: Doc<'gpsActivities'>,
+): Promise<void> {
+  if (from.waterBodyId === undefined) return;
+  const to = await ctx.db.get(toId);
+  if (to === null || to.linkedReportId === undefined || to.waterBodyId !== undefined) return;
+  await ctx.db.patch(toId, {
+    waterBodyId: from.waterBodyId,
+    ...(from.waterBodyIds !== undefined ? { waterBodyIds: from.waterBodyIds } : {}),
+    ...(from.subAreaId !== undefined ? { subAreaId: from.subAreaId } : {}),
+    ...(from.subAreaIds !== undefined ? { subAreaIds: from.subAreaIds } : {}),
+    ...(from.leftSubArea !== undefined ? { leftSubArea: from.leftSubArea } : {}),
+  });
+}
+
+/**
  * The zone a watch skate's evening is read in (B09 §5.1): its lake's (`lib/lakeTimeZone`), else the
  * person's own, else none, and no reminder follows. `lakeZones` keeps each lake's answer for the
  * call, since a lake's document can be most of a megabyte.
@@ -1031,9 +1025,9 @@ async function reminderZone(
 
 /**
  * Everything of this user's that the dedup should see alongside the due rows: every activity of
- * theirs that *could* be the same skate as a due row, `pending` or not — a converted watch copy is
- * still the better copy of a skate the phone recorded, and a copy that was prompted a week ago is
- * the answer the winner inherits.
+ * theirs that *could* be the same skate as a due row, `pending` or not — one on a report is the copy
+ * that stands for the skate (D513), even one set aside before it was, and a copy that was prompted a
+ * week ago is the answer the winner inherits.
  *
  * Read as one start-time window per due row (`by_user_start_time`, ±`ACTIVITY_DEDUP_START_WINDOW_MS`
  * — the dedup's own rule for "could be the same skate"), so the set is exact whatever else the
@@ -1064,7 +1058,19 @@ async function sameSkateCandidates(
       .take(CANDIDATE_WINDOW_CAP);
     for (const row of nearby) byId.set(row._id, row);
   }
-  return [...byId.values()].filter((r) => r.supersededByActivityId === undefined);
+  return [...byId.values()].filter(
+    (r) => r.supersededByActivityId === undefined || r.linkedReportId !== undefined,
+  );
+}
+
+/**
+ * Whether this copy is the track of a report. One its author deleted keeps the link until it's erased,
+ * and the skate is theirs to post again from another copy meanwhile (as `deliveries.reportedCopies` has it).
+ */
+async function isOnReport(ctx: QueryCtx, row: Doc<'gpsActivities'>): Promise<boolean> {
+  if (row.linkedReportId === undefined) return false;
+  const report = await ctx.db.get(row.linkedReportId);
+  return report !== null && report.authorDeletedAt === undefined;
 }
 
 /** A row as the same-skate rule (core's `activitiesMatch`) reads it. */
@@ -1077,11 +1083,12 @@ export function toDedupActivity(row: Doc<'gpsActivities'>): DedupActivity {
     ...(row.endTime !== undefined ? { endTime: row.endTime } : {}),
     ...(row.waterBodyId !== undefined ? { waterBodyId: row.waterBodyId } : {}),
     ...(row.waterBodyIds !== undefined ? { waterBodyIds: row.waterBodyIds } : {}),
+    ...(row.linkedReportId !== undefined ? { onReport: true } : {}),
   };
 }
 
 /**
- * How far `linkActivityToReport` and `listTracksForBody` follow `supersededByActivityId` before
+ * How far `standOnReport` and `listTracksForBody` follow `supersededByActivityId` before
  * giving up. A chain is a winner that was itself out-ranked on a later tick — two or three rows in
  * the worst plausible case — and the bound is only so a cycle written by some future bug can't spin
  * a function.
@@ -1095,14 +1102,10 @@ const MAX_SUPERSESSION_HOPS = 8;
  * activity doesn't point back to, and the aggregate layer's privacy predicate reads the *activity*
  * side (`linkedReportId`), so a missing back-link would silently drop a track from the map.
  *
- * **A superseded copy hands the link to its winner** (A08 §2.4a), the same move `sweepUnpromptedActivities`
- * makes when it finds a linked loser — only here the order is reversed: the sweep ran first and the
- * link arrives after. The report form can hold an activity id for hours (drive home, fill it in), and
- * the hourly sweep may have picked a better copy of that skate in between. Linking the loser would
- * leave the winner un-linked and `pending`, to be prompted later about a skate already reported — the
- * double prompt A08 §2.4a exists to stop — and the skate off the aggregate layer, which skips superseded
- * rows. Redirecting keeps `reports.activityId` and `linkedReportId` pointing at each other, which is
- * the invariant this helper exists for.
+ * **The link stays on the copy it was asked for** (D513), even one the hourly sweep had set aside while
+ * the form was open: the author chose that track, and may have trimmed it. It stands for the skate from
+ * here, and the copy that had beaten it is set aside under it ({@link standOnReport}), so nobody is
+ * asked later about a skate already reported.
  */
 export async function linkActivityToReport(
   ctx: MutationCtx,
@@ -1127,51 +1130,62 @@ export async function linkActivityToReport(
     const closed = await watchPostingRefusal(ctx, userId, requested.provider);
     if (closed !== null) throw new ConvexError(closed);
   }
-  let activity = requested;
-  for (
-    let hops = 0;
-    activity.supersededByActivityId !== undefined && hops < MAX_SUPERSESSION_HOPS;
-    hops++
-  ) {
-    const winner = await ctx.db.get(activity.supersededByActivityId);
-    // A dangling pointer (the winner went with an account-deletion pass) leaves the link where it
-    // was asked for; the ownership check is belt-and-braces, since the sweep dedups within a user.
-    if (!winner || winner.userId !== userId) break;
-    // The report's path must survive the redirect: a stub winner (start and end, no track) does not
-    // take the link off a copy that has one — the same rule the sweep's move applies.
-    if (winner.path === undefined && activity.path !== undefined) break;
-    // Nor onto a copy that goes with the account (D485), as in the sweep's move: the report keeps
-    // the copy it was filed from, which outlives the account where that one wouldn't.
-    if (isAccountBoundTrackProvider(winner.provider)) break;
-    activity = winner;
-  }
-  // A winner already carrying another report keeps it, and this report links the copy it was filed
-  // from — the state the sweep leaves when a link cannot move (both copies reported from): the
-  // aggregate layer draws the winner's track, this report still shows its own. Refusing here would
-  // block a report over a dedup the person never saw.
-  if (
-    activity._id !== requested._id &&
-    activity.linkedReportId !== undefined &&
-    activity.linkedReportId !== reportId
-  ) {
-    activity = requested;
-  }
-  if (activity.linkedReportId !== undefined && activity.linkedReportId !== reportId) {
+  if (requested.linkedReportId !== undefined && requested.linkedReportId !== reportId) {
     throw new ConvexError('This skate is already attached to another report');
   }
-  await ctx.db.patch(activity._id, { linkedReportId: reportId, promptState: 'converted' });
-  await clearPromptMirror(ctx, activity);
+  await ctx.db.patch(activityId, { linkedReportId: reportId, promptState: 'converted' });
+  await clearPromptMirror(ctx, requested);
+  await standOnReport(ctx, requested);
   // Posting drops a watch skate's per-point times (B09 §4.2): the report keeps when it started and
   // ended, and nothing else needs them once the photos are placed.
   // Its invitation's map and any evening reminder go too: the skate is reported.
-  if (isWatchMaker(activity.provider)) {
-    await dropHeldTimes(ctx, activity._id);
-    await dropInviteMap(ctx, activity, { keepRow: true });
-    if (activity.reminderDueAt !== undefined) {
-      await ctx.db.patch(activity._id, { reminderDueAt: undefined });
+  if (isWatchMaker(requested.provider)) {
+    await dropHeldTimes(ctx, activityId);
+    await dropInviteMap(ctx, requested, { keepRow: true });
+    if (requested.reminderDueAt !== undefined) {
+      await ctx.db.patch(activityId, { reminderDueAt: undefined });
     }
   }
-  if (activity._id !== activityId) await ctx.db.patch(reportId, { activityId: activity._id });
+}
+
+/**
+ * **A copy that had been set aside, now on a report, stands for its skate** (D513): its pointer goes,
+ * and the copy at the end of its chain is set aside under it, as the sweep would have done had the
+ * report come first. Two that stay as they are:
+ *
+ * - a copy with a report of its own: both reports keep their tracks, and this one is set aside under
+ *   that very copy, so the lake's map draws the skate once;
+ * - a watch maker's copy (D485): it isn't deleted under an author who may yet take the report back. Its
+ *   list and its reminder ask the reports themselves (`deliveries.reportedCopies`).
+ */
+async function standOnReport(ctx: MutationCtx, row: Doc<'gpsActivities'>): Promise<void> {
+  let above = row.supersededByActivityId;
+  if (above === undefined) return;
+  let top: Doc<'gpsActivities'> | null = null;
+  for (let hops = 0; above !== undefined && hops < MAX_SUPERSESSION_HOPS; hops++) {
+    const copy: Doc<'gpsActivities'> | null = await ctx.db.get(above);
+    // A dangling pointer: the winner went with an account deletion's pass. The owner check is
+    // belt-and-braces, since the sweep dedups within a person.
+    if (copy === null || copy.userId !== row.userId || copy._id === row._id) break;
+    if (await isOnReport(ctx, copy)) {
+      await lendLake(ctx, copy._id, row);
+      // Never by way of a copy between them, which a later pass wouldn't read.
+      if (top !== null) await ctx.db.patch(row._id, { supersededByActivityId: copy._id });
+      return;
+    }
+    top = copy;
+    above = copy.supersededByActivityId;
+  }
+  await ctx.db.patch(row._id, { supersededByActivityId: undefined });
+  if (top === null) return;
+  await lendLake(ctx, row._id, top);
+  if (isAccountBoundTrackProvider(top.provider)) return;
+  await ctx.db.patch(top._id, {
+    supersededByActivityId: row._id,
+    // One whose report was taken back keeps its link till that's erased, and its state with it.
+    ...(top.linkedReportId === undefined ? { promptState: 'dismissed' as const } : {}),
+  });
+  await clearPromptMirror(ctx, top);
 }
 
 /** A watch skate's held times, gone (B09 §4.2): at its posting, and with the skate. */
@@ -1498,8 +1512,8 @@ export const listTracksForBody = query({
       if (drawable > limit) break;
       const report = await drawableReport(activity);
       if (!report) continue;
-      // (1b) A superseded copy that kept its link — the dedup (`sweepUnpromptedActivities`) couldn't
-      // move it, because the winner had a report of its own or had no path to give the report.
+      // (1b) A superseded copy with a report of its own: the dedup never moves a report's link
+      // (D513), so two copies of one skate can each be on one.
       // Draw each skate once, from the copy that *can* draw it: if the winner draws on its own terms
       // it is the one on the map and this loser is skipped; if the winner is a path-less stub, or
       // its report has since been hidden, this loser is the only drawable copy of a published skate

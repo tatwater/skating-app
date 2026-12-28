@@ -16,7 +16,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
-import { resetGpxRunsForTests } from '@/lib/gpxRuns';
+import { endGpxRunsFor, gpxDrafts, resetGpxRunsForTests } from '@/lib/gpxRuns';
 import * as sheetStore from '@/lib/sheetStore';
 import {
   bindSheetOwner,
@@ -27,6 +27,7 @@ import {
   restoreStoredSheet,
   sendSheet,
   setSheet,
+  throwSheetAway,
   updateSheet,
   useSheet,
 } from '@/lib/sheetStore';
@@ -782,7 +783,7 @@ describe('a GPX file answered after the author has moved on', () => {
 
   it.each([
     [
-      'the draft was thrown away',
+      'the Post went out from another tab',
       () => {
         setSheet(null);
         clearStoredSheet();
@@ -806,6 +807,45 @@ describe('a GPX file answered after the author has moved on', () => {
     await waitFor(() => expect(toasts()).toEqual([{ title: LATE, tone: 'bad' }]));
     expect(reportsNow().some((r) => r.activityId !== undefined)).toBe(false);
     expect(fakes.capture).not.toHaveBeenCalledWith('gpx_import_completed', expect.anything());
+  });
+
+  // What the host does with a discarded draft, whichever question the answer was to.
+  const throwAway = () =>
+    act(() => {
+      const thrown = getSheet()?.draftId as string;
+      throwSheetAway();
+      endGpxRunsFor(thrown);
+    });
+
+  it.each<[string, (server: ReturnType<typeof slowServer>) => unknown]>([
+    ['taken in', (server) => server.answer(0, 'act_1')],
+    ['refused', (server) => server.refuse(0, FUTURE)],
+    ['lost on the way', (server) => act(async () => server.fail(0))],
+  ])('ends without a word when its draft is thrown away, the file then %s', async (_how, ends) => {
+    const server = slowServer();
+    openWith();
+    give(gpxFile());
+    await server.asked(1);
+    throwAway();
+    expect(gpxDrafts()).toEqual([]);
+    const next = openPostSheet('page', {}, Date.now(), mint);
+    act(() => setSheet(next));
+    await ends(server);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(toasts()).toEqual([]);
+    // The blank report that came after it is none of its business.
+    expect(getSheet()).toBe(next);
+    expect(fakes.capture).not.toHaveBeenCalledWith('gpx_import_completed', expect.anything());
+  });
+
+  it('is never sent when its draft is thrown away before it’s read', async () => {
+    const server = slowServer();
+    openWith();
+    give(named('a.gpx'), named('b.gpx'));
+    throwAway();
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(server.ingest).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
   });
 
   it('says nothing to whoever is signed in next', async () => {
@@ -1210,7 +1250,7 @@ describe('one GPX file, one Report', () => {
     expect(reportsNow()).toHaveLength(1);
   });
 
-  it('sends nothing for a draft thrown away while a file was read', async () => {
+  it('sends nothing for a Post that went out while a file was read', async () => {
     const server = slowServer();
     openWith();
     give(gpxFile());
