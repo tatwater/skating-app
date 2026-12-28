@@ -13,7 +13,15 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { bindSheetOwner, getSheet, restoreStoredSheet, setSheet, useSheet } from '@/lib/sheetStore';
+import {
+  bindSheetOwner,
+  getSheet,
+  getSheetResend,
+  restoreStoredSheet,
+  setSheet,
+  setSheetAttempt,
+  useSheet,
+} from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
@@ -869,7 +877,7 @@ describe('WatchSkates (the slot)', () => {
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
     expect(h.toast).not.toHaveBeenCalled();
     act(() => setSheet(null));
-    const stored = await restoreStoredSheet(Date.now());
+    const stored = await restoreStoredSheet(at(12));
     expect(stored?.sheet.reports[0]?.activityId).toBe('a1');
 
     cleanup();
@@ -879,6 +887,53 @@ describe('WatchSkates (the slot)', () => {
     act(() => bindSheetOwner('user_2'));
     await act(async () => read({ state: 'gone' }));
     expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('to be started again takes an owed resend back: not read, or not kept under an edit', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    h.oneShot.set('deliveries:skateForSheet', new Error('offline'));
+    mount();
+    const post = getSheet() as PostSheet;
+    const owe = () =>
+      act(() =>
+        setSheetAttempt({
+          kind: 'post',
+          id: post.draftId,
+          idempotencyKey: post.idempotencyKey,
+          status: 'pending',
+          reports: [],
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      );
+    owe();
+    expect(getSheetResend()).toBe('waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(getSheetResend()).toBe('none'));
+
+    h.toast.mockReset();
+    let read: (skate: unknown) => void = () => {};
+    h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() =>
+      setSheet({
+        ...openPostSheet('body', { waterBodyId: 'morey' }, at(12), () => crypto.randomUUID()),
+        mode: { kind: 'edit', reportId: 'rep' },
+      }),
+    );
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    await act(async () => read(postableA1()));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    write.mockRestore();
+    expect(h.toast).toHaveBeenCalledWith({
+      title:
+        "This browser couldn't save that skate to your draft. Go back to the draft and start it again.",
+      tone: 'bad',
+    });
+    expect(h.mutation).not.toHaveBeenCalled();
   });
 
   it('stamps nothing when the Report took no change', async () => {

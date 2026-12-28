@@ -22,6 +22,7 @@ import {
   clearStoredSheet,
   getSheet,
   getSheetResend,
+  resendSheet,
   restoreStoredSheet,
   sendSheet,
   setSheet,
@@ -588,13 +589,18 @@ describe('GPX import (flag on)', () => {
  */
 function slowServer() {
   vi.useRealTimers();
-  const asked: { answer: (id: string) => void; refuse: (words: string) => void }[] = [];
+  const asked: {
+    answer: (id: string) => void;
+    refuse: (words: string) => void;
+    fail: () => void;
+  }[] = [];
   const ingest = vi.fn(
     () =>
       new Promise((resolve, reject) =>
         asked.push({
           answer: resolve,
           refuse: (words) => reject(new ConvexError(words)),
+          fail: () => reject(new Error('network')),
         }),
       ),
   );
@@ -613,6 +619,7 @@ function slowServer() {
     },
     answer: (i: number, id: string) => act(async () => asked[i]?.answer(id)),
     refuse: (i: number, words: string) => act(async () => asked[i]?.refuse(words)),
+    fail: (i: number) => asked[i]?.fail(),
   };
 }
 const OWN = 'That track is on Crystal Lake, so it has its own report.';
@@ -978,6 +985,30 @@ describe('one GPX file, one Report', () => {
     await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
     expect(getSheetResend()).toBe('none');
   });
+
+  it.each([0, 1, 2, 3, 4, 5, 6, 8])(
+    'one to be given again holds back a restored Post’s resend, called %i ticks after it gave out',
+    async (ticks) => {
+      const server = slowServer();
+      openWith();
+      await owedAResend();
+      give(named('a.gpx'));
+      await server.asked(1);
+      openAnEdit();
+      const send = vi.fn(async () => ({ kind: 'posted' as const, postId: 'p', reportId: 'r' }));
+      await act(async () => {
+        server.fail(0);
+        for (let i = 0; i < ticks; i++) await Promise.resolve();
+        // Back to the draft, and its resend goes at once, as the reconnect hook has it.
+        const stored = await restoreStoredSheet(Date.now());
+        if (stored === null) throw new Error('no draft');
+        setSheet(stored.sheet, stored.attempt, stored.resendArmed);
+        await resendSheet(send);
+      });
+      expect(send).not.toHaveBeenCalled();
+      expect(getSheetResend()).toBe('none');
+    },
+  );
 
   /** A file whose words come when they're told to, as one a cloud folder has yet to fetch. */
   const slowFile = (name: string) => {

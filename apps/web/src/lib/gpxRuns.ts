@@ -30,11 +30,8 @@ export function startGpxRun(draftId: string, givenTo: string, file: File): GpxRu
   return run;
 }
 
-/** `false` when it had ended already. */
-export function endGpxRun(run: GpxRun): boolean {
-  const ended = running.delete(run);
-  if (ended) emit();
-  return ended;
+export function endGpxRun(run: GpxRun): void {
+  if (running.delete(run)) emit();
 }
 
 const isSameFile = (a: File, b: File) =>

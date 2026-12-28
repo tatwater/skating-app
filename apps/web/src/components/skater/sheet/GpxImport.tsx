@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
+import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
 import { type PostSheet, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
@@ -10,6 +11,7 @@ import { Button } from '@/components/kit/button';
 import { toast, toastManager } from '@/components/kit/toast';
 import { accountScoped } from '@/lib/accountScoped';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
+import { isConfigured } from '@/lib/env';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import {
   endGpxRun,
@@ -195,9 +197,15 @@ export function GpxImport({
     const owner = getSheetOwner();
     // Signed out meanwhile: it's not for whoever is here now.
     const here = () => getSheetOwner() === owner;
+    /** Landed, or refused: each file is one or the other, once. */
+    const answered = new Set<GpxRun>();
     const refuse = (run: GpxRun, { refused, tone, again = false }: Refusal) => {
-      if (!endGpxRun(run) || !here()) return;
-      if (again) void disarmDraft(draftId);
+      if (answered.has(run)) return;
+      answered.add(run);
+      // Still on its way till an owed resend is taken back, or that would go in between.
+      if (again) void disarmDraft(draftId).finally(() => endGpxRun(run));
+      else endGpxRun(run);
+      if (!here()) return;
       say(
         run.named
           ? { title: `${run.file.name}: ${refused}`, tone, timeout: 0 }
@@ -269,6 +277,7 @@ export function GpxImport({
       // and the sheet places photos along them (D478).
       recordSheetTrack(track.activityId, plan.points);
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
+      answered.add(run);
       endGpxRun(run);
       if (placed.misfit === null) onImported();
       return placed.misfit === null ? null : { misfit: placed.misfit, plan, lake: track.lake };
@@ -310,6 +319,7 @@ export function GpxImport({
     // *Post* waits on every run, so a turn leaves none behind, however it ends.
     void inGpxTurn(reportId, () =>
       takeTurn().catch((e) => {
+        if (isConfigured.sentry) Sentry.captureException(e);
         for (const run of runs) refuse(run, unsent(e));
       }),
     );

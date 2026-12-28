@@ -655,5 +655,12 @@ describe('files given to a Post owed a resend', () => {
     setSheetAttempt(attemptAt(sent, { status: 'creating' }));
     await disarmDraft(sent.draftId);
     expect(getSheetResend()).toBe('waiting');
+
+    // Owed none, so nothing is written over what another tab has stored since.
+    const plain = openSheet();
+    setSheet(plain);
+    window.localStorage.setItem(KEY, 'the other tab’s');
+    await disarmDraft(plain.draftId);
+    expect(window.localStorage.getItem(KEY)).toBe('the other tab’s');
   });
 });

@@ -30,6 +30,9 @@ export function WatchSkates({ variant = 'card', ...props }: WatchSkatesSlotProps
 }
 
 const SKATE_LATE = "That skate came in too late to go on its report. It's still waiting for one.";
+/** The draft waits under an edit, and the browser wouldn't write the change to it. */
+const SKATE_UNSAVED =
+  "This browser couldn't save that skate to your draft. Go back to the draft and start it again.";
 
 type Offer = Omit<WatchSkatesSlotProps, 'variant'>;
 
@@ -116,7 +119,7 @@ function useWatchSkates(
       if (getSheetOwner() !== owner) return false;
       if (took === 'unsaved') {
         void disarmDraft(draftId);
-        said.splice(0, said.length, { title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
+        said.splice(0, said.length, { title: SKATE_UNSAVED, tone: 'bad' });
       }
       // The Report was taken off, or the Post has gone: nowhere to put it, and nothing said why.
       if (!landed && said.length === 0) said.push({ title: SKATE_LATE, tone: 'bad' });

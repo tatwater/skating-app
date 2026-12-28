@@ -169,6 +169,9 @@ let persistedAt: number | null = null;
 let restoring = false;
 let restoreToken = 0;
 let restoreInFlight: Promise<RestoredSheet | null> | null = null;
+
+/** The same restore till whoever asked for it has put its sheet up, a moment after it answers. */
+let restorePuttingUp: Promise<void> | null = null;
 /** What the last restore could not bring back, and for which draft — it says so only on that one. */
 let lostPhotos: { draftId: string; count: number } | null = null;
 /**
@@ -297,6 +300,7 @@ function removeStored(): void {
 function cancelRestore(): void {
   restoreToken++;
   restoreInFlight = null;
+  restorePuttingUp = null;
   restoring = false;
   restoringDraft = null;
 }
@@ -541,6 +545,13 @@ export function restoreStoredSheet(now: number): Promise<RestoredSheet | null> {
     if (restoreInFlight === flight) restoreInFlight = null;
   });
   restoreInFlight = flight;
+  const up: Promise<void> = flight
+    .catch(() => null)
+    .then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    .then(() => {
+      if (restorePuttingUp === up) restorePuttingUp = null;
+    });
+  restorePuttingUp = up;
   return flight;
 }
 
@@ -633,20 +644,8 @@ export async function updateDraft(
   update: (post: PostSheet) => PostSheet,
 ): Promise<DraftChange> {
   const by = owner;
-  for (;;) {
-    if (restoreInFlight !== null) {
-      await restoreInFlight.catch(() => null);
-      // Whoever asked for it puts the sheet up when it answers: after them.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    } else if (sending?.draftId === draftId) {
-      await new Promise<void>((resolve) => {
-        const stop = subscribe(() => {
-          stop();
-          resolve();
-        });
-      });
-    } else break;
-  }
+  const settling = settledDraft(draftId);
+  if (settling !== null) await settling;
   if (owner !== by) return 'gone';
   if (current?.draftId !== draftId) return updateStored(draftId, update);
   if (postCreateSent(attempt)) return 'gone';
@@ -655,12 +654,41 @@ export async function updateDraft(
 }
 
 /**
+ * Once no restore, and no send of this draft, is under way: either would undo a change, or miss it.
+ * `null` when there's nothing to wait for, so a change to the open draft is made at once.
+ */
+function settledDraft(draftId: string): Promise<void> | null {
+  if (restorePuttingUp === null && sending?.draftId !== draftId) return null;
+  return (async () => {
+    for (;;) {
+      if (restorePuttingUp !== null) await restorePuttingUp;
+      else if (sending?.draftId === draftId) {
+        await new Promise<void>((resolve) => {
+          const stop = subscribe(() => {
+            stop();
+            resolve();
+          });
+        });
+      } else break;
+    }
+  })();
+}
+
+/**
  * Something for this draft has to be given again, so *Post* is the author's to press: a resend it's
- * owed would go without it. A change that changes nothing, wherever the draft is by now; a sent Post
- * takes none, so it keeps its own.
+ * owed would go without it. Wherever the draft is by now, and only when it's owed one: another tab's
+ * copy is not to be written over for nothing. A sent Post keeps its own: only a retry finds out.
  */
 export async function disarmDraft(draftId: string): Promise<void> {
-  await updateDraft(draftId, (post) => ({ ...post }));
+  const by = owner;
+  const settling = settledDraft(draftId);
+  if (settling !== null) await settling;
+  if (owner !== by) return;
+  if (current?.draftId === draftId) {
+    if (!postCreateSent(attempt)) disarmResend();
+  } else if (readRecord()?.resendArmed === true) {
+    updateStored(draftId, (post) => ({ ...post }));
+  }
 }
 
 /** `updateDraft` for the draft in the stored record: the same record, changed. */
