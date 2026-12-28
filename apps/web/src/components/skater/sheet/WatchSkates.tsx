@@ -11,9 +11,11 @@ import { toast } from '@/components/kit/toast';
 import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
 import { disarmDraft, getSheet, getSheetOwner, updateDraft, useSheet } from '@/lib/sheetStore';
+import { useSheetTracks } from '@/lib/sheetTracks';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
+import { hearOfSkates, isOnPost, learnSkatesOn } from './sameSkate';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
 import { ALREADY_WORDS, ownReportWords, postFullWords, reportForTrack } from './trackReport';
@@ -57,16 +59,19 @@ function useWatchSkates(
   );
   const skates = useMemo(() => listed?.filter((s) => s.state === 'postable'), [listed]);
   const [busyId, setBusyId] = useState<string | null>(null);
-  // One skate, one Report: a skate already on another lake of this Post isn't offered again.
+  // One skate, one Report: a skate already on this Post, from its file or another watch as well,
+  // isn't offered again. The tracks' times are what a restored draft knows its files' skates by.
   const post = useSheet();
+  const tracks = useSheetTracks();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `isOnPost` reads the tracks itself; one coming back asks it again.
   const inThisPost = useMemo(
     () =>
       new Set(
-        (post?.reports ?? []).flatMap((r) =>
-          r.id !== reportId && r.activityId !== undefined ? [r.activityId] : [],
-        ),
+        post === null
+          ? []
+          : skates?.filter((s) => isOnPost(post, s, listed)).map((s) => s.activityId),
       ),
-    [post, reportId],
+    [post, skates, listed, tracks],
   );
 
   /** `true` once a Report has the skate: this one, or its own. */
@@ -75,7 +80,10 @@ function useWatchSkates(
     const owner = getSheetOwner();
     const draftId = getSheet()?.draftId;
     try {
-      const skate = await readSkate(convex, listing.activityId);
+      const [skate] = await Promise.all([
+        readSkate(convex, listing.activityId),
+        learnSkatesOn(convex, post),
+      ]);
       // Signed out meanwhile: it's not for whoever is here now.
       if (draftId === undefined || getSheetOwner() !== owner) return false;
       if (skate.state === 'failed') {
@@ -93,6 +101,7 @@ function useWatchSkates(
           : null;
       const plan = skateWindow(skate);
       const said: Parameters<typeof toast>[0][] = [];
+      hearOfSkates([listing]);
       let landed = false;
       // Whatever is on screen by now, as a file's track lands.
       const took = await updateDraft(draftId, (p) => {
@@ -105,6 +114,7 @@ function useWatchSkates(
             now: Date.now(),
             mint: () => crypto.randomUUID(),
             expected: isGpxExpected,
+            onPost: (held) => isOnPost(held, listing, listed),
           },
         );
         if (on === 'full') said.push({ title: postFullWords('this skate'), tone: 'bad' });

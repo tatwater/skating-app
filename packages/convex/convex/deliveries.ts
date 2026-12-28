@@ -21,6 +21,9 @@
  */
 
 import {
+  ACTIVITY_DEDUP_START_WINDOW_MS,
+  ACTIVITY_PROVIDERS,
+  activitiesMatch,
   archiveSeasonAt,
   cleanDeviceModel,
   compareHeldSkates,
@@ -32,6 +35,7 @@ import {
   deviceCredit,
   freshnessRefusal,
   heldSkateState,
+  isAccountBoundTrackProvider,
   isMinor,
   isWatchMaker,
   NOTIFICATIONS_INVITE_JOB,
@@ -43,7 +47,7 @@ import {
   thinTimedTrack,
   type WatchMakerId,
 } from '@skating/core';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, getDocumentSize, v } from 'convex/values';
 import type { LineString } from 'geojson';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
@@ -61,6 +65,7 @@ import {
   classifyTrackSamples,
   MAX_TRACK_POINTS,
   rankSampleBodies,
+  toDedupActivity,
   trackRefusal,
 } from './gpsActivities';
 import { scheduleLetGo } from './lib/activityConnections';
@@ -576,13 +581,18 @@ export interface WatchSkateView {
   endTime?: number;
   elapsedSeconds?: number;
   waterBodyId?: Id<'waterBodies'>;
+  /** Every lake it touched, when more than one: what the same-skate rule compares. */
+  waterBodyIds?: Id<'waterBodies'>[];
   waterBodyName: string | null;
   /**
    * The track, thinned for the list's drawing, when one was kept (on the ice); `null` for one that
    * only passed near a lake. The sheet reads it whole (`skateForSheet`).
    */
   path: LineString | null;
-  /** `postable` may start a report; `reported` is on one already. */
+  /**
+   * `postable` may start a report; `reported` is on one already, or another copy of the same skate
+   * is (`reportedCopies`): the file of it they posted from, say.
+   */
   state: 'postable' | 'reported';
   /** The invitation was dismissed: listed below every one that wasn't (the founder's answer 4). */
   dismissed: boolean;
@@ -590,9 +600,84 @@ export interface WatchSkateView {
 }
 
 /**
+ * The most {@link reportedCopies} reads, as the tracks really weigh: twenty of the longest, which
+ * with the list's own `MINE_READ` stay inside a query's read limit, or hundreds of an ordinary one.
+ */
+const COPIES_BYTES = 5 * 1024 * 1024;
+/** Where a copy that didn't come from a watch maker can be from. */
+const OTHER_PROVIDERS = ACTIVITY_PROVIDERS.filter((p) => !isAccountBoundTrackProvider(p));
+
+/** The stretches of time a copy of any of these skates would start in, none overlapping, newest first. */
+function copyWindows(skates: readonly Doc<'gpsActivities'>[]): { from: number; to: number }[] {
+  const windows: { from: number; to: number }[] = [];
+  for (const { startTime } of [...skates].sort((a, b) => b.startTime - a.startTime)) {
+    const from = startTime - ACTIVITY_DEDUP_START_WINDOW_MS;
+    const to = startTime + ACTIVITY_DEDUP_START_WINDOW_MS;
+    const last = windows.at(-1);
+    if (last !== undefined && to >= last.from) last.from = from;
+    else windows.push({ from, to });
+  }
+  return windows;
+}
+
+/**
+ * **The report each of these skates is on by another copy of it**: the file or the phone's recording
+ * of the same skate (`activitiesMatch`), or another watch's. The hourly dedup looks only at copies
+ * nobody has been asked about, so a watch skate they were invited to and then posted from a file
+ * would otherwise be offered until it's too old. Reads only: which copy the report shows is as it was.
+ *
+ * Asked of the tracks by when they started, each once: what a report says of its times is its
+ * author's to change, and tracks of other days cost nothing here. `held` are the person's watch
+ * skates when a caller has them in hand, so only the other copies are read.
+ *
+ * Past {@link COPIES_BYTES} a skate counts as on none. Opening one asks again for it alone.
+ */
+async function reportedCopies(
+  ctx: QueryCtx,
+  userId: Id<'profiles'>,
+  skates: readonly Doc<'gpsActivities'>[],
+  held?: readonly Doc<'gpsActivities'>[],
+): Promise<Map<Id<'gpsActivities'>, Id<'reports'>>> {
+  const on = new Map<Id<'gpsActivities'>, Id<'reports'>>();
+  const settle = async (copy: Doc<'gpsActivities'>) => {
+    if (copy.linkedReportId === undefined) return;
+    const its = skates.filter(
+      (s) => !on.has(s._id) && activitiesMatch(toDedupActivity(s), toDedupActivity(copy)),
+    );
+    if (its.length === 0) return;
+    // One its author deleted keeps its link till it's erased, and they may be posting it again.
+    const report = await ctx.db.get(copy.linkedReportId);
+    if (report === null || report.authorDeletedAt !== undefined) return;
+    for (const skate of its) on.set(skate._id, report._id);
+  };
+  for (const copy of held ?? []) await settle(copy);
+  let left = COPIES_BYTES;
+  for (const { from, to } of copyWindows(skates.filter((s) => !on.has(s._id)))) {
+    for (const provider of held === undefined ? ACTIVITY_PROVIDERS : OTHER_PROVIDERS) {
+      const near = ctx.db
+        .query('gpsActivities')
+        .withIndex('by_user_provider_start', (q) =>
+          q
+            .eq('userId', userId)
+            .eq('provider', provider)
+            .gte('startTime', from)
+            .lte('startTime', to),
+        );
+      for await (const copy of near) {
+        await settle(copy);
+        left -= getDocumentSize(copy);
+        if (left <= 0) return on;
+      }
+    }
+  }
+  return on;
+}
+
+/**
  * **The signed-in person's watch skates** for *New report* (B09 §7.3): the ones that can still be
  * posted (ended within 7 days), newest first with dismissed ones at the bottom, then the ones
- * reported within the 14 days. A skate past its posting window isn't listed, though it is kept until
+ * reported within the 14 days. One reported from another copy of it is among those only while it could
+ * still be posted itself. A skate past its posting window isn't listed, though it is kept until
  * its 14 days end. Owner-only by construction.
  */
 export const myWatchSkates = query({
@@ -613,14 +698,34 @@ export const myWatchSkates = query({
           .take(MINE_READ)),
       );
     }
+    const listed = rows.filter(
+      (row) =>
+        row.supersededByActivityId === undefined &&
+        now - row.detectedAt < DELIVERY_KEEP.keepMs &&
+        (row.linkedReportId !== undefined || heldSkateState(row, now) === 'postable'),
+    );
+    const byCopy = await reportedCopies(
+      ctx,
+      profile._id,
+      listed.filter((row) => row.linkedReportId === undefined),
+      rows,
+    );
+    // Each lake is read once: a big one's document is most of a megabyte.
+    const names = new Map<Id<'waterBodies'>, string | null>();
+    const lakeName = async (id: Id<'waterBodies'> | undefined): Promise<string | null> => {
+      if (id === undefined) return null;
+      const known = names.get(id);
+      if (known !== undefined) return known;
+      const name = (await ctx.db.get(id))?.name ?? null;
+      names.set(id, name);
+      return name;
+    };
     const postable: WatchSkateView[] = [];
     const reported: WatchSkateView[] = [];
-    for (const row of rows) {
-      if (!isWatchMaker(row.provider) || row.supersededByActivityId !== undefined) continue;
-      if (now - row.detectedAt >= DELIVERY_KEEP.keepMs) continue;
-      const linked = row.linkedReportId !== undefined;
-      if (!linked && heldSkateState(row, now) !== 'postable') continue;
-      const body = row.waterBodyId ? await ctx.db.get(row.waterBodyId) : null;
+    for (const row of listed) {
+      if (!isWatchMaker(row.provider)) continue;
+      const reportId = row.linkedReportId ?? byCopy.get(row._id);
+      const linked = reportId !== undefined;
       const view: WatchSkateView = {
         activityId: row._id,
         provider: row.provider,
@@ -629,14 +734,15 @@ export const myWatchSkates = query({
         ...(row.endTime !== undefined ? { endTime: row.endTime } : {}),
         ...(row.elapsedSeconds !== undefined ? { elapsedSeconds: row.elapsedSeconds } : {}),
         ...(row.waterBodyId !== undefined ? { waterBodyId: row.waterBodyId } : {}),
-        waterBodyName: body?.name ?? null,
+        ...(row.waterBodyIds !== undefined ? { waterBodyIds: row.waterBodyIds } : {}),
+        waterBodyName: await lakeName(row.waterBodyId),
         path:
           row.path?.type === 'LineString'
             ? thinForList(row.path as LineString, LIST_PATH_POINTS)
             : null,
         state: linked ? 'reported' : 'postable',
         dismissed: row.promptState === 'dismissed',
-        ...(linked ? { linkedReportId: row.linkedReportId } : {}),
+        ...(linked ? { linkedReportId: reportId } : {}),
       };
       (linked ? reported : postable).push(view);
     }
@@ -667,7 +773,7 @@ export type SkateForSheet =
 /**
  * **One of the owner's watch skates, for the report sheet** (B09 §7.1, §7.2): what the skate door
  * fills in, with the track's times for placing photos along it. Anyone else's skate, or one that
- * isn't a watch skate, reads as gone.
+ * isn't a watch skate, reads as gone, and one already reported from another copy of it as posted.
  */
 export const skateForSheet = query({
   args: { activityId: v.id('gpsActivities') },
@@ -682,6 +788,8 @@ export const skateForSheet = query({
     const held = heldSkateState(row, now);
     if (held === 'expired') return { state: 'gone' };
     if (held === 'tooOld') return { state: 'tooOld' };
+    const byCopy = (await reportedCopies(ctx, profile._id, [row])).get(row._id);
+    if (byCopy !== undefined) return { state: 'posted', reportId: byCopy };
     const times =
       row.path?.type === 'LineString'
         ? await ctx.db

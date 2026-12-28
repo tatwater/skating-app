@@ -302,6 +302,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   out everywhere else*, goes on until its token runs out and then lands on sign-in with nothing said.
   The website's tabs watch `sessionNudges.mine`, ask Clerk at once and say why (`SessionWatch`,
   `lib/askClerk`, `lib/signedOutHere`); the phone needs the same three. *Not yet planned.*
+- **2026-12-28 · asked for by** the founder, on what #344 left alone (D511) — a GPS track that crosses two
+  lakes goes on one report, compared by the lake most of it was on: "I think this would almost never happen.
+  However, in the event it does, maybe it should start separate reports on each lake, with the tracks trimmed
+  to only within the bounds of each polygon?" The server already keeps every lake a track touched
+  (`gpsActivities.waterBodyIds`); the trimming, and one activity backing two reports, are new. *Not yet
+  planned.*
 
 ---
 

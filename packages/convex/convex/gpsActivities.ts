@@ -45,6 +45,7 @@ import {
   NOTIFICATIONS_COUNTS,
   NOTIFICATIONS_PROMPT_JOB,
   nearestBodyForPoint,
+  POST_MAX_REPORTS,
   PUT_IN_CLIP_M,
   pointInPolygon,
   reminderDueAt,
@@ -1066,7 +1067,8 @@ async function sameSkateCandidates(
   return [...byId.values()].filter((r) => r.supersededByActivityId === undefined);
 }
 
-function toDedupActivity(row: Doc<'gpsActivities'>): DedupActivity {
+/** A row as the same-skate rule (core's `activitiesMatch`) reads it. */
+export function toDedupActivity(row: Doc<'gpsActivities'>): DedupActivity {
   return {
     id: row._id,
     userId: row.userId,
@@ -1301,10 +1303,41 @@ export const listMine = query({
           promptState: a.promptState,
           linkedReportId: a.linkedReportId,
           waterBodyId: a.waterBodyId,
+          waterBodyIds: a.waterBodyIds,
           waterBodyName: body?.name ?? null,
           path: a.path ?? null,
         };
       }),
+    );
+  },
+});
+
+/**
+ * **What these skates of the signed-in person's are**: when, and on which lakes, for telling one from
+ * another copy of it (core's `activitiesMatch`). By id, where `listMine` has the newest few: a draft
+ * can hold one from longer ago, or one the dedup has since set aside. Anyone else's is left out.
+ */
+export const mineByIds = query({
+  args: { activityIds: v.array(v.id('gpsActivities')) },
+  handler: async (ctx, { activityIds }) => {
+    const profile = await getCurrentProfile(ctx);
+    if (!profile) return [];
+    // One Post's worth.
+    const rows = await Promise.all(
+      activityIds.slice(0, POST_MAX_REPORTS).map((id) => ctx.db.get(id)),
+    );
+    return rows.flatMap((row) =>
+      row === null || row.userId !== profile._id
+        ? []
+        : [
+            {
+              activityId: row._id,
+              startTime: row.startTime,
+              endTime: row.endTime,
+              waterBodyId: row.waterBodyId,
+              waterBodyIds: row.waterBodyIds,
+            },
+          ],
     );
   },
 });

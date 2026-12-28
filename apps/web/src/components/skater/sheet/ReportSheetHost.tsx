@@ -10,6 +10,7 @@ import { CellLoader } from '@/components/kit/meter';
 import { toast } from '@/components/kit/toast';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
+import { gpxDrafts, useAnyGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
 import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
@@ -20,6 +21,7 @@ import {
   getSheet,
   getSheetAttempt,
   getSheetResend,
+  readStoredSheet,
   resendSheet,
   restoreStoredSheet,
   setSheet,
@@ -297,6 +299,19 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [photosNotKept]);
+
+  // A GPX file being read or sent goes with the page too, and unlike the draft it isn't stored: so the
+  // same prompt while one is on its way to the draft, on screen, closed, or waiting under an edit.
+  const filesOnTheWay = useAnyGpxOnTheWay();
+  useEffect(() => {
+    if (!filesOnTheWay) return;
+    const ask = (event: BeforeUnloadEvent) => {
+      const drafts = [getSheet()?.draftId, readStoredSheet(Date.now())?.sheet.draftId];
+      if (gpxDrafts().some((id) => drafts.includes(id))) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [filesOnTheWay]);
 
   // A Back or a link while Cancel's question is up: held (leaving would lose the draft) but not asked
   // again — the question already up is the one that answers it.

@@ -6,6 +6,7 @@ import {
   postSheetForEdit,
   reportEndMs,
   selectedValues,
+  updateReport,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -605,26 +606,38 @@ function slowServer() {
     refuse: (words: string) => void;
     fail: () => void;
   }[] = [];
+  type Sent = { startTime: number; endTime: number };
+  const took: (Sent & Record<string, unknown>)[] = [];
   const ingest = vi.fn(
-    () =>
+    ({ startTime, endTime }: Sent) =>
       new Promise((resolve, reject) =>
         asked.push({
-          answer: resolve,
+          answer: (activityId) => {
+            took.push({
+              activityId,
+              startTime,
+              endTime,
+              waterBodyId: 'crystal',
+              waterBodyName: 'Crystal Lake',
+            });
+            resolve(activityId);
+          },
           refuse: (words) => reject(new ConvexError(words)),
           fail: () => reject(new Error('network')),
         }),
       ),
   );
   fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-  h.convexQuery.mockResolvedValue(
-    [1, 2, 3].map((n) => ({
-      activityId: `act_${n}`,
-      waterBodyId: 'crystal',
-      waterBodyName: 'Crystal Lake',
-    })),
+  // The author's own activities: what it has taken in lately (`listMine`), and any they ask for by id.
+  const older: Sent[] = [];
+  h.convexQuery.mockImplementation(async (_ref: unknown, args: object) =>
+    'activityIds' in args ? older : [...took],
   );
   return {
     ingest,
+    /** One it has already, from a watch say, too long ago for the author's newest few. */
+    has: (activityId: string, startTime: number, endTime: number) =>
+      void older.push({ activityId, startTime, endTime } as Sent),
     asked: async (n: number) => {
       await waitFor(() => expect(asked).toHaveLength(n));
     },
@@ -1253,15 +1266,6 @@ describe('one GPX file, one Report', () => {
       ([args]: unknown[]) => args as { idempotencyKey: string; startTime: number; endTime: number },
     );
     expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
-    h.convexQuery.mockResolvedValue(
-      ['act_2', 'act_1'].map((activityId) => ({
-        activityId,
-        startTime: first?.startTime,
-        endTime: first?.endTime,
-        waterBodyId: 'crystal',
-        waterBodyName: 'Crystal Lake',
-      })),
-    );
     await server.answer(1, 'act_2');
     await waitFor(() =>
       expect(toasts()).toEqual([{ title: 'That track is already on this post.', tone: 'warn' }]),
@@ -1269,6 +1273,67 @@ describe('one GPX file, one Report', () => {
     expect(reportsNow()).toHaveLength(2);
     expect(reportsNow().find((r) => r.id === other)?.activityId).toBeUndefined();
   });
+
+  it('nor for a skate it has from a watch, or another device, which each time it their own way', async () => {
+    const server = slowServer();
+    const { id } = openWith();
+    const start = NOW - 200 * 60_000;
+    // The watch's, on another Report: started four minutes before the phone's file did.
+    server.has('watch', start - 4 * 60_000, start + 25 * 60_000);
+    fillTo(2);
+    const other = reportsNow().find((r) => r.id !== id)?.id as string;
+    act(() => updateSheet((p) => updateReport(p, other, (r) => ({ ...r, activityId: 'watch' }))));
+    give(named('phone.gpx', 200));
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    const ALREADY = 'That track is already on this post.';
+    await waitFor(() => expect(toasts()).toEqual([{ title: ALREADY, tone: 'warn' }]));
+    const tracks = () => reportsNow().map((r) => r.activityId);
+    expect(tracks()).toEqual([undefined, 'watch']);
+    // Two devices' files of one skate, and then the one after it.
+    give(named('bike-computer.gpx', 100));
+    await server.asked(2);
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(tracks()).toEqual(['act_2', 'watch']));
+    give(named('phone (2).gpx', 95));
+    await server.asked(3);
+    await server.answer(2, 'act_3');
+    await waitFor(() => expect(toasts()).toHaveLength(2));
+    expect(toasts()[1]).toEqual({ title: ALREADY, tone: 'warn' });
+    expect(tracks()).toEqual(['act_2', 'watch']);
+  });
+
+  it.each([0, 2, 4])(
+    'a refused file’s blank Report is free at once, its draft still being restored (%i ticks on)',
+    async (ticks) => {
+      const server = slowServer();
+      const { id, view } = openWith();
+      fillTo(2);
+      const other = reportsNow().find((r) => r.id !== id)?.id as string;
+      give(named('a.gpx', 300));
+      await server.asked(1);
+      view.unmount();
+      render(<GpxImport reportId={other} onImported={vi.fn()} />);
+      give(named('b.gpx'));
+      await server.asked(2);
+      openAnEdit();
+      await act(async () => {
+        // For Crystal, so not the Report it was given to, Morey's.
+        void server.answer(1, 'act_1');
+        for (let i = 0; i < ticks; i++) await Promise.resolve();
+        server.fail(0);
+        const restoring = restoreStoredSheet(Date.now());
+        const stored = await restoring;
+        if (stored !== null) setSheet(stored.sheet, stored.attempt, stored.resendArmed);
+      });
+      await waitFor(() =>
+        expect(reportsNow().map((r) => [r.id, r.activityId])).toEqual([
+          [id, 'act_1'],
+          [other, undefined],
+        ]),
+      );
+    },
+  );
 
   it('nor when both Reports’ files are still on their way, the copy taken in before the other landed', async () => {
     const server = slowServer();

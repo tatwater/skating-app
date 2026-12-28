@@ -27,6 +27,7 @@ export interface WatchSkateListing {
   endTime?: number;
   elapsedSeconds?: number;
   waterBodyId?: string;
+  waterBodyIds?: readonly string[];
   waterBodyName: string | null;
   path: { type: 'LineString'; coordinates: number[][] } | null;
   dismissed: boolean;
@@ -63,8 +64,7 @@ function sameDay(a: number, b: number, timeZone: string): boolean {
 }
 
 /**
- * The first row that wasn't set aside and isn't already on another Report of this Post: the one the
- * card leads with.
+ * The first row that wasn't set aside and isn't already on this Post: the one the card leads with.
  */
 export function leadSkate(
   skates: readonly WatchSkateListing[],
@@ -95,7 +95,7 @@ export function WatchSkatesList({
   onStart: (skate: WatchSkateListing) => void;
   /** The row's little map: the lake's shape with the skate drawn on it. */
   shapeOf: (skate: WatchSkateListing) => ReactNode;
-  /** Skates already on another Report of this Post: marked, never offered a second time. */
+  /** Skates already on this Post, from this source or another: marked, never offered a second time. */
   inThisPost?: ReadonlySet<string>;
 }) {
   const lead = skates === undefined ? null : leadSkate(skates, inThisPost);

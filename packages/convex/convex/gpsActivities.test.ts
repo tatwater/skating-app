@@ -1456,6 +1456,33 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toHaveLength(0);
   });
 
+  test('mineByIds: when their own skates were and where, one set aside too, and nobody else’s', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const other = await seedUser(t, 'other');
+    const bodyId = await seedBody(t);
+    const mine = await me.as.mutation(api.gpsActivities.ingestTrack, ingestArgs());
+    const theirs = await other.as.mutation(
+      api.gpsActivities.ingestTrack,
+      ingestArgs({ idempotencyKey: 'theirs' }),
+    );
+    await t.run((ctx) => ctx.db.patch(mine, { supersededByActivityId: theirs }));
+    const ask = (who: typeof me.as) =>
+      who.query(api.gpsActivities.mineByIds, { activityIds: [mine, theirs] });
+    expect(await me.as.query(api.gpsActivities.listMine, {})).toEqual([]);
+    const row = await t.run((ctx) => ctx.db.get(mine));
+    expect(await ask(me.as)).toEqual([
+      {
+        activityId: mine,
+        startTime: row?.startTime,
+        endTime: row?.endTime,
+        waterBodyId: bodyId,
+        waterBodyIds: undefined,
+      },
+    ]);
+    expect(await ask(t.withIdentity({ subject: 'nobody' }) as typeof me.as)).toEqual([]);
+  });
+
   test('two sources of one skate: the better copy is prompted, the other superseded, the link moves (A08 §2.4a)', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');

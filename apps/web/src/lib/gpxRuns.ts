@@ -12,6 +12,8 @@ export interface GpxRun {
   givenTo: string;
   /** Another file has been read beside it, so what is said of it names the file. */
   named: boolean;
+  /** It brings no track: its Report is free again, though the Post may still wait on what follows. */
+  refused: boolean;
 }
 
 const running = new Set<GpxRun>();
@@ -22,8 +24,8 @@ const emit = () => {
 
 /** A file given to a Report. `null` for the very file already on its way to it: it's one skate. */
 export function startGpxRun(draftId: string, givenTo: string, file: File): GpxRun | null {
-  if ([...running].some((r) => r.givenTo === givenTo && isSameFile(r.file, file))) return null;
-  const run: GpxRun = { draftId, file, givenTo, named: running.size > 0 };
+  if ([...running].some((r) => isFor(givenTo)(r) && isSameFile(r.file, file))) return null;
+  const run: GpxRun = { draftId, file, givenTo, named: running.size > 0, refused: false };
   for (const other of running) other.named = true;
   running.add(run);
   emit();
@@ -33,6 +35,15 @@ export function startGpxRun(draftId: string, givenTo: string, file: File): GpxRu
 export function endGpxRun(run: GpxRun): void {
   if (running.delete(run)) emit();
 }
+
+/** The file brings nothing, and will end when what its refusal set off has. */
+export function refuseGpxRun(run: GpxRun): void {
+  run.refused = true;
+  emit();
+}
+
+/** Files that may still bring a track to this Report. */
+const isFor = (reportId: string) => (r: GpxRun) => r.givenTo === reportId && !r.refused;
 
 const isSameFile = (a: File, b: File) =>
   a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
@@ -47,7 +58,7 @@ export function inGpxTurn(givenTo: string, work: () => Promise<void>): Promise<v
 }
 
 /** Whether a file is on its way to this Report. */
-export const isGpxExpected = (reportId: string) => [...running].some((r) => r.givenTo === reportId);
+export const isGpxExpected = (reportId: string) => [...running].some(isFor(reportId));
 
 const isGpxOnTheWay = (draftId: string) => [...running].some((r) => r.draftId === draftId);
 
@@ -67,6 +78,15 @@ export function useGpxOnTheWay(draftId: string): boolean {
   const read = () => isGpxOnTheWay(draftId);
   return useSyncExternalStore(subscribe, read, read);
 }
+
+/** Whether any file is still on its way, whichever draft it was given to. */
+export function useAnyGpxOnTheWay(): boolean {
+  const read = () => running.size > 0;
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** The drafts with a file still on its way. */
+export const gpxDrafts = (): string[] => [...running].map((r) => r.draftId);
 
 /** Resolves once no file given to this Post is on its way; `null` when none is. */
 export function gpxIn(draftId: string): Promise<void> | null {
