@@ -135,9 +135,16 @@ export function sheetPinsOut(sheet: PostSheet, attempt: PostDraft | null): boole
   );
 }
 
-/** Has the author put anything in it? What Cancel asks about before it throws it away. */
-export function sheetHasWork(sheet: PostSheet, attempt: PostDraft | null): boolean {
-  return sheet.dirty || postCreateSent(attempt) || sheetPinsOut(sheet, attempt);
+/**
+ * Has the author put anything in it, a GPX file still on its way included (`fileComing`)? What Cancel
+ * and closing both ask about.
+ */
+export function sheetHasWork(
+  sheet: PostSheet,
+  attempt: PostDraft | null,
+  fileComing: boolean,
+): boolean {
+  return sheet.dirty || fileComing || postCreateSent(attempt) || sheetPinsOut(sheet, attempt);
 }
 
 /** What closing asks: nothing, whether to lose the work (`LeaveDialog`), or to keep it (`KeepDraftDialog`). */
@@ -166,7 +173,7 @@ export function leaveAsks(input: {
   if (sheet.mode.kind === 'edit') return sheet.dirty ? 'lose' : 'nothing';
   if (sending) return 'nothing';
   if (persistedAt === null) return sheet.dirty ? 'lose' : 'nothing';
-  return fileComing || sheetHasWork(sheet, attempt) ? 'keep' : 'nothing';
+  return sheetHasWork(sheet, attempt, fileComing) ? 'keep' : 'nothing';
 }
 
 // ── Abandonment (`report_sheet_abandoned`, D240) ────────────────────────────────────────────────

@@ -430,7 +430,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // Open water or thin ice a failed send already put on the map stays there: the leave says so (B07).
   const pinsOut = sheetPinsOut(post, attempt);
   const onDiscard = () => {
-    if (sheetHasWork(post, attempt)) setDiscarding(true);
+    if (sheetHasWork(post, attempt, filesOnTheWay)) setDiscarding(true);
     else exits.onDiscard();
   };
   const { onAsking } = exits;

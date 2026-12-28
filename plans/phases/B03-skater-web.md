@@ -1254,7 +1254,8 @@ draft discarded so they return to a blank slate if they want."
   its way out. *Save it for later* has already answered.
 - **Discard is Cancel's discard**: the draft, its photos and its stored copy go, `report_sheet_abandoned` counts it,
   and the next open is blank. A file on its way ends there: one not yet sent isn't, and nothing more is said of
-  it, nor of a watch's skate being started (`isWanted`).
+  it, nor of a watch's skate being started (`isWanted`). So Cancel asks its own question over a file on its way
+  too, with nothing else in the report (`sheetHasWork`).
 - **What discarding doesn't undo is said**: a Post that may be up, open water or thin ice already on the map. So
   is what keeping doesn't cover, photos this browser wouldn't store.
 - **With nowhere to keep it**, an edit or a draft the browser refused to store, the question is still *Leave

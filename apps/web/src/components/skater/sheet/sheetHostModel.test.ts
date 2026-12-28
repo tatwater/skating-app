@@ -194,12 +194,13 @@ describe('leaving a sheet', () => {
       ...over,
     });
 
-  it('finds work in a touched draft, a Post that went out, and one with pins on the map (B07)', () => {
-    expect(sheetHasWork(sheet, null)).toBe(false);
-    expect(sheetHasWork(dirty, null)).toBe(true);
-    expect(sheetHasWork(sheet, sent)).toBe(true);
-    expect(sheetHasWork(sheet, pinsOut)).toBe(true);
-    expect(sheetHasWork(sheet, noPins)).toBe(false);
+  it('finds work in a touched draft, a Post that went out, pins on the map (B07), and a file on its way', () => {
+    expect(sheetHasWork(sheet, null, false)).toBe(false);
+    expect(sheetHasWork(dirty, null, false)).toBe(true);
+    expect(sheetHasWork(sheet, sent, false)).toBe(true);
+    expect(sheetHasWork(sheet, pinsOut, false)).toBe(true);
+    expect(sheetHasWork(sheet, noPins, false)).toBe(false);
+    expect(sheetHasWork(sheet, null, true)).toBe(true);
   });
 
   it('asks nothing with no sheet, nor over an untouched one', () => {
