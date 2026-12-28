@@ -23,6 +23,7 @@ const meta = {
     onName: fn(),
     onAliases: fn(),
     onKind: fn(),
+    onPoint: fn(),
     onSave: fn(),
     onDiscard: fn(),
   },
@@ -70,7 +71,9 @@ export const NewLandmark: Story = {
   play: async ({ canvasElement, args }) => {
     const q = within(quad(canvasElement));
     await expect(q.getByText('A new landmark')).toBeVisible();
-    await expect(q.getByText('43.6454, −72.1669')).toBeVisible();
+    await expect(q.getByRole('textbox', { name: 'Coordinates' })).toHaveValue(
+      '43.64536, -72.16689',
+    );
     const add = q.getByRole('button', { name: /Add to the map/ });
     await expect(add).toBeDisabled();
     await expect(q.getByText('It needs a name')).toBeVisible();
@@ -98,7 +101,7 @@ export const AnEmailedName: Story = {
     await expect(q.getByText('A name from the emails')).toBeVisible();
     await expect(q.getByText(/12 emails use it/)).toBeVisible();
     await expect(q.getByRole('textbox', { name: 'Name' })).toHaveValue('the Narrows');
-    await expect(q.getByText('Not placed yet')).toBeVisible();
+    await expect(q.getByRole('textbox', { name: 'Coordinates' })).toHaveValue('');
   },
 };
 
@@ -114,7 +117,9 @@ export const AProposal: Story = {
     const q = within(quad(canvasElement));
     await expect(q.getByText('A skater’s proposal')).toBeVisible();
     await expect(q.getByText(/answers all 3 skaters who asked/)).toBeVisible();
-    await expect(q.getByText('43.6468, −72.1787')).toBeVisible();
+    await expect(q.getByRole('textbox', { name: 'Coordinates' })).toHaveValue(
+      '43.64680, -72.17870',
+    );
     await userEvent.click(q.getByRole('button', { name: /Back to landmarks/ }));
     await expect(args.onDiscard).toHaveBeenCalledTimes(1);
     await expect(args.onSave).not.toHaveBeenCalled();

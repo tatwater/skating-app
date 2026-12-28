@@ -4,6 +4,7 @@ import { OPERATOR_PUT_IN_SNAP_MAX_M } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
 
+import { snapWithin } from '../../frame/landing';
 import { type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
 import { heldEngine, useTaskDraft } from '../../frame/taskDraft';
 import { useTabAction } from '../useTabAction';
@@ -204,6 +205,20 @@ export function useAccessTask({
         lots={lots}
         saving={saving}
         onName={(name) => edit((d) => (d.kind === 'link' ? d : { ...d, name }))}
+        onPoint={(p) =>
+          // A put-in's lands on the shore, as a click there would; a lot's is exactly where it says.
+          edit((d) =>
+            d.kind === 'link'
+              ? d
+              : {
+                  ...d,
+                  point:
+                    d.kind === 'putIn' && parent !== null
+                      ? snapWithin(p, parent, OPERATOR_PUT_IN_SNAP_MAX_M)
+                      : p,
+                },
+          )
+        }
         onNoParking={() =>
           // The hike-in checkbox goes with the lot: back to what the put-in has, so a box ticked
           // and then hidden is never what the save sends.

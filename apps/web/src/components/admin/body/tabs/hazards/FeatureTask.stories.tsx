@@ -29,6 +29,7 @@ const meta = {
     onType: fn(),
     onNote: fn(),
     onWay: fn(),
+    onPoint: fn(),
     onRadius: fn(),
     onBand: fn(),
     onPaste: fn(),

@@ -33,6 +33,7 @@ const meta = {
     lots: LOTS,
     saving: false,
     onName: fn(),
+    onPoint: fn(),
     onNoParking: fn(),
     onHikeIn: fn(),
     onSave: fn(),
@@ -69,6 +70,10 @@ export const PlaceAPutIn: Story = {
     await expect(name).toHaveAttribute('maxLength', '60');
     await userEvent.type(name, 'T');
     await expect(args.onName).toHaveBeenCalledWith('T');
+    // Coordinates pasted from another map place it.
+    await userEvent.click(q.getByRole('textbox', { name: 'Coordinates' }));
+    await userEvent.paste('43.6312, -72.1571');
+    await expect(args.onPoint).toHaveBeenCalledWith({ lat: 43.6312, lng: -72.1571 });
     // The task's frame is the mode's ice, as the map's mode bar is.
     const box = must(quad(canvasElement).querySelector<HTMLElement>('[data-slot="access-task"]'));
     await expect(getComputedStyle(box).borderTopStyle).toBe('solid');

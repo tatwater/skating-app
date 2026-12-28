@@ -91,13 +91,19 @@ vi.mock('../../map/useMapToolEngine', () => ({
 }));
 
 import { api } from '@skating/convex/api';
-import { HIKE_IN_ASSERT_M, OPERATOR_PUT_IN_SNAP_MAX_M } from '@skating/core';
+import {
+  HIKE_IN_ASSERT_M,
+  haversineMeters,
+  OPERATOR_PUT_IN_SNAP_MAX_M,
+  snapToEdge,
+} from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
 import { KeysProvider } from '@/lib/keys';
 import { BodyConsoleRoute } from '../../frame/BodyConsoleRoute';
 import { MASCOMA_EXTRAS, MASCOMA_ID, MASCOMA_RECORD } from '../../frame/bodyFixtures';
 import { adminToken } from '../../map/bodyMapPalette';
+import { COORDINATES_BLOCKER } from '../CoordinatesField';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { ListWritersProvider } from '../listWriter';
 
@@ -266,6 +272,68 @@ describe('Access: a put-in placed on the map', () => {
     expect(JSON.stringify(toasts)).toMatch(/too far to snap/);
     expect(task()).toBeVisible();
     expect(mocks.claim).not.toBeNull();
+  });
+});
+
+describe('Access: coordinates pasted from another map', () => {
+  const paste = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.click(within(task()).getByRole('textbox', { name: 'Coordinates' }));
+    await user.paste(text);
+  };
+
+  it('a put-in’s land on the shore, as a click there would, and the save sends that spot', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a put-in/ }));
+    const session = claim().session;
+    const near = { lat: 43.6312, lng: -72.1571 };
+    const shore = snapToEdge(near, MASCOMA_RECORD.polygon as never);
+    await paste(user, `${near.lat}, ${near.lng}`);
+    const e = claim().engine;
+    const point = e.kind === 'point' ? e.point : undefined;
+    if (point === undefined) throw new Error('no point on the map');
+    expect(haversineMeters(point, shore)).toBeLessThan(1);
+    expect(haversineMeters(point, near)).toBeGreaterThan(1);
+    // The same drawing goes on: the mark moves, and can still be dragged.
+    expect(claim()).toMatchObject({ session, step: 'Step 2 of 2' });
+    await user.click(saveButton());
+    await waitFor(() => expect(sent(api.putIns.setOfficial)).toHaveLength(1));
+    expect(sent(api.putIns.setOfficial)[0]?.args).toMatchObject({ coord: point });
+  });
+
+  it('a lot’s stay exactly where they say', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a lot/ }));
+    await paste(user, '43.60929, -72.13765');
+    expect(claim().engine).toMatchObject({ point: LOT_TRAILHEAD.coord });
+  });
+
+  it('what it refuses holds the save, so the dot’s old spot is never what goes out', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a lot/ }));
+    pick(LOT_RAMP.coord);
+    expect(saveButton()).toBeEnabled();
+    const at = within(task()).getByRole('textbox', { name: 'Coordinates' });
+    await user.clear(at);
+    await user.type(at, '43.60929, 72.13765');
+    // Straight to Save with them unread: leaving the field refuses them, and nothing is sent.
+    await user.click(saveButton());
+    expect(saveButton()).toBeDisabled();
+    expect(within(task()).getByText(COORDINATES_BLOCKER)).toBeVisible();
+    expect(sent(api.accessPoints.setOfficialParking)).toEqual([]);
+    await user.click(at);
+    await user.keyboard('{Escape}');
+    expect(saveButton()).toBeEnabled();
+    expect(claim().engine).toMatchObject({ point: LOT_RAMP.coord });
+  });
+
+  it('a link has no spot to paste', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: 'Link a lot' }));
+    expect(within(task()).queryByRole('textbox', { name: 'Coordinates' })).toBeNull();
   });
 });
 

@@ -194,6 +194,13 @@ export function withPoint(draft: FeatureDraft, at: LatLng): FeatureDraft {
   return { ...draft, geometry: { type: 'Point', coordinates: [at.lng, at.lat] } };
 }
 
+/** Where a point stands, or `null` before it is placed (or for any other shape). */
+export function pointOf({ geometry: g }: Pick<FeatureDraft, 'geometry'>): LatLng | null {
+  return g?.type === 'Point'
+    ? { lng: g.coordinates[0] as number, lat: g.coordinates[1] as number }
+    : null;
+}
+
 /** The line or ring engine's change: the traced shape, or nothing once it was removed. */
 export function withTraced(
   draft: FeatureDraft,
