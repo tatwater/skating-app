@@ -180,6 +180,7 @@ const RULES: Readonly<Record<string, Rule>> = {
   },
 
   // ── Console staff (every capability is staff's, D217) ────────────────────────────────────────
+  'accessPoints.ts#setOfficialParking': staff,
   'accessPoints.ts#setPutInAccess': staff,
   'corpusBays.ts#bayToLandmark': staff,
   'corpusBays.ts#foldIntoBay': staff,

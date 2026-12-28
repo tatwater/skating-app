@@ -120,6 +120,7 @@ export function CoordinatesField({
       <FieldLabel>Coordinates</FieldLabel>
       <Input
         data-slot="coordinates-field"
+        aria-label="Coordinates"
         value={typed ?? shown}
         disabled={disabled}
         placeholder="Or paste them from another map"

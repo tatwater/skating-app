@@ -340,7 +340,7 @@ function LotCardOpen({
                 )}
               </span>
             </Field>
-            <div className="grid grid-cols-2 gap-(--space-3)">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-(--space-3)">
               <Field
                 label="Capacity"
                 hint={
