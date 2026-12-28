@@ -8,8 +8,8 @@ import { useSheetSlots } from './sheetSlots';
  * a phone): the same GPX import the *Which lake?* card offers before a lake, so a track can be added
  * at every point of a create — a second Report, after a failed send, after a reload. Not once the
  * Report has a track, not on an edit (an edit's activity is the published one's), and behind the
- * same `gpx-import` flag as the card. A track that disagrees with the author's lake or day is
- * refused, not re-sorted (`trackRefusal`).
+ * same `gpx-import` flag as the card. A track that disagrees with the author's lake or day gets a
+ * Report of its own (`reportForTrack`).
  */
 export function AddTrack({
   report,

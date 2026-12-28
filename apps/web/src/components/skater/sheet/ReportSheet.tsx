@@ -41,6 +41,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
+import { useGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
 import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
@@ -217,6 +218,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const needsWait = grave !== undefined && !saidBefore;
   const sent = postCreateSent(attempt);
   const posting = resend === 'sending' || saving;
+  // Files given to this Post are part of it: it goes once they're in, or refused.
+  const filesOnTheWay = useGpxOnTheWay(post.draftId);
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
@@ -356,6 +359,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, afterSend);
 
   const onPost = async () => {
+    if (filesOnTheWay) return;
     setMessage(null);
     const now = Date.now();
     // A sent Post is not asked the create-only rules again: it may be live (flushPost skips them too).
@@ -624,6 +628,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               sharing={sharing}
               sent={sent}
               posting={posting}
+              waiting={filesOnTheWay}
               offline={offlineCreate}
               message={message}
               onCancel={onDiscard}
@@ -1189,6 +1194,7 @@ export function SheetFoot({
   sharing,
   sent,
   posting,
+  waiting = false,
   offline,
   message,
   onCancel,
@@ -1203,6 +1209,8 @@ export function SheetFoot({
   sharing: boolean;
   sent: boolean;
   posting: boolean;
+  /** Files given to the Post are still on their way: *Post* is busy until they're in. */
+  waiting?: boolean;
   offline: boolean;
   message: string | null;
   onCancel: () => void;
@@ -1245,7 +1253,7 @@ export function SheetFoot({
       variant="primary"
       data-attr="sheet-post"
       className={cn('min-w-35 in-data-phone:flex-1', INK_PRIMARY)}
-      loading={posting}
+      loading={posting || waiting}
       disabled={offline || unchanged}
       onClick={onPost}
     >

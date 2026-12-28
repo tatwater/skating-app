@@ -4,13 +4,14 @@ import { silhouetteRings } from '@skating/core';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 import { toast } from '@/components/kit/toast';
+import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
 import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
-import { trackRefusal } from './GpxImport';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
+import { ownReportWords, postFullWords, reportForTrack } from './trackReport';
 import { WatchConnect, WatchSoon } from './WatchConnect';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
@@ -32,7 +33,7 @@ import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSka
  *
  * *Start* reads the skate whole (`deliveries.skateForSheet`, as the skate door does): one that can't
  * start a report any more says why in a toast; one that can lands on this Report, its lake, times
- * and track, unless the Report's own lake or day disagrees (`trackRefusal`, the GPX import's rule).
+ * and track, or on one of its own when it doesn't fit there (`reportForTrack`, every track's rule).
  */
 export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
   const convex = useConvex();
@@ -84,27 +85,38 @@ export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
         toast({ title: skateRefusal(skate).words, tone: 'warn' });
         return;
       }
-      const report = getSheet()?.reports.find((r) => r.id === reportId);
-      if (report === undefined) return;
       const lake =
         skate.waterBodyId !== undefined && listing.waterBodyName !== null
           ? { waterBodyId: skate.waterBodyId, name: listing.waterBodyName }
           : null;
-      const refused = trackRefusal(
-        report,
-        skateWindow(skate),
-        lake,
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-      );
-      if (refused !== null) {
-        toast({ title: refused, tone: 'warn' });
-        return;
-      }
-      updateSheet((p) => withWatchSkate(p, reportId, skate, listing.waterBodyName));
-      // Stamped only once the Report holds it: a sheet that took no change (a Post on its way out
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const plan = skateWindow(skate);
+      const said: Parameters<typeof toast>[0][] = [];
+      updateSheet((p) => {
+        const on = reportForTrack(
+          p,
+          reportId,
+          { activityId: skate.activityId, plan, lake },
+          {
+            timeZone,
+            now: Date.now(),
+            mint: () => crypto.randomUUID(),
+            expected: isGpxExpected,
+          },
+        );
+        if (typeof on === 'string') {
+          if (on === 'full') said.push({ title: postFullWords('this skate'), tone: 'bad' });
+          return p;
+        }
+        if (on.misfit !== null)
+          said.push({ title: ownReportWords({ misfit: on.misfit, plan, lake }, timeZone) });
+        return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
+      });
+      for (const what of said) toast(what);
+      // Stamped only once a Report holds it: a sheet that took no change (a Post on its way out
       // refuses every edit) opened nothing.
-      const held = getSheet()?.reports.find((r) => r.id === reportId)?.activityId;
-      if (held === skate.activityId) markSkateSheetOpened(convex, skate.activityId);
+      if (getSheet()?.reports.some((r) => r.activityId === skate.activityId))
+        markSkateSheetOpened(convex, skate.activityId);
     } finally {
       setBusyId(null);
     }

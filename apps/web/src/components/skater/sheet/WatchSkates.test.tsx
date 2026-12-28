@@ -608,33 +608,6 @@ describe('WatchSkates (the slot)', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
-  it('leaves a Report whose lake disagrees alone, and says why', async () => {
-    h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [served()]);
-    h.oneShot.set('deliveries:skateForSheet', {
-      state: 'postable',
-      activityId: 'a1',
-      provider: 'garmin',
-      credit: 'Garmin fēnix 8',
-      startTime: at(9, 30),
-      endTime: at(11, 30),
-      waterBodyId: 'mascoma',
-      track: null,
-    });
-    const post = openPostSheet(
-      'body',
-      { waterBodyId: 'crystal', bodyName: 'Crystal Lake' },
-      at(12),
-      () => crypto.randomUUID(),
-    );
-    setSheet(post);
-    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
-    expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
-    expect(h.mutation).not.toHaveBeenCalled();
-  });
-
   const postableA1 = (over: Record<string, unknown> = {}) => ({
     state: 'postable',
     activityId: 'a1',
@@ -645,6 +618,55 @@ describe('WatchSkates (the slot)', () => {
     waterBodyId: 'mascoma',
     track: null,
     ...over,
+  });
+
+  /** The card on a Post's first Report, with one skate to start. */
+  const startOn = async (post: PostSheet) => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    h.oneShot.set('deliveries:skateForSheet', postableA1());
+    setSheet(post);
+    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    return h.toast.mock.calls[0]?.[0];
+  };
+  const onCrystal = () =>
+    openPostSheet('body', { waterBodyId: 'crystal', bodyName: 'Crystal Lake' }, at(12), () =>
+      crypto.randomUUID(),
+    );
+
+  it('gives a skate that doesn’t fit the Report one of its own, leaves that one alone, and says so', async () => {
+    const post = onCrystal();
+    expect(await startOn(post)).toEqual({
+      title: 'That track is on Mascoma Lake, so it has its own report.',
+    });
+    expect(getSheet()?.reports[0]).toEqual(post.reports[0]);
+    expect(getSheet()?.reports[1]).toMatchObject({ activityId: 'a1', bodyName: 'Mascoma Lake' });
+    expect(h.mutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives one started on a Report that has its track one of its own', async () => {
+    const post = blank();
+    const had = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'gpx' };
+    expect(await startOn({ ...post, reports: [had] })).toEqual({
+      title: 'That track has its own report, for Mascoma Lake.',
+    });
+    expect(getSheet()?.reports.map((r) => r.activityId)).toEqual(['gpx', 'a1']);
+  });
+
+  it('says so when the Post can’t take another report, and stamps nothing', async () => {
+    const post = onCrystal();
+    const reports = Array.from({ length: 10 }, (_, i) => ({
+      ...(post.reports[0] as PostSheet['reports'][number]),
+      id: `r${i}`,
+    }));
+    expect(await startOn({ ...post, reports })).toEqual({
+      title: "A post can carry at most 10 reports, so this skate wasn't added.",
+      tone: 'bad',
+    });
+    expect(getSheet()?.reports).toHaveLength(10);
+    expect(h.mutation).not.toHaveBeenCalled();
   });
 
   it('puts a skate whose lake can’t be named on the Report without a lake, for the person to pick', async () => {

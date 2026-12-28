@@ -19,6 +19,7 @@ import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { endGpxRun, type GpxRun, resetGpxRunsForTests, startGpxRun } from '@/lib/gpxRuns';
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import {
   getSheet,
@@ -612,6 +613,37 @@ describe('posting (5.23–5.27)', () => {
     expect(refused?.[1]).toEqual({ missing_count: expect.any(Number) });
     expect(screen.getAllByText('Needed').length).toBeGreaterThan(0);
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
+  });
+
+  it('is busy while a file given to the Post is on its way, and comes back once it’s in or refused', async () => {
+    resetGpxRunsForTests();
+    setSheet(withLake(openSheet()));
+    const { draftId, reports } = getSheet() as PostSheet;
+    render(<Connected />);
+    const button = () => screen.getByRole('button', { name: 'Post' });
+    const runs = ['a.gpx', 'b.gpx'].map((name) => {
+      let run: GpxRun | null = null;
+      act(() => {
+        run = startGpxRun(draftId, reports[0]?.id as string, new File([''], name));
+      });
+      return run as unknown as GpxRun;
+    });
+    expect(button()).toHaveAttribute('aria-busy', 'true');
+    button().focus();
+    fireEvent.click(button());
+    fireEvent.keyDown(button(), { key: 'Enter' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    act(() => endGpxRun(runs[0] as GpxRun));
+    expect(button()).toHaveAttribute('aria-busy', 'true');
+    act(() => endGpxRun(runs[1] as GpxRun));
+    expect(button()).not.toHaveAttribute('aria-busy');
+    fireEvent.click(button());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    // A file for another draft holds nothing here.
+    act(() => void startGpxRun('another', 'r', new File([''], 'c.gpx')));
+    expect(button()).not.toHaveAttribute('aria-busy');
+    resetGpxRunsForTests();
   });
 
   describe('where a refused Post goes', () => {

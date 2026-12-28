@@ -1,27 +1,15 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * The GPX files being read, and the Report each is for. Kept outside the control they were given to,
- * which comes and goes while a file is read: another lake's tab opened, this Report's own lake
- * picked, the map's key put away.
- *
- * One file, one Report. Which one is settled once the file is known to be a track, in the order the
- * files were given: the control's Report if it's still free, else one of its own in the same Post.
- * That one is only made once the track is in (`landTrack`), so a refused file leaves no empty Report
- * behind.
+ * The GPX files on their way to a Report: being read, sent, or waiting their turn. Kept outside the
+ * control they were given to, which comes and goes meanwhile: another lake's tab opened, this Report's
+ * own lake picked, the map's key put away. The Post waits for all of them (`useGpxOnTheWay`).
  */
 export interface GpxRun {
   draftId: string;
   file: File;
   /** The Report whose control took the file. */
   givenTo: string;
-  /** The activity that Report had then. With another on it since, it isn't free. */
-  had: string | undefined;
-  /** The Report the track goes on, once that's settled: `givenTo`, or the id the new one will have. */
-  reportId: string;
-  settled: boolean;
-  /** The Report is still to be made. */
-  makes: boolean;
   /** Another file has been read beside it, so what is said of it names the file. */
   named: boolean;
 }
@@ -29,74 +17,67 @@ export interface GpxRun {
 const running = new Set<GpxRun>();
 const listeners = new Set<() => void>();
 const emit = () => {
-  for (const listener of listeners) listener();
+  for (const listener of [...listeners]) listener();
 };
 
-/** A file given to a Report. `null` for the very file already being read for it: it's one skate. */
-export function startGpxRun(
-  draftId: string,
-  { id: givenTo, activityId: had }: { id: string; activityId?: string },
-  file: File,
-): GpxRun | null {
+/** A file given to a Report. `null` for the very file already on its way to it: it's one skate. */
+export function startGpxRun(draftId: string, givenTo: string, file: File): GpxRun | null {
   if ([...running].some((r) => r.givenTo === givenTo && isSameFile(r.file, file))) return null;
-  const run: GpxRun = {
-    draftId,
-    file,
-    givenTo,
-    had,
-    reportId: givenTo,
-    settled: false,
-    makes: false,
-    named: running.size > 0,
-  };
+  const run: GpxRun = { draftId, file, givenTo, named: running.size > 0 };
   for (const other of running) other.named = true;
   running.add(run);
   emit();
   return run;
 }
 
-/** Settle where a track goes. `free`: the control's Report can still take it, as far as the Post says. */
-export function settleGpxRun(run: GpxRun, free: boolean, mint: () => string): void {
-  run.makes =
-    !free || [...running].some((r) => r !== run && r.settled && r.reportId === run.givenTo);
-  if (run.makes) run.reportId = mint();
-  run.settled = true;
-  emit();
+export function endGpxRun(run: GpxRun): void {
+  if (running.delete(run)) emit();
 }
 
-export function endGpxRun(run: GpxRun): void {
-  running.delete(run);
-  emit();
-}
+const isSameFile = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
 const turns = new Map<string, Promise<void>>();
 
-/**
- * Run once everything handed here for the same Report has: its files are settled in the order they
- * were given. One that never finishes reading holds up no other Report's.
- */
+/** Run once everything handed here for the same Report has: its files are taken in the order given. */
 export function inGpxTurn(givenTo: string, work: () => Promise<void>): Promise<void> {
   const turn = (turns.get(givenTo) ?? Promise.resolve()).then(work, work);
   turns.set(givenTo, turn);
   return turn;
 }
 
-/** How many Reports this Post will gain from the tracks on their way to it. */
-export const gpxReportsToCome = (draftId: string) =>
-  [...running].filter((r) => r.makes && r.draftId === draftId).length;
+/** Whether a file is on its way to this Report. */
+export const isGpxExpected = (reportId: string) => [...running].some((r) => r.givenTo === reportId);
 
-const isSameFile = (a: File, b: File) =>
-  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+const isGpxOnTheWay = (draftId: string) => [...running].some((r) => r.draftId === draftId);
 
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
 
-/** Whether a file is being read for this Report. */
+/** `isGpxExpected`, kept up to date. */
 export function useGpxReading(reportId: string): boolean {
-  const read = () => [...running].some((r) => r.reportId === reportId);
+  const read = () => isGpxExpected(reportId);
   return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Whether any file given to this Post is still on its way, and so *Post* waits. */
+export function useGpxOnTheWay(draftId: string): boolean {
+  const read = () => isGpxOnTheWay(draftId);
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Resolves once no file given to this Post is on its way; `null` when none is. */
+export function gpxIn(draftId: string): Promise<void> | null {
+  if (!isGpxOnTheWay(draftId)) return null;
+  return new Promise((resolve) => {
+    const stop = subscribe(() => {
+      if (isGpxOnTheWay(draftId)) return;
+      stop();
+      resolve();
+    });
+  });
 }
 
 export function resetGpxRunsForTests(): void {
