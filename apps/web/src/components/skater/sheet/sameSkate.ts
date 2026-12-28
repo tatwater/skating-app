@@ -1,4 +1,7 @@
+import { api } from '@skating/convex/api';
+import type { Id } from '@skating/convex/dataModel';
 import { activitiesMatch, type PostSheet } from '@skating/core';
+import type { ConvexReactClient } from 'convex/react';
 import { accountScoped } from '@/lib/accountScoped';
 import { sheetTracks } from '@/lib/sheetTracks';
 
@@ -35,9 +38,22 @@ function skateOf(activityId: string): OwnSkate | undefined {
   return { activityId, startTime: first.timestamp, endTime: last.timestamp };
 }
 
-/** Whether the Post holds a skate nothing here says the time of, so the server has to. */
-export const holdsUnknownSkate = (post: PostSheet): boolean =>
-  post.reports.some((r) => r.activityId !== undefined && skateOf(r.activityId) === undefined);
+/**
+ * Ask the server about the skates on the Post that nothing here says the time of: a draft can come
+ * back without its tracks. A read that fails leaves them unknown, and so no copy of anything.
+ */
+export async function learnSkatesOn(
+  convex: Pick<ConvexReactClient, 'query'>,
+  post: PostSheet | null | undefined,
+): Promise<void> {
+  const activityIds = (post?.reports ?? []).flatMap(({ activityId }) =>
+    activityId === undefined || skateOf(activityId) !== undefined
+      ? []
+      : [activityId as Id<'gpsActivities'>],
+  );
+  if (activityIds.length === 0) return;
+  await convex.query(api.gpsActivities.mineByIds, { activityIds }).then(hearOfSkates, () => {});
+}
 
 /**
  * Whether this skate is on the Post already, from this source or another: the same file, a watch's

@@ -22,7 +22,6 @@
 
 import {
   ACTIVITY_DEDUP_START_WINDOW_MS,
-  ACTIVITY_PROVIDERS,
   activitiesMatch,
   archiveSeasonAt,
   cleanDeviceModel,
@@ -35,7 +34,6 @@ import {
   deviceCredit,
   freshnessRefusal,
   heldSkateState,
-  isAccountBoundTrackProvider,
   isMinor,
   isWatchMaker,
   NOTIFICATIONS_INVITE_JOB,
@@ -600,12 +598,12 @@ export interface WatchSkateView {
 }
 
 /**
- * The most copies one read looks through, over all the skates it lists. Each is up to ~250 KB, like
- * the list's own `MINE_READ`, and the two together stay inside a query's read limit.
+ * The most tracks read for {@link reportedCopies}. Each is up to ~250 KB, like the list's own
+ * `MINE_READ`, and the two together stay inside a query's read limit.
  */
 const COPIES_READ = 20;
-/** Where a copy that didn't come from a watch maker can be from. */
-const OTHER_PROVIDERS = ACTIVITY_PROVIDERS.filter((p) => !isAccountBoundTrackProvider(p));
+/** The most of the person's reports it looks through for them: far past what a week holds. */
+const REPORTS_READ = 100;
 
 /**
  * **The report each of these skates is on by another copy of it**: the file or the phone's recording
@@ -613,44 +611,43 @@ const OTHER_PROVIDERS = ACTIVITY_PROVIDERS.filter((p) => !isAccountBoundTrackPro
  * nobody has been asked about, so a watch skate they were invited to and then posted from a file
  * would otherwise be offered until it's too old. Reads only: which copy the report shows is as it was.
  *
- * `held` are the person's watch skates when a caller has them in hand: only the other copies are read
- * then, by their start (`by_user_provider_start`), and never those again.
+ * Asked of the person's reports, newest first and none from before the skates, so a copy on no report
+ * is never read. `held` are tracks the caller has in hand, never read again.
  */
 async function reportedCopies(
   ctx: QueryCtx,
+  userId: Id<'profiles'>,
   skates: readonly Doc<'gpsActivities'>[],
-  held?: readonly Doc<'gpsActivities'>[],
+  held: readonly Doc<'gpsActivities'>[],
 ): Promise<Map<Id<'gpsActivities'>, Id<'reports'>>> {
-  const reports = new Map<Id<'gpsActivities'>, Id<'reports'>>();
+  const on = new Map<Id<'gpsActivities'>, Id<'reports'>>();
+  if (skates.length === 0) return on;
+  const since = Math.min(...skates.map((s) => s.startTime)) - ACTIVITY_DEDUP_START_WINDOW_MS;
+  const reports = await ctx.db
+    .query('reports')
+    .withIndex('by_author', (q) => q.eq('authorId', userId).gte('_creationTime', since))
+    .order('desc')
+    .take(REPORTS_READ);
+  const inHand = new Map(held.map((row) => [row._id, row]));
   let left = COPIES_READ;
-  for (const skate of skates) {
-    const copies = [...(held ?? [])];
-    for (const provider of held === undefined ? ACTIVITY_PROVIDERS : OTHER_PROVIDERS) {
+  for (const report of reports) {
+    // One its author deleted keeps its track till it's erased, and they may be posting it again.
+    if (report.activityId === undefined || report.authorDeletedAt !== undefined) continue;
+    let copy = inHand.get(report.activityId) ?? null;
+    if (copy === null) {
       if (left <= 0) break;
-      const near = await ctx.db
-        .query('gpsActivities')
-        .withIndex('by_user_provider_start', (q) =>
-          q
-            .eq('userId', skate.userId)
-            .eq('provider', provider)
-            .gte('startTime', skate.startTime - ACTIVITY_DEDUP_START_WINDOW_MS)
-            .lte('startTime', skate.startTime + ACTIVITY_DEDUP_START_WINDOW_MS),
-        )
-        .take(left);
-      left -= near.length;
-      copies.push(...near);
+      left -= 1;
+      copy = await ctx.db.get(report.activityId);
     }
-    for (const copy of copies) {
-      if (copy.linkedReportId === undefined) continue;
-      if (!activitiesMatch(toDedupActivity(skate), toDedupActivity(copy))) continue;
-      // One its author deleted keeps its link till it's erased, and they may be posting it again.
-      const report = await ctx.db.get(copy.linkedReportId);
-      if (report === null || report.authorDeletedAt !== undefined) continue;
-      reports.set(skate._id, report._id);
-      break;
+    if (copy === null) continue;
+    for (const skate of skates) {
+      if (on.has(skate._id)) continue;
+      if (activitiesMatch(toDedupActivity(skate), toDedupActivity(copy))) {
+        on.set(skate._id, report._id);
+      }
     }
   }
-  return reports;
+  return on;
 }
 
 /**
@@ -686,6 +683,7 @@ export const myWatchSkates = query({
     );
     const byCopy = await reportedCopies(
       ctx,
+      profile._id,
       listed.filter((row) => row.linkedReportId === undefined),
       rows,
     );
@@ -767,7 +765,7 @@ export const skateForSheet = query({
     const held = heldSkateState(row, now);
     if (held === 'expired') return { state: 'gone' };
     if (held === 'tooOld') return { state: 'tooOld' };
-    const byCopy = (await reportedCopies(ctx, [row])).get(row._id);
+    const byCopy = (await reportedCopies(ctx, profile._id, [row], [row])).get(row._id);
     if (byCopy !== undefined) return { state: 'posted', reportId: byCopy };
     const times =
       row.path?.type === 'LineString'

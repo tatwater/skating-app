@@ -32,7 +32,7 @@ import {
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
-import { hearOfSkates, isOnPost, type OwnSkate } from './sameSkate';
+import { hearOfSkates, isOnPost, learnSkatesOn, type OwnSkate } from './sameSkate';
 import { setReportBody } from './sheetModel';
 import type { GpxImportSlotProps } from './sheetSlots';
 import {
@@ -207,6 +207,11 @@ export function GpxImport({
     const owner = getSheetOwner();
     // Signed out meanwhile: it's not for whoever is here now.
     const here = () => getSheetOwner() === owner;
+    /** The draft, on screen or where it waits under an edit. */
+    const draft = () => {
+      const open = getSheet();
+      return open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
+    };
     /** Landed, or refused: each file is one or the other, once. */
     const answered = new Set<GpxRun>();
     const refuse = (run: GpxRun, { refused, tone, again = false }: Refusal) => {
@@ -244,7 +249,7 @@ export function GpxImport({
     const sending = stallClock(GPX_SEND_MS);
     const send = async ({ run, plan }: { run: GpxRun; plan: GpxPlan }) => {
       try {
-        const track = await sending(takeIn(plan));
+        const track = await sending(takeIn(plan, draft));
         if (track !== 'late') return { run, plan, track };
         refuse(run, unsent(null));
       } catch (e) {
@@ -300,8 +305,7 @@ export function GpxImport({
       let left = (await Promise.all(reads)).filter((r) => r !== null);
       const elsewhere: TrackElsewhere[] = [];
       while (left.length > 0) {
-        const open = getSheet();
-        const post = open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
+        const post = draft();
         const gone = post?.draftId !== draftId || !post.reports.some((r) => r.id === reportId);
         // No more sent at once than the Post could take, so none that surely has no place is taken in.
         const room = gone || !here() ? 0 : roomForTracks(post, reportId);
@@ -339,7 +343,7 @@ export function GpxImport({
   };
 
   /** Sent to the server, which resolves the lake, or refuses it in its own words. */
-  const takeIn = async (plan: GpxPlan): Promise<TakenIn> => {
+  const takeIn = async (plan: GpxPlan, draft: () => PostSheet | undefined): Promise<TakenIn> => {
     const activityId = await ingest({
       idempotencyKey: plan.idempotencyKey,
       provider: 'gpx',
@@ -361,6 +365,7 @@ export function GpxImport({
       waterBodyIds: row?.waterBodyIds,
     };
     hearOfSkates([...mine, skate]);
+    await learnSkatesOn(convex, draft());
     return {
       activityId,
       plan,

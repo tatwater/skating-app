@@ -841,6 +841,29 @@ describe('the owner’s reads', () => {
     expect((await t.run((ctx) => ctx.db.get(file)))?.linkedReportId).toBe(reportId);
   });
 
+  test('one report’s file answers for every watch’s copy, however many files are on none', async () => {
+    const w = await world();
+    const { t, user } = w;
+    // Two devices saw it, and a file of each of twenty-five others' times is on no report.
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 + 4 * 60_000 }));
+    await deliver(t, user.id, line(20, { start: T0 - 3 * HOUR }));
+    for (let k = 0; k < 25; k++) {
+      await postFromFile(w, { start: T0 + k * 1000, key: `gpx:n${k}:1:2:20`, posted: false });
+    }
+    const { reportId } = await postFromFile(w, { start: T0 + 60_000 });
+    expect(
+      (await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => [
+        s.startTime,
+        s.linkedReportId,
+      ]),
+    ).toEqual([
+      [T0 - 3 * HOUR, undefined],
+      [T0 + 4 * 60_000, reportId],
+      [T0, reportId],
+    ]);
+  });
+
   test('is offered again once they delete the report posted from the file', async () => {
     const w = await world();
     const { t, user } = w;
@@ -1011,24 +1034,36 @@ describe('what the review found', () => {
     expect(await timesRows(t)).toEqual([]);
   });
 
-  test('the list stays inside the read limit with full tracks and as many full copies of them', async () => {
+  test('the list stays inside the read limit with full tracks, and a report on a full copy of each', async () => {
     const { t, user, bodyId } = await world();
     // As many as it lists.
     await fullTracksInOneWindow(t, user.id, bodyId, 30);
     const [full] = await activities(t);
     if (!full) throw new Error('a track');
     const { _id, _creationTime, deviceModel, ...copy } = full;
-    for (let k = 0; k < 24; k++) {
-      await t.run((ctx) =>
-        ctx.db.insert('gpsActivities', {
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      skateEndTime: Date.now() - 60_000,
+    });
+    // More than it reads, the one that is a copy of them all among the last it does.
+    for (let k = 0; k < 30; k++) {
+      await t.run(async (ctx) => {
+        const report = await ctx.db.get(reportId);
+        if (!report) throw new Error('a report');
+        const { _id: _r, _creationTime: _c, ...another } = report;
+        const activityId = await ctx.db.insert('gpsActivities', {
           ...copy,
           provider: 'gpx',
           providerActivityId: `gpx:full-${k}`,
-          startTime: T0 + k * 20_000,
-        }),
-      );
+          startTime: T0 + (k === 12 ? 0 : 2 * HOUR),
+        });
+        await ctx.db.insert('reports', { ...another, activityId });
+      });
     }
-    expect(await user.as.query(api.deliveries.myWatchSkates, {})).toHaveLength(30);
+    const list = await user.as.query(api.deliveries.myWatchSkates, {});
+    expect(list).toHaveLength(30);
+    expect(new Set(list.map((s) => s.state))).toEqual(new Set(['reported']));
   });
 
   test('a skate that ended more than seven days ago is never kept', async () => {

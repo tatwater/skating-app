@@ -15,7 +15,7 @@ import { useSheetTracks } from '@/lib/sheetTracks';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
-import { hearOfSkates, holdsUnknownSkate, isOnPost } from './sameSkate';
+import { hearOfSkates, isOnPost, learnSkatesOn } from './sameSkate';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
 import { ALREADY_WORDS, ownReportWords, postFullWords, reportForTrack } from './trackReport';
@@ -82,9 +82,7 @@ function useWatchSkates(
     try {
       const [skate] = await Promise.all([
         readSkate(convex, listing.activityId),
-        post !== null && holdsUnknownSkate(post)
-          ? convex.query(api.gpsActivities.listMine, {}).then(hearOfSkates, () => {})
-          : null,
+        learnSkatesOn(convex, post),
       ]);
       // Signed out meanwhile: it's not for whoever is here now.
       if (draftId === undefined || getSheetOwner() !== owner) return false;

@@ -628,13 +628,16 @@ function slowServer() {
       ),
   );
   fakes.mutations.set('gpsActivities:ingestTrack', ingest);
-  // The author's own activities, as `listMine` has them: what it has taken in.
-  h.convexQuery.mockImplementation(async () => [...took]);
+  // The author's own activities: what it has taken in lately (`listMine`), and any they ask for by id.
+  const older: Sent[] = [];
+  h.convexQuery.mockImplementation(async (_ref: unknown, args: object) =>
+    'activityIds' in args ? older : [...took],
+  );
   return {
     ingest,
-    /** One it has already, from a watch say. */
+    /** One it has already, from a watch say, too long ago for the author's newest few. */
     has: (activityId: string, startTime: number, endTime: number) =>
-      void took.push({ activityId, startTime, endTime }),
+      void older.push({ activityId, startTime, endTime } as Sent),
     asked: async (n: number) => {
       await waitFor(() => expect(asked).toHaveLength(n));
     },

@@ -114,7 +114,7 @@ beforeEach(() => {
   h.auth = { isLoading: false, isAuthenticated: true };
   h.answers.clear();
   h.oneShot.clear();
-  h.oneShot.set('gpsActivities:listMine', []);
+  h.oneShot.set('gpsActivities:mineByIds', []);
   h.mutation.mockClear();
   h.begin.mockReset();
   h.toast.mockReset();
@@ -714,7 +714,7 @@ describe('WatchSkates (the slot)', () => {
     const post = blank();
     const has = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'file' };
     const file = { activityId: 'file', startTime: at(9, 34), endTime: at(11, 25) };
-    h.oneShot.set('gpsActivities:listMine', [file]);
+    h.oneShot.set('gpsActivities:mineByIds', [file]);
     expect(await startOn({ ...post, reports: [has] })).toEqual({
       title: 'That track is already on this post.',
       tone: 'warn',

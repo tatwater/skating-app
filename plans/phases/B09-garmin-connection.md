@@ -1427,8 +1427,8 @@ from *Quick start* as well.
 **Since: a skate posted from its file isn't offered again** (2026-12-28, D511). The dedup (§4.4) runs only for
 a copy nobody has been asked about yet. A watch skate its owner was invited to, and then posted from their own
 file of it, kept being offered for the rest of its seven days. `deliveries.myWatchSkates` now lists it as
-reported, on that report, and `skateForSheet` answers that it's posted: the owner's other copies are read by
-start time, twenty at most for a list (`reportedCopies`). Nothing is written, and which copy the report shows
+reported, on that report, and `skateForSheet` answers that it's posted: the tracks of the owner's reports since
+then are compared with it (`reportedCopies`). A report its author deleted doesn't count. Nothing is written, and which copy the report shows
 doesn't change. What the read found about the dedup itself, left as it is:
 
 - **The watch's copy never takes a report over from a file.** An account-bound copy can't take the link (D485),
