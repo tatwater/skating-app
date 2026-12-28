@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetAccountScoped } from '@/lib/accountScoped';
 import {
   bindSheetOwner,
   getSheet,
@@ -113,12 +114,14 @@ beforeEach(() => {
   h.auth = { isLoading: false, isAuthenticated: true };
   h.answers.clear();
   h.oneShot.clear();
+  h.oneShot.set('gpsActivities:listMine', []);
   h.mutation.mockClear();
   h.begin.mockReset();
   h.toast.mockReset();
   installFakeStore();
   reloadPage('user_1');
   resetSheetTracksForTests();
+  forgetAccountScoped();
 });
 
 describe('skateWhen', () => {
@@ -705,6 +708,18 @@ describe('WatchSkates (the slot)', () => {
     ]);
     expect(getSheet()?.reports.map((r) => r.activityId)).toEqual(['file']);
     expect(h.mutation).not.toHaveBeenCalled();
+  });
+
+  it('asks the server about a track on the Post that nothing here says the time of', async () => {
+    const post = blank();
+    const has = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'file' };
+    const file = { activityId: 'file', startTime: at(9, 34), endTime: at(11, 25) };
+    h.oneShot.set('gpsActivities:listMine', [file]);
+    expect(await startOn({ ...post, reports: [has] })).toEqual({
+      title: 'That track is already on this post.',
+      tone: 'warn',
+    });
+    expect(getSheet()?.reports.map((r) => r.activityId)).toEqual(['file']);
   });
 
   it('marks a skate this Post has, by its file or its own id, its lake still to be picked', () => {

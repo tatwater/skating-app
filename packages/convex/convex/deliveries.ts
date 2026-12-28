@@ -640,12 +640,15 @@ async function reportedCopies(
       left -= near.length;
       copies.push(...near);
     }
-    const on = copies.find(
-      (c) =>
-        c.linkedReportId !== undefined &&
-        activitiesMatch(toDedupActivity(skate), toDedupActivity(c)),
-    )?.linkedReportId;
-    if (on !== undefined) reports.set(skate._id, on);
+    for (const copy of copies) {
+      if (copy.linkedReportId === undefined) continue;
+      if (!activitiesMatch(toDedupActivity(skate), toDedupActivity(copy))) continue;
+      // One its author deleted keeps its link till it's erased, and they may be posting it again.
+      const report = await ctx.db.get(copy.linkedReportId);
+      if (report === null || report.authorDeletedAt !== undefined) continue;
+      reports.set(skate._id, report._id);
+      break;
+    }
   }
   return reports;
 }
@@ -653,7 +656,8 @@ async function reportedCopies(
 /**
  * **The signed-in person's watch skates** for *New report* (B09 §7.3): the ones that can still be
  * posted (ended within 7 days), newest first with dismissed ones at the bottom, then the ones
- * reported within the 14 days, from this copy or another of the same skate. A skate past its posting window isn't listed, though it is kept until
+ * reported within the 14 days. One reported from another copy of it is among those only while it could
+ * still be posted itself. A skate past its posting window isn't listed, though it is kept until
  * its 14 days end. Owner-only by construction.
  */
 export const myWatchSkates = query({
@@ -685,13 +689,22 @@ export const myWatchSkates = query({
       listed.filter((row) => row.linkedReportId === undefined),
       rows,
     );
+    // Each lake is read once: a big one's document is most of a megabyte.
+    const names = new Map<Id<'waterBodies'>, string | null>();
+    const lakeName = async (id: Id<'waterBodies'> | undefined): Promise<string | null> => {
+      if (id === undefined) return null;
+      const known = names.get(id);
+      if (known !== undefined) return known;
+      const name = (await ctx.db.get(id))?.name ?? null;
+      names.set(id, name);
+      return name;
+    };
     const postable: WatchSkateView[] = [];
     const reported: WatchSkateView[] = [];
     for (const row of listed) {
       if (!isWatchMaker(row.provider)) continue;
       const reportId = row.linkedReportId ?? byCopy.get(row._id);
       const linked = reportId !== undefined;
-      const body = row.waterBodyId ? await ctx.db.get(row.waterBodyId) : null;
       const view: WatchSkateView = {
         activityId: row._id,
         provider: row.provider,
@@ -701,7 +714,7 @@ export const myWatchSkates = query({
         ...(row.elapsedSeconds !== undefined ? { elapsedSeconds: row.elapsedSeconds } : {}),
         ...(row.waterBodyId !== undefined ? { waterBodyId: row.waterBodyId } : {}),
         ...(row.waterBodyIds !== undefined ? { waterBodyIds: row.waterBodyIds } : {}),
-        waterBodyName: body?.name ?? null,
+        waterBodyName: await lakeName(row.waterBodyId),
         path:
           row.path?.type === 'LineString'
             ? thinForList(row.path as LineString, LIST_PATH_POINTS)

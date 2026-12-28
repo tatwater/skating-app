@@ -19,7 +19,10 @@ const heardOf = new Map<string, OwnSkate>();
 accountScoped(() => heardOf.clear());
 
 export function hearOfSkates(skates: readonly OwnSkate[]): void {
-  for (const skate of skates) heardOf.set(skate.activityId, skate);
+  // Only what telling them apart takes: a row off the server has its whole track with it.
+  for (const { activityId, startTime, endTime, waterBodyId, waterBodyIds } of skates) {
+    heardOf.set(activityId, { activityId, startTime, endTime, waterBodyId, waterBodyIds });
+  }
 }
 
 /** One on a draft restored since is known by its track's times, which came back with it. */
@@ -31,6 +34,10 @@ function skateOf(activityId: string): OwnSkate | undefined {
   if (first === undefined || last === undefined) return undefined;
   return { activityId, startTime: first.timestamp, endTime: last.timestamp };
 }
+
+/** Whether the Post holds a skate nothing here says the time of, so the server has to. */
+export const holdsUnknownSkate = (post: PostSheet): boolean =>
+  post.reports.some((r) => r.activityId !== undefined && skateOf(r.activityId) === undefined);
 
 /**
  * Whether this skate is on the Post already, from this source or another: the same file, a watch's

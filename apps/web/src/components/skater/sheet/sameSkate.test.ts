@@ -2,7 +2,7 @@ import { openPostSheet, type PostSheet } from '@skating/core';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { recordSheetTrack, resetSheetTracksForTests } from '@/lib/sheetTracks';
-import { hearOfSkates, isOnPost, type OwnSkate } from './sameSkate';
+import { hearOfSkates, holdsUnknownSkate, isOnPost, type OwnSkate } from './sameSkate';
 
 const T0 = Date.UTC(2026, 0, 15, 14);
 const MIN = 60_000;
@@ -71,11 +71,14 @@ describe('whether a skate is on the Post already (`isOnPost`)', () => {
 
   it('knows a restored draft’s by its track’s times, and forgets with the person', () => {
     expect(isOnPost(holding('file'), skate())).toBe(false);
+    expect(holdsUnknownSkate(holding('file'))).toBe(true);
+    expect(holdsUnknownSkate(holding())).toBe(false);
     recordSheetTrack('file', [
       { lat: 43, lng: -72, t: T0 + 4 * MIN },
       { lat: 43.1, lng: -72, t: T0 + 55 * MIN },
     ]);
     expect(isOnPost(holding('file'), skate())).toBe(true);
+    expect(holdsUnknownSkate(holding('file'))).toBe(false);
     resetSheetTracksForTests();
     hearOfSkates([file()]);
     expect(isOnPost(holding('file'), skate())).toBe(true);

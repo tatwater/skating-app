@@ -15,7 +15,7 @@ import { useSheetTracks } from '@/lib/sheetTracks';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
-import { hearOfSkates, isOnPost } from './sameSkate';
+import { hearOfSkates, holdsUnknownSkate, isOnPost } from './sameSkate';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
 import { ALREADY_WORDS, ownReportWords, postFullWords, reportForTrack } from './trackReport';
@@ -80,7 +80,12 @@ function useWatchSkates(
     const owner = getSheetOwner();
     const draftId = getSheet()?.draftId;
     try {
-      const skate = await readSkate(convex, listing.activityId);
+      const [skate] = await Promise.all([
+        readSkate(convex, listing.activityId),
+        post !== null && holdsUnknownSkate(post)
+          ? convex.query(api.gpsActivities.listMine, {}).then(hearOfSkates, () => {})
+          : null,
+      ]);
       // Signed out meanwhile: it's not for whoever is here now.
       if (draftId === undefined || getSheetOwner() !== owner) return false;
       if (skate.state === 'failed') {

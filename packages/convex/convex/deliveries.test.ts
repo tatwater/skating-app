@@ -841,6 +841,24 @@ describe('the owner’s reads', () => {
     expect((await t.run((ctx) => ctx.db.get(file)))?.linkedReportId).toBe(reportId);
   });
 
+  test('is offered again once they delete the report posted from the file', async () => {
+    const w = await world();
+    const { t, user } = w;
+    await deliver(t, user.id, line(20));
+    const { reportId } = await postFromFile(w);
+    const state = async () =>
+      (await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => s.state);
+    expect(await state()).toEqual(['reported']);
+    await user.as.mutation(api.reports.remove, { reportId: reportId as Id<'reports'> });
+    expect(await state()).toEqual(['postable']);
+    const watch = (await activities(t)).find((r) => r.provider === 'garmin');
+    expect(
+      await user.as.query(api.deliveries.skateForSheet, {
+        activityId: watch?._id as Id<'gpsActivities'>,
+      }),
+    ).toMatchObject({ state: 'postable' });
+  });
+
   test('someone else’s report, another skate’s, or a file on no report says nothing of this one', async () => {
     const w = await world();
     const { t, user } = w;
@@ -931,7 +949,12 @@ describe('what the review found', () => {
    * time per point, all starting within the dedup's ten minutes: each delete then reads the most
    * rows around it (B09 §20). A pass of ten read past the 16 MiB limit here.
    */
-  async function fullTracksInOneWindow(t: T, userId: Id<'profiles'>, bodyId: Id<'waterBodies'>) {
+  async function fullTracksInOneWindow(
+    t: T,
+    userId: Id<'profiles'>,
+    bodyId: Id<'waterBodies'>,
+    count = 14,
+  ) {
     const n = 8192;
     const coordinates = Array.from({ length: n }, (_, i) => [
       0.2 + (0.6 * i) / (n - 1) + Math.sin(i) * 1.234567e-5,
@@ -939,7 +962,7 @@ describe('what the review found', () => {
       29.123456789012 + Math.sin(i / 7),
     ]);
     const times = Array.from({ length: n }, (_, i) => T0 + i * 250);
-    for (let k = 0; k < 14; k++) {
+    for (let k = 0; k < count; k++) {
       await t.run(async (ctx) => {
         const activityId = await ctx.db.insert('gpsActivities', {
           userId,
@@ -990,7 +1013,8 @@ describe('what the review found', () => {
 
   test('the list stays inside the read limit with full tracks and as many full copies of them', async () => {
     const { t, user, bodyId } = await world();
-    await fullTracksInOneWindow(t, user.id, bodyId);
+    // As many as it lists.
+    await fullTracksInOneWindow(t, user.id, bodyId, 30);
     const [full] = await activities(t);
     if (!full) throw new Error('a track');
     const { _id, _creationTime, deviceModel, ...copy } = full;
@@ -1004,7 +1028,7 @@ describe('what the review found', () => {
         }),
       );
     }
-    expect(await user.as.query(api.deliveries.myWatchSkates, {})).toHaveLength(14);
+    expect(await user.as.query(api.deliveries.myWatchSkates, {})).toHaveLength(30);
   });
 
   test('a skate that ended more than seven days ago is never kept', async () => {
