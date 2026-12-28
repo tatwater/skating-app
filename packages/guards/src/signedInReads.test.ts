@@ -90,12 +90,6 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'bounties.ts#answeredByMyReport': {
     own: 'A count for the report’s own author: 0 for anyone else.',
   },
-  'deliveries.ts#myWatchSkates': {
-    own: 'The caller’s own watch skates and which own report has each: empty without a profile.',
-  },
-  'deliveries.ts#skateForSheet': {
-    own: 'The caller’s own skate and own report’s id: "gone" without a profile.',
-  },
   'groupShares.ts#forPost': { own: 'The post’s share, for its author: null without a profile.' },
   'dataExport.ts#myExports': { own: 'The caller’s own exports: empty without a profile.' },
   'notifications.ts#list': { own: 'The caller’s own inbox: empty without a profile.' },

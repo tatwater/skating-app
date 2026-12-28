@@ -885,11 +885,12 @@ describe('the owner’s reads', () => {
           startTime,
           endTime: startTime + 19 * 60_000,
         });
-        await ctx.db.insert('reports', {
+        const its = await ctx.db.insert('reports', {
           ...another,
           activityId,
           skateEndTime: startTime + 19 * 60_000,
         });
+        await ctx.db.patch(activityId, { linkedReportId: its });
       }
     });
     const [listed] = await user.as.query(api.deliveries.myWatchSkates, {});
@@ -901,12 +902,15 @@ describe('the owner’s reads', () => {
     ).toEqual({ state: 'posted', reportId });
   });
 
-  test('past the tracks it reads, a report’s own times and lake say whose copy it’s on', async () => {
+  test('two dozen skates each posted from a file are each on that report, and one that wasn’t is on none', async () => {
     const w = await world();
     const { t, user, bodyId } = w;
     // Twenty-four skates the watch and a file both have, each posted from its file.
     const starts = Array.from({ length: 24 }, (_, k) => T0 - k * 3 * HOUR);
     for (const start of starts) await deliver(t, user.id, line(20, { start }));
+    // And one on no report, whose times the newest one's author has put on theirs.
+    const unposted = T0 - 80 * HOUR;
+    await deliver(t, user.id, line(20, { start: unposted }));
     const { file, reportId } = await postFromFile(w, { start: T0 - 100 * HOUR });
     await t.run(async (ctx) => {
       const track = await ctx.db.get(file as Id<'gpsActivities'>);
@@ -916,24 +920,52 @@ describe('the owner’s reads', () => {
       const { _id: _r, _creationTime: _rc, ...another } = report;
       for (const start of starts) {
         const times = { startTime: start + 60_000, endTime: start + 19 * 60_000 };
+        const stated = start === T0 ? unposted : start;
         const activityId = await ctx.db.insert('gpsActivities', {
           ...copy,
           ...times,
           providerActivityId: `gpx:of-${start}`,
         });
-        await ctx.db.insert('reports', {
+        const its = await ctx.db.insert('reports', {
           ...another,
           activityId,
           waterBodyId: bodyId,
-          skateStartTime: times.startTime,
-          skateEndTime: times.endTime,
+          skateStartTime: stated + 60_000,
+          skateEndTime: stated + 19 * 60_000,
         });
+        await ctx.db.patch(activityId, { linkedReportId: its });
       }
     });
     const list = await user.as.query(api.deliveries.myWatchSkates, {});
-    expect(list.map((s) => s.startTime)).toEqual(starts);
-    expect(new Set(list.map((s) => s.state))).toEqual(new Set(['reported']));
-    expect(new Set(list.map((s) => s.linkedReportId)).size).toBe(24);
+    expect(list.map((s) => [s.startTime, s.state])).toEqual([
+      [unposted, 'postable'],
+      ...starts.map((start) => [start, 'reported']),
+    ]);
+    expect(new Set(list.slice(1).map((s) => s.linkedReportId)).size).toBe(24);
+  });
+
+  test('the track says whose copy a report is of, whatever times its author gave it', async () => {
+    const w = await world();
+    const { t, user } = w;
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 - 5 * HOUR }));
+    // The first skate's file, on a report that says the second's times.
+    const { reportId } = await postFromFile(w, { start: T0 + 60_000 });
+    await t.run((ctx) =>
+      ctx.db.patch(reportId as Id<'reports'>, {
+        skateStartTime: T0 - 5 * HOUR,
+        skateEndTime: T0 - 5 * HOUR + 19 * 60_000,
+      }),
+    );
+    expect(
+      (await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => [
+        s.startTime,
+        s.linkedReportId,
+      ]),
+    ).toEqual([
+      [T0 - 5 * HOUR, undefined],
+      [T0, reportId],
+    ]);
   });
 
   test('is offered again once they delete the report posted from the file', async () => {
@@ -1109,7 +1141,7 @@ describe('what the review found', () => {
     expect(await timesRows(t)).toEqual([]);
   });
 
-  test('the list stays inside the read limit with full tracks, and a report on a full copy of each', async () => {
+  test('the list stays inside the read limit with full tracks, and more full copies than it reads', async () => {
     const { t, user, bodyId } = await world();
     // As many as it lists.
     await fullTracksInOneWindow(t, user.id, bodyId, 30);
@@ -1121,19 +1153,16 @@ describe('what the review found', () => {
       waterBodyId: bodyId,
       skateEndTime: Date.now() - 60_000,
     });
-    // More than it reads, the one that is a copy of them all the last it does.
-    for (let k = 0; k < 30; k++) {
+    // More copies of them all than it reads, the first of them on the report.
+    for (let k = 0; k < 45; k++) {
       await t.run(async (ctx) => {
-        const report = await ctx.db.get(reportId);
-        if (!report) throw new Error('a report');
-        const { _id: _r, _creationTime: _c, ...another } = report;
-        const activityId = await ctx.db.insert('gpsActivities', {
+        await ctx.db.insert('gpsActivities', {
           ...copy,
           provider: 'gpx',
           providerActivityId: `gpx:full-${k}`,
-          startTime: T0 + (k === 10 ? 0 : 2 * HOUR),
+          startTime: T0 + k,
+          ...(k === 0 ? { linkedReportId: reportId } : {}),
         });
-        await ctx.db.insert('reports', { ...another, activityId });
       });
     }
     const list = await user.as.query(api.deliveries.myWatchSkates, {});
