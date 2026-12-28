@@ -760,6 +760,7 @@ describe('the owner’s reads', () => {
     expect(
       await t.withIdentity({ subject: 'nobody' }).query(api.deliveries.myWatchSkates, {}),
     ).toEqual([]);
+    expect(await t.query(api.deliveries.myWatchSkates, {})).toEqual([]);
   });
 
   /** The person's own file of a skate, and a report posted from it. */
@@ -909,6 +910,9 @@ describe('the owner’s reads', () => {
     expect(sheet).toMatchObject({ state: 'postable', credit: 'Garmin', waterBodyId: bodyId });
     expect(sheet.state === 'postable' && sheet.track?.times).toEqual(line(20).map((p) => p.t));
     expect(await stranger.as.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
+      state: 'gone',
+    });
+    expect(await t.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
       state: 'gone',
     });
     vi.setSystemTime(T0 + 8 * DAY);
