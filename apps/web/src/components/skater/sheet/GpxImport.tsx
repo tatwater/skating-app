@@ -204,8 +204,8 @@ export function landTrack(
  * D239: the track is the route the file describes; nothing here calls it verified.
  *
  * - **One file, one Report** (`gpxRuns`): several at once, or one given while another is being read,
- *   and each past the first starts another Report in the same Post, in the order they were given. A
- *   file that's no track isn't counted.
+ *   and each past the first starts another Report in the same Post. A file that's no track isn't
+ *   counted.
  * - **A track lands on the Report its file was given to**, whatever is on screen by then
  *   (`updateDraft`).
  * - **A refusal is a toast** (D268), the server's in its own words, and naming the file when others
