@@ -298,6 +298,7 @@ export function useLandmarkTask({
         onName={(name) => edit((d) => ({ ...d, name }))}
         onAliases={(aliases) => edit((d) => ({ ...d, aliases }))}
         onKind={(kind) => edit((d) => ({ ...d, kind }))}
+        onPoint={(p) => edit((d) => withPoint(d, p))}
         onSave={() => void save()}
         onDiscard={discard}
       />

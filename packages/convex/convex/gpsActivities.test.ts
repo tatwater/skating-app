@@ -1483,7 +1483,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(await ask(t.withIdentity({ subject: 'nobody' }) as typeof me.as)).toEqual([]);
   });
 
-  test('two sources of one skate: the copy on a report keeps it, and the better recording is set aside under it (D512)', async () => {
+  test('two sources of one skate: the copy on a report keeps it, and the better recording is set aside under it (D513)', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -1796,7 +1796,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toHaveLength(0);
   });
 
-  test('a report filed from a copy the sweep has since set aside keeps that copy, and the winner goes under it (D512)', async () => {
+  test('a report filed from a copy the sweep has since set aside keeps that copy, and the winner goes under it (D513)', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -2130,7 +2130,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     }
   });
 
-  describe('a report keeps the track its author put on it (D512)', () => {
+  describe('a report keeps the track its author put on it (D513)', () => {
     /** One of a person's copies of the same skate, `off` minutes into it. */
     async function copyOf(
       t: ReturnType<typeof harness>,

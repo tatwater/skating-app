@@ -143,7 +143,7 @@ describe('the precedence ladder', () => {
   });
 });
 
-describe('a copy on a report (D512)', () => {
+describe('a copy on a report (D513)', () => {
   it('stands before a better recording, and an earlier start of its own kind', () => {
     const trimmed = act({ id: 't', provider: 'gpx', startTime: T0 + 6 * MIN, onReport: true });
     const whole = act({ id: 'w', provider: 'gpx' });

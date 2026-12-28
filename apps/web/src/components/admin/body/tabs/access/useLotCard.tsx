@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
+import type { LatLng } from '@skating/core';
 import { useMutation } from 'convex/react';
 import type { ReactNode } from 'react';
 import { toast } from '@/components/kit/toast';
@@ -29,6 +30,34 @@ export function sayLotMoved(by: string | null, machine = false): void {
   });
 }
 
+/**
+ * A lot's edit as `accessPoints.setOfficialParking` takes it: every field, the bodies it serves
+ * exactly, where it stands, and the lot it was built on.
+ */
+export function lotEdit({
+  lotId,
+  coord,
+  fields,
+  expected,
+}: {
+  lotId: string;
+  coord: LatLng;
+  fields: LotExpected;
+  expected: LotExpected;
+}) {
+  return {
+    parkingAreaId: lotId as Id<'parkingAreas'>,
+    coord,
+    ...(fields.name !== null ? { name: fields.name } : {}),
+    amenities: fields.amenities as LotAmenity[],
+    ...(fields.capacity !== null ? { capacity: fields.capacity } : {}),
+    ...(fields.fee !== null ? { fee: fields.fee } : {}),
+    waterBodyIds: fields.waterBodyIds as Id<'waterBodies'>[],
+    exact: true,
+    expected: { ...expected, waterBodyIds: expected.waterBodyIds as Id<'waterBodies'>[] },
+  };
+}
+
 /** The lot the lit item names, when it is one of this body's lots. */
 export function openLotOf(lit: string | null, lots: readonly LotRow[]): LotRow | null {
   if (lit === null) return null;
@@ -50,12 +79,15 @@ export function useLotCard({
   lots,
   now,
   onLitChange,
+  onMove,
 }: {
   bodyId: string;
   lit: string | null;
   lots: readonly LotRow[];
   now: number;
   onLitChange?: ((lit: string | null) => void) | undefined;
+  /** *Move*: the lot's spot becomes a task on the map (`useAccessTask`). */
+  onMove?: ((lot: LotCardData) => void) | undefined;
 }): ReactNode {
   const open = openLotOf(lit, lots);
   const parkingAreaId = open?.id as Id<'parkingAreas'> | undefined;
@@ -93,18 +125,7 @@ export function useLotCard({
     if (card === null) return false;
     const wasOfficial = card.source === 'official';
     return send(
-      () =>
-        setParking({
-          parkingAreaId,
-          coord: card.coord,
-          ...(fields.name !== null ? { name: fields.name } : {}),
-          amenities: fields.amenities as LotAmenity[],
-          ...(fields.capacity !== null ? { capacity: fields.capacity } : {}),
-          ...(fields.fee !== null ? { fee: fields.fee } : {}),
-          waterBodyIds: fields.waterBodyIds as Id<'waterBodies'>[],
-          exact: true,
-          expected: { ...expected, waterBodyIds: expected.waterBodyIds as Id<'waterBodies'>[] },
-        }),
+      () => setParking(lotEdit({ lotId: parkingAreaId, coord: card.coord, fields, expected })),
       (subject) =>
         announce({
           title: LOT_WORDS.saved,
@@ -148,7 +169,7 @@ export function useLotCard({
       now={now}
       timeZone={viewerZone()}
       onBack={close}
-      {...(canEdit ? { onSave, onRemove } : {})}
+      {...(canEdit ? { onSave, onRemove, ...(onMove ? { onMove } : {}) } : {})}
     />
   );
 }

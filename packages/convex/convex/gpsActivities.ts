@@ -860,7 +860,7 @@ export const promptSkater = internalMutation({
         }
         // Settled by an earlier pass: only a reported copy is read again once it's set aside.
         if (loserRow.supersededByActivityId === winnerId) continue;
-        // No link moves here (D512): a copy on a report loses only to another copy on a report, and
+        // No link moves here (D513): a copy on a report loses only to another copy on a report, and
         // each report keeps the track its author put on it. `listTracksForBody` draws such a skate
         // once, from the copy that wins.
         const onReport = loserRow.linkedReportId !== undefined;
@@ -1026,7 +1026,7 @@ async function reminderZone(
 /**
  * Everything of this user's that the dedup should see alongside the due rows: every activity of
  * theirs that *could* be the same skate as a due row, `pending` or not — one on a report is the copy
- * that stands for the skate (D512), even one set aside before it was, and a copy that was prompted a
+ * that stands for the skate (D513), even one set aside before it was, and a copy that was prompted a
  * week ago is the answer the winner inherits.
  *
  * Read as one start-time window per due row (`by_user_start_time`, ±`ACTIVITY_DEDUP_START_WINDOW_MS`
@@ -1102,7 +1102,7 @@ const MAX_SUPERSESSION_HOPS = 8;
  * activity doesn't point back to, and the aggregate layer's privacy predicate reads the *activity*
  * side (`linkedReportId`), so a missing back-link would silently drop a track from the map.
  *
- * **The link stays on the copy it was asked for** (D512), even one the hourly sweep had set aside while
+ * **The link stays on the copy it was asked for** (D513), even one the hourly sweep had set aside while
  * the form was open: the author chose that track, and may have trimmed it. It stands for the skate from
  * here, and the copy that had beaten it is set aside under it ({@link standOnReport}), so nobody is
  * asked later about a skate already reported.
@@ -1149,7 +1149,7 @@ export async function linkActivityToReport(
 }
 
 /**
- * **A copy that had been set aside, now on a report, stands for its skate** (D512): its pointer goes,
+ * **A copy that had been set aside, now on a report, stands for its skate** (D513): its pointer goes,
  * and the copy at the end of its chain is set aside under it, as the sweep would have done had the
  * report come first. Two that stay as they are:
  *
@@ -1513,7 +1513,7 @@ export const listTracksForBody = query({
       const report = await drawableReport(activity);
       if (!report) continue;
       // (1b) A superseded copy with a report of its own: the dedup never moves a report's link
-      // (D512), so two copies of one skate can each be on one.
+      // (D513), so two copies of one skate can each be on one.
       // Draw each skate once, from the copy that *can* draw it: if the winner draws on its own terms
       // it is the one on the map and this loser is skipped; if the winner is a path-less stub, or
       // its report has since been hidden, this loser is the only drawable copy of a published skate

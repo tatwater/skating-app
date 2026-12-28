@@ -2,7 +2,8 @@ import type { NaipCreditRange } from '@skating/core';
 import { type ReactNode, useMemo, useState } from 'react';
 
 import { type BBoxLike, fitCamera, stillSurface } from '@/lib/mapSurface';
-import { useMapToolClaim } from '../frame/mapTool';
+import { landingOf } from '../frame/landing';
+import { useMapJump, useMapToolClaim } from '../frame/mapTool';
 import { useAerialSwitch } from './aerialSwitch';
 import { BodyMapPane, type BodyMapPaneProps } from './BodyMapPane';
 import { BodyMapStill, type StillContour } from './BodyMapStill';
@@ -12,6 +13,7 @@ import { type AerialLoad, useStillAerial } from './consoleAerial';
 import type { BodyMapLayer, BodyMapScene } from './mapDescriptors';
 import { FIT_PADDING, useBodyMapCanvas } from './useBodyMapCanvas';
 import { useMapToolEngine } from './useMapToolEngine';
+import { useStretch } from './useStretch';
 
 /**
  * The console map, whole: a scene in, the map drawn. `BodyMap` is the app's (a live MapLibre
@@ -78,12 +80,17 @@ export function BodyMap({
 }) {
   const { drawn, rack, onLayerChange } = useRack(scene, resetKey);
   const [aerial, setAerial] = useAerialSwitch();
-  const canvas = useBodyMapCanvas({ bbox, mode, drawn, aerial });
   // The tool a tab claimed (B01-6): its engine on this map, its mode bar over it.
   const tool = useMapToolClaim();
+  const jump = useMapJump();
+  const placed = tool?.engine.kind === 'point' ? tool.engine.point : null;
+  const stretch = useStretch(bbox, [placed, jump?.point]);
+  const canvas = useBodyMapCanvas({ bbox, mode, drawn, aerial, stretch });
   // A tool draws on the map, so it takes the map's inks (the dark map's over the summer aerial).
   const palette = useMemo(() => bodyMapPalette(canvas.inks), [canvas.inks]);
-  useMapToolEngine(canvas.liveMap, tool, palette);
+  useMapToolEngine(canvas.liveMap, tool, palette, jump);
+  const engine = tool?.engine;
+  const landsAt = useMemo(() => (engine === undefined ? null : landingOf(engine)), [engine]);
   return (
     <BodyMapPane
       tool={
@@ -95,8 +102,10 @@ export function BodyMap({
               ...(tool.step !== undefined ? { step: tool.step } : {}),
               onExit: tool.onExit,
               takesPointer: tool.engine.kind !== 'none',
+              ...(landsAt !== null ? { landsAt } : {}),
             }
       }
+      coordinates
       className={className}
       surface={canvas.surface}
       ground={canvas.ground}
@@ -169,6 +178,7 @@ export function BodyMapStillView({
   return (
     <BodyMapPane
       tool={tool}
+      coordinates
       className={className}
       surface={surface}
       ground={

@@ -1213,3 +1213,418 @@ describe('a body taken out of a lot’s Serves', () => {
     expect((await t.run((ctx) => ctx.db.get(lotId)))?.name).toBe('North lot');
   });
 });
+
+describe('a lot moved', () => {
+  type S = Awaited<ReturnType<typeof seeded>>;
+  /** Where the lot really is: some 55 m east of where the import put it. */
+  const NEW_SPOT = { lat: 44.0105, lng: -71.9993 };
+
+  /** The lot card's *Move*: every field as it stands, and the new spot. */
+  async function move(s: S, coord: { lat: number; lng: number }, who = s.mod) {
+    const card = await who.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });
+    if (card === null) throw new Error('missing');
+    await who.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: s.lotId,
+      coord,
+      amenities: ['boat_ramp'],
+      waterBodyIds: [s.a, s.b],
+      exact: true,
+      expected: card.expected,
+    });
+    return newestOn(s.t, s.lotId);
+  }
+  const putInOf = (s: S, id: Id<'putIns'>) => s.t.run((ctx) => ctx.db.get(id));
+  const routes = (s: S) =>
+    s.t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).filter((r) =>
+        r.name.includes('routeLinkedApproach'),
+      ),
+    );
+
+  test('measures every walk from it again, and its undo gives each back exactly', async () => {
+    const s = await seeded();
+    const before = await Promise.all(s.putIns.map((id) => putInOf(s, id)));
+    const row = await move(s, NEW_SPOT);
+    const lot = await s.t.run((ctx) => ctx.db.get(s.lotId));
+    expect(lot?.coord).toEqual(NEW_SPOT);
+    expect(lot?.source).toBe('official');
+    expect(lot?.movedAt).toEqual(expect.any(Number));
+    const [one, two] = await Promise.all(s.putIns.map((id) => putInOf(s, id)));
+    // A straight line from the new spot, flagged, never the line drawn from the old one.
+    expect(one?.approachMeters).toBeGreaterThan(60);
+    expect(one?.approachMeters).toBeLessThan(80);
+    expect(one?.approachRouted).toBe(false);
+    expect(one?.approachPath).toBeUndefined();
+    expect(two?.approachMeters).toBeGreaterThan(8_000);
+    // Each is routed in the background, one after the other.
+    const asked = await routes(s);
+    expect(asked.map((r) => (r.args[0] as { putInId: string }).putInId)).toEqual([...s.putIns]);
+    expect((asked[1]?.scheduledTime ?? 0) - (asked[0]?.scheduledTime ?? 0)).toBeGreaterThanOrEqual(
+      1_900,
+    );
+
+    expect(await offerOf(s.t, s.mod.id, row)).toEqual({ state: 'available', needsReason: false });
+    await s.mod.as.mutation(api.undo.run, { actionId: row._id });
+    const back = await s.t.run((ctx) => ctx.db.get(s.lotId));
+    expect(back?.coord).toEqual({ lat: 44.0105, lng: -72 });
+    expect(back?.source).toBe('osm');
+    expect(back?.movedAt).toBeUndefined();
+    expect(await Promise.all(s.putIns.map((id) => putInOf(s, id)))).toEqual(before);
+    // The walk the move asked for finds its link gone, so its answer never lands.
+    expect(
+      await s.t.query(internal.accessPoints.linkedPair, {
+        putInId: s.putIns[0],
+        parkingAreaId: s.lotId,
+        linkId: one?.approachLinkId ?? 'none',
+      }),
+    ).toBeNull();
+    // Undoing that undo moves it out again, each walk as the move had left it.
+    await s.mod.as.mutation(api.undo.run, { actionId: (await newestOn(s.t, s.lotId))._id });
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.coord).toEqual(NEW_SPOT);
+    expect(await putInOf(s, s.putIns[0])).toEqual(one);
+  });
+
+  test('an undo measures afresh for a put-in that moved or joined the lot since', async () => {
+    const s = await seeded();
+    const row = await move(s, NEW_SPOT);
+    await s.t.run((ctx) => ctx.db.patch(s.putIns[0], { coord: { lat: 44.0101, lng: -72.002 } }));
+    const joined = await s.mod.as.mutation(api.putIns.setOfficial, {
+      waterBodyId: s.a,
+      coord: { lat: 44.01, lng: -72.001 },
+    });
+    await s.mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: joined,
+      parkingAreaId: s.lotId,
+    });
+    await s.mod.as.mutation(api.undo.run, { actionId: row._id });
+    const moved = await putInOf(s, s.putIns[0]);
+    expect(moved?.approachRouted).toBe(false);
+    expect(moved?.approachMeters).toBeGreaterThan(150);
+    expect(moved?.approachPath).toBeUndefined();
+    expect((await putInOf(s, joined))?.approachMeters).toBeLessThan(110);
+    expect((await putInOf(s, s.putIns[1]))?.approachMeters).toBe(140);
+  });
+
+  test('an edit that leaves it where it is leaves the walks alone', async () => {
+    const s = await seeded();
+    await move(s, { lat: 44.0105, lng: -72 });
+    expect((await putInOf(s, s.putIns[0]))?.approachPath).toHaveLength(2);
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.movedAt).toBeUndefined();
+    expect(await routes(s)).toEqual([]);
+  });
+
+  test('an edit built on where it used to be is refused, and so is the first move’s undo after a second', async () => {
+    const s = await seeded();
+    const stale = await s.mod.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });
+    if (stale === null) throw new Error('missing');
+    const first = await move(s, NEW_SPOT, s.matt);
+    // Saving a name on the old card would have put the lot back where it was.
+    const refused = await s.mod.as
+      .mutation(api.accessPoints.setOfficialParking, {
+        parkingAreaId: s.lotId,
+        coord: stale.coord,
+        name: 'Ramp lot',
+        amenities: ['boat_ramp'],
+        waterBodyIds: [s.a, s.b],
+        exact: true,
+        expected: stale.expected,
+      })
+      .catch((err) => err);
+    expect(refused.data).toMatchObject({ code: 'changed_meanwhile', by: 'Matt Steinberg' });
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.coord).toEqual(NEW_SPOT);
+    await move(s, { lat: 44.0106, lng: -71.9994 });
+    expect((await offerOf(s.t, s.mod.id, first)).state).not.toBe('available');
+  });
+
+  test('is refused past the hike-in line until the put-in is marked one', async () => {
+    const s = await seeded();
+    const far = { lat: 44.0101, lng: -71.97 };
+    await expect(move(s, far)).rejects.toThrow(/m from Town Beach in a straight line/);
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.coord.lng).toBe(-72);
+    expect((await putInOf(s, s.putIns[0]))?.approachMeters).toBe(32);
+    // Marked, it moves; the lake's own chip is worked out again from the longer walk.
+    await s.mod.as.mutation(api.accessPoints.setPutInAccess, {
+      putInId: s.putIns[0],
+      approachKindOverride: 'hike_in',
+    });
+    const row = await move(s, far);
+    expect((await putInOf(s, s.putIns[0]))?.approachMeters).toBeGreaterThan(2_000);
+    // A put-in linked out there since stands in the way of moving it back, and the offer says so.
+    const c = await body(s.t, 'Far Pond', 44.0101 + 0.02);
+    const linkOutThere = () =>
+      s.t.run((ctx) =>
+        ctx.db.insert('putIns', {
+          waterBodyId: c,
+          coord: { lat: 44.0201, lng: -71.97 },
+          source: 'official',
+          status: 'visible',
+          parkingAreaId: s.lotId,
+          approachMeters: 1_100,
+          createdAt: Date.now(),
+        }),
+      );
+    await linkOutThere();
+    expect(await offerOf(s.t, s.mod.id, row)).toMatchObject({
+      state: 'unavailable',
+      why: expect.stringMatching(/from a put-in it serves in a straight line/),
+    });
+    await linkOutThere();
+    expect(await offerOf(s.t, s.mod.id, row)).toMatchObject({
+      why: expect.stringMatching(/2 put-ins it serves .* Mark them hike-ins/),
+    });
+  });
+
+  test('the next import leaves its spot and its walks, and measures a new launch from where it stands', async () => {
+    const s = await seeded();
+    await s.t.run((ctx) => ctx.db.patch(s.putIns[0], { externalId: 'node/town-beach' }));
+    await move(s, NEW_SPOT);
+    const walked = await putInOf(s, s.putIns[0]);
+    await s.t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        {
+          externalId: 'way/lot-1',
+          point: { lat: 44.0105, lng: -72 },
+          amenities: [],
+          paired: true,
+        },
+      ],
+    });
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.coord).toEqual(NEW_SPOT);
+    const launch = (externalId: string, lng: number) => ({
+      externalId,
+      point: { lat: 44.0101, lng },
+      parkingExternalId: 'way/lot-1',
+      // Measured from OpenStreetMap's spot, as the loader measures every walk.
+      approachMeters: 33,
+      approachRouted: true,
+    });
+    await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [launch('node/town-beach', -72), launch('node/new-launch', -72.001)],
+    });
+    const kept = await putInOf(s, s.putIns[0]);
+    expect(kept?.approachMeters).not.toBe(33);
+    // The import set the launch itself on the shore, so its walk is measured to there.
+    expect(kept?.parkingAreaId).toBe(s.lotId);
+    expect(kept?.approachRouted).toBe(false);
+    expect(walked?.approachMeters).toBeGreaterThan(33);
+    const again = await putInOf(s, s.putIns[0]);
+    await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [launch('node/town-beach', -72)],
+    });
+    // Nothing moved since: the same walk, under the same link, so one still being routed lands.
+    expect(await putInOf(s, s.putIns[0])).toMatchObject({
+      approachMeters: again?.approachMeters,
+      approachLinkId: again?.approachLinkId,
+    });
+    const fresh = await s.t.run((ctx) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', 'node/new-launch'))
+        .unique(),
+    );
+    expect(fresh?.parkingAreaId).toBe(s.lotId);
+    expect(fresh?.approachMeters).toBeGreaterThan(100);
+    expect(fresh?.approachRouted).toBe(false);
+    expect((await routes(s)).map((r) => (r.args[0] as { putInId: string }).putInId)).toContain(
+      fresh?._id,
+    );
+  });
+
+  test('an undo routes a walk it gives back still unrouted, each in its turn', async () => {
+    const s = await seeded();
+    await move(s, NEW_SPOT);
+    const waiting = await Promise.all(s.putIns.map((id) => putInOf(s, id)));
+    // Moved again before the first routes were asked: those find their links gone and stop.
+    const second = await move(s, { lat: 44.0106, lng: -71.9994 });
+    const asked = (await routes(s)).length;
+    await s.mod.as.mutation(api.undo.run, { actionId: second._id });
+    const again = (await routes(s)).slice(asked);
+    expect(again.map((r) => (r.args[0] as { linkId: string }).linkId)).toEqual(
+      waiting.map((p) => p?.approachLinkId),
+    );
+    expect((again[1]?.scheduledTime ?? 0) - (again[0]?.scheduledTime ?? 0)).toBeGreaterThanOrEqual(
+      1_900,
+    );
+  });
+
+  test('a put-in a moderator hid is measured again, and never stands in the way', async () => {
+    const s = await seeded();
+    const far = { lat: 44.0101, lng: -71.97 };
+    await s.t.run(async (ctx) => {
+      const p = await ctx.db.get(s.putIns[0]);
+      if (p === null) throw new Error('missing');
+      await ctx.db.insert('putIns', {
+        waterBodyId: p.waterBodyId,
+        coord: p.coord,
+        source: 'official',
+        status: 'hidden',
+        createdAt: Date.now(),
+      });
+    });
+    await move(s, far);
+    expect((await putInOf(s, s.putIns[0]))?.approachMeters).toBeGreaterThan(2_000);
+  });
+
+  test('an import looks for its lakes where it stands, and never pairs a launch a hike away unasked', async () => {
+    const s = await seeded();
+    // Its real place is beside a pond over a mile off; the pond by the old spot joins later.
+    const far = { lat: 44.0505, lng: -72 };
+    await s.t.run(async (ctx) => {
+      for (const id of s.putIns) await ctx.db.patch(id, { approachKindOverride: 'hike_in' });
+    });
+    await move(s, far);
+    const beside = await body(s.t, 'Where It Is', 44.05);
+    const oldSpot = await body(s.t, 'Where It Was', 44.0205);
+    await s.t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        {
+          externalId: 'way/lot-1',
+          point: { lat: 44.0105, lng: -72 },
+          amenities: [],
+          paired: true,
+        },
+      ],
+    });
+    const linked = await s.t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+        .collect(),
+    );
+    expect(linked.map((l) => l.waterBodyId)).toContain(beside);
+    expect(linked.map((l) => l.waterBodyId)).not.toContain(oldSpot);
+
+    const { notes } = await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [
+        {
+          externalId: 'node/new-launch',
+          point: { lat: 44.0101, lng: -72.001 },
+          parkingExternalId: 'way/lot-1',
+          approachMeters: 33,
+          approachRouted: true,
+        },
+      ],
+    });
+    expect(notes).toContainEqual({
+      key: 'node/new-launch',
+      reason: expect.stringMatching(/was moved over [\d,]+ m from this launch — not linked/),
+    });
+    const launch = await s.t.run((ctx) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', 'node/new-launch'))
+        .unique(),
+    );
+    expect(launch).not.toBeNull();
+    expect(launch?.parkingAreaId).toBeUndefined();
+    expect(launch?.approachMeters).toBeUndefined();
+  });
+
+  test('an import that would pair its launch with another lot, or none, leaves it on the moved one', async () => {
+    const s = await seeded();
+    await s.t.run((ctx) =>
+      ctx.db.patch(s.putIns[0], {
+        externalId: 'node/town-beach',
+        source: 'official',
+      }),
+    );
+    await s.t.run((ctx) =>
+      ctx.db.insert('parkingAreas', {
+        coord: { lat: 44.0104, lng: -72 },
+        source: 'osm',
+        status: 'visible',
+        amenities: [],
+        externalId: 'way/lot-2',
+        createdAt: Date.now(),
+      }),
+    );
+    await move(s, NEW_SPOT);
+    const walked = await putInOf(s, s.putIns[0]);
+    const load = async (parkingExternalId?: string) => {
+      const { notes } = await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+        putIns: [
+          {
+            externalId: 'node/town-beach',
+            point: { lat: 44.0101, lng: -72 },
+            ...(parkingExternalId !== undefined
+              ? { parkingExternalId, approachMeters: 33, approachRouted: true }
+              : {}),
+          },
+        ],
+      });
+      return notes.map((n) => n.reason);
+    };
+    expect(await load('way/lot-2')).toContainEqual(
+      expect.stringMatching(/moved the lot it walks from — kept, not linked to way\/lot-2/),
+    );
+    expect(await putInOf(s, s.putIns[0])).toEqual(walked);
+    expect(await load()).toContainEqual(expect.stringMatching(/kept, not unlinked/));
+    expect(await putInOf(s, s.putIns[0])).toEqual(walked);
+    // The launch found on another lake than it was stored on: the kept lot serves the new one too.
+    const c = await body(s.t, 'Third Pond', 44.2);
+    await s.t.run((ctx) => ctx.db.patch(s.putIns[0], { source: 'osm', waterBodyId: c }));
+    await s.t.run(async (ctx) => {
+      const links = await ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+        .collect();
+      for (const l of links) if (l.waterBodyId === s.a) await ctx.db.delete(l._id);
+    });
+    await load();
+    expect((await putInOf(s, s.putIns[0]))?.waterBodyId).toBe(s.a);
+    expect(
+      await s.t.run((ctx) =>
+        ctx.db
+          .query('parkingAreaBodies')
+          .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+          .collect(),
+      ),
+    ).toContainEqual(expect.objectContaining({ waterBodyId: s.a, inferred: true }));
+  });
+
+  test('takes a body out in the same edit: its put-ins come off, the rest are measured again', async () => {
+    const s = await seeded();
+    const card = await s.mod.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });
+    if (card === null) throw new Error('missing');
+    const before = await Promise.all(s.putIns.map((id) => putInOf(s, id)));
+    await s.mod.as.mutation(api.accessPoints.setOfficialParking, {
+      parkingAreaId: s.lotId,
+      coord: NEW_SPOT,
+      amenities: ['boat_ramp'],
+      waterBodyIds: [s.a],
+      exact: true,
+      expected: card.expected,
+    });
+    expect((await putInOf(s, s.putIns[1]))?.parkingAreaId).toBeUndefined();
+    expect((await putInOf(s, s.putIns[0]))?.approachRouted).toBe(false);
+    await s.mod.as.mutation(api.undo.run, { actionId: (await newestOn(s.t, s.lotId))._id });
+    expect(await Promise.all(s.putIns.map((id) => putInOf(s, id)))).toEqual(before);
+  });
+
+  test('shows in the History of a body it doesn’t serve whose put-in walks from it', async () => {
+    const s = await seeded();
+    const c = await body(s.t, 'Third Pond', 44.02);
+    await s.t.run((ctx) => ctx.db.patch(s.putIns[1], { waterBodyId: c }));
+    const row = await move(s, NEW_SPOT);
+    const { entries } = await s.mod.as.query(api.bodyConsole.history, { waterBodyId: c });
+    expect(entries.map((e) => e.id)).toContain(row._id);
+  });
+
+  test('is refused whole past the put-ins one move measures again', async () => {
+    const s = await seeded();
+    await s.t.run(async (ctx) => {
+      for (let i = 0; i < MAX_LOT_PUT_INS; i++) {
+        await ctx.db.insert('putIns', {
+          waterBodyId: s.a,
+          coord: { lat: 44.0101, lng: -72 },
+          source: 'osm',
+          status: 'visible',
+          parkingAreaId: s.lotId,
+          createdAt: Date.now(),
+        });
+      }
+    });
+    await expect(move(s, NEW_SPOT)).rejects.toThrow(/too many to measure/);
+    expect((await s.t.run((ctx) => ctx.db.get(s.lotId)))?.coord.lng).toBe(-72);
+  });
+});

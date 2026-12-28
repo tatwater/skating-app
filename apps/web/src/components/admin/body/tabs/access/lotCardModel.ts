@@ -18,6 +18,8 @@ export type LotExpected = {
   capacity: number | null;
   fee: boolean | null;
   waterBodyIds: string[];
+  /** Where the lot stood when the card was read: a save built on another spot is refused. */
+  coord?: { lat: number; lng: number };
   /** When the card was read (the lot's newest audit row): an import's change since names no one. */
   asOf?: number | null;
 };
@@ -92,6 +94,8 @@ export const LOT_WORDS = {
   namePlaceholder: 'Name it, or leave it shown by what it serves',
   manyServed:
     'Taking a body out stops the lot serving that body only, and the put-ins on that body lose this lot and their walk from it. The lot stays.',
+  move: 'Move',
+  moveFirst: 'Save your other changes before you move it, or put them back.',
   addBody: 'Adding a body to a lot comes with the body picker.',
   moreServed: 'It serves more bodies than fit here.',
   more: 'More exist',

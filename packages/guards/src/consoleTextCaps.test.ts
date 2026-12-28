@@ -71,6 +71,8 @@ const NO_CAPPED_WRITE: Record<string, string> = {
     'the filter menu’s search for a body or a person: a read, never refused for its length',
   'components/admin/body/tabs/names/TownPins.tsx :: Find a town':
     'the pin picker’s search for a town: a read, never refused for its length',
+  'components/admin/body/tabs/CoordinatesField.tsx :: Coordinates':
+    'a placed point’s latitude and longitude: read as two numbers, never sent as text',
   'components/admin/body/tabs/access/LotCard.tsx :: Capacity in cars':
     'a lot’s capacity in cars: read as a whole number (five digits at most), never sent as text',
 };

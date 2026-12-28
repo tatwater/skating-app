@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { formatLatLng } from '@/lib/latLngText';
 import { fitCamera, stillSurface } from '@/lib/mapSurface';
 import { expectKeyboardOperable } from '@/test/keyboardAudit';
 import { MASCOMA_BOUNDS, MASCOMA_SCENE } from '../frame/bodyFixtures';
@@ -582,6 +583,61 @@ describe('BodyMapKey', () => {
     // Every face but the known feature (listed as a hazard) has its own entry.
     expect(words()).toHaveLength(faces.length - 1);
     for (const word of words()) expect(word).not.toMatch(/safe|skateable|good|ok\b/i);
+  });
+});
+
+describe('the pointer’s latitude and longitude', () => {
+  const still = (tool: Parameters<typeof BodyMapStillView>[0]['tool'] = null, aerial = false) => (
+    <BodyMapStillView
+      bbox={MASCOMA_BOUNDS}
+      scene={MASCOMA_SCENE}
+      resetKey="shape"
+      width={W}
+      height={H}
+      tool={tool}
+      aerial={aerial}
+    />
+  );
+  const said = () => document.querySelector('[data-slot="map-coordinates"]');
+  const pane = () => screen.getByLabelText('Map');
+  const surface = stillSurface(W, H, fitCamera(MASCOMA_BOUNDS, W, H, FIT_PADDING));
+  const words = (p: { lat: number; lng: number }) => formatLatLng(p).replace(/-/g, '−');
+
+  it('follow it over the map and its marks, and go with it', () => {
+    layout(() => 0);
+    render(still());
+    expect(said()?.textContent).toBe('');
+    fireEvent.pointerMove(pane(), { clientX: 200, clientY: 300 });
+    expect(said()?.textContent).toBe(words(surface.unproject({ x: 200, y: 300 })));
+    expect(said()?.textContent).toMatch(/^\d+\.\d{5}, −\d+\.\d{5}$/);
+    const mark = document.querySelector('[data-slot="body-map-point"]') as HTMLElement;
+    fireEvent.pointerMove(mark, { clientX: 210, clientY: 310 });
+    expect(said()?.textContent).toBe(words(surface.unproject({ x: 210, y: 310 })));
+    // Over the chrome there is no spot on the map under it.
+    fireEvent.pointerMove(screen.getByRole('button', { name: 'Zoom in' }), { clientX: 640 });
+    expect(said()?.textContent).toBe('');
+    fireEvent.pointerMove(pane(), { clientX: 200, clientY: 300 });
+    fireEvent.pointerLeave(pane());
+    expect(said()?.textContent).toBe('');
+  });
+
+  it('are where a snapping tool’s dot would land, and ringed over the photograph', () => {
+    layout(() => 0);
+    const landsAt = () => ({ lat: 43.6, lng: -72.1 });
+    const { rerender } = render(still({ mode: 'Put-in mode', onExit: () => {}, landsAt }));
+    fireEvent.pointerMove(pane(), { clientX: 200, clientY: 300 });
+    expect(said()?.textContent).toBe('43.60000, −72.10000');
+    expect(said()).toHaveAttribute('data-dress', 'bare');
+    rerender(<div />);
+    rerender(still(null, true));
+    expect(said()).toHaveAttribute('data-dress', 'halo');
+  });
+
+  it('are the console’s: an embed’s map has none', () => {
+    const drawn = drawScene(MASCOMA_SCENE, layerSwitches(MASCOMA_SCENE.layers, {}));
+    render(<BodyMapPane surface={surface} ground={null} drawn={drawn} rack={false} />);
+    expect(said()).toBeNull();
+    expect(document.querySelector('[data-slot="map-scale"]')).not.toBeNull();
   });
 });
 

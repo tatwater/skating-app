@@ -14888,7 +14888,32 @@ is given again.
 
 **Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.
 
-## D512 — A report keeps the track its author put on it (A08, B09; amends A08 §2.4a's hand-over)
+## D512 — A lot can be moved, and its walks go with it (B01; amends D313)
+
+**Decided (2026-12-28, the founder's ruling):** a lot's card has *Move*. The founder found a lot drawn
+mid-lake and had no way to put it on land.
+
+- **A move measures every walk from the lot again**: a straight line at once, flagged, then routed in the
+  background, as a new link's is. Undo puts the lot and each old walk back exactly.
+- **A move that takes a walk past the hike-in line unasserted is refused** (D144), naming the put-in. A walk
+  already past it doesn't stand in the way, nor does a put-in a moderator hid.
+- **Where a lot stands is part of what an edit is built on**, so a save on an old card can't put a moved lot
+  back where it was.
+- **An import leaves a moved lot's walks alone.** It measures from OpenStreetMap's spot, so a lot moved by
+  hand is marked (`movedAt`), and a new launch paired with it is measured from where the lot stands, or
+  left unlinked and named when that is past the hike-in line. A launch already walking from it
+  stays on it, whichever lot the import would pair it with now. The bodies it is guessed to serve are looked
+  for around where it stands too.
+
+**Why:** a walk is a distance from one place to another. Kept through a move, it would send someone along a
+line that starts where nobody parks.
+
+**Cost:** a launch whose lot was moved counts as one an operator chose the lot for, so an import that finds it
+closed or private leaves it on the map and names it, rather than taking it off.
+
+**Related:** D144, D313, D509, [`phase-B01`](./phases/B01-admin-console.md) §3.
+
+## D513 — A report keeps the track its author put on it (A08, B09; amends A08 §2.4a's hand-over)
 
 **Decided (2026-12-28, the founder's ruling):** asked whether "a report always keeps the track its author put on
 it", instead of the dedup moving it to the copy it ranks higher: "Sure".

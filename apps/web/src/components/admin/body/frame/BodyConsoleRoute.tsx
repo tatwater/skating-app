@@ -182,7 +182,7 @@ export function BodyConsoleRoute({ registry = BODY_TAB_REGISTRY }: { registry?: 
       <UnmergeLiveProvider>
         <BodyHistoryControls.Provider value={historyControls}>
           {/* The map's tools (B01-6): a tab claims one, the map draws with it. */}
-          <MapToolProvider>
+          <MapToolProvider bbox={data.state === 'ready' ? data.bbox : null}>
             <BodyConsoleView
               bodyKey={bodyId}
               {...(data.state === 'ready'

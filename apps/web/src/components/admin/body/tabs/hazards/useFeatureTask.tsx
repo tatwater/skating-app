@@ -15,6 +15,7 @@ import {
   featureReason,
   featureSavedTitle,
   featureShape,
+  pointOf,
   redrawTarget,
   type StoredFeatureShape,
   saveBlocker,
@@ -68,15 +69,14 @@ export function useFeatureTask({
     if (draft === null) return null;
     const bar = featureModeBar(draft);
     const g = draft.geometry;
+    const point = pointOf(draft);
     const unavailable = () => step((d) => ({ ...d, unavailable: true }));
     const engine: MapToolClaim['engine'] =
       draft.way === 'point'
         ? {
             kind: 'point',
             // The mark as it stands, so a map re-created mid-task puts back where it was placed.
-            ...(g?.type === 'Point'
-              ? { point: { lng: g.coordinates[0] as number, lat: g.coordinates[1] as number } }
-              : {}),
+            ...(point !== null ? { point } : {}),
             onPick: (p) => step((d) => withPoint(d, p)),
           }
         : draft.way === 'line' && !draft.unavailable
@@ -183,6 +183,7 @@ export function useFeatureTask({
         onType={(type) => step((x) => ({ ...x, type }))}
         onNote={(note) => step((x) => ({ ...x, note }))}
         onWay={(way) => step((x) => withWay(x, way))}
+        onPoint={(p) => step((x) => withPoint(x, p))}
         onRadius={(radius) => step((x) => ({ ...x, radius }))}
         onBand={(band) => step((x) => ({ ...x, band }))}
         onPaste={(paste) => step((x) => withPaste(x, paste))}

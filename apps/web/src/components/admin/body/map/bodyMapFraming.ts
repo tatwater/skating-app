@@ -44,6 +44,26 @@ export function fenceOf(b: BBoxLike, factor = 1): [[number, number], [number, nu
   ];
 }
 
+/**
+ * The camera's reach grown to a point outside its fence, or `reach` as it is when the point is
+ * already inside (the same box, so nothing is framed again for it). `null` is the body's own.
+ */
+export function stretchedTo(
+  bbox: BBoxLike,
+  reach: BBoxLike | null,
+  p: { lat: number; lng: number },
+): BBoxLike | null {
+  const from = reach ?? bbox;
+  const [[west, south], [east, north]] = fenceOf(from);
+  if (p.lng >= west && p.lng <= east && p.lat >= south && p.lat <= north) return reach;
+  return {
+    minLng: Math.min(from.minLng, p.lng),
+    minLat: Math.min(from.minLat, p.lat),
+    maxLng: Math.max(from.maxLng, p.lng),
+    maxLat: Math.max(from.maxLat, p.lat),
+  };
+}
+
 /** How far out past the framing zoom the operator may go, and how close in. */
 export const ZOOM_OUT_ROOM = 1.5;
 export const MAX_ZOOM = 17;

@@ -372,7 +372,7 @@ deletion.
 
 A skater who records with Gli and wears the watch makes two copies of one skate. The ladder keeps
 ours (`native` ranks above `garmin`), unless one is on a report: the copy its author posted comes
-first, and a report never changes track (D512, 2026-12-28; before it, a report's link moved to the
+first, and a report never changes track (D513, 2026-12-28; before it, a report's link moved to the
 copy that won, though never onto a delivered one, D485). A delivered copy that loses is deleted as
 it loses, unless it's on a report of its own, which it stays on as that report's track. When the delivered copy was invited first and our recording arrives later and
 wins, the winner inherits the answer (`prompted` or `dismissed`), and the bell's row is repointed at
@@ -1440,7 +1440,7 @@ Nothing is written, and which copy the report shows doesn't change. What the rea
   (`skateInvitations.remindSkate` asked only about the watch's own copy).
 
 **Since: a report keeps the track its author put on it, and a posted skate gets no reminder** (2026-12-28,
-D512). The last two above are fixed. The sweep puts a copy on a report ahead of every other and never moves a
+D513). The last two above are fixed. The sweep puts a copy on a report ahead of every other and never moves a
 link. Filing from a copy the sweep had set aside links that very copy, and it stands for the skate from then on.
 `remindSkate` asks `reportedCopies` before it sends. The first invitation needed nothing: the dedup that runs
 before it removes a watch's copy whose skate is on a report. What's left as it is:

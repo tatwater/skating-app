@@ -3,10 +3,13 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  JUMP_ZOOM,
   type MapToolClaim,
   MapToolProvider,
   useClaimMapTool,
   useHasMapTool,
+  useMapJump,
+  useMapReach,
   useMapToolClaim,
 } from '../frame/mapTool';
 import { bodyMapPalette } from './bodyMapPalette';
@@ -45,6 +48,7 @@ const engines = vi.hoisted(() => ({
       onPick: (p: unknown) => void;
     };
     colors: string[];
+    sets: unknown[];
     destroyed: boolean;
   }[],
   line: [] as {
@@ -58,10 +62,10 @@ const engines = vi.hoisted(() => ({
 
 vi.mock('@/lib/pointDraw', () => ({
   createPointDraw: (_map: unknown, options: (typeof engines.point)[number]['options']) => {
-    const e = { options, colors: [] as string[], destroyed: false };
+    const e = { options, colors: [] as string[], sets: [] as unknown[], destroyed: false };
     engines.point.push(e);
     return {
-      set: () => {},
+      set: (p: unknown) => void e.sets.push(p),
       setColor: (c: string) => void e.colors.push(c),
       destroy: () => {
         e.destroyed = true;
@@ -245,7 +249,7 @@ function MapHalf({
   // A new map is a new getter, as `useMapCanvas` hands out.
   const getter = useState(() => new Map<unknown, () => unknown>())[0];
   if (!getter.has(map)) getter.set(map, () => map);
-  useMapToolEngine(getter.get(map) as never, claim, palette);
+  useMapToolEngine(getter.get(map) as never, claim, palette, useMapJump());
   return (
     <div data-testid="bar">{claim === null ? 'none' : `${claim.mode}: ${claim.line ?? ''}`}</div>
   );
@@ -513,6 +517,17 @@ describe('the engine on the map', () => {
     });
   });
 
+  it('comes in as close as the focus asks', () => {
+    const map = fakeMap();
+    render(
+      <MapToolProvider>
+        <Tab claim={base({ focus: { point: { lat: 1, lng: 2 }, zoom: JUMP_ZOOM } })} />
+        <MapHalf map={map} />
+      </MapToolProvider>,
+    );
+    expect(map.moves).toEqual([{ fly: { center: [2, 1], zoom: JUMP_ZOOM } }]);
+  });
+
   it('keeps the operator’s view on a map re-created mid-session, and frames a session the map was down for', () => {
     const first = fakeMap();
     const second = fakeMap();
@@ -694,6 +709,65 @@ describe('the engine on the map', () => {
     );
     expect(engines.point.at(-1)?.options.snap).toBeUndefined();
     expect(engines.point.at(-1)?.options.point).toBeUndefined();
+  });
+
+  it('a point the task moved itself (a paste) takes the mark there, in the same drawing', () => {
+    const map = fakeMap();
+    const at = (point?: { lat: number; lng: number }) => (
+      <MapToolProvider>
+        <Tab
+          claim={base({
+            session: 'p1',
+            engine: { kind: 'point', ...(point ? { point } : {}), onPick: () => {} },
+          })}
+        />
+        <MapHalf map={map} />
+      </MapToolProvider>
+    );
+    const { rerender } = render(at());
+    expect(engines.point[0]?.sets).toEqual([]);
+    rerender(at({ lat: 0.2, lng: 0.3 }));
+    expect(engines.point[0]?.sets).toEqual([{ lat: 0.2, lng: 0.3 }]);
+    rerender(at({ lat: 0.2, lng: 0.3 }));
+    expect(engines.point[0]?.sets).toHaveLength(1);
+    expect(engines.point).toHaveLength(1);
+  });
+
+  it('a tab’s jump takes the camera there once, never in from a closer view', () => {
+    let jumpTo: (p: { lat: number; lng: number }) => void = () => {};
+    const Jumper = () => {
+      jumpTo = useMapReach().jumpTo;
+      return null;
+    };
+    const tree = (map: ReturnType<typeof fakeMap> | null) => (
+      <MapToolProvider>
+        <Jumper />
+        <MapHalf map={map} />
+      </MapToolProvider>
+    );
+    const map = fakeMap();
+    const { rerender } = render(tree(null));
+    // Asked while the map is down: gone to when it comes up.
+    act(() => jumpTo({ lat: 41.5, lng: -74.5 }));
+    rerender(tree(map));
+    expect(map.moves).toEqual([{ fly: { center: [-74.5, 41.5], zoom: JUMP_ZOOM } }]);
+    // The same place again is a second look; a map re-created keeps the operator's own view.
+    act(() => jumpTo({ lat: 41.5, lng: -74.5 }));
+    expect(map.moves).toHaveLength(2);
+    const next = { ...fakeMap(), getZoom: () => 16.5 };
+    rerender(tree(next));
+    expect(next.moves).toEqual([]);
+    act(() => jumpTo({ lat: 41.6, lng: -74.6 }));
+    expect(next.moves).toEqual([{ fly: { center: [-74.6, 41.6], zoom: 16.5 } }]);
+    // The map taken down whole and another mounted (the next body, once read): its own view.
+    rerender(
+      <MapToolProvider>
+        <Jumper />
+      </MapToolProvider>,
+    );
+    const other = fakeMap();
+    rerender(tree(other));
+    expect(other.moves).toEqual([]);
   });
 
   it('a line: traced under a crosshair, then edited; a stored line opens to edit', async () => {

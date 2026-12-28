@@ -2,12 +2,13 @@ import {
   LANDMARK_KIND_LABELS,
   LANDMARK_KINDS,
   type LandmarkKind,
+  type LatLng,
   MAX_LANDMARK_NAME_LENGTH,
 } from '@skating/core';
+import { useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { ChipInput } from '@/components/kit/chip-input';
-import { KeyValueList, KeyValueRow } from '@/components/kit/grid-list';
 import { Input } from '@/components/kit/input';
 import { InsetCard, InsetCardFoot } from '@/components/kit/inset-card';
 import { Kbd } from '@/components/kit/kbd';
@@ -20,9 +21,9 @@ import {
   SelectValue,
 } from '@/components/kit/select';
 import { cn } from '@/lib/utils';
+import { COORDINATES_BLOCKER, CoordinatesField } from '../CoordinatesField';
 import { BLOCK_GAP } from '../tabParts';
 import { dropHeading, dropNote, type LandmarkDraft, landmarkSaveBlocker } from './landmarkDraft';
-import { formatPoint } from './placesModel';
 
 /**
  * **Drop a landmark** (board 5.4.3 | Places | Drop a Landmark, B01-6b): the landmark being placed, on
@@ -41,6 +42,8 @@ export interface LandmarkDropProps {
   onName: (name: string) => void;
   onAliases: (aliases: string[]) => void;
   onKind: (kind: LandmarkKind) => void;
+  /** Coordinates pasted: the point goes there. */
+  onPoint: (point: LatLng) => void;
   onSave: () => void;
   onDiscard: () => void;
 }
@@ -68,10 +71,12 @@ export function LandmarkDrop({
   onName,
   onAliases,
   onKind,
+  onPoint,
   onSave,
   onDiscard,
 }: LandmarkDropProps) {
-  const blocker = landmarkSaveBlocker(draft);
+  const [refused, setRefused] = useState(false);
+  const blocker = refused ? COORDINATES_BLOCKER : landmarkSaveBlocker(draft);
   const note = dropNote(draft);
   const trySave = () => {
     if (blocker === null && !saving) onSave();
@@ -168,13 +173,12 @@ export function LandmarkDrop({
         </Section>
         <Section title="On the lake">
           <div className="flex flex-col gap-(--space-2_5)">
-            <KeyValueList keyWidth="5.75rem">
-              <KeyValueRow label="Point" mono>
-                <span data-slot="landmark-drop-point">
-                  {draft.point === null ? 'Not placed yet' : formatPoint(draft.point)}
-                </span>
-              </KeyValueRow>
-            </KeyValueList>
+            <CoordinatesField
+              point={draft.point}
+              onPoint={onPoint}
+              onRefused={setRefused}
+              disabled={saving}
+            />
             <p className="m-0 text-assist leading-list text-fg3">
               {draft.point === null
                 ? 'Click the map where it is. '

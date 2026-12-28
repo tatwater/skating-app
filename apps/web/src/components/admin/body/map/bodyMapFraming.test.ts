@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type BBoxLike, fitCamera, type Padding, stillSurface } from '@/lib/mapSurface';
 import { MASCOMA_BBOX } from '../frame/mascomaFixtures';
-import { fenceOf, frameInRealBox } from './bodyMapFraming';
+import { fenceOf, frameInRealBox, stretchedTo } from './bodyMapFraming';
 
 /** The console's room for its chrome (`FIT_PADDING`; that module needs MapLibre, this one Node). */
 const CONSOLE_PADDING: Padding = { top: 30, right: 70, bottom: 90, left: 200 };
@@ -40,6 +40,28 @@ class ConstrainedMap {
     this.center = { lng: center[0], lat: center[1] };
   }
 }
+
+describe('stretchedTo', () => {
+  it('always fences the point in, leaves a fence that holds it alone, and never shrinks', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -1, max: 1, noNaN: true }),
+        fc.double({ min: -1, max: 1, noNaN: true }),
+        (dLat, dLng) => {
+          const p = { lat: MASCOMA_BBOX.minLat + dLat, lng: MASCOMA_BBOX.minLng + dLng };
+          const reach = stretchedTo(MASCOMA_BBOX, null, p);
+          const [[west, south], [east, north]] = fenceOf(reach ?? MASCOMA_BBOX);
+          expect(p.lng).toBeGreaterThanOrEqual(west);
+          expect(p.lng).toBeLessThanOrEqual(east);
+          expect(p.lat).toBeGreaterThanOrEqual(south);
+          expect(p.lat).toBeLessThanOrEqual(north);
+          expect(stretchedTo(MASCOMA_BBOX, reach, p)).toBe(reach);
+          if (reach !== null) expect(reach.maxLng).toBeGreaterThanOrEqual(MASCOMA_BBOX.maxLng);
+        },
+      ),
+    );
+  });
+});
 
 describe('frameInRealBox', () => {
   it('frames the body at the console’s narrowest (a 316 × 830 map), not zoomed past it by the fence', () => {

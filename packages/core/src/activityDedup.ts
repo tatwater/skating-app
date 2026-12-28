@@ -22,7 +22,7 @@
  *
  * ## The precedence ladder
  *
- * **A copy its author put on a report comes before any that isn't on one** (D512): they chose it, and
+ * **A copy its author put on a report comes before any that isn't on one** (D513): they chose it, and
  * may have trimmed it on purpose, so it stays that report's track and stands for the skate, and every
  * copy on no report is set aside under it. The ladder below is for copies nobody has chosen between,
  * and for which of two reported copies the lake's map draws.

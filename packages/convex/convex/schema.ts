@@ -1011,7 +1011,7 @@ export default defineSchema({
      * both saw one session, and the ladder in core's `activityDedup.ts` picked the other one. Never
      * deleted: the record that two devices saw it is cheap, and a deletion is unrecoverable if the
      * ladder was wrong. A superseded row is skipped by the prompt sweep and the unreported-skates
-     * list. A copy on a report stands before every copy that isn't, and no link ever moves (D512): a
+     * list. A copy on a report stands before every copy that isn't, and no link ever moves (D513): a
      * report filed from a row already set aside puts that row back on its own feet, and its old winner
      * under it (`gpsActivities.standOnReport`). So a superseded row has a link only when its winner is
      * on a report too, and it draws on the aggregate-tracks layer only when that winner cannot (no
@@ -6208,6 +6208,11 @@ export default defineSchema({
     /** OSM `fee` where tagged. Tri-state by omission: absent means nobody said, not "free". */
     fee: v.optional(v.boolean()),
     externalId: v.optional(v.string()), // `way/123` — idempotent re-import key
+    /**
+     * When a staffer last moved an imported lot (the lot card's *Move*). The catalog's walks start
+     * from where it was, so an import leaves the walks from a moved lot alone.
+     */
+    movedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id('profiles')),
     createdAt: v.number(),
     /**

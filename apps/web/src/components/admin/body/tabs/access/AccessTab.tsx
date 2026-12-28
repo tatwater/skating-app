@@ -121,7 +121,15 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
   });
   const canPlace = can('body.access');
   // A lot's card, open while one of the body's lots is lit (its mark on the map lights it).
-  const card = useLotCard({ bodyId, lit, lots: loaded?.lots ?? NO_LOTS, now, onLitChange });
+  // Its *Move* is a map task, which takes the card's place until it saves or is discarded.
+  const card = useLotCard({
+    bodyId,
+    lit,
+    lots: loaded?.lots ?? NO_LOTS,
+    now,
+    onLitChange,
+    onMove: tasks.moveLot,
+  });
   // **The latest press wins** (`useLatestPick`): the ruling pressed shows at once, presses are sent
   // one at a time in press order (one waiting behind the write out is replaced by a newer one), and
   // the record is drawn again once every press has been answered. Ruling
@@ -154,7 +162,7 @@ export function AccessTab({ bodyId, lit = null, onLitChange }: BodyTabProps) {
       now={now}
       canPlace={canPlace}
       task={tasks.task}
-      card={card}
+      card={tasks.draft?.kind === 'moveLot' ? null : card}
       {...(canPlace
         ? { onAddPutIn: tasks.addPutIn, onAddLot: tasks.addLot, onLinkLot: tasks.linkLot }
         : {})}

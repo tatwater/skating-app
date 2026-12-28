@@ -91,15 +91,23 @@ vi.mock('../../map/useMapToolEngine', () => ({
 }));
 
 import { api } from '@skating/convex/api';
-import { HIKE_IN_ASSERT_M, OPERATOR_PUT_IN_SNAP_MAX_M } from '@skating/core';
+import {
+  HIKE_IN_ASSERT_M,
+  haversineMeters,
+  OPERATOR_PUT_IN_SNAP_MAX_M,
+  snapToEdge,
+} from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
 import { KeysProvider } from '@/lib/keys';
 import { BodyConsoleRoute } from '../../frame/BodyConsoleRoute';
 import { MASCOMA_EXTRAS, MASCOMA_ID, MASCOMA_RECORD } from '../../frame/bodyFixtures';
+import { JUMP_ZOOM } from '../../frame/mapTool';
 import { adminToken } from '../../map/bodyMapPalette';
+import { COORDINATES_BLOCKER } from '../CoordinatesField';
 import { stubJsdomAnimations } from '../jsdomStubs';
 import { ListWritersProvider } from '../listWriter';
+import { OSM_LOT } from './lotCardFixtures';
 
 type Ref = Parameters<typeof getFunctionName>[0];
 const set = (ref: Ref, value: unknown) => mocks.results.set(getFunctionName(ref), value);
@@ -178,7 +186,7 @@ beforeEach(() => {
   set(api.bodyConsole.history, { entries: [], capped: false });
 });
 
-const task = () => screen.getByRole('group', { name: /New put-in|New lot|Link a lot/ });
+const task = () => screen.getByRole('group', { name: /New put-in|New lot|Move a lot|Link a lot/ });
 const claim = () => {
   if (mocks.claim === null) throw new Error('no tool is held');
   return mocks.claim;
@@ -269,6 +277,68 @@ describe('Access: a put-in placed on the map', () => {
   });
 });
 
+describe('Access: coordinates pasted from another map', () => {
+  const paste = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.click(within(task()).getByRole('textbox', { name: 'Coordinates' }));
+    await user.paste(text);
+  };
+
+  it('a put-in’s land on the shore, as a click there would, and the save sends that spot', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a put-in/ }));
+    const session = claim().session;
+    const near = { lat: 43.6312, lng: -72.1571 };
+    const shore = snapToEdge(near, MASCOMA_RECORD.polygon as never);
+    await paste(user, `${near.lat}, ${near.lng}`);
+    const e = claim().engine;
+    const point = e.kind === 'point' ? e.point : undefined;
+    if (point === undefined) throw new Error('no point on the map');
+    expect(haversineMeters(point, shore)).toBeLessThan(1);
+    expect(haversineMeters(point, near)).toBeGreaterThan(1);
+    // The same drawing goes on: the mark moves, and can still be dragged.
+    expect(claim()).toMatchObject({ session, step: 'Step 2 of 2' });
+    await user.click(saveButton());
+    await waitFor(() => expect(sent(api.putIns.setOfficial)).toHaveLength(1));
+    expect(sent(api.putIns.setOfficial)[0]?.args).toMatchObject({ coord: point });
+  });
+
+  it('a lot’s stay exactly where they say', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a lot/ }));
+    await paste(user, '43.60929, -72.13765');
+    expect(claim().engine).toMatchObject({ point: LOT_TRAILHEAD.coord });
+  });
+
+  it('what it refuses holds the save, so the dot’s old spot is never what goes out', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a lot/ }));
+    pick(LOT_RAMP.coord);
+    expect(saveButton()).toBeEnabled();
+    const at = within(task()).getByRole('textbox', { name: 'Coordinates' });
+    await user.clear(at);
+    await user.type(at, '43.60929, 72.13765');
+    // Straight to Save with them unread: leaving the field refuses them, and nothing is sent.
+    await user.click(saveButton());
+    expect(saveButton()).toBeDisabled();
+    expect(within(task()).getByText(COORDINATES_BLOCKER)).toBeVisible();
+    expect(sent(api.accessPoints.setOfficialParking)).toEqual([]);
+    await user.click(at);
+    await user.keyboard('{Escape}');
+    expect(saveButton()).toBeEnabled();
+    expect(claim().engine).toMatchObject({ point: LOT_RAMP.coord });
+  });
+
+  it('a link has no spot to paste', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: 'Link a lot' }));
+    expect(within(task()).queryByRole('textbox', { name: 'Coordinates' })).toBeNull();
+  });
+});
+
 describe('Access: a lot placed on the map', () => {
   it('places where it’s clicked (no snap), serving this lake; its receipt is on the lot', async () => {
     const user = userEvent.setup();
@@ -311,6 +381,105 @@ describe('Access: a lot placed on the map', () => {
     await user.keyboard('{Escape}');
     expect(mocks.claim).toBeNull();
     expect(mocks.writes).toEqual([]);
+  });
+});
+
+describe('Access: a lot moved on the map', () => {
+  /** The ramp's lot, as its card reads it. */
+  const LOT = {
+    ...OSM_LOT,
+    id: LOT_RAMP.id,
+    coord: LOT_RAMP.coord,
+    expected: { ...OSM_LOT.expected, coord: LOT_RAMP.coord, asOf: null },
+  };
+  const theCard = () => screen.findByRole('region', { name: 'Back to access' });
+  const startMoving = async (user: ReturnType<typeof userEvent.setup>) => {
+    // The card reads a lot by its id's own shape, so the fixture's stands in for the ramp's.
+    const id = OSM_LOT.id;
+    set(api.accessPoints.lotCard, { ...LOT, id });
+    set(api.accessPoints.accessForBody, {
+      putIns: [OFFICIAL, OSM_LAUNCH],
+      parking: [{ ...LOT_RAMP, id }, LOT_BESIDE],
+      blockedIds: [],
+      alerts: [],
+    });
+    mocks.search = { tab: 'access', lit: `lot:${id}` };
+    render(<Mounted />);
+    await user.click(within(await theCard()).getByRole('button', { name: 'Move' }));
+    return id;
+  };
+
+  it('starts at the lot, close in, and saves its new spot with everything else as it was', async () => {
+    const user = userEvent.setup();
+    const id = await startMoving(user);
+    // The task takes the card's place.
+    expect(screen.queryByRole('region', { name: 'Back to access' })).toBeNull();
+    expect(claim().engine).toMatchObject({ kind: 'point', point: LOT_RAMP.coord });
+    expect(claim().engine).not.toHaveProperty('snapTo');
+    expect(claim().focus).toEqual({ point: LOT_RAMP.coord, zoom: JUMP_ZOOM });
+    expect(within(task()).getByText(/walks are measured again once it saves/)).toBeTruthy();
+    expect(within(task()).queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(saveButton().hasAttribute('disabled')).toBe(true);
+    pick({ lat: 43.6301, lng: -72.1579 });
+    // Or to coordinates from another map.
+    await user.click(within(task()).getByRole('textbox', { name: 'Coordinates' }));
+    await user.paste('43.6302, -72.1578');
+    await user.click(saveButton());
+    await waitFor(() => expect(sent(api.accessPoints.setOfficialParking)).toHaveLength(1));
+    expect(sent(api.accessPoints.setOfficialParking)[0]?.args).toEqual({
+      parkingAreaId: id,
+      coord: { lat: 43.6302, lng: -72.1578 },
+      amenities: ['toilets'],
+      capacity: 12,
+      fee: false,
+      waterBodyIds: OSM_LOT.expected.waterBodyIds,
+      exact: true,
+      expected: LOT.expected,
+    });
+    await waitFor(() =>
+      expect(mocks.announce).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Lot moved',
+          description: 'It’s official now',
+          target: { targetType: 'parkingArea', targetId: id },
+        }),
+      ),
+    );
+    expect(mocks.claim).toBeNull();
+    expect(await theCard()).toBeTruthy();
+  });
+
+  it('Esc goes back to the card with nothing sent', async () => {
+    const user = userEvent.setup();
+    await startMoving(user);
+    pick({ lat: 43.6301, lng: -72.1579 });
+    await user.keyboard('{Escape}');
+    expect(mocks.claim).toBeNull();
+    expect(await theCard()).toBeTruthy();
+    expect(mocks.writes).toEqual([]);
+  });
+
+  it('a lot another staffer changed meanwhile ends the move, saying who; any other refusal keeps it', async () => {
+    const user = userEvent.setup();
+    await startMoving(user);
+    pick({ lat: 43.6301, lng: -72.1579 });
+    const name = getFunctionName(api.accessPoints.setOfficialParking);
+    mocks.answer[name] = () => {
+      throw new ConvexError('That spot is over 1,609 m from Town Beach in a straight line.');
+    };
+    await user.click(saveButton());
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0]?.description).toMatch(/over 1,609 m from Town Beach/);
+    expect(mocks.claim).not.toBeNull();
+    mocks.answer[name] = () => {
+      throw new ConvexError({ code: 'changed_meanwhile', by: 'Matt Lindqvist' });
+    };
+    await user.click(saveButton());
+    await waitFor(() => expect(toasts).toHaveLength(2));
+    expect(toasts[1]?.title).toBe('Matt changed this lot a moment ago.');
+    expect(mocks.claim).toBeNull();
+    expect(await theCard()).toBeTruthy();
+    expect(mocks.announce).not.toHaveBeenCalled();
   });
 });
 
