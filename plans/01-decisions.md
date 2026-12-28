@@ -14842,9 +14842,15 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
 - **A refusal is a toast and nothing else**, on the web: a file that isn't a track, the server's refusal, a
   post with no room, a track already on the post. With other files being read beside it, the toast starts with
   the file's name and stays until it's dismissed.
+- **One skate is one report, whatever it came from.** A track whose skate the post has already, from the same
+  file, another device's or a watch, isn't added again, whichever came first, and what's on a report is never
+  swapped for it. Two are the same skate by the rule the server's dedup uses (`activitiesMatch`): overlapping
+  times, starts within ten minutes, and a lake in common or one not known. The lists of a watch's skates don't
+  offer one that's on this post, or on a report already posted from another copy of it.
 - **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
   waits too, and doesn't go when a file only has to be given again. A file is refused after 30 seconds of being
-  read, or 60 of being sent, in which none of those given with it got through.
+  read, or 60 of being sent, in which none of those given with it got through. Reloading or closing the page
+  meanwhile gets the browser's own question first; closing the sheet doesn't, since the file goes on.
 - **A watch skate started on a report finds its report by the same rule**, and one can be: beside *Add your
   GPS track*, a report that has its lake and no track offers the same list *Quick start* does, to someone
   connected with a skate there to add. Nobody else sees anything there.
@@ -14858,6 +14864,11 @@ current report (or if no report draft exists yet, it should kick off the first/d
 submit button should show a loading state while files are uploading". And asked whether a report that already
 has its lake should offer the person's waiting watch activities by the same rule: "Yes!" The bullets above are
 the rule as it now stands.
+
+**Amended (2026-12-28, the founder's ruling).** Only a track with the very same start and end was known for one
+already on the post, so a watch's activity and the file of the same skate made two reports: "We should fix this
+now." And of a reload while a file is being read: "Can we block reload or tab close while this is happening?"
+A browser allows a page no more than its own question, in its own words.
 
 **Why:** two files used to run into one report, and their results could mix; a file answered after the author
 moved on was lost without a word; and a track refused for its lake was one the server had already taken in.

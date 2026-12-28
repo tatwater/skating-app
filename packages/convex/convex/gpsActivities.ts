@@ -1066,7 +1066,8 @@ async function sameSkateCandidates(
   return [...byId.values()].filter((r) => r.supersededByActivityId === undefined);
 }
 
-function toDedupActivity(row: Doc<'gpsActivities'>): DedupActivity {
+/** A row as the same-skate rule (core's `activitiesMatch`) reads it. */
+export function toDedupActivity(row: Doc<'gpsActivities'>): DedupActivity {
   return {
     id: row._id,
     userId: row.userId,
@@ -1301,6 +1302,7 @@ export const listMine = query({
           promptState: a.promptState,
           linkedReportId: a.linkedReportId,
           waterBodyId: a.waterBodyId,
+          waterBodyIds: a.waterBodyIds,
           waterBodyName: body?.name ?? null,
           path: a.path ?? null,
         };

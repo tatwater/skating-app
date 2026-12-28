@@ -1,5 +1,5 @@
 import { openPostSheet, type PostSheet, type SheetReport, sheetReducer } from '@skating/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { seedFromTrack } from './GpxImport';
 import { setReportBody } from './sheetModel';
 import {
@@ -154,13 +154,16 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
     });
   });
 
-  it('is none for a skate another Report has, from the same file', () => {
+  it('is none for a skate the Post has from another source', () => {
     const post = onMascoma();
-    const other = { ...first(blankPost()), activityId: 'its-copy' };
-    const two = { ...post, reports: [first(post), other] };
-    const how2 = (copies: string[]) => reportForTrack(two, first(post).id, track({ copies }), how);
-    expect(how2(['act', 'its-copy'])).toBe('already');
-    expect(how2(['act', 'not-on-it'])).toMatchObject({ reportId: first(post).id });
+    const given = first(post).id;
+    const onPost = vi.fn(() => true);
+    expect(reportForTrack(post, given, track(), { ...how, onPost })).toBe('already');
+    expect(onPost).toHaveBeenCalledWith(post);
+    onPost.mockReturnValue(false);
+    expect(reportForTrack(post, given, track(), { ...how, onPost })).toMatchObject({
+      reportId: given,
+    });
   });
 
   it('says when the Report is gone, the track is on the Post already, or the Post is full', () => {

@@ -762,6 +762,102 @@ describe('the owner’s reads', () => {
     ).toEqual([]);
   });
 
+  /** The person's own file of a skate, and a report posted from it. */
+  async function postFromFile(
+    w: Awaited<ReturnType<typeof world>>,
+    { start = T0, key = 'gpx:r1:1:2:20', bodyId = w.bodyId, posted = true } = {},
+  ) {
+    const file = await w.user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: key,
+      provider: 'gpx',
+      path: { type: 'LineString', coordinates: line(20).map((p) => [p.lng, p.lat]) },
+      startTime: start,
+      endTime: start + 19 * 60_000,
+    });
+    if (!posted) return { file, reportId: undefined };
+    const reportId = await w.user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: file,
+      skateEndTime: start + 19 * 60_000,
+    });
+    return { file, reportId };
+  }
+
+  test('a watch skate whose file was posted isn’t offered: it’s on that report, whichever was asked about', async () => {
+    const w = await world();
+    const { t, user } = w;
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 - 2 * HOUR }));
+    const watch = (await activities(t)).find((r) => r.startTime === T0);
+    if (!watch) throw new Error('a skate');
+    const states = async () =>
+      (await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => [
+        s.startTime,
+        s.state,
+        s.linkedReportId,
+      ]);
+    // They were invited before they posted, so the hourly dedup has nothing pending to settle.
+    await t.run((ctx) => ctx.db.patch(watch._id, { promptState: 'prompted' }));
+    expect(await states()).toEqual([
+      [T0, 'postable', undefined],
+      [T0 - 2 * HOUR, 'postable', undefined],
+    ]);
+    // The device trimmed it differently: two minutes in, not the same start.
+    const { file, reportId } = await postFromFile(w, {
+      start: T0 + 2 * 60_000,
+      key: 'gpx:r2:1:2:20',
+    });
+    const after = [
+      [T0 - 2 * HOUR, 'postable', undefined],
+      [T0, 'reported', reportId],
+    ];
+    expect(await states()).toEqual(after);
+    expect(await user.as.query(api.deliveries.skateForSheet, { activityId: watch._id })).toEqual({
+      state: 'posted',
+      reportId,
+    });
+    // The sweep leaves it: neither copy is waiting to be asked about, and the report keeps its file.
+    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, { now: T0 + 6 * HOUR });
+    await flush(t);
+    expect(await states()).toEqual(after);
+    expect((await t.run((ctx) => ctx.db.get(reportId as Id<'reports'>)))?.activityId).toBe(file);
+  });
+
+  test('a report posted from their own file keeps it when the sweep finds the watch’s copy', async () => {
+    const w = await world();
+    const { t, user } = w;
+    const { file, reportId } = await postFromFile(w);
+    // It arrives after, still to be invited to.
+    await deliver(t, user.id, line(20));
+    expect(await activities(t)).toHaveLength(2);
+    expect((await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => s.state)).toEqual([
+      'reported',
+    ]);
+    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, { now: T0 + 6 * HOUR });
+    await flush(t);
+    expect((await activities(t)).map((r) => r._id)).toEqual([file]);
+    expect((await t.run((ctx) => ctx.db.get(reportId as Id<'reports'>)))?.activityId).toBe(file);
+    expect((await t.run((ctx) => ctx.db.get(file)))?.linkedReportId).toBe(reportId);
+  });
+
+  test('someone else’s report, another skate’s, or a file on no report says nothing of this one', async () => {
+    const w = await world();
+    const { t, user } = w;
+    await deliver(t, user.id, line(20));
+    const other = await seedUser(t, 'other');
+    await postFromFile({ ...w, user: other });
+    await postFromFile(w, { posted: false, key: 'gpx:r2:1:2:20' });
+    await postFromFile(w, { start: T0 + 11 * 60_000, key: 'gpx:r3:1:2:20' });
+    expect((await user.as.query(api.deliveries.myWatchSkates, {})).map((s) => s.state)).toEqual([
+      'postable',
+    ]);
+    const [watch] = (await activities(t)).filter((r) => r.provider === 'garmin');
+    expect(
+      await user.as.query(api.deliveries.skateForSheet, { activityId: watch?._id as never }),
+    ).toMatchObject({ state: 'postable' });
+  });
+
   test('skateForSheet: the owner’s postable skate with its times; posted, too old, gone', async () => {
     const { t, user, bodyId } = await world();
     const stranger = await seedUser(t, 'stranger');
@@ -890,6 +986,25 @@ describe('what the review found', () => {
     await flush(t);
     expect(await activities(t)).toEqual([]);
     expect(await timesRows(t)).toEqual([]);
+  });
+
+  test('the list stays inside the read limit with full tracks and as many full copies of them', async () => {
+    const { t, user, bodyId } = await world();
+    await fullTracksInOneWindow(t, user.id, bodyId);
+    const [full] = await activities(t);
+    if (!full) throw new Error('a track');
+    const { _id, _creationTime, deviceModel, ...copy } = full;
+    for (let k = 0; k < 24; k++) {
+      await t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          ...copy,
+          provider: 'gpx',
+          providerActivityId: `gpx:full-${k}`,
+          startTime: T0 + k * 20_000,
+        }),
+      );
+    }
+    expect(await user.as.query(api.deliveries.myWatchSkates, {})).toHaveLength(14);
   });
 
   test('a skate that ended more than seven days ago is never kept', async () => {

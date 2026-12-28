@@ -15,6 +15,7 @@ import { endGpxRun, type GpxRun, startGpxRun } from '@/lib/gpxRuns';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
 import {
   bindSheetOwner,
+  clearStoredSheet,
   getSheet,
   getSheetAttempt,
   getSheetResend,
@@ -570,6 +571,45 @@ describe('the leave guard (5.31)', () => {
     h.photosNotKept = false;
     act(() => setSheet(null));
     expect(leaves()).toBe(false);
+  });
+
+  it('asks before the page goes with a GPX file on its way to the draft, but not to close over it', async () => {
+    const leaves = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const router = renderAt('/?post=new', 'browser');
+    await screen.findByTestId('sheet');
+    const draftId = getSheet()?.draftId as string;
+    let run: ReturnType<typeof startGpxRun> = null;
+    const give = (to: string) =>
+      act(() => {
+        run = startGpxRun(to, 'r', new File(['x'], 'a.gpx'));
+      });
+    const ends = () => act(() => endGpxRun(run as NonNullable<typeof run>));
+    expect(leaves()).toBe(false);
+    give(draftId);
+    expect(leaves()).toBe(true);
+    // Closed, it goes on, and leaving the page would still lose it.
+    await act(() => router.navigate({ to: '/latest' } as never));
+    expect(screen.queryByText(LEAVE_ASKED)).not.toBeInTheDocument();
+    expect(leaves()).toBe(true);
+    // An edit takes the screen, and the draft waits in the browser.
+    const draft = getSheet();
+    act(() => setSheet({ ...freshSheet('b1'), mode: { kind: 'edit', reportId: 'r1' } }));
+    expect(leaves()).toBe(true);
+    ends();
+    expect(leaves()).toBe(false);
+    // Thrown away while one was on its way: there's nothing left for it to land on.
+    act(() => setSheet(draft));
+    give(draftId);
+    act(() => {
+      setSheet(null);
+      clearStoredSheet();
+    });
+    expect(leaves()).toBe(false);
+    ends();
   });
 
   it('tells the sheet while it asks, so a lake’s Remove gives way to it', async () => {

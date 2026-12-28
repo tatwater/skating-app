@@ -1184,7 +1184,9 @@ soon* (D24) — so there was no Garmin connection to restore, before the lake or
 track that disagrees is no longer refused; it starts its own report, and the one it was given to still stands
 (`reportForTrack` in place of `trackRefusal`). Several files make a report each, a refusal is a toast, a track
 lands on its report whatever is on screen by then, and Post waits for files. A connected watch's skates are
-offered beside the file, by the same rule.)*
+offered beside the file, by the same rule. 2026-12-28: the same skate from a file and a watch, or from two
+devices, is one report (`isOnPost`), and leaving the page while a file is on its way gets the browser's own
+question.)*
 
 **A dragged caret read "END …" until it settled.** It now shows the minute a release would save, by
 core's `caretLabel` — the settled caret's own rule, in the lake's zone — in a fixed box of tabular

@@ -18,6 +18,7 @@ import {
   type GpxRun,
   inGpxTurn,
   isGpxExpected,
+  refuseGpxRun,
   startGpxRun,
   useGpxReading,
 } from '@/lib/gpxRuns';
@@ -31,6 +32,7 @@ import {
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
+import { hearOfSkates, isOnPost, type OwnSkate } from './sameSkate';
 import { setReportBody } from './sheetModel';
 import type { GpxImportSlotProps } from './sheetSlots';
 import {
@@ -164,6 +166,9 @@ function stallClock(ms: number) {
   };
 }
 
+/** A file's track once the server has it, and the skate it is. */
+type TakenIn = TrackToPlace & { skate: OwnSkate };
+
 /** A fault of ours, not of the file or the connection. */
 const report = (e: unknown) => {
   if (isConfigured.sentry) Sentry.captureException(e);
@@ -207,7 +212,8 @@ export function GpxImport({
     const refuse = (run: GpxRun, { refused, tone, again = false }: Refusal) => {
       if (answered.has(run)) return;
       answered.add(run);
-      // Still on its way till an owed resend is taken back, or that would go in between.
+      // *Post* and a resend wait on it till an owed one is taken back, or that would go in between.
+      refuseGpxRun(run);
       if (again) void disarmDraft(draftId).finally(() => endGpxRun(run));
       else endGpxRun(run);
       if (!here()) return;
@@ -255,22 +261,17 @@ export function GpxImport({
     }: {
       run: GpxRun;
       plan: GpxPlan;
-      track: TrackToPlace;
+      track: TakenIn;
     }): Promise<TrackElsewhere | null> => {
       let on: ReturnType<typeof reportForTrack> = 'gone';
       const took = await updateDraft(draftId, (post) => {
-        const copies = [...(track.copies ?? []), ...takenInAs(plan)];
-        on = reportForTrack(
-          post,
-          reportId,
-          { ...track, copies },
-          {
-            timeZone,
-            now: Date.now(),
-            mint: () => crypto.randomUUID(),
-            expected: isGpxExpected,
-          },
-        );
+        on = reportForTrack(post, reportId, track, {
+          timeZone,
+          now: Date.now(),
+          mint: () => crypto.randomUUID(),
+          expected: isGpxExpected,
+          onPost: (p) => isOnPost(p, track.skate),
+        });
         if (typeof on === 'string') return post;
         return seedFromTrack(on.post, on.reportId, track.activityId, plan, track.lake);
       });
@@ -338,7 +339,7 @@ export function GpxImport({
   };
 
   /** Sent to the server, which resolves the lake, or refuses it in its own words. */
-  const takeIn = async (plan: GpxPlan): Promise<TrackToPlace> => {
+  const takeIn = async (plan: GpxPlan): Promise<TakenIn> => {
     const activityId = await ingest({
       idempotencyKey: plan.idempotencyKey,
       provider: 'gpx',
@@ -347,21 +348,27 @@ export function GpxImport({
       endTime: plan.endTime,
       elapsedSeconds: plan.elapsedSeconds,
     });
-    takenIn.set(activityId, { startTime: plan.startTime, endTime: plan.endTime });
-    // From the author's own activities: the lake the server resolved, and any that are the same skate.
-    // Its key has the Report in it, so the file given to another Report is another activity.
+    // From the author's own activities: the lake the server resolved, and what the skates already on
+    // the Post are, for telling whether this is one of them (`isOnPost`). The file's key has the
+    // Report in it, so the very file given to another Report is another activity.
     const mine = await convex.query(api.gpsActivities.listMine, {});
     const row = mine.find((a) => a.activityId === activityId);
+    const skate = {
+      activityId,
+      startTime: plan.startTime,
+      endTime: plan.endTime,
+      waterBodyId: row?.waterBodyId,
+      waterBodyIds: row?.waterBodyIds,
+    };
+    hearOfSkates([...mine, skate]);
     return {
       activityId,
       plan,
+      skate,
       lake:
         row?.waterBodyId !== undefined && row.waterBodyName !== null
           ? { waterBodyId: row.waterBodyId, name: row.waterBodyName }
           : null,
-      copies: mine
-        .filter((a) => a.startTime === plan.startTime && a.endTime === plan.endTime)
-        .map((a) => a.activityId),
     };
   };
 
@@ -371,17 +378,6 @@ export function GpxImport({
 function say(what: Parameters<typeof toast>[0]): void {
   said.push(toast(what));
 }
-
-/**
- * The files the server took in from this tab. A copy may have landed after `takeIn` asked for the
- * author's activities: this one waited meanwhile for a file ahead of it.
- */
-const takenIn = new Map<string, { startTime: number; endTime: number }>();
-const takenInAs = ({ startTime, endTime }: GpxPlan) =>
-  [...takenIn]
-    .filter(([, of]) => of.startTime === startTime && of.endTime === endTime)
-    .map(([activityId]) => activityId);
-accountScoped(() => takenIn.clear());
 
 /** The toasts said, taken down with the person they were for: one that stays would outlast them. */
 const said: string[] = [];

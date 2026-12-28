@@ -19,8 +19,6 @@ export interface TrackToPlace {
   activityId: string;
   plan: { startTime: number; endTime: number };
   lake: { waterBodyId: string; name: string } | null;
-  /** The author's other activities that are this very skate: its file, given to another Report. */
-  copies?: readonly string[];
 }
 
 /**
@@ -94,18 +92,19 @@ export function reportForTrack(
     now,
     mint,
     expected = () => false,
+    onPost = () => false,
   }: {
     timeZone: string;
     now: number;
     mint: Mint;
     expected?: (reportId: string) => boolean;
+    /** Whether the Post has this skate already, from another source (`isOnPost`). */
+    onPost?: (post: PostSheet) => boolean;
   },
 ): { post: PostSheet; reportId: string; misfit: TrackMisfit | null } | 'gone' | 'already' | 'full' {
   const given = post.reports.find((r) => r.id === givenTo);
   if (given === undefined) return 'gone';
-  const same = [track.activityId, ...(track.copies ?? [])];
-  if (post.reports.some((r) => r.activityId !== undefined && same.includes(r.activityId)))
-    return 'already';
+  if (post.reports.some((r) => r.activityId === track.activityId) || onPost(post)) return 'already';
   const misfit = trackMisfit(given, track, timeZone);
   if (misfit === null) return { post, reportId: givenTo, misfit };
   const blank = post.reports.find(

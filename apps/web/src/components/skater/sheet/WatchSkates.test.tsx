@@ -1,4 +1,4 @@
-import { openPostSheet, type PostSheet } from '@skating/core';
+import { openPostSheet, type PostSheet, updateReport } from '@skating/core';
 import {
   act,
   cleanup,
@@ -20,10 +20,11 @@ import {
   restoreStoredSheet,
   setSheet,
   setSheetAttempt,
+  updateSheet,
   useSheet,
 } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
-import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
+import { recordSheetTrack, resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { AddTrack } from './AddTrack';
 import { SheetSlotsProvider } from './sheetSlots';
@@ -680,15 +681,51 @@ describe('WatchSkates (the slot)', () => {
     expect(h.mutation).not.toHaveBeenCalled();
   });
 
-  it('says a skate this very Report has is on it already, its lake still to be picked', async () => {
-    const post = blank();
-    const has = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'a1' };
-    expect(await startOn({ ...post, reports: [has] })).toEqual({
-      title: 'That track is already on this post.',
-      tone: 'warn',
-    });
-    expect(getSheet()?.reports).toHaveLength(1);
+  /** The person's file of the skate `listing()` is, as its track says it: trimmed a little. */
+  const fileOfA1 = () =>
+    recordSheetTrack('file', [
+      { lat: 43.6, lng: -72.1, t: at(9, 34) },
+      { lat: 43.7, lng: -72.1, t: at(11, 25) },
+    ]);
+
+  it('says a skate whose file landed while it was read is on the Post already', async () => {
+    let read: (skate: unknown) => void = () => {};
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fileOfA1();
+    act(() =>
+      updateSheet((p) => ({ ...p, reports: p.reports.map((r) => ({ ...r, activityId: 'file' })) })),
+    );
+    await act(async () => read(postableA1()));
+    expect(h.toast.mock.calls).toEqual([
+      [{ title: 'That track is already on this post.', tone: 'warn' }],
+    ]);
+    expect(getSheet()?.reports.map((r) => r.activityId)).toEqual(['file']);
     expect(h.mutation).not.toHaveBeenCalled();
+  });
+
+  it('marks a skate this Post has, by its file or its own id, its lake still to be picked', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [
+      served(),
+      served({ activityId: 'a2', startTime: at(7), endTime: at(8) }),
+    ]);
+    const reportId = mount();
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(2);
+    const holds = (activityId: string) =>
+      act(() => updateSheet((p) => updateReport(p, reportId, (r) => ({ ...r, activityId }))));
+    holds('file');
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(2);
+    // A draft's tracks come back after it does.
+    act(fileOfA1);
+    expect(screen.getAllByRole('button', { name: 'Start' })).toHaveLength(1);
+    expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('data-in-post');
+    holds('a2');
+    expect(screen.getAllByRole('listitem')[0]).not.toHaveAttribute('data-in-post');
+    expect(screen.getAllByRole('listitem')[1]).toHaveAttribute('data-in-post');
   });
 
   describe('once the Report has its lake (`AddTrack`)', () => {
@@ -739,7 +776,8 @@ describe('WatchSkates (the slot)', () => {
 
     it('starts another Report for one that doesn’t, says so, and closes the list', async () => {
       const post = onLake('crystal', 'Crystal Lake');
-      openOn(post, [served(), served({ activityId: 'a2', waterBodyName: 'Goose Pond' })]);
+      const another = { startTime: at(7), endTime: at(8), waterBodyName: 'Goose Pond' };
+      openOn(post, [served(), served({ activityId: 'a2', ...another })]);
       await userEvent.click(screen.getByRole('button', { name: LINK }));
       await userEvent.click(screen.getAllByRole('button', { name: 'Start' })[0] as HTMLElement);
       await waitFor(() =>
@@ -752,6 +790,15 @@ describe('WatchSkates (the slot)', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       // The other skate can still go on this one.
       expect(link()).toBeVisible();
+    });
+
+    it('goes when the only skate there is on the Post by its file, on another Report', () => {
+      const post = onLake('mascoma', 'Mascoma Lake');
+      const other = { ...(post.reports[0] as PostSheet['reports'][number]), id: 'r2' };
+      openOn({ ...post, reports: [...post.reports, { ...other, activityId: 'file' }] });
+      expect(link()).toBeVisible();
+      act(fileOfA1);
+      expect(link()).toBeNull();
     });
 
     it('says a refused one in a toast, makes nothing, and leaves the list up', async () => {

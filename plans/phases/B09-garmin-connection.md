@@ -1423,3 +1423,18 @@ link, on a report being written that has no track yet, and opens *Quick start*'s
 (`WatchSkatesList`) under the maker's tile and name. Only someone connected, with a skate that can start a
 report and isn't on this post, sees it. A skate that fits goes on that report; one that doesn't starts its own,
 from *Quick start* as well.
+
+**Since: a skate posted from its file isn't offered again** (2026-12-28, D511). The dedup (§4.4) runs only for
+a copy nobody has been asked about yet. A watch skate its owner was invited to, and then posted from their own
+file of it, kept being offered for the rest of its seven days. `deliveries.myWatchSkates` now lists it as
+reported, on that report, and `skateForSheet` answers that it's posted: the owner's other copies are read by
+start time, twenty at most for a list (`reportedCopies`). Nothing is written, and which copy the report shows
+doesn't change. What the read found about the dedup itself, left as it is:
+
+- **The watch's copy never takes a report over from a file.** An account-bound copy can't take the link (D485),
+  so when both meet the watch's copy is deleted and the report keeps its file.
+- **The phone's own recording does**, and so does a longer file of the same skate on no report: the hourly
+  dedup moves the report's link to the recording, or to the file that starts earlier. Someone who trimmed
+  their file on purpose would get the untrimmed track on the report.
+- **The evening reminder still goes** for a skate its owner was invited to and then posted from a file
+  (`skateInvitations.remindSkate` asks only about the watch's own copy).
