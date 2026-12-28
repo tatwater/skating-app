@@ -1430,6 +1430,96 @@ describe('a lot moved', () => {
     );
   });
 
+  test('an undo routes a walk it gives back still unrouted, each in its turn', async () => {
+    const s = await seeded();
+    await move(s, NEW_SPOT);
+    const waiting = await Promise.all(s.putIns.map((id) => putInOf(s, id)));
+    // Moved again before the first routes were asked: those find their links gone and stop.
+    const second = await move(s, { lat: 44.0106, lng: -71.9994 });
+    const asked = (await routes(s)).length;
+    await s.mod.as.mutation(api.undo.run, { actionId: second._id });
+    const again = (await routes(s)).slice(asked);
+    expect(again.map((r) => (r.args[0] as { linkId: string }).linkId)).toEqual(
+      waiting.map((p) => p?.approachLinkId),
+    );
+    expect((again[1]?.scheduledTime ?? 0) - (again[0]?.scheduledTime ?? 0)).toBeGreaterThanOrEqual(
+      1_900,
+    );
+  });
+
+  test('a put-in a moderator hid is measured again, and never stands in the way', async () => {
+    const s = await seeded();
+    const far = { lat: 44.0101, lng: -71.97 };
+    await s.t.run(async (ctx) => {
+      const p = await ctx.db.get(s.putIns[0]);
+      if (p === null) throw new Error('missing');
+      await ctx.db.insert('putIns', {
+        waterBodyId: p.waterBodyId,
+        coord: p.coord,
+        source: 'official',
+        status: 'hidden',
+        createdAt: Date.now(),
+      });
+    });
+    await move(s, far);
+    expect((await putInOf(s, s.putIns[0]))?.approachMeters).toBeGreaterThan(2_000);
+  });
+
+  test('an import looks for its lakes where it stands, and never pairs a launch a hike away unasked', async () => {
+    const s = await seeded();
+    // Its real place is beside a pond over a mile off; the pond by the old spot joins later.
+    const far = { lat: 44.0505, lng: -72 };
+    await s.t.run(async (ctx) => {
+      for (const id of s.putIns) await ctx.db.patch(id, { approachKindOverride: 'hike_in' });
+    });
+    await move(s, far);
+    const beside = await body(s.t, 'Where It Is', 44.05);
+    const oldSpot = await body(s.t, 'Where It Was', 44.0205);
+    await s.t.mutation(internal.accessPoints.matchAndImportParking, {
+      lots: [
+        {
+          externalId: 'way/lot-1',
+          point: { lat: 44.0105, lng: -72 },
+          amenities: [],
+          paired: true,
+        },
+      ],
+    });
+    const linked = await s.t.run((ctx) =>
+      ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+        .collect(),
+    );
+    expect(linked.map((l) => l.waterBodyId)).toContain(beside);
+    expect(linked.map((l) => l.waterBodyId)).not.toContain(oldSpot);
+
+    const { notes } = await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [
+        {
+          externalId: 'node/new-launch',
+          point: { lat: 44.0101, lng: -72.001 },
+          parkingExternalId: 'way/lot-1',
+          approachMeters: 33,
+          approachRouted: true,
+        },
+      ],
+    });
+    expect(notes).toContainEqual({
+      key: 'node/new-launch',
+      reason: expect.stringMatching(/was moved over [\d,]+ m from this launch — not linked/),
+    });
+    const launch = await s.t.run((ctx) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', 'node/new-launch'))
+        .unique(),
+    );
+    expect(launch).not.toBeNull();
+    expect(launch?.parkingAreaId).toBeUndefined();
+    expect(launch?.approachMeters).toBeUndefined();
+  });
+
   test('takes a body out in the same edit: its put-ins come off, the rest are measured again', async () => {
     const s = await seeded();
     const card = await s.mod.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });

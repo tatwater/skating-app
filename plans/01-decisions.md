@@ -14879,11 +14879,13 @@ mid-lake and had no way to put it on land.
 - **A move measures every walk from the lot again**: a straight line at once, flagged, then routed in the
   background, as a new link's is. Undo puts the lot and each old walk back exactly.
 - **A move that takes a walk past the hike-in line unasserted is refused** (D144), naming the put-in. A walk
-  already past it doesn't stand in the way.
+  already past it doesn't stand in the way, nor does a put-in a moderator hid.
 - **Where a lot stands is part of what an edit is built on**, so a save on an old card can't put a moved lot
   back where it was.
 - **An import leaves a moved lot's walks alone.** It measures from OpenStreetMap's spot, so a lot moved by
-  hand is marked (`movedAt`), and a new launch paired with it is measured from where the lot stands.
+  hand is marked (`movedAt`), and a new launch paired with it is measured from where the lot stands, or
+  left unlinked and named when that is past the hike-in line. The bodies it is guessed to serve are looked
+  for around where it stands too.
 
 **Why:** a walk is a distance from one place to another. Kept through a move, it would send someone along a
 line that starts where nobody parks.

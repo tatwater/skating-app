@@ -14,6 +14,8 @@ import { formatDistance } from './places/placesModel';
  *
  * - **A paste lands at once**; typed numbers land on Enter or on leaving the field, never at each key
  *   (`-7` on the way to `-74.55` is somewhere else). Esc puts back what the dot has.
+ * - **A click elsewhere reads them as it ends**, not as it starts: what the field then says (or the
+ *   save it holds) can add a line above the task's buttons, and one that moved mid-press misses it.
  * - **⌘S with numbers still unread reads them and stops there**, so a save never sends the spot the
  *   dot was at before them.
  * - **What can't be read, or is nowhere near the lake, is said under the field** and moves nothing:
@@ -48,6 +50,15 @@ export function readPoint(
   if (point === null) return { refusal: 'Use a latitude and longitude, like 41.50222, -74.55150.' };
   const away = bbox === null ? 0 : metersOutside(point, bbox);
   if (away <= FAR_FROM_LAKE_M) return { point };
+  // GeoJSON's order. Here the pair still reads, as a place in Antarctica.
+  const swapped = { lat: point.lng, lng: point.lat };
+  if (
+    bbox !== null &&
+    Math.abs(swapped.lat) <= 90 &&
+    metersOutside(swapped, bbox) <= FAR_FROM_LAKE_M
+  ) {
+    return { refusal: `Those are the wrong way round. Try ${formatLatLng(swapped)}.` };
+  }
   const miles = Math.round(away / 1609.344).toLocaleString('en-US');
   return {
     refusal: `That’s ${miles} miles from this lake. ${
@@ -99,8 +110,8 @@ export function CoordinatesField({
     return () => onRefused(false);
   }, [refused]);
 
-  /** Reads the text: the dot goes there, or the field says why not. */
-  const settle = (text: string) => {
+  /** Reads the text: the dot goes there (and the map, unless told not to look), or it says why not. */
+  const settle = (text: string, look = true) => {
     const read = text.trim() === '' ? null : readPoint(text, bbox);
     if (read !== null && 'refusal' in read) {
       setTyped(text);
@@ -110,9 +121,47 @@ export function CoordinatesField({
     setTyped(null);
     setRefusal(null);
     if (read === null) return;
+    // What the dot already says is no move: the field holds five decimals of it, not the spot.
+    if (point !== null && formatLatLng(read.point) === shown) {
+      if (look) jumpTo(point);
+      return;
+    }
     onPoint(read.point);
     jumpTo(read.point);
   };
+
+  // Left: read now, or as the press that took the focus ends (its mouseup comes before its click, so
+  // a Save pressed over unread numbers still saves them).
+  const settleNow = useRef(() => {});
+  settleNow.current = () => {
+    if (typedNow.current !== null) settle(typedNow.current, false);
+  };
+  const pressed = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressed.current = true;
+    };
+    const up = () => {
+      pressed.current = false;
+      if (!left.current) return;
+      left.current = false;
+      settleNow.current();
+    };
+    // A Save resting because these numbers are unread takes no focus and no mouse events: pressing it
+    // reads them, and it wakes.
+    const rested = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest('button:disabled')) settleNow.current();
+    };
+    window.addEventListener('mousedown', down, true);
+    window.addEventListener('mouseup', up, true);
+    window.addEventListener('pointerup', rested, true);
+    return () => {
+      window.removeEventListener('pointerup', rested, true);
+      window.removeEventListener('mousedown', down, true);
+      window.removeEventListener('mouseup', up, true);
+    };
+  }, []);
 
   const away = point === null || bbox === null ? 0 : metersOutside(point, bbox);
   return (
@@ -138,8 +187,12 @@ export function CoordinatesField({
           e.preventDefault();
           settle(text);
         }}
+        onFocus={() => {
+          left.current = false;
+        }}
         onBlur={() => {
-          if (typedNow.current !== null) settle(typedNow.current);
+          if (pressed.current) left.current = true;
+          else settleNow.current();
         }}
         onKeyDown={(e) => {
           const saves = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's';

@@ -136,12 +136,11 @@ export function useMapToolEngine(
     }
   }, [session, liveMap]);
 
-  // A pasted coordinate, once: a map re-created later (a theme switch) keeps the operator's view.
-  const jumped = useRef(0);
+  // A pasted coordinate, once: a map re-created later (a theme switch, another body) keeps its view.
   useEffect(() => {
     const map = liveMap();
-    if (!map || jump === null || jumped.current === jump.n) return;
-    jumped.current = jump.n;
+    if (!map || jump === null) return;
+    jump.taken();
     map.flyTo({
       center: [jump.point.lng, jump.point.lat],
       zoom: Math.max(map.getZoom(), JUMP_ZOOM),

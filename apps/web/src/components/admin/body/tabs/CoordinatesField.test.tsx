@@ -1,5 +1,5 @@
 import type { LatLng } from '@skating/core';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,6 +100,50 @@ describe('the coordinates of a point being placed', () => {
     expect(jumped()).toBe('still');
   });
 
+  it('a dot is where it is, not where its five decimals say, until the numbers change', async () => {
+    const user = userEvent.setup();
+    render(<Task at={{ lat: 41.502221234, lng: -74.551498765 }} />);
+    await user.type(field(), ' {Backspace}');
+    await user.tab();
+    expect(onPoint).not.toHaveBeenCalled();
+    expect(jumped()).toBe('still');
+    await user.click(field());
+    await user.paste('41.50222, -74.55150');
+    expect(onPoint).not.toHaveBeenCalled();
+    expect(jumped()).toBe('41.502221234 -74.551498765 1');
+  });
+
+  it('a press elsewhere is over before the field says anything', async () => {
+    const user = userEvent.setup();
+    render(<Task at={RAMP} />);
+    await user.clear(field());
+    await user.type(field(), 'abc');
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    await user.pointer({ keys: '[MouseLeft>]', target: elsewhere });
+    expect(field()).not.toHaveFocus();
+    expect(refusal()).toBeNull();
+    await user.pointer({ keys: '[/MouseLeft]', target: elsewhere });
+    expect(refusal()).not.toBeNull();
+  });
+
+  it('a press on a Save still resting reads the numbers', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Task at={RAMP} />
+        <button type="button" disabled>
+          <span>Save</span>
+        </button>
+      </>,
+    );
+    await user.clear(field());
+    await user.type(field(), '41.51, -74.52');
+    fireEvent.pointerUp(screen.getByText('Elsewhere'));
+    expect(onPoint).not.toHaveBeenCalled();
+    fireEvent.pointerUp(screen.getByText('Save'));
+    expect(onPoint).toHaveBeenCalledExactlyOnceWith({ lat: 41.51, lng: -74.52 });
+  });
+
   it('Esc puts back what the dot has', async () => {
     const user = userEvent.setup();
     render(<Task at={RAMP} />);
@@ -147,6 +191,9 @@ describe('the coordinates of a point being placed', () => {
     expect(refusal()?.textContent).toMatch(
       /^That’s [\d,]+ miles from this lake\. Is the longitude missing its minus sign\?$/,
     );
+    await user.clear(field());
+    await user.paste('-74.55150, 41.50222');
+    expect(refusal()).toHaveTextContent('Those are the wrong way round. Try 41.50222, -74.55150.');
     await user.clear(field());
     await user.paste('43.5, -72.1');
     expect(refusal()?.textContent).toMatch(/miles from this lake\. Check the numbers\.$/);

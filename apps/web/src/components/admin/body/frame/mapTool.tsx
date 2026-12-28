@@ -123,6 +123,8 @@ const SetClaimContext = createContext<((claim: MapToolClaim | null) => void) | n
 export interface MapJump {
   point: LatLng;
   n: number;
+  /** The map went there: the jump is spent, so no later map (another body's) goes there too. */
+  taken: () => void;
 }
 
 /** What a tab may ask of the map beside its tool: how far the body runs, and to look somewhere. */
@@ -147,10 +149,12 @@ export function MapToolProvider({
 }) {
   const [claim, setClaim] = useState<MapToolClaim | null>(null);
   const [jump, setJump] = useState<MapJump | null>(null);
-  const jumpTo = useCallback(
-    (point: LatLng) => setJump((last) => ({ point, n: (last?.n ?? 0) + 1 })),
-    [],
-  );
+  const jumps = useRef(0);
+  const jumpTo = useCallback((point: LatLng) => {
+    jumps.current += 1;
+    const n = jumps.current;
+    setJump({ point, n, taken: () => setJump((last) => (last?.n === n ? null : last)) });
+  }, []);
   const reach = useMemo(() => ({ bbox, jumpTo }), [bbox, jumpTo]);
   const exit = useRef<(() => void) | null>(null);
   exit.current = claim?.onExit ?? null;

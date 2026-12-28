@@ -446,9 +446,15 @@ export const matchAndImportParking = internalMutation({
         tooLong++;
         continue;
       }
+      const existing = await ctx.db
+        .query('parkingAreas')
+        .withIndex('by_external_id', (q) => q.eq('externalId', lot.externalId))
+        .unique();
       // The gate. Resolved before the upsert so an unpaired supermarket never becomes a row at all —
-      // not even a row we later ignore, since a row is a thing an operator has to look at.
-      const within = await bodiesWithin(ctx, lot.point, PARKING_INFER_RADIUS_M, {
+      // not even a row we later ignore, since a row is a thing an operator has to look at. A lot a
+      // staffer moved serves the water beside where it stands now, not beside OpenStreetMap's spot.
+      const near = existing?.movedAt !== undefined ? existing.coord : lot.point;
+      const within = await bodiesWithin(ctx, near, PARKING_INFER_RADIUS_M, {
         left: lots.length - index,
         of: lots.length,
       });
@@ -470,10 +476,6 @@ export const matchAndImportParking = internalMutation({
         continue;
       }
 
-      const existing = await ctx.db
-        .query('parkingAreas')
-        .withIndex('by_external_id', (q) => q.eq('externalId', lot.externalId))
-        .unique();
       // A lot a moderator took off the map stays off it: neither its fields nor its links come back
       // (B01, *Remove a lot*) — only its removal's undo puts it back.
       if (existing?.status === 'hidden') {
@@ -712,6 +714,7 @@ export const matchAndImportPutIns = internalMutation({
       // rung the row sits on is a statement about who last vouched for it.
       let parkingAreaId: Id<'parkingAreas'> | undefined;
       let walkFromLot = true;
+      const standsAt = existing?.source === 'official' ? existing.coord : coord;
       // Set when a staffer moved the lot: the walk this candidate measured starts from where it was.
       let movedLot: Doc<'parkingAreas'> | null = null;
       // A pairing a staffer took off this put-in (`lotLinkHolds`): its lot, its walk and the lot's
@@ -750,6 +753,20 @@ export const matchAndImportPutIns = internalMutation({
             key: candidate.externalId,
             reason: `a moderator took this body off lot ${parkingExternalId} — not linked again`,
           });
+        } else if (
+          lot !== null &&
+          lot.movedAt !== undefined &&
+          existing?.parkingAreaId !== lot._id &&
+          existing?.approachKindOverride !== 'hike_in' &&
+          requiresHikeInAssertion(Math.round(straightLineApproach(lot.coord, standsAt).meters))
+        ) {
+          // Paired beside OpenStreetMap's spot, and the lot was moved past the hike-in line from
+          // here: nobody has said this is a hike-in (D144), so nobody is sent to walk it.
+          walkFromLot = false;
+          notes.push({
+            key: candidate.externalId,
+            reason: `paired lot ${parkingExternalId} was moved over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from this launch — not linked`,
+          });
         } else if (lot) {
           parkingAreaId = lot._id;
           if (lot.movedAt !== undefined) movedLot = lot;
@@ -770,7 +787,6 @@ export const matchAndImportPutIns = internalMutation({
       // The walk the candidate measured is from its paired lot: none when that lot was removed.
       // From a lot a staffer moved, the walk stored since stands while both its ends do, and any other
       // is measured fresh from the lot's own spot.
-      const standsAt = existing?.source === 'official' ? existing.coord : coord;
       const fresh =
         movedLot === null ||
         (existing?.parkingAreaId === movedLot._id && sameSpot(existing.coord, standsAt))
@@ -823,7 +839,7 @@ export const matchAndImportPutIns = internalMutation({
         if (!pairingHeld) await ctx.db.patch(existing._id, pairing);
         notes.push({
           key: candidate.externalId,
-          reason: `an operator owns this put-in on "${nearest.body.name}" — coordinate and name untouched, approach refreshed`,
+          reason: `an operator owns this put-in on "${nearest.body.name}" — coordinate and name untouched, approach ${pairingHeld || (movedLot !== null && fresh === null) ? 'kept' : 'refreshed'}`,
         });
       } else {
         await ctx.db.patch(existing._id, fields);
@@ -1561,7 +1577,10 @@ export async function setOfficialParkingImpl(
   const walkers = linked.filter((p) => removedBodies.has(String(p.waterBodyId)));
   const staying = moved ? linked.filter((p) => !removedBodies.has(String(p.waterBodyId))) : [];
   if (moved) {
-    const tooFar = lotMoveRefusalOf(existing.coord, args.coord, staying);
+    // A put-in a moderator hid has no row on Access to mark a hike-in from, and nobody is sent to it:
+    // it is measured again with the rest, and never what stands in the way.
+    const crossing = lotMoveCrossings(existing.coord, args.coord, staying);
+    const tooFar = hikeInFirstOf(await notHidden(ctx, crossing));
     if (tooFar !== null) throw new ConvexError(tooFar);
   }
   // Only a name this edit introduces is held to the cap: an edit around a lot's name stored past
@@ -1743,24 +1762,63 @@ async function putInsOfLot(
 }
 
 /**
- * Why a lot can't move from one spot to another, or `null` — the D144 gate, for the put-ins that walk
- * from it: refused when the move would take a walk past the hike-in line unasserted. A walk already
- * past it from the old spot doesn't stand in the way: the move is not what made it long.
+ * The put-ins whose walk a lot's move would take past the hike-in line unasserted (D144). A walk
+ * already past it from the old spot isn't one: the move is not what made it long.
  */
-export function lotMoveRefusalOf(
+function lotMoveCrossings(
   from: LatLng,
   to: LatLng,
   putIns: readonly Doc<'putIns'>[],
-): string | null {
+): Doc<'putIns'>[] {
   const crosses = (p: Doc<'putIns'>, coord: LatLng) =>
     crossesHikeInLine(p, { coord }, p.approachKindOverride ?? null);
-  const crossing = putIns.filter((p) => crosses(p, to) && !crosses(p, from));
+  return putIns.filter((p) => crosses(p, to) && !crosses(p, from));
+}
+
+/** What a move that takes these put-ins' walks past the line is told, or `null` for none. */
+function hikeInFirstOf(crossing: readonly Doc<'putIns'>[]): string | null {
   const first = crossing[0];
   if (first === undefined) return null;
   const one = crossing.length === 1;
   const who = one ? (first.name ?? 'a put-in it serves') : `${crossing.length} put-ins it serves`;
   return `That spot is over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from ${who} in a straight line. Mark ${one ? 'it a hike-in' : 'them hike-ins'} first, then move the lot.`;
 }
+
+/**
+ * Why a lot can't move back from one spot to another, or `null`, for its undo's offer. The write
+ * leaves out the put-ins a moderator hid ({@link notHidden}); the offer's page has no room to read a
+ * body's hides, so it counts them, and the lot is moved by hand instead.
+ */
+export function lotMoveRefusalOf(
+  from: LatLng,
+  to: LatLng,
+  putIns: readonly Doc<'putIns'>[],
+): string | null {
+  return hikeInFirstOf(lotMoveCrossings(from, to, putIns));
+}
+
+/** Of some put-ins, the ones the map still shows: not at a spot a moderator hid. One read a body. */
+async function notHidden(
+  ctx: MutationCtx,
+  putIns: readonly Doc<'putIns'>[],
+): Promise<Doc<'putIns'>[]> {
+  const shown: Doc<'putIns'>[] = [];
+  for (const waterBodyId of new Set(putIns.map((p) => p.waterBodyId))) {
+    const hides = await ctx.db
+      .query('putIns')
+      .withIndex('by_water_body_status', (q) =>
+        q.eq('waterBodyId', waterBodyId).eq('status', 'hidden'),
+      )
+      .take(HIDES_READ);
+    shown.push(
+      ...visibleAfterHides([...hides, ...putIns.filter((p) => p.waterBodyId === waterBodyId)]),
+    );
+  }
+  return shown;
+}
+
+/** Hidden spots of one body {@link notHidden} reads (a body holds a handful). */
+const HIDES_READ = 200;
 
 /** A put-in's walk from its lot as stored, to give back later. */
 const walkOf = (p: Doc<'putIns'>): LotWalks[number] => ({
@@ -1798,6 +1856,25 @@ async function routeWalkSoon(
 }
 
 /**
+ * A walk given back while it was still a straight line waiting for its route: asked for again, since
+ * the job that would have answered found its link gone and stopped. Says whether it asked.
+ */
+async function routeAgain(
+  ctx: MutationCtx,
+  parkingAreaId: Id<'parkingAreas'>,
+  walk: LotWalks[number],
+  nth: number,
+): Promise<boolean> {
+  if (walk.approachRouted !== false || walk.approachLinkId === null) return false;
+  await routeWalkSoon(
+    ctx,
+    { putInId: walk.putInId, parkingAreaId, linkId: walk.approachLinkId },
+    nth,
+  );
+  return true;
+}
+
+/**
  * The walks of a moved lot's put-ins, from where it stands now: `walksBack`'s own where the put-in
  * hasn't moved since (an undo's), and measured fresh otherwise. Answers each walk as it was.
  */
@@ -1819,6 +1896,7 @@ async function walkFromMovedLot(
         approachPath: back.approachPath ?? undefined,
         approachLinkId: back.approachLinkId ?? undefined,
       });
+      if (await routeAgain(ctx, lot._id, back, routed)) routed++;
       continue;
     }
     const walk = freshWalk(lot.coord, p.coord);
@@ -2200,6 +2278,7 @@ export async function restorePutInWalks(
 ): Promise<{ walks: number; bodies: Set<Id<'waterBodies'>> }> {
   const bodies = new Set<Id<'waterBodies'>>();
   let walks = 0;
+  let routed = 0;
   for (const [i, p] of kept.entries()) {
     const putIn = current[i];
     // Gone, or linked to another lot meanwhile: it keeps as it is.
@@ -2215,6 +2294,7 @@ export async function restorePutInWalks(
         ...(p.approachPath !== null ? { approachPath: p.approachPath } : {}),
         ...(p.approachLinkId !== null ? { approachLinkId: p.approachLinkId } : {}),
       });
+      if (await routeAgain(ctx, lot._id, p, routed)) routed++;
     } else {
       // Moved since (or a removal from before the coordinate was kept): walked fresh, as
       // `setPutInAccessImpl` walks a new link — never the kept path to where the put-in was.
@@ -2223,8 +2303,9 @@ export async function restorePutInWalks(
       await routeWalkSoon(
         ctx,
         { putInId: putIn._id, parkingAreaId: lot._id, linkId: walk.approachLinkId },
-        0,
+        routed,
       );
+      routed++;
     }
     await releaseLotLink(ctx, lot._id, { putInId: putIn._id });
     bodies.add(putIn.waterBodyId);

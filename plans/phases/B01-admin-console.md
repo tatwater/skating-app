@@ -31646,6 +31646,8 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   *Move*, a map task as placing one is: the dot starts at the lot, to drag, click or paste coordinates.
   Until then the server stored a new spot and kept the walks measured from the old one, and an edit saved on
   an old card would have put a moved lot back; no screen could send either.
+  - The map's fence and floor stretch to a spot past them (`useStretch`), on the live map: a trailhead lot
+    a mile off a small pond was saved without its dot ever being on screen.
   - Measured on a throwaway local backend at the move's own bound (50 bodies served, 100 put-ins each on its
     own 1,500-point pond with a 256-point walk): the move read 753 documents (4.0 MB), wrote 373 and
     scheduled 100 walks, two seconds apart for ORS's 40 a minute; its undo read 795 (2.9 MB), wrote 273 and

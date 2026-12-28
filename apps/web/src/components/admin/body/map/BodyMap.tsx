@@ -13,6 +13,7 @@ import { type AerialLoad, useStillAerial } from './consoleAerial';
 import type { BodyMapLayer, BodyMapScene } from './mapDescriptors';
 import { FIT_PADDING, useBodyMapCanvas } from './useBodyMapCanvas';
 import { useMapToolEngine } from './useMapToolEngine';
+import { useStretch } from './useStretch';
 
 /**
  * The console map, whole: a scene in, the map drawn. `BodyMap` is the app's (a live MapLibre
@@ -79,12 +80,15 @@ export function BodyMap({
 }) {
   const { drawn, rack, onLayerChange } = useRack(scene, resetKey);
   const [aerial, setAerial] = useAerialSwitch();
-  const canvas = useBodyMapCanvas({ bbox, mode, drawn, aerial });
   // The tool a tab claimed (B01-6): its engine on this map, its mode bar over it.
   const tool = useMapToolClaim();
+  const jump = useMapJump();
+  const placed = tool?.engine.kind === 'point' ? tool.engine.point : null;
+  const stretch = useStretch(bbox, [placed, jump?.point]);
+  const canvas = useBodyMapCanvas({ bbox, mode, drawn, aerial, stretch });
   // A tool draws on the map, so it takes the map's inks (the dark map's over the summer aerial).
   const palette = useMemo(() => bodyMapPalette(canvas.inks), [canvas.inks]);
-  useMapToolEngine(canvas.liveMap, tool, palette, useMapJump());
+  useMapToolEngine(canvas.liveMap, tool, palette, jump);
   const engine = tool?.engine;
   const landsAt = useMemo(() => (engine === undefined ? null : landingOf(engine)), [engine]);
   return (

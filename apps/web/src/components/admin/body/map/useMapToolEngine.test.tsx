@@ -759,6 +759,15 @@ describe('the engine on the map', () => {
     expect(next.moves).toEqual([]);
     act(() => jumpTo({ lat: 41.6, lng: -74.6 }));
     expect(next.moves).toEqual([{ fly: { center: [-74.6, 41.6], zoom: 16.5 } }]);
+    // The map taken down whole and another mounted (the next body, once read): its own view.
+    rerender(
+      <MapToolProvider>
+        <Jumper />
+      </MapToolProvider>,
+    );
+    const other = fakeMap();
+    rerender(tree(other));
+    expect(other.moves).toEqual([]);
   });
 
   it('a line: traced under a crosshair, then edited; a stored line opens to edit', async () => {
