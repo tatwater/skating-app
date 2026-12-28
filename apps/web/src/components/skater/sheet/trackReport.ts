@@ -1,4 +1,10 @@
-import { type Mint, POST_MAX_REPORTS, type PostSheet, type SheetReport } from '@skating/core';
+import {
+  type ChipField,
+  type Mint,
+  POST_MAX_REPORTS,
+  type PostSheet,
+  type SheetReport,
+} from '@skating/core';
 import { addDifferentLake } from './AnotherReport';
 import { authoredEndMs } from './endGuess';
 import { dayKey, isBlank } from './photoSort';
@@ -13,6 +19,8 @@ export interface TrackToPlace {
   activityId: string;
   plan: { startTime: number; endTime: number };
   lake: { waterBodyId: string; name: string } | null;
+  /** The author's other activities that are this very skate: its file, given to another Report. */
+  copies?: readonly string[];
 }
 
 /**
@@ -50,8 +58,18 @@ export function trackMisfit(
   return start >= plan.endTime ? 'other' : null;
 }
 
-/** A Report nobody has begun, that a track without one can have. */
-const isOpenToAny = (r: SheetReport) => isBlank(r) && r.activityId === undefined;
+/**
+ * A Report nobody has begun, that a track without one can have. One waiting for its lake with photos
+ * or an answer on it is about a skate of its own (`removeLake` and `withoutNoLake` leave these).
+ */
+const isOpenToAny = (r: SheetReport) =>
+  isBlank(r) &&
+  r.activityId === undefined &&
+  r.photos.length === 0 &&
+  Object.keys(r.sheet.touchedScalars).length === 0 &&
+  (Object.values(r.sheet.fields) as ChipField<unknown>[]).every(
+    (f) => !f.touched && f.chips.every((c) => c.tier === 'ghost' || c.defaulted),
+  );
 
 /** How many more tracks the Post can take: the Reports that could still have one, and the new ones. */
 export function roomForTracks(post: PostSheet, givenTo: string): number {
@@ -85,7 +103,9 @@ export function reportForTrack(
 ): { post: PostSheet; reportId: string; misfit: TrackMisfit | null } | 'gone' | 'already' | 'full' {
   const given = post.reports.find((r) => r.id === givenTo);
   if (given === undefined) return 'gone';
-  if (post.reports.some((r) => r.activityId === track.activityId)) return 'already';
+  const same = [track.activityId, ...(track.copies ?? [])];
+  if (post.reports.some((r) => r.activityId !== undefined && same.includes(r.activityId)))
+    return 'already';
   const misfit = trackMisfit(given, track, timeZone);
   if (misfit === null) return { post, reportId: givenTo, misfit };
   const blank = post.reports.find(

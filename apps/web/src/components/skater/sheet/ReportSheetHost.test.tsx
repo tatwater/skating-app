@@ -11,6 +11,7 @@ import {
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { endGpxRun, type GpxRun, startGpxRun } from '@/lib/gpxRuns';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
 import {
   bindSheetOwner,
@@ -845,7 +846,10 @@ describe('the restore', () => {
       updatedAt: 1,
     });
     reloadPage('user_1');
-    const held: { land: (v: unknown) => void } = { land: () => {} };
+    const held: { land: (v: unknown) => void; draftId: string } = {
+      land: () => {},
+      draftId: kept.draftId,
+    };
     h.postSheetOnWeb.mockImplementation(() => new Promise((r) => (held.land = r)));
     return held;
   }
@@ -890,6 +894,21 @@ describe('the restore', () => {
     expect(router.state.location.pathname).toBe('/latest');
     // Posted is posted: the store forgot it, so it never comes back as a draft.
     expect(window.localStorage.getItem('skating.reportSheet.v2')).toBeNull();
+  });
+
+  it('a resend waiting on a file doesn’t go once the author has closed its sheet', async () => {
+    const { draftId } = restoreOwedResend();
+    const run = startGpxRun(draftId, 'r', new File([''], 'a.gpx')) as GpxRun;
+    const router = renderAt('/?post=new');
+    await screen.findByTestId('sheet');
+    // Up, and saved on this device, so closing it asks nothing.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(search(router).post).toBeUndefined());
+    await act(async () => endGpxRun(run));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(h.postSheetOnWeb).not.toHaveBeenCalled();
+    expect(h.capture).not.toHaveBeenCalledWith('report_post_retried', expect.anything());
   });
 
   it('a lake filled in and left untouched is not on the next blank report', async () => {

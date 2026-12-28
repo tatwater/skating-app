@@ -14829,8 +14829,9 @@ to lakes is a hydrography question this does not ask. Holes in a zone's shape ar
 separate lake reports in the same post", and of a refused file, "Just the toast."
 
 - **An accepted track finds its report.** It goes on the report it was given to when it fits there: one with
-  no track yet, whose lake, day and times, where the author has answered them, agree with the track's. When it
-  doesn't fit, it starts another report in the same post, and the one it was given to doesn't change.
+  no track yet, whose lake and day, where the author has answered them, are the track's, and whose start, if
+  that's all they've said of the time, is before the track's end. When it doesn't fit, it starts another
+  report in the same post, and the one it was given to doesn't change.
 - **A report nobody has begun is used before a new one is made**, and a new one is made only for a track the
   server took. A refused file neither makes a report nor takes one: the next accepted track goes on the blank
   report it was given to.
@@ -14843,7 +14844,7 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
   the file's name and stays until it's dismissed.
 - **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
   waits too. A file gets 30 seconds to be read and 60 to be sent, then it's refused.
-- **A watch skate started on a report follows the same rule.**
+- **A watch skate started on a report finds its report by the same rule.**
 
 **Amended (2026-12-27, the founder's ruling).** As first built, a track on another lake or day than its report's
 was refused, a file for a report that had a track replaced it, a refused first file left its report blank
@@ -14859,9 +14860,9 @@ moved on was lost without a word; and a track refused for its lake was one the s
 
 **Cost:** nothing shows a further file while it's read but the busy button. The first accepted track that fits
 the report they were given to gets it, even when a later one would have fit better, and a track that doesn't fit
-starts its own report rather than looking for another already begun on its lake. A file the network holds up
-holds Post for up to a minute and a half, and the files given after it to the same report as well. A track the
-server answers for after its minute stays among the author's activities, on no report until the file is given
-again.
+starts its own report rather than looking for another already begun on its lake. Each file the network holds
+up can hold Post for up to a minute and a half, and the files given after it to the same report as well. A
+track the server answers for after its minute stays among the author's activities, on no report until the file
+is given again.
 
 **Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.

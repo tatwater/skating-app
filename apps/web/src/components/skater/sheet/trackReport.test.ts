@@ -131,6 +131,38 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
     });
   });
 
+  it('is never another that waits for its lake with photos or an answer on it', () => {
+    const post = onMascoma();
+    const blank = first(blankPost());
+    const given = first(post).id;
+    const photo = { id: 'p', uri: 'blob:p' } as unknown as SheetReport['photos'][number];
+    const answered = {
+      ...blank,
+      sheet: sheetReducer(blank.sheet, { type: 'setScalar', key: 'notes', value: 'Two of us.' }),
+    };
+    for (const begun of [{ ...blank, photos: [photo] }, answered, withEnd(blank, NOW)]) {
+      const two = { ...post, reports: [first(post), begun] };
+      expect(reportForTrack(two, given, track({ lake: crystal }), how)).toMatchObject({
+        post: { reports: [{}, begun, {}] },
+      });
+      expect(roomForTracks(two, given)).toBe(9);
+    }
+    // The sheet's own guess at an end isn't an answer.
+    const guessed = { ...post, reports: [first(post), withEnd(blank, NOW, true)] };
+    expect(reportForTrack(guessed, given, track({ lake: crystal }), how)).toMatchObject({
+      reportId: blank.id,
+    });
+  });
+
+  it('is none for a skate another Report has, from the same file', () => {
+    const post = onMascoma();
+    const other = { ...first(blankPost()), activityId: 'its-copy' };
+    const two = { ...post, reports: [first(post), other] };
+    const how2 = (copies: string[]) => reportForTrack(two, first(post).id, track({ copies }), how);
+    expect(how2(['act', 'its-copy'])).toBe('already');
+    expect(how2(['act', 'not-on-it'])).toMatchObject({ reportId: first(post).id });
+  });
+
   it('says when the Report is gone, the track is on the Post already, or the Post is full', () => {
     const post = onMascoma();
     const given = first(post).id;

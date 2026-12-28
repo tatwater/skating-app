@@ -2,7 +2,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
-import type { Id } from '@skating/convex/dataModel';
 import { type PostSheet, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
@@ -246,7 +245,7 @@ export function GpxImport({
         const open = getSheet();
         const post = open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
         const gone = post?.draftId !== draftId || !post.reports.some((r) => r.id === reportId);
-        // No more sent at once than the Post could take, so none is taken in for nothing.
+        // No more sent at once than the Post could take, so none that surely has no place is taken in.
         const room = gone || !here() ? 0 : roomForTracks(post, reportId);
         if (room <= 0) {
           for (const { run } of left) refuse(run, gone ? LATE : FULL);
@@ -256,8 +255,14 @@ export function GpxImport({
         left = left.slice(room);
         for (const answer of sent) {
           const taken = await answer;
-          const moved = taken === null ? null : await land(taken);
-          if (moved !== null) elsewhere.push(moved);
+          if (taken === null) continue;
+          try {
+            const moved = await land(taken);
+            if (moved !== null) elsewhere.push(moved);
+          } catch (e) {
+            // *Post* waits on every file, so none may be left on its way.
+            refuse(taken.run, { refused: ingestMessage(e), tone: 'bad' });
+          }
         }
       }
       const [first] = elsewhere;
@@ -278,18 +283,21 @@ export function GpxImport({
       endTime: plan.endTime,
       elapsedSeconds: plan.elapsedSeconds,
     });
-    return { activityId, plan, lake: await resolveLake(activityId) };
-  };
-
-  // The activity's lake, from the author's own activities (the server resolved it at ingest).
-  const resolveLake = async (
-    activityId: Id<'gpsActivities'>,
-  ): Promise<{ waterBodyId: string; name: string } | null> => {
+    // From the author's own activities: the lake the server resolved, and any that are the same skate.
+    // Its key has the Report in it, so the file given to another Report is another activity.
     const mine = await convex.query(api.gpsActivities.listMine, {});
     const row = mine.find((a) => a.activityId === activityId);
-    return row?.waterBodyId !== undefined && row.waterBodyName !== null
-      ? { waterBodyId: row.waterBodyId, name: row.waterBodyName }
-      : null;
+    return {
+      activityId,
+      plan,
+      lake:
+        row?.waterBodyId !== undefined && row.waterBodyName !== null
+          ? { waterBodyId: row.waterBodyId, name: row.waterBodyName }
+          : null,
+      copies: mine
+        .filter((a) => a.startTime === plan.startTime && a.endTime === plan.endTime)
+        .map((a) => a.activityId),
+    };
   };
 
   return <GpxImportView variant={variant} lead={lead} busy={busy} onFiles={take} />;

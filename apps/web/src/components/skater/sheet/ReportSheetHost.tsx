@@ -407,9 +407,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         // Unless they were just asked about it: that's the author writing again, and theirs to post.
         if (restored.resendArmed && getSheetResend() === 'waiting') {
-          capture('report_post_retried', { offline: true });
-          const result = await resendSheet((s, previous) =>
-            postSheetOnWeb(convex, s, Date.now(), previous),
+          const result = await resendSheet(
+            (s, previous) => {
+              capture('report_post_retried', { offline: true });
+              return postSheetOnWeb(convex, s, Date.now(), previous);
+            },
+            () => up.current === restored.sheet.draftId,
           );
           if (result.kind === 'posted') {
             capture('report_posted', { report_count: restored.sheet.reports.length });

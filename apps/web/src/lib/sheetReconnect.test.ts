@@ -6,6 +6,7 @@ import {
 } from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { endGpxRun, type GpxRun, startGpxRun } from './gpxRuns';
 import { whenSheetPhotosSettled } from './sheetPhotos';
 import { useResendOnReconnect } from './sheetReconnect';
 import {
@@ -182,6 +183,20 @@ describe('resending on reconnect', () => {
       await act(async () => answer(POSTED));
       expect(onResult).not.toHaveBeenCalled();
       expect(getSheet()).toBeNull();
+    });
+
+    it('nothing goes, when they leave the sheet while the resend waits for a file', async () => {
+      const post = await pressPostOffline();
+      const run = startGpxRun(post.draftId, 'r', new File([''], 'a.gpx')) as GpxRun;
+      const send = vi.fn(async () => POSTED);
+      const { go, unmount } = mount(send);
+      go('offline');
+      go('online');
+      unmount();
+      endGpxRun(run);
+      await act(() => new Promise((r) => setTimeout(r, 0)));
+      expect(send).not.toHaveBeenCalled();
+      expect(getSheetResend()).toBe('waiting');
     });
 
     it('a refused resend for the sheet still open is handed on', async () => {

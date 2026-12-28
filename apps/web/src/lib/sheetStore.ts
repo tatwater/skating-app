@@ -837,15 +837,20 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
  * server that keeps failing transiently while online becomes a loop.
  *
  * Files given to the Post since come first, as they do before a pressed *Post*. A track that lands is
- * a change, so it's the author's to post by then; a Post whose files were all refused still goes.
+ * a change, so it's the author's to post by then; a Post whose files were all refused still goes,
+ * if the sheet is on screen by then (`onScreen`): a resend that lands is one the author sees land.
  */
-export async function resendSheet(send: SheetSender): Promise<SheetSendResult> {
+export async function resendSheet(
+  send: SheetSender,
+  onScreen: () => boolean = () => true,
+): Promise<SheetSendResult> {
   const draftId = current?.draftId;
   if (draftId === undefined || getSheetResend() !== 'waiting') return { kind: 'skipped' };
   const files = gpxIn(draftId);
   if (files !== null) {
     await files;
-    if (current?.draftId !== draftId || getSheetResend() !== 'waiting') return { kind: 'skipped' };
+    if (!onScreen() || current?.draftId !== draftId || getSheetResend() !== 'waiting')
+      return { kind: 'skipped' };
   }
   return await sendSheet(send);
 }

@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { resetGpxRunsForTests } from '@/lib/gpxRuns';
+import * as sheetStore from '@/lib/sheetStore';
 import {
   bindSheetOwner,
   clearStoredSheet,
@@ -1157,6 +1158,61 @@ describe('one GPX file, one Report', () => {
       ]),
     );
     expect(reportsNow()).toHaveLength(1);
+  });
+
+  it('nor when its file is given to another Report, which is another activity to the server', async () => {
+    const server = slowServer();
+    const { id, view } = openWith();
+    const file = named('a.gpx');
+    give(file);
+    await server.asked(1);
+    await server.answer(0, 'act_1');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
+    view.unmount();
+    fillTo(2);
+    const other = reportsNow().find((r) => r.id !== id)?.id as string;
+    render(<GpxImport reportId={other} onImported={vi.fn()} />);
+    give(file);
+    await server.asked(2);
+    const [first, second] = server.ingest.mock.calls.map(
+      ([args]: unknown[]) => args as { idempotencyKey: string; startTime: number; endTime: number },
+    );
+    expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+    h.convexQuery.mockResolvedValue(
+      ['act_2', 'act_1'].map((activityId) => ({
+        activityId,
+        startTime: first?.startTime,
+        endTime: first?.endTime,
+        waterBodyId: 'crystal',
+        waterBodyName: 'Crystal Lake',
+      })),
+    );
+    await server.answer(1, 'act_2');
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ title: 'That track is already on this post.', tone: 'warn' }]),
+    );
+    expect(reportsNow()).toHaveLength(2);
+    expect(reportsNow().find((r) => r.id === other)?.activityId).toBeUndefined();
+  });
+
+  it('one that can’t be put on a report for a fault of ours is refused, and holds up nothing', async () => {
+    const server = slowServer();
+    openWith();
+    const record = vi.spyOn(sheetStore, 'updateDraft').mockRejectedValueOnce(new Error('fault'));
+    give(named('a.gpx'), named('b.gpx', 200));
+    await server.asked(2);
+    await server.answer(0, 'act_1');
+    await server.answer(1, 'act_2');
+    await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_2'));
+    expect(toasts()).toEqual([
+      {
+        title: "a.gpx: Couldn't import that track. Check your connection and try again.",
+        tone: 'bad',
+        timeout: 0,
+      },
+    ]);
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    record.mockRestore();
   });
 
   it('sends nothing for whoever is signed in by the time a file is read', async () => {
