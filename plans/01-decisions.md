@@ -14843,8 +14843,8 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
   post with no room, a track already on the post. With other files being read beside it, the toast starts with
   the file's name and stays until it's dismissed.
 - **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
-  waits too. A file is refused after 30 seconds of being read, or 60 of being sent, in which none of those
-  given with it got through.
+  waits too, and doesn't go when a file only has to be given again. A file is refused after 30 seconds of being
+  read, or 60 of being sent, in which none of those given with it got through.
 - **A watch skate started on a report finds its report by the same rule**, and one can be: beside *Add your
   GPS track*, a report that has its lake and no track offers the same list *Quick start* does, to someone
   connected with a skate there to add. Nobody else sees anything there.

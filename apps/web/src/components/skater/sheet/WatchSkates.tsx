@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/kit/popove
 import { toast } from '@/components/kit/toast';
 import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
-import { updateSheet, useSheet } from '@/lib/sheetStore';
+import { getSheetOwner, updateSheet, useSheet } from '@/lib/sheetStore';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
@@ -28,6 +28,8 @@ import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSka
 export function WatchSkates({ variant = 'card', ...props }: WatchSkatesSlotProps) {
   return variant === 'link' ? <WatchSkatesLink {...props} /> : <WatchSkatesCard {...props} />;
 }
+
+const SKATE_LATE = "That skate came in too late to go on its report. It's still waiting for one.";
 
 type Offer = Omit<WatchSkatesSlotProps, 'variant'>;
 
@@ -67,6 +69,7 @@ function useWatchSkates(
   /** `true` once a Report has the skate: this one, or its own. */
   const start = async (listing: WatchSkateListing): Promise<boolean> => {
     setBusyId(listing.activityId);
+    const owner = getSheetOwner();
     try {
       const skate = await readSkate(convex, listing.activityId);
       if (skate.state === 'failed') {
@@ -104,6 +107,9 @@ function useWatchSkates(
         landed = true;
         return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
       });
+      // The Report was taken off, or the Post is on its way: no change was taken, and nothing said why.
+      if (!landed && said.length === 0 && getSheetOwner() === owner)
+        said.push({ title: SKATE_LATE, tone: 'bad' });
       for (const what of said) toast(what);
       // Stamped only once a Report holds it: a sheet that took no change (a Post on its way out
       // refuses every edit) opened nothing.

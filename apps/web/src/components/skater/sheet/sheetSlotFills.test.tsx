@@ -945,9 +945,8 @@ describe('one GPX file, one Report', () => {
     expect(toasts()).toEqual([]);
   });
 
-  it('a landed track disarms a resend, since its route is the author’s to see first; a refused file doesn’t', async () => {
-    const server = slowServer();
-    openWith();
+  /** *Post* pressed with no connection: it goes by itself when there's one. */
+  const owedAResend = async () => {
     await act(async () => {
       await sendSheet(async (sheet) => ({
         kind: 'refused',
@@ -963,6 +962,13 @@ describe('one GPX file, one Report', () => {
         },
       }));
     });
+    expect(getSheetResend()).toBe('waiting');
+  };
+
+  it('a landed track disarms a resend, since its route is the author’s to see first; a refused file doesn’t', async () => {
+    const server = slowServer();
+    openWith();
+    await owedAResend();
     give(new File(['x'], 'x.gpx'));
     await waitFor(() => expect(toasts()).toHaveLength(1));
     expect(getSheetResend()).toBe('waiting');
@@ -1069,6 +1075,7 @@ describe('one GPX file, one Report', () => {
       const server = slowServer();
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
       openWith();
+      await owedAResend();
       give(gpxFile());
       await server.asked(1);
       await act(() => vi.advanceTimersByTimeAsync(GPX_SEND_MS));
@@ -1079,6 +1086,8 @@ describe('one GPX file, one Report', () => {
         },
       ]);
       expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+      // Asked to give it again, so the Post doesn't go by itself without it.
+      expect(getSheetResend()).toBe('none');
       await server.answer(0, 'act_1');
       expect(reportsNow()).toHaveLength(1);
       expect(reportsNow()[0]?.activityId).toBeUndefined();

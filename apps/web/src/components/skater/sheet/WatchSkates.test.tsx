@@ -817,7 +817,7 @@ describe('WatchSkates (the slot)', () => {
     expect(h.mutation).toHaveBeenCalledTimes(1);
   });
 
-  it('does nothing when the Report it was opened for is gone by the time the skate is read', async () => {
+  it('puts it nowhere when the Report it was opened for is gone by the time it’s read, and says so', async () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
@@ -827,7 +827,14 @@ describe('WatchSkates (the slot)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
     expect(h.mutation).not.toHaveBeenCalled();
-    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.toast.mock.calls).toEqual([
+      [
+        {
+          title: "That skate came in too late to go on its report. It's still waiting for one.",
+          tone: 'bad',
+        },
+      ],
+    ]);
   });
 
   it('never offers a skate another Report of this Post already holds', () => {

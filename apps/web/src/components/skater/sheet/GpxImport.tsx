@@ -19,7 +19,13 @@ import {
   startGpxRun,
   useGpxReading,
 } from '@/lib/gpxRuns';
-import { getSheet, getSheetOwner, readStoredSheet, updateDraft } from '@/lib/sheetStore';
+import {
+  disarmResend,
+  getSheet,
+  getSheetOwner,
+  readStoredSheet,
+  updateDraft,
+} from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
@@ -80,11 +86,19 @@ export function seedFromTrack(
 
 type GpxPlan = Extract<GpxIngestPlan, { ok: true }>;
 
-/** Why a file's track isn't on a Report. */
+/** Why a file's track isn't on a Report. `again`: it may well be, given once more. */
 interface Refusal {
   refused: string;
   tone: 'warn' | 'bad';
+  again?: boolean;
 }
+
+/** The server's refusal, or a call that never got through. */
+const unsent = (error: unknown): Refusal => ({
+  refused: ingestMessage(error),
+  tone: 'bad',
+  again: !(error instanceof ConvexError && typeof error.data === 'string'),
+});
 
 const FULL: Refusal = { refused: postFullWords('this file'), tone: 'bad' };
 /** The same skate from another copy of its file: the server gives back the activity it already has. */
@@ -100,11 +114,13 @@ const UNSAVED: Refusal = {
   refused:
     "This browser couldn't save that track to your draft. Go back to the draft and add the file again.",
   tone: 'bad',
+  again: true,
 };
 const SLOW_READ: Refusal = {
   refused:
     "That file took too long to read, so it wasn't added. Make sure it's on this device, then try again.",
   tone: 'bad',
+  again: true,
 };
 
 /**
@@ -179,7 +195,9 @@ export function GpxImport({
     const owner = getSheetOwner();
     // Signed out meanwhile: it's not for whoever is here now.
     const here = () => getSheetOwner() === owner;
-    const refuse = (run: GpxRun, { refused, tone }: Refusal) => {
+    const refuse = (run: GpxRun, { refused, tone, again = false }: Refusal) => {
+      // Told to try it again, they'd find a Post owed a resend gone without it.
+      if (again && getSheet()?.draftId === draftId) disarmResend();
       endGpxRun(run);
       if (!here()) return;
       say(
@@ -201,7 +219,7 @@ export function GpxImport({
         else if (!plan.ok) refuse(run, { refused: plan.message, tone: 'bad' });
         else return { run, plan };
       } catch (e) {
-        refuse(run, { refused: ingestMessage(e), tone: 'bad' });
+        refuse(run, unsent(e));
       }
       return null;
     };
@@ -211,9 +229,9 @@ export function GpxImport({
       try {
         const track = await sending(takeIn(plan));
         if (track !== 'late') return { run, plan, track };
-        refuse(run, { refused: ingestMessage(null), tone: 'bad' });
+        refuse(run, unsent(null));
       } catch (e) {
-        refuse(run, { refused: ingestMessage(e), tone: 'bad' });
+        refuse(run, unsent(e));
       }
       return null;
     };
@@ -259,7 +277,7 @@ export function GpxImport({
     };
 
     const reads = runs.map(read);
-    void inGpxTurn(reportId, async () => {
+    const takeTurn = async () => {
       let left = (await Promise.all(reads)).filter((r) => r !== null);
       const elsewhere: TrackElsewhere[] = [];
       while (left.length > 0) {
@@ -282,7 +300,7 @@ export function GpxImport({
             if (moved !== null) elsewhere.push(moved);
           } catch (e) {
             // *Post* waits on every file, so none may be left on its way.
-            refuse(taken.run, { refused: ingestMessage(e), tone: 'bad' });
+            refuse(taken.run, unsent(e));
           }
         }
       }
@@ -291,7 +309,9 @@ export function GpxImport({
       say({
         title: runs.length === 1 ? ownReportWords(first, timeZone) : ownReportsWords(elsewhere),
       });
-    });
+    };
+    // *Post* waits on every run, so a turn leaves none behind, however it ends.
+    void inGpxTurn(reportId, () => takeTurn().finally(() => runs.forEach(endGpxRun)));
   };
 
   /** Sent to the server, which resolves the lake, or refuses it in its own words. */
