@@ -618,6 +618,8 @@ export const matchAndImportPutIns = internalMutation({
     let removed = 0;
     let removalHeld = 0;
     const notes: { key: string; reason: string }[] = [];
+    /** Walks measured fresh from a moved lot, each routed in its turn. */
+    let walksRouted = 0;
     const touchedBodies = new Set<Id<'waterBodies'>>();
     const newlyAccessible = new Set<Id<'waterBodies'>>();
 
@@ -710,6 +712,8 @@ export const matchAndImportPutIns = internalMutation({
       // rung the row sits on is a statement about who last vouched for it.
       let parkingAreaId: Id<'parkingAreas'> | undefined;
       let walkFromLot = true;
+      // Set when a staffer moved the lot: the walk this candidate measured starts from where it was.
+      let movedLot: Doc<'parkingAreas'> | null = null;
       // A pairing a staffer took off this put-in (`lotLinkHolds`): its lot, its walk and the lot's
       // guessed link to the launch's body are left as the staffer left them.
       let pairingHeld = false;
@@ -748,6 +752,7 @@ export const matchAndImportPutIns = internalMutation({
           });
         } else if (lot) {
           parkingAreaId = lot._id;
+          if (lot.movedAt !== undefined) movedLot = lot;
           parkingLinked++;
           // The lot may sit beyond `PARKING_INFER_RADIUS_M` of any shoreline while serving a launch
           // that is on one — a mile-in trailhead is exactly that shape. The pairing already
@@ -763,19 +768,30 @@ export const matchAndImportPutIns = internalMutation({
       }
 
       // The walk the candidate measured is from its paired lot: none when that lot was removed.
-      const walk = walkFromLot
-        ? {
-            approachMeters: candidate.approachMeters,
-            approachAscentM: candidate.approachAscentM,
-            approachRouted: candidate.approachRouted,
-            approachPath: candidate.approachPath,
-          }
-        : {
-            approachMeters: undefined,
-            approachAscentM: undefined,
-            approachRouted: undefined,
-            approachPath: undefined,
-          };
+      // From a lot a staffer moved, the walk stored since stands while both its ends do, and any other
+      // is measured fresh from the lot's own spot.
+      const standsAt = existing?.source === 'official' ? existing.coord : coord;
+      const fresh =
+        movedLot === null ||
+        (existing?.parkingAreaId === movedLot._id && sameSpot(existing.coord, standsAt))
+          ? null
+          : freshWalk(movedLot.coord, standsAt);
+      const walk =
+        movedLot !== null
+          ? (fresh ?? {})
+          : walkFromLot
+            ? {
+                approachMeters: candidate.approachMeters,
+                approachAscentM: candidate.approachAscentM,
+                approachRouted: candidate.approachRouted,
+                approachPath: candidate.approachPath,
+              }
+            : {
+                approachMeters: undefined,
+                approachAscentM: undefined,
+                approachRouted: undefined,
+                approachPath: undefined,
+              };
       // Held: the lot and walk the staffer left (`existing` is set whenever the pairing is held).
       const pairing = pairingHeld ? {} : { parkingAreaId, ...walk };
       const fields = {
@@ -788,8 +804,9 @@ export const matchAndImportPutIns = internalMutation({
         subAreaId: await resolveSubAreaForPutIn(ctx, waterBodyId, coord),
       };
 
+      let putInId = existing?._id;
       if (!existing) {
-        await ctx.db.insert('putIns', {
+        putInId = await ctx.db.insert('putIns', {
           ...fields,
           source: 'osm',
           status: 'visible',
@@ -811,6 +828,14 @@ export const matchAndImportPutIns = internalMutation({
       } else {
         await ctx.db.patch(existing._id, fields);
         updated++;
+      }
+      if (fresh !== null && movedLot !== null && putInId !== undefined) {
+        await routeWalkSoon(
+          ctx,
+          { putInId, parkingAreaId: movedLot._id, linkId: fresh.approachLinkId },
+          walksRouted,
+        );
+        walksRouted++;
       }
     }
 
@@ -1273,6 +1298,8 @@ const lotExpectedV = v.object({
   fee: v.union(v.boolean(), v.null()),
   /** Every body it serves, guessed or asserted, sorted. */
   waterBodyIds: v.array(v.id('waterBodies')),
+  /** Where it stands. Absent (a card or a row from before lots moved): not compared. */
+  coord: v.optional(latLng),
   /**
    * When the card was read: the lot's newest audit row then (`null`: none). A change with no row
    * since is the machine's (an import refreshing a lot's guessed links), never a person's.
@@ -1334,6 +1361,8 @@ export interface SetOfficialParkingArgs {
   exact?: boolean | undefined;
   /** An undo's: the rung the lot goes back to (an edit made an imported lot official). */
   source?: Doc<'parkingAreas'>['source'] | undefined;
+  /** An undo's: when the lot had last been moved by hand before the edit, `null` for never. */
+  movedAt?: number | null | undefined;
 }
 
 export type LotExpected = {
@@ -1342,6 +1371,8 @@ export type LotExpected = {
   capacity: number | null;
   fee: boolean | null;
   waterBodyIds: Id<'waterBodies'>[];
+  /** Where it stood; absent on a row written before lots moved, and then not compared. */
+  coord?: LatLng;
   /** The lot's newest audit row when this state was read; not compared (see `lotExpectedV`). */
   asOf?: number | null;
 };
@@ -1357,8 +1388,12 @@ export function lotStateOf(
     capacity: lot.capacity ?? null,
     fee: lot.fee ?? null,
     waterBodyIds: links.map((l) => l.waterBodyId).sort(),
+    coord: lot.coord,
   };
 }
+
+/** Whether two spots are the same one, exactly. */
+export const sameSpot = (a: LatLng, b: LatLng): boolean => a.lat === b.lat && a.lng === b.lng;
 
 /** Whether two lot states are the same lot (amenities and bodies in any order). */
 export function sameLotState(a: LotExpected, b: LotExpected): boolean {
@@ -1368,7 +1403,8 @@ export function sameLotState(a: LotExpected, b: LotExpected): boolean {
     a.capacity === b.capacity &&
     a.fee === b.fee &&
     sorted(a.amenities) === sorted(b.amenities) &&
-    sorted(a.waterBodyIds) === sorted(b.waterBodyIds)
+    sorted(a.waterBodyIds) === sorted(b.waterBodyIds) &&
+    (a.coord === undefined || b.coord === undefined || sameSpot(a.coord, b.coord))
   );
 }
 
@@ -1473,8 +1509,11 @@ export async function setOfficialParkingImpl(
   /**
    * A staffer's own edit holds each link it takes off (`lotLinkHolds`), so the import leaves it
    * off; an undo's write holds none (it puts a lot back as it was, nothing more).
+   *
+   * `walksBack` is the undo of a move's: the walks as they were from the spot the lot goes back to,
+   * given back exactly rather than measured again.
    */
-  opts: { holdRemoved?: boolean } = {},
+  opts: { holdRemoved?: boolean; walksBack?: LotWalks | undefined } = {},
 ): Promise<Id<'parkingAreas'>> {
   const now = Date.now();
   const name = args.name?.trim() || undefined;
@@ -1511,14 +1550,20 @@ export async function setOfficialParkingImpl(
   const removing = linksBefore.filter(
     (l) => !wanted.has(String(l.waterBodyId)) && (!l.inferred || args.exact === true),
   );
-  const walkers =
-    existing === null || removing.length === 0
+  // A lot moved: every put-in still walking from it is measured again from where it stands now, or
+  // the walk a skater reads would start from a place nobody parks. Read and gated before any write.
+  const moved = existing !== null && !sameSpot(existing.coord, args.coord);
+  const linked =
+    existing === null || (removing.length === 0 && !moved)
       ? []
-      : await putInsWalkingFrom(
-          ctx,
-          existing._id,
-          new Set(removing.map((l) => String(l.waterBodyId))),
-        );
+      : await putInsOfLot(ctx, existing._id, moved ? TOO_MANY_MOVED_PUT_INS : TOO_MANY_LOT_PUT_INS);
+  const removedBodies = new Set(removing.map((l) => String(l.waterBodyId)));
+  const walkers = linked.filter((p) => removedBodies.has(String(p.waterBodyId)));
+  const staying = moved ? linked.filter((p) => !removedBodies.has(String(p.waterBodyId))) : [];
+  if (moved) {
+    const tooFar = lotMoveRefusalOf(existing.coord, args.coord, staying);
+    if (tooFar !== null) throw new ConvexError(tooFar);
+  }
   // Only a name this edit introduces is held to the cap: an edit around a lot's name stored past
   // it keeps that name (B01-3h).
   if (name === undefined || name !== existing?.name?.trim()) {
@@ -1536,6 +1581,7 @@ export async function setOfficialParkingImpl(
       amenities: existing.amenities,
       capacity: existing.capacity ?? null,
       fee: existing.fee ?? null,
+      movedAt: existing.movedAt ?? null,
       links: linksBefore.map((l) => ({ waterBodyId: l.waterBodyId, inferred: l.inferred })),
     };
     await ctx.db.patch(parkingAreaId, {
@@ -1545,6 +1591,13 @@ export async function setOfficialParkingImpl(
       amenities: args.amenities,
       capacity: args.capacity,
       fee: args.fee,
+      // An imported lot moved by hand: the import's walks start from where it was (`movedAt`).
+      movedAt:
+        args.movedAt !== undefined
+          ? (args.movedAt ?? undefined)
+          : moved && existing.externalId !== undefined
+            ? now
+            : existing.movedAt,
     });
   } else {
     parkingAreaId = await ctx.db.insert('parkingAreas', {
@@ -1582,6 +1635,15 @@ export async function setOfficialParkingImpl(
   if (opts.holdRemoved === true) {
     for (const p of walkers) await holdLotLink(ctx, parkingAreaId, { putInId: p._id });
   }
+  // Measured from the new spot before the row is written, so the library rows it refreshes read them.
+  const walksBefore = await walkFromMovedLot(
+    ctx,
+    { _id: parkingAreaId, coord: args.coord },
+    staying,
+    opts.walksBack ?? [],
+  );
+  const walkedBodies = new Set(staying.map((p) => p.waterBodyId));
+  for (const waterBodyId of walkedBodies) await recomputeAccessKind(ctx, waterBodyId);
 
   const actionId = await writeAudit(ctx, {
     actorId: actor._id,
@@ -1612,6 +1674,7 @@ export async function setOfficialParkingImpl(
                     .map((l) => l.waterBodyId),
                 ]),
               ].sort(),
+              coord: args.coord,
             },
           }
         : {}),
@@ -1619,7 +1682,10 @@ export async function setOfficialParkingImpl(
     createdAt: now,
   });
   // The audit hook linked the row to the bodies the lot serves now; a body this edit took out is
-  // linked too (its put-ins are on it), so the change shows in its History.
+  // linked too (its put-ins are on it), so the change shows in its History — as is the body of a
+  // put-in linked by hand whose walk a move measured again, which the lot itself may not serve.
+  const serves = new Set(args.waterBodyIds.map(String));
+  const walkedElsewhere = [...walkedBodies].filter((id) => !serves.has(String(id)));
   await linkLotRowToBodies(
     ctx,
     {
@@ -1629,40 +1695,142 @@ export async function setOfficialParkingImpl(
       actorId: actor._id,
       createdAt: now,
     },
-    unlinked,
+    new Set([...unlinked, ...walkedElsewhere]),
   );
   // Each walk as it was, for the undo to give back (a path can be long: kept beside the row).
-  if (walksTaken.length > 0) {
-    await writeSnapshot(ctx, actionId, { putIns: walksTaken } satisfies LotEditSnapshot);
+  if (walksTaken.length > 0 || walksBefore.length > 0) {
+    await writeSnapshot(ctx, actionId, {
+      putIns: walksTaken,
+      ...(walksBefore.length > 0 ? { walks: walksBefore } : {}),
+    } satisfies LotEditSnapshot);
   }
   // The audit row refreshed the bodies this lot serves now; the ones it stopped serving lost it.
   for (const waterBodyId of new Set(walkers.map((p) => p.waterBodyId))) {
     await recomputeAccessKind(ctx, waterBodyId);
   }
-  for (const waterBodyId of unlinked) await refreshBodyLibrary(ctx, waterBodyId);
+  for (const waterBodyId of new Set([...unlinked, ...walkedElsewhere])) {
+    await refreshBodyLibrary(ctx, waterBodyId);
+  }
   return parkingAreaId;
 }
 
-/** What a lot's edit keeps beside its row when it unlinked put-ins: each walk, to give it back. */
+/** Put-ins' walks from a lot as they were, for an undo to give back. */
+export type LotWalks = LotRemovalSnapshot['putIns'];
+
+/** What a lot's edit keeps beside its row: each walk it took or measured again, to give it back. */
 export interface LotEditSnapshot {
-  putIns: LotRemovalSnapshot['putIns'];
+  /** Of the put-ins it unlinked. */
+  putIns: LotWalks;
+  /** Of the put-ins still linked when it moved the lot, from where the lot was. */
+  walks?: LotWalks;
 }
 
 /**
- * The put-ins linked to a lot whose own body is one of `bodies` — read to {@link MAX_LOT_PUT_INS}
- * and refused one past it, as a lot's removal is, never part-unlinked.
+ * The put-ins linked to a lot — read to {@link MAX_LOT_PUT_INS} and refused one past it (`tooMany`),
+ * as a lot's removal is, never part-written.
  */
-async function putInsWalkingFrom(
+async function putInsOfLot(
   ctx: MutationCtx,
   parkingAreaId: Id<'parkingAreas'>,
-  bodies: ReadonlySet<string>,
+  tooMany: string,
 ): Promise<Doc<'putIns'>[]> {
   const linked = await ctx.db
     .query('putIns')
     .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', parkingAreaId))
     .take(MAX_LOT_PUT_INS + 1);
-  if (linked.length > MAX_LOT_PUT_INS) throw new ConvexError(TOO_MANY_LOT_PUT_INS);
-  return linked.filter((p) => bodies.has(String(p.waterBodyId)));
+  if (linked.length > MAX_LOT_PUT_INS) throw new ConvexError(tooMany);
+  return linked;
+}
+
+/**
+ * Why a lot can't move from one spot to another, or `null` — the D144 gate, for the put-ins that walk
+ * from it: refused when the move would take a walk past the hike-in line unasserted. A walk already
+ * past it from the old spot doesn't stand in the way: the move is not what made it long.
+ */
+export function lotMoveRefusalOf(
+  from: LatLng,
+  to: LatLng,
+  putIns: readonly Doc<'putIns'>[],
+): string | null {
+  const crosses = (p: Doc<'putIns'>, coord: LatLng) =>
+    crossesHikeInLine(p, { coord }, p.approachKindOverride ?? null);
+  const crossing = putIns.filter((p) => crosses(p, to) && !crosses(p, from));
+  const first = crossing[0];
+  if (first === undefined) return null;
+  const one = crossing.length === 1;
+  const who = one ? (first.name ?? 'a put-in it serves') : `${crossing.length} put-ins it serves`;
+  return `That spot is over ${HIKE_IN_ASSERT_M.toLocaleString('en-US')} m from ${who} in a straight line. Mark ${one ? 'it a hike-in' : 'them hike-ins'} first, then move the lot.`;
+}
+
+/** A put-in's walk from its lot as stored, to give back later. */
+const walkOf = (p: Doc<'putIns'>): LotWalks[number] => ({
+  putInId: p._id,
+  coord: p.coord,
+  approachMeters: p.approachMeters ?? null,
+  approachAscentM: p.approachAscentM ?? null,
+  approachRouted: p.approachRouted ?? null,
+  approachPath: p.approachPath ?? null,
+  approachLinkId: p.approachLinkId ?? null,
+});
+
+/**
+ * A walk measured fresh from a lot: the straight line, flagged, under a new link id — what stands
+ * until {@link routeWalkSoon}'s answer lands, and stays if ORS refuses.
+ */
+const freshWalk = (from: LatLng, to: LatLng) => ({
+  approachMeters: Math.round(straightLineApproach(from, to).meters),
+  approachAscentM: undefined,
+  approachRouted: false,
+  approachPath: undefined,
+  approachLinkId: newApproachLinkId(),
+});
+
+/** Between the walks one write sends to ORS, which answers 40 a minute. */
+export const ROUTE_GAP_MS = 2_000;
+
+/** Route a fresh walk in the background (D313); the `nth` of one write waits its turn. */
+async function routeWalkSoon(
+  ctx: MutationCtx,
+  link: { putInId: Id<'putIns'>; parkingAreaId: Id<'parkingAreas'>; linkId: string },
+  nth: number,
+): Promise<void> {
+  await ctx.scheduler.runAfter(nth * ROUTE_GAP_MS, internal.accessPoints.routeLinkedApproach, link);
+}
+
+/**
+ * The walks of a moved lot's put-ins, from where it stands now: `walksBack`'s own where the put-in
+ * hasn't moved since (an undo's), and measured fresh otherwise. Answers each walk as it was.
+ */
+async function walkFromMovedLot(
+  ctx: MutationCtx,
+  lot: { _id: Id<'parkingAreas'>; coord: LatLng },
+  putIns: readonly Doc<'putIns'>[],
+  walksBack: LotWalks,
+): Promise<LotWalks> {
+  const backOf = new Map(walksBack.map((w) => [String(w.putInId), w]));
+  let routed = 0;
+  for (const p of putIns) {
+    const back = backOf.get(String(p._id));
+    if (back?.coord !== undefined && sameSpot(back.coord, p.coord)) {
+      await ctx.db.patch(p._id, {
+        approachMeters: back.approachMeters ?? undefined,
+        approachAscentM: back.approachAscentM ?? undefined,
+        approachRouted: back.approachRouted ?? undefined,
+        approachPath: back.approachPath ?? undefined,
+        approachLinkId: back.approachLinkId ?? undefined,
+      });
+      continue;
+    }
+    const walk = freshWalk(lot.coord, p.coord);
+    await ctx.db.patch(p._id, walk);
+    await routeWalkSoon(
+      ctx,
+      { putInId: p._id, parkingAreaId: lot._id, linkId: walk.approachLinkId },
+      routed,
+    );
+    routed++;
+  }
+  return putIns.map(walkOf);
 }
 
 /**
@@ -1675,15 +1843,7 @@ async function unlinkPutInsFromLot(
   ctx: MutationCtx,
   putIns: readonly Doc<'putIns'>[],
 ): Promise<LotRemovalSnapshot['putIns']> {
-  const kept = putIns.map((p) => ({
-    putInId: p._id,
-    coord: p.coord,
-    approachMeters: p.approachMeters ?? null,
-    approachAscentM: p.approachAscentM ?? null,
-    approachRouted: p.approachRouted ?? null,
-    approachPath: p.approachPath ?? null,
-    approachLinkId: p.approachLinkId ?? null,
-  }));
+  const kept = putIns.map(walkOf);
   for (const p of putIns) {
     await ctx.db.patch(p._id, {
       parkingAreaId: undefined,
@@ -1817,6 +1977,9 @@ export const MAX_LOT_PUT_INS = 100;
 
 /** A lot write that would unlink put-ins from a lot past {@link MAX_LOT_PUT_INS}, refused. */
 export const TOO_MANY_LOT_PUT_INS = `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to unlink here.`;
+
+/** A move of a lot more put-ins walk from than one write measures again, refused. */
+export const TOO_MANY_MOVED_PUT_INS = `More than ${MAX_LOT_PUT_INS} put-ins use that lot, too many to measure their walks again here.`;
 
 /** What a lot's removal keeps to put it back exactly: its links and each put-in's walk. */
 export interface LotRemovalSnapshot {
@@ -2055,20 +2218,13 @@ export async function restorePutInWalks(
     } else {
       // Moved since (or a removal from before the coordinate was kept): walked fresh, as
       // `setPutInAccessImpl` walks a new link — never the kept path to where the put-in was.
-      const linkId = newApproachLinkId();
-      await ctx.db.patch(putIn._id, {
-        parkingAreaId: lot._id,
-        approachMeters: Math.round(straightLineApproach(lot.coord, putIn.coord).meters),
-        approachAscentM: undefined,
-        approachRouted: false,
-        approachPath: undefined,
-        approachLinkId: linkId,
-      });
-      await ctx.scheduler.runAfter(0, internal.accessPoints.routeLinkedApproach, {
-        putInId: putIn._id,
-        parkingAreaId: lot._id,
-        linkId,
-      });
+      const walk = freshWalk(lot.coord, putIn.coord);
+      await ctx.db.patch(putIn._id, { parkingAreaId: lot._id, ...walk });
+      await routeWalkSoon(
+        ctx,
+        { putInId: putIn._id, parkingAreaId: lot._id, linkId: walk.approachLinkId },
+        0,
+      );
     }
     await releaseLotLink(ctx, lot._id, { putInId: putIn._id });
     bodies.add(putIn.waterBodyId);

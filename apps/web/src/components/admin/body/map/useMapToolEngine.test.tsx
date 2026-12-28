@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  JUMP_ZOOM,
   type MapToolClaim,
   MapToolProvider,
   useClaimMapTool,
@@ -12,7 +13,7 @@ import {
   useMapToolClaim,
 } from '../frame/mapTool';
 import { bodyMapPalette } from './bodyMapPalette';
-import { DRAFT_SOURCE, JUMP_ZOOM, useMapToolEngine } from './useMapToolEngine';
+import { DRAFT_SOURCE, useMapToolEngine } from './useMapToolEngine';
 
 /**
  * The map's tools (B01-6a): the frame's claim slot (`frame/mapTool`) and the map's half that
@@ -514,6 +515,17 @@ describe('the engine on the map', () => {
         [1, 1],
       ],
     });
+  });
+
+  it('comes in as close as the focus asks', () => {
+    const map = fakeMap();
+    render(
+      <MapToolProvider>
+        <Tab claim={base({ focus: { point: { lat: 1, lng: 2 }, zoom: JUMP_ZOOM } })} />
+        <MapHalf map={map} />
+      </MapToolProvider>,
+    );
+    expect(map.moves).toEqual([{ fly: { center: [2, 1], zoom: JUMP_ZOOM } }]);
   });
 
   it('keeps the operator’s view on a map re-created mid-session, and frames a session the map was down for', () => {

@@ -21,6 +21,7 @@ import {
   taskHeading,
 } from './accessDraft';
 import type { LotRow } from './accessModel';
+import { LOT_WORDS } from './lotCardModel';
 
 /**
  * **The Access tab's task block** (B01-6b): a put-in or a lot being placed on the console map, or a
@@ -54,6 +55,15 @@ export function accessTaskNote(draft: AccessDraft): string {
   }
   if (draft.kind === 'lot') {
     return 'A lot can be any distance from the ice. Link it to a put-in once it’s saved.';
+  }
+  if (draft.kind === 'moveLot') {
+    const walks =
+      draft.lot.putIns.length === 0
+        ? ''
+        : draft.lot.putIns.length === 1
+          ? 'Its put-in’s walk is measured again once it saves. '
+          : 'Its put-ins’ walks are measured again once it saves. ';
+    return `${walks}${draft.lot.source === 'official' ? LOT_WORDS.official : LOT_WORDS.becomesOfficial}`;
   }
   return 'The walk is measured along the trails once it saves. Until then it reads as at least the straight line.';
 }
@@ -121,7 +131,7 @@ export function AccessTask({
             onChange={(e) => onName(e.target.value)}
           />
         </Field>
-      ) : (
+      ) : draft.kind === 'moveLot' ? null : (
         <LinkFields draft={draft} lots={lots} onNoParking={onNoParking} onHikeIn={onHikeIn} />
       )}
       {draft.kind !== 'link' && (

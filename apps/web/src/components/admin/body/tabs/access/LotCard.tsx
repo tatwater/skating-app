@@ -10,6 +10,7 @@ import { Section } from '@/components/kit/section-slug';
 import { Textarea } from '@/components/kit/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { UnavailableButton } from '@/components/kit/unavailable-button';
+import { formatLatLng } from '@/lib/latLngText';
 import { cn } from '@/lib/utils';
 import { historyWhen } from '../../../shell/consoleTime';
 import { LoadingLine } from '../tabStates';
@@ -34,7 +35,8 @@ import {
 /**
  * **A lot's card** (boards *5.4.4 Access | Edit a Lot*, *| Remove a Lot*, *| Lots | States*): opened
  * from the lot's mark on the map, an inset card over the Access tab. *Edit a lot* holds its name,
- * amenities, capacity, fee and the bodies it serves, with the put-ins that walk from it; saving
+ * amenities, capacity, fee and the bodies it serves, with the put-ins that walk from it, and where
+ * it is, with *Move* (founder, 2026-12-28), which turns to the map; saving
  * asks no reason and makes the lot official. *Remove lot* turns the card to what removing takes —
  * the lot off the map everywhere, each put-in's walk, the alerts on it — and asks why. A viewer
  * who can't edit access reads the same card with no Save and no Remove. Props only: the wiring is
@@ -53,6 +55,8 @@ export interface LotCardProps {
   onSave?: (fields: LotExpected, expected: LotExpected) => Promise<boolean>;
   /** Take it off the map, with why, built on `expected`; resolves whether it landed. */
   onRemove?: (reason: string, expected: LotExpected) => Promise<boolean>;
+  /** Put it somewhere else, on the map. Rests while the card holds other changes: they'd be lost. */
+  onMove?: (lot: LotCardData) => void;
 }
 
 /** A field's kicker over its control (the card's `.lf`). */
@@ -113,6 +117,7 @@ function LotCardOpen({
   onBack,
   onSave,
   onRemove,
+  onMove,
 }: Omit<LotCardProps, 'lot'> & { lot: LotCardData }) {
   const [mode, setMode] = useState<'edit' | 'remove'>('edit');
   const [draft, setDraft] = useState<LotDraft>(() => draftOf(lot));
@@ -267,6 +272,36 @@ function LotCardOpen({
               ) : (
                 <span className="text-body leading-list text-fg">{lot.name ?? 'None'}</span>
               )}
+            </Field>
+            <Field
+              label="Where it is"
+              hint={
+                onMove &&
+                !unchanged && (
+                  <span data-slot="lot-move-first" className={HINT}>
+                    {LOT_WORDS.moveFirst}
+                  </span>
+                )
+              }
+            >
+              <span className="flex items-center justify-between gap-(--space-2)">
+                <span
+                  data-slot="lot-coord"
+                  className="font-(family-name:--family-mono) text-row text-fg"
+                >
+                  {formatLatLng(lot.coord)}
+                </span>
+                {onMove && (
+                  <Button
+                    size="xs"
+                    data-slot="lot-move"
+                    disabled={!unchanged || busy}
+                    onClick={() => onMove(lot)}
+                  >
+                    {LOT_WORDS.move}
+                  </Button>
+                )}
+              </span>
             </Field>
             <Field label="Amenities">
               {/* biome-ignore lint/a11y/useSemanticElements: a row of toggles inside the card's form; a fieldset would draw its own frame */}

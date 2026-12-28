@@ -9,7 +9,7 @@ import {
   type PolygonDrawControl,
 } from '@/lib/polygonDraw';
 import { landingOf } from '../frame/landing';
-import type { MapJump, MapToolClaim } from '../frame/mapTool';
+import { JUMP_ZOOM, type MapJump, type MapToolClaim } from '../frame/mapTool';
 import type { BodyMapPalette } from './bodyMapPalette';
 
 /**
@@ -28,8 +28,6 @@ import type { BodyMapPalette } from './bodyMapPalette';
  */
 
 export const DRAFT_SOURCE = 'body-console-tool-draft';
-/** A pasted coordinate is looked at from here, close enough to see what it is beside. */
-export const JUMP_ZOOM = 15.5;
 const DRAFT_FILL = 'body-console-tool-draft-fill';
 const DRAFT_LINE = 'body-console-tool-draft-line';
 const DRAFT_POINTS = 'body-console-tool-draft-points';
@@ -122,7 +120,10 @@ export function useMapToolEngine(
     const focus = claimRef.current?.focus;
     if (!focus) return;
     if ('point' in focus) {
-      map.flyTo({ center: [focus.point.lng, focus.point.lat], zoom: Math.max(map.getZoom(), 13) });
+      map.flyTo({
+        center: [focus.point.lng, focus.point.lat],
+        zoom: Math.max(map.getZoom(), focus.zoom ?? 13),
+      });
     } else {
       const b = focus.bbox;
       map.fitBounds(

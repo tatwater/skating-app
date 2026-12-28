@@ -3,9 +3,9 @@ import type { Id } from '@skating/convex/dataModel';
 import { OPERATOR_PUT_IN_SNAP_MAX_M } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
-
+import { changedMeanwhile } from '../../frame/currentBody';
 import { snapWithin } from '../../frame/landing';
-import { type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
+import { JUMP_ZOOM, type MapToolClaim, useClaimMapTool } from '../../frame/mapTool';
 import { heldEngine, useTaskDraft } from '../../frame/taskDraft';
 import { useTabAction } from '../useTabAction';
 import { AccessTask } from './AccessTask';
@@ -16,13 +16,17 @@ import {
   modeBarOf,
   pickedLot,
   saveBlocker,
+  savedNote,
   savedTitle,
   startLink,
   startLot,
+  startMove,
   startPutIn,
   withPick,
 } from './accessDraft';
 import { type LotRow, litId } from './accessModel';
+import type { LotCardData } from './lotCardModel';
+import { lotEdit, sayLotMoved } from './useLotCard';
 
 /**
  * **The Access tab's map tasks, wired** (B01-6b, D313): the draft (`accessDraft`), its claim on the
@@ -33,6 +37,9 @@ import { type LotRow, litId } from './accessModel';
  *   saved with `putIns.setOfficial`. Its receipt is on the body, where its audit row is.
  * - **A lot**: the point where the click is; saved with `accessPoints.setOfficialParking`, serving
  *   this lake. Its receipt is on the lot.
+ * - **A lot moved**, from its card: the dot starts where the lot is, close in; saved with the lot's
+ *   other fields as its card read them, so a lot changed meanwhile is refused (said amber, as the
+ *   card says it) rather than overwritten. Its receipt is on the lot.
  * - **A link**: a click picks the nearest lot (`nearestLot`), the map's mark moved onto it; *No
  *   parking* clears it; the hike-in assertion is sent only when it changes. Saved with
  *   `accessPoints.setPutInAccess` — the server's D144 gate refuses a long walk left unasserted, in a
@@ -62,6 +69,7 @@ export function useAccessTask({
   addPutIn: () => void;
   addLot: () => void;
   linkLot: (putIn: LinkTarget) => void;
+  moveLot: (lot: LotCardData) => void;
 } {
   const waterBodyId = bodyId as Id<'waterBodies'>;
   // Held still while a save is out: its edits wait (`useTaskDraft`).
@@ -100,11 +108,14 @@ export function useAccessTask({
       line: bar.line,
       step: bar.step,
       draft: draftShape(draft, lots),
-      // To the put-in when a link starts; a placement keeps the operator's view.
+      // To the put-in when a link starts, and close in on a lot to move (its card may have been opened
+      // from a view of the whole lake); a placement keeps the operator's view.
       focus:
-        draft.kind === 'link' && draft.choice === null && draft.misses === 0
-          ? { point: draft.putIn.at }
-          : null,
+        draft.kind === 'moveLot'
+          ? { point: draft.lot.coord, zoom: JUMP_ZOOM }
+          : draft.kind === 'link' && draft.choice === null && draft.misses === 0
+            ? { point: draft.putIn.at }
+            : null,
       onExit: discard,
     };
   }, [draft, parent, lots, discard, edit, saving]);
@@ -161,6 +172,26 @@ export function useAccessTask({
           },
           (id) => ({ title, target: { targetType: 'parkingArea', targetId: id } }),
         );
+      } else if (d.kind === 'moveLot') {
+        const { lot, point } = d;
+        const note = savedNote(d);
+        landed = await act(
+          () =>
+            setParking(
+              lotEdit({
+                lotId: lot.id,
+                coord: point,
+                fields: lot.expected,
+                expected: lot.expected,
+              }),
+            ),
+          {
+            title,
+            ...(note !== null ? { description: note } : {}),
+            target: { targetType: 'parkingArea', targetId: lot.id },
+          },
+        );
+        lit = litId.lot(lot.id);
       } else if (d.kind === 'link' && d.choice !== null) {
         const choice = d.choice;
         const putInId = d.putIn.id as Id<'putIns'>;
@@ -193,6 +224,13 @@ export function useAccessTask({
       if (!landed || openSession.current !== d.session) return;
       setDraft(null);
       if (lit !== null) onLitChange?.(lit);
+    } catch (err) {
+      // The one throw the writer passes on: another staffer changed the lot meanwhile. The move was
+      // built on the lot as it was, so it ends here, and the lot's card reads it again.
+      const moved = changedMeanwhile(err);
+      if (moved === null) throw err;
+      sayLotMoved(moved.by, moved.machine);
+      if (openSession.current === d.session) setDraft(null);
     } finally {
       setSaving(false);
     }
@@ -204,7 +242,9 @@ export function useAccessTask({
         draft={draft}
         lots={lots}
         saving={saving}
-        onName={(name) => edit((d) => (d.kind === 'link' ? d : { ...d, name }))}
+        onName={(name) =>
+          edit((d) => (d.kind === 'link' || d.kind === 'moveLot' ? d : { ...d, name }))
+        }
         onPoint={(p) =>
           // A put-in's lands on the shore, as a click there would; a lot's is exactly where it says.
           edit((d) =>
@@ -236,5 +276,6 @@ export function useAccessTask({
     addPutIn: () => setDraft(startPutIn()),
     addLot: () => setDraft(startLot()),
     linkLot: (putIn) => setDraft(startLink(putIn)),
+    moveLot: (lot) => setDraft(startMove(lot)),
   };
 }

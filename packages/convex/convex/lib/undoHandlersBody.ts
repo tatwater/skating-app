@@ -26,6 +26,7 @@ import {
   type LotEditSnapshot,
   type LotExpected,
   lotEditUndoRefusalOf,
+  lotMoveRefusalOf,
   lotRemovalRefusalOf,
   lotRestoreRefusalOf,
   MAX_LOT_PUT_INS,
@@ -35,9 +36,11 @@ import {
   removeOfficialLotImpl,
   restoreLotImpl,
   restorePutInWalks,
+  sameSpot,
   setOfficialParkingImpl,
   setPutInAccessImpl,
   TOO_MANY_LOT_PUT_INS,
+  TOO_MANY_MOVED_PUT_INS,
   walksBackRefusalOf,
 } from '../accessPoints';
 import { setOverrideImpl } from '../imageryOverrides';
@@ -1172,10 +1175,10 @@ const undoParkingArea: UndoHandler = {
     // The lot and its links, as the edit's compare-and-set reads them, and one past; and each
     // put-in the edit unlinked, from its row's list (at most `MAX_LOT_PUT_INS`).
     // An edit that added a body is undone by taking it out, which reads the lot's put-ins to the
-    // bound and one past (`putInsWalkingFrom`); the offer reads them too.
+    // bound and one past (`putInsOfLot`), as moving a lot back does; the offer reads them too.
     if (kind === 'lotEdited') {
       const putIns = removedPutInsOf(row).length;
-      const walking = addedBodiesOf(row).length > 0 ? MAX_LOT_PUT_INS + 1 : 0;
+      const walking = addedBodiesOf(row).length > 0 || lotMovedBy(row) ? MAX_LOT_PUT_INS + 1 : 0;
       return {
         bytes:
           ROW_MAX.putIn +
@@ -1244,15 +1247,28 @@ const undoParkingArea: UndoHandler = {
         meta(row).after as LotExpected | undefined,
       );
       if (refused !== null) return refused;
-      // Taking out a body the edit added unlinks its put-ins, read to the write's own bound.
-      if (lotId !== null && addedBodiesOf(row).length > 0) {
+      // Taking out a body the edit added unlinks its put-ins, and moving the lot back measures the
+      // rest, read to the write's own bound.
+      const added = new Set(addedBodiesOf(row));
+      const movesBack = lotMovedBy(row);
+      if (lotId !== null && (added.size > 0 || movesBack)) {
         const walking = await read.take('launch', MAX_LOT_PUT_INS + 1, () =>
           ctx.db
             .query('putIns')
             .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
             .take(MAX_LOT_PUT_INS + 1),
         );
-        if (walking.length > MAX_LOT_PUT_INS) return TOO_MANY_LOT_PUT_INS;
+        if (walking.length > MAX_LOT_PUT_INS) {
+          return movesBack ? TOO_MANY_MOVED_PUT_INS : TOO_MANY_LOT_PUT_INS;
+        }
+        if (movesBack) {
+          const { coord, prev } = meta(row) as { coord: LatLng; prev: LotEditPrev };
+          const staying = (walking as Doc<'putIns'>[]).filter(
+            (p) => !added.has(String(p.waterBodyId)),
+          );
+          const tooFar = lotMoveRefusalOf(coord, prev.coord, staying);
+          if (tooFar !== null) return tooFar;
+        }
       }
       // The write's own rule on the walks it would give back, from where the lot goes back to.
       const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
@@ -1336,6 +1352,8 @@ interface LotEditPrev {
   amenities: Doc<'parkingAreas'>['amenities'];
   capacity: number | null;
   fee: boolean | null;
+  /** Absent on a row from before lots moved. */
+  movedAt?: number | null;
   links?: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
 }
 
@@ -1357,7 +1375,9 @@ async function undoLotEdit(
   const after = meta(row).after as LotExpected | undefined;
   const lotId = row.targetId as Id<'parkingAreas'>;
   const kept =
-    removedPutInsOf(row).length === 0 ? null : await readSnapshot<LotEditSnapshot>(ctx, row._id);
+    removedPutInsOf(row).length === 0 && !lotMovedBy(row)
+      ? null
+      : await readSnapshot<LotEditSnapshot>(ctx, row._id);
   const keptPutIns = (kept?.putIns ?? []).slice(0, MAX_LOT_PUT_INS);
   const current = await Promise.all(keptPutIns.map((p) => ctx.db.get(p.putInId)));
   const refused = walksBackRefusalOf({ coord: prev.coord }, current);
@@ -1369,19 +1389,26 @@ async function undoLotEdit(
       links.push({ waterBodyId: body._id, inferred: link.inferred });
     }
   }
-  await setOfficialParkingImpl(ctx, actor, {
-    parkingAreaId: lotId,
-    coord: prev.coord,
-    ...(prev.name !== null ? { name: prev.name } : {}),
-    amenities: prev.amenities,
-    ...(prev.capacity !== null ? { capacity: prev.capacity } : {}),
-    ...(prev.fee !== null ? { fee: prev.fee } : {}),
-    waterBodyIds: links.map((l) => l.waterBodyId),
-    exact: true,
-    source: prev.source,
-    ...(after !== undefined ? { expected: after } : {}),
-    reason,
-  });
+  await setOfficialParkingImpl(
+    ctx,
+    actor,
+    {
+      parkingAreaId: lotId,
+      coord: prev.coord,
+      ...(prev.name !== null ? { name: prev.name } : {}),
+      amenities: prev.amenities,
+      ...(prev.capacity !== null ? { capacity: prev.capacity } : {}),
+      ...(prev.fee !== null ? { fee: prev.fee } : {}),
+      waterBodyIds: links.map((l) => l.waterBodyId),
+      exact: true,
+      source: prev.source,
+      ...(prev.movedAt !== undefined ? { movedAt: prev.movedAt } : {}),
+      ...(after !== undefined ? { expected: after } : {}),
+      reason,
+    },
+    // A move undone: each put-in still on the lot has the walk it had from there.
+    { walksBack: kept?.walks },
+  );
   // The write asserts every link it names; a link that was a guess goes back to being one.
   for (const link of links.filter((l) => l.inferred)) {
     const stored = await ctx.db
@@ -1401,6 +1428,12 @@ async function undoLotEdit(
     await refreshBodyLibrary(ctx, waterBodyId);
   }
 }
+
+/** Whether a lot's edit moved it: its undo moves it back, and its put-ins' walks with it. */
+const lotMovedBy = (row: Doc<'moderationActions'>): boolean => {
+  const m = meta(row) as { coord?: LatLng; prev?: LotEditPrev };
+  return m.coord !== undefined && m.prev != null && !sameSpot(m.coord, m.prev.coord);
+};
 
 const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAreas'>;
 

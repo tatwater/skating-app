@@ -254,6 +254,22 @@ describe('LotCard', () => {
     expect(within(c).getByText('Edit a lot')).toBeTruthy();
   });
 
+  it('says where the lot is, and hands it to Move only with no other change waiting', async () => {
+    const onMove = vi.fn();
+    card({ onMove });
+    const c = screen.getByRole('region', { name: 'Back to access' });
+    expect(within(c).getByText('43.63073, -72.15730')).toBeTruthy();
+    const name = within(c).getByRole('textbox', { name: 'Name' });
+    const move = within(c).getByRole('button', { name: 'Move' });
+    await userEvent.type(name, 'N');
+    expect(move.hasAttribute('disabled')).toBe(true);
+    expect(within(c).getByText(LOT_WORDS.moveFirst)).toBeTruthy();
+    await userEvent.clear(name);
+    expect(within(c).queryByText(LOT_WORDS.moveFirst)).toBeNull();
+    await userEvent.click(move);
+    expect(onMove).toHaveBeenCalledWith(OSM_LOT);
+  });
+
   it('is read-only for a viewer who can’t edit access: no Save, no Remove lot, Close', async () => {
     const onBack = vi.fn();
     card({ lot: OFFICIAL_LOT, onSave: undefined, onRemove: undefined, onBack });
@@ -261,6 +277,8 @@ describe('LotCard', () => {
     expect(within(c).getByText('A lot')).toBeTruthy();
     expect(within(c).queryByRole('button', { name: /Save/ })).toBeNull();
     expect(within(c).queryByRole('button', { name: 'Remove lot' })).toBeNull();
+    expect(within(c).queryByRole('button', { name: 'Move' })).toBeNull();
+    expect(within(c).getByText('43.63073, -72.15730')).toBeTruthy();
     expect(within(c).getByText('Toilets')).toBeTruthy();
     expect(within(c).getByText('12 cars')).toBeTruthy();
     expect(within(c).getByText('Free')).toBeTruthy();

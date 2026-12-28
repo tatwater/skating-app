@@ -102,10 +102,16 @@ export interface MapToolClaim {
    */
   draft?: GeoJSON.Geometry | null;
   /** Where to take the camera when the session starts: a point, or a box to frame. */
-  focus?: { point: LatLng } | { bbox: BBoxLike } | null;
+  focus?:
+    | { point: LatLng /** No further out than this. */; zoom?: number }
+    | { bbox: BBoxLike }
+    | null;
   /** Leave the tool (Esc, or the mode bar's cap). */
   onExit: () => void;
 }
+
+/** Close enough to see what a spot is beside: a pasted coordinate, or a lot about to be moved. */
+export const JUMP_ZOOM = 15.5;
 
 /** Where a typed Esc belongs to the field, not the map's tool. */
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
