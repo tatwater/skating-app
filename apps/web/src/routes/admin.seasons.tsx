@@ -23,7 +23,7 @@ import {
   WatchCard,
 } from '../components/admin/SeasonWatch';
 import { useSaidMutation } from '../components/admin/said';
-import { type LakeHit, LakeSearchBox } from '../components/LakeSearch';
+import { awaitingLakes, type LakeHit, LakeSearchBox } from '../components/LakeSearch';
 import {
   draftRoster,
   editedSitesFor,
@@ -69,6 +69,7 @@ function RosterPicker({ onPick }: { onPick: (entry: RosterEntry) => void }) {
       items={(results ?? []) as LakeHit[]}
       inputValue={text}
       onInputValueChange={setText}
+      stale={awaitingLakes(text, debounced, results)}
       emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
       onSelect={(hit) => {
         setText('');

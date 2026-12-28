@@ -83,6 +83,34 @@ describe('the console palette’s keys while the search catches up', () => {
     expect(onGo).toHaveBeenCalledExactlyOnceWith({ to: '/admin/body/b1' });
   });
 
+  it('the mouse over the last results lights nothing in the new ones', async () => {
+    let answered = false;
+    h.bodies = (q) =>
+      q === 'masc'
+        ? [body('b1', 'Mascoma Lake'), body('b2', 'Mascuppic Lake')]
+        : answered
+          ? [body('b3', 'Mascot Pond'), body('b4', 'Mascot Lake')]
+          : [body('b1', 'Mascoma Lake'), body('b2', 'Mascuppic Lake')];
+    const { onGo, type, press, answer } = draw();
+    const over = (name: RegExp) => {
+      const row = screen.getByRole('option', { name });
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+      fireEvent.mouseMove(row);
+    };
+    type('masc');
+    await waitFor(() => expect(lit()).toHaveTextContent('Mascoma Lake'));
+    over(/Mascuppic/);
+    await waitFor(() => expect(lit()).toHaveTextContent('Mascuppic Lake'));
+    type('mascot');
+    await waitFor(() => expect(lit()).toHaveTextContent('Mascoma Lake'));
+    over(/Mascuppic/);
+    answered = true;
+    answer();
+    await waitFor(() => expect(lit()).toHaveTextContent('Mascot Pond'));
+    press('Enter');
+    expect(onGo).toHaveBeenCalledExactlyOnceWith({ to: '/admin/body/b3' });
+  });
+
   it('Enter opens a page of the console at once: those are matched as they’re typed', async () => {
     h.bodies = () => [body('b1', 'Standing Pond')];
     const { onGo, type, press } = draw();

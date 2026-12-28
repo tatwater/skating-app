@@ -4,6 +4,7 @@ import { api } from '@skating/convex/api';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
+import { SearchSpinner } from '@/components/kit/search-parts';
 import { mediaQueryStore } from '@/lib/mediaQuery';
 import { cn } from '@/lib/utils';
 
@@ -114,6 +115,11 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
             }
           }}
         />
+        <SearchSpinner
+          patient
+          loading={text.trim().length >= 2 && (typing || hits === undefined)}
+          className="text-row"
+        />
         <InputGroupKbd>/</InputGroupKbd>
       </InputGroup>
       {open ? (
@@ -148,7 +154,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                 </li>
               ))}
             </ul>
-          ) : hits !== undefined ? (
+          ) : hits !== undefined && !typing ? (
             <p className="m-0 py-(--space-2_5) text-assist text-fg3">
               No lake by that name. Try another spelling, or drop a photo from the water.
             </p>

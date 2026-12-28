@@ -1180,7 +1180,8 @@ do, so the conservative reading: a track on another lake, off every known lake, 
 than the author's chosen end is refused with a sentence and not linked (`trackRefusal`); the author's
 lake and day stand and nothing is re-sorted. The track stays in their activities (the server ingested
 it to resolve its lake). Garmin is not built anywhere — the card and Settings say *Coming soon* (D24) —
-so there is no Garmin connection to restore, before the lake or after.
+so there is no Garmin connection to restore, before the lake or after. *(2026-12-27, D511: several files make
+a report each, a refusal is a toast, and a track lands on its report whatever is on screen by then.)*
 
 **A dragged caret read "END …" until it settled.** It now shows the minute a release would save, by
 core's `caretLabel` — the settled caret's own rule, in the lake's zone — in a fixed box of tabular

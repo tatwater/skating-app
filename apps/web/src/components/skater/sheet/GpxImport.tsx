@@ -3,16 +3,34 @@ import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type PostSheet, type SheetReport, sheetReducer, updateReport } from '@skating/core';
+import {
+  POST_MAX_REPORTS,
+  type PostSheet,
+  type SheetReport,
+  sheetReducer,
+  updateReport,
+} from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Button } from '@/components/kit/button';
+import { toast, toastManager } from '@/components/kit/toast';
+import { accountScoped } from '@/lib/accountScoped';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
-import { getSheet, updateSheet } from '@/lib/sheetStore';
+import {
+  endGpxRun,
+  type GpxRun,
+  gpxReportsToCome,
+  inGpxTurn,
+  settleGpxRun,
+  startGpxRun,
+  useGpxReading,
+} from '@/lib/gpxRuns';
+import { getSheet, getSheetOwner, readStoredSheet, updateDraft } from '@/lib/sheetStore';
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
+import { addDifferentLake } from './AnotherReport';
 import { authoredEndMs } from './endGuess';
 import { dayKey } from './photoSort';
 import { setReportBody } from './sheetModel';
@@ -82,7 +100,9 @@ export function trackRefusal(
       : `That track is on ${lake.name}, not ${here}. Add it as another report to keep it.`;
   }
   const end = authoredEndMs(report);
-  const otherDay = `That track is from ${longDay(plan.endTime, timeZone)}, not the day of this report.`;
+  // Said wherever the author is by then, so it names the report by its lake.
+  const whose = report.bodyName !== undefined ? `your ${report.bodyName} report` : 'this report';
+  const otherDay = `That track is from ${longDay(plan.endTime, timeZone)}, not the day of ${whose}.`;
   if (end !== undefined) {
     return dayKey(end, timeZone) !== dayKey(plan.endTime, timeZone) ? otherDay : null;
   }
@@ -99,7 +119,8 @@ export function trackRefusal(
         hour: 'numeric',
         minute: '2-digit',
       }).format(plan.endTime);
-      return `That track ends at ${at}, before the start you chose.`;
+      const forWhose = report.bodyName !== undefined ? ` for ${whose}` : '';
+      return `That track ends at ${at}, before the start you chose${forWhose}.`;
     }
   }
   return null;
@@ -116,19 +137,79 @@ function longDay(ms: number, timeZone: string): string {
   }).format(ms);
 }
 
-/** Where one Report's import stands: a file being read, and why the last one didn't land. */
-interface GpxRun {
-  busy: boolean;
-  error: string | null;
+type GpxPlan = Extract<GpxIngestPlan, { ok: true }>;
+
+/** A file that has been read and taken in: the activity it made, its times, and the lake it's on. */
+interface ReadTrack {
+  activityId: string;
+  plan: { startTime: number; endTime: number };
+  lake: { waterBodyId: string; name: string } | null;
 }
-const NO_RUN: GpxRun = { busy: false, error: null };
+
+/** Why a file's track isn't on a Report. `warn`: it disagrees with what the author said there. */
+interface Refusal {
+  refused: string;
+  tone: 'warn' | 'bad';
+}
+
+const FULL: Refusal = {
+  refused: `A post can carry at most ${POST_MAX_REPORTS} reports, so this file wasn't added.`,
+  tone: 'bad',
+};
+/** The same skate from another copy of its file: the server gives back the activity it already has. */
+const ALREADY: Refusal = { refused: 'That track is already on this post.', tone: 'warn' };
+/** Its Report, or the whole Post, went while the file was being read. */
+const LATE: Refusal = {
+  refused:
+    "That track came in too late to go on its report, so it isn't on one. Add the file to a new report to use it.",
+  tone: 'bad',
+};
+
+/**
+ * The Post with a read track on its Report, or why it can't go there. A run for a Report still to be
+ * made makes it here, the way *Another report* does (`addDifferentLake`), so there is never one
+ * without its track.
+ */
+export function landTrack(
+  post: PostSheet,
+  run: Pick<GpxRun, 'reportId' | 'makes'> & { had?: string | undefined },
+  track: ReadTrack,
+  timeZone: string,
+  now: number,
+): { post: PostSheet; reportId: string } | Refusal {
+  if (post.reports.some((r) => r.id !== run.reportId && r.activityId === track.activityId))
+    return ALREADY;
+  let on = post;
+  let { reportId } = run;
+  const there = post.reports.find((r) => r.id === reportId);
+  // A watch's skate put on it while the file was being sent keeps it.
+  const taken = there !== undefined && there.activityId !== run.had;
+  if (run.makes || taken) {
+    if (post.reports.length >= POST_MAX_REPORTS) return FULL;
+    if (taken) reportId = crypto.randomUUID();
+    const ids = [reportId];
+    on = addDifferentLake(post, now, () => ids.shift() ?? crypto.randomUUID()).post;
+  }
+  const report = on.reports.find((r) => r.id === reportId);
+  if (report === undefined) return LATE;
+  const refused = trackRefusal(report, track.plan, track.lake, timeZone);
+  if (refused !== null) return { refused, tone: 'warn' };
+  return { post: seedFromTrack(on, reportId, track.activityId, track.plan, track.lake), reportId };
+}
 
 /**
  * The `gpxImport` slot (5.2, flag `gpx-import`): choose or drop a GPX file → parsed and thinned on
  * this device (`planGpxFile`) → `gpsActivities.ingestTrack({ provider: 'gpx' })`, which resolves the
  * lake and refuses a file outside the seven-day window → the track lands on the instrument.
- * A refusal is shown in the server's words, verbatim. D239: the track is the route the file
- * describes; nothing here calls it verified.
+ * D239: the track is the route the file describes; nothing here calls it verified.
+ *
+ * - **One file, one Report** (`gpxRuns`): several at once, or one given while another is being read,
+ *   and each past the first starts another Report in the same Post. A file that's no track isn't
+ *   counted.
+ * - **A track lands on the Report its file was given to**, whatever is on screen by then
+ *   (`updateDraft`).
+ * - **A refusal is a toast** (D268), the server's in its own words, and naming the file when others
+ *   were being read beside it. Those stay until they're dismissed: the dock shows one at a time.
  */
 export function GpxImport({
   reportId,
@@ -140,23 +221,56 @@ export function GpxImport({
   const convex = useConvex();
   const ingest = useMutation(api.gpsActivities.ingestTrack);
   const { capture } = useAnalytics();
-  // Kept by Report: the sheet draws this one control for whichever Report is up, and a file being
-  // read, or refused, is the Report's it was chosen on.
-  const [runs, setRuns] = useState<Readonly<Record<string, GpxRun>>>({});
-  const { busy, error } = runs[reportId] ?? NO_RUN;
+  const busy = useGpxReading(reportId);
 
-  const run = async (file: File | undefined) => {
-    if (file === undefined) return;
-    const note = (next: Partial<GpxRun>) =>
-      setRuns((all) => ({ ...all, [reportId]: { ...(all[reportId] ?? NO_RUN), ...next } }));
-    note({ busy: true, error: null });
-    capture('gpx_import_started');
-    try {
-      const plan: GpxIngestPlan = await planGpxFile(file, reportId);
-      if (!plan.ok) {
-        note({ error: plan.message });
-        return;
+  const take = (files: readonly File[]) => {
+    const given = getSheet();
+    if (given === null) return;
+    const { draftId } = given;
+    const owner = getSheetOwner();
+    const to = given.reports.find((r) => r.id === reportId);
+    if (to === undefined) return;
+    const refuse = (run: GpxRun, why: Refusal) => {
+      endGpxRun(run);
+      // Signed out meanwhile: it's not for whoever is here now.
+      if (getSheetOwner() === owner) say(why, run);
+    };
+    const reads = files
+      .map((file) => startGpxRun(draftId, to, file))
+      .filter((run) => run !== null)
+      .map(async (run) => {
+        capture('gpx_import_started');
+        try {
+          const plan = await planGpxFile(run.file, reportId);
+          if (plan.ok) return { run, plan };
+          refuse(run, { refused: plan.message, tone: 'bad' });
+        } catch (e) {
+          refuse(run, { refused: ingestMessage(e), tone: 'bad' });
+        }
+        return null;
+      });
+    // A file that's no track is refused before any Report is settled: it takes none, and no room.
+    void inGpxTurn(reportId, async () => {
+      for (const read of await Promise.all(reads)) {
+        if (read === null) continue;
+        const { run, plan } = read;
+        const open = getSheet();
+        const post = open?.draftId === draftId ? open : readStoredSheet(Date.now())?.sheet;
+        const on = post?.draftId === draftId && post.reports.find((r) => r.id === reportId);
+        if (getSheetOwner() !== owner || !on) {
+          refuse(run, LATE);
+          continue;
+        }
+        settleGpxRun(run, on.activityId === run.had, () => crypto.randomUUID());
+        if (run.makes && post.reports.length + gpxReportsToCome(draftId) > POST_MAX_REPORTS)
+          refuse(run, FULL);
+        else void send(run, plan, refuse);
       }
+    });
+  };
+
+  const send = async (run: GpxRun, plan: GpxPlan, refuse: (run: GpxRun, why: Refusal) => void) => {
+    try {
       const activityId = await ingest({
         idempotencyKey: plan.idempotencyKey,
         provider: 'gpx',
@@ -166,22 +280,31 @@ export function GpxImport({
         elapsedSeconds: plan.elapsedSeconds,
       });
       const lake = await resolveLake(activityId);
-      const report = getSheet()?.reports.find((r) => r.id === reportId);
-      const refused = report === undefined ? null : trackRefusal(report, plan, lake, timeZone);
-      if (refused !== null) {
-        note({ error: refused });
+      const refusals: Refusal[] = [];
+      let landedOn: string | undefined;
+      const took = await updateDraft(run.draftId, (post) => {
+        const landed = landTrack(post, run, { activityId, plan, lake }, timeZone, Date.now());
+        if ('refused' in landed) {
+          refusals.push(landed);
+          return post;
+        }
+        // The points with their times stay in this tab: the server keeps the line, not the minutes,
+        // and the sheet places photos along them (D478).
+        recordSheetTrack(activityId, plan.points);
+        landedOn = landed.reportId;
+        return landed.post;
+      });
+      const refused = took ? refusals[0] : LATE;
+      if (refused !== undefined) {
+        refuse(run, refused);
         return;
       }
-      // The points with their times stay in this tab: the server keeps the line, not the minutes,
-      // and the sheet places photos along them (D478).
-      recordSheetTrack(activityId as string, plan.points);
-      updateSheet((p) => seedFromTrack(p, reportId, activityId as string, plan, lake));
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
-      onImported();
+      if (landedOn === run.givenTo) onImported();
     } catch (e) {
-      note({ error: ingestMessage(e) });
+      refuse(run, { refused: ingestMessage(e), tone: 'bad' });
     } finally {
-      note({ busy: false });
+      endGpxRun(run);
     }
   };
 
@@ -196,33 +319,40 @@ export function GpxImport({
       : null;
   };
 
-  return (
-    <GpxImportView
-      variant={variant}
-      lead={lead}
-      busy={busy}
-      error={error}
-      onFile={(file) => void run(file)}
-    />
+  return <GpxImportView variant={variant} lead={lead} busy={busy} onFiles={take} />;
+}
+
+/** What came of a file, as a toast; one read beside others is named, and stays until dismissed. */
+function say({ refused, tone }: Refusal, run: GpxRun): void {
+  said.push(
+    toast(
+      run.named
+        ? { title: `${run.file.name}: ${refused}`, tone, timeout: 0 }
+        : { title: refused, tone },
+    ),
   );
 }
 
+/** The toasts said, taken down with the person they were for: one that stays would outlast them. */
+const said: string[] = [];
+accountScoped(() => {
+  for (const id of said.splice(0)) toastManager.close(id);
+});
+
 /**
- * The drop zone's controls, Convex-free: choose or drop a file; the refusal under them, verbatim.
- * With a `lead` it is a whole row, words and button, and a file dropped anywhere on it lands.
+ * The drop zone's controls, Convex-free: choose or drop files. With a `lead` it is a whole row, words
+ * and button, and a file dropped anywhere on it lands.
  */
 export function GpxImportView({
   variant = 'drop',
   lead,
   busy,
-  error,
-  onFile,
+  onFiles,
 }: {
   variant?: 'drop' | 'link';
   lead?: ReactNode;
   busy: boolean;
-  error: string | null;
-  onFile: (file: File | undefined) => void;
+  onFiles: (files: readonly File[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const link = variant === 'link';
@@ -232,17 +362,12 @@ export function GpxImportView({
       aria-label="Import a GPX file"
       className={cn(
         'm-0 flex min-w-0 gap-(--space-2) border-0 p-0',
-        // The link sits on the map's key row: its refusal stacks above it, not over the map's foot.
-        link
-          ? 'flex-col-reverse items-end'
-          : row
-            ? 'flex-wrap items-center'
-            : 'flex-col items-center',
+        link ? 'flex-col items-end' : row ? 'flex-wrap items-center' : 'flex-col items-center',
       )}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
-        onFile(e.dataTransfer.files[0]);
+        onFiles([...e.dataTransfer.files]);
       }}
     >
       {lead}
@@ -271,26 +396,15 @@ export function GpxImportView({
       <input
         ref={inputRef}
         type="file"
+        multiple
         accept=".gpx,application/gpx+xml,application/xml,text/xml"
         hidden
         aria-label="A GPX file"
         onChange={(e) => {
-          onFile(e.target.files?.[0]);
+          onFiles([...(e.target.files ?? [])]);
           e.target.value = '';
         }}
       />
-      {error !== null ? (
-        <p
-          role="alert"
-          className={cn(
-            'm-0 text-assist leading-body text-warn [text-wrap:pretty]',
-            row ? 'basis-full' : 'max-w-60',
-            link && 'border border-solid border-line bg-panel p-(--space-2)',
-          )}
-        >
-          {error}
-        </p>
-      ) : null}
     </fieldset>
   );
 }

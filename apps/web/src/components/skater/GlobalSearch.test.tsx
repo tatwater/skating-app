@@ -290,6 +290,39 @@ describe('GlobalSearch', () => {
     },
   );
 
+  it('the mouse over the last results lights nothing in the new ones', async () => {
+    const named = (id: string, name: string) => ({ ...lake, _id: id, waterBodyId: id, name });
+    let answered = false;
+    fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+      args.query === 'mas'
+        ? [named('w1', 'Mascoma Lake'), named('w2', 'Mascuppic Lake')]
+        : answered
+          ? [named('w3', 'Mascot Pond'), named('w4', 'Mascot Lake')]
+          : undefined,
+    );
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    act(() => useChromeStore.getState().setOverlay('search'));
+    const { rerender } = render(<GlobalSearch />);
+    const box = await screen.findByRole('combobox');
+    const highlighted = () => document.querySelector('[role="option"][data-highlighted]');
+    const over = (name: string) => {
+      const row = screen.getByRole('option', { name: new RegExp(name) });
+      fireEvent.pointerEnter(row, { pointerType: 'mouse' });
+      fireEvent.mouseMove(row);
+    };
+    fireEvent.input(box, { target: { value: 'mas' }, inputType: 'insertText' });
+    await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+    over('Mascuppic Lake');
+    await waitFor(() => expect(highlighted()).toHaveTextContent('Mascuppic Lake'));
+    fireEvent.input(box, { target: { value: 'masco' }, inputType: 'insertText' });
+    await waitFor(() => expect(highlighted()).toHaveTextContent('Mascoma Lake'));
+    over('Mascuppic Lake');
+    answered = true;
+    rerender(<GlobalSearch />);
+    await waitFor(() => expect(highlighted()).toHaveTextContent('Mascot Pond'));
+  });
+
   it('Enter opens nothing from results the field was just emptied of', async () => {
     fakes.queries.set('waterBodies:searchByName', [lake]);
     fakes.queries.set('profiles:searchProfiles', []);
@@ -406,11 +439,50 @@ describe('GlobalSearch', () => {
       expect(useChromeStore.getState().overlay).toBe('search');
     });
 
+    it('no row reads as chosen, and the foot offers no key for one, until Enter would open one', async () => {
+      const { box } = await open();
+      const litLook = () =>
+        document.querySelectorAll('[role="option"].data-highlighted\\:bg-raise');
+      const foot = () => screen.queryByText('Open')?.closest('.invisible') ?? null;
+      expect(litLook()).toHaveLength(2);
+      expect(box).toHaveAttribute('aria-activedescendant');
+      expect(foot()).toBeNull();
+      await typeOne(box);
+      expect(litLook()).toHaveLength(0);
+      expect(box).not.toHaveAttribute('aria-activedescendant');
+      // The hints keep their room, so Esc doesn't move; the phone's search has no foot.
+      if (layout === 'bar') expect(foot()).toContainElement(screen.getByText('Move'));
+      else expect(screen.queryByText('Open')).toBeNull();
+      // Two letters ask, and the recents stay up under them until the answer lands.
+      fireEvent.input(box, { target: { value: 'su' }, inputType: 'insertText' });
+      expect(litLook()).toHaveLength(0);
+      fakes.queries.set('waterBodies:searchByName', [lake]);
+      fakes.queries.set('profiles:searchProfiles', []);
+      fakes.queries.set('reports:recentCardsForBodies', []);
+      await screen.findByText('Lakes');
+      expect(litLook()).toHaveLength(1);
+      expect(box).toHaveAttribute('aria-activedescendant');
+      expect(foot()).toBeNull();
+    });
+
     it('a press on a row still opens it with one letter typed', async () => {
       const { box } = await open();
       await typeOne(box);
       fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
       expect(fakes.push).toHaveBeenCalledExactlyOnceWith('/water/w2');
+    });
+
+    it('one opened while two letters are being asked about is still a recent, not a result', async () => {
+      const { box } = await open();
+      fireEvent.input(box, { target: { value: 'su' }, inputType: 'insertText' });
+      await waitFor(() =>
+        expect(fakes.calls.some((c) => c.name === 'waterBodies:searchByName')).toBe(true),
+      );
+      fireEvent.click(screen.getByRole('option', { name: /Sunapee/ }));
+      expect(fakes.capture).toHaveBeenLastCalledWith(
+        'search_result_opened',
+        expect.objectContaining({ query_length_bucket: 'recent' }),
+      );
     });
 
     it('Enter in the empty field opens the lit one, and the arrows move it', async () => {

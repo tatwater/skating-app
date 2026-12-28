@@ -1,13 +1,12 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faMagnifyingGlass, faXmark } from '@fortawesome/sharp-light-svg-icons';
-import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { type ReactNode, useRef } from 'react';
 
 import { cn } from '@/lib/utils';
 
 import { Dialog, DialogContent, DialogTitle } from '../../kit/dialog';
-import { holdKeys } from '../../kit/search-parts';
+import { holdKeys, SearchSpinner } from '../../kit/search-parts';
 import {
   EmptyNote,
   type GlobalSearchViewProps,
@@ -34,6 +33,7 @@ export function PhoneSearchView({
   groups,
   loading = false,
   keysHeld = false,
+  noneLit = false,
   noResultsFor = null,
   onPick,
   container,
@@ -90,6 +90,7 @@ export function PhoneSearchView({
             itemToStringValue={(row: SearchRow) => row.name}
             autoHighlight="always"
             keepHighlight
+            highlightItemOnHover={!keysHeld}
           >
             <div
               data-slot="phone-search-top"
@@ -101,19 +102,12 @@ export function PhoneSearchView({
               <Autocomplete.Input
                 ref={inputRef}
                 onKeyDown={holdKeys(keysHeld)}
+                {...(noneLit ? { 'aria-activedescendant': undefined } : {})}
                 aria-label={SEARCH_LABEL}
                 placeholder={SEARCH_LABEL}
                 className="ph-no-capture h-full min-w-0 flex-1 bg-transparent p-0 text-[1rem] leading-none text-fg caret-fg outline-none placeholder:text-fg3"
               />
-              <span
-                aria-hidden="true"
-                className={cn('shrink-0 text-fg3', !(loading && count > 0) && 'hidden')}
-              >
-                <FontAwesomeIcon
-                  icon={faSpinnerThird}
-                  className="h-[1em] motion-safe:animate-spin"
-                />
-              </span>
+              {loading && count > 0 && <SearchSpinner loading />}
               {query !== '' && (
                 <IconButton
                   label="Clear"
@@ -139,7 +133,13 @@ export function PhoneSearchView({
                     </Autocomplete.GroupLabel>
                     <Autocomplete.Collection>
                       {(row: SearchRow) => (
-                        <ResultRow key={row.key} row={row} query={query} onPick={onPick} />
+                        <ResultRow
+                          key={row.key}
+                          row={row}
+                          query={query}
+                          onPick={onPick}
+                          noneLit={noneLit}
+                        />
                       )}
                     </Autocomplete.Collection>
                   </Autocomplete.Group>

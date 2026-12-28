@@ -614,6 +614,84 @@ export function updateSheet(
 }
 
 /**
+ * Change a draft that may not be the open sheet any more: what a file read for it brings, however
+ * long that took. An open one is changed as `updateSheet` changes it. One an edit has taken the
+ * screen from is changed where it waits, in the stored record, so it's there when the author comes
+ * back to it. A restore or a send of it under way is waited out first: either would undo the change,
+ * or miss it.
+ *
+ * `false`, and `update` not called, when the draft can't take a change: thrown away, posted, sent
+ * and waiting on its answer (`postCreateSent`), or another account's by now.
+ */
+export async function updateDraft(
+  draftId: string,
+  update: (post: PostSheet) => PostSheet,
+): Promise<boolean> {
+  const by = owner;
+  for (;;) {
+    if (restoreInFlight !== null) {
+      await restoreInFlight.catch(() => null);
+      // Whoever asked for it puts the sheet up when it answers: after them.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } else if (sending?.draftId === draftId) {
+      await new Promise<void>((resolve) => {
+        const stop = subscribe(() => {
+          stop();
+          resolve();
+        });
+      });
+    } else break;
+  }
+  if (owner !== by) return false;
+  if (current?.draftId !== draftId) return updateStored(draftId, update);
+  if (postCreateSent(attempt)) return false;
+  updateSheet(update);
+  return true;
+}
+
+/** `updateDraft` for the draft in the stored record: the same record, changed. */
+function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): boolean {
+  const record = readRecord();
+  if (
+    record === null ||
+    record.owner !== owner ||
+    record.sheet.draftId !== draftId ||
+    isExpired(record, Date.now())
+  ) {
+    return false;
+  }
+  const words = wordsOf(record);
+  if (words === null || postCreateSent(words.attempt)) return false;
+  // With its photo records back in place, so a change that moves or un-places one is kept.
+  const pool = photoList(record.photos?.pool);
+  const post: PostSheet = {
+    ...words.sheet,
+    reports: words.sheet.reports.map((r) => ({
+      ...r,
+      photos: photoList(record.photos?.reports?.[r.id]),
+    })),
+    ...(pool.length > 0 ? { photos: pool } : {}),
+  };
+  const next = update(post);
+  if (next === post) return true;
+  const photos = storedPhotos(next);
+  // No `resendArmed`: a change, so *Post* is the author's to press, as in `updateSheet`.
+  const changed: StoredRecord = {
+    owner: record.owner,
+    sheet: serializable(next),
+    attempt: record.attempt,
+    ...(photos !== undefined ? { photos } : {}),
+  };
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(changed));
+  } catch {
+    return false;
+  }
+  claimStored(claimOf(changed));
+  return true;
+}
+
+/**
  * Record the attempt a failed *Post* returned (or clear it), so the retry resumes from it. A
  * checkpoint the send writes on its way (`webPostDeps.persist`) after another tab changed this draft
  * is kept the way the send's own answer is (`keepAfterElsewhere`): it must not re-arm the resend.
@@ -792,6 +870,11 @@ export function useSheetHeld(): SheetHeld | null {
 /** Subscribe to where the open sheet stands on resending. */
 export function useSheetResend(): SheetResendState {
   return useSyncExternalStore(subscribe, getSheetResend, getServerResend);
+}
+
+/** The account the sheet belongs to now, read outside React. */
+export function getSheetOwner(): string | null {
+  return owner;
 }
 
 /** The open sheet, read outside React. */

@@ -534,6 +534,62 @@ describe('LakeNameSearch — the keyboard path', () => {
       expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b2', name: 'Mascot Pond' });
     });
 
+    it('says it’s searching once the wait has lasted, not at each letter, until the answer lands', () => {
+      found();
+      const spinner = () =>
+        document.querySelector<HTMLElement>('[data-slot="search-spinner"]') as HTMLElement;
+      const status = () => screen.getByRole('status');
+      expect(spinner()).toHaveClass('invisible');
+      expect(status()).toBeEmptyDOMElement();
+      // A quick answer never shows it: masc's own is still held.
+      type('mas');
+      act(() => vi.advanceTimersByTime(100));
+      type('masc');
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(spinner()).toHaveClass('invisible');
+      // Typing on, each letter inside the wait: one wait, said once.
+      type('sun');
+      act(() => vi.advanceTimersByTime(150));
+      type('suna');
+      act(() => vi.advanceTimersByTime(140));
+      expect(spinner()).toHaveClass('invisible');
+      act(() => vi.advanceTimersByTime(10));
+      expect(spinner()).not.toHaveClass('invisible');
+      expect(status()).toHaveTextContent('Searching');
+      type('sunapee');
+      expect(spinner()).not.toHaveClass('invisible');
+      rest();
+      // Asked, and not answered: still searching, and Enter is still dropped.
+      act(() => vi.advanceTimersByTime(5_000));
+      press('Enter');
+      expect(onPick).not.toHaveBeenCalled();
+      expect(spinner()).not.toHaveClass('invisible');
+      answers.sunapee = [hit('b3', 'Lake Sunapee')];
+      type('sunapee ');
+      rest();
+      expect(spinner()).toHaveClass('invisible');
+      expect(status()).toBeEmptyDOMElement();
+    });
+
+    it('says no lake has that name only about what’s in the field', () => {
+      answers.zzz = [];
+      found();
+      type('zzz');
+      rest();
+      expect(screen.getByText(/No lake by that name/)).toBeInTheDocument();
+      type('masc');
+      expect(screen.queryByText(/No lake by that name/)).toBeNull();
+      rest();
+      expect(screen.getByText('Mascoma Lake')).toBeInTheDocument();
+    });
+
+    it('says nothing is searching for under two letters, which ask nothing', () => {
+      found();
+      type('m');
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(document.querySelector('[data-slot="search-spinner"]')).toHaveClass('invisible');
+    });
+
     it('a space at the end asks for nothing new, so Enter still picks', () => {
       found();
       type('masc ');

@@ -9,7 +9,8 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { holdKeys } from './kit/search-parts';
 import {
   Combobox,
   ComboboxContent,
@@ -49,6 +50,11 @@ function hitMeta(hit: LakeHit): string {
   return hit.inactive ? `${INACTIVE_BADGE} · ${meta}` : meta;
 }
 
+/** Whether the lakes for what's typed are still to come: not asked for yet, or not answered. */
+export function awaitingLakes(text: string, asked: string, results: unknown): boolean {
+  return text.trim() !== asked.trim() || (text.trim() !== '' && results === undefined);
+}
+
 /**
  * Presentational lake-search box on the shadcn/Base-UI `Combobox`. Convex-free so it's testable.
  * Client filtering is disabled (`filter={null}`) so the server's typo-tolerant matches survive.
@@ -60,6 +66,7 @@ export function LakeSearchBox({
   onInputValueChange,
   onSelect,
   emptyVisible,
+  stale,
   open,
 }: {
   items: LakeHit[];
@@ -67,8 +74,12 @@ export function LakeSearchBox({
   onInputValueChange: (value: string) => void;
   onSelect: (hit: LakeHit) => void;
   emptyVisible: boolean;
+  /** `items` don't answer what's typed (`awaitingLakes`): Enter and the arrows do nothing. */
+  stale: boolean;
   open?: boolean;
 }) {
+  // Enter with no row chosen would close the list and clear the field: it does nothing instead.
+  const chosen = useRef(false);
   return (
     <Combobox
       items={items}
@@ -81,6 +92,9 @@ export function LakeSearchBox({
       onValueChange={(hit: LakeHit | null) => {
         if (hit) onSelect(hit);
       }}
+      onItemHighlighted={(hit: LakeHit | undefined) => {
+        chosen.current = hit !== undefined;
+      }}
     >
       <div className="relative">
         <FontAwesomeIcon
@@ -89,6 +103,7 @@ export function LakeSearchBox({
         />
         <ComboboxInput
           className="pl-8"
+          onKeyDown={(e) => holdKeys(stale || (e.key === 'Enter' && !chosen.current))(e)}
           placeholder="Search lakes by name…"
           aria-label="Search lakes by name"
         />
@@ -102,7 +117,7 @@ export function LakeSearchBox({
             </ComboboxItem>
           )}
         </ComboboxList>
-        {emptyVisible ? (
+        {emptyVisible && !stale ? (
           <div className="px-2 py-4 text-center text-sm text-muted-foreground">No lakes found.</div>
         ) : null}
       </ComboboxContent>
@@ -134,6 +149,7 @@ export function LakeSearch() {
       items={results ?? []}
       inputValue={text}
       onInputValueChange={setText}
+      stale={awaitingLakes(text, debounced, results)}
       emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
       onSelect={(hit) => {
         setText('');

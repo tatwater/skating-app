@@ -26,11 +26,14 @@ function Open({
   groups,
   query,
   noResultsFor = null,
+  held = false,
   container,
 }: {
   groups: SearchGroup[];
   query: string;
   noResultsFor?: string | null;
+  /** The recents under something they don't answer. */
+  held?: boolean;
   container: HTMLElement | null;
 }) {
   return (
@@ -42,6 +45,8 @@ function Open({
         onQueryChange={() => {}}
         groups={groups}
         noResultsFor={noResultsFor}
+        keysHeld={held}
+        noneLit={held}
         onPick={() => {}}
         container={container}
       />
@@ -100,6 +105,36 @@ export const Recent: Story = {
     const p = await waitFor(() => must(plate(canvasElement)));
     await expect(within(p).getByText('Recent')).toBeInTheDocument();
     await expect(within(p).getByText('@placasse')).toBeInTheDocument();
+  },
+};
+
+/**
+ * One letter asks nothing: the recents stay up to be pressed, none of them lit, and the foot keeps
+ * only the key that does something, where it was.
+ */
+export const OneLetter: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="34rem">
+      {(_, c) => <Open groups={RECENTS} query="m" held container={c} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
+      const p = await waitFor(() => must(plate(q)));
+      const rows = [...p.querySelectorAll('[data-slot="global-search-row"]')];
+      await expect(rows.length).toBeGreaterThan(1);
+      const grounds = new Set(rows.map((row) => getComputedStyle(row).backgroundColor));
+      await expect(grounds.size).toBe(1);
+      await expect(within(p).getByText('Open')).not.toBeVisible();
+      await expect(within(p).getByText('Close')).toBeVisible();
+      // Esc keeps its place: the hidden hints still have theirs.
+      const box = (text: string) => within(p).getByText(text).getBoundingClientRect();
+      await expect(box('Close').left).toBeGreaterThan(box('Open').right);
+      await expect(q.querySelector('[data-slot="global-search-field"] input')).not.toHaveAttribute(
+        'aria-activedescendant',
+      );
+    }
   },
 };
 

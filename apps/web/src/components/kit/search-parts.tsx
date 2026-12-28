@@ -1,7 +1,13 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
-import type { ComponentProps, KeyboardEvent, ReactNode } from 'react';
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useState,
+} from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -20,6 +26,7 @@ import { Kbd, KbdHint } from './kbd';
  * - **`SearchStatus`** — the list's live status in place of rows: the spinner while a search with
  *   nothing to show yet is in flight, else whatever the caller says about an empty result. The
  *   caller sizes it; it centers what it holds.
+ * - **`SearchSpinner`** — a search catching up with its field, at the field's end.
  * - **`holdKeys`** — the list's keys, held while its rows aren't an answer to what's typed.
  */
 
@@ -139,12 +146,69 @@ function SearchStatus({ loading = false, className, children, ...props }: Search
   );
 }
 
+// ── Spinner ──────────────────────────────────────────────────────────────────────────────────
+
+/** How long a wait goes on before a field with no other sign of it shows one. */
+const SEARCH_PATIENCE_MS = 300;
+
+type SearchSpinnerProps = ComponentProps<'span'> & {
+  /** The rows up aren't yet an answer to what's typed. */
+  loading: boolean;
+  /**
+   * Only once the wait has lasted `SEARCH_PATIENCE_MS`, then fading in, so an answer that comes
+   * about as soon as the spinner would doesn't blink it. A wait typed through is one wait. It says
+   * *Searching* to a reader then too, once.
+   */
+  patient?: boolean;
+};
+
+/** The spinner at the end of a search's field. It keeps its room, so the field never shifts. */
+function SearchSpinner({ loading, patient = false, className, ...props }: SearchSpinnerProps) {
+  const [lasted, setLasted] = useState(false);
+  useEffect(() => {
+    if (!loading || !patient) return;
+    const t = setTimeout(() => setLasted(true), SEARCH_PATIENCE_MS);
+    return () => {
+      clearTimeout(t);
+      setLasted(false);
+    };
+  }, [loading, patient]);
+  const shown = loading && (!patient || lasted);
+  return (
+    <>
+      <span
+        data-slot="search-spinner"
+        aria-hidden="true"
+        className={cn(
+          'shrink-0 text-fg3',
+          !shown && 'invisible',
+          patient &&
+            (shown
+              ? 'transition-opacity duration-(--duration-base) ease-standard'
+              : 'opacity-0 transition-none'),
+          className,
+        )}
+        {...props}
+      >
+        <FontAwesomeIcon icon={faSpinnerThird} className="h-[1em] motion-safe:animate-spin" />
+      </span>
+      {patient && (
+        <span role="status" className="sr-only">
+          {shown ? 'Searching' : ''}
+        </span>
+      )}
+    </>
+  );
+}
+
 export {
   FootKey,
   type FootKeyProps,
   holdKeys,
   SearchGroupLabel,
   type SearchGroupLabelProps,
+  SearchSpinner,
+  type SearchSpinnerProps,
   SearchStatus,
   type SearchStatusProps,
 };

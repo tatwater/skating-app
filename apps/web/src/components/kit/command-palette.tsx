@@ -1,6 +1,6 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faMagnifyingGlass, faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
+import { faMagnifyingGlass } from '@fortawesome/sharp-regular-svg-icons';
 import {
   type KeyboardEvent,
   type ReactElement,
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './dialog';
 import { Kbd } from './kbd';
 import { ScrollArea } from './scroll-area';
-import { FootKey, holdKeys, SearchGroupLabel, SearchStatus } from './search-parts';
+import { FootKey, holdKeys, SearchGroupLabel, SearchSpinner, SearchStatus } from './search-parts';
 
 /**
  * The kit's command palette (⌘K): Base UI's Autocomplete inside the kit Dialog — not shadcn's
@@ -255,6 +255,8 @@ function PaletteBody({
       itemToStringValue={(item: CommandItem) => item.label}
       autoHighlight="always"
       keepHighlight
+      // Held for the pointer too: a row it crosses would keep its place in the next answer.
+      highlightItemOnHover={!rows.some((row) => row.stale)}
       onItemHighlighted={(item: CommandItem | undefined) => {
         setHighlighted(item);
         setActionIndex(null);
@@ -276,13 +278,11 @@ function PaletteBody({
           onKeyDown={onKeyDown}
           className="min-w-0 flex-1 bg-transparent p-0 text-body leading-none font-regular text-fg caret-acc outline-none placeholder:text-fg3"
         />
-        <span
+        <SearchSpinner
           data-slot="command-palette-busy"
-          aria-hidden="true"
-          className={cn('shrink-0 text-row text-fg3', !(loading && count > 0) && 'invisible')}
-        >
-          <FontAwesomeIcon icon={faSpinnerThird} className="h-[1em] motion-safe:animate-spin" />
-        </span>
+          loading={loading && count > 0}
+          className="text-row"
+        />
       </div>
 
       <div data-slot="command-palette-region" className="relative min-h-0 flex-1">

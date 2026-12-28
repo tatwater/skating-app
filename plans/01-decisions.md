@@ -14822,3 +14822,26 @@ drawn reach is not shown on that lake, and one drawn over a lake the river never
 to lakes is a hydrography question this does not ask. Holes in a zone's shape are not subtracted.
 
 **Related:** D3, D74, [`phase-A06c`](./phases/A06c-expanded-body-profiles.md) §2.5.
+
+## D511 — One GPX file, one report; what's refused is a toast (B03; applies D268)
+
+**Decided (2026-12-27, the founder's ruling):** "if a user uploads two GPX files it should kick off two
+separate lake reports in the same post", and of a refused file, "Just the toast."
+
+- **The first track goes on the report it was given to**; a file that isn't a track doesn't count. Each one
+  past it, chosen or dropped with it or given while it's being read, starts another report in the same post.
+  The same skate given twice to one report is added once.
+- **That report is made once its file is in**, so a refused file leaves no empty one behind. A post that
+  can't take another report refuses the file before it's sent.
+- **A track lands on its report wherever the author is by then.** If the report or the post has gone, a toast
+  says so.
+- **A refusal is a toast and nothing else**, on the web. With other files being read beside it, the toast
+  starts with the file's name and stays until it's dismissed.
+
+**Why:** two files used to run into one report, and their results could mix; a file answered after the author
+moved on was lost without a word.
+
+**Cost:** nothing shows a further file while it's read, only its report once it's in. The order files are given
+in decides which gets the first report, even when another would have fit it better.
+
+**Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.

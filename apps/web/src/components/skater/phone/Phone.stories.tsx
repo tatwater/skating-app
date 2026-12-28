@@ -11,7 +11,7 @@ import { LakeHeader, type LakeHeaderProps } from '../lake/LakeHeader';
 import { LakeSidebar, LakeTabs } from '../lake/LakeSidebar';
 import { NotificationsMenuView } from '../NotificationsMenuView';
 import { StoryRouter } from '../panels/storyRouter';
-import { KATE, type Mode, RESULTS, SkaterPair, StoryRegion } from '../storySupport';
+import { KATE, type Mode, RECENTS, RESULTS, SkaterPair, StoryRegion } from '../storySupport';
 import { LatestPhoneBar } from './LatestPhoneBar';
 import { PhoneLakeSheet } from './PhoneLakeDrawer';
 import { PhoneMenuSheetView } from './PhoneMenuSheetView';
@@ -532,6 +532,49 @@ export const Search: Story = {
     await expect(input).toHaveFocus();
   },
 };
+
+/** One letter asks nothing: the recents stay up to be pressed, and none of them reads as chosen. */
+export const SearchOneLetter: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height={SCREEN_H}>
+      {() => <Screen>{(el) => <OneLetterScreen container={el} />}</Screen>}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('[data-slot="phone-search"]')).toHaveLength(2),
+    );
+    for (const panel of canvasElement.querySelectorAll('[data-slot="phone-search"]')) {
+      const rows = [...panel.querySelectorAll('[data-slot="global-search-row"]')];
+      await expect(rows.length).toBeGreaterThan(1);
+      await expect(new Set(rows.map((r) => getComputedStyle(r).backgroundColor)).size).toBe(1);
+      await expect(panel.querySelector('input')).not.toHaveAttribute('aria-activedescendant');
+    }
+  },
+};
+
+function OneLetterScreen({ container }: { container: HTMLElement | null }) {
+  return (
+    <Chrome
+      active="explore"
+      container={container}
+      search={
+        <PhoneSearchView
+          open
+          onOpenChange={fn()}
+          query="m"
+          onQueryChange={fn()}
+          groups={RECENTS}
+          keysHeld
+          noneLit
+          onPick={fn()}
+          container={container}
+        />
+      }
+    />
+  );
+}
 
 function SearchScreen({ container }: { container: HTMLElement | null }) {
   const [open, setOpen] = useState(true);

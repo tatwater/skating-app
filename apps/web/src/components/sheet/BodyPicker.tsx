@@ -2,7 +2,7 @@ import { api } from '@skating/convex/api';
 import { searchQueryArg, waterBodyDisplayName } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useState } from 'react';
-import { type LakeHit, LakeSearchBox } from '../LakeSearch';
+import { awaitingLakes, type LakeHit, LakeSearchBox } from '../LakeSearch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../ui/dialog';
 
 /**
@@ -43,6 +43,7 @@ export function BodyPicker({
           items={results ?? []}
           inputValue={text}
           onInputValueChange={setText}
+          stale={awaitingLakes(text, debounced, results)}
           emptyVisible={arg !== 'skip' && results !== undefined && results.length === 0}
           onSelect={(hit: LakeHit) => {
             setText('');

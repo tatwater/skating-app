@@ -1,12 +1,13 @@
 import { Autocomplete } from '@base-ui/react/autocomplete';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 
 import { JUNCTION_TOLERANCE_PX, resolvePx } from './measure';
 import {
   FootKey,
   SearchGroupLabel,
   type SearchGroupLabelProps,
+  SearchSpinner,
   SearchStatus,
 } from './search-parts';
 import { faceLoaded, KICKER, must } from './storyKit';
@@ -20,7 +21,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'What a grouped search list shares on both surfaces — the search plate and the command palette — and nothing more: the rows are each list’s own. **FootKey** is a foot’s hint, one dim cap per key, then the words. **SearchGroupLabel** is a group’s kicker in two looks — `plate` (a 30 px row, medium) and `palette` (padded, semibold) — either ending in a count and a hairline to the edge. **SearchStatus** stands where the rows would be: the spinner while a search with nothing yet is in flight, else what the caller says about an empty result.',
+          'What a grouped search list shares on both surfaces — the search plate and the command palette — and nothing more: the rows are each list’s own. **FootKey** is a foot’s hint, one dim cap per key, then the words. **SearchGroupLabel** is a group’s kicker in two looks — `plate` (a 30 px row, medium) and `palette` (padded, semibold) — either ending in a count and a hairline to the edge. **SearchStatus** stands where the rows would be: the spinner while a search with nothing yet is in flight, else what the caller says about an empty result. **SearchSpinner** sits at the end of the field while the rows up are for something typed before; `patient`, it waits 0.3 s first and says *Searching* to a reader.',
       },
     },
   },
@@ -243,6 +244,51 @@ export const Status: Story = {
         2,
       );
     }
+  },
+};
+
+/** A search's field: its words, then the spinner in the room it keeps. */
+function Fields() {
+  return (
+    <div className="flex max-w-[20rem] flex-col gap-(--space-4) text-body leading-none text-fg">
+      {[
+        { id: 'rest', loading: false, patient: true },
+        { id: 'searching', loading: true, patient: false },
+        { id: 'patient', loading: true, patient: true },
+      ].map(({ id, loading, patient }) => (
+        <div
+          key={id}
+          data-field={id}
+          className="relative flex h-btn items-center border-0 border-b border-solid border-line2"
+        >
+          <span className="flex-1">mascoma</span>
+          <SearchSpinner loading={loading} patient={patient} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Hidden, it keeps its room; at once, or once the wait has lasted and a reader is told. */
+export const Spinner: Story = {
+  render: () => <Fields />,
+  play: async ({ canvasElement }) => {
+    const spinner = (id: string) =>
+      must(
+        canvasElement.querySelector<HTMLElement>(
+          `[data-field="${id}"] [data-slot="search-spinner"]`,
+        ),
+      );
+    await expect(getComputedStyle(spinner('rest')).visibility).toBe('hidden');
+    await expect(getComputedStyle(spinner('searching')).visibility).toBe('visible');
+    await waitFor(() => expect(getComputedStyle(spinner('patient')).opacity).toBe('1'));
+    await expect(getComputedStyle(spinner('patient')).visibility).toBe('visible');
+    const [rest, patient] = within(canvasElement).getAllByRole('status');
+    await expect(rest).toBeEmptyDOMElement();
+    await expect(patient).toHaveTextContent(/^Searching$/);
+    const width = (id: string) => spinner(id).getBoundingClientRect().width;
+    await expect(width('rest')).toBe(width('searching'));
+    await expect(width('rest')).toBeGreaterThan(0);
   },
 };
 

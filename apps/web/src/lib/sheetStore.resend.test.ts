@@ -5,6 +5,7 @@ import { sheetPhotoPreview, whenSheetPhotosSettled } from './sheetPhotos';
 import {
   bindSheetOwner,
   forgetSheet,
+  getSheet,
   getSheetAttempt,
   getSheetResend,
   readStoredSheet,
@@ -15,6 +16,7 @@ import {
   sendSheet,
   setSheet,
   setSheetAttempt,
+  updateDraft,
   updateSheet,
   useSheetResend,
 } from './sheetStore';
@@ -478,5 +480,115 @@ describe('across a reload', () => {
     expect(getSheetResend()).toBe('none');
     await expect(resendSheet(landed)).resolves.toEqual({ kind: 'skipped' });
     expect(landed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a change for a draft that may not be the open sheet (`updateDraft`)', () => {
+  const titled = (title: string) => (p: PostSheet) => ({ ...p, title });
+  const editOf = () =>
+    postSheetForEdit(
+      { reportId: 'rep', waterBodyId: 'wb1', skateEndTime: 1, photoIds: [] },
+      null,
+      Date.now(),
+      mint,
+    );
+
+  it('changes the open one as an author’s change does, disarming a resend', async () => {
+    const post = failedOffline();
+    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe(true);
+    expect(getSheet()?.title).toBe('Changed');
+    expect(getSheetResend()).toBe('none');
+  });
+
+  it('changes one an edit has the screen from where it’s stored, its photos kept, and leaves the edit alone', async () => {
+    const post = failedOffline();
+    const reportId = post.reports[0]?.id as string;
+    const placed = await pickPhoto({ reportId });
+    const loose = await pickPhoto({ pool: true });
+    setSheetAttempt(attemptAt(post));
+    const edit = editOf();
+    setSheet(edit);
+    await expect(updateDraft(post.draftId, (p) => p)).resolves.toBe(true);
+    expect(readStoredSheet(Date.now())?.sheet.title).toBe('As pressed');
+    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe(true);
+    expect(getSheet()).toBe(edit);
+    await whenSheetPhotosSettled();
+    setSheet(null);
+    const back = await restoreStoredSheet(Date.now());
+    expect(back).toMatchObject({ photosLost: 0, resendArmed: false, sheet: { title: 'Changed' } });
+    expect(back?.attempt?.id).toBe(post.draftId);
+    expect(back?.sheet.reports[0]?.photos.map((p) => p.id)).toEqual([placed.id]);
+    expect(back?.sheet.photos?.map((p) => p.id)).toEqual([loose.id]);
+  });
+
+  it('waits out a restore of it, so neither undoes the other', async () => {
+    const post = failedOffline();
+    await pickPhoto({ pool: true });
+    await whenSheetPhotosSettled();
+    reloadPage('user_a');
+    const restored = restoreStoredSheet(Date.now()).then((r) => {
+      if (r !== null) setSheet(r.sheet, r.attempt, r.resendArmed);
+    });
+    const changed = updateDraft(post.draftId, titled('Changed'));
+    await restored;
+    expect(getSheet()?.title).toBe('As pressed');
+    await expect(changed).resolves.toBe(true);
+    expect(getSheet()?.title).toBe('Changed');
+    expect(getSheet()?.photos).toHaveLength(1);
+  });
+
+  it('waits out a send of it: refused, it takes the change; posted, it’s gone', async () => {
+    const post = failedOffline();
+    let answer: (o: SheetSendOutcome) => void = () => {};
+    const sent = () => sendSheet(() => new Promise((resolve) => (answer = resolve)));
+    const first = sent();
+    const changed = updateDraft(post.draftId, titled('Changed'));
+    answer({ kind: 'refused', message: 'No.', draft: attemptAt(post) });
+    await first;
+    await expect(changed).resolves.toBe(true);
+    expect(getSheet()?.title).toBe('Changed');
+    const second = sent();
+    const update = vi.fn(titled('Never'));
+    const late = updateDraft(post.draftId, update);
+    answer(POSTED);
+    await second;
+    await expect(late).resolves.toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('refuses one that went out and may be live, open or stored', async () => {
+    const post = failedOffline();
+    setSheetAttempt(attemptAt(post, { status: 'creating' }));
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    setSheet(editOf());
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    expect(readStoredSheet(Date.now())?.sheet.title).toBe('As pressed');
+  });
+
+  it('refuses one thrown away, another account’s, unreadable, or that the browser won’t store', async () => {
+    const post = failedOffline();
+    setSheet(editOf());
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    await expect(updateDraft(post.draftId, titled('No room'))).resolves.toBe(false);
+    write.mockRestore();
+    const record = JSON.parse(window.localStorage.getItem(KEY) as string);
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ ...record, sheet: { ...record.sheet, reports: [null] } }),
+    );
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    window.localStorage.removeItem(KEY);
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+
+    const other = failedOffline();
+    let answer: (o: SheetSendOutcome) => void = () => {};
+    const sending = sendSheet(() => new Promise((resolve) => (answer = resolve)));
+    const late = updateDraft(other.draftId, titled('No'));
+    bindSheetOwner('user_b');
+    answer({ kind: 'refused', message: 'No.', draft: attemptAt(other) });
+    await sending;
+    await expect(late).resolves.toBe(false);
   });
 });
