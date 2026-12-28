@@ -14843,8 +14843,11 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
   post with no room, a track already on the post. With other files being read beside it, the toast starts with
   the file's name and stays until it's dismissed.
 - **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
-  waits too. A file gets 30 seconds to be read and 60 to be sent, then it's refused.
-- **A watch skate started on a report finds its report by the same rule.**
+  waits too. A file is refused after 30 seconds of being read, or 60 of being sent, in which none of those
+  given with it got through.
+- **A watch skate started on a report finds its report by the same rule**, and one can be: beside *Add your
+  GPS track*, a report that has its lake and no track offers the same list *Quick start* does, to someone
+  connected with a skate there to add. Nobody else sees anything there.
 
 **Amended (2026-12-27, the founder's ruling).** As first built, a track on another lake or day than its report's
 was refused, a file for a report that had a track replaced it, a refused first file left its report blank
@@ -14852,8 +14855,9 @@ beside the new one, and Post could go without a file still being read. The found
 report with a finished track starts another. Of refused files: "If the server refuses a file, that file should
 not create a new report tab at all; only accepted files should make new report tabs, if it doesn't match the
 current report (or if no report draft exists yet, it should kick off the first/default report)". Of Post: "the
-submit button should show a loading state while files are uploading". The bullets above are the rule as it now
-stands.
+submit button should show a loading state while files are uploading". And asked whether a report that already
+has its lake should offer the person's waiting watch activities by the same rule: "Yes!" The bullets above are
+the rule as it now stands.
 
 **Why:** two files used to run into one report, and their results could mix; a file answered after the author
 moved on was lost without a word; and a track refused for its lake was one the server had already taken in.

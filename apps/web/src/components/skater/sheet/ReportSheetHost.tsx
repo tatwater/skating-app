@@ -123,6 +123,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const opening = useRef(0);
   /** The draft this opening put up. A send of it that lands takes them to the report. */
   const up = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** The first door this host saw arrived with the page: a landing, not an in-app open. */
   const firstDoor = useRef<string | null>(null);
   if (firstDoor.current === null) firstDoor.current = key;
@@ -412,7 +419,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
               capture('report_post_retried', { offline: true });
               return postSheetOnWeb(convex, s, Date.now(), previous);
             },
-            () => up.current === restored.sheet.draftId,
+            () => mounted.current && navigator.onLine && up.current === restored.sheet.draftId,
           );
           if (result.kind === 'posted') {
             capture('report_posted', { report_count: restored.sheet.reports.length });

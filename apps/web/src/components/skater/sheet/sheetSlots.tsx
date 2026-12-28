@@ -43,12 +43,17 @@ export interface GpxImportSlotProps {
 }
 
 /**
- * What fills *Which lake?*'s first card: a connected watch's skates, the prompt to connect one, or
- * that it's coming soon. The card itself, and the GPX import at its foot, are the page's.
+ * A connected watch's skates. `card` fills *Which lake?*'s first card, with the prompt to connect one,
+ * or that it's coming soon, for someone who hasn't; the card itself, and the GPX import at its foot,
+ * are the page's. `link` sits beside *Add your GPS track* once the Report has its lake, and is
+ * nothing for someone with no skate to add.
  */
 export interface WatchSkatesSlotProps {
-  /** The Report a picked skate lands on. */
+  /** The Report a picked skate goes on, when it fits there. */
   reportId: string;
+  variant?: 'card' | 'link';
+  /** The lake's zone, for telling a skate's day from the Report's. */
+  timeZone?: string;
 }
 
 /** 5.19 — a photo tile's menu (which lake, place it, this is a hazard, leave it out). */

@@ -62,7 +62,8 @@ export function useResendOnReconnect(
           liveAtAnswer = mounted.current;
         }
       },
-      () => mounted.current,
+      // Offline again by then, the way back into online sends it instead.
+      () => mounted.current && previous.current !== 'offline',
     ).then((result) => {
       if (result.kind === 'skipped' || !liveAtAnswer) return;
       const stillOpen = result.kind === 'posted' ? result.stillOpen : getSheet()?.draftId === sent;

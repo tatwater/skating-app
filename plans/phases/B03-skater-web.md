@@ -1179,11 +1179,12 @@ times only where the sheet is blank (`seedFromTrack`) and do not say what a trac
 do, so the conservative reading: a track on another lake, off every known lake, or from another day
 than the author's chosen end is refused with a sentence and not linked (`trackRefusal`); the author's
 lake and day stand and nothing is re-sorted. The track stays in their activities (the server ingested
-it to resolve its lake). Garmin is not built anywhere — the card and Settings say *Coming soon* (D24) —
-so there is no Garmin connection to restore, before the lake or after. *(2026-12-27, D511: a track
-that disagrees is no longer refused; it starts its own report, and the one it was given to still stands
+it to resolve its lake). At the time Garmin was not built anywhere — the card and Settings said *Coming
+soon* (D24) — so there was no Garmin connection to restore, before the lake or after. *(2026-12-27, D511: a
+track that disagrees is no longer refused; it starts its own report, and the one it was given to still stands
 (`reportForTrack` in place of `trackRefusal`). Several files make a report each, a refusal is a toast, a track
-lands on its report whatever is on screen by then, and Post waits for files.)*
+lands on its report whatever is on screen by then, and Post waits for files. A connected watch's skates are
+offered beside the file, by the same rule.)*
 
 **A dragged caret read "END …" until it settled.** It now shows the minute a release would save, by
 core's `caretLabel` — the settled caret's own rule, in the lake's zone — in a fixed box of tabular

@@ -1043,6 +1043,28 @@ describe('one GPX file, one Report', () => {
       await waitFor(() => expect(reportsNow()).toMatchObject([{ id, activityId: 'act_1' }]));
     });
 
+    it('is never one that only waited behind the others given with it', async () => {
+      const server = slowServer();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+      openWith();
+      give(named('a.gpx', 300), named('b.gpx', 200), named('c.gpx'));
+      await server.asked(3);
+      await act(() => vi.advanceTimersByTimeAsync(GPX_SEND_MS - 5000));
+      await server.answer(0, 'act_1');
+      await act(() => vi.advanceTimersByTimeAsync(GPX_SEND_MS - 5000));
+      await server.answer(1, 'act_2');
+      await waitFor(() => expect(reportsNow()).toHaveLength(2));
+      expect(toasts()).toEqual([]);
+      // The last one stalls, with nothing else getting through.
+      await act(() => vi.advanceTimersByTimeAsync(GPX_SEND_MS));
+      expect(toasts()).toContainEqual({
+        title: "c.gpx: Couldn't import that track. Check your connection and try again.",
+        tone: 'bad',
+        timeout: 0,
+      });
+      expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    });
+
     it('to send is refused, and an answer after that changes nothing', async () => {
       const server = slowServer();
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });

@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { endGpxRun, type GpxRun, startGpxRun } from '@/lib/gpxRuns';
@@ -894,6 +894,18 @@ describe('the restore', () => {
     expect(router.state.location.pathname).toBe('/latest');
     // Posted is posted: the store forgot it, so it never comes back as a draft.
     expect(window.localStorage.getItem('skating.reportSheet.v2')).toBeNull();
+  });
+
+  it('nor once they have left the pages it is on', async () => {
+    const { draftId } = restoreOwedResend();
+    const run = startGpxRun(draftId, 'r', new File([''], 'a.gpx')) as GpxRun;
+    renderAt('/?post=new');
+    await screen.findByTestId('sheet');
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    cleanup();
+    endGpxRun(run);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.postSheetOnWeb).not.toHaveBeenCalled();
   });
 
   it('a resend waiting on a file doesn’t go once the author has closed its sheet', async () => {

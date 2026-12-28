@@ -160,6 +160,8 @@ export const WATCH_CARD_WORDS = {
   sub: 'Activities you recorded on lakes we track',
   empty: 'No activities waiting for a report. New ones you record on lakes we track show up here.',
   start: 'Start',
+  /** Before the maker's app, by its name: the link on a report that has its lake. */
+  addFrom: 'Add from',
   /** On another lake's Report in the Post being written: one skate, one Report. */
   onThisPost: 'In this post',
   otherDevice: 'Record on a different device?',

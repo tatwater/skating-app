@@ -20,7 +20,7 @@ import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
-import { AddTrack } from './AddTrack';
+import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
@@ -246,11 +246,7 @@ export function InstrumentPane({
           <p className="m-0 pt-(--space-6) text-assist text-fg3">Drawing the lake…</p>
         )}
         {mode === null ? (
-          <AddTrack
-            report={report}
-            timeZone={timeZone}
-            className="absolute right-0 bottom-0 z-[calc(var(--z-map-control)+1)] flex min-h-7.5 items-end pr-(--space-1_5)"
-          />
+          <AddTrack report={report} timeZone={timeZone} className={INSTRUMENT_ADD_TRACK} />
         ) : null}
       </div>
       <div className={cn('border-0 border-t border-solid border-line', mode && 'opacity-30')}>

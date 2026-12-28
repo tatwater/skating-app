@@ -1,32 +1,38 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { silhouetteRings } from '@skating/core';
+import { silhouetteRings, type WatchMakerId } from '@skating/core';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
+import { Button } from '@/components/kit/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/kit/popover';
 import { toast } from '@/components/kit/toast';
 import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
-import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
-import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { updateSheet, useSheet } from '@/lib/sheetStore';
+import { useWatchConnection } from '@/lib/watchConnection';
+import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
-import { ownReportWords, postFullWords, reportForTrack } from './trackReport';
-import { WatchConnect, WatchSoon } from './WatchConnect';
+import { ALREADY_WORDS, ownReportWords, postFullWords, reportForTrack } from './trackReport';
+import { WatchConnect, WatchMakerName, WatchSoon } from './WatchConnect';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
 
 /**
- * The `watchSkates` slot, *From your devices*, following Settings' row for the same maker:
- *
- * - **Connected**: the skates their watch sent. A connection outlives a withdrawn invitation, so it's
- *   the connection that decides, never the invitation.
- * - **Not connected, and a connect would go through**: the prompt, opening Settings' own explainer and
- *   leaving for the same sign-in.
- * - **Anyone else** (not invited, refused, or this deployment can't start a connect yet): *coming
- *   soon*, as Settings' row says it.
- * - **Not known yet**: nothing in the card but the GPX import, so neither of the other two flashes at
- *   someone who is connected. A connection that drops later changes nothing: the last answer stands.
+ * The `watchSkates` slot: a connected watch's skates, offered to a Report. As a `card`, *From your
+ * devices* on *Quick start*; as a `link`, beside *Add your GPS track* once the Report has its lake.
+ */
+export function WatchSkates({ variant = 'card', ...props }: WatchSkatesSlotProps) {
+  return variant === 'link' ? <WatchSkatesLink {...props} /> : <WatchSkatesCard {...props} />;
+}
+
+type Offer = Omit<WatchSkatesSlotProps, 'variant'>;
+
+/**
+ * The skates a connected watch sent, and *Start* on one.
  *
  * Only skates that can still start a report are offered: the list also carries the ones already
  * posted, which an edited report reads its device from (`useSkateCredit`).
@@ -35,13 +41,11 @@ import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSka
  * start a report any more says why in a toast; one that can lands on this Report, its lake, times
  * and track, or on one of its own when it doesn't fit there (`reportForTrack`, every track's rule).
  */
-export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
+function useWatchSkates(
+  { reportId, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone }: Offer,
+  connected: boolean,
+) {
   const convex = useConvex();
-  // `leaving` is the profile's half of what Settings asks; here the server's refusal covers it, since
-  // an account on its way out is refused and so never `ready`.
-  const { view, row, loading } = useWatchRow('garmin', false);
-  const container = useSheetContainer();
-  const connected = view.kind === 'connected';
   const { isAuthenticated } = useConvexAuth();
   const listed = useLastAnswer(
     useQuery(api.deliveries.myWatchSkates, connected && isAuthenticated ? {} : 'skip'),
@@ -59,6 +63,79 @@ export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
       ),
     [post, reportId],
   );
+
+  /** `true` once a Report has the skate: this one, or its own. */
+  const start = async (listing: WatchSkateListing): Promise<boolean> => {
+    setBusyId(listing.activityId);
+    try {
+      const skate = await readSkate(convex, listing.activityId);
+      if (skate.state === 'failed') {
+        toast({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
+        return false;
+      }
+      if (skate.state !== 'postable') {
+        toast({ title: skateRefusal(skate).words, tone: 'warn' });
+        return false;
+      }
+      const lake =
+        skate.waterBodyId !== undefined && listing.waterBodyName !== null
+          ? { waterBodyId: skate.waterBodyId, name: listing.waterBodyName }
+          : null;
+      const plan = skateWindow(skate);
+      const said: Parameters<typeof toast>[0][] = [];
+      let landed = false;
+      updateSheet((p) => {
+        const on = reportForTrack(
+          p,
+          reportId,
+          { activityId: skate.activityId, plan, lake },
+          {
+            timeZone,
+            now: Date.now(),
+            mint: () => crypto.randomUUID(),
+            expected: isGpxExpected,
+          },
+        );
+        if (on === 'full') said.push({ title: postFullWords('this skate'), tone: 'bad' });
+        if (on === 'already') said.push({ title: ALREADY_WORDS, tone: 'warn' });
+        if (typeof on === 'string') return p;
+        if (on.misfit !== null)
+          said.push({ title: ownReportWords({ misfit: on.misfit, plan, lake }, timeZone) });
+        landed = true;
+        return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
+      });
+      for (const what of said) toast(what);
+      // Stamped only once a Report holds it: a sheet that took no change (a Post on its way out
+      // refuses every edit) opened nothing.
+      if (landed) markSkateSheetOpened(convex, skate.activityId);
+      return landed;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return { skates, busyId, inThisPost, start };
+}
+
+/**
+ * *From your devices*, following Settings' row for the same maker:
+ *
+ * - **Connected**: the skates their watch sent. A connection outlives a withdrawn invitation, so it's
+ *   the connection that decides, never the invitation.
+ * - **Not connected, and a connect would go through**: the prompt, opening Settings' own explainer and
+ *   leaving for the same sign-in.
+ * - **Anyone else** (not invited, refused, or this deployment can't start a connect yet): *coming
+ *   soon*, as Settings' row says it.
+ * - **Not known yet**: nothing in the card but the GPX import, so neither of the other two flashes at
+ *   someone who is connected. A connection that drops later changes nothing: the last answer stands.
+ */
+function WatchSkatesCard(offer: Offer) {
+  // `leaving` is the profile's half of what Settings asks; here the server's refusal covers it, since
+  // an account on its way out is refused and so never `ready`.
+  const { view, row, loading } = useWatchRow('garmin', false);
+  const container = useSheetContainer();
+  const connected = view.kind === 'connected';
+  const { skates, busyId, inThisPost, start } = useWatchSkates(offer, connected);
   if (!connected && !loading) {
     return view.kind === 'ready' && view.available ? (
       <WatchConnect
@@ -72,56 +149,6 @@ export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
       <WatchSoon provider="garmin" />
     );
   }
-
-  const start = async (listing: WatchSkateListing) => {
-    setBusyId(listing.activityId);
-    try {
-      const skate = await readSkate(convex, listing.activityId);
-      if (skate.state === 'failed') {
-        toast({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
-        return;
-      }
-      if (skate.state !== 'postable') {
-        toast({ title: skateRefusal(skate).words, tone: 'warn' });
-        return;
-      }
-      const lake =
-        skate.waterBodyId !== undefined && listing.waterBodyName !== null
-          ? { waterBodyId: skate.waterBodyId, name: listing.waterBodyName }
-          : null;
-      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const plan = skateWindow(skate);
-      const said: Parameters<typeof toast>[0][] = [];
-      updateSheet((p) => {
-        const on = reportForTrack(
-          p,
-          reportId,
-          { activityId: skate.activityId, plan, lake },
-          {
-            timeZone,
-            now: Date.now(),
-            mint: () => crypto.randomUUID(),
-            expected: isGpxExpected,
-          },
-        );
-        if (typeof on === 'string') {
-          if (on === 'full') said.push({ title: postFullWords('this skate'), tone: 'bad' });
-          return p;
-        }
-        if (on.misfit !== null)
-          said.push({ title: ownReportWords({ misfit: on.misfit, plan, lake }, timeZone) });
-        return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
-      });
-      for (const what of said) toast(what);
-      // Stamped only once a Report holds it: a sheet that took no change (a Post on its way out
-      // refuses every edit) opened nothing.
-      if (getSheet()?.reports.some((r) => r.activityId === skate.activityId))
-        markSkateSheetOpened(convex, skate.activityId);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <WatchSkatesList
       skates={skates}
@@ -131,6 +158,74 @@ export function WatchSkates({ reportId }: WatchSkatesSlotProps) {
       shapeOf={(skate) => <WiredShape skate={skate} />}
       inThisPost={inThisPost}
     />
+  );
+}
+
+/**
+ * *Add from Garmin Connect™*, opening the card's own list. Only for someone connected with a skate
+ * there to add: anyone else, and anyone not known yet, sees nothing. Connecting, and *coming soon*,
+ * are *Quick start*'s and Settings'.
+ */
+function WatchSkatesLink(offer: Offer) {
+  const connected = useWatchConnection('garmin').view.kind === 'connected';
+  const container = useSheetContainer();
+  const { skates, busyId, inThisPost, start } = useWatchSkates(offer, connected);
+  if (!connected || skates === undefined) return null;
+  if (skates.every((s) => inThisPost.has(s.activityId))) return null;
+  return (
+    <WatchSkatesLinkView
+      provider="garmin"
+      container={container}
+      list={(close) => (
+        <WatchSkatesList
+          skates={skates}
+          now={Date.now()}
+          busyId={busyId}
+          onStart={(skate) => void start(skate).then((landed) => landed && close())}
+          shapeOf={(skate) => <WiredShape skate={skate} />}
+          inThisPost={inThisPost}
+        />
+      )}
+    />
+  );
+}
+
+/** The link and the list it opens, Convex-free. */
+export function WatchSkatesLinkView({
+  provider,
+  container,
+  list,
+}: {
+  provider: WatchMakerId;
+  /** The sheet, for the list to open over. */
+  container: HTMLElement | null;
+  list: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { appName } = WATCH_SCREEN_COPY[provider];
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button size="xs" data-attr="watch-add-track" />}>
+        <FontAwesomeIcon icon={faRoute} />
+        <span>
+          {`${WATCH_CARD_WORDS.addFrom} `}
+          {/* The maker's name keeps its own case under the kit's caps. */}
+          <span className="tracking-normal normal-case">{appName}</span>
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={appName}
+        side="top"
+        align="end"
+        className="w-[26rem] max-h-[min(var(--available-height),26rem)]"
+        {...(container !== null ? { container } : {})}
+      >
+        <div className="shrink-0 px-(--space-3_5) py-(--space-3)">
+          <WatchMakerName provider={provider} />
+        </div>
+        {list(() => setOpen(false))}
+      </PopoverContent>
+    </Popover>
   );
 }
 

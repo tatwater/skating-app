@@ -150,6 +150,9 @@ export function ownReportsWords(tracks: readonly TrackElsewhere[]): string {
     : `${tracks.length} of those tracks have their own reports${which}.`;
 }
 
+/** The sentence for a skate the Post already has. */
+export const ALREADY_WORDS = 'That track is already on this post.';
+
 /** The sentence for a Post at its limit. `what` wasn't added: "this file", "this skate". */
 export const postFullWords = (what: string) =>
   `A post can carry at most ${POST_MAX_REPORTS} reports, so ${what} wasn't added.`;

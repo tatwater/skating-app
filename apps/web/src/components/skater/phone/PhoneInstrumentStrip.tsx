@@ -83,7 +83,11 @@ export function PhoneInstrumentStrip({
             {whenLine(report, timeZone, now)}
           </span>
           {/* Under the when line, from its left edge: the import's own end alignment is the map's. */}
-          <AddTrack report={report} timeZone={timeZone} className="-ml-(--space-2) *:items-start" />
+          <AddTrack
+            report={report}
+            timeZone={timeZone}
+            className="-ml-(--space-2) flex flex-wrap gap-(--space-2) [&>fieldset]:items-start"
+          />
         </div>
       </div>
       {body !== null ? (

@@ -26,6 +26,7 @@ import { authoredEndMs } from './endGuess';
 import { setReportBody } from './sheetModel';
 import type { GpxImportSlotProps } from './sheetSlots';
 import {
+  ALREADY_WORDS,
   ownReportsWords,
   ownReportWords,
   postFullWords,
@@ -87,7 +88,7 @@ interface Refusal {
 
 const FULL: Refusal = { refused: postFullWords('this file'), tone: 'bad' };
 /** The same skate from another copy of its file: the server gives back the activity it already has. */
-const ALREADY: Refusal = { refused: 'That track is already on this post.', tone: 'warn' };
+const ALREADY: Refusal = { refused: ALREADY_WORDS, tone: 'warn' };
 /** Its Report, or the whole Post, went while the file was on its way. */
 const LATE: Refusal = {
   refused:
@@ -109,22 +110,40 @@ const SLOW_READ: Refusal = {
 /**
  * How long a file may take, so *Post* is never held for good: to be read (one a cloud folder has yet
  * to fetch may never be), as long as an email's image has to be converted; and to be sent, since a
- * dropped connection holds a mutation until it's back.
+ * dropped connection holds a mutation until it's back. Files given together share a wire, so each has
+ * this long from the last of them to get through (`stallClock`).
  */
 export const GPX_READ_MS = 30_000;
 export const GPX_SEND_MS = 60_000;
 
-/** The promise's answer, or `late` once `ms` is up. */
-async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'late'> {
+/**
+ * One clock for work done side by side: each piece answers, or is `late` once `ms` has gone by with
+ * none of them finished. So a slow one is never late for waiting behind the rest.
+ */
+function stallClock(ms: number) {
+  const waiting = new Set<(late: 'late') => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<'late'>((resolve) => {
-    timer = setTimeout(() => resolve('late'), ms);
-  });
-  try {
-    return await Promise.race([promise, late]);
-  } finally {
+  const restart = () => {
     clearTimeout(timer);
-  }
+    if (waiting.size > 0)
+      timer = setTimeout(() => {
+        for (const giveUp of waiting) giveUp('late');
+      }, ms);
+  };
+  return async <T,>(work: Promise<T>): Promise<T | 'late'> => {
+    let giveUp: (late: 'late') => void = () => {};
+    const late = new Promise<'late'>((resolve) => {
+      giveUp = resolve;
+    });
+    waiting.add(giveUp);
+    restart();
+    try {
+      return await Promise.race([work, late]);
+    } finally {
+      waiting.delete(giveUp);
+      restart();
+    }
+  };
 }
 
 /**
@@ -173,10 +192,11 @@ export function GpxImport({
       .map((file) => startGpxRun(draftId, reportId, file))
       .filter((run) => run !== null);
 
+    const reading = stallClock(GPX_READ_MS);
     const read = async (run: GpxRun) => {
       capture('gpx_import_started');
       try {
-        const plan = await within(planGpxFile(run.file, reportId), GPX_READ_MS);
+        const plan = await reading(planGpxFile(run.file, reportId));
         if (plan === 'late') refuse(run, SLOW_READ);
         else if (!plan.ok) refuse(run, { refused: plan.message, tone: 'bad' });
         else return { run, plan };
@@ -186,9 +206,10 @@ export function GpxImport({
       return null;
     };
 
+    const sending = stallClock(GPX_SEND_MS);
     const send = async ({ run, plan }: { run: GpxRun; plan: GpxPlan }) => {
       try {
-        const track = await within(takeIn(plan), GPX_SEND_MS);
+        const track = await sending(takeIn(plan));
         if (track !== 'late') return { run, plan, track };
         refuse(run, { refused: ingestMessage(null), tone: 'bad' });
       } catch (e) {
