@@ -14850,7 +14850,8 @@ separate lake reports in the same post", and of a refused file, "Just the toast.
 - **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
   waits too, and doesn't go when a file only has to be given again. A file is refused after 30 seconds of being
   read, or 60 of being sent, in which none of those given with it got through. Reloading or closing the page
-  meanwhile gets the browser's own question first; closing the sheet doesn't, since the file goes on.
+  meanwhile gets the browser's own question first. Closing the sheet asks what to do with the draft: kept,
+  the file goes on; thrown away, the file ends with it and nothing more is said of it.
 - **A watch skate started on a report finds its report by the same rule**, and one can be: beside *Add your
   GPS track*, a report that has its lake and no track offers the same list *Quick start* does, to someone
   connected with a skate there to add. Nobody else sees anything there.
@@ -14870,6 +14871,11 @@ already on the post, so a watch's activity and the file of the same skate made t
 now." And of a reload while a file is being read: "Can we block reload or tab close while this is happening?"
 A browser allows a page no more than its own question, in its own words.
 
+**Amended (2026-12-28, the founder's ruling).** Closing a new report kept its draft without a word: "I think I'd
+like to ask, rather than just assuming the user knows/expects their draft to be saved. That way they can elect
+to have their draft discarded so they return to a blank slate if they want". So closing one with something in
+it, by any way out of it, asks: keep the draft, discard it, or keep writing (B03 §8.11).
+
 **Why:** two files used to run into one report, and their results could mix; a file answered after the author
 moved on was lost without a word; and a track refused for its lake was one the server had already taken in.
 
@@ -14881,3 +14887,26 @@ track the server answers for after its minute stays among the author's activitie
 is given again.
 
 **Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.
+
+## D512 — A report keeps the track its author put on it (A08, B09; amends A08 §2.4a's hand-over)
+
+**Decided (2026-12-28, the founder's ruling):** asked whether "a report always keeps the track its author put on
+it", instead of the dedup moving it to the copy it ranks higher: "Sure".
+
+- **A copy on a report comes first** when copies of one skate meet, ahead of the ladder. The others are set aside
+  under it, and no link ever moves. A watch's copy that isn't on a report is deleted when it loses, as before.
+- **Two copies each on a report both stay on theirs.** The ladder still says which one stands for the skate, so
+  the lake draws it once.
+- **Filing from a copy that had been set aside links that very copy**, and it stands for the skate from then on.
+- **A report's track with no lake takes the lake** of a copy set aside under it, so it's still drawn there.
+- **A skate already posted from another copy gets no evening reminder.**
+
+**Why:** the dedup moved a report's link to the phone's own recording, or to a longer file of the same skate, so
+someone who had trimmed their track before posting it could find the untrimmed one on their report.
+
+**Cost:** a report filed from a poorer copy keeps it, though a better one came later. A report posted from a
+watch's copy loses its track when its author's account is deleted (D485), where a recording by the phone used to
+take its place. A report whose track the dedup had already changed isn't changed back.
+
+**Related:** D68, D485, D511, [`phase-A08`](./phases/A08-notification-pipeline.md) §2.4a,
+[`phase-B09`](./phases/B09-garmin-connection.md) §4.4.

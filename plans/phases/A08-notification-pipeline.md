@@ -432,6 +432,8 @@ the best copy rather than merging geometries — a merge invents a track nobody 
 water-body dedup: two devices genuinely saw this, the record of that is cheap, and a deletion is
 unrecoverable if the ladder was wrong. If the loser already carries a `linkedReportId`, the link
 **moves** to the winner rather than breaking — a report must never lose its path to a dedup.
+*(Superseded 2026-12-28, D512: a copy on a report comes first, ahead of the ladder, and no link ever
+moves. The copy its author put on the report stands for the skate, and the others go under it.)*
 
 **And it changes §2.4's timing.** The prompt sweep can't fire the moment a track lands, because the second
 source may arrive minutes or hours later (a watch syncs when it feels like it). §2.4's "still `pending`
@@ -675,7 +677,8 @@ producer enqueues with `SETTLE_MS = 60 s` and a typed `trigger` the flush re-rea
 
 **Shipped:** §2.4 (`gpsActivities.sweepUnpromptedActivities`, hourly; `by_prompt_state_detected` index;
 `ACTIVITY_PROMPT_DELAY_MS = 3 h`), §2.4a (`core/activityDedup.ts` — overlap + 10-minute start window +
-compatible body, the four-rung ladder, `supersededByActivityId`, the link moves to the winner; the
+compatible body, the four-rung ladder, `supersededByActivityId`, the link moves to the winner *(no
+longer, D512: a report keeps its own)*; the
 sweep runs it per user over that user's recent rows, not only the due ones), §1.5
 (`storageHygiene.purgeLastSeasonNotifications`, daily, `notifications.by_created_at`), §3
 (`profiles.timezone`, `profiles.setTimezone` validated through `Intl`, both shells write it on app
