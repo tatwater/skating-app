@@ -27,6 +27,7 @@ import {
   cleanDeviceModel,
   compareHeldSkates,
   DELIVERY_KEEP,
+  type DedupActivity,
   type DeliveredActivity,
   type DeliveredPoint,
   type DeliveryOutcome,
@@ -620,8 +621,9 @@ function offFrom(report: Doc<'reports'>, skate: Doc<'gpsActivities'>): number {
  *
  * Asked of the person's reports, none from before the skates, so a copy on no report is never read.
  * The ones whose stated times are nearest a skate's come first, so reports of other days don't use up
- * the tracks it may read. Their times only order them: an author can change those, and it's the
- * tracks that are compared. `held` are tracks the caller has in hand, never read again.
+ * the tracks it may read. The track is what's compared, since an author can change the times; one past
+ * the most it reads is taken at its report's word, its times and lake, rather than for no copy.
+ * `held` are tracks the caller has in hand, never read again.
  */
 async function reportedCopies(
   ctx: QueryCtx,
@@ -649,16 +651,28 @@ async function reportedCopies(
   let left = COPIES_READ;
   for (const { report, activityId } of nearest) {
     if (on.size === skates.length) break;
-    let copy = inHand.get(activityId) ?? null;
-    if (copy === null) {
-      if (left <= 0) continue;
-      left -= 1;
-      copy = await ctx.db.get(activityId);
+    let track = inHand.get(activityId) ?? null;
+    let copy: DedupActivity;
+    if (track === null && left <= 0) {
+      copy = {
+        id: activityId,
+        userId,
+        provider: 'other',
+        startTime: report.skateStartTime ?? report.skateEndTime,
+        endTime: report.skateEndTime,
+        waterBodyId: report.waterBodyId,
+      };
+    } else {
+      if (track === null) {
+        left -= 1;
+        track = await ctx.db.get(activityId);
+      }
+      if (track === null) continue;
+      copy = toDedupActivity(track);
     }
-    if (copy === null) continue;
     for (const skate of skates) {
       if (on.has(skate._id)) continue;
-      if (activitiesMatch(toDedupActivity(skate), toDedupActivity(copy))) {
+      if (activitiesMatch(toDedupActivity(skate), copy)) {
         on.set(skate._id, report._id);
       }
     }

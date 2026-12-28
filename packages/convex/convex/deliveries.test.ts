@@ -901,6 +901,41 @@ describe('the owner’s reads', () => {
     ).toEqual({ state: 'posted', reportId });
   });
 
+  test('past the tracks it reads, a report’s own times and lake say whose copy it’s on', async () => {
+    const w = await world();
+    const { t, user, bodyId } = w;
+    // Twenty-four skates the watch and a file both have, each posted from its file.
+    const starts = Array.from({ length: 24 }, (_, k) => T0 - k * 3 * HOUR);
+    for (const start of starts) await deliver(t, user.id, line(20, { start }));
+    const { file, reportId } = await postFromFile(w, { start: T0 - 100 * HOUR });
+    await t.run(async (ctx) => {
+      const track = await ctx.db.get(file as Id<'gpsActivities'>);
+      const report = await ctx.db.get(reportId as Id<'reports'>);
+      if (!track || !report) throw new Error('a report from a file');
+      const { _id: _t, _creationTime: _tc, linkedReportId, ...copy } = track;
+      const { _id: _r, _creationTime: _rc, ...another } = report;
+      for (const start of starts) {
+        const times = { startTime: start + 60_000, endTime: start + 19 * 60_000 };
+        const activityId = await ctx.db.insert('gpsActivities', {
+          ...copy,
+          ...times,
+          providerActivityId: `gpx:of-${start}`,
+        });
+        await ctx.db.insert('reports', {
+          ...another,
+          activityId,
+          waterBodyId: bodyId,
+          skateStartTime: times.startTime,
+          skateEndTime: times.endTime,
+        });
+      }
+    });
+    const list = await user.as.query(api.deliveries.myWatchSkates, {});
+    expect(list.map((s) => s.startTime)).toEqual(starts);
+    expect(new Set(list.map((s) => s.state))).toEqual(new Set(['reported']));
+    expect(new Set(list.map((s) => s.linkedReportId)).size).toBe(24);
+  });
+
   test('is offered again once they delete the report posted from the file', async () => {
     const w = await world();
     const { t, user } = w;
