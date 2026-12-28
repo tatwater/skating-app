@@ -2233,6 +2233,50 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       expect(await w.drawn()).toEqual([watch]);
     });
 
+    test('two reports filed from copies one recording had beaten: the lake still draws the skate, once', async () => {
+      const w = await world();
+      const phone = await w.copy('native', 0);
+      const later = await w.copy('gpx', 6);
+      const earlier = await w.copy('gpx', 1);
+      await w.sweep();
+      expect(await w.get(later)).toMatchObject({ supersededByActivityId: phone });
+      expect(await w.get(earlier)).toMatchObject({ supersededByActivityId: phone });
+      await w.post(later);
+      await w.post(earlier);
+      // Under the other report's own copy, not the recording between them.
+      expect(await w.get(earlier)).toMatchObject({ supersededByActivityId: later });
+      expect(await w.drawn()).toEqual([later]);
+      // Another copy brings the two together, and the ladder has the earlier one stand.
+      await w.copy('strava', 3);
+      await w.sweep();
+      expect((await w.get(earlier))?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(later)).toMatchObject({ supersededByActivityId: earlier });
+      expect(await w.drawn()).toEqual([earlier]);
+    });
+
+    test.each([
+      ['whose report is gone', true],
+      ['that is gone itself', false],
+    ])('a reported copy never stays under one %s', async (_which, kept) => {
+      const w = await world();
+      const later = await w.copy('gpx', 6);
+      const earlier = await w.copy('gpx', 1);
+      const between = await w.copy('native', 0);
+      await w.post(later);
+      await w.post(earlier);
+      await w.t.run(async (ctx) => {
+        await ctx.db.patch(earlier, { supersededByActivityId: between });
+        await ctx.db.patch(between, {
+          supersededByActivityId: later,
+          promptState: 'dismissed',
+        });
+        if (!kept) await ctx.db.delete(between);
+      });
+      await w.copy('strava', 3);
+      await w.sweep();
+      expect(await w.drawn()).toEqual([earlier]);
+    });
+
     test('two reports each keep their own copy; the lake draws one, and a third goes under the one it matches', async () => {
       const w = await world();
       // Eight minutes apart, then sixteen: the third is the second's skate and not the first's.

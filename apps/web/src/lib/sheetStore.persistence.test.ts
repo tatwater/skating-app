@@ -474,6 +474,18 @@ describe('throwing the sheet away', () => {
     expect(isWanted(post.draftId, 'user_a')).toBe(true);
   });
 
+  it('leaves the draft another tab has stored since', async () => {
+    const mine = openSheet();
+    setSheet({ ...mine, dirty: true });
+    const theirs = openSheet();
+    const record = JSON.parse(window.localStorage.getItem(KEY) as string);
+    window.localStorage.setItem(KEY, JSON.stringify({ ...record, sheet: theirs }));
+    throwSheetAway();
+    expect(getSheet()).toBeNull();
+    expect(isWanted(mine.draftId, 'user_a')).toBe(false);
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(theirs.draftId);
+  });
+
   it('wants nothing for someone who has signed out', () => {
     expect(isWanted('d', 'user_b')).toBe(false);
   });

@@ -569,15 +569,16 @@ const thrownAway = new Set<string>();
 /**
  * The author is done with the open sheet: it goes, and its photos. A new report is gone from storage
  * too, and what was still on its way to it (a file, a skate) has nobody to hear of it (`isWanted`).
- * An edit was never the stored one, so a new report left for later stays where it is.
+ * A draft that isn't the stored one, an edit or one another tab has replaced, leaves that one be.
  */
 export function throwSheetAway(): void {
   const thrown = current;
+  const stored = thrown === null || holdsRecord(thrown);
   releaseAllSheetPhotos();
   releaseAllSheetTracks();
   if (thrown !== null && thrown.mode.kind !== 'edit') thrownAway.add(thrown.draftId);
   setSheet(null);
-  if (thrown?.mode.kind !== 'edit') clearStoredSheet();
+  if (stored) clearStoredSheet();
 }
 
 /**
@@ -609,6 +610,28 @@ export function forgetSheet(): void {
 }
 
 /**
+ * Whether what's stored goes when this sheet does. Not for an edit, which is never stored, nor when
+ * another tab has since stored a draft of its own: there's one record, and it's that one's.
+ */
+function holdsRecord(sheet: PostSheet): boolean {
+  if (sheet.mode.kind === 'edit') return false;
+  const stored = readRecord()?.sheet.draftId;
+  return stored === undefined || stored === sheet.draftId;
+}
+
+/**
+ * The author said to keep the open draft: stored again if another tab took its place, or its copy,
+ * meanwhile. `false` when it couldn't be, and there's nothing kept to promise.
+ */
+export function keepSheet(): boolean {
+  if (current !== null && readRecord()?.sheet.draftId !== current.draftId) {
+    persist();
+    emit();
+  }
+  return persistedAt !== null;
+}
+
+/**
  * Replace the open sheet (or close it). The attempt goes with it: a new sheet starts with none, a
  * restored one brings the one it was stored with — and, if it passes `armed` from the restore, the
  * resend it was owed. Off by default: nothing goes out on its own unless a caller asked for that.
@@ -618,14 +641,17 @@ export function setSheet(
   nextAttempt: PostDraft | null = null,
   armed = false,
 ): void {
-  const leavingEdit = next === null && current?.mode.kind === 'edit';
+  const storedStays = next === null && current !== null && !holdsRecord(current);
   current = next;
   attempt = next === null ? null : nextAttempt;
   resendArmed = armed && canResend(current, attempt);
   // A restore this door turned down brought back photos no sheet is using.
   releaseRestoredPhotosExcept(next === null ? [] : photoIdsOf(next));
-  if (leavingEdit) cancelRestore();
-  else persist();
+  if (storedStays) {
+    cancelRestore();
+    persistedAt = null;
+    recordRefused = false;
+  } else persist();
   emit();
 }
 

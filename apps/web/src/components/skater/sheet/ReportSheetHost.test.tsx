@@ -909,6 +909,32 @@ describe('closing a new report with something in it', () => {
     expect(screen.getByText(/won’t keep its photos if the page reloads/)).toBeVisible();
   });
 
+  it('Keep draft stores it again when another tab’s draft had taken its place', async () => {
+    const router = await written();
+    const draftId = getSheet()?.draftId as string;
+    window.localStorage.clear();
+    press('Close');
+    await asked();
+    press('Keep draft');
+    await gone(router);
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(draftId);
+  });
+
+  it('Keep draft that can’t store it after all asks whether to lose it', async () => {
+    const router = await written();
+    window.localStorage.clear();
+    press('Close');
+    await asked();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    press('Keep draft');
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(search(router).post).toBe('new');
+    expect(getSheet()?.title).toBe('Black ice');
+    write.mockRestore();
+  });
+
   it('with nowhere to keep it, asks whether to lose it, and Leave does', async () => {
     const router = await written();
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -954,15 +980,25 @@ describe('closing a new report with something in it', () => {
     expect(getSheet()?.title).toBe('Black ice');
   });
 
-  it('asks nothing on the way to another new report, which finds this one still up', async () => {
-    const router = await written();
-    act(
-      () =>
-        void router.navigate({ to: '/latest', search: { post: 'new', postBody: 'b9' } } as never),
-    );
-    expect(await screen.findByText(/You have a report started/)).toBeInTheDocument();
-    expect(screen.queryByText(QUESTION)).toBeNull();
-  });
+  it.each([[true], [false]])(
+    'asks nothing on the way to another new report, which finds this one still up (stored: %s)',
+    async (stored) => {
+      const router = await written();
+      if (!stored) {
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new DOMException('full', 'QuotaExceededError');
+        });
+        act(() => updateSheet((p) => ({ ...p, title: 'More' })));
+      }
+      act(
+        () =>
+          void router.navigate({ to: '/latest', search: { post: 'new', postBody: 'b9' } } as never),
+      );
+      expect(await screen.findByText(/You have a report started/)).toBeInTheDocument();
+      expect(screen.queryByText(LEAVE_ASKED)).toBeNull();
+      vi.restoreAllMocks();
+    },
+  );
 
   it('asks nothing while the Post is on its way out', async () => {
     const router = await written();

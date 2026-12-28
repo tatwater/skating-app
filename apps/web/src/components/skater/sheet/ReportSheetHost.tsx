@@ -20,6 +20,7 @@ import {
   getSheet,
   getSheetAttempt,
   getSheetResend,
+  keepSheet,
   readStoredSheet,
   resendSheet,
   restoreStoredSheet,
@@ -300,10 +301,10 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       if (doorKey(nextDoor) === key) return false;
       // A draft kept behind this door's loader, or its message, isn't the one being closed.
       if (shown !== key) return false;
-      const asks = leaving();
       // A door to a new report finds the draft still up, or asks about the lake itself.
-      if (asks === 'keep') return nextDoor.kind === 'none' || nextDoor.kind === 'edit';
-      return asks === 'lose';
+      const another = nextDoor.kind === 'new' || nextDoor.kind === 'skate';
+      if (another && sheet?.mode.kind === 'create') return false;
+      return leaving() !== 'nothing';
     },
     // A reload brings a stored draft back, so only one that isn't stored has anything to lose.
     enableBeforeUnload: () => open && leaving() === 'lose',
@@ -643,7 +644,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
             photosNotKept={photosNotKept}
             container={container}
             onWrite={() => blocker.reset?.()}
-            onKeep={() => blocker.proceed?.()}
+            // Not kept after all: the question that takes this one's place says what goes.
+            onKeep={() => keepSheet() && blocker.proceed?.()}
             onDiscard={throwAwayAndLeave}
           />
         </DialogContent>

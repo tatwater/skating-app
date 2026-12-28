@@ -877,14 +877,13 @@ export const promptSkater = internalMutation({
         await clearPromptMirror(ctx, loserRow);
         superseded++;
       }
-      // A reported copy an earlier pass had set aside under one of these stands on its own now. Its
-      // pointer goes, or the two would name each other. One to a copy outside this read is left.
+      // A reported copy an earlier pass had set aside stands on its own now: its pointer goes, or it
+      // and a copy just set aside under it would name each other, and neither would be drawn.
       for (const winner of result.winners) {
-        const above = candidateById.get(winner.id as Id<'gpsActivities'>)?.supersededByActivityId;
-        if (above !== undefined && candidateById.has(above)) {
-          await ctx.db.patch(winner.id as Id<'gpsActivities'>, {
-            supersededByActivityId: undefined,
-          });
+        const id = winner.id as Id<'gpsActivities'>;
+        const above = candidateById.get(id)?.supersededByActivityId;
+        if (above !== undefined && !(await staysUnder(ctx, above, candidateById))) {
+          await ctx.db.patch(id, { supersededByActivityId: undefined });
         }
       }
 
@@ -940,6 +939,25 @@ export const promptSkater = internalMutation({
       return { prompted, superseded, settled };
     }),
 });
+
+/**
+ * Whether a reported winner stays set aside under `above`, a copy outside this pass's read: only under
+ * another report's, and only while the chain from there never comes back to a copy this pass settled.
+ */
+async function staysUnder(
+  ctx: MutationCtx,
+  above: Id<'gpsActivities'>,
+  settled: ReadonlyMap<Id<'gpsActivities'>, unknown>,
+): Promise<boolean> {
+  let next: Id<'gpsActivities'> | undefined = above;
+  for (let hops = 0; next !== undefined && hops < MAX_SUPERSESSION_HOPS; hops++) {
+    if (settled.has(next)) return false;
+    const copy: Doc<'gpsActivities'> | null = await ctx.db.get(next);
+    if (copy === null || copy.linkedReportId === undefined) return false;
+    next = copy.supersededByActivityId;
+  }
+  return true;
+}
 
 /**
  * **A reported copy the resolver couldn't place takes the lake of a copy set aside under it**, and its
@@ -1110,8 +1128,8 @@ export async function linkActivityToReport(
  * and the copy at the end of its chain is set aside under it, as the sweep would have done had the
  * report come first. Two that stay as they are:
  *
- * - a copy with a report of its own: both reports keep their tracks, and the pointer stays, so the
- *   lake's map draws the skate once;
+ * - a copy with a report of its own: both reports keep their tracks, and this one is set aside under
+ *   that very copy, so the lake's map draws the skate once;
  * - a watch maker's copy (D485): it isn't deleted under an author who may yet take the report back. Its
  *   list and its reminder ask the reports themselves (`deliveries.reportedCopies`).
  */
@@ -1124,7 +1142,11 @@ async function standOnReport(ctx: MutationCtx, row: Doc<'gpsActivities'>): Promi
     // A dangling pointer: the winner went with an account deletion's pass. The owner check is
     // belt-and-braces, since the sweep dedups within a person.
     if (copy === null || copy.userId !== row.userId || copy._id === row._id) break;
-    if (copy.linkedReportId !== undefined) return;
+    if (copy.linkedReportId !== undefined) {
+      // Never by way of a copy between them, which a later pass wouldn't read.
+      if (top !== null) await ctx.db.patch(row._id, { supersededByActivityId: copy._id });
+      return;
+    }
     top = copy;
     above = copy.supersededByActivityId;
   }
