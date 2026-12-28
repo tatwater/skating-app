@@ -22,6 +22,11 @@
  *
  * ## The precedence ladder
  *
+ * **A copy its author put on a report comes before any that isn't on one** (D512): they chose it, and
+ * may have trimmed it on purpose, so it stays that report's track and stands for the skate, and every
+ * copy on no report is set aside under it. The ladder below is for copies nobody has chosen between,
+ * and for which of two reported copies the lake's map draws.
+ *
  * Keep the best copy, and keep it *as* the best copy rather than merging geometries — a merge invents
  * a track nobody skated. The ladder sorts on two axes at once, **fidelity and displayability**, and
  * displayability is the one that can't be fixed by better hardware:
@@ -34,18 +39,14 @@
  *
  * The loser is never deleted — it is marked superseded (`supersededByActivityId`), the same posture as
  * water-body dedup: two devices genuinely saw this, the record is cheap, and a deletion is
- * unrecoverable if the ladder was wrong. A loser that already carries a `linkedReportId` hands the link
- * to the winner rather than breaking it — a report must never lose its path to a track.
+ * unrecoverable if the ladder was wrong. A report's link never moves: a copy on a report loses only to
+ * another copy on a report, and keeps its own.
  */
 
 /** Starts more than this far apart are two skates, however much they overlap. Tunable; see above. */
 export const ACTIVITY_DEDUP_START_WINDOW_MS = 10 * 60 * 1000;
 
-/**
- * The input shape — the fields of a `gpsActivities` row the rule reads. Deliberately **not**
- * `linkedReportId`: which copy a report was filed from doesn't change which copy is the better
- * recording; the caller moves the link to the winner afterwards (see `sweepUnpromptedActivities`).
- */
+/** The input shape — the fields of a `gpsActivities` row the rule reads. */
 export interface DedupActivity {
   id: string;
   userId: string;
@@ -60,6 +61,8 @@ export interface DedupActivity {
    * would call them two skates and prompt twice.
    */
   waterBodyIds?: readonly string[];
+  /** On a report: its author's own choice of copy, so it stands before every one that isn't. */
+  onReport?: boolean;
 }
 
 /** Lower is better. Unknown providers rank with `other`, below everything named. */
@@ -109,10 +112,12 @@ function bodiesCompatible(a: DedupActivity, b: DedupActivity): boolean {
 }
 
 /**
- * Sort key for the ladder: better provider first, then the earlier start (the longer recording of
- * the same session, usually), then id for determinism.
+ * Sort key for the ladder: a copy on a report first, then the better provider, then the earlier start
+ * (the longer recording of the same session, usually), then id for determinism.
  */
 export function compareActivityPrecedence(a: DedupActivity, b: DedupActivity): number {
+  const chosen = Number(b.onReport === true) - Number(a.onReport === true);
+  if (chosen !== 0) return chosen;
   const rank = activityProviderRank(a.provider) - activityProviderRank(b.provider);
   if (rank !== 0) return rank;
   if (a.startTime !== b.startTime) return a.startTime - b.startTime;
@@ -122,7 +127,10 @@ export function compareActivityPrecedence(a: DedupActivity, b: DedupActivity): n
 export interface DedupResult {
   /** The best copy of each distinct skate, in precedence order. */
   winners: DedupActivity[];
-  /** Each loser and the winner that supersedes it. */
+  /**
+   * Each loser and the copy that supersedes it: a winner, or, for a copy on no report, one on a report
+   * that lost to another report's.
+   */
   superseded: { loser: DedupActivity; winner: DedupActivity }[];
 }
 
@@ -130,7 +138,9 @@ export interface DedupResult {
  * Partition one user's activities into winners and superseded losers. Greedy in ladder order: each
  * activity either matches an already-chosen winner (and is superseded by it) or becomes a winner. A
  * loser is compared against winners only, never against other losers, so a chain A~B~C where A≁C
- * still resolves to one winner (A) — two devices that both saw B's skate saw the same skate.
+ * still resolves to one winner (A) — two devices that both saw B's skate saw the same skate. Except
+ * that a copy on a report stands for its skate whether or not it won, so one on no report that matches
+ * it is never a winner beside it.
  */
 export function dedupActivities(
   activities: readonly DedupActivity[],
@@ -140,7 +150,12 @@ export function dedupActivities(
   const winners: DedupActivity[] = [];
   const superseded: DedupResult['superseded'] = [];
   for (const candidate of ordered) {
-    const winner = winners.find((w) => activitiesMatch(w, candidate, startWindowMs));
+    const same = (w: DedupActivity) => activitiesMatch(w, candidate, startWindowMs);
+    const winner =
+      winners.find(same) ??
+      (candidate.onReport === true
+        ? undefined
+        : superseded.map((s) => s.loser).find((l) => l.onReport === true && same(l)));
     if (winner) superseded.push({ loser: candidate, winner });
     else winners.push(candidate);
   }

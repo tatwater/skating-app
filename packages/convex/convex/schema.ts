@@ -1011,11 +1011,11 @@ export default defineSchema({
      * both saw one session, and the ladder in core's `activityDedup.ts` picked the other one. Never
      * deleted: the record that two devices saw it is cheap, and a deletion is unrecoverable if the
      * ladder was wrong. A superseded row is skipped by the prompt sweep and the unreported-skates
-     * list; if it carried a `linkedReportId` the link moved to the winner (when the winner was free
-     * and had a track to give the report), and a link that arrives *after* the dedup
-     * (`linkActivityToReport`) is redirected the same way. A superseded row that *kept* a link draws
-     * on the aggregate-tracks layer only when its winner cannot (no path, or a hidden report) — each
-     * skate once, from the copy that can. Unreachable today (one provider), stored so the rule exists
+     * list. A copy on a report stands before every copy that isn't, and no link ever moves (D512): a
+     * report filed from a row already set aside puts that row back on its own feet, and its old winner
+     * under it (`gpsActivities.standOnReport`). So a superseded row has a link only when its winner is
+     * on a report too, and it draws on the aggregate-tracks layer only when that winner cannot (no
+     * path, or a hidden report) — each skate once, from the copy that can. Unreachable today (one provider), stored so the rule exists
      * before the second source does.
      */
     supersededByActivityId: v.optional(v.id('gpsActivities')),

@@ -11,7 +11,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { MAX_TRACK_POINTS, trackRefusal } from './gpsActivities';
 import schema from './schema';
 
@@ -1483,7 +1483,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(await ask(t.withIdentity({ subject: 'nobody' }) as typeof me.as)).toEqual([]);
   });
 
-  test('two sources of one skate: the better copy is prompted, the other superseded, the link moves (A08 §2.4a)', async () => {
+  test('two sources of one skate: the copy on a report keeps it, and the better recording is set aside under it (D512)', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -1505,8 +1505,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
         detectedAt: Date.now() + 1 * HOUR,
       }),
     );
-    // The watch copy is the one that got reported from (say, via a third client) — the link must
-    // follow the winner.
+    // The watch copy is the one its author reported from.
     const reportId = await me.as.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: bodyId,
@@ -1521,26 +1520,24 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(res).toMatchObject({ prompted: 0, superseded: 1 });
     const phone = await t.run((ctx) => ctx.db.get(phoneId));
     const watch = await t.run((ctx) => ctx.db.get(watchId));
-    // Native outranks the watch: the phone recording is the skate, the watch copy is superseded.
-    expect(watch?.supersededByActivityId).toBe(phoneId);
-    expect(watch?.promptState).toBe('dismissed');
-    expect(phone?.linkedReportId).toBe(reportId);
-    expect(phone?.promptState).toBe('converted');
-    expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(phoneId);
-    // Moved, not copied: the loser no longer reads as a published track, so the aggregate layer
-    // (`listTracksForBody`, publish-is-consent on `linkedReportId`) draws the skate once.
-    expect(watch?.linkedReportId).toBeUndefined();
+    // The report's track is its author's choice: our own recording would have won the ladder.
+    expect(watch?.supersededByActivityId).toBeUndefined();
+    expect(watch?.linkedReportId).toBe(reportId);
+    expect(watch?.promptState).toBe('converted');
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(watchId);
+    expect(phone?.supersededByActivityId).toBe(watchId);
+    expect(phone?.promptState).toBe('dismissed');
+    expect(phone?.linkedReportId).toBeUndefined();
     const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
     });
-    expect(tracks.map((tr) => tr.activityId)).toEqual([phoneId]);
-    // No prompt: the winner is already reported. And the list shows one skate, not two — and the
-    // superseded copy (the newest row) doesn't spend a slot: a limit of one still yields the winner.
+    expect(tracks.map((tr) => tr.activityId)).toEqual([watchId]);
+    // No prompt: the skate is already reported. And the list shows one skate, not two.
     expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toHaveLength(0);
     expect(await me.as.query(api.gpsActivities.listMine, {})).toHaveLength(1);
     expect(
       (await me.as.query(api.gpsActivities.listMine, { limit: 1 })).map((a) => a.activityId),
-    ).toEqual([phoneId]);
+    ).toEqual([watchId]);
   });
 
   test('a copy that was already asked about settles the skate — the late-arriving winner is not asked again', async () => {
@@ -1799,7 +1796,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toHaveLength(0);
   });
 
-  test('a report filed from a copy the sweep has since superseded links the winner, not the loser', async () => {
+  test('a report filed from a copy the sweep has since set aside keeps that copy, and the winner goes under it (D512)', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -1830,23 +1827,35 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       iceTypes: ['black_ice'],
       activityId: watchId,
     });
-    // Both sides of the join point at the winner; the loser is untouched.
-    expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(phoneId);
+    // The author's track is the report's, and it stands for the skate now.
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(watchId);
+    const watch = await t.run((ctx) => ctx.db.get(watchId));
+    expect(watch?.linkedReportId).toBe(reportId);
+    expect(watch?.promptState).toBe('converted');
+    expect(watch?.supersededByActivityId).toBeUndefined();
     const phone = await t.run((ctx) => ctx.db.get(phoneId));
-    expect(phone?.linkedReportId).toBe(reportId);
-    expect(phone?.promptState).toBe('converted');
-    expect((await t.run((ctx) => ctx.db.get(watchId)))?.linkedReportId).toBeUndefined();
-    // So the lake draws the skate, and no later tick asks about it.
+    expect(phone?.linkedReportId).toBeUndefined();
+    expect(phone?.supersededByActivityId).toBe(watchId);
+    expect(phone?.promptState).toBe('dismissed');
+    // The lake draws the skate from it, the list shows one skate, and no later tick asks about it.
     const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
     });
-    expect(tracks.map((tr) => tr.activityId)).toEqual([phoneId]);
+    expect(tracks.map((tr) => tr.activityId)).toEqual([watchId]);
     expect((await me.as.query(api.gpsActivities.getForReport, { reportId }))?.activityId).toBe(
-      phoneId,
+      watchId,
     );
+    expect(
+      (await me.as.query(api.gpsActivities.listMine, {})).map((row) => row.activityId),
+    ).toEqual([watchId]);
+    expect(
+      await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
+        now: Date.now() + 8 * HOUR,
+      }),
+    ).toMatchObject({ prompted: 0, superseded: 0 });
   });
 
-  test('the redirect stops short of a winner that is already reported, or has no path — the report links the copy it was filed from', async () => {
+  test('a copy set aside under one with its own report, or with no path, keeps its own report too', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -1897,8 +1906,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       (await me.as.query(api.gpsActivities.getForReport, { reportId: watchReport }))?.activityId,
     ).toBe(watchId);
 
-    // A path-less winner is not followed either: a stub outranking a real track keeps the link on
-    // the track, so the report has a map to show.
+    // Nor does a path-less winner take it: the report has a map to show.
     const other = await seedUser(t, 'other');
     const stubId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
@@ -1942,7 +1950,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     ).toBeDefined();
   });
 
-  test('the link does not move onto a winner with no path — the report keeps its map', async () => {
+  test('a copy with no path is set aside under the reported one, whose map stays', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
     const bodyId = await seedBody(t);
@@ -1987,7 +1995,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     });
     expect(res).toMatchObject({ superseded: 1 });
     const health = await t.run((ctx) => ctx.db.get(healthId));
-    expect(health?.supersededByActivityId).toBe(stubId);
+    expect(health?.supersededByActivityId).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(stubId)))?.supersededByActivityId).toBe(healthId);
     expect(health?.linkedReportId).toBe(reportId);
     expect(health?.promptState).toBe('converted');
     expect((await t.run((ctx) => ctx.db.get(stubId)))?.linkedReportId).toBeUndefined();
@@ -1995,8 +2004,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(
       (await me.as.query(api.gpsActivities.getForReport, { reportId }))?.path.coordinates,
     ).toHaveLength(20);
-    // And the lake still draws the published skate — from the superseded copy, because it is the
-    // only copy with a track. A blanket "superseded never draws" made it vanish (PR #53 review).
+    // And the lake draws the published skate from it.
     const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
     });
@@ -2076,47 +2084,244 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     });
   });
 
-  test('a winner the resolver could not place inherits the loser’s lake with the link, so the aggregate layer still finds it', async () => {
-    const t = harness();
-    const me = await seedUser(t, 'me');
-    const bodyId = await seedBody(t);
-    // The phone copy is a track off the seeded lake entirely (unresolved); the watch copy resolved
-    // and was reported from. Same clock, so the match rule (one side unresolved) pairs them.
-    const phoneId = await me.as.mutation(
-      api.gpsActivities.ingestTrack,
-      ingestArgs({ path: trackPath(40) }),
-    );
-    expect((await t.run((ctx) => ctx.db.get(phoneId)))?.waterBodyId).toBeUndefined();
-    const watchId = await t.run((ctx) =>
-      ctx.db.insert('gpsActivities', {
-        userId: me.id,
-        provider: 'coros',
-        providerActivityId: 'coros-6',
-        sportType: 'IceSkate',
-        startTime: T0 + 3 * 60_000,
-        endTime: T0 + 44 * 60_000,
-        path: trackPath(),
+  test('a reported copy the resolver could not place takes the lake of the one set aside under it', async () => {
+    // The sweep's order, then the link's: the copy set aside before its report was filed.
+    for (const sweptFirst of [false, true]) {
+      const t = harness();
+      const me = await seedUser(t, 'me');
+      const bodyId = await seedBody(t);
+      // The phone copy resolved; the file's track is off the seeded lake entirely. Same clock, so the
+      // match rule (one side unresolved) pairs them.
+      const phoneId = await me.as.mutation(api.gpsActivities.ingestTrack, ingestArgs());
+      const fileId = await t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          userId: me.id,
+          provider: 'gpx',
+          providerActivityId: 'gpx:off-1',
+          sportType: 'IceSkate',
+          startTime: T0 + 3 * 60_000,
+          endTime: T0 + 44 * 60_000,
+          path: trackPath(40),
+          promptState: 'pending',
+          detectedAt: Date.now(),
+        }),
+      );
+      const sweep = () =>
+        t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
+          now: Date.now() + 4 * HOUR,
+        });
+      if (sweptFirst) await sweep();
+      const reportId = await me.as.mutation(api.reports.create, {
+        ...OBSERVED,
         waterBodyId: bodyId,
-        promptState: 'pending',
-        detectedAt: Date.now(),
-      }),
-    );
-    const reportId = await me.as.mutation(api.reports.create, {
-      ...OBSERVED,
-      waterBodyId: bodyId,
-      skateEndTime: T0 + 44 * 60_000,
-      iceTypes: ['black_ice'],
-      activityId: watchId,
+        skateEndTime: T0 + 44 * 60_000,
+        iceTypes: ['black_ice'],
+        activityId: fileId,
+      });
+      if (!sweptFirst) await sweep();
+      const file = await t.run((ctx) => ctx.db.get(fileId));
+      expect(file?.linkedReportId).toBe(reportId);
+      expect(file?.waterBodyId).toBe(bodyId);
+      expect((await t.run((ctx) => ctx.db.get(phoneId)))?.supersededByActivityId).toBe(fileId);
+      const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
+        waterBodyId: bodyId,
+      });
+      expect(tracks.map((tr) => tr.activityId)).toEqual([fileId]);
+    }
+  });
+
+  describe('a report keeps the track its author put on it (D512)', () => {
+    /** One of a person's copies of the same skate, `off` minutes into it. */
+    async function copyOf(
+      t: ReturnType<typeof harness>,
+      userId: Id<'profiles'>,
+      waterBodyId: Id<'waterBodies'>,
+      provider: Doc<'gpsActivities'>['provider'],
+      off: number,
+      over: Partial<Doc<'gpsActivities'>> = {},
+    ) {
+      return t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          userId,
+          provider,
+          providerActivityId: `${provider}-${off}`,
+          sportType: 'IceSkate',
+          startTime: T0 + off * 60_000,
+          endTime: T0 + 44 * 60_000,
+          path: trackPath(),
+          waterBodyId,
+          promptState: 'pending',
+          detectedAt: Date.now() - 5 * HOUR,
+          ...over,
+        }),
+      );
+    }
+    async function world() {
+      const t = harness();
+      const me = await seedUser(t, 'me');
+      const bodyId = await seedBody(t);
+      return {
+        t,
+        me,
+        bodyId,
+        copy: (
+          provider: Doc<'gpsActivities'>['provider'],
+          off: number,
+          over?: Partial<Doc<'gpsActivities'>>,
+        ) => copyOf(t, me.id, bodyId, provider, off, over),
+        post: (activityId: Id<'gpsActivities'>) =>
+          me.as.mutation(api.reports.create, {
+            ...OBSERVED,
+            waterBodyId: bodyId,
+            skateEndTime: T0 + 44 * 60_000,
+            iceTypes: ['black_ice'],
+            activityId,
+          }),
+        sweep: () =>
+          t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
+            now: Date.now() + 1 * HOUR,
+          }),
+        get: (id: Id<'gpsActivities'>) => t.run((ctx) => ctx.db.get(id)),
+        drawn: async () =>
+          (
+            await me.as.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId })
+          ).tracks.map((tr) => tr.activityId),
+      };
+    }
+
+    test('a trimmed file on a report keeps it over the whole file and the phone’s recording', async () => {
+      const w = await world();
+      const trimmed = await w.copy('gpx', 6);
+      const reportId = await w.post(trimmed);
+      const whole = await w.copy('gpx', 0);
+      const phone = await w.copy('native', 1);
+      expect(await w.sweep()).toMatchObject({ prompted: 0, superseded: 2 });
+      expect((await w.t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(trimmed);
+      expect(await w.get(trimmed)).toMatchObject({ linkedReportId: reportId });
+      for (const id of [whole, phone]) {
+        expect(await w.get(id)).toMatchObject({
+          supersededByActivityId: trimmed,
+          promptState: 'dismissed',
+        });
+      }
+      expect(
+        (await w.me.as.query(api.gpsActivities.getForReport, { reportId }))?.path.coordinates,
+      ).toHaveLength(20);
+      expect(await w.drawn()).toEqual([trimmed]);
+      expect(await w.t.run((ctx) => ctx.db.query('notificationQueue').collect())).toEqual([]);
     });
-    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
-      now: Date.now() + 4 * HOUR,
+
+    test('a posted watch skate stays its report’s track when the phone’s recording arrives', async () => {
+      const w = await world();
+      const watch = await w.copy('garmin', 2);
+      // Posting from a watch has a switch of its own, so the report is filed plain and linked here.
+      const report = await w.me.as.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: w.bodyId,
+        skateEndTime: T0 + 44 * 60_000,
+        iceTypes: ['black_ice'],
+      });
+      await w.t.run(async (ctx) => {
+        await ctx.db.patch(report, { activityId: watch });
+        await ctx.db.patch(watch, { linkedReportId: report, promptState: 'converted' });
+      });
+      const phone = await w.copy('native', 0);
+      expect(await w.sweep()).toMatchObject({ prompted: 0, superseded: 1 });
+      expect((await w.t.run((ctx) => ctx.db.get(report)))?.activityId).toBe(watch);
+      expect(await w.get(watch)).toMatchObject({ linkedReportId: report });
+      expect(await w.get(phone)).toMatchObject({ supersededByActivityId: watch });
+      expect(await w.drawn()).toEqual([watch]);
     });
-    const phone = await t.run((ctx) => ctx.db.get(phoneId));
-    expect(phone?.linkedReportId).toBe(reportId);
-    expect(phone?.waterBodyId).toBe(bodyId);
-    const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
-      waterBodyId: bodyId,
+
+    test('two reports each keep their own copy; the lake draws one, and a third goes under the one it matches', async () => {
+      const w = await world();
+      // Eight minutes apart, then sixteen: the third is the second's skate and not the first's.
+      const first = await w.copy('native', 0);
+      const second = await w.copy('gpx', 8);
+      const third = await w.copy('gpx', 16);
+      const reports = [await w.post(first), await w.post(second)];
+      expect(await w.sweep()).toMatchObject({ prompted: 0 });
+      expect(await w.get(first)).toMatchObject({ linkedReportId: reports[0] });
+      expect(await w.get(second)).toMatchObject({
+        linkedReportId: reports[1],
+        promptState: 'converted',
+      });
+      expect(await w.get(third)).toMatchObject({
+        supersededByActivityId: second,
+        promptState: 'dismissed',
+      });
+      // Another copy of the first brings the pair together: settled once, then left as it is.
+      await w.copy('strava', 1);
+      expect(await w.sweep()).toMatchObject({ superseded: 2 });
+      expect(await w.get(second)).toMatchObject({ supersededByActivityId: first });
+      await w.copy('strava', 2);
+      expect(await w.sweep()).toMatchObject({ superseded: 1 });
+      expect(await w.drawn()).toEqual([first]);
     });
-    expect(tracks.map((tr) => tr.activityId)).toEqual([phoneId]);
+
+    test('a report’s copy set aside under one on no report, as before, comes back to stand for the skate', async () => {
+      const w = await world();
+      const stub = await w.copy('coros', 0, { path: undefined, promptState: 'prompted' });
+      const filed = await w.copy('apple_health', 2);
+      const reportId = await w.post(filed);
+      await w.t.run((ctx) => ctx.db.patch(filed, { supersededByActivityId: stub }));
+      await w.copy('strava', 1);
+      expect(await w.sweep()).toMatchObject({ prompted: 0, superseded: 2 });
+      expect((await w.get(filed))?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(filed)).toMatchObject({ linkedReportId: reportId });
+      expect(await w.get(stub)).toMatchObject({
+        supersededByActivityId: filed,
+        promptState: 'dismissed',
+      });
+      expect(await w.drawn()).toEqual([filed]);
+    });
+
+    test('filed from the bottom of a chain, it stands and the top goes under it; a pointer to nothing is let go', async () => {
+      const w = await world();
+      const top = await w.copy('native', 0, { promptState: 'prompted' });
+      const middle = await w.copy('coros', 1, {
+        supersededByActivityId: top,
+        promptState: 'dismissed',
+      });
+      const bottom = await w.copy('gpx', 2, {
+        supersededByActivityId: middle,
+        promptState: 'dismissed',
+      });
+      const reportId = await w.post(bottom);
+      expect((await w.t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(bottom);
+      expect((await w.get(bottom))?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(top)).toMatchObject({
+        supersededByActivityId: bottom,
+        promptState: 'dismissed',
+      });
+      expect(await w.get(middle)).toMatchObject({ supersededByActivityId: top });
+      expect(await w.drawn()).toEqual([bottom]);
+
+      const orphan = await w.copy('gpx', 3, { providerActivityId: 'gpx:orphan' });
+      const missing = await w.copy('coros', 4);
+      await w.t.run(async (ctx) => {
+        await ctx.db.patch(orphan, { supersededByActivityId: missing });
+        await ctx.db.delete(missing);
+      });
+      const other = await w.post(orphan);
+      expect((await w.get(orphan))?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(orphan)).toMatchObject({ linkedReportId: other });
+    });
+
+    test('a watch copy that had beaten it is kept, on its own, for its owner to have back', async () => {
+      const w = await world();
+      const watch = await w.copy('garmin', 0, { promptState: 'prompted' });
+      const file = await w.copy('gpx', 2, {
+        supersededByActivityId: watch,
+        promptState: 'dismissed',
+      });
+      const reportId = await w.post(file);
+      expect(await w.get(file)).toMatchObject({ linkedReportId: reportId });
+      expect((await w.get(file))?.supersededByActivityId).toBeUndefined();
+      const kept = await w.get(watch);
+      expect(kept).toMatchObject({ promptState: 'prompted' });
+      expect(kept?.supersededByActivityId).toBeUndefined();
+      expect(kept?.linkedReportId).toBeUndefined();
+    });
   });
 });

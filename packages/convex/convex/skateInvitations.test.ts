@@ -430,6 +430,118 @@ describe('the evening reminder', () => {
     expect((await onlySkate(dismissed.t)).reminderDueAt).toBeUndefined();
   });
 
+  /** The same skate from its owner's own file, a minute in, on a report when `posted`. */
+  async function fileOf(w: Awaited<ReturnType<typeof invited>>, posted: boolean) {
+    const file = await w.user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: 'gpx:own:1',
+      provider: 'gpx',
+      path: { type: 'LineString', coordinates: line(20).map((p) => [p.lng, p.lat]) },
+      startTime: T0 + MIN,
+      endTime: T0 + 19 * MIN,
+    });
+    if (!posted) return undefined;
+    return w.user.as.mutation(api.reports.create, {
+      waterBodyId: w.skate.waterBodyId as Id<'waterBodies'>,
+      activityId: file,
+      skateEndTime: T0 + 19 * MIN,
+      iceTypes: ['black_ice'],
+      surfaceTags: ['smooth'],
+      skateQuality: 'good',
+    });
+  }
+
+  test('never for a skate posted from another copy of it; still for one whose file is on no report', async () => {
+    const posted = await invited();
+    await fileOf(posted, true);
+    at(SEVEN_PM + MIN);
+    expect(await remind(posted.t)).toMatchObject({ reminded: 0, failed: 0 });
+    const row = (await activities(posted.t)).find((r) => r._id === posted.skate._id);
+    expect(row?.remindedAt).toBeUndefined();
+    expect(row?.reminderDueAt).toBeUndefined();
+
+    vi.setSystemTime(ARRIVED);
+    const waiting = await invited();
+    await fileOf(waiting, false);
+    at(SEVEN_PM + MIN);
+    expect(await remind(waiting.t)).toMatchObject({ reminded: 1, failed: 0 });
+
+    // One they posted and took back: the skate is theirs to post again.
+    vi.setSystemTime(ARRIVED);
+    const back = await invited();
+    const reportId = await fileOf(back, true);
+    await back.user.as.mutation(api.reports.remove, { reportId: reportId as Id<'reports'> });
+    at(SEVEN_PM + MIN);
+    expect(await remind(back.t)).toMatchObject({ reminded: 1, failed: 0 });
+  });
+
+  test('a skate arriving after its report was posted from a file is never invited', async () => {
+    const w = await world();
+    const file = await w.user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: 'gpx:own:1',
+      provider: 'gpx',
+      path: { type: 'LineString', coordinates: line(20).map((p) => [p.lng, p.lat]) },
+      startTime: T0 + MIN,
+      endTime: T0 + 19 * MIN,
+    });
+    const body = (await onlySkate(w.t)).waterBodyId as Id<'waterBodies'>;
+    const reportId = await w.user.as.mutation(api.reports.create, {
+      waterBodyId: body,
+      activityId: file,
+      skateEndTime: T0 + 19 * MIN,
+      iceTypes: ['black_ice'],
+      surfaceTags: ['smooth'],
+      skateQuality: 'good',
+    });
+    await deliver(w.t, w.user.id, line(20));
+    at(ARRIVED + DELIVERY_INVITE.settleMs + MIN);
+    await sweep(w.t);
+    expect(await bell(w.t)).toEqual([]);
+    expect((await activities(w.t)).map((r) => [r._id, r.linkedReportId])).toEqual([
+      [file, reportId],
+    ]);
+  });
+
+  test('five reminders beside full tracks of the same evening all go, inside the read limit', async () => {
+    const w = await world();
+    for (let i = 0; i < REMIND_BATCH; i++) {
+      await deliver(w.t, w.user.id, line(20, { start: T0 - (i + 1) * 3 * HOUR }));
+    }
+    at(ARRIVED + DELIVERY_INVITE.settleMs + MIN);
+    for (let i = 0; i < 4; i++) await sweep(w.t);
+    // Each skate as long as one can be, with six copies as long that are on no report.
+    const n = 8192;
+    const coordinates = Array.from({ length: n }, (_, i) => [
+      0.2 + (0.6 * i) / (n - 1) + Math.sin(i) * 1.234567e-5,
+      0.5 + Math.cos(i) * 1.234567e-5,
+      29.123456789012 + Math.sin(i / 7),
+    ]);
+    const path = { type: 'LineString' as const, coordinates };
+    for (const row of await activities(w.t)) {
+      const { _id, _creationTime, deviceModel, reminderDueAt, ...copy } = row;
+      await w.t.run((ctx) => ctx.db.patch(_id, { path }));
+      for (let k = 0; k < 6; k++) {
+        await w.t.run((ctx) =>
+          ctx.db.insert('gpsActivities', {
+            ...copy,
+            path,
+            provider: 'gpx',
+            providerActivityId: `gpx:${_id}-${k}`,
+            startTime: copy.startTime + k,
+            promptState: 'dismissed',
+          }),
+        );
+      }
+    }
+    at(SEVEN_PM + MIN);
+    let reminded = 0;
+    for (let pass = 0; pass < REMIND_BATCH; pass++) {
+      const out = await remind(w.t);
+      expect(out.failed).toBe(0);
+      reminded += out.reminded;
+    }
+    expect(reminded).toBe(REMIND_BATCH);
+  });
+
   test('never to a person restricted from posting since the invitation', async () => {
     const { t, user } = await invited();
     await t.run((ctx) => ctx.db.patch(user.id, { canPostReports: false }));

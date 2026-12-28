@@ -630,13 +630,14 @@ function copyWindows(skates: readonly Doc<'gpsActivities'>[]): { from: number; t
  * author's to change, and tracks of other days cost nothing here. `held` are the person's watch
  * skates when a caller has them in hand, so only the other copies are read.
  *
- * Past {@link COPIES_BYTES} a skate counts as on none. Opening one asks again for it alone.
+ * Past `maxBytes` a skate counts as on none. Opening one asks again for it alone.
  */
-async function reportedCopies(
+export async function reportedCopies(
   ctx: QueryCtx,
   userId: Id<'profiles'>,
   skates: readonly Doc<'gpsActivities'>[],
   held?: readonly Doc<'gpsActivities'>[],
+  maxBytes = COPIES_BYTES,
 ): Promise<Map<Id<'gpsActivities'>, Id<'reports'>>> {
   const on = new Map<Id<'gpsActivities'>, Id<'reports'>>();
   const settle = async (copy: Doc<'gpsActivities'>) => {
@@ -651,7 +652,7 @@ async function reportedCopies(
     for (const skate of its) on.set(skate._id, report._id);
   };
   for (const copy of held ?? []) await settle(copy);
-  let left = COPIES_BYTES;
+  let left = maxBytes;
   for (const { from, to } of copyWindows(skates.filter((s) => !on.has(s._id)))) {
     for (const provider of held === undefined ? ACTIVITY_PROVIDERS : OTHER_PROVIDERS) {
       const near = ctx.db
