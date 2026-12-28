@@ -224,6 +224,7 @@ describe('leaving a sheet', () => {
 
   it('asks whether to lose what nothing would keep', () => {
     expect(asks({ persistedAt: null })).toBe('lose');
+    expect(asks({ sheet, persistedAt: null, fileComing: true })).toBe('lose');
     expect(asks({ sheet: { ...edit, dirty: true } })).toBe('lose');
   });
 

@@ -172,7 +172,7 @@ export function leaveAsks(input: {
   if (sheet === null) return 'nothing';
   if (sheet.mode.kind === 'edit') return sheet.dirty ? 'lose' : 'nothing';
   if (sending) return 'nothing';
-  if (persistedAt === null) return sheet.dirty ? 'lose' : 'nothing';
+  if (persistedAt === null) return sheet.dirty || fileComing ? 'lose' : 'nothing';
   return sheetHasWork(sheet, attempt, fileComing) ? 'keep' : 'nothing';
 }
 

@@ -309,9 +309,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (`gpsActivities.waterBodyIds`); the trimming, and one activity backing two reports, are new. *Not yet
   planned.*
 - **2026-12-28 · found by** the build of D513 — a person who deletes a report can't post its watch activity
-  again right away. The activity stays tied to the deleted report until the report is erased, so it isn't
-  offered, and filing from it is refused. It was so before D513, and editing the report covers most of what
-  someone would delete it for. *Not yet planned.*
+  again. The activity stays tied to the deleted report until the report is erased, so it isn't offered, and
+  filing from it is refused. By then it's past the week it could be posted in, and it's erased with the report.
+  It was so before D513, and editing the report covers most of what someone would delete it for. *Not yet
+  planned.*
 
 ---
 
