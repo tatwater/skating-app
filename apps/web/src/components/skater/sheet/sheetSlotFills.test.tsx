@@ -173,6 +173,7 @@ beforeEach(() => {
   h.convexQuery = vi.fn();
   h.toast.mockReset();
   h.captured.mockReset();
+  forgetAccountScoped();
   h.body = { name: 'Mascoma Lake', polygon: POLY, putIns: [], parking: [], hazards: [] };
   useHazardDraftStore.setState({ bound: false, draft: null, photoFiles: [] });
 });
@@ -917,7 +918,7 @@ describe('one GPX file, one Report', () => {
     openWith();
     fillTo(9);
     const photo = new File(['not a track'], 'IMG_1.jpg');
-    give(named('a.gpx'), photo, named('b.gpx'), named('c.gpx'), named('d.gpx'));
+    give(named('a.gpx'), photo, named('b.gpx', 200), named('c.gpx', 300), named('d.gpx', 400));
     // Room for two, and which of the four it's for waits on the server.
     await server.asked(2);
     expect(toasts()).toHaveLength(1);
@@ -951,15 +952,17 @@ describe('one GPX file, one Report', () => {
     give(file);
     await server.answer(0, 'act_1');
     await waitFor(() => expect(reportsNow()[0]?.activityId).toBe('act_1'));
-    // Given to another report, it's for that one.
+    // Given to another report, it's sent for that one, and is the same skate.
     act(() => updateSheet((p) => addDifferentLake(p, NOW, mint).post));
     view.rerender(<GpxImport reportId={reportsNow()[1]?.id as string} onImported={vi.fn()} />);
     give(file);
     await server.asked(2);
     await server.answer(1, 'act_2');
-    await waitFor(() => expect(reportsNow().map((r) => r.activityId)).toEqual(['act_1', 'act_2']));
+    await waitFor(() =>
+      expect(toasts()).toEqual([{ title: 'That track is already on this post.', tone: 'warn' }]),
+    );
     expect(server.ingest).toHaveBeenCalledTimes(2);
-    expect(toasts()).toEqual([]);
+    expect(reportsNow().map((r) => r.activityId)).toEqual(['act_1', undefined]);
   });
 
   /** *Post* pressed with no connection: it goes by itself when there's one. */
@@ -1267,6 +1270,29 @@ describe('one GPX file, one Report', () => {
     expect(reportsNow().find((r) => r.id === other)?.activityId).toBeUndefined();
   });
 
+  it('nor when both Reports’ files are still on their way, the copy taken in before the other landed', async () => {
+    const server = slowServer();
+    const { id, view } = openWith();
+    fillTo(2);
+    const other = reportsNow().find((r) => r.id !== id)?.id as string;
+    give(named('slow.gpx', 200), named('a.gpx'));
+    await server.asked(2);
+    // Answered before the file ahead of it, and before any copy is on the post.
+    await server.answer(1, 'act_1');
+    view.unmount();
+    render(<GpxImport reportId={other} onImported={vi.fn()} />);
+    give(named('a.gpx'));
+    await server.asked(3);
+    await server.answer(2, 'act_2');
+    const tracks = () => reportsNow().flatMap((r) => r.activityId ?? []);
+    await waitFor(() => expect(tracks()).toEqual(['act_2']));
+    await server.refuse(0, 'too old');
+    await waitFor(() =>
+      expect(toasts().map((t) => t.title)).toContain('a.gpx: That track is already on this post.'),
+    );
+    expect(tracks()).toEqual(['act_2']);
+  });
+
   it('a fault while they’re read says so of each, and holds up nothing', async () => {
     const server = slowServer();
     openWith();
@@ -1334,7 +1360,7 @@ describe('one GPX file, one Report', () => {
   it('refuses one the Post has filled up behind', async () => {
     const server = slowServer();
     openWith();
-    give(named('a.gpx'), named('b.gpx'));
+    give(named('a.gpx'), named('b.gpx', 200));
     await server.asked(2);
     fillTo(10);
     await server.answer(0, 'act_1');

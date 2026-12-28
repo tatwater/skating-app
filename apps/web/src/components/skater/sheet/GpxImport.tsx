@@ -259,12 +259,18 @@ export function GpxImport({
     }): Promise<TrackElsewhere | null> => {
       let on: ReturnType<typeof reportForTrack> = 'gone';
       const took = await updateDraft(draftId, (post) => {
-        on = reportForTrack(post, reportId, track, {
-          timeZone,
-          now: Date.now(),
-          mint: () => crypto.randomUUID(),
-          expected: isGpxExpected,
-        });
+        const copies = [...(track.copies ?? []), ...takenInAs(plan)];
+        on = reportForTrack(
+          post,
+          reportId,
+          { ...track, copies },
+          {
+            timeZone,
+            now: Date.now(),
+            mint: () => crypto.randomUUID(),
+            expected: isGpxExpected,
+          },
+        );
         if (typeof on === 'string') return post;
         return seedFromTrack(on.post, on.reportId, track.activityId, plan, track.lake);
       });
@@ -341,6 +347,7 @@ export function GpxImport({
       endTime: plan.endTime,
       elapsedSeconds: plan.elapsedSeconds,
     });
+    takenIn.set(activityId, { startTime: plan.startTime, endTime: plan.endTime });
     // From the author's own activities: the lake the server resolved, and any that are the same skate.
     // Its key has the Report in it, so the file given to another Report is another activity.
     const mine = await convex.query(api.gpsActivities.listMine, {});
@@ -364,6 +371,17 @@ export function GpxImport({
 function say(what: Parameters<typeof toast>[0]): void {
   said.push(toast(what));
 }
+
+/**
+ * The files the server took in from this tab. A copy may have landed after `takeIn` asked for the
+ * author's activities: this one waited meanwhile for a file ahead of it.
+ */
+const takenIn = new Map<string, { startTime: number; endTime: number }>();
+const takenInAs = ({ startTime, endTime }: GpxPlan) =>
+  [...takenIn]
+    .filter(([, of]) => of.startTime === startTime && of.endTime === endTime)
+    .map(([activityId]) => activityId);
+accountScoped(() => takenIn.clear());
 
 /** The toasts said, taken down with the person they were for: one that stays would outlast them. */
 const said: string[] = [];
