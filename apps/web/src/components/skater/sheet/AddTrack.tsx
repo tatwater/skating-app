@@ -1,15 +1,22 @@
 import type { SheetReport } from '@skating/core';
+import { Fragment } from 'react';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { useSheet } from '@/lib/sheetStore';
+import { cn } from '@/lib/utils';
 import { useSheetSlots } from './sheetSlots';
+
+/** On the instrument: at the map key's end, over it. Where both don't fit, one goes above the other. */
+export const INSTRUMENT_ADD_TRACK =
+  'absolute right-0 bottom-0 z-[calc(var(--z-map-control)+1)] flex min-h-7.5 flex-wrap items-end justify-end gap-(--space-2) pr-(--space-1_5)';
 
 /**
  * *Add your GPS track* once a Report has its lake (board 5.1, the map key's end; board 9.8's strip on
- * a phone): the same GPX import the *Which lake?* card offers before a lake, so a track can be added
- * at every point of a create — a second Report, after a failed send, after a reload. Not once the
- * Report has a track, not on an edit (an edit's activity is the published one's), and behind the
- * same `gpx-import` flag as the card. A track that disagrees with the author's lake or day is
- * refused, not re-sorted (`trackRefusal`).
+ * a phone), and beside it the skates a connected watch sent: what the *Which lake?* card offers
+ * before a lake, so a track can be added at every point of a create — a second Report, after a failed
+ * send, after a reload. Not once the Report has a track, and not on an edit (an edit's activity is the
+ * published one's). The file is behind the card's own `gpx-import` flag; the watch decides for itself
+ * who sees it. A track that disagrees with the author's lake or day gets a Report of its own
+ * (`reportForTrack`).
  */
 export function AddTrack({
   report,
@@ -21,13 +28,18 @@ export function AddTrack({
   className?: string;
 }) {
   const enabled = useFeatureFlag('gpx-import', false);
-  const { gpxImport } = useSheetSlots();
+  const { gpxImport, watchSkates } = useSheetSlots();
   const editing = useSheet()?.mode.kind === 'edit';
-  if (!enabled || gpxImport === undefined || editing || report.activityId !== undefined)
-    return null;
+  if (editing || report.activityId !== undefined) return null;
   return (
-    <div data-slot="add-track" className={className}>
-      {gpxImport({ reportId: report.id, variant: 'link', timeZone, onImported: () => {} })}
+    <div data-slot="add-track" className={cn('empty:hidden', className)}>
+      {enabled
+        ? gpxImport?.({ reportId: report.id, variant: 'link', timeZone, onImported: () => {} })
+        : null}
+      {/* Keyed: a list left open is its own Report's. */}
+      <Fragment key={report.id}>
+        {watchSkates?.({ reportId: report.id, variant: 'link', timeZone })}
+      </Fragment>
     </div>
   );
 }

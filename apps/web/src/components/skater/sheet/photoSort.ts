@@ -202,7 +202,8 @@ type Tracks = Readonly<Record<string, readonly PassedTrackPoint[] | undefined>>;
 /** The lakes' zones this tab knows (`lakeZones`): what a zone-less capture time is read in (D478). */
 type Zones = Readonly<Record<string, string | undefined>>;
 
-function isBlank(r: SheetReport): boolean {
+/** *Which lake?* still up on it: no lake, and no place of its own. */
+export function isBlank(r: SheetReport): boolean {
   return r.sheet.waterBodyId === undefined && r.coord === undefined;
 }
 

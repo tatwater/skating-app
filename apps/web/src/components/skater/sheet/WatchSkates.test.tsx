@@ -1,6 +1,7 @@
 import { openPostSheet, type PostSheet } from '@skating/core';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   renderHook,
@@ -12,10 +13,20 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSheet, setSheet } from '@/lib/sheetStore';
+import {
+  bindSheetOwner,
+  getSheet,
+  getSheetResend,
+  restoreStoredSheet,
+  setSheet,
+  setSheetAttempt,
+  useSheet,
+} from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
+import { AddTrack } from './AddTrack';
+import { SheetSlotsProvider } from './sheetSlots';
 import { WatchSkates } from './WatchSkates';
 import {
   leadSkate,
@@ -608,33 +619,6 @@ describe('WatchSkates (the slot)', () => {
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
   });
 
-  it('leaves a Report whose lake disagrees alone, and says why', async () => {
-    h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [served()]);
-    h.oneShot.set('deliveries:skateForSheet', {
-      state: 'postable',
-      activityId: 'a1',
-      provider: 'garmin',
-      credit: 'Garmin fēnix 8',
-      startTime: at(9, 30),
-      endTime: at(11, 30),
-      waterBodyId: 'mascoma',
-      track: null,
-    });
-    const post = openPostSheet(
-      'body',
-      { waterBodyId: 'crystal', bodyName: 'Crystal Lake' },
-      at(12),
-      () => crypto.randomUUID(),
-    );
-    setSheet(post);
-    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
-    expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
-    expect(h.mutation).not.toHaveBeenCalled();
-  });
-
   const postableA1 = (over: Record<string, unknown> = {}) => ({
     state: 'postable',
     activityId: 'a1',
@@ -645,6 +629,189 @@ describe('WatchSkates (the slot)', () => {
     waterBodyId: 'mascoma',
     track: null,
     ...over,
+  });
+
+  /** The card on a Post's first Report, with one skate to start. */
+  const startOn = async (post: PostSheet) => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    h.oneShot.set('deliveries:skateForSheet', postableA1());
+    setSheet(post);
+    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    return h.toast.mock.calls[0]?.[0];
+  };
+  const onCrystal = () =>
+    openPostSheet('body', { waterBodyId: 'crystal', bodyName: 'Crystal Lake' }, at(12), () =>
+      crypto.randomUUID(),
+    );
+
+  it('gives a skate that doesn’t fit the Report one of its own, leaves that one alone, and says so', async () => {
+    const post = onCrystal();
+    expect(await startOn(post)).toEqual({
+      title: 'That track is on Mascoma Lake, so it has its own report.',
+    });
+    expect(getSheet()?.reports[0]).toEqual(post.reports[0]);
+    expect(getSheet()?.reports[1]).toMatchObject({ activityId: 'a1', bodyName: 'Mascoma Lake' });
+    expect(h.mutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives one started on a Report that has its track one of its own', async () => {
+    const post = blank();
+    const had = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'gpx' };
+    expect(await startOn({ ...post, reports: [had] })).toEqual({
+      title: 'That track has its own report, for Mascoma Lake.',
+    });
+    expect(getSheet()?.reports.map((r) => r.activityId)).toEqual(['gpx', 'a1']);
+  });
+
+  it('says so when the Post can’t take another report, and stamps nothing', async () => {
+    const post = onCrystal();
+    const reports = Array.from({ length: 10 }, (_, i) => ({
+      ...(post.reports[0] as PostSheet['reports'][number]),
+      id: `r${i}`,
+    }));
+    expect(await startOn({ ...post, reports })).toEqual({
+      title: "A post can carry at most 10 reports, so this skate wasn't added.",
+      tone: 'bad',
+    });
+    expect(getSheet()?.reports).toHaveLength(10);
+    expect(h.mutation).not.toHaveBeenCalled();
+  });
+
+  it('says a skate this very Report has is on it already, its lake still to be picked', async () => {
+    const post = blank();
+    const has = { ...(post.reports[0] as PostSheet['reports'][number]), activityId: 'a1' };
+    expect(await startOn({ ...post, reports: [has] })).toEqual({
+      title: 'That track is already on this post.',
+      tone: 'warn',
+    });
+    expect(getSheet()?.reports).toHaveLength(1);
+    expect(h.mutation).not.toHaveBeenCalled();
+  });
+
+  describe('once the Report has its lake (`AddTrack`)', () => {
+    const LINK = 'Add from Garmin Connect™';
+    const link = () => screen.queryByRole('button', { name: LINK });
+    const onLake = (waterBodyId: string, bodyName: string) =>
+      openPostSheet('body', { waterBodyId, bodyName }, at(12), () => crypto.randomUUID());
+    /** The links on the open sheet's first Report, as the sheet draws them. */
+    function Links() {
+      const report = useSheet()?.reports[0];
+      return report === undefined ? null : (
+        <SheetSlotsProvider value={{ watchSkates: (props) => <WatchSkates {...props} /> }}>
+          <AddTrack report={report} timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone} />
+        </SheetSlotsProvider>
+      );
+    }
+    const openOn = (post: PostSheet, skates = [served()]) => {
+      h.answers.set('connections:status', connected);
+      h.answers.set('deliveries:myWatchSkates', skates);
+      h.oneShot.set('deliveries:skateForSheet', postableA1());
+      setSheet(post);
+      return render(<Links />);
+    };
+    const pick = async () => {
+      await userEvent.click(screen.getByRole('button', { name: LINK }));
+      const list = await screen.findByRole('dialog', { name: 'Garmin Connect™' });
+      await userEvent.click(within(list).getByRole('button', { name: 'Start' }));
+    };
+
+    it('opens the card’s own list, under the maker’s tile and name', async () => {
+      openOn(onLake('mascoma', 'Mascoma Lake'), [served(), served({ activityId: 'a2' })]);
+      await userEvent.click(screen.getByRole('button', { name: LINK }));
+      const list = await screen.findByRole('dialog', { name: 'Garmin Connect™' });
+      expect(within(list).getByRole('img', { name: 'Garmin Connect' })).toBeInTheDocument();
+      expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+      expect(within(list).getAllByText('Garmin fēnix 8')).toHaveLength(2);
+    });
+
+    it('puts a skate that fits on this Report, and the link goes with it', async () => {
+      openOn(onLake('mascoma', 'Mascoma Lake'));
+      await pick();
+      await waitFor(() => expect(getSheet()?.reports[0]?.activityId).toBe('a1'));
+      expect(getSheet()?.reports).toHaveLength(1);
+      expect(h.toast).not.toHaveBeenCalled();
+      expect(h.mutation).toHaveBeenCalledTimes(1);
+      expect(link()).toBeNull();
+    });
+
+    it('starts another Report for one that doesn’t, says so, and closes the list', async () => {
+      const post = onLake('crystal', 'Crystal Lake');
+      openOn(post, [served(), served({ activityId: 'a2', waterBodyName: 'Goose Pond' })]);
+      await userEvent.click(screen.getByRole('button', { name: LINK }));
+      await userEvent.click(screen.getAllByRole('button', { name: 'Start' })[0] as HTMLElement);
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith({
+          title: 'That track is on Mascoma Lake, so it has its own report.',
+        }),
+      );
+      expect(getSheet()?.reports[0]).toEqual(post.reports[0]);
+      expect(getSheet()?.reports[1]).toMatchObject({ activityId: 'a1', bodyName: 'Mascoma Lake' });
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      // The other skate can still go on this one.
+      expect(link()).toBeVisible();
+    });
+
+    it('says a refused one in a toast, makes nothing, and leaves the list up', async () => {
+      const post = onLake('mascoma', 'Mascoma Lake');
+      openOn(post);
+      h.oneShot.set('deliveries:skateForSheet', { state: 'tooOld' });
+      await pick();
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith({ title: SKATE_DOOR_WORDS.tooOld, tone: 'warn' }),
+      );
+      expect(getSheet()?.reports).toEqual(post.reports);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['hasn’t connected', { connected: false }],
+      ['can’t yet', { connected: false, invited: false, refusal: 'Not invited.' }],
+    ])('is nothing at all to someone who %s', (_who, over) => {
+      const { container } = openOn(onLake('mascoma', 'Mascoma Lake'));
+      cleanup();
+      h.answers.set('connections:status', { ...connected, ...over });
+      const { container: again } = render(<Links />);
+      expect(again.querySelector('[data-slot="add-track"]')).toBeEmptyDOMElement();
+      expect(container).toBeEmptyDOMElement();
+    });
+
+    it('is nothing while the connection or the skates aren’t known', () => {
+      setSheet(onLake('mascoma', 'Mascoma Lake'));
+      const { rerender } = render(<Links />);
+      expect(link()).toBeNull();
+      h.answers.set('connections:status', connected);
+      rerender(<Links />);
+      expect(link()).toBeNull();
+      h.answers.set('deliveries:myWatchSkates', [served()]);
+      rerender(<Links />);
+      expect(link()).toBeVisible();
+    });
+
+    it('is nothing with no skate to add: none, all reported, or all on this Post', () => {
+      const post = onLake('mascoma', 'Mascoma Lake');
+      openOn(post, []);
+      expect(link()).toBeNull();
+      cleanup();
+      openOn(post, [served({}, 'reported')]);
+      expect(link()).toBeNull();
+      cleanup();
+      const other = { ...(post.reports[0] as PostSheet['reports'][number]), id: 'r2' };
+      openOn({ ...post, reports: [...post.reports, { ...other, activityId: 'a1' }] });
+      expect(link()).toBeNull();
+    });
+
+    it('is nothing on a Report that has its track, or on an edit', () => {
+      const post = onLake('mascoma', 'Mascoma Lake');
+      const first = post.reports[0] as PostSheet['reports'][number];
+      openOn({ ...post, reports: [{ ...first, activityId: 'gpx' }] });
+      expect(link()).toBeNull();
+      cleanup();
+      openOn({ ...post, mode: { kind: 'edit', reportId: 'rep' } });
+      expect(link()).toBeNull();
+    });
   });
 
   it('puts a skate whose lake can’t be named on the Report without a lake, for the person to pick', async () => {
@@ -658,7 +825,7 @@ describe('WatchSkates (the slot)', () => {
     expect(h.mutation).toHaveBeenCalledTimes(1);
   });
 
-  it('does nothing when the Report it was opened for is gone by the time the skate is read', async () => {
+  it('puts it nowhere when the Report it was opened for is gone by the time it’s read, and says so', async () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
@@ -668,7 +835,14 @@ describe('WatchSkates (the slot)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
     expect(h.mutation).not.toHaveBeenCalled();
-    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.toast.mock.calls).toEqual([
+      [
+        {
+          title: "That skate came in too late to go on its report. It's still waiting for one.",
+          tone: 'bad',
+        },
+      ],
+    ]);
   });
 
   it('never offers a skate another Report of this Post already holds', () => {
@@ -683,13 +857,97 @@ describe('WatchSkates (the slot)', () => {
     expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
   });
 
+  it('lands on its draft with an edit up by the time it’s read, and says nothing to the next person', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    let read: (skate: unknown) => void = () => {};
+    const reading = () =>
+      h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    reading();
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() =>
+      setSheet({
+        ...openPostSheet('body', { waterBodyId: 'morey' }, at(12), () => crypto.randomUUID()),
+        mode: { kind: 'edit', reportId: 'rep' },
+      }),
+    );
+    await act(async () => read(postableA1()));
+    await waitFor(() => expect(h.mutation).toHaveBeenCalledTimes(1));
+    expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
+    expect(h.toast).not.toHaveBeenCalled();
+    act(() => setSheet(null));
+    const stored = await restoreStoredSheet(at(12));
+    expect(stored?.sheet.reports[0]?.activityId).toBe('a1');
+
+    cleanup();
+    reading();
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() => bindSheetOwner('user_2'));
+    await act(async () => read({ state: 'gone' }));
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('to be started again takes an owed resend back: not read, or not kept under an edit', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    h.oneShot.set('deliveries:skateForSheet', new Error('offline'));
+    mount();
+    const post = getSheet() as PostSheet;
+    const owe = () =>
+      act(() =>
+        setSheetAttempt({
+          kind: 'post',
+          id: post.draftId,
+          idempotencyKey: post.idempotencyKey,
+          status: 'pending',
+          reports: [],
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      );
+    owe();
+    expect(getSheetResend()).toBe('waiting');
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(getSheetResend()).toBe('none'));
+
+    h.toast.mockReset();
+    owe();
+    let read: (skate: unknown) => void = () => {};
+    h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() =>
+      setSheet({
+        ...openPostSheet('body', { waterBodyId: 'morey' }, at(12), () => crypto.randomUUID()),
+        mode: { kind: 'edit', reportId: 'rep' },
+      }),
+    );
+    const record = () => window.localStorage.getItem('skating.reportSheet.v2');
+    expect(record()).toContain('"resendArmed":true');
+    // Too big with the skate on it; without, it's written.
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('QuotaExceededError');
+    });
+    await act(async () => read(postableA1()));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    expect(record()).toContain(post.draftId);
+    expect(record()).not.toContain('resendArmed');
+    expect(h.toast).toHaveBeenCalledWith({
+      title:
+        "This browser couldn't save that skate to your draft. Go back to the draft and start it again.",
+      tone: 'bad',
+    });
+    expect(h.mutation).not.toHaveBeenCalled();
+  });
+
   it('stamps nothing when the Report took no change', async () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     const reportId = mount();
     const store = await import('@/lib/sheetStore');
-    const spy = vi.spyOn(store, 'updateSheet').mockImplementation(() => {});
+    const spy = vi.spyOn(store, 'updateDraft').mockResolvedValue('gone');
     try {
       await userEvent.click(screen.getByRole('button', { name: 'Start' }));
       await waitFor(() => expect(spy).toHaveBeenCalled());

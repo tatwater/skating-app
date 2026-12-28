@@ -67,6 +67,7 @@ import {
   revivePostSheet,
 } from '@skating/core';
 import { useSyncExternalStore } from 'react';
+import { gpxIn } from './gpxRuns';
 import {
   adoptSheetPhotos,
   readSheetPhotos,
@@ -168,6 +169,9 @@ let persistedAt: number | null = null;
 let restoring = false;
 let restoreToken = 0;
 let restoreInFlight: Promise<RestoredSheet | null> | null = null;
+
+/** The same restore till whoever asked for it has put its sheet up, a moment after it answers. */
+let restorePuttingUp: Promise<void> | null = null;
 /** What the last restore could not bring back, and for which draft — it says so only on that one. */
 let lostPhotos: { draftId: string; count: number } | null = null;
 /**
@@ -296,6 +300,7 @@ function removeStored(): void {
 function cancelRestore(): void {
   restoreToken++;
   restoreInFlight = null;
+  restorePuttingUp = null;
   restoring = false;
   restoringDraft = null;
 }
@@ -540,6 +545,13 @@ export function restoreStoredSheet(now: number): Promise<RestoredSheet | null> {
     if (restoreInFlight === flight) restoreInFlight = null;
   });
   restoreInFlight = flight;
+  const up: Promise<void> = flight
+    .catch(() => null)
+    .then(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+    .then(() => {
+      if (restorePuttingUp === up) restorePuttingUp = null;
+    });
+  restorePuttingUp = up;
   return flight;
 }
 
@@ -613,6 +625,9 @@ export function updateSheet(
   emit();
 }
 
+/** What came of a change to a draft that may not be on screen (`updateDraft`). */
+export type DraftChange = 'changed' | 'gone' | 'unsaved';
+
 /**
  * Change a draft that may not be the open sheet any more: what a file read for it brings, however
  * long that took. An open one is changed as `updateSheet` changes it. One an edit has taken the
@@ -620,37 +635,64 @@ export function updateSheet(
  * back to it. A restore or a send of it under way is waited out first: either would undo the change,
  * or miss it.
  *
- * `false`, and `update` not called, when the draft can't take a change: thrown away, posted, sent
- * and waiting on its answer (`postCreateSent`), or another account's by now.
+ * `gone`, and `update` not called, when the draft can't take a change: thrown away, posted, sent
+ * and waiting on its answer (`postCreateSent`), or another account's by now. `unsaved` when it's
+ * there, and the browser wouldn't store the change.
  */
 export async function updateDraft(
   draftId: string,
   update: (post: PostSheet) => PostSheet,
-): Promise<boolean> {
+): Promise<DraftChange> {
   const by = owner;
-  for (;;) {
-    if (restoreInFlight !== null) {
-      await restoreInFlight.catch(() => null);
-      // Whoever asked for it puts the sheet up when it answers: after them.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    } else if (sending?.draftId === draftId) {
-      await new Promise<void>((resolve) => {
-        const stop = subscribe(() => {
-          stop();
-          resolve();
-        });
-      });
-    } else break;
-  }
-  if (owner !== by) return false;
+  const settling = settledDraft(draftId);
+  if (settling !== null) await settling;
+  if (owner !== by) return 'gone';
   if (current?.draftId !== draftId) return updateStored(draftId, update);
-  if (postCreateSent(attempt)) return false;
+  if (postCreateSent(attempt)) return 'gone';
   updateSheet(update);
-  return true;
+  return 'changed';
+}
+
+/**
+ * Once no restore, and no send of this draft, is under way: either would undo a change, or miss it.
+ * `null` when there's nothing to wait for, so a change to the open draft is made at once.
+ */
+function settledDraft(draftId: string): Promise<void> | null {
+  if (restorePuttingUp === null && sending?.draftId !== draftId) return null;
+  return (async () => {
+    for (;;) {
+      if (restorePuttingUp !== null) await restorePuttingUp;
+      else if (sending?.draftId === draftId) {
+        await new Promise<void>((resolve) => {
+          const stop = subscribe(() => {
+            stop();
+            resolve();
+          });
+        });
+      } else break;
+    }
+  })();
+}
+
+/**
+ * Something for this draft has to be given again, so *Post* is the author's to press: a resend it's
+ * owed would go without it. Wherever the draft is by now, and only when it's owed one: another tab's
+ * copy is not to be written over for nothing. A sent Post keeps its own: only a retry finds out.
+ */
+export async function disarmDraft(draftId: string): Promise<void> {
+  const by = owner;
+  const settling = settledDraft(draftId);
+  if (settling !== null) await settling;
+  if (owner !== by) return;
+  if (current?.draftId === draftId) {
+    if (!postCreateSent(attempt)) disarmResend();
+  } else if (readRecord()?.resendArmed === true) {
+    updateStored(draftId, (post) => ({ ...post }));
+  }
 }
 
 /** `updateDraft` for the draft in the stored record: the same record, changed. */
-function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): boolean {
+function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): DraftChange {
   const record = readRecord();
   if (
     record === null ||
@@ -658,10 +700,10 @@ function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): 
     record.sheet.draftId !== draftId ||
     isExpired(record, Date.now())
   ) {
-    return false;
+    return 'gone';
   }
   const words = wordsOf(record);
-  if (words === null || postCreateSent(words.attempt)) return false;
+  if (words === null || postCreateSent(words.attempt)) return 'gone';
   // With its photo records back in place, so a change that moves or un-places one is kept.
   const pool = photoList(record.photos?.pool);
   const post: PostSheet = {
@@ -673,7 +715,7 @@ function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): 
     ...(pool.length > 0 ? { photos: pool } : {}),
   };
   const next = update(post);
-  if (next === post) return true;
+  if (next === post) return 'changed';
   const photos = storedPhotos(next);
   // No `resendArmed`: a change, so *Post* is the author's to press, as in `updateSheet`.
   const changed: StoredRecord = {
@@ -685,10 +727,10 @@ function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): 
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(changed));
   } catch {
-    return false;
+    return 'unsaved';
   }
   claimStored(claimOf(changed));
-  return true;
+  return 'changed';
 }
 
 /**
@@ -830,9 +872,24 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
  * The connection is back: send the sheet if it is waiting, and do nothing if not. Call this on the
  * way **into** online, and once after a restore — not from an effect on the resend state, or a
  * server that keeps failing transiently while online becomes a loop.
+ *
+ * Files given to the Post since come first, as they do before a pressed *Post*. A track that lands is
+ * a change, so it's the author's to post by then; a Post whose files were all refused still goes
+ * (unless one has to be given again, `disarmDraft`), if the sheet is on screen by then (`onScreen`): a resend that lands is one the author sees land.
  */
-export function resendSheet(send: SheetSender): Promise<SheetSendResult> {
-  return getSheetResend() === 'waiting' ? sendSheet(send) : Promise.resolve({ kind: 'skipped' });
+export async function resendSheet(
+  send: SheetSender,
+  onScreen: () => boolean = () => true,
+): Promise<SheetSendResult> {
+  const draftId = current?.draftId;
+  if (draftId === undefined || getSheetResend() !== 'waiting') return { kind: 'skipped' };
+  const files = gpxIn(draftId);
+  if (files !== null) {
+    await files;
+    if (!onScreen() || current?.draftId !== draftId || getSheetResend() !== 'waiting')
+      return { kind: 'skipped' };
+  }
+  return await sendSheet(send);
 }
 
 /** The author took the open sheet up again without changing it: *Post* is theirs to press, as after a change. */

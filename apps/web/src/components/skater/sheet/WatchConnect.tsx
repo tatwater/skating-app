@@ -15,6 +15,18 @@ const SIZED = '@min-[40rem]/which-lake:[container:prompt/size]';
 const SHORT =
   '[@container_prompt_(max-height:11.5rem)]:gap-(--space-2) [@container_prompt_(max-height:11.5rem)]:p-(--space-2)';
 
+/** The maker's tile and its app's name side by side, as the sheet says whose skates these are. */
+export function WatchMakerName({ provider }: { provider: WatchMakerId }) {
+  return (
+    <div className="flex shrink-0 items-center gap-(--space-3)">
+      <WatchMakerTile provider={provider} />
+      <span className="text-body leading-none font-medium whitespace-nowrap text-fg">
+        {WATCH_SCREEN_COPY[provider].appName}
+      </span>
+    </div>
+  );
+}
+
 /**
  * The first card's box for a watch that isn't connected: the maker's tile and its app's name side by
  * side, then a line and what there is to press, if anything. One layout at every size, and the tile
@@ -45,12 +57,7 @@ function WatchBox({
           SHORT,
         )}
       >
-        <div className="flex shrink-0 items-center gap-(--space-3)">
-          <WatchMakerTile provider={provider} />
-          <span className="text-body leading-none font-medium whitespace-nowrap text-fg">
-            {WATCH_SCREEN_COPY[provider].appName}
-          </span>
-        </div>
+        <WatchMakerName provider={provider} />
         <p className="m-0 max-w-64 text-row leading-body text-fg1 [text-wrap:balance]">{line}</p>
         {action}
       </div>

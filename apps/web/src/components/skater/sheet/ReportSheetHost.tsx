@@ -123,6 +123,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const opening = useRef(0);
   /** The draft this opening put up. A send of it that lands takes them to the report. */
   const up = useRef<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** The first door this host saw arrived with the page: a landing, not an in-app open. */
   const firstDoor = useRef<string | null>(null);
   if (firstDoor.current === null) firstDoor.current = key;
@@ -407,9 +414,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         // Unless they were just asked about it: that's the author writing again, and theirs to post.
         if (restored.resendArmed && getSheetResend() === 'waiting') {
-          capture('report_post_retried', { offline: true });
-          const result = await resendSheet((s, previous) =>
-            postSheetOnWeb(convex, s, Date.now(), previous),
+          const result = await resendSheet(
+            (s, previous) => {
+              capture('report_post_retried', { offline: true });
+              return postSheetOnWeb(convex, s, Date.now(), previous);
+            },
+            () => mounted.current && navigator.onLine && up.current === restored.sheet.draftId,
           );
           if (result.kind === 'posted') {
             capture('report_posted', { report_count: restored.sheet.reports.length });

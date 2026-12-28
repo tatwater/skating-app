@@ -3,29 +3,37 @@ import {
   openPostSheet,
   type PostSheet,
   reportsInTimeOrder,
+  type SheetReport,
   silhouetteRings,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProvider, type ConvexReactClient } from 'convex/react';
+import { getFunctionName } from 'convex/server';
 import { type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
+import { MapKey } from '@/components/kit/map-key';
 import { must } from '@/components/kit/storyKit';
 import { createToastManager, Toaster, type ToastOptions, toast } from '@/components/kit/toast';
+import { FeatureFlagsProvider } from '@/lib/featureFlags';
 import { cn } from '@/lib/utils';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
+import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { SkaterTopBarView } from '../SkaterTopBarView';
 import { pairQuads, SkaterPair, undimmed } from '../storySupport';
+import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { AnotherReport } from './AnotherReport';
 import { DayCalendar } from './DayCalendar';
-import { GpxImportView, landTrack } from './GpxImport';
+import { GpxImportView, seedFromTrack } from './GpxImport';
 import { LakeNameSearch } from './LakeNameSearch';
-import { LeaveDialog, SectionMeter, SheetTop } from './ReportSheet';
+import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_FRAME } from './sheetFrame';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
+import { ownReportWords, reportForTrack, type TrackToPlace } from './trackReport';
 import { WatchConnect, WatchSoon } from './WatchConnect';
+import { WatchSkatesLinkView } from './WatchSkates';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
 
@@ -837,6 +845,132 @@ export const WhichLakeFromYourWatchNarrow: Story = {
   },
 };
 
+// ── A track for a report that has its lake (5.1's map key, 9.8's strip) ─────────────────────────
+
+/** Nothing to read but the flag the GPX link sits behind. */
+const FLAGS = { 'gpx-import': true };
+const FLAGS_CLIENT = {
+  watchQuery: (query: Parameters<typeof getFunctionName>[0]) => ({
+    onUpdate: () => () => {},
+    journal: () => undefined,
+    localQueryResult: () => (getFunctionName(query) === 'featureFlags:current' ? FLAGS : undefined),
+  }),
+} as unknown as ConvexReactClient;
+const ON_MASCOMA = openPostSheet(
+  'body',
+  { waterBodyId: 'mascoma', bodyName: 'Mascoma Lake' },
+  NOW,
+  () => 'on-mascoma',
+).reports[0] as SheetReport;
+const startedSkate = fn();
+
+/** The sheet's own two links, the list opening over `frame` as it does over the sheet. */
+function TrackLinks({ children }: { children: ReactNode }) {
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
+  return (
+    <ConvexProvider client={FLAGS_CLIENT}>
+      <FeatureFlagsProvider>
+        <SheetContainerProvider value={frame}>
+          <SheetSlotsProvider
+            value={{
+              gpxImport: () => <GpxImportView variant="link" busy={false} onFiles={fn()} />,
+              watchSkates: () => (
+                <WatchSkatesLinkView
+                  provider="garmin"
+                  container={frame}
+                  list={(close) => (
+                    <WatchSkatesList
+                      skates={SKATES}
+                      now={NOW}
+                      busyId={null}
+                      onStart={(skate) => {
+                        startedSkate(skate.activityId);
+                        close();
+                      }}
+                      shapeOf={(skate) => (
+                        <SkateShape
+                          outline={SHAPES[skate.waterBodyId ?? ''] ?? null}
+                          path={skate.path}
+                        />
+                      )}
+                    />
+                  )}
+                />
+              ),
+            }}
+          >
+            <div ref={setFrame} className="relative h-full w-full">
+              {children}
+            </div>
+          </SheetSlotsProvider>
+        </SheetContainerProvider>
+      </FeatureFlagsProvider>
+    </ConvexProvider>
+  );
+}
+
+/** Opens the list from its link, checks it's *Quick start*'s own under the maker's own tile, and starts one. */
+async function addASkate(quad: HTMLElement) {
+  startedSkate.mockClear();
+  const q = within(quad);
+  await expect(q.getByRole('button', { name: 'Add your GPS track' })).toBeVisible();
+  const link = q.getByRole('button', { name: 'Add from Garmin Connect™' });
+  // The kit's caps, and the maker's name in its own case.
+  await expect(getComputedStyle(q.getByText('Garmin Connect™')).textTransform).toBe('none');
+  await userEvent.click(link);
+  const list = await q.findByRole('dialog', { name: 'Garmin Connect™' });
+  const tile = within(list).getByRole('img', { name: 'Garmin Connect' });
+  await waitFor(() => expect(tile.getBoundingClientRect().width).toBe(44));
+  await expect(tile.getBoundingClientRect().height).toBe(44);
+  await expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+  for (const slot of ['watch-skate-lake', 'device-credit', 'watch-skate-when']) {
+    for (const el of list.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`))
+      await expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+  }
+  await userEvent.click(must(within(list).getAllByRole('button', { name: 'Start' })[1]));
+  await expect(startedSkate).toHaveBeenCalledWith('a2');
+  await waitFor(() => expect(q.queryByRole('dialog')).toBeNull());
+}
+
+/** At the map key's end: the GPX link, and beside it the skates a connected watch sent. */
+export const AddATrack: Story = {
+  render: () => (
+    <SkaterPair height="32rem" columns="one">
+      {() => (
+        <TrackLinks>
+          <AddTrack
+            report={ON_MASCOMA}
+            timeZone="America/New_York"
+            className={INSTRUMENT_ADD_TRACK}
+          />
+          <MapKey kinds={['putIn', 'photo']} />
+        </TrackLinks>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) await addASkate(quad);
+  },
+};
+
+/** The same two under the day on a phone's strip, one over the other where they don't fit. */
+export const AddATrackOnAPhone: Story = {
+  render: () => (
+    <SkaterPair height="34rem" columns="one">
+      {() => (
+        <div data-phone="" className="h-full w-[24.375rem] max-w-full">
+          <TrackLinks>
+            <PhoneInstrumentStrip report={ON_MASCOMA} body={null} inert={false} now={NOW} />
+          </TrackLinks>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) await addASkate(quad);
+  },
+};
+
 // ── GPX files (5.2) ──────────────────────────────────────────────────────────────────────────────
 
 const GPX_POST = openPostSheet('page', {}, NOW, () => 'first');
@@ -845,36 +979,46 @@ const gpxTrack = (activityId: string, hoursAgo: number, name: string) => ({
   plan: { startTime: NOW - (hoursAgo + 1.5) * 3_600_000, endTime: NOW - hoursAgo * 3_600_000 },
   lake: { waterBodyId: name, name },
 });
-const landed = (...args: Parameters<typeof landTrack>) => {
-  const on = landTrack(...args);
-  if ('refused' in on) throw new Error(on.refused);
-  return on.post;
+const landed = (post: PostSheet, track: TrackToPlace) => {
+  const mint = () => `for-${track.activityId}`;
+  const on = reportForTrack(post, 'first', track, { timeZone: NH, now: NOW, mint });
+  if (typeof on === 'string') throw new Error(on);
+  return seedFromTrack(on.post, on.reportId, track.activityId, track.plan, track.lake);
 };
 /** The Post two files make: the first on the Report they were given to, the second on its own. */
 const TWO_FILES = landed(
-  landed(GPX_POST, { reportId: 'first', makes: false }, gpxTrack('a1', 5, 'Mascoma Lake'), NH, NOW),
-  { reportId: 'second', makes: true },
+  landed(GPX_POST, gpxTrack('a1', 5, 'Mascoma Lake')),
   gpxTrack('a2', 1, 'Lake Sunapee'),
-  NH,
-  NOW,
 );
+/** A report on Mascoma, and a track for Sunapee dropped on it. */
+const ON_SUNAPEE = gpxTrack('a2', 1, 'Lake Sunapee');
+const OTHER_LAKE = landed(
+  openPostSheet(
+    'body',
+    { waterBodyId: 'Mascoma Lake', bodyName: 'Mascoma Lake' },
+    NOW,
+    () => 'first',
+  ),
+  ON_SUNAPEE,
+);
+const OTHER_LAKE_WORDS = ownReportWords({ misfit: 'lake', ...ON_SUNAPEE }, NH);
 
 /** The sheet's top over what's under it, with the app's dock at its foot. */
 function GpxSheet({
   post,
-  refusals = [],
+  toasts = [],
   children,
 }: {
   post: PostSheet;
-  refusals?: ToastOptions[];
+  toasts?: ToastOptions[];
   children: ReactNode;
 }) {
   const [active, setActive] = useState(post.reports[0]?.id ?? '');
   const [manager] = useState(createToastManager);
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const [said] = useState(refusals);
+  const [said] = useState(toasts);
   useEffect(() => {
-    if (frame !== null) for (const refusal of said) toast(refusal, manager);
+    if (frame !== null) for (const what of said) toast(what, manager);
   }, [frame, manager, said]);
   return (
     <SheetSlotsProvider value={{ anotherReport: (p) => <AnotherReport {...p} /> }}>
@@ -917,7 +1061,7 @@ export const GpxRefused: Story = {
   render: () => (
     <SkaterPair height="46rem" columns="one">
       {() => (
-        <GpxSheet post={GPX_POST} refusals={[{ title: FUTURE_REPORT_MESSAGE, tone: 'bad' }]}>
+        <GpxSheet post={GPX_POST} toasts={[{ title: FUTURE_REPORT_MESSAGE, tone: 'bad' }]}>
           {gpxCards}
         </GpxSheet>
       )}
@@ -943,7 +1087,7 @@ export const GpxRefusedNamed: Story = {
       {() => (
         <GpxSheet
           post={GPX_POST}
-          refusals={['morning.gpx', LONG_NAME].map((name) => ({
+          toasts={['morning.gpx', LONG_NAME].map((name) => ({
             title: `${name}: ${FUTURE_REPORT_MESSAGE}`,
             tone: 'bad',
             timeout: 0,
@@ -985,6 +1129,67 @@ export const TwoGpxFiles: Story = {
     }
   },
 };
+
+/** A track for another lake than the report's: a report of its own, and a toast that says so. */
+export const GpxForAnotherLake: Story = {
+  render: () => (
+    <SkaterPair height="18rem" columns="one">
+      {() => (
+        <GpxSheet post={OTHER_LAKE} toasts={[{ title: OTHER_LAKE_WORDS }]}>
+          <Question />
+        </GpxSheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const tab = (name: RegExp) => within(quad).getByRole('tab', { name });
+      await expect(tab(/Mascoma Lake/)).toHaveAttribute('aria-selected', 'true');
+      await expect(tab(/Lake Sunapee/)).toHaveAttribute('aria-selected', 'false');
+      await waitFor(() =>
+        expect(quad.querySelector('[data-slot="toast"]')).toHaveTextContent(OTHER_LAKE_WORDS),
+      );
+    }
+  },
+};
+
+/** *Post* while a file given to the Post is on its way: busy, its name kept, and *Cancel* as it was. */
+export const PostWaitsForFiles: Story = {
+  render: () => (
+    <SkaterPair height="18rem" columns="one">
+      {() => (
+        <GpxSheet post={TWO_FILES}>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <Question />
+          </div>
+          <SheetFoot
+            editing={false}
+            sharing={false}
+            sent={false}
+            posting={false}
+            waiting
+            offline={false}
+            message={null}
+            onCancel={fn()}
+            onPost={postedEarly}
+          />
+        </GpxSheet>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    postedEarly.mockClear();
+    for (const quad of pairQuads(canvasElement)) {
+      const post = within(quad).getByRole('button', { name: 'Post' });
+      await expect(post).toHaveAttribute('aria-busy', 'true');
+      await expect(post.querySelector('[data-slot="spinner"]')).toBeVisible();
+      await userEvent.click(post, { pointerEventsCheck: 0 });
+      await expect(within(quad).getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    }
+    await expect(postedEarly).not.toHaveBeenCalled();
+  },
+};
+const postedEarly = fn();
 
 function Question() {
   const [collapsed, setCollapsed] = useState(true);

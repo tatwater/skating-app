@@ -1,9 +1,11 @@
 import { type PostDraft, type PostSheet, postSheetForEdit } from '@skating/core';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { endGpxRun, type GpxRun, resetGpxRunsForTests, startGpxRun } from './gpxRuns';
 import { sheetPhotoPreview, whenSheetPhotosSettled } from './sheetPhotos';
 import {
   bindSheetOwner,
+  disarmDraft,
   forgetSheet,
   getSheet,
   getSheetAttempt,
@@ -495,7 +497,7 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
 
   it('changes the open one as an author’s change does, disarming a resend', async () => {
     const post = failedOffline();
-    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe(true);
+    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe('changed');
     expect(getSheet()?.title).toBe('Changed');
     expect(getSheetResend()).toBe('none');
   });
@@ -508,9 +510,9 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     setSheetAttempt(attemptAt(post));
     const edit = editOf();
     setSheet(edit);
-    await expect(updateDraft(post.draftId, (p) => p)).resolves.toBe(true);
+    await expect(updateDraft(post.draftId, (p) => p)).resolves.toBe('changed');
     expect(readStoredSheet(Date.now())?.sheet.title).toBe('As pressed');
-    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe(true);
+    await expect(updateDraft(post.draftId, titled('Changed'))).resolves.toBe('changed');
     expect(getSheet()).toBe(edit);
     await whenSheetPhotosSettled();
     setSheet(null);
@@ -532,7 +534,7 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     const changed = updateDraft(post.draftId, titled('Changed'));
     await restored;
     expect(getSheet()?.title).toBe('As pressed');
-    await expect(changed).resolves.toBe(true);
+    await expect(changed).resolves.toBe('changed');
     expect(getSheet()?.title).toBe('Changed');
     expect(getSheet()?.photos).toHaveLength(1);
   });
@@ -545,23 +547,23 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     const changed = updateDraft(post.draftId, titled('Changed'));
     answer({ kind: 'refused', message: 'No.', draft: attemptAt(post) });
     await first;
-    await expect(changed).resolves.toBe(true);
+    await expect(changed).resolves.toBe('changed');
     expect(getSheet()?.title).toBe('Changed');
     const second = sent();
     const update = vi.fn(titled('Never'));
     const late = updateDraft(post.draftId, update);
     answer(POSTED);
     await second;
-    await expect(late).resolves.toBe(false);
+    await expect(late).resolves.toBe('gone');
     expect(update).not.toHaveBeenCalled();
   });
 
   it('refuses one that went out and may be live, open or stored', async () => {
     const post = failedOffline();
     setSheetAttempt(attemptAt(post, { status: 'creating' }));
-    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe('gone');
     setSheet(editOf());
-    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe('gone');
     expect(readStoredSheet(Date.now())?.sheet.title).toBe('As pressed');
   });
 
@@ -571,16 +573,16 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceededError');
     });
-    await expect(updateDraft(post.draftId, titled('No room'))).resolves.toBe(false);
+    await expect(updateDraft(post.draftId, titled('No room'))).resolves.toBe('unsaved');
     write.mockRestore();
     const record = JSON.parse(window.localStorage.getItem(KEY) as string);
     window.localStorage.setItem(
       KEY,
       JSON.stringify({ ...record, sheet: { ...record.sheet, reports: [null] } }),
     );
-    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe('gone');
     window.localStorage.removeItem(KEY);
-    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe(false);
+    await expect(updateDraft(post.draftId, titled('No'))).resolves.toBe('gone');
 
     const other = failedOffline();
     let answer: (o: SheetSendOutcome) => void = () => {};
@@ -589,6 +591,76 @@ describe('a change for a draft that may not be the open sheet (`updateDraft`)', 
     bindSheetOwner('user_b');
     answer({ kind: 'refused', message: 'No.', draft: attemptAt(other) });
     await sending;
-    await expect(late).resolves.toBe(false);
+    await expect(late).resolves.toBe('gone');
+  });
+});
+
+describe('files given to a Post owed a resend', () => {
+  it('come first: one that’s refused leaves the resend to go, one that lands leaves Post to the author', async () => {
+    resetGpxRunsForTests();
+    const post = failedOffline();
+    const give = (name: string) =>
+      startGpxRun(post.draftId, post.reports[0]?.id as string, new File([''], name)) as GpxRun;
+    const landing = give('a.gpx');
+    const held = resendSheet(landed);
+    expect(getSheetResend()).toBe('waiting');
+    await updateDraft(post.draftId, (p) => ({ ...p, title: 'With its track' }));
+    endGpxRun(landing);
+    await expect(held).resolves.toEqual({ kind: 'skipped' });
+
+    const again = failedOffline();
+    const run = startGpxRun(again.draftId, 'r', new File([''], 'd.gpx')) as GpxRun;
+    const other = startGpxRun(again.draftId, 'r', new File([''], 'e.gpx')) as GpxRun;
+    const going = resendSheet(landed);
+    endGpxRun(run);
+    await Promise.resolve();
+    expect(landed).not.toHaveBeenCalled();
+    endGpxRun(other);
+    await expect(going).resolves.toMatchObject({ kind: 'posted' });
+    expect(landed).toHaveBeenCalledTimes(1);
+  });
+
+  it('one to be given again takes the resend back, wherever the draft is, but never a sent Post’s', async () => {
+    const post = failedOffline();
+    await disarmDraft(post.draftId);
+    expect(getSheetResend()).toBe('none');
+    expect(getSheet()).toEqual(post);
+
+    // In the stored record, under an edit.
+    const under = failedOffline();
+    setSheet(
+      postSheetForEdit(
+        { reportId: 'rep', waterBodyId: 'morey', skateEndTime: 1, photoIds: [] },
+        null,
+        Date.now(),
+        mint,
+      ),
+    );
+    expect(readStoredSheet(Date.now())?.resendArmed).toBe(true);
+    await disarmDraft(under.draftId);
+    expect(readStoredSheet(Date.now())?.resendArmed).toBe(false);
+
+    // While it's being sent: the answer would have it wait again.
+    setSheet(null);
+    const going = failedOffline();
+    let answer: (outcome: SheetSendOutcome) => void = () => {};
+    const flight = resendSheet(() => new Promise((resolve) => (answer = resolve)));
+    const disarmed = disarmDraft(going.draftId);
+    answer({ kind: 'refused', message: 'No connection.', draft: attemptAt(going) });
+    await Promise.all([flight, disarmed]);
+    expect(getSheetResend()).toBe('none');
+
+    // It may be live: only a retry finds out.
+    const sent = failedOffline();
+    setSheetAttempt(attemptAt(sent, { status: 'creating' }));
+    await disarmDraft(sent.draftId);
+    expect(getSheetResend()).toBe('waiting');
+
+    // Owed none, so nothing is written over what another tab has stored since.
+    const plain = openSheet();
+    setSheet(plain);
+    window.localStorage.setItem(KEY, 'the other tab’s');
+    await disarmDraft(plain.draftId);
+    expect(window.localStorage.getItem(KEY)).toBe('the other tab’s');
   });
 });

@@ -1416,3 +1416,10 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
   thing on the page. It still does, without scrolling to it.
 - **The example skate from another sport was already a cross-country ski** in the tests, so nothing
   there changed.
+
+**Since: a report that has its lake offers the watch's skates too** (2026-12-27, D511; the founder's "Yes!"
+when asked whether it should, as it offers *Add your GPS track*). *Add from Garmin Connect™* sits beside that
+link, on a report being written that has no track yet, and opens *Quick start*'s own list
+(`WatchSkatesList`) under the maker's tile and name. Only someone connected, with a skate that can start a
+report and isn't on this post, sees it. A skate that fits goes on that report; one that doesn't starts its own,
+from *Quick start* as well.

@@ -53,14 +53,18 @@ export function useResendOnReconnect(
   const resend = useCallback(() => {
     let sent: string | null = null;
     let liveAtAnswer = false;
-    void resendSheet(async (post, attempt) => {
-      sent = post.draftId;
-      try {
-        return await latest.current.send(post, attempt);
-      } finally {
-        liveAtAnswer = mounted.current;
-      }
-    }).then((result) => {
+    void resendSheet(
+      async (post, attempt) => {
+        sent = post.draftId;
+        try {
+          return await latest.current.send(post, attempt);
+        } finally {
+          liveAtAnswer = mounted.current;
+        }
+      },
+      // Offline again by then, the way back into online sends it instead.
+      () => mounted.current && previous.current !== 'offline',
+    ).then((result) => {
       if (result.kind === 'skipped' || !liveAtAnswer) return;
       const stillOpen = result.kind === 'posted' ? result.stillOpen : getSheet()?.draftId === sent;
       if (stillOpen) latest.current.onResult(result);

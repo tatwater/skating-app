@@ -14828,20 +14828,45 @@ to lakes is a hydrography question this does not ask. Holes in a zone's shape ar
 **Decided (2026-12-27, the founder's ruling):** "if a user uploads two GPX files it should kick off two
 separate lake reports in the same post", and of a refused file, "Just the toast."
 
-- **The first track goes on the report it was given to**; a file that isn't a track doesn't count. Each one
-  past it, chosen or dropped with it or given while it's being read, starts another report in the same post.
-  The same skate given twice to one report is added once.
-- **That report is made once its file is in**, so a refused file leaves no empty one behind. A post that
-  can't take another report refuses the file before it's sent.
+- **An accepted track finds its report.** It goes on the report it was given to when it fits there: one with
+  no track yet, whose lake and day, where the author has answered them, are the track's, and whose start, if
+  that's all they've said of the time, is before the track's end. When it doesn't fit, it starts another
+  report in the same post, and the one it was given to doesn't change.
+- **A report nobody has begun is used before a new one is made**, and a new one is made only for a track the
+  server took. A refused file neither makes a report nor takes one: the next accepted track goes on the blank
+  report it was given to.
+- **The author stays where they are**, and one toast says a track has its own report, naming its lake. Several
+  given together share a sentence.
 - **A track lands on its report wherever the author is by then.** If the report or the post has gone, a toast
   says so.
-- **A refusal is a toast and nothing else**, on the web. With other files being read beside it, the toast
-  starts with the file's name and stays until it's dismissed.
+- **A refusal is a toast and nothing else**, on the web: a file that isn't a track, the server's refusal, a
+  post with no room, a track already on the post. With other files being read beside it, the toast starts with
+  the file's name and stays until it's dismissed.
+- **Post waits for files.** It's busy while any file given to the post is on its way, and an automatic resend
+  waits too, and doesn't go when a file only has to be given again. A file is refused after 30 seconds of being
+  read, or 60 of being sent, in which none of those given with it got through.
+- **A watch skate started on a report finds its report by the same rule**, and one can be: beside *Add your
+  GPS track*, a report that has its lake and no track offers the same list *Quick start* does, to someone
+  connected with a skate there to add. Nobody else sees anything there.
+
+**Amended (2026-12-27, the founder's ruling).** As first built, a track on another lake or day than its report's
+was refused, a file for a report that had a track replaced it, a refused first file left its report blank
+beside the new one, and Post could go without a file still being read. The founder agreed that a file for a
+report with a finished track starts another. Of refused files: "If the server refuses a file, that file should
+not create a new report tab at all; only accepted files should make new report tabs, if it doesn't match the
+current report (or if no report draft exists yet, it should kick off the first/default report)". Of Post: "the
+submit button should show a loading state while files are uploading". And asked whether a report that already
+has its lake should offer the person's waiting watch activities by the same rule: "Yes!" The bullets above are
+the rule as it now stands.
 
 **Why:** two files used to run into one report, and their results could mix; a file answered after the author
-moved on was lost without a word.
+moved on was lost without a word; and a track refused for its lake was one the server had already taken in.
 
-**Cost:** nothing shows a further file while it's read, only its report once it's in. The order files are given
-in decides which gets the first report, even when another would have fit it better.
+**Cost:** nothing shows a further file while it's read but the busy button. The first accepted track that fits
+the report they were given to gets it, even when a later one would have fit better, and a track that doesn't fit
+starts its own report rather than looking for another already begun on its lake. Each file the network holds
+up can hold Post for up to a minute and a half, and the files given after it to the same report as well. A
+track the server answers for after its minute stays among the author's activities, on no report until the file
+is given again.
 
 **Related:** D239, D268, D478, [`phase-B03`](./phases/B03-skater-web.md) §8.9.
