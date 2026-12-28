@@ -2,9 +2,11 @@ import type { ChordResult, LatLng, SubAreaMouth } from '@skating/core';
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -30,6 +32,8 @@ import type { BBoxLike } from '@/lib/mapSurface';
  *   that drags shows the grab hand only under the pointer.
  * - **Esc leaves the tool** (`onExit`), unless something else already took the key (a dialog, an
  *   open menu) or it was pressed in a field — the same call as the mode bar's Esc cap.
+ * - **A pasted coordinate takes the camera to it** (`useMapReach().jumpTo`): the claim's `focus` is
+ *   for a session's start, and a paste comes in the middle of one.
  */
 
 export type MapToolEngine =
@@ -98,10 +102,16 @@ export interface MapToolClaim {
    */
   draft?: GeoJSON.Geometry | null;
   /** Where to take the camera when the session starts: a point, or a box to frame. */
-  focus?: { point: LatLng } | { bbox: BBoxLike } | null;
+  focus?:
+    | { point: LatLng /** No further out than this. */; zoom?: number }
+    | { bbox: BBoxLike }
+    | null;
   /** Leave the tool (Esc, or the mode bar's cap). */
   onExit: () => void;
 }
+
+/** Close enough to see what a spot is beside: a pasted coordinate, or a lot about to be moved. */
+export const JUMP_ZOOM = 15.5;
 
 /** Where a typed Esc belongs to the field, not the map's tool. */
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
@@ -109,9 +119,43 @@ const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditabl
 const ClaimContext = createContext<MapToolClaim | null>(null);
 const SetClaimContext = createContext<((claim: MapToolClaim | null) => void) | null>(null);
 
+/** A place to take the camera: a new `n` goes there again, even to the same point. */
+export interface MapJump {
+  point: LatLng;
+  n: number;
+  /** The map went there: the jump is spent, so no later map (another body's) goes there too. */
+  taken: () => void;
+}
+
+/** What a tab may ask of the map beside its tool: how far the body runs, and to look somewhere. */
+export interface MapReach {
+  /** The body's bounds; `null` while they are being read, or with no console around. */
+  bbox: BBoxLike | null;
+  jumpTo: (point: LatLng) => void;
+}
+
+const NO_REACH: MapReach = { bbox: null, jumpTo: () => {} };
+const ReachContext = createContext<MapReach>(NO_REACH);
+const JumpContext = createContext<MapJump | null>(null);
+
 /** Held once, by the console's frame, around both the inspector and the map. */
-export function MapToolProvider({ children }: { children: ReactNode }) {
+export function MapToolProvider({
+  bbox = null,
+  children,
+}: {
+  /** The body's bounds, once read: what a pasted coordinate's distance is measured from. */
+  bbox?: BBoxLike | null;
+  children: ReactNode;
+}) {
   const [claim, setClaim] = useState<MapToolClaim | null>(null);
+  const [jump, setJump] = useState<MapJump | null>(null);
+  const jumps = useRef(0);
+  const jumpTo = useCallback((point: LatLng) => {
+    jumps.current += 1;
+    const n = jumps.current;
+    setJump({ point, n, taken: () => setJump((last) => (last?.n === n ? null : last)) });
+  }, []);
+  const reach = useMemo(() => ({ bbox, jumpTo }), [bbox, jumpTo]);
   const exit = useRef<(() => void) | null>(null);
   exit.current = claim?.onExit ?? null;
   const held = claim !== null;
@@ -130,7 +174,11 @@ export function MapToolProvider({ children }: { children: ReactNode }) {
   }, [held]);
   return (
     <SetClaimContext.Provider value={setClaim}>
-      <ClaimContext.Provider value={claim}>{children}</ClaimContext.Provider>
+      <ClaimContext.Provider value={claim}>
+        <ReachContext.Provider value={reach}>
+          <JumpContext.Provider value={jump}>{children}</JumpContext.Provider>
+        </ReachContext.Provider>
+      </ClaimContext.Provider>
     </SetClaimContext.Provider>
   );
 }
@@ -138,6 +186,16 @@ export function MapToolProvider({ children }: { children: ReactNode }) {
 /** What the map draws with now, if anything. */
 export function useMapToolClaim(): MapToolClaim | null {
   return useContext(ClaimContext);
+}
+
+/** The body's bounds and the camera, for a tab. Outside a console the camera goes nowhere. */
+export function useMapReach(): MapReach {
+  return useContext(ReachContext);
+}
+
+/** Where a tab last asked the map to look, for the map to go to once. */
+export function useMapJump(): MapJump | null {
+  return useContext(JumpContext);
 }
 
 /**

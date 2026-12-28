@@ -112,6 +112,7 @@ export function useBodyMapCanvas({
   drawn,
   padding = FIT_PADDING,
   reach: reachBox = null,
+  stretch = null,
   aerial: aerialSwitch = false,
   maxZoom = MAX_ZOOM,
 }: {
@@ -127,6 +128,11 @@ export function useBodyMapCanvas({
    * Without one, the fence is the frame's.
    */
   reach?: BBoxLike | null;
+  /**
+   * A wider reach that comes while the map is up (a tool's point past the fence). Unlike `reach` it
+   * never re-creates the map: the fence and the floor move on the live one, the camera staying put.
+   */
+  stretch?: BBoxLike | null;
   /**
    * The summer aerial (`consoleAerial`) under the console's lines, while on — where the deployment
    * has an archive; with none it is never drawn, whatever the switch says.
@@ -161,8 +167,8 @@ export function useBodyMapCanvas({
   bboxRef.current = bbox;
   const paddingRef = useRef(padding);
   paddingRef.current = padding;
-  const reachRef = useRef(reachBox);
-  reachRef.current = reachBox;
+  const reachRef = useRef(stretch ?? reachBox);
+  reachRef.current = stretch ?? reachBox;
   const maxZoomRef = useRef(maxZoom);
   maxZoomRef.current = maxZoom;
   // The operator's camera as the live map last settled it in a real box, and the one a re-created
@@ -245,6 +251,12 @@ export function useBodyMapCanvas({
       map.off('moveend', settle);
     };
   }, [liveMap]);
+
+  // The fence stretched under the live map, before a tool's effects fly the camera into it.
+  useEffect(() => {
+    const map = liveMap();
+    if (map && stretch !== null) frameRef.current(map);
+  }, [stretch, liveMap]);
 
   // The scene's data, on the live map only.
   useEffect(() => {

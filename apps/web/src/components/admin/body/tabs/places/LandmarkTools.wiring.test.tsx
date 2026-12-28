@@ -91,6 +91,7 @@ import type { LatLng } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
 import { KeysProvider } from '@/lib/keys';
+import { formatLatLng } from '@/lib/latLngText';
 import { BodyConsoleRoute } from '../../frame/BodyConsoleRoute';
 import {
   MASCOMA_BAY_PROVENANCE,
@@ -211,7 +212,15 @@ describe('dropping a landmark', () => {
     pick(SPOT);
     // The point as it stands rides the claim, so a map re-created mid-task puts it back.
     expect(claim().engine).toMatchObject({ kind: 'point', point: SPOT });
-    expect(within(card()).getByText('43.6454, −72.1669')).toBeVisible();
+    const at = within(card()).getByRole('textbox', { name: 'Coordinates' });
+    expect(at).toHaveValue(formatLatLng(SPOT));
+    // Coordinates pasted from another map put it there, and the map's mark with it.
+    const pasted = { lat: 43.64101, lng: -72.15202 };
+    await user.click(at);
+    await user.paste('43.64101, -72.15202');
+    expect(claim().engine).toMatchObject({ kind: 'point', point: pasted });
+    pick(SPOT);
+    expect(at).toHaveValue(formatLatLng(SPOT));
     await user.click(add);
     await waitFor(() => expect(sent(api.landmarks.create)).toHaveLength(1));
     expect(sent(api.landmarks.create)[0]?.args).toEqual({

@@ -1,7 +1,9 @@
+import type { LatLng } from '@skating/core';
 import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -11,6 +13,7 @@ import {
 } from 'react';
 import { graticuleLayout, type Rect } from '@/components/kit/graticule';
 import {
+  MapCoordinates,
   MapDock,
   MapHoverPlate,
   MapLayerRack,
@@ -24,6 +27,7 @@ import { MapGraticule } from '@/components/kit/map-graticule';
 import { MARK_BOX } from '@/components/kit/map-marks';
 import { Plate } from '@/components/kit/plate';
 import { SwitchRow } from '@/components/kit/switch';
+import { formatLatLng } from '@/lib/latLngText';
 import type { MapSurface } from '@/lib/mapSurface';
 import { cn } from '@/lib/utils';
 import { formatDistance } from '../tabs/places/placesModel';
@@ -53,6 +57,9 @@ import { mapInkStyle } from './mapInks';
  * - **The graticule's labels keep clear of the chrome**: the rack, the dock and anything marked
  *   `data-map-ui` are measured as keep-outs, and the longitude row runs the map's full width over
  *   the key (Review 13 #5).
+ * - **The pointer's latitude and longitude** (`coordinates`, the console's) stand over the scale: in
+ *   the corner, never beside the pointer, where they would cover the shore being aimed at. While a
+ *   put-in is placed they are the spot on the shore its dot would take.
  * - **An embed goes without the rack** (`rack={false}`, the Inbox's): no switches at all, and the
  *   `plate` slot (a legend, a caption) takes the rack's corner; beside a rack, a plate goes top right.
  * - **The summer aerial** (`consoleAerial`) is the rack's last row (`aerial`): not a scene's layer
@@ -189,7 +196,11 @@ export interface BodyMapPaneProps {
      * cover the drag handle the tool draws under it. Their hover plates wait until it's put away.
      */
     takesPointer?: boolean;
+    /** Where a click at a point would put the tool's mark, when it isn't just there (a snap). */
+    landsAt?: (p: LatLng) => LatLng;
   } | null;
+  /** Show the pointer's latitude and longitude over the scale (the console's map; not an embed's). */
+  coordinates?: boolean;
   /**
    * The marks the open tab opens something from (Access's lots, whose card opens from the mark):
    * those whose id starts with `prefix` are buttons named `label` and the mark's name, answering a
@@ -221,6 +232,7 @@ export function BodyMapPane({
   aerialLoad = null,
   aerialScale = AERIAL_SCALE,
   tool = null,
+  coordinates = false,
   picks,
   className,
 }: BodyMapPaneProps) {
@@ -427,10 +439,20 @@ export function BodyMapPane({
           <AerialCredit place="dock" credit={credit} state={aerialLoad} />
         )}
         {surface !== null && (
-          <Scale
-            mpp={metersPerPixel(surface.center.lat, surface.zoom)}
-            over={overAerial ? aerialScale : null}
-          />
+          <div className="flex shrink-0 flex-col items-end gap-(--space-2)">
+            {coordinates && (
+              <PointerCoordinates
+                pane={paneRef}
+                surface={surface}
+                landsAt={tool?.landsAt}
+                overAerial={overAerial}
+              />
+            )}
+            <Scale
+              mpp={metersPerPixel(surface.center.lat, surface.zoom)}
+              over={overAerial ? aerialScale : null}
+            />
+          </div>
         )}
         <MapZoom onZoomIn={onZoomIn} onZoomOut={onZoomOut} atMin={atMinZoom} atMax={atMaxZoom} />
       </MapDock>
@@ -481,6 +503,54 @@ function Scale({ mpp, over }: { mpp: number; over: 'halo' | 'plate' | null }) {
     >
       <MapScaleBar dress="tucked" metersPerPixel={mpp} format={formatDistance} />
     </Plate>
+  );
+}
+
+/**
+ * The pointer's latitude and longitude, following it over the map (and its marks); nothing while it
+ * is off the map or over the chrome. Its own component, so a moving pointer redraws only this line.
+ */
+function PointerCoordinates({
+  pane,
+  surface,
+  landsAt,
+  overAerial,
+}: {
+  pane: RefObject<HTMLDivElement | null>;
+  surface: MapSurface;
+  landsAt: ((p: LatLng) => LatLng) | undefined;
+  overAerial: boolean;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const move = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest(KEEPOUT_SELECTOR)) {
+        setAt(null);
+        return;
+      }
+      const box = el.getBoundingClientRect();
+      setAt({ x: e.clientX - box.left, y: e.clientY - box.top });
+    };
+    const leave = () => setAt(null);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerleave', leave);
+    return () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerleave', leave);
+    };
+  }, [pane]);
+  // Read from the surface as it is now, so the numbers keep up with a map moving under the pointer.
+  const point = at === null ? null : surface.unproject(at);
+  const said = point === null ? null : formatLatLng(landsAt ? landsAt(point) : point);
+  return (
+    <MapCoordinates
+      dress={overAerial ? 'halo' : 'bare'}
+      style={overAerial ? mapInkStyle(true) : undefined}
+    >
+      {said?.replace(/-/g, '−')}
+    </MapCoordinates>
   );
 }
 

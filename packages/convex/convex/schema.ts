@@ -6208,6 +6208,11 @@ export default defineSchema({
     /** OSM `fee` where tagged. Tri-state by omission: absent means nobody said, not "free". */
     fee: v.optional(v.boolean()),
     externalId: v.optional(v.string()), // `way/123` — idempotent re-import key
+    /**
+     * When a staffer last moved an imported lot (the lot card's *Move*). The catalog's walks start
+     * from where it was, so an import leaves the walks from a moved lot alone.
+     */
+    movedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id('profiles')),
     createdAt: v.number(),
     /**

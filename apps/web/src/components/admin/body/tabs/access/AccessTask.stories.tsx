@@ -5,8 +5,9 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { must } from '@/components/kit/storyKit';
 import { ThemePair } from '../../../../../../.storybook/theme';
 import { AccessTask } from './AccessTask';
-import { startLink, startLot, startPutIn, withPick } from './accessDraft';
+import { startLink, startLot, startMove, startPutIn, withPick } from './accessDraft';
 import { MASCOMA_ACCESS } from './accessFixtures';
+import { OSM_LOT } from './lotCardFixtures';
 
 /**
  * Access's map tasks (B01-6b) at the inspector's width, dark beside light: a put-in being placed, a
@@ -33,6 +34,7 @@ const meta = {
     lots: LOTS,
     saving: false,
     onName: fn(),
+    onPoint: fn(),
     onNoParking: fn(),
     onHikeIn: fn(),
     onSave: fn(),
@@ -69,6 +71,10 @@ export const PlaceAPutIn: Story = {
     await expect(name).toHaveAttribute('maxLength', '60');
     await userEvent.type(name, 'T');
     await expect(args.onName).toHaveBeenCalledWith('T');
+    // Coordinates pasted from another map place it.
+    await userEvent.click(q.getByRole('textbox', { name: 'Coordinates' }));
+    await userEvent.paste('43.6312, -72.1571');
+    await expect(args.onPoint).toHaveBeenCalledWith({ lat: 43.6312, lng: -72.1571 });
     // The task's frame is the mode's ice, as the map's mode bar is.
     const box = must(quad(canvasElement).querySelector<HTMLElement>('[data-slot="access-task"]'));
     await expect(getComputedStyle(box).borderTopStyle).toBe('solid');
@@ -88,6 +94,22 @@ export const PlaceALot: Story = {
     await userEvent.click(q.getByPlaceholderText('Optional, as the sign says'));
     await userEvent.keyboard('{Meta>}s{/Meta}');
     await expect(args.onSave).toHaveBeenCalled();
+  },
+};
+
+/** A lot being moved, from its card: the dot starts where the lot is, and Save waits for a new spot. */
+export const MoveALot: Story = {
+  args: { draft: startMove(OSM_LOT) },
+  play: async ({ canvasElement, args }) => {
+    const q = within(quad(canvasElement));
+    await expect(q.getByText(/^Move a lot/)).toBeVisible();
+    await expect(q.getByText(/walks are measured again once it saves/)).toBeVisible();
+    await expect(q.getByRole('textbox', { name: 'Coordinates' })).toHaveValue(
+      '43.63073, -72.15730',
+    );
+    await expect(q.getByRole('button', { name: /Save/ })).toBeDisabled();
+    await userEvent.click(q.getByRole('button', { name: 'Discard' }));
+    await expect(args.onDiscard).toHaveBeenCalled();
   },
 };
 

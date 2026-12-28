@@ -25,6 +25,7 @@ const meta = {
     onBack: fn(),
     onSave: fn(async () => true),
     onRemove: fn(async () => true),
+    onMove: fn(),
   },
   render: (args) => (
     <InspectorFrame>
@@ -46,6 +47,19 @@ export const Edit: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Trail' }));
     await userEvent.click(c.getByRole('button', { name: /Save/ }));
     await expect(args.onSave).toHaveBeenCalled();
+  },
+};
+
+/** Where it is, and *Move*, which hands the lot to the map; it rests while other changes wait. */
+export const Move: Story = {
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    await expect(c.getByText('43.63073, -72.15730')).toBeVisible();
+    await userEvent.click(c.getByRole('button', { name: 'Move' }));
+    await expect(args.onMove).toHaveBeenCalledWith(OSM_LOT);
+    await userEvent.click(c.getByRole('button', { name: 'Trail' }));
+    await expect(c.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await expect(c.getByText(LOT_WORDS.moveFirst)).toBeVisible();
   },
 };
 
@@ -98,7 +112,7 @@ export const Remove: Story = {
 
 /** A viewer who can't edit access: the same card, read-only. */
 export const ReadOnly: Story = {
-  args: { onSave: undefined, onRemove: undefined },
+  args: { onSave: undefined, onRemove: undefined, onMove: undefined },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByText('A lot')).toBeVisible();

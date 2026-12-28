@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { freezeUpLaneIds } from '@/components/useFreezeUpFrame';
 import { type BBoxLike, fitCamera, type Padding } from '@/lib/mapSurface';
 import { MASCOMA_BOUNDS, MASCOMA_SCENE } from '../frame/bodyFixtures';
-import { floorZoom, ZOOM_OUT_ROOM } from './bodyMapFraming';
+import { fenceOf, floorZoom, ZOOM_OUT_ROOM } from './bodyMapFraming';
 import { adminToken } from './bodyMapPalette';
 import { DEFAULT_LAYERS, type DrawnScene, drawScene } from './bodyScene';
 import { AERIAL_PAINT } from './consoleAerial';
@@ -125,7 +125,10 @@ class FakeMap {
     this.maxZoom = z;
   }
   /** The fence widened to hold the framed view: `bodyMapFraming.test.ts` lands the camera on it. */
-  setMaxBounds() {}
+  fence: unknown = null;
+  setMaxBounds(fence: unknown) {
+    this.fence = fence;
+  }
   getMinZoom() {
     return this.minZoom;
   }
@@ -236,6 +239,7 @@ function Harness({
   raster = null,
   padding,
   reach,
+  stretch,
   aerial,
   maxZoom,
 }: {
@@ -244,11 +248,21 @@ function Harness({
   raster?: DrawnScene['raster'];
   padding?: Padding;
   reach?: BBoxLike | null;
+  stretch?: BBoxLike | null;
   aerial?: boolean;
   maxZoom?: number;
 }) {
   const drawn = useMemo(() => ({ ...drawScene(MASCOMA_SCENE, DEFAULT_LAYERS), raster }), [raster]);
-  const canvas = useBodyMapCanvas({ bbox, mode, drawn, padding, reach, aerial, maxZoom });
+  const canvas = useBodyMapCanvas({
+    bbox,
+    mode,
+    drawn,
+    padding,
+    reach,
+    stretch,
+    aerial,
+    maxZoom,
+  });
   return (
     <div
       data-testid="zoom"
@@ -356,6 +370,25 @@ describe('useBodyMapCanvas', () => {
     shell.live = true;
     rerender(<Harness mode="dark" bbox={pond} />);
     expect(getByTestId('zoom').textContent).toBe('live');
+  });
+
+  it('stretches the fence and the floor under the live map, the camera staying put', () => {
+    const map = shell.map as FakeMap;
+    const { rerender } = render(<Harness mode="dark" />);
+    map.loaded = true;
+    shell.onLoad?.(map);
+    shell.live = true;
+    rerender(<Harness mode="dark" />);
+    const { zoom, center, minZoom, jumps } = map;
+    const far = { ...MASCOMA_BOUNDS, maxLat: MASCOMA_BOUNDS.maxLat + 0.5 };
+    rerender(<Harness mode="dark" stretch={far} />);
+    expect(map.fence).toEqual(fenceOf(far));
+    expect(map.minZoom).toBeLessThan(minZoom);
+    expect({ zoom: map.zoom, center: map.center, jumps: map.jumps }).toEqual({
+      zoom,
+      center,
+      jumps,
+    });
   });
 
   it('keeps the operator’s own view across a theme switch, and frames a new body afresh', () => {

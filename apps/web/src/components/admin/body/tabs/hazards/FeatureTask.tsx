@@ -2,8 +2,10 @@ import {
   BODY_FEATURE_TYPE_LABELS,
   BODY_FEATURE_TYPES,
   type BodyFeatureType,
+  type LatLng,
   MAX_BODY_FEATURE_NOTE_LENGTH,
 } from '@skating/core';
+import { useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { Field, FieldLabel, Input } from '@/components/kit/input';
@@ -18,6 +20,7 @@ import {
 import { Textarea } from '@/components/kit/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/kit/toggle-group';
 import { cn } from '@/lib/utils';
+import { COORDINATES_BLOCKER, CoordinatesField } from '../CoordinatesField';
 import {
   FEATURE_SIZE_MAX_M,
   FEATURE_SIZE_MIN_M,
@@ -27,6 +30,7 @@ import {
   type FeatureWay,
   featureTaskHeading,
   featureTaskNote,
+  pointOf,
   saveBlocker,
   sizeField,
 } from './featureDraft';
@@ -36,7 +40,7 @@ import {
  * in the mode's ice as the bay task is — no board draws it, so it follows the bay task's pattern and
  * waits on the founder's look pass. Its header says what it is for (a new feature, a redraw); a new
  * feature's type and note; the way it is drawn (the segments switch the map's engine); a point's
- * radius or a line's band; the paste box; what still stands in the save's way; *Save* (⌘S) and
+ * coordinates and radius or a line's band; the paste box; what still stands in the save's way; *Save* (⌘S) and
  * *Discard* (Esc on the map).
  *
  * Props only: the tab holds the draft (`featureDraft`) and the map's claim.
@@ -48,6 +52,8 @@ export interface FeatureTaskProps {
   onType: (type: BodyFeatureType) => void;
   onNote: (note: string) => void;
   onWay: (way: FeatureWay) => void;
+  /** Coordinates pasted for a point: it goes there. */
+  onPoint: (point: LatLng) => void;
   onRadius: (radius: string) => void;
   onBand: (band: string) => void;
   onPaste: (paste: string) => void;
@@ -61,13 +67,15 @@ export function FeatureTask({
   onType,
   onNote,
   onWay,
+  onPoint,
   onRadius,
   onBand,
   onPaste,
   onSave,
   onDiscard,
 }: FeatureTaskProps) {
-  const blocker = saveBlocker(draft);
+  const [refused, setRefused] = useState(false);
+  const blocker = refused ? COORDINATES_BLOCKER : saveBlocker(draft);
   const note = featureTaskNote(draft);
   const size = sizeField(draft);
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -143,6 +151,14 @@ export function FeatureTask({
           ))}
         </ToggleGroup>
       </Field>
+      {draft.way === 'point' && (
+        <CoordinatesField
+          point={pointOf(draft)}
+          onPoint={onPoint}
+          onRefused={setRefused}
+          disabled={saving}
+        />
+      )}
       {size !== null && (
         <Field>
           <FieldLabel>

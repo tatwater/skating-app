@@ -5,6 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 // stop; the words are the caller's).
 import { formatDistance } from '../admin/body/tabs/places/placesModel';
 import {
+  MapCoordinates,
   MapDock,
   MapHoverPlate,
   MapLayerRack,
@@ -593,6 +594,26 @@ export const HoverPlateFlips: Story = {
     );
     await expect(room).not.toHaveAttribute('data-flip-x');
     await expect(room).not.toHaveAttribute('data-flip-y');
+  },
+};
+
+/**
+ * The latitude and longitude under the pointer, over the scale: with nothing to say its line keeps
+ * the same place and width, so the dock never moves; over a photograph it is ringed as the scale is.
+ */
+export const Coordinates: Story = {
+  render: () => (
+    <div className="flex flex-col items-end gap-(--space-4) p-(--space-4)">
+      <MapCoordinates />
+      <MapCoordinates>41.50222, −74.55150</MapCoordinates>
+      <MapCoordinates dress="halo">41.50222, −74.55150</MapCoordinates>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const lines = [...canvasElement.querySelectorAll('[data-slot="map-coordinates"]')];
+    const [empty, said] = lines.map((l) => l.getBoundingClientRect());
+    await expect(must(empty).width).toBeCloseTo(must(said).width, 0);
+    await expect(must(empty).height).toBeCloseTo(must(said).height, 0);
   },
 };
 

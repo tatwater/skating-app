@@ -11,7 +11,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { relinkRefusalOf } from './accessPoints';
+import { ROUTE_RETRIES, relinkRefusalOf } from './accessPoints';
 import { writeAudit } from './lib/audit';
 import { undoState } from './lib/undo';
 import { PLACEMENT_ALERTS_READ, PLACEMENT_ALERTS_UNCHECKED, placementRefusalOf } from './putIns';
@@ -792,6 +792,28 @@ describe('a linked lot’s walk is routed by ORS foot-hiking (D313)', () => {
       parkingAreaId: lotId,
       linkId: await linkIdOf(t, putInId),
     });
+    expect((await t.run((ctx) => ctx.db.get(putInId)))?.approachRouted).toBe(false);
+  });
+
+  test('a walk ORS was too busy for is asked again later, and not forever', async () => {
+    const { t, putInId, lotId } = await linked();
+    vi.stubEnv('ORS_API_KEY', 'test-key');
+    stubOrs(429, {});
+    const args = { putInId, parkingAreaId: lotId, linkId: await linkIdOf(t, putInId) };
+    const asked = () =>
+      t.run(async (ctx) =>
+        (await ctx.db.system.query('_scheduled_functions').collect()).filter((r) =>
+          r.name.includes('routeLinkedApproach'),
+        ),
+      );
+    const before = (await asked()).length;
+    const now = Date.now();
+    await t.action(internal.accessPoints.routeLinkedApproach, args);
+    const again = (await asked()).slice(before);
+    expect(again.map((r) => r.args[0])).toEqual([{ ...args, tries: 1 }]);
+    expect((again[0]?.scheduledTime ?? 0) - now).toBeGreaterThanOrEqual(60_000);
+    await t.action(internal.accessPoints.routeLinkedApproach, { ...args, tries: ROUTE_RETRIES });
+    expect(await asked()).toHaveLength(before + 1);
     expect((await t.run((ctx) => ctx.db.get(putInId)))?.approachRouted).toBe(false);
   });
 

@@ -41,6 +41,7 @@ import { Plate } from './plate';
  *   caller's formatter (`format`) — the console's one distance formatter, never a second here.
  *   Over a busy ground (a photograph) it is haloed in the map's ground; on a compact plate its
  *   label tucks inside the bracket (`dress`).
+ * - **`MapCoordinates`** — the latitude and longitude under the pointer, over the scale.
  * - **`MapHoverPlate`** — the one hover plate a board shows (the map plate ground, a `line2` edge,
  *   the kicker title, ~6 px, the words). It takes a single point, so a pane can't show two. It sits
  *   up and right of its point, and **flips only where it would overflow its pane**: to the point's
@@ -332,6 +333,33 @@ function scaleStop(mpp: number, maxPx: number): ScaleStop {
   const miles = roundDown(fits / MILE_M, 0.1);
   const meters = miles * MILE_M;
   return { meters, px: meters / mpp, unit: 'mi' };
+}
+
+type MapCoordinatesProps = ComponentProps<'div'> & {
+  /** `halo`: ringed in the map's ground, for a photograph, as the scale beside it is. */
+  dress?: 'bare' | 'halo';
+};
+
+/**
+ * The latitude and longitude under the pointer, in the scale's hand. Its line keeps its place and
+ * width with nothing to say, so the dock it stands in never moves as the pointer comes and goes. Not
+ * announced: it changes with every move of a pointer a screen reader isn't using.
+ */
+function MapCoordinates({ dress = 'bare', className, ...props }: MapCoordinatesProps) {
+  return (
+    <div
+      data-slot="map-coordinates"
+      data-dress={dress}
+      aria-hidden="true"
+      className={cn(
+        'pointer-events-none min-h-[1em] min-w-[22ch] text-right whitespace-nowrap',
+        'font-(family-name:--family-mono) text-kick leading-none font-medium text-fg2 tabular-nums',
+        dress === 'halo' && 'map-halo',
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 type MapScaleBarProps = Omit<ComponentProps<'div'>, 'children'> & {
@@ -704,6 +732,7 @@ function MapLegend({ items, className, ...props }: MapLegendProps) {
 }
 
 export {
+  MapCoordinates,
   MapDock,
   MapHoverPlate,
   type MapHoverPlateProps,

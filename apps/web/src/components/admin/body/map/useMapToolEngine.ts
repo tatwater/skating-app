@@ -1,4 +1,3 @@
-import { distanceToPolygonMeters, snapToEdge } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useRef } from 'react';
 import { type ChordDrawControl, type ChordMap, createChordDraw } from '@/lib/chordDraw';
@@ -9,7 +8,8 @@ import {
   type LineDrawControl,
   type PolygonDrawControl,
 } from '@/lib/polygonDraw';
-import type { MapToolClaim } from '../frame/mapTool';
+import { landingOf } from '../frame/landing';
+import { JUMP_ZOOM, type MapJump, type MapToolClaim } from '../frame/mapTool';
 import type { BodyMapPalette } from './bodyMapPalette';
 
 /**
@@ -55,6 +55,8 @@ export function useMapToolEngine(
   liveMap: () => maplibregl.Map | null,
   claim: MapToolClaim | null,
   palette: BodyMapPalette,
+  /** Where a tab last asked the map to look (a pasted coordinate): gone to once each. */
+  jump: MapJump | null = null,
 ): void {
   const claimRef = useRef(claim);
   claimRef.current = claim;
@@ -118,7 +120,10 @@ export function useMapToolEngine(
     const focus = claimRef.current?.focus;
     if (!focus) return;
     if ('point' in focus) {
-      map.flyTo({ center: [focus.point.lng, focus.point.lat], zoom: Math.max(map.getZoom(), 13) });
+      map.flyTo({
+        center: [focus.point.lng, focus.point.lat],
+        zoom: Math.max(map.getZoom(), focus.zoom ?? 13),
+      });
     } else {
       const b = focus.bbox;
       map.fitBounds(
@@ -130,6 +135,17 @@ export function useMapToolEngine(
       );
     }
   }, [session, liveMap]);
+
+  // A pasted coordinate, once: a map re-created later (a theme switch, another body) keeps its view.
+  useEffect(() => {
+    const map = liveMap();
+    if (!map || jump === null) return;
+    jump.taken();
+    map.flyTo({
+      center: [jump.point.lng, jump.point.lat],
+      zoom: Math.max(map.getZoom(), JUMP_ZOOM),
+    });
+  }, [jump, liveMap]);
 
   // The point engine's mark takes the lit ink, and follows it in place when the inks change under a
   // held tool (the summer aerial switched), as the draft does: the engine isn't re-attached for it.
@@ -220,18 +236,10 @@ export function useMapToolEngine(
       };
     }
     if (engine.kind === 'point') {
-      const parent = engine.snapTo;
+      const snap = landingOf(engine);
       const control = createPointDraw(map as unknown as ChordMap, {
         ...(engine.point ? { point: engine.point } : {}),
-        ...(parent
-          ? {
-              snap: (p) =>
-                engine.snapWithinM !== undefined &&
-                distanceToPolygonMeters(p, parent as never) > engine.snapWithinM
-                  ? p
-                  : snapToEdge(p, parent as never),
-            }
-          : {}),
+        ...(snap !== null ? { snap } : {}),
         color: inkRef.current,
         onPick: (p, scale) => {
           const live = claimRef.current?.engine;
@@ -294,4 +302,15 @@ export function useMapToolEngine(
     }
     return undefined;
   }, [session, kind, liveMap]);
+
+  // The task's point moved without the map (a pasted coordinate): the mark follows it, in the same
+  // drawing. A click's own pick comes back here as the point the mark is already at.
+  const engine = claim?.engine;
+  const lat = engine?.kind === 'point' ? engine.point?.lat : undefined;
+  const lng = engine?.kind === 'point' ? engine.point?.lng : undefined;
+  useEffect(() => {
+    const held = pointRef.current;
+    if (lat === undefined || lng === undefined || held === null || liveMap() !== held.map) return;
+    held.control.set({ lat, lng });
+  }, [lat, lng, liveMap]);
 }

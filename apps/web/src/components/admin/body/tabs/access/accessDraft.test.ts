@@ -9,15 +9,18 @@ import {
   needsHikeIn,
   pickedLot,
   saveBlocker,
+  savedNote,
   savedTitle,
   startLink,
   startLot,
+  startMove,
   startPutIn,
   straightMeters,
   taskHeading,
   withPick,
 } from './accessDraft';
 import { MASCOMA_ACCESS } from './accessFixtures';
+import { OFFICIAL_LOT, OSM_LOT } from './lotCardFixtures';
 
 /** Access's map tasks as data (B01-6b): each step's words, the pick, and what blocks the save. */
 
@@ -61,6 +64,29 @@ describe('placing a put-in or a lot', () => {
     expect(savedTitle(startPutIn(), LOTS)).toBe('Put-in placed');
     expect(savedTitle({ ...startLot(), name: 'Town lot' }, LOTS)).toBe('Lot placed · Town lot');
     expect(savedTitle(startLot(), LOTS)).toBe('Lot placed');
+  });
+});
+
+describe('moving a lot', () => {
+  it('starts where the lot is, and saves only once it is somewhere else', () => {
+    const d = startMove(OSM_LOT);
+    expect(d.point).toEqual(OSM_LOT.coord);
+    expect(taskHeading(d)).toBe('Move a lot · At Mascoma Lake Boat Launch and Shakoma Beach');
+    expect(saveBlocker(d)).toBe('Drag the dot to where the cars park, or click there');
+    expect(modeBarOf(d)).toMatchObject({ mode: 'Parking mode', step: 'Step 1 of 2' });
+    const moved = withPick(d, { lat: 43.6308, lng: OSM_LOT.coord.lng }, LOTS);
+    expect(saveBlocker(moved)).toBeNull();
+    expect(modeBarOf(moved).step).toBe('Step 2 of 2');
+    expect(saveBlocker(withPick(moved, OSM_LOT.coord, LOTS))).not.toBeNull();
+    expect(draftShape(moved, LOTS)).toBeNull();
+  });
+
+  it('says which lot moved, and that one from OpenStreetMap is official now', () => {
+    expect(savedTitle(startMove(OSM_LOT), LOTS)).toBe('Lot moved');
+    expect(savedTitle(startMove(OFFICIAL_LOT), LOTS)).toBe('Lot moved · Mascoma boat launch lot');
+    expect(savedNote(startMove(OSM_LOT))).toBe('It’s official now');
+    expect(savedNote(startMove(OFFICIAL_LOT))).toBeNull();
+    expect(savedNote(startLot())).toBeNull();
   });
 });
 

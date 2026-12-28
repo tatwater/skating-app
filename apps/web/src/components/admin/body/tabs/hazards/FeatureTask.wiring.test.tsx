@@ -182,6 +182,19 @@ const trace = (shape: GeoJSON.LineString | GeoJSON.Polygon) =>
 const addFeature = async (user: ReturnType<typeof userEvent.setup>) =>
   user.click(await screen.findByRole('button', { name: /Add a feature/ }));
 
+describe('coordinates pasted for a known feature’s point', () => {
+  it('place it as a click does, and are asked for only while it is a point', async () => {
+    const user = userEvent.setup();
+    render(<Mounted />);
+    await user.click(await screen.findByRole('button', { name: /Add a feature/ }));
+    await user.click(within(task()).getByRole('textbox', { name: 'Coordinates' }));
+    await user.paste('43.6385, -72.1502');
+    expect(claim().engine).toMatchObject({ kind: 'point', point: { lat: 43.6385, lng: -72.1502 } });
+    await user.click(within(task()).getByRole('button', { name: 'Line' }));
+    expect(within(task()).queryByRole('textbox', { name: 'Coordinates' })).toBeNull();
+  });
+});
+
 describe('the feature task — a new feature', () => {
   it('as a point: the map holds a point, the draft is its circle, the save sends it all', async () => {
     const user = userEvent.setup();

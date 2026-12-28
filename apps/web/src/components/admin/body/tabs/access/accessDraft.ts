@@ -1,10 +1,12 @@
 import { HIKE_IN_ASSERT_M, haversineMeters, type LatLng } from '@skating/core';
 
 import type { LotRow, PutInRow } from './accessModel';
+import { LOT_WORDS, type LotCardData, lotTitle } from './lotCardModel';
 
 /**
  * **The Access tab's map tasks** (B01-6b, D313), as data: a put-in placed (its spot snapped to the
- * shore while hovering, the server snapping it again), a lot placed (where the click is), or a lot
+ * shore while hovering, the server snapping it again), a lot placed (where the click is), a lot
+ * already on the map moved (from its card, its walks measured again once it saves), or a lot
  * linked to a put-in (a click on a lot, or *No parking*, with the hike-in assertion D144 asks for on
  * a long walk). Pure, but for the session counter that tells the map when a drawing starts over.
  */
@@ -21,6 +23,8 @@ export type LinkTarget = Pick<PutInRow, 'id' | 'name' | 'at' | 'lotId' | 'hikeIn
 export type AccessDraft =
   | { kind: 'putIn'; session: number; name: string; point: LatLng | null }
   | { kind: 'lot'; session: number; name: string; point: LatLng | null }
+  /** `lot` as its card read it when the move began: what the save is built on. */
+  | { kind: 'moveLot'; session: number; lot: LotCardData; point: LatLng }
   | {
       kind: 'link';
       session: number;
@@ -47,6 +51,12 @@ export const startLot = (): DraftOf<'lot'> => ({
   session: nextSession(),
   name: '',
   point: null,
+});
+export const startMove = (lot: LotCardData): DraftOf<'moveLot'> => ({
+  kind: 'moveLot',
+  session: nextSession(),
+  lot,
+  point: lot.coord,
 });
 export const startLink = (putIn: LinkTarget): DraftOf<'link'> => ({
   kind: 'link',
@@ -116,12 +126,19 @@ export function needsHikeIn(draft: AccessDraft, lots: readonly LotRow[]): boolea
   return m !== null && m > HIKE_IN_ASSERT_M;
 }
 
+/** Whether a lot being moved is still where it was. */
+const unmoved = (draft: DraftOf<'moveLot'>): boolean =>
+  draft.point.lat === draft.lot.coord.lat && draft.point.lng === draft.lot.coord.lng;
+
 /** What stands in the save's way, in words; `null` when it can be saved. */
 export function saveBlocker(draft: AccessDraft): string | null {
   if (draft.kind === 'putIn') {
     return draft.point === null ? 'Click the shore where people get on the ice' : null;
   }
   if (draft.kind === 'lot') return draft.point === null ? 'Click where the cars park' : null;
+  if (draft.kind === 'moveLot') {
+    return unmoved(draft) ? 'Drag the dot to where the cars park, or click there' : null;
+  }
   if (draft.choice === null) {
     return draft.misses > 0
       ? 'That click wasn’t on a lot. Click a lot, or choose No parking.'
@@ -139,6 +156,7 @@ export function saveBlocker(draft: AccessDraft): string | null {
 export function taskHeading(draft: AccessDraft): string {
   if (draft.kind === 'putIn') return 'New put-in';
   if (draft.kind === 'lot') return 'New lot';
+  if (draft.kind === 'moveLot') return `Move a lot · ${lotTitle(draft.lot)}`;
   return `Link a lot · ${draft.putIn.name}`;
 }
 
@@ -166,6 +184,19 @@ export function modeBarOf(draft: AccessDraft): { mode: string; line: string; ste
           step: 'Step 2 of 2',
         };
   }
+  if (draft.kind === 'moveLot') {
+    return unmoved(draft)
+      ? {
+          mode: 'Parking mode',
+          line: 'Drag the dot to where the cars park, or click there.',
+          step: 'Step 1 of 2',
+        }
+      : {
+          mode: 'Parking mode',
+          line: 'Drag it, or click again to move it. Then save.',
+          step: 'Step 2 of 2',
+        };
+  }
   return draft.choice === null
     ? {
         mode: 'Link mode',
@@ -187,11 +218,20 @@ export function savedTitle(draft: AccessDraft, lots: readonly LotRow[]): string 
   if (draft.kind === 'lot') {
     return draft.name.trim() ? `Lot placed · ${draft.name.trim()}` : 'Lot placed';
   }
+  if (draft.kind === 'moveLot') {
+    const name = draft.lot.name?.trim();
+    return name ? `Lot moved · ${name}` : 'Lot moved';
+  }
   if (draft.choice === 'none') return `No parking for ${draft.putIn.name}`;
   const lot = pickedLot(draft, lots);
   return lot?.name
     ? `Linked ${lot.name} to ${draft.putIn.name}`
     : `Lot linked to ${draft.putIn.name}`;
+}
+
+/** What else a save did, for its receipt: a lot from OpenStreetMap is official once moved. */
+export function savedNote(draft: AccessDraft): string | null {
+  return draft.kind === 'moveLot' && draft.lot.source !== 'official' ? LOT_WORDS.nowOfficial : null;
 }
 
 /**
