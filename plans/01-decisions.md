@@ -14900,6 +14900,8 @@ it", instead of the dedup moving it to the copy it ranks higher: "Sure".
 - **Filing from a copy that had been set aside links that very copy**, and it stands for the skate from then on.
 - **A report's track with no lake takes the lake** of a copy set aside under it once it's posted, so it's still
   drawn there.
+- **A report its author deleted holds nothing.** Its track sets no other copy aside, so the skate can be posted
+  again from one, and nobody is asked about it.
 - **A skate already posted from another copy gets no evening reminder.**
 
 **Why:** the dedup moved a report's link to the phone's own recording, or to a longer file of the same skate, so

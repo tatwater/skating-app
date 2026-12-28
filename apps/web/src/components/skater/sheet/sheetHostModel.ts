@@ -163,8 +163,10 @@ export function leaveAsks(input: {
 }): LeaveAsk {
   const { sheet, attempt, persistedAt, fileComing, sending } = input;
   if (sheet === null) return 'nothing';
-  if (sheet.mode.kind === 'edit' || persistedAt === null) return sheet.dirty ? 'lose' : 'nothing';
-  return !sending && (fileComing || sheetHasWork(sheet, attempt)) ? 'keep' : 'nothing';
+  if (sheet.mode.kind === 'edit') return sheet.dirty ? 'lose' : 'nothing';
+  if (sending) return 'nothing';
+  if (persistedAt === null) return sheet.dirty ? 'lose' : 'nothing';
+  return fileComing || sheetHasWork(sheet, attempt) ? 'keep' : 'nothing';
 }
 
 // ── Abandonment (`report_sheet_abandoned`, D240) ────────────────────────────────────────────────

@@ -16,6 +16,7 @@ import {
   forgetSheet,
   getSheet,
   isWanted,
+  keepSheet,
   readStoredSheet,
   resetSheetStoreForTests,
   restoreStoredSheet,
@@ -472,6 +473,24 @@ describe('throwing the sheet away', () => {
     expect(getSheet()).toBeNull();
     expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(post.draftId);
     expect(isWanted(post.draftId, 'user_a')).toBe(true);
+  });
+
+  it('lets go of a draft brought back from another tab’s copy', () => {
+    const post = openSheet();
+    setSheet(post);
+    throwSheetAway();
+    setSheet(post);
+    expect(isWanted(post.draftId, 'user_a')).toBe(true);
+  });
+
+  it('keeping one another tab’s draft had replaced stores its photos again', async () => {
+    const { onReport, inPool } = await storedSheetWithPhotos();
+    // What the other tab's own claim does to the store.
+    window.localStorage.clear();
+    fake.rows.clear();
+    expect(keepSheet()).toBe(true);
+    await whenSheetPhotosSettled();
+    expect([...fake.rows.keys()].sort()).toEqual([onReport.id, inPool.id].sort());
   });
 
   it('leaves the draft another tab has stored since', async () => {

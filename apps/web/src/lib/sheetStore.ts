@@ -573,12 +573,10 @@ const thrownAway = new Set<string>();
  */
 export function throwSheetAway(): void {
   const thrown = current;
-  const stored = thrown === null || holdsRecord(thrown);
   releaseAllSheetPhotos();
   releaseAllSheetTracks();
   if (thrown !== null && thrown.mode.kind !== 'edit') thrownAway.add(thrown.draftId);
   setSheet(null);
-  if (stored) clearStoredSheet();
 }
 
 /**
@@ -625,6 +623,9 @@ function holdsRecord(sheet: PostSheet): boolean {
  */
 export function keepSheet(): boolean {
   if (current !== null && readRecord()?.sheet.draftId !== current.draftId) {
+    // The other tab's claim took this draft's photos and tracks with it: claimed again too.
+    lastClaim = null;
+    lastTrackClaim = null;
     persist();
     emit();
   }
@@ -641,6 +642,8 @@ export function setSheet(
   nextAttempt: PostDraft | null = null,
   armed = false,
 ): void {
+  // Put up again, from another tab's copy say: what comes in for it is wanted again.
+  if (next !== null) thrownAway.delete(next.draftId);
   const storedStays = next === null && current !== null && !holdsRecord(current);
   current = next;
   attempt = next === null ? null : nextAttempt;

@@ -218,6 +218,7 @@ describe('leaving a sheet', () => {
 
   it('asks nothing of a Post on its way out', () => {
     expect(asks({ sending: true })).toBe('nothing');
+    expect(asks({ sending: true, persistedAt: null })).toBe('nothing');
   });
 
   it('asks whether to lose what nothing would keep', () => {

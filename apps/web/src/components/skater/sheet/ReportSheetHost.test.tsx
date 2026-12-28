@@ -1680,6 +1680,17 @@ describe('Save it for later (D503)', () => {
     );
   });
 
+  it('stores it again when another tab’s draft had taken its place', async () => {
+    const kept = told();
+    setSheet(kept);
+    renderAt('/?post=new');
+    await settled();
+    window.localStorage.clear();
+    fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
+    await waitFor(() => expect(screen.queryByTestId('sheet')).not.toBeInTheDocument());
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(kept.draftId);
+  });
+
   it('promises nothing when this browser wouldn’t keep it: the leave asks instead', async () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');

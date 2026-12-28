@@ -2233,6 +2233,56 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       expect(await w.drawn()).toEqual([watch]);
     });
 
+    test('a report its author deleted holds nothing: the recording stays theirs to post, unasked', async () => {
+      const w = await world();
+      const trimmed = await w.copy('gpx', 6);
+      const reportId = await w.post(trimmed);
+      await w.me.as.mutation(api.reports.remove, { reportId });
+      const phone = await w.copy('native', 0);
+      const watch = await w.copy('garmin', 1);
+      await w.sweep();
+      // The recording beats the watch's copy, as ever, and the deleted report's file beats neither.
+      const row = await w.get(phone);
+      expect(row).toMatchObject({ promptState: 'prompted' });
+      expect(row?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(watch)).toBeNull();
+      expect(await w.get(trimmed)).toMatchObject({ linkedReportId: reportId });
+      expect(await w.t.run((ctx) => ctx.db.query('notificationQueue').collect())).toEqual([]);
+      const again = await w.post(phone);
+      expect(await w.get(phone)).toMatchObject({ linkedReportId: again });
+      expect(await w.drawn()).toEqual([phone]);
+    });
+
+    test('posting again from a copy set aside under a deleted report’s track has it stand', async () => {
+      const w = await world();
+      const trimmed = await w.copy('gpx', 6);
+      const reportId = await w.post(trimmed);
+      const phone = await w.copy('native', 0);
+      await w.sweep();
+      expect(await w.get(phone)).toMatchObject({ supersededByActivityId: trimmed });
+      await w.me.as.mutation(api.reports.remove, { reportId });
+      await w.post(phone);
+      expect((await w.get(phone))?.supersededByActivityId).toBeUndefined();
+      expect(await w.get(trimmed)).toMatchObject({
+        supersededByActivityId: phone,
+        promptState: 'converted',
+      });
+      expect(await w.drawn()).toEqual([phone]);
+    });
+
+    test('an unplaced track on a report takes the lake of another report’s copy it stands over', async () => {
+      const w = await world();
+      const phone = await w.copy('native', 0, { waterBodyId: undefined });
+      await w.post(phone);
+      const file = await w.copy('gpx', 1);
+      await w.post(file);
+      await w.copy('strava', 3);
+      await w.sweep();
+      expect(await w.get(file)).toMatchObject({ supersededByActivityId: phone });
+      expect(await w.get(phone)).toMatchObject({ waterBodyId: w.bodyId });
+      expect(await w.drawn()).toEqual([phone]);
+    });
+
     test('two reports filed from copies one recording had beaten: the lake still draws the skate, once', async () => {
       const w = await world();
       const phone = await w.copy('native', 0);

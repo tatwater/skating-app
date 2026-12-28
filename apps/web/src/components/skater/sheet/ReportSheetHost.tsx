@@ -15,7 +15,6 @@ import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
 import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import {
-  clearStoredSheet,
   disarmResend,
   getSheet,
   getSheetAttempt,
@@ -164,9 +163,10 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   // *Save it for later* is Close with its question answered: the draft stays, and it says where. When
   // the browser wouldn't store it, the leave question asks, so nothing is promised that isn't kept.
   const saveForLater = useCallback(() => {
-    if (persistedAt !== null) toast({ title: ACCIDENT_WEB_WORDS.saved });
-    leaveTo(persistedAt !== null);
-  }, [leaveTo, persistedAt]);
+    const kept = keepSheet();
+    if (kept) toast({ title: ACCIDENT_WEB_WORDS.saved });
+    leaveTo(kept);
+  }, [leaveTo]);
 
   /** What they wrote goes, and what was still on its way to it. The sheet's address is the caller's. */
   const throwAway = useCallback(() => {
@@ -194,8 +194,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     (reportId: string) => {
       const editing = getSheet()?.mode.kind === 'edit';
       if (!editing) writeAbandonMarker(null);
-      setSheet(null);
-      if (!editing) clearStoredSheet();
+      // A Post that went out has closed itself already, and what's stored by now may be another's.
+      if (getSheet() !== null) setSheet(null);
       // Posted or saved: nothing is left to lose, whatever the last render's blocker still holds.
       void navigate({ to: '/report/$id', params: { id: reportId }, ignoreBlocker: true });
     },
@@ -287,13 +287,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     shown !== key && sheet !== null && draftIsElsewhere(door, sheet, postCreateSent(attempt));
 
   // ── The leave guard (5.31): ×, Esc, Back, Forward and any link go through it ────────────────────
-  const leaving = () =>
+  const leaving = (sending: boolean) =>
     leaveAsks({
       sheet,
       attempt,
       persistedAt,
       fileComing: sheet !== null && gpxDrafts().includes(sheet.draftId),
-      sending: getSheetResend() === 'sending',
+      sending,
     });
   const blocker = useBlocker({
     shouldBlockFn: ({ next }) => {
@@ -304,10 +304,11 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       // A door to a new report finds the draft still up, or asks about the lake itself.
       const another = nextDoor.kind === 'new' || nextDoor.kind === 'skate';
       if (another && sheet?.mode.kind === 'create') return false;
-      return leaving() !== 'nothing';
+      return leaving(getSheetResend() === 'sending') !== 'nothing';
     },
-    // A reload brings a stored draft back, so only one that isn't stored has anything to lose.
-    enableBeforeUnload: () => open && leaving() === 'lose',
+    // A reload brings a stored draft back, so only one that isn't stored has anything to lose, its
+    // Post on its way out or not.
+    enableBeforeUnload: () => open && leaving(false) === 'lose',
     // Nothing is up to leave while a draft's question is: it's as it was, whichever way they go.
     disabled: !open || waiting || question !== null,
     withResolver: true,
