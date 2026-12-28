@@ -1560,6 +1560,26 @@ describe('a lot moved', () => {
     expect(await putInOf(s, s.putIns[0])).toEqual(walked);
     expect(await load()).toContainEqual(expect.stringMatching(/kept, not unlinked/));
     expect(await putInOf(s, s.putIns[0])).toEqual(walked);
+    // The launch found on another lake than it was stored on: the kept lot serves the new one too.
+    const c = await body(s.t, 'Third Pond', 44.2);
+    await s.t.run((ctx) => ctx.db.patch(s.putIns[0], { source: 'osm', waterBodyId: c }));
+    await s.t.run(async (ctx) => {
+      const links = await ctx.db
+        .query('parkingAreaBodies')
+        .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+        .collect();
+      for (const l of links) if (l.waterBodyId === s.a) await ctx.db.delete(l._id);
+    });
+    await load();
+    expect((await putInOf(s, s.putIns[0]))?.waterBodyId).toBe(s.a);
+    expect(
+      await s.t.run((ctx) =>
+        ctx.db
+          .query('parkingAreaBodies')
+          .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', s.lotId))
+          .collect(),
+      ),
+    ).toContainEqual(expect.objectContaining({ waterBodyId: s.a, inferred: true }));
   });
 
   test('takes a body out in the same edit: its put-ins come off, the rest are measured again', async () => {

@@ -728,10 +728,13 @@ export const matchAndImportPutIns = internalMutation({
         walksFrom !== null &&
         walksFrom.movedAt !== undefined &&
         walksFrom.status === 'visible' &&
-        walksFrom.externalId !== parkingExternalId
+        walksFrom.externalId !== parkingExternalId &&
+        (await lotLinkHold(ctx, walksFrom._id, { waterBodyId })) === null
       ) {
         parkingAreaId = walksFrom._id;
         movedLot = walksFrom;
+        // The launch may be on another body than it was: the lot serves that one too, as below.
+        await linkParkingToBody(ctx, walksFrom._id, waterBodyId, true);
         notes.push({
           key: candidate.externalId,
           reason: `a moderator moved the lot it walks from — kept, not ${parkingExternalId ? `linked to ${parkingExternalId}` : 'unlinked'}`,
