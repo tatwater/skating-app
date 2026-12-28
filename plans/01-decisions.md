@@ -14884,7 +14884,8 @@ mid-lake and had no way to put it on land.
   back where it was.
 - **An import leaves a moved lot's walks alone.** It measures from OpenStreetMap's spot, so a lot moved by
   hand is marked (`movedAt`), and a new launch paired with it is measured from where the lot stands, or
-  left unlinked and named when that is past the hike-in line. The bodies it is guessed to serve are looked
+  left unlinked and named when that is past the hike-in line. A launch already walking from it
+  stays on it, whichever lot the import would pair it with now. The bodies it is guessed to serve are looked
   for around where it stands too.
 
 **Why:** a walk is a distance from one place to another. Kept through a move, it would send someone along a

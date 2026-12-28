@@ -721,7 +721,22 @@ export const matchAndImportPutIns = internalMutation({
       // guessed link to the launch's body are left as the staffer left them.
       let pairingHeld = false;
       const parkingExternalId = candidate.parkingExternalId;
-      if (parkingExternalId) {
+      // The lot this launch walks from already, when a staffer moved it: the loader pairs from where
+      // OpenStreetMap draws the lots, so its own pick (another lot, or none) doesn't take this one off.
+      const walksFrom = existing?.parkingAreaId ? await ctx.db.get(existing.parkingAreaId) : null;
+      if (
+        walksFrom !== null &&
+        walksFrom.movedAt !== undefined &&
+        walksFrom.status === 'visible' &&
+        walksFrom.externalId !== parkingExternalId
+      ) {
+        parkingAreaId = walksFrom._id;
+        movedLot = walksFrom;
+        notes.push({
+          key: candidate.externalId,
+          reason: `a moderator moved the lot it walks from — kept, not ${parkingExternalId ? `linked to ${parkingExternalId}` : 'unlinked'}`,
+        });
+      } else if (parkingExternalId) {
         const lot = await ctx.db
           .query('parkingAreas')
           .withIndex('by_external_id', (q) => q.eq('externalId', parkingExternalId))
@@ -2704,13 +2719,14 @@ export const linkedPair = internalQuery({
  * `elevation: true`) and reads it (`parseOrsFootHikingRoute`, then `plausibleApproach`) — or `null`
  * for anything short of a routed answer: no key, a refusal (a 403 is the quota spent), a failure, a
  * body that can't be read, no path. `null` leaves the flagged straight line, never marked routed.
+ * `'busy'` is a 429, too many asked this minute: the same request can be answered later.
  */
 export async function fetchFootHikingLeg(
   from: LatLng,
   to: LatLng,
   /** Counts the request just before it is sent (B07-2: every in-app call to ORS is counted). */
   meter?: () => Promise<void>,
-): Promise<ApproachLeg | null> {
+): Promise<ApproachLeg | 'busy' | null> {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) {
     console.warn('ORS_API_KEY not set — a linked lot’s walk stays a straight line');
@@ -2725,7 +2741,7 @@ export async function fetchFootHikingLeg(
     });
     if (!res.ok) {
       console.warn(`ORS foot-hiking request failed: ${res.status}`);
-      return null;
+      return res.status === 429 ? 'busy' : null;
     }
     const leg = parseOrsFootHikingRoute((await res.json()) as OrsRouteResponse);
     if (leg === null) return null;
@@ -2748,13 +2764,25 @@ export const recordOrsDirectionsCallMutation = internalMutation({
   },
 });
 
+/** Times a walk ORS was too busy for is asked again, each a minute further out than the last. */
+export const ROUTE_RETRIES = 3;
+
 /**
- * Route a linked lot's walk (D313): read the pair, ask ORS once, store what it answered. Scheduled
- * by `setPutInAccessImpl` whenever a lot is linked — from the console, the old editor or an undo.
+ * Route a linked lot's walk (D313): read the pair, ask ORS, store what it answered. Scheduled by
+ * `setPutInAccessImpl` whenever a lot is linked — from the console, the old editor or an undo — and
+ * for each walk a moved lot measures again. One write spaces its own calls ({@link ROUTE_GAP_MS}); two
+ * at once can still pass ORS's minute together, so a walk it was too busy for waits it out and is
+ * asked again, {@link ROUTE_RETRIES} times at most, only while its link still stands.
  */
 export const routeLinkedApproach = internalAction({
-  args: { putInId: v.id('putIns'), parkingAreaId: v.id('parkingAreas'), linkId: v.string() },
-  handler: async (ctx, { putInId, parkingAreaId, linkId }) => {
+  args: {
+    putInId: v.id('putIns'),
+    parkingAreaId: v.id('parkingAreas'),
+    linkId: v.string(),
+    /** How many times ORS was too busy for it already. */
+    tries: v.optional(v.number()),
+  },
+  handler: async (ctx, { putInId, parkingAreaId, linkId, tries = 0 }): Promise<void> => {
     const pair = await ctx.runQuery(internal.accessPoints.linkedPair, {
       putInId,
       parkingAreaId,
@@ -2762,6 +2790,18 @@ export const routeLinkedApproach = internalAction({
     });
     if (pair === null) return;
     const leg = await fetchFootHikingLeg(pair.from, pair.to, () => meterOrsDirections(ctx));
+    if (leg === 'busy') {
+      if (tries >= ROUTE_RETRIES) return;
+      // Spread over a minute, so those refused together don't come back together.
+      const wait = 60_000 * (tries + 1 + Math.random());
+      await ctx.scheduler.runAfter(wait, internal.accessPoints.routeLinkedApproach, {
+        putInId,
+        parkingAreaId,
+        linkId,
+        tries: tries + 1,
+      });
+      return;
+    }
     if (leg === null) return;
     await ctx.runMutation(internal.accessPoints.storeRoutedApproach, {
       putInId,

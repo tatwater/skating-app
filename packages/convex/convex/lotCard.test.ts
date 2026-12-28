@@ -1520,6 +1520,48 @@ describe('a lot moved', () => {
     expect(launch?.approachMeters).toBeUndefined();
   });
 
+  test('an import that would pair its launch with another lot, or none, leaves it on the moved one', async () => {
+    const s = await seeded();
+    await s.t.run((ctx) =>
+      ctx.db.patch(s.putIns[0], {
+        externalId: 'node/town-beach',
+        source: 'official',
+      }),
+    );
+    await s.t.run((ctx) =>
+      ctx.db.insert('parkingAreas', {
+        coord: { lat: 44.0104, lng: -72 },
+        source: 'osm',
+        status: 'visible',
+        amenities: [],
+        externalId: 'way/lot-2',
+        createdAt: Date.now(),
+      }),
+    );
+    await move(s, NEW_SPOT);
+    const walked = await putInOf(s, s.putIns[0]);
+    const load = async (parkingExternalId?: string) => {
+      const { notes } = await s.t.mutation(internal.accessPoints.matchAndImportPutIns, {
+        putIns: [
+          {
+            externalId: 'node/town-beach',
+            point: { lat: 44.0101, lng: -72 },
+            ...(parkingExternalId !== undefined
+              ? { parkingExternalId, approachMeters: 33, approachRouted: true }
+              : {}),
+          },
+        ],
+      });
+      return notes.map((n) => n.reason);
+    };
+    expect(await load('way/lot-2')).toContainEqual(
+      expect.stringMatching(/moved the lot it walks from — kept, not linked to way\/lot-2/),
+    );
+    expect(await putInOf(s, s.putIns[0])).toEqual(walked);
+    expect(await load()).toContainEqual(expect.stringMatching(/kept, not unlinked/));
+    expect(await putInOf(s, s.putIns[0])).toEqual(walked);
+  });
+
   test('takes a body out in the same edit: its put-ins come off, the rest are measured again', async () => {
     const s = await seeded();
     const card = await s.mod.as.query(api.accessPoints.lotCard, { parkingAreaId: s.lotId });
