@@ -20,7 +20,7 @@ import {
   useGpxReading,
 } from '@/lib/gpxRuns';
 import {
-  disarmResend,
+  disarmDraft,
   getSheet,
   getSheetOwner,
   readStoredSheet,
@@ -196,10 +196,8 @@ export function GpxImport({
     // Signed out meanwhile: it's not for whoever is here now.
     const here = () => getSheetOwner() === owner;
     const refuse = (run: GpxRun, { refused, tone, again = false }: Refusal) => {
-      // Told to try it again, they'd find a Post owed a resend gone without it.
-      if (again && getSheet()?.draftId === draftId) disarmResend();
-      endGpxRun(run);
-      if (!here()) return;
+      if (!endGpxRun(run) || !here()) return;
+      if (again) void disarmDraft(draftId);
       say(
         run.named
           ? { title: `${run.file.name}: ${refused}`, tone, timeout: 0 }
@@ -299,7 +297,6 @@ export function GpxImport({
             const moved = await land(taken);
             if (moved !== null) elsewhere.push(moved);
           } catch (e) {
-            // *Post* waits on every file, so none may be left on its way.
             refuse(taken.run, unsent(e));
           }
         }
@@ -311,7 +308,11 @@ export function GpxImport({
       });
     };
     // *Post* waits on every run, so a turn leaves none behind, however it ends.
-    void inGpxTurn(reportId, () => takeTurn().finally(() => runs.forEach(endGpxRun)));
+    void inGpxTurn(reportId, () =>
+      takeTurn().catch((e) => {
+        for (const run of runs) refuse(run, unsent(e));
+      }),
+    );
   };
 
   /** Sent to the server, which resolves the lake, or refuses it in its own words. */

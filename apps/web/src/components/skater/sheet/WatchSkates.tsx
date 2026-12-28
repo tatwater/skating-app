@@ -10,7 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/kit/popove
 import { toast } from '@/components/kit/toast';
 import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
-import { getSheetOwner, updateSheet, useSheet } from '@/lib/sheetStore';
+import { disarmDraft, getSheet, getSheetOwner, updateDraft, useSheet } from '@/lib/sheetStore';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
@@ -70,9 +70,13 @@ function useWatchSkates(
   const start = async (listing: WatchSkateListing): Promise<boolean> => {
     setBusyId(listing.activityId);
     const owner = getSheetOwner();
+    const draftId = getSheet()?.draftId;
     try {
       const skate = await readSkate(convex, listing.activityId);
+      // Signed out meanwhile: it's not for whoever is here now.
+      if (draftId === undefined || getSheetOwner() !== owner) return false;
       if (skate.state === 'failed') {
+        void disarmDraft(draftId);
         toast({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
         return false;
       }
@@ -87,7 +91,8 @@ function useWatchSkates(
       const plan = skateWindow(skate);
       const said: Parameters<typeof toast>[0][] = [];
       let landed = false;
-      updateSheet((p) => {
+      // Whatever is on screen by now, as a file's track lands.
+      const took = await updateDraft(draftId, (p) => {
         const on = reportForTrack(
           p,
           reportId,
@@ -107,12 +112,16 @@ function useWatchSkates(
         landed = true;
         return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
       });
-      // The Report was taken off, or the Post is on its way: no change was taken, and nothing said why.
-      if (!landed && said.length === 0 && getSheetOwner() === owner)
-        said.push({ title: SKATE_LATE, tone: 'bad' });
+      if (took !== 'changed') landed = false;
+      if (getSheetOwner() !== owner) return false;
+      if (took === 'unsaved') {
+        void disarmDraft(draftId);
+        said.splice(0, said.length, { title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
+      }
+      // The Report was taken off, or the Post has gone: nowhere to put it, and nothing said why.
+      if (!landed && said.length === 0) said.push({ title: SKATE_LATE, tone: 'bad' });
       for (const what of said) toast(what);
-      // Stamped only once a Report holds it: a sheet that took no change (a Post on its way out
-      // refuses every edit) opened nothing.
+      // Stamped only once a Report holds it: a draft that took no change opened nothing.
       if (landed) markSkateSheetOpened(convex, skate.activityId);
       return landed;
     } finally {

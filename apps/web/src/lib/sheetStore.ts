@@ -654,6 +654,15 @@ export async function updateDraft(
   return 'changed';
 }
 
+/**
+ * Something for this draft has to be given again, so *Post* is the author's to press: a resend it's
+ * owed would go without it. A change that changes nothing, wherever the draft is by now; a sent Post
+ * takes none, so it keeps its own.
+ */
+export async function disarmDraft(draftId: string): Promise<void> {
+  await updateDraft(draftId, (post) => ({ ...post }));
+}
+
 /** `updateDraft` for the draft in the stored record: the same record, changed. */
 function updateStored(draftId: string, update: (post: PostSheet) => PostSheet): DraftChange {
   const record = readRecord();
@@ -837,8 +846,8 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
  * server that keeps failing transiently while online becomes a loop.
  *
  * Files given to the Post since come first, as they do before a pressed *Post*. A track that lands is
- * a change, so it's the author's to post by then; a Post whose files were all refused still goes,
- * if the sheet is on screen by then (`onScreen`): a resend that lands is one the author sees land.
+ * a change, so it's the author's to post by then; a Post whose files were all refused still goes
+ * (unless one has to be given again, `disarmDraft`), if the sheet is on screen by then (`onScreen`): a resend that lands is one the author sees land.
  */
 export async function resendSheet(
   send: SheetSender,

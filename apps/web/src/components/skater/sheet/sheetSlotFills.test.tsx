@@ -1226,6 +1226,21 @@ describe('one GPX file, one Report', () => {
     expect(reportsNow().find((r) => r.id === other)?.activityId).toBeUndefined();
   });
 
+  it('a fault while they’re read says so of each, and holds up nothing', async () => {
+    const server = slowServer();
+    openWith();
+    fakes.capture.mockImplementationOnce(() => {
+      throw new Error('fault');
+    });
+    give(named('a.gpx'), named('b.gpx', 200));
+    const words = "Couldn't import that track. Check your connection and try again.";
+    await waitFor(() =>
+      expect(toasts().map((t) => t.title)).toEqual([`a.gpx: ${words}`, `b.gpx: ${words}`]),
+    );
+    expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    expect(server.ingest).not.toHaveBeenCalled();
+  });
+
   it('one that can’t be put on a report for a fault of ours is refused, and holds up nothing', async () => {
     const server = slowServer();
     openWith();

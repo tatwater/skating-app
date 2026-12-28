@@ -5,6 +5,7 @@ import { endGpxRun, type GpxRun, resetGpxRunsForTests, startGpxRun } from './gpx
 import { sheetPhotoPreview, whenSheetPhotosSettled } from './sheetPhotos';
 import {
   bindSheetOwner,
+  disarmDraft,
   forgetSheet,
   getSheet,
   getSheetAttempt,
@@ -617,5 +618,42 @@ describe('files given to a Post owed a resend', () => {
     endGpxRun(other);
     await expect(going).resolves.toMatchObject({ kind: 'posted' });
     expect(landed).toHaveBeenCalledTimes(1);
+  });
+
+  it('one to be given again takes the resend back, wherever the draft is, but never a sent Post’s', async () => {
+    const post = failedOffline();
+    await disarmDraft(post.draftId);
+    expect(getSheetResend()).toBe('none');
+    expect(getSheet()).toEqual(post);
+
+    // In the stored record, under an edit.
+    const under = failedOffline();
+    setSheet(
+      postSheetForEdit(
+        { reportId: 'rep', waterBodyId: 'morey', skateEndTime: 1, photoIds: [] },
+        null,
+        Date.now(),
+        mint,
+      ),
+    );
+    expect(readStoredSheet(Date.now())?.resendArmed).toBe(true);
+    await disarmDraft(under.draftId);
+    expect(readStoredSheet(Date.now())?.resendArmed).toBe(false);
+
+    // While it's being sent: the answer would have it wait again.
+    setSheet(null);
+    const going = failedOffline();
+    let answer: (outcome: SheetSendOutcome) => void = () => {};
+    const flight = resendSheet(() => new Promise((resolve) => (answer = resolve)));
+    const disarmed = disarmDraft(going.draftId);
+    answer({ kind: 'refused', message: 'No connection.', draft: attemptAt(going) });
+    await Promise.all([flight, disarmed]);
+    expect(getSheetResend()).toBe('none');
+
+    // It may be live: only a retry finds out.
+    const sent = failedOffline();
+    setSheetAttempt(attemptAt(sent, { status: 'creating' }));
+    await disarmDraft(sent.draftId);
+    expect(getSheetResend()).toBe('waiting');
   });
 });

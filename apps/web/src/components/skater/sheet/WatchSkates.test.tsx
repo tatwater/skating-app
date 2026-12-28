@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getSheet, setSheet, useSheet } from '@/lib/sheetStore';
+import { bindSheetOwner, getSheet, restoreStoredSheet, setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
@@ -849,13 +849,45 @@ describe('WatchSkates (the slot)', () => {
     expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
   });
 
+  it('lands on its draft with an edit up by the time it’s read, and says nothing to the next person', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    let read: (skate: unknown) => void = () => {};
+    const reading = () =>
+      h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    reading();
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() =>
+      setSheet({
+        ...openPostSheet('body', { waterBodyId: 'morey' }, at(12), () => crypto.randomUUID()),
+        mode: { kind: 'edit', reportId: 'rep' },
+      }),
+    );
+    await act(async () => read(postableA1()));
+    await waitFor(() => expect(h.mutation).toHaveBeenCalledTimes(1));
+    expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
+    expect(h.toast).not.toHaveBeenCalled();
+    act(() => setSheet(null));
+    const stored = await restoreStoredSheet(Date.now());
+    expect(stored?.sheet.reports[0]?.activityId).toBe('a1');
+
+    cleanup();
+    reading();
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() => bindSheetOwner('user_2'));
+    await act(async () => read({ state: 'gone' }));
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
   it('stamps nothing when the Report took no change', async () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     const reportId = mount();
     const store = await import('@/lib/sheetStore');
-    const spy = vi.spyOn(store, 'updateSheet').mockImplementation(() => {});
+    const spy = vi.spyOn(store, 'updateDraft').mockResolvedValue('gone');
     try {
       await userEvent.click(screen.getByRole('button', { name: 'Start' }));
       await waitFor(() => expect(spy).toHaveBeenCalled());
