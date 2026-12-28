@@ -26,6 +26,7 @@ import { DayCalendar } from './DayCalendar';
 import { DraftQuestion } from './DraftQuestion';
 import { goToFirstGap } from './firstGap';
 import { HazardSheetChrome, PHONE_MODE_BAR } from './HazardSheetFrame';
+import { KeepDraftDialog } from './KeepDraftDialog';
 import { PlacingFrameView } from './PlacingFrame';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { SheetPanel } from './SheetPanel';
@@ -354,6 +355,32 @@ async function answersFit(size: [number, number], dialog: string, answers: reado
   }
   await noSideways();
 }
+
+/** Closing a new report with something in it, everything there is to say said. */
+const keepDraftStory = (size: [number, number], more = true): Story => ({
+  render: () => (
+    <KeepDraftDialog
+      open
+      sent={more}
+      pinsOut={more}
+      photosNotKept={more}
+      container={null}
+      onWrite={fn()}
+      onKeep={fn()}
+      onDiscard={fn()}
+    />
+  ),
+  play: () =>
+    answersFit(size, 'keep-draft-dialog', [
+      'keep-draft-write',
+      'keep-draft-discard',
+      'keep-draft-keep',
+    ]),
+});
+export const KeepDraft = keepDraftStory([320, 568], false);
+export const KeepDraftWithMoreToSay = keepDraftStory([320, 568]);
+export const KeepDraftOnItsSide = keepDraftStory([844, 390]);
+export const KeepDraftOnALaptop = keepDraftStory([1440, 900]);
 
 /** *New report* on another lake with one begun: long names wrap, and every answer is on the screen. */
 function draftStory(lakes: number, lake: string | null, size: [number, number]): Story {

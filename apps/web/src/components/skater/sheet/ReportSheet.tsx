@@ -9,7 +9,6 @@ import {
   isMinor,
   type PostSheet,
   postCreateSent,
-  postHasPinsOut,
   postRefusals,
   type ReportRefusal,
   reassignPool,
@@ -36,7 +35,7 @@ import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
 import { toast } from '@/components/kit/toast';
 import { INK_PRIMARY } from '@/components/skater/styles';
-import { fileSpotWithReport, hasSpotToSend, spotIsOut, withFiledSpots } from '@/lib/accidentSpot';
+import { fileSpotWithReport, hasSpotToSend, withFiledSpots } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
@@ -73,7 +72,7 @@ import { endFromPhotos, guessedEndMs } from './endGuess';
 import { goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
-import { LeaveQuestion, portalInto } from './LeaveQuestion';
+import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey } from './photoSort';
@@ -82,6 +81,7 @@ import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
 import { SHEET_COLUMN } from './sheetFrame';
+import { sheetHasWork, sheetPinsOut } from './sheetHostModel';
 import { useSheetPhone } from './sheetLayout';
 import {
   defaultFold,
@@ -428,9 +428,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   };
 
   // Open water or thin ice a failed send already put on the map stays there: the leave says so (B07).
-  const pinsOut = (attempt !== null && postHasPinsOut(attempt)) || (!editing && spotIsOut(post));
+  const pinsOut = sheetPinsOut(post, attempt);
   const onDiscard = () => {
-    if (post.dirty || sent || pinsOut) setDiscarding(true);
+    if (sheetHasWork(post, attempt)) setDiscarding(true);
     else exits.onDiscard();
   };
   const { onAsking } = exits;
@@ -787,7 +787,7 @@ export function LeaveDialog({
     >
       <p className="m-0 text-row text-fg1">
         {sent
-          ? 'This post may already be up. Check your profile before posting it again.'
+          ? SENT_LEAVE_WORDS
           : editing
             ? 'Your changes will be gone. The report stays as it was.'
             : 'What you wrote here will be gone.'}

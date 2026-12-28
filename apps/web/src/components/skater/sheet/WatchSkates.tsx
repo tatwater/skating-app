@@ -10,7 +10,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/kit/popove
 import { toast } from '@/components/kit/toast';
 import { isGpxExpected } from '@/lib/gpxRuns';
 import { useLastAnswer } from '@/lib/lastAnswer';
-import { disarmDraft, getSheet, getSheetOwner, updateDraft, useSheet } from '@/lib/sheetStore';
+import {
+  disarmDraft,
+  getSheet,
+  getSheetOwner,
+  isWanted,
+  updateDraft,
+  useSheet,
+} from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
@@ -84,8 +91,8 @@ function useWatchSkates(
         readSkate(convex, listing.activityId),
         learnSkatesOn(convex, post),
       ]);
-      // Signed out meanwhile: it's not for whoever is here now.
-      if (draftId === undefined || getSheetOwner() !== owner) return false;
+      // Thrown away meanwhile, or signed out: there's nobody to say anything to.
+      if (draftId === undefined || !isWanted(draftId, owner)) return false;
       if (skate.state === 'failed') {
         void disarmDraft(draftId);
         toast({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' });
@@ -126,7 +133,7 @@ function useWatchSkates(
         return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
       });
       if (took !== 'changed') landed = false;
-      if (getSheetOwner() !== owner) return false;
+      if (!isWanted(draftId, owner)) return false;
       if (took === 'unsaved') {
         void disarmDraft(draftId);
         said.splice(0, said.length, { title: SKATE_UNSAVED, tone: 'bad' });

@@ -36,6 +36,11 @@ export function endGpxRun(run: GpxRun): void {
   if (running.delete(run)) emit();
 }
 
+/** Every file on its way to a draft its author threw away: nothing waits on them any more. */
+export function endGpxRunsFor(draftId: string): void {
+  for (const run of [...running]) if (run.draftId === draftId) endGpxRun(run);
+}
+
 /** The file brings nothing, and will end when what its refusal set off has. */
 export function refuseGpxRun(run: GpxRun): void {
   run.refused = true;

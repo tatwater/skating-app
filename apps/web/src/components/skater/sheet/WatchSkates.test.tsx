@@ -21,6 +21,7 @@ import {
   restoreStoredSheet,
   setSheet,
   setSheetAttempt,
+  throwSheetAway,
   updateSheet,
   useSheet,
 } from '@/lib/sheetStore';
@@ -949,6 +950,25 @@ describe('WatchSkates (the slot)', () => {
     act(() => bindSheetOwner('user_2'));
     await act(async () => read({ state: 'gone' }));
     expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ready', () => postableA1()],
+    ['gone', () => ({ state: 'gone' })],
+    ['unread', () => ({ state: 'failed' })],
+  ])('says nothing, and lands nowhere, once its draft is thrown away: %s', async (_how, answer) => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    let read: (skate: unknown) => void = () => {};
+    h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    act(() => throwSheetAway());
+    await act(async () => read(answer()));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
+    expect(getSheet()).toBeNull();
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(h.mutation).not.toHaveBeenCalled();
   });
 
   it('to be started again takes an owed resend back: not read, or not kept under an edit', async () => {

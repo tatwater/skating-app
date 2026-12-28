@@ -14,10 +14,13 @@ import {
   clearStoredSheet,
   dismissSheetPhotosLost,
   forgetSheet,
+  getSheet,
+  isWanted,
   readStoredSheet,
   resetSheetStoreForTests,
   restoreStoredSheet,
   setSheet,
+  throwSheetAway,
   updateSheet,
   usePersistedAt,
   useSheet,
@@ -432,6 +435,47 @@ describe('the hooks the sheet reads', () => {
     expect(sheet.result.current).toBe(post);
     expect(attempt.result.current).toBe(failed);
     expect(persisted.result.current).not.toBeNull();
+  });
+
+  it('stop calling a draft stored once a change to it wasn’t', () => {
+    const persisted = renderHook(() => usePersistedAt());
+    act(() => setSheet(openSheet()));
+    expect(persisted.result.current).not.toBeNull();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    act(() => updateSheet((p) => ({ ...p, title: 'More words', dirty: true })));
+    expect(persisted.result.current).toBeNull();
+    write.mockRestore();
+    act(() => updateSheet((p) => ({ ...p, title: 'Fewer' })));
+    expect(persisted.result.current).not.toBeNull();
+  });
+});
+
+describe('throwing the sheet away', () => {
+  it('takes a new report from storage, photos and all, and nobody waits on it any more', async () => {
+    const { post } = await storedSheetWithPhotos();
+    expect(isWanted(post.draftId, 'user_a')).toBe(true);
+    throwSheetAway();
+    await whenSheetPhotosSettled();
+    expect(getSheet()).toBeNull();
+    expect(readStoredSheet(Date.now())).toBeNull();
+    expect(fake.rows.size).toBe(0);
+    expect(isWanted(post.draftId, 'user_a')).toBe(false);
+  });
+
+  it('leaves a new report kept for later where it is when it’s an edit that goes', async () => {
+    const { post } = await storedSheetWithPhotos();
+    const edit = { ...openSheet(), mode: { kind: 'edit' as const, reportId: 'r' }, dirty: true };
+    setSheet(edit);
+    throwSheetAway();
+    expect(getSheet()).toBeNull();
+    expect(readStoredSheet(Date.now())?.sheet.draftId).toBe(post.draftId);
+    expect(isWanted(post.draftId, 'user_a')).toBe(true);
+  });
+
+  it('wants nothing for someone who has signed out', () => {
+    expect(isWanted('d', 'user_b')).toBe(false);
   });
 });
 

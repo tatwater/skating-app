@@ -10,11 +10,10 @@ import { CellLoader } from '@/components/kit/meter';
 import { toast } from '@/components/kit/toast';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
-import { gpxDrafts, useAnyGpxOnTheWay } from '@/lib/gpxRuns';
+import { endGpxRunsFor, gpxDrafts, useAnyGpxOnTheWay } from '@/lib/gpxRuns';
 import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
 import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
-import { releaseAllSheetPhotos } from '@/lib/sheetPhotos';
 import {
   clearStoredSheet,
   disarmResend,
@@ -25,18 +24,20 @@ import {
   resendSheet,
   restoreStoredSheet,
   setSheet,
+  throwSheetAway,
   updateSheet,
   usePersistedAt,
   useSheet,
   useSheetAttempt,
   useSheetPhotosNotKept,
+  useSheetResend,
   useSheetRestoring,
 } from '@/lib/sheetStore';
-import { releaseAllSheetTracks } from '@/lib/sheetTracks';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { cn } from '@/lib/utils';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { type DraftAnswer, DraftQuestion } from './DraftQuestion';
+import { KeepDraftDialog } from './KeepDraftDialog';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import {
@@ -52,6 +53,7 @@ import {
   settleAbandonMarker,
   sheetDoorOf,
   sheetOpenEntry,
+  sheetPinsOut,
   webDoorParams,
 } from './sheetHostModel';
 import { closeTopSheetLayer } from './sheetLayers';
@@ -80,9 +82,11 @@ const LOOKUP_MS = 3000;
  * - **A lake the draft isn't about asks first** (`draftIsElsewhere`): a draft someone has begun is
  *   never dropped for a new door, and never opened as if it were about the lake on screen either.
  * - **Closing removes the params** (`replace`), never `history.back()` — a deep link has nothing to
- *   go back to. Close keeps the draft; Cancel throws it away.
- * - **The browser's Back closes the sheet too**, which would slip past the leave dialog — so the
- *   guard is a router blocker (5.31), asking whenever leaving would lose what was written.
+ *   go back to. Cancel throws the draft away.
+ * - **Closing asks** what to do with a new report that has something in it: keep it here, throw it
+ *   away, or go on writing (`KeepDraftDialog`). With nothing to keep it in (an edit, or a browser that
+ *   wouldn't store it) it asks whether to lose it (`LeaveDialog`). The browser's Back and any link
+ *   close the sheet too, so the guard is a router blocker (5.31).
  */
 export function ReportSheetHost() {
   const location = useRouterState({ select: (s) => s.location });
@@ -102,6 +106,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const persistedAt = usePersistedAt();
   const restoring = useSheetRestoring();
   const photosNotKept = useSheetPhotosNotKept();
+  const resend = useSheetResend();
   const phone = useSheetPhone();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
@@ -155,14 +160,15 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     [navigate],
   );
   const close = useCallback(() => leaveTo(false), [leaveTo]);
-  // *Save it for later* is Close said out loud: the draft stays, and it says where. When the browser
-  // wouldn't store it, the leave question asks instead, so nothing is promised that isn't kept.
+  // *Save it for later* is Close with its question answered: the draft stays, and it says where. When
+  // the browser wouldn't store it, the leave question asks, so nothing is promised that isn't kept.
   const saveForLater = useCallback(() => {
     if (persistedAt !== null) toast({ title: ACCIDENT_WEB_WORDS.saved });
-    leaveTo(false);
+    leaveTo(persistedAt !== null);
   }, [leaveTo, persistedAt]);
 
-  const discard = useCallback(() => {
+  /** What they wrote goes, and what was still on its way to it. The sheet's address is the caller's. */
+  const throwAway = useCallback(() => {
     const current = sheet;
     if (
       current !== null &&
@@ -174,13 +180,14 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       });
     }
     if (current?.mode.kind !== 'edit') writeAbandonMarker(null);
-    releaseAllSheetPhotos();
-    releaseAllSheetTracks();
-    setSheet(null);
-    // An edit was never the stored one: a new report left for later stays where it is.
-    if (current?.mode.kind !== 'edit') clearStoredSheet();
+    // Thrown away before its files end, so none of them has anything to say about it.
+    throwSheetAway();
+    if (current !== null && current.mode.kind !== 'edit') endGpxRunsFor(current.draftId);
+  }, [attempt, capture, sheet]);
+  const discard = useCallback(() => {
+    throwAway();
     leaveTo(true);
-  }, [attempt, capture, leaveTo, sheet]);
+  }, [leaveTo, throwAway]);
 
   const done = useCallback(
     (reportId: string) => {
@@ -279,13 +286,27 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     shown !== key && sheet !== null && draftIsElsewhere(door, sheet, postCreateSent(attempt));
 
   // ── The leave guard (5.31): ×, Esc, Back, Forward and any link go through it ────────────────────
+  const leaving = () =>
+    leaveAsks({
+      sheet,
+      attempt,
+      persistedAt,
+      fileComing: sheet !== null && gpxDrafts().includes(sheet.draftId),
+      sending: getSheetResend() === 'sending',
+    });
   const blocker = useBlocker({
     shouldBlockFn: ({ next }) => {
       const nextDoor = sheetDoorOf(skaterRootSearchSchema.parse(next.search ?? {}));
       if (doorKey(nextDoor) === key) return false;
-      return leaveAsks({ how: 'close', sheet, attempt, persistedAt });
+      // A draft kept behind this door's loader, or its message, isn't the one being closed.
+      if (shown !== key) return false;
+      const asks = leaving();
+      // A door to a new report finds the draft still up, or asks about the lake itself.
+      if (asks === 'keep') return nextDoor.kind === 'none' || nextDoor.kind === 'edit';
+      return asks === 'lose';
     },
-    enableBeforeUnload: () => open && leaveAsks({ how: 'close', sheet, attempt, persistedAt }),
+    // A reload brings a stored draft back, so only one that isn't stored has anything to lose.
+    enableBeforeUnload: () => open && leaving() === 'lose',
     // Nothing is up to leave while a draft's question is: it's as it was, whichever way they go.
     disabled: !open || waiting || question !== null,
     withResolver: true,
@@ -322,6 +343,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
 
   /** The host's leave question is up (5.31): the sheet's own Remove question gives way to it. */
   const leaveAsked = blocker.status === 'blocked' && !sheetAsking;
+  /** There's somewhere to keep it, so that's what is asked. */
+  const keepable = sheet?.mode.kind === 'create' && persistedAt !== null;
 
   // A Post landing while the leave question is up (a reconnect's resend) closes the sheet past the
   // blocker, which still holds what it blocked — and would ask it again over the next sheet. Settled
@@ -519,6 +542,17 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     return () => window.removeEventListener('pagehide', onHide);
   }, [open, sheet]);
 
+  /** What throwing it away doesn't undo, for both questions to say. */
+  const outlasting = {
+    sent: postCreateSent(attempt) || resend === 'sending',
+    pinsOut: sheet !== null && sheetPinsOut(sheet, attempt),
+  };
+  // Gone, and on to wherever they were going: a held link or Back goes through.
+  const throwAwayAndLeave = () => {
+    throwAway();
+    blocker.proceed?.();
+  };
+
   const ready = sheet !== null && !restoring && !waiting && error === null;
   const startOn =
     sheet !== null && door.kind === 'new' && door.waterBodyId !== undefined
@@ -596,16 +630,21 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           </SheetContainerProvider>
           {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
           <LeaveDialog
-            open={leaveAsked}
+            open={leaveAsked && !keepable && sheet !== null}
             editing={sheet?.mode.kind === 'edit'}
-            sent={postCreateSent(attempt)}
+            {...outlasting}
             container={container}
             onKeep={() => blocker.reset?.()}
-            onLeave={() => {
-              // An edit closed without saving leaves nothing behind to restore.
-              if (sheet?.mode.kind === 'edit') setSheet(null);
-              blocker.proceed?.();
-            }}
+            onLeave={throwAwayAndLeave}
+          />
+          <KeepDraftDialog
+            open={leaveAsked && keepable}
+            {...outlasting}
+            photosNotKept={photosNotKept}
+            container={container}
+            onWrite={() => blocker.reset?.()}
+            onKeep={() => blocker.proceed?.()}
+            onDiscard={throwAwayAndLeave}
           />
         </DialogContent>
       </Dialog>

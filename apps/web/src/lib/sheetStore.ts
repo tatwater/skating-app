@@ -347,6 +347,8 @@ function persist(): void {
     const survivor = readRecord();
     claimStored(survivor && claimOf(survivor));
     recordRefused = photos !== undefined;
+    // Whatever was stored before isn't this: nothing may say the draft is kept.
+    persistedAt = null;
   }
 }
 
@@ -559,6 +561,31 @@ export function restoreStoredSheet(now: number): Promise<RestoredSheet | null> {
 export function clearStoredSheet(): void {
   removeStored();
   claimStored(null);
+}
+
+/** The new reports their author threw away in this tab, by draft. */
+const thrownAway = new Set<string>();
+
+/**
+ * The author is done with the open sheet: it goes, and its photos. A new report is gone from storage
+ * too, and what was still on its way to it (a file, a skate) has nobody to hear of it (`isWanted`).
+ * An edit was never the stored one, so a new report left for later stays where it is.
+ */
+export function throwSheetAway(): void {
+  const thrown = current;
+  releaseAllSheetPhotos();
+  releaseAllSheetTracks();
+  if (thrown !== null && thrown.mode.kind !== 'edit') thrownAway.add(thrown.draftId);
+  setSheet(null);
+  if (thrown?.mode.kind !== 'edit') clearStoredSheet();
+}
+
+/**
+ * Whether anyone is waiting on what comes in for this draft: not once its author threw it away, nor
+ * for whoever is here now when `by` has signed out.
+ */
+export function isWanted(draftId: string, by: string | null): boolean {
+  return owner === by && !thrownAway.has(draftId);
 }
 
 /**
@@ -1016,5 +1043,6 @@ export function resetSheetStoreForTests(): void {
   lastClaim = null;
   lastTrackClaim = null;
   swept = false;
+  thrownAway.clear();
   listeners.clear();
 }

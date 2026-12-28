@@ -26,6 +26,7 @@ import {
   disarmDraft,
   getSheet,
   getSheetOwner,
+  isWanted,
   readStoredSheet,
   updateDraft,
 } from '@/lib/sheetStore';
@@ -205,8 +206,8 @@ export function GpxImport({
     const draftId = getSheet()?.draftId;
     if (draftId === undefined) return;
     const owner = getSheetOwner();
-    // Signed out meanwhile: it's not for whoever is here now.
-    const here = () => getSheetOwner() === owner;
+    // Thrown away meanwhile, or signed out: nothing is sent for it, and nothing said of it.
+    const wanted = () => isWanted(draftId, owner);
     /** The draft, on screen or where it waits under an edit. */
     const draft = () => {
       const open = getSheet();
@@ -221,7 +222,7 @@ export function GpxImport({
       refuseGpxRun(run);
       if (again) void disarmDraft(draftId).finally(() => endGpxRun(run));
       else endGpxRun(run);
-      if (!here()) return;
+      if (!wanted()) return;
       say(
         run.named
           ? { title: `${run.file.name}: ${refused}`, tone, timeout: 0 }
@@ -308,7 +309,7 @@ export function GpxImport({
         const post = draft();
         const gone = post?.draftId !== draftId || !post.reports.some((r) => r.id === reportId);
         // No more sent at once than the Post could take, so none that surely has no place is taken in.
-        const room = gone || !here() ? 0 : roomForTracks(post, reportId);
+        const room = gone || !wanted() ? 0 : roomForTracks(post, reportId);
         if (room <= 0) {
           for (const { run } of left) refuse(run, gone ? LATE : FULL);
           break;
@@ -328,7 +329,7 @@ export function GpxImport({
         }
       }
       const [first] = elsewhere;
-      if (first === undefined || !here()) return;
+      if (first === undefined || !wanted()) return;
       say({
         title: runs.length === 1 ? ownReportWords(first, timeZone) : ownReportsWords(elsewhere),
       });

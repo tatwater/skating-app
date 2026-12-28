@@ -13,7 +13,9 @@ import {
   reportSheetLinkState,
   settleAbandonMarker,
   sheetDoorOf,
+  sheetHasWork,
   sheetOpenEntry,
+  sheetPinsOut,
   webDoorParams,
 } from './sheetHostModel';
 
@@ -164,42 +166,70 @@ describe('sheetOpenEntry', () => {
   });
 });
 
-describe('leaveAsks', () => {
+describe('leaving a sheet', () => {
   const sheet = openSheet();
   const dirty = { ...sheet, dirty: true };
-  const edit = { ...dirty, mode: { kind: 'edit' as const, reportId: 'r' } };
+  const edit = { ...sheet, mode: { kind: 'edit' as const, reportId: 'r' } };
   const sent = { id: sheet.draftId, status: 'creating' } as never;
+  const report = { idempotencyKey: 'k', photos: [], sentPinIds: ['pin-1'] };
+  const pinsOut = { id: sheet.draftId, status: 'error', reports: [report] } as never;
+  const noPins = {
+    id: sheet.draftId,
+    status: 'error',
+    reports: [{ ...report, sentPinIds: [] }],
+  } as never;
+  const spot = { key: 'k', hazardId: 'h1' };
+  const spotOut = {
+    ...sheet,
+    reports: sheet.reports.map((r) => ({ ...r, accidentSpot: spot })),
+  } as unknown as typeof sheet;
 
-  it('asks nothing with no sheet', () => {
-    expect(leaveAsks({ how: 'discard', sheet: null, attempt: null, persistedAt: 1 })).toBe(false);
+  const asks = (over: Partial<Parameters<typeof leaveAsks>[0]>) =>
+    leaveAsks({
+      sheet: dirty,
+      attempt: null,
+      persistedAt: 5,
+      fileComing: false,
+      sending: false,
+      ...over,
+    });
+
+  it('finds work in a touched draft, a Post that went out, and one with pins on the map (B07)', () => {
+    expect(sheetHasWork(sheet, null)).toBe(false);
+    expect(sheetHasWork(dirty, null)).toBe(true);
+    expect(sheetHasWork(sheet, sent)).toBe(true);
+    expect(sheetHasWork(sheet, pinsOut)).toBe(true);
+    expect(sheetHasWork(sheet, noPins)).toBe(false);
   });
 
-  it('asks before a discard throws away anything', () => {
-    expect(leaveAsks({ how: 'discard', sheet, attempt: null, persistedAt: 1 })).toBe(false);
-    expect(leaveAsks({ how: 'discard', sheet: dirty, attempt: null, persistedAt: 1 })).toBe(true);
+  it('asks nothing with no sheet, nor over an untouched one', () => {
+    expect(asks({ sheet: null })).toBe('nothing');
+    expect(asks({ sheet })).toBe('nothing');
+    expect(asks({ sheet, persistedAt: null })).toBe('nothing');
+    expect(asks({ sheet: edit, persistedAt: null })).toBe('nothing');
   });
 
-  it('lets a close keep a stored draft, and asks when nothing would keep it', () => {
-    expect(leaveAsks({ how: 'close', sheet, attempt: null, persistedAt: null })).toBe(false);
-    expect(leaveAsks({ how: 'close', sheet: dirty, attempt: null, persistedAt: 5 })).toBe(false);
-    expect(leaveAsks({ how: 'close', sheet: dirty, attempt: null, persistedAt: null })).toBe(true);
-    expect(leaveAsks({ how: 'close', sheet: edit, attempt: null, persistedAt: 5 })).toBe(true);
+  it('asks whether to keep a new report with something in it', () => {
+    expect(asks({})).toBe('keep');
+    expect(asks({ sheet, attempt: sent })).toBe('keep');
+    expect(asks({ sheet, attempt: pinsOut })).toBe('keep');
+    expect(asks({ sheet, fileComing: true })).toBe('keep');
   });
 
-  it('asks before discarding a Post that went out', () => {
-    expect(leaveAsks({ how: 'discard', sheet, attempt: sent, persistedAt: 1 })).toBe(true);
+  it('asks nothing of a Post on its way out', () => {
+    expect(asks({ sending: true })).toBe('nothing');
   });
 
-  it('asks before discarding a Post whose pins a failed send put on the map (B07)', () => {
-    const report = { idempotencyKey: 'k', photos: [], sentPinIds: ['pin-1'] };
-    const pinsOut = { id: sheet.draftId, status: 'error', reports: [report] } as never;
-    const none = { id: sheet.draftId, status: 'error', reports: [{ ...report, sentPinIds: [] }] };
-    expect(leaveAsks({ how: 'discard', sheet, attempt: pinsOut, persistedAt: 1 })).toBe(true);
-    expect(leaveAsks({ how: 'discard', sheet, attempt: none as never, persistedAt: 1 })).toBe(
-      false,
-    );
-    // A close keeps the draft, pins and all: nothing to ask.
-    expect(leaveAsks({ how: 'close', sheet, attempt: pinsOut, persistedAt: 1 })).toBe(false);
+  it('asks whether to lose what nothing would keep', () => {
+    expect(asks({ persistedAt: null })).toBe('lose');
+    expect(asks({ sheet: { ...edit, dirty: true } })).toBe('lose');
+  });
+
+  it('says a spot is on the map for a new report, and leaves an edit’s to the published one', () => {
+    expect(sheetPinsOut(sheet, null)).toBe(false);
+    expect(sheetPinsOut(spotOut, null)).toBe(true);
+    expect(sheetPinsOut({ ...spotOut, mode: edit.mode }, null)).toBe(false);
+    expect(sheetPinsOut(sheet, pinsOut)).toBe(true);
   });
 });
 
