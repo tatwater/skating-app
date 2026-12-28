@@ -602,8 +602,15 @@ export interface WatchSkateView {
  * `MINE_READ`, and the two together stay inside a query's read limit.
  */
 const COPIES_READ = 20;
-/** The most of the person's reports it looks through for them: far past what a week holds. */
-const REPORTS_READ = 100;
+/** The most of the person's reports it looks through for them: more than the days they cover allow. */
+const REPORTS_READ = 200;
+
+/** How far the times a report states are from a skate's: 0 when it was posted with that skate's own. */
+function offFrom(report: Doc<'reports'>, skate: Doc<'gpsActivities'>): number {
+  const end = Math.abs(report.skateEndTime - (skate.endTime ?? skate.startTime));
+  if (report.skateStartTime === undefined) return end;
+  return Math.min(end, Math.abs(report.skateStartTime - skate.startTime));
+}
 
 /**
  * **The report each of these skates is on by another copy of it**: the file or the phone's recording
@@ -611,8 +618,10 @@ const REPORTS_READ = 100;
  * nobody has been asked about, so a watch skate they were invited to and then posted from a file
  * would otherwise be offered until it's too old. Reads only: which copy the report shows is as it was.
  *
- * Asked of the person's reports, newest first and none from before the skates, so a copy on no report
- * is never read. `held` are tracks the caller has in hand, never read again.
+ * Asked of the person's reports, none from before the skates, so a copy on no report is never read.
+ * The ones whose stated times are nearest a skate's come first, so reports of other days don't use up
+ * the tracks it may read. Their times only order them: an author can change those, and it's the
+ * tracks that are compared. `held` are tracks the caller has in hand, never read again.
  */
 async function reportedCopies(
   ctx: QueryCtx,
@@ -628,16 +637,23 @@ async function reportedCopies(
     .withIndex('by_author', (q) => q.eq('authorId', userId).gte('_creationTime', since))
     .order('desc')
     .take(REPORTS_READ);
+  const nearest = reports
+    .flatMap((report) => {
+      const { activityId, authorDeletedAt } = report;
+      // One its author deleted keeps its track till it's erased, and they may be posting it again.
+      if (activityId === undefined || authorDeletedAt !== undefined) return [];
+      return [{ report, activityId, off: Math.min(...skates.map((s) => offFrom(report, s))) }];
+    })
+    .sort((a, b) => a.off - b.off);
   const inHand = new Map(held.map((row) => [row._id, row]));
   let left = COPIES_READ;
-  for (const report of reports) {
-    // One its author deleted keeps its track till it's erased, and they may be posting it again.
-    if (report.activityId === undefined || report.authorDeletedAt !== undefined) continue;
-    let copy = inHand.get(report.activityId) ?? null;
+  for (const { report, activityId } of nearest) {
+    if (on.size === skates.length) break;
+    let copy = inHand.get(activityId) ?? null;
     if (copy === null) {
-      if (left <= 0) break;
+      if (left <= 0) continue;
       left -= 1;
-      copy = await ctx.db.get(report.activityId);
+      copy = await ctx.db.get(activityId);
     }
     if (copy === null) continue;
     for (const skate of skates) {

@@ -865,6 +865,42 @@ describe('the owner’s reads', () => {
     ]);
   });
 
+  test('twenty-five reports posted since, of other skates, don’t hide the one it’s on', async () => {
+    const w = await world();
+    const { t, user } = w;
+    await deliver(t, user.id, line(20));
+    const { file, reportId } = await postFromFile(w, { start: T0 + 60_000 });
+    // Each from a track of its own, hours from this one: more than are read.
+    await t.run(async (ctx) => {
+      const track = await ctx.db.get(file as Id<'gpsActivities'>);
+      const report = await ctx.db.get(reportId as Id<'reports'>);
+      if (!track || !report) throw new Error('a report from a file');
+      const { _id: _t, _creationTime: _tc, linkedReportId, ...copy } = track;
+      const { _id: _r, _creationTime: _rc, ...another } = report;
+      for (let k = 0; k < 25; k++) {
+        const startTime = T0 - (k + 2) * HOUR;
+        const activityId = await ctx.db.insert('gpsActivities', {
+          ...copy,
+          providerActivityId: `gpx:other-${k}`,
+          startTime,
+          endTime: startTime + 19 * 60_000,
+        });
+        await ctx.db.insert('reports', {
+          ...another,
+          activityId,
+          skateEndTime: startTime + 19 * 60_000,
+        });
+      }
+    });
+    const [listed] = await user.as.query(api.deliveries.myWatchSkates, {});
+    expect(listed).toMatchObject({ state: 'reported', linkedReportId: reportId });
+    expect(
+      await user.as.query(api.deliveries.skateForSheet, {
+        activityId: listed?.activityId as Id<'gpsActivities'>,
+      }),
+    ).toEqual({ state: 'posted', reportId });
+  });
+
   test('is offered again once they delete the report posted from the file', async () => {
     const w = await world();
     const { t, user } = w;
@@ -1050,7 +1086,7 @@ describe('what the review found', () => {
       waterBodyId: bodyId,
       skateEndTime: Date.now() - 60_000,
     });
-    // More than it reads, the one that is a copy of them all among the last it does.
+    // More than it reads, the one that is a copy of them all the last it does.
     for (let k = 0; k < 30; k++) {
       await t.run(async (ctx) => {
         const report = await ctx.db.get(reportId);
@@ -1060,7 +1096,7 @@ describe('what the review found', () => {
           ...copy,
           provider: 'gpx',
           providerActivityId: `gpx:full-${k}`,
-          startTime: T0 + (k === 12 ? 0 : 2 * HOUR),
+          startTime: T0 + (k === 10 ? 0 : 2 * HOUR),
         });
         await ctx.db.insert('reports', { ...another, activityId });
       });
