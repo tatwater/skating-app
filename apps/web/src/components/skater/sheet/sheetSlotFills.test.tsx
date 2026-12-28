@@ -43,8 +43,17 @@ const h = vi.hoisted(() => ({
   convexQuery: vi.fn(),
   toast: vi.fn(),
   body: null as unknown,
+  captured: vi.fn(),
 }));
 
+vi.mock('@sentry/tanstackstart-react', async (original) => ({
+  ...(await original<typeof import('@sentry/tanstackstart-react')>()),
+  captureException: h.captured,
+}));
+vi.mock('@/lib/env', async (original) => {
+  const real = await original<typeof import('@/lib/env')>();
+  return { ...real, isConfigured: { ...real.isConfigured, sentry: true } };
+});
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 vi.mock('convex/react', () => ({
   ...convexReact,
@@ -163,6 +172,7 @@ beforeEach(() => {
   h.pick = null;
   h.convexQuery = vi.fn();
   h.toast.mockReset();
+  h.captured.mockReset();
   h.body = { name: 'Mascoma Lake', polygon: POLY, putIns: [], parking: [], hazards: [] };
   useHazardDraftStore.setState({ bound: false, draft: null, photoFiles: [] });
 });
@@ -1270,6 +1280,7 @@ describe('one GPX file, one Report', () => {
     );
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
     expect(server.ingest).not.toHaveBeenCalled();
+    expect(h.captured.mock.calls).toEqual([[new Error('fault')]]);
   });
 
   it('one that can’t be put on a report for a fault of ours is refused, and holds up nothing', async () => {
@@ -1289,6 +1300,7 @@ describe('one GPX file, one Report', () => {
       },
     ]);
     expect(screen.getByRole('button', { name: 'Choose a file' })).toBeEnabled();
+    expect(h.captured.mock.calls).toEqual([[new Error('fault')]]);
     record.mockRestore();
   });
 

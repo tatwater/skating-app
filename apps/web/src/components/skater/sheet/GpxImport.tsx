@@ -164,6 +164,11 @@ function stallClock(ms: number) {
   };
 }
 
+/** A fault of ours, not of the file or the connection. */
+const report = (e: unknown) => {
+  if (isConfigured.sentry) Sentry.captureException(e);
+};
+
 /**
  * The `gpxImport` slot (5.2, flag `gpx-import`): choose or drop a GPX file → parsed and thinned on
  * this device (`planGpxFile`) → `gpsActivities.ingestTrack({ provider: 'gpx' })`, which resolves the
@@ -306,6 +311,7 @@ export function GpxImport({
             const moved = await land(taken);
             if (moved !== null) elsewhere.push(moved);
           } catch (e) {
+            report(e);
             refuse(taken.run, unsent(e));
           }
         }
@@ -319,7 +325,7 @@ export function GpxImport({
     // *Post* waits on every run, so a turn leaves none behind, however it ends.
     void inGpxTurn(reportId, () =>
       takeTurn().catch((e) => {
-        if (isConfigured.sentry) Sentry.captureException(e);
+        report(e);
         for (const run of runs) refuse(run, unsent(e));
       }),
     );

@@ -913,6 +913,7 @@ describe('WatchSkates (the slot)', () => {
     await waitFor(() => expect(getSheetResend()).toBe('none'));
 
     h.toast.mockReset();
+    owe();
     let read: (skate: unknown) => void = () => {};
     h.oneShot.set('deliveries:skateForSheet', new Promise((resolve) => (read = resolve)));
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -922,12 +923,16 @@ describe('WatchSkates (the slot)', () => {
         mode: { kind: 'edit', reportId: 'rep' },
       }),
     );
-    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const record = () => window.localStorage.getItem('skating.reportSheet.v2');
+    expect(record()).toContain('"resendArmed":true');
+    // Too big with the skate on it; without, it's written.
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
       throw new Error('QuotaExceededError');
     });
     await act(async () => read(postableA1()));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
-    write.mockRestore();
+    expect(record()).toContain(post.draftId);
+    expect(record()).not.toContain('resendArmed');
     expect(h.toast).toHaveBeenCalledWith({
       title:
         "This browser couldn't save that skate to your draft. Go back to the draft and start it again.",
