@@ -631,13 +631,16 @@ function copyWindows(skates: readonly Doc<'gpsActivities'>[]): { from: number; t
  * skates when a caller has them in hand, so only the other copies are read.
  *
  * Past `maxBytes` a skate counts as on none. Opening one asks again for it alone.
+ *
+ * A report its author deleted counts only for `takenBack`: they may post the skate again, and nobody
+ * asks them to.
  */
 export async function reportedCopies(
   ctx: QueryCtx,
   userId: Id<'profiles'>,
   skates: readonly Doc<'gpsActivities'>[],
   held?: readonly Doc<'gpsActivities'>[],
-  maxBytes = COPIES_BYTES,
+  { maxBytes = COPIES_BYTES, takenBack = false }: { maxBytes?: number; takenBack?: boolean } = {},
 ): Promise<Map<Id<'gpsActivities'>, Id<'reports'>>> {
   const on = new Map<Id<'gpsActivities'>, Id<'reports'>>();
   const settle = async (copy: Doc<'gpsActivities'>) => {
@@ -646,9 +649,9 @@ export async function reportedCopies(
       (s) => !on.has(s._id) && activitiesMatch(toDedupActivity(s), toDedupActivity(copy)),
     );
     if (its.length === 0) return;
-    // One its author deleted keeps its link till it's erased, and they may be posting it again.
+    // One its author deleted keeps its link till it's erased.
     const report = await ctx.db.get(copy.linkedReportId);
-    if (report === null || report.authorDeletedAt !== undefined) return;
+    if (report === null || (report.authorDeletedAt !== undefined && !takenBack)) return;
     for (const skate of its) on.set(skate._id, report._id);
   };
   for (const copy of held ?? []) await settle(copy);

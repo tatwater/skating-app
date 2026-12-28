@@ -296,7 +296,11 @@ export const remindSkate = internalMutation({
       if (person === null || isMinor(person.dateOfBirth, now) || person.canPostReports === false) {
         return false;
       }
-      const copies = await reportedCopies(ctx, row.userId, [row], undefined, REMIND_COPIES_BYTES);
+      // Posted already from another copy of it, and taken back since or not.
+      const copies = await reportedCopies(ctx, row.userId, [row], undefined, {
+        maxBytes: REMIND_COPIES_BYTES,
+        takenBack: true,
+      });
       if (copies.has(row._id)) return false;
       // One reminder a skate, ever: stamped whether or not the person still takes the type.
       await ctx.db.patch(row._id, { remindedAt: now });

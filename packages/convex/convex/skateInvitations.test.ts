@@ -465,13 +465,13 @@ describe('the evening reminder', () => {
     at(SEVEN_PM + MIN);
     expect(await remind(waiting.t)).toMatchObject({ reminded: 1, failed: 0 });
 
-    // One they posted and took back: the skate is theirs to post again.
+    // One they posted and took back is theirs to post again, and nobody asks them to.
     vi.setSystemTime(ARRIVED);
     const back = await invited();
     const reportId = await fileOf(back, true);
     await back.user.as.mutation(api.reports.remove, { reportId: reportId as Id<'reports'> });
     at(SEVEN_PM + MIN);
-    expect(await remind(back.t)).toMatchObject({ reminded: 1, failed: 0 });
+    expect(await remind(back.t)).toMatchObject({ reminded: 0, failed: 0 });
   });
 
   test('a skate arriving after its report was posted from a file is never invited', async () => {
