@@ -303,7 +303,10 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
       {clusterMembers && clusterMembers.length > 1 ? (
         <YStack gap="1">
           <Paragraph color="foregroundMuted" fontSize={13}>
-            {consensusSummary(clusterMembers.length)}
+            {consensusSummary(
+              hazard.clusterReporterCount ?? clusterMembers.length,
+              clusterMembers.length,
+            )}
           </Paragraph>
           {clusterMembers.map((m) => (
             <Paragraph key={m.hazardId} color="foregroundMuted" fontSize={12}>

@@ -27,6 +27,8 @@ import {
   DUPLICATE_MATCH_METERS,
   DUPLICATE_MAX_CLUSTER_SPREAD_M,
   type deriveHazardFreshness,
+  FUTURE_HAZARD_MESSAGE,
+  freshnessRefusal,
   freshnessWithMultiplier,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_DEFAULT_RADIUS_M,
@@ -49,6 +51,7 @@ import {
   rankPromotionCandidates,
   resolveSeason,
   type Season,
+  STALE_HAZARD_MESSAGE,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -143,6 +146,13 @@ export const hazardCreateArgs = {
    */
   capturedAt: v.optional(v.number()),
   /**
+   * When it was seen, for a hazard drawn while writing up a day on the ice: the report's own end time.
+   * Unlike `capturedAt` it is a person's answer, so one outside the report's window is refused rather
+   * than clamped, and fading starts from it: a crack seen on Thursday isn't fresh on Sunday because
+   * that's when it was written down.
+   */
+  seenAt: v.optional(v.number()),
+  /**
    * The pin the draw-time nudge offered, which this skater said was a *different* hazard (D80).
    * Stored so auto-merge can't overrule them a second later — see the schema comment.
    */
@@ -202,6 +212,7 @@ export async function insertHazard(
     wentThroughAt?: number;
     idempotencyKey?: string;
     capturedAt?: number;
+    seenAt?: number;
     dismissedDuplicateOf?: Id<'hazards'>;
   },
   authorId: Id<'profiles'>,
@@ -238,11 +249,15 @@ export async function insertHazard(
   const footprint = hazardFootprint(shape);
   const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
-  const lifecycle = initialLifecycleState(now);
+  const refusal = args.seenAt === undefined ? null : freshnessRefusal(args.seenAt, now);
+  if (refusal !== null) {
+    throw new ConvexError(refusal === 'too_old' ? STALE_HAZARD_MESSAGE : FUTURE_HAZARD_MESSAGE);
+  }
   // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
   // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
   // still stamped inside the skate window for the D55 auto-bundle.
-  const seenAt = Math.min(args.capturedAt ?? now, now);
+  const seenAt = Math.min(args.seenAt ?? args.capturedAt ?? now, now);
+  const lifecycle = initialLifecycleState(args.seenAt === undefined ? now : seenAt);
   // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D503), and a
   // crossing is the one pin that says you can go this way (D64).
   const wentThroughAt = isPassageMarker(args.type)
@@ -428,8 +443,11 @@ export interface HazardView extends Doc<'hazards'> {
    *
    * `clusterMemberIds` is every member including this one, earliest sighting first — the map unions
    * their footprints, and the drawer lists every reporter behind them.
+   *
+   * `clusterReporterCount` is how many people drew them: one skater's two pins are one.
    */
   clusterConfirmCount?: number;
+  clusterReporterCount?: number;
   clusterMemberIds?: string[];
 }
 
@@ -488,12 +506,12 @@ function toView(
   };
 }
 
-/** The `clusterConfirmCount` / `clusterMemberIds` pair, or nothing when this pin stands alone. */
+/** The cluster's counts and `clusterMemberIds`, or nothing when this pin stands alone. */
 function clusterFields(
   consensus: HazardConsensus | undefined,
   confirmCount: number,
   visibleMemberIds?: ReadonlySet<string>,
-): { clusterConfirmCount?: number; clusterMemberIds?: string[] } {
+): Pick<HazardView, 'clusterConfirmCount' | 'clusterReporterCount' | 'clusterMemberIds'> {
   if (!consensus || consensus.memberIds.length <= 1) return {};
   const drawable = visibleMemberIds
     ? consensus.memberIds.filter((id) => visibleMemberIds.has(id))
@@ -502,6 +520,7 @@ function clusterFields(
   // reporter is a witness whether or not their outline is drawn separately. Only the *ids* narrow.
   return {
     clusterConfirmCount: confirmCount,
+    clusterReporterCount: consensus.reporterCount,
     ...(drawable.length > 1 ? { clusterMemberIds: drawable } : {}),
   };
 }

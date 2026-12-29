@@ -422,15 +422,20 @@ describe('the nudge’s articles', () => {
 });
 
 describe('consensusSummary', () => {
-  it('counts pins, and says the outline below is the same claim', () => {
-    const line = consensusSummary(3);
-    expect(line).toMatch(/^3 /);
+  it('counts people, and says the outline below is the same claim', () => {
+    const line = consensusSummary(3, 4);
+    expect(line).toMatch(/^3 skaters have /);
     expect(line).toMatch(/one area/i);
   });
 
+  it('one skater’s two pins are one skater', () => {
+    expect(consensusSummary(1, 2)).toMatch(/^1 skater has marked this spot twice /);
+    expect(consensusSummary(1, 3)).toMatch(/^1 skater has marked this spot 3 times /);
+  });
+
   it('reports what was observed without asserting the hazard is there (D3)', () => {
-    expect(consensusSummary(4)).toMatch(/have marked/i);
-    expect(consensusSummary(4)).not.toMatch(/there is|definitely|confirmed hazard/i);
+    expect(consensusSummary(4, 4)).toMatch(/have marked/i);
+    expect(consensusSummary(4, 4)).not.toMatch(/there is|definitely|confirmed hazard/i);
   });
 });
 

@@ -293,13 +293,25 @@ export const ALSO_A_KNOWN_FEATURE =
  * The line above a consensus footprint — several pins the app judged to be the same hazard (D80).
  *
  * Says what was actually observed and leaves the inference to the reader: *this many people marked
- * this*, not *this is definitely there*. The count is **pins**, not witnesses, because that is what
- * the outline in front of them represents and what the list below it enumerates; the witness count
- * lives in the confirmer clause, where it always has.
+ * this*, not *this is definitely there*. The count is **people** who marked it: one skater's two pins
+ * are one skater, said as such, and someone who only answered "still there" is in the confirmer clause.
  */
-export function consensusSummary(memberCount: number): string {
-  return `${memberCount} skaters have marked this spot separately — shown as one area below.`;
+export function consensusSummary(people: number, pins: number): string {
+  if (people > 1) {
+    return `${people} skaters have marked this spot separately — shown as one area below.`;
+  }
+  const times = pins === 2 ? 'twice' : `${pins} times`;
+  return `1 skater has marked this spot ${times} — shown as one area below.`;
 }
+
+/**
+ * The two refusals of a hazard dated by its report: the window is the report's own
+ * (`freshnessRefusal`), and the words say which answer to change.
+ */
+export const STALE_HAZARD_MESSAGE =
+  'Hazards can be posted up to a week after you saw them. Check when your report says you got off the ice.';
+export const FUTURE_HAZARD_MESSAGE =
+  'That would date the hazard in the future. Check when your report says you got off the ice.';
 
 /**
  * "3 days ago" / "yesterday" / "less than an hour ago" — the relative phrasing the nudge reads in.

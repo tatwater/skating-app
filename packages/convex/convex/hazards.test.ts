@@ -1,10 +1,12 @@
 import {
   distanceToHazard,
+  FUTURE_HAZARD_MESSAGE,
   type HazardShape,
   hazardBbox,
   isValidHazardShape,
   LIMITS,
   polygonShape,
+  STALE_HAZARD_MESSAGE,
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
@@ -168,6 +170,54 @@ describe('hazards.create', () => {
     // The bbox is of the *footprint* (point grown by its radius), not the bare point.
     expect(hazard?.bbox.maxLat).toBeGreaterThan(0.5);
     expect(hazard?.bbox.minLat).toBeLessThan(0.5);
+  });
+
+  // Drawn while writing up a day on the ice: it was seen that day, whenever it is posted.
+  test('one seen days ago is stored, and starts fading, from the day it was seen', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const before = Date.now();
+    const seenAt = before - 5 * 24 * 60 * 60 * 1000;
+
+    const hazardId = await user.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { seenAt }),
+    );
+    const hazard = await t.run((ctx) => ctx.db.get(hazardId));
+    expect(hazard?.firstReportedAt).toBe(seenAt);
+    expect(hazard?.lastConfirmedAt).toBe(seenAt);
+    // When it was posted is still its own fact.
+    expect(hazard?.createdAt).toBeGreaterThanOrEqual(before);
+    // Read back faded, still there, and never as gone.
+    const view = await user.as.query(api.hazards.get, { hazardId });
+    expect(view?.freshness).not.toBe('fresh');
+    expect(view?.status).toBe('active');
+  });
+
+  test('refuses a seen time a report could not have, in words, and writes nothing', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const send = (seenAt: number) =>
+      user.as.mutation(api.hazards.create, createArgs(waterBodyId, { seenAt }));
+
+    await expect(send(Date.now() - 8 * 24 * 60 * 60 * 1000)).rejects.toThrow(STALE_HAZARD_MESSAGE);
+    await expect(send(Date.now() + 2 * 60 * 60 * 1000)).rejects.toThrow(FUTURE_HAZARD_MESSAGE);
+    expect(await t.run((ctx) => ctx.db.query('hazards').collect())).toEqual([]);
+  });
+
+  test('a clock a few minutes fast is let through as now, never stored as the future', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardId = await user.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { seenAt: Date.now() + 5 * 60 * 1000 }),
+    );
+    const hazard = await t.run((ctx) => ctx.db.get(hazardId));
+    expect(hazard?.firstReportedAt).toBeLessThanOrEqual(Date.now());
+    expect(hazard?.lastConfirmedAt).toBe(hazard?.firstReportedAt);
   });
 
   test('fills the type-aware radius default when the client omits one', async () => {
@@ -1379,6 +1429,7 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(only?.provisional).toBe(true);
     expect(only?.clusterMemberIds).toBeUndefined();
     expect(only?.clusterConfirmCount).toBeUndefined();
+    expect(only?.clusterReporterCount).toBeUndefined();
   });
 
   test('two people marking the same spot corroborate each other, with no confirm taps', async () => {
@@ -1395,6 +1446,7 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(listed).toHaveLength(2);
     for (const h of listed) {
       expect(h.clusterMemberIds).toHaveLength(2);
+      expect(h.clusterReporterCount).toBe(2);
       expect(h.clusterConfirmCount).toBe(1);
       // Above the threshold of 1, so the on-ice evaluator fires a real warning rather than a prompt.
       expect(h.provisional).toBe(false);
@@ -1410,6 +1462,8 @@ describe('hazards.listForBody — cluster consensus', () => {
 
     const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
     for (const h of listed) {
+      expect(h.clusterMemberIds).toHaveLength(2);
+      expect(h.clusterReporterCount).toBe(1);
       expect(h.clusterConfirmCount).toBe(0);
       expect(h.provisional).toBe(true); // D54's confirm-gate survives clustering intact
     }
