@@ -1,5 +1,5 @@
 import { render, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
 
@@ -13,16 +13,20 @@ vi.mock('@/lib/analytics', async (load) => ({
 }));
 
 import {
+  CLOSING_MS,
   escBelongsElsewhere,
   focusReturnTarget,
   LAKE_SIDEBAR_SELECTOR,
+  panelLakeOf,
   panelLinkState,
   panelSourceOf,
   panelTriggerKey,
   panelTriggerProps,
+  pinLinkState,
   resolvePanelSource,
   restoreFocus,
   useClosePanel,
+  usePanelDoor,
   usePanelViewed,
 } from './panelNavigation';
 
@@ -46,6 +50,75 @@ describe('the door a card came through', () => {
     expect(panelSourceOf('water_body')).toBeUndefined();
   });
 
+  it('reads back the lake and the bay a door named, and nothing malformed', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    expect(panelLakeOf(panelLinkState('water_body', bay))).toEqual(bay);
+    expect(panelLakeOf(panelLinkState('water_body', { bodyId: 'w1' }))).toEqual({ bodyId: 'w1' });
+    expect(panelLakeOf({ panelLake: { bodyId: 'w1', subAreaId: 4 } })).toEqual({ bodyId: 'w1' });
+    for (const state of [
+      null,
+      'w1',
+      {},
+      { panelLake: null },
+      { panelLake: 'w1' },
+      { panelLake: {} },
+    ])
+      expect(panelLakeOf(state)).toBeNull();
+  });
+
+  it('keeps the door it opened by when the report sheet over it replaces the state', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    panelFakes.state = panelLinkState('water_body', bay);
+    const { result, rerender } = renderHook(() => usePanelDoor(null));
+    panelFakes.state = { reportSheet: true };
+    rerender();
+    expect(result.current).toEqual({ source: 'water_body', behind: bay });
+    // A door that names no lake (a pin): the one the map was on.
+    panelFakes.state = panelLinkState('map');
+    expect(renderHook(() => usePanelDoor(bay)).result.current).toEqual({
+      source: 'map',
+      behind: bay,
+    });
+  });
+
+  it('a pin on a lake’s page names the lake and its bay, one step back', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    const pin = pinLinkState({ pathname: '/water/w1', state: { key: 'k' } }, bay);
+    expect(panelSourceOf(pin)).toBe('map');
+    expect(panelLakeOf(pin)).toEqual(bay);
+    expect(pin).toMatchObject({ panelSteps: 1 });
+    // The map's focus can name a hazard too; the way back doesn't.
+    const focus = { bodyId: 'w1', hazardId: 'h1' };
+    expect(pinLinkState({ pathname: '/water/w1', state: null }, focus)).toEqual({
+      panelSource: 'map',
+      panelLake: { bodyId: 'w1' },
+      panelSteps: 1,
+    });
+  });
+
+  it('a pin pressed over a card that knows its lake’s page is a step further from it', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    const over = (state: unknown) => pinLinkState({ pathname: '/report/r1', state }, null);
+    const first = over(panelLinkState('water_body', bay));
+    expect(first).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 2 });
+    expect(over(first)).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 3 });
+  });
+
+  it('a pin pressed anywhere else says only that it was a pin', () => {
+    const plain = panelLinkState('map');
+    const focus = { bodyId: 'w1' };
+    expect(pinLinkState({ pathname: '/', state: {} }, null)).toEqual(plain);
+    expect(pinLinkState({ pathname: '/water/w1', state: {} }, null)).toEqual(plain);
+    // Over a card from a notification: its lake is on the map, but its page isn't behind it.
+    const card = { pathname: '/hazard/h1', state: panelLinkState('notification') };
+    expect(pinLinkState(card, focus)).toEqual(plain);
+    // Steps nobody could have taken are no steps.
+    for (const panelSteps of [0, -1, 1.5, '1', undefined]) {
+      const state = { ...panelLinkState('map', focus), panelSteps };
+      expect(pinLinkState({ pathname: '/hazard/h1', state }, focus)).toEqual(plain);
+    }
+  });
+
   it('counts a card with no door and no history as deep-linked, and an unnamed in-app door as nothing', () => {
     expect(resolvePanelSource(undefined, false)).toBe('deep_link');
     expect(resolvePanelSource({}, true)).toBeNull();
@@ -65,10 +138,70 @@ describe('useClosePanel', () => {
   it('steps back when it was opened from the lake it names, with history to pop', () => {
     panelFakes.canGoBack = true;
     panelFakes.state = panelLinkState('water_body');
-    const { result } = renderHook(() => useClosePanel(lake));
+    const { result } = renderHook(() => useClosePanel(lake, lake));
     result.current();
     expect(panelFakes.back).toHaveBeenCalledOnce();
     expect(panelFakes.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([1, 3])(
+    'steps back %i to the lake’s page from a pin pressed that far from it',
+    (steps) => {
+      panelFakes.canGoBack = true;
+      panelFakes.state = { ...panelLinkState('map', lake), panelSteps: steps };
+      renderHook(() => useClosePanel(lake, lake)).result.current();
+      expect(panelFakes.back).toHaveBeenCalledExactlyOnceWith(-steps);
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('steps back once: a second Esc doesn’t step past the lake, before the step lands or after', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    panelFakes.canGoBack = true;
+    panelFakes.state = panelLinkState('water_body');
+    const { result, rerender } = renderHook(() => useClosePanel(lake, lake));
+    result.current();
+    result.current();
+    // The step landed: the card, still on the page, reads the lake's own entry, which has no door.
+    panelFakes.state = undefined;
+    rerender();
+    result.current();
+    expect(panelFakes.back).toHaveBeenCalledOnce();
+    expect(panelFakes.navigate).not.toHaveBeenCalled();
+    // A close that never landed is never the last word: the card can be closed again.
+    vi.advanceTimersByTime(CLOSING_MS);
+    result.current();
+    expect(panelFakes.navigate).toHaveBeenCalledOnce();
+  });
+
+  it('goes where the bar says when that isn’t the page behind: a bay’s card from its lake, or after a reload', () => {
+    panelFakes.canGoBack = true;
+    panelFakes.state = panelLinkState('water_body');
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    renderHook(() => useClosePanel(bay, lake)).result.current();
+    renderHook(() => useClosePanel(lake)).result.current();
+    expect(panelFakes.back).not.toHaveBeenCalled();
+    expect(panelFakes.navigate.mock.calls.map(([to]) => to.search)).toEqual([{ sub: 's1' }, {}]);
+  });
+
+  it('while it loads, goes back to the lake it was opened over, and to Explore from nowhere', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    panelFakes.canGoBack = true;
+    panelFakes.state = panelLinkState('water_body');
+    renderHook(() => useClosePanel(undefined, bay)).result.current();
+    expect(panelFakes.back).toHaveBeenCalledOnce();
+    // From a pin over a card with no lake's page behind it: no step to take, but the same lake.
+    panelFakes.state = panelLinkState('map');
+    renderHook(() => useClosePanel(undefined, bay)).result.current();
+    expect(panelFakes.navigate).toHaveBeenLastCalledWith({
+      to: '/water/$id',
+      params: { id: 'w1' },
+      search: { sub: 's1' },
+      replace: true,
+    });
+    renderHook(() => useClosePanel(undefined)).result.current();
+    expect(panelFakes.navigate).toHaveBeenLastCalledWith({ to: '/', replace: true });
   });
 
   it('replaces to the lake on a deep link — never history.back()', () => {
@@ -94,10 +227,10 @@ describe('useClosePanel', () => {
     );
   });
 
-  it('goes to Explore when the lake is unknown', () => {
+  it('goes to Explore when the card has no lake, as its bar says', () => {
     panelFakes.canGoBack = true;
     panelFakes.state = panelLinkState('water_body');
-    const { result } = renderHook(() => useClosePanel(null));
+    const { result } = renderHook(() => useClosePanel(null, lake));
     result.current();
     expect(panelFakes.back).not.toHaveBeenCalled();
     expect(panelFakes.navigate).toHaveBeenCalledWith({ to: '/', replace: true });

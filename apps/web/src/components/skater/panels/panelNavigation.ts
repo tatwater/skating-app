@@ -5,7 +5,7 @@ import {
   useRouter,
   useRouterState,
 } from '@tanstack/react-router';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ANALYTICS_ENUMS, type PanelViewSource, useAnalytics } from '@/lib/analytics';
 import { useChromeStore } from '@/stores/chromeStore';
@@ -19,9 +19,10 @@ import { useChromeStore } from '@/stores/chromeStore';
  *   (`state={panelLinkState('water_body')}`); a card reached with no state and no in-app history was
  *   deep-linked (an email, a notification tap, a pasted link).
  * - **How it closes.** Esc and "Back to Mascoma Lake" return to the lake. Opened from that lake's own
- *   sidebar, that is one step back in history; anything else — a deep link above all — navigates to
- *   the lake with `replace`, never `history.back()`, which would leave the app or land on a page that
- *   isn't the one the bar names.
+ *   sidebar or a pin on its map, that is a step back in history (its bay and its tab with it), past
+ *   any card whose lake's next pin was pressed; anything else — a deep link above all — navigates to
+ *   the lake with `replace`, never back, which would leave the app or land on a page that isn't the
+ *   one the bar names. A card still loading goes back to the lake it opened over.
  * - **Where focus goes after.** The card's opener unmounted when the route changed, so focus is put
  *   back by hand on the row that opened it (`data-panel-trigger`), or on the lake's sidebar, or on
  *   the page.
@@ -30,6 +31,8 @@ import { useChromeStore } from '@/stores/chromeStore';
 /** The navigation state a door into a card passes. Read back with {@link panelSourceOf}. */
 interface PanelLinkState {
   panelSource?: unknown;
+  panelLake?: unknown;
+  panelSteps?: unknown;
 }
 
 const SOURCES: ReadonlySet<string> = new Set(ANALYTICS_ENUMS.panel_view_source);
@@ -46,9 +49,72 @@ export function panelSourceOf(state: unknown): PanelViewSource | undefined {
 /**
  * The state a door into a card passes, so the card can count where it was opened from and knows
  * whether Back can be a step back: `<Link to="/report/$id" state={panelLinkState('water_body')} />`.
+ * A lake's own doors name the lake and its bay too, so the card still knows them after a reload, or
+ * on the way back from a page with no map.
  */
-export function panelLinkState(source: PanelViewSource): HistoryState {
-  return { panelSource: source } as HistoryState;
+export function panelLinkState(source: PanelViewSource, lake?: PanelLake): HistoryState {
+  return {
+    panelSource: source,
+    ...(lake !== undefined ? { panelLake: lake } : {}),
+  } as HistoryState;
+}
+
+/** The lake (and bay) page the card was opened from, if the door named one. */
+export function panelLakeOf(state: unknown): PanelLake | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const lake = (state as PanelLinkState).panelLake;
+  if (typeof lake !== 'object' || lake === null) return null;
+  const { bodyId, subAreaId } = lake as Record<string, unknown>;
+  if (typeof bodyId !== 'string') return null;
+  return { bodyId, ...(typeof subAreaId === 'string' ? { subAreaId } : {}) };
+}
+
+/** How many steps back the lake's page is, or 0 if the door wasn't on it. */
+function stepsToLake(state: unknown): number {
+  if (panelSourceOf(state) === 'water_body') return 1;
+  if (panelLakeOf(state) === null) return 0;
+  const steps = (state as PanelLinkState).panelSteps;
+  return typeof steps === 'number' && Number.isInteger(steps) && steps > 0 ? steps : 0;
+}
+
+/**
+ * The state a pin on the map passes. The map is the same one under every page, so what the pin was
+ * pressed over is read from the page: a lake's own (`focus` is the lake and bay its map is on), or a
+ * card that knows the way back to one, which the next card then does too, a step further.
+ */
+export function pinLinkState(
+  page: { pathname: string; state: unknown },
+  focus: PanelLake | null,
+): HistoryState {
+  const steps = stepsToLake(page.state);
+  const lake = steps > 0 ? panelLakeOf(page.state) : null;
+  if (lake !== null)
+    return { ...panelLinkState('map', lake), panelSteps: steps + 1 } as HistoryState;
+  if (focus === null || !page.pathname.startsWith('/water/')) return panelLinkState('map');
+  const { bodyId, subAreaId } = focus;
+  const behind = { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) };
+  return { ...panelLinkState('map', behind), panelSteps: 1 } as HistoryState;
+}
+
+/** How a card was reached: its door, and the lake it lies over (`null` when it's over none). */
+export interface PanelDoor {
+  source: PanelViewSource | undefined;
+  behind: PanelLake | null;
+}
+
+/**
+ * The card's door, read once as it opens: the report sheet opened over a card replaces the
+ * navigation's state, and the card was still opened the way it was. `held` is the lake the map was
+ * on (`usePanelLoadingSpec`'s focus), for a door that names none: a pin pressed over a card that was
+ * itself opened from no lake's page.
+ */
+export function usePanelDoor(held: PanelLake | null): PanelDoor {
+  const state = useRouterState({ select: (s) => s.location.state });
+  const [door] = useState(() => ({
+    source: panelSourceOf(state),
+    behind: panelLakeOf(state) ?? held,
+  }));
+  return door;
 }
 
 /** The kinds of card, and the key a row that opens one carries (`data-panel-trigger`). */
@@ -77,33 +143,61 @@ export function resolvePanelSource(state: unknown, canGoBack: boolean): PanelVie
   return panelSourceOf(state) ?? (canGoBack ? null : 'deep_link');
 }
 
+/** How long a close holds off the next one: the browser's step back, and the lake drawn. */
+export const CLOSING_MS = 1000;
+
+/** When a card last closed: it outlives the card, for the page it leaves to. */
+let cardClosedAt = Number.NEGATIVE_INFINITY;
+
+/** Whether a card closed only a moment ago, so an Esc now is still the one that closed it. */
+export function cardJustClosed(): boolean {
+  return Date.now() - cardClosedAt < CLOSING_MS;
+}
+
+function sameLake(a: PanelLake, b: PanelLake | null): boolean {
+  return a.bodyId === b?.bodyId && a.subAreaId === b.subAreaId;
+}
+
 /**
- * The close: one step back when that step is the lake the bar names (opened from its sidebar, with
- * history to pop); otherwise a `replace` navigation to the lake, or to `/` when the lake isn't known
- * (a card that never resolved).
+ * The close: back to the page of the lake (and the bay) the bar names, when the card was opened from
+ * there, with history to pop; otherwise a `replace` navigation there.
+ *
+ * `lake` is the card's own: `undefined` while it loads, which means `behind`, the lake it was opened
+ * over; `null` when it has none (it resolved to nothing), which means Explore, as the bar says.
  */
-export function useClosePanel(lake: PanelLake | null): () => void {
+export function useClosePanel(
+  lake: PanelLake | null | undefined,
+  behind: PanelLake | null = null,
+): () => void {
   const navigate = useNavigate();
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const state = useRouterState({ select: (s) => s.location.state });
-  const fromLake = panelSourceOf(state) === 'water_body';
+  const closedAt = useRef(Number.NEGATIVE_INFINITY);
+  const steps = stepsToLake(state);
   return useCallback(() => {
-    if (lake !== null && fromLake && canGoBack) {
-      router.history.back();
+    // Already leaving, with the page behind still on its way: a second Esc would step past it. Held
+    // off for a moment only, so a close that somehow didn't land can always be tried again.
+    const now = Date.now();
+    if (now - closedAt.current < CLOSING_MS) return;
+    closedAt.current = now;
+    cardClosedAt = now;
+    const to = lake === undefined ? behind : lake;
+    if (to === null) {
+      void navigate({ to: '/', replace: true });
       return;
     }
-    if (lake === null) {
-      void navigate({ to: '/', replace: true });
+    if (steps > 0 && canGoBack && sameLake(to, behind)) {
+      router.history.go(-steps);
       return;
     }
     void navigate({
       to: '/water/$id',
-      params: { id: lake.bodyId },
-      search: lake.subAreaId !== undefined ? { sub: lake.subAreaId } : {},
+      params: { id: to.bodyId },
+      search: to.subAreaId !== undefined ? { sub: to.subAreaId } : {},
       replace: true,
     });
-  }, [lake, fromLake, canGoBack, navigate, router]);
+  }, [lake, behind, steps, canGoBack, navigate, router]);
 }
 
 /**

@@ -1,5 +1,5 @@
 import { isRegionOffscreen } from '@skating/core';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -42,7 +42,7 @@ import {
 } from '@/lib/waterMap';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
-import { panelLinkState } from '../panels/panelNavigation';
+import { pinLinkState } from '../panels/panelNavigation';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
@@ -144,6 +144,7 @@ function setInteractions(map: maplibregl.Map, interactions: MapInteractions) {
 
 export default function SkaterMapCanvas() {
   const navigate = useNavigate();
+  const router = useRouter();
   const specs = useSkaterMapStore((s) => s.specs);
   const toggles = useSkaterMapStore((s) => s.layers);
   const hoveredBodyId = useSkaterMapStore((s) => s.hoveredBodyId);
@@ -194,6 +195,17 @@ export default function SkaterMapCanvas() {
       bindHandlers(map);
     },
   });
+
+  function openHazard(id: string) {
+    // Where the router is headed, not what's drawn: a second press lands before the first one's card.
+    const page = router.latestLocation;
+    // Its card is open already, and pressing its pin again isn't another page to go back through.
+    if (page.pathname === `/hazard/${id}`) return;
+    // A lake's page not drawn yet still has the last view's focus on the map: not its lake.
+    const drawn = router.state.resolvedLocation?.pathname === page.pathname;
+    const focus = drawn ? (useSkaterMapStore.getState().specs.view?.focus ?? null) : null;
+    navigate({ to: '/hazard/$id', params: { id }, state: pinLinkState(page, focus) });
+  }
 
   // ── Handlers, bound once per instance; they read the spec at event time ───────────────────
   function bindHandlers(map: maplibregl.Map) {
@@ -249,11 +261,7 @@ export default function SkaterMapCanvas() {
           activeMapHandlers().onCapture?.(coord);
           break;
         case 'hazard':
-          navigate({
-            to: '/hazard/$id',
-            params: { id: action.hazardId },
-            state: panelLinkState('map'),
-          });
+          openHazard(action.hazardId);
           break;
         case 'body':
           navigate({ to: '/water/$id', params: { id: action.bodyId } });
@@ -421,7 +429,11 @@ export default function SkaterMapCanvas() {
         map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, animate });
         break;
     }
-    lastFitKey.current = key;
+    // A body's frame is kept under its survivor's id, which is what the view names it by next.
+    lastFitKey.current =
+      pendingFit.kind === 'body' && focusBody
+        ? fitKey({ kind: 'body', bodyId: focusBody._id })
+        : key;
     movedByHand.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, liveMap, specRef]);
@@ -710,9 +722,7 @@ export default function SkaterMapCanvas() {
           putIns={spec.layers.putIns ? data.putInMarks : []}
           hazards={data.hazardMarks}
           selectedHazardId={spec.focus?.hazardId ?? null}
-          onOpenHazard={(id) =>
-            navigate({ to: '/hazard/$id', params: { id }, state: panelLinkState('map') })
-          }
+          onOpenHazard={openHazard}
           {...(focusId !== undefined
             ? {
                 onOpenPutIn: (putIn: PutInMarkModel) => {

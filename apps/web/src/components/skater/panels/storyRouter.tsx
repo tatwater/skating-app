@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from '@tanstack/react-router';
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useState } from 'react';
 
 import { hearBackFirst } from '@/lib/backStack';
 import { BackToCloseProvider } from '@/lib/useBackToClose';
@@ -30,6 +30,9 @@ export const pressBack = () => History.prototype.go.call(window.history, -1);
  */
 export const pagesIn = (): number => window.history.state.__TSR_index;
 
+/** Whether the browser is on the entry an open thing holds over its page (`backStack`). */
+export const onHeldEntry = (): boolean => window.history.state?.overlayEntry === true;
+
 /** The browser's own history, one page in, at the story's own address. */
 function storyHistory() {
   hearBackFirst();
@@ -38,14 +41,40 @@ function storyHistory() {
   return history;
 }
 
-export function StoryRouter({
-  children,
-  back = false,
-}: {
+interface StoryRouterProps {
   children: ReactNode;
   /** Back closes what's open, as it does on a phone (`BackClosesOverlays`), for a story that presses it. */
   back?: boolean;
-}) {
+}
+
+export function StoryRouter(props: StoryRouterProps) {
+  const ready = useLastStoryGone(props.back === true);
+  return ready ? <StoryPage {...props} /> : null;
+}
+
+/** Past `backStack`'s own wait for a step the browser lost: that entry is this story's to clear. */
+const GONE_MS = 4000;
+
+/**
+ * A story that ended with something open is still stepping off the entry that held when the next one
+ * draws, and they share the browser's history. Started then, the next one steps off it as well, and
+ * its own Back is a third step where there was room for two: off the test page, which ends the run.
+ */
+function useLastStoryGone(back: boolean): boolean {
+  const [ready, setReady] = useState(() => !back || !onHeldEntry());
+  useEffect(() => {
+    if (ready) return;
+    // Asked, not listened for: the last story's stack keeps that step from everyone after it.
+    const since = performance.now();
+    const asking = window.setInterval(() => {
+      if (!onHeldEntry() || performance.now() - since > GONE_MS) setReady(true);
+    }, 10);
+    return () => window.clearInterval(asking);
+  }, [ready]);
+  return ready;
+}
+
+function StoryPage({ children, back = false }: StoryRouterProps) {
   const [router] = useState(() =>
     createRouter({
       routeTree: createRootRoute({ component: SlotOutlet }),

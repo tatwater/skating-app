@@ -11,10 +11,17 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo } from 'react';
+import {
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import { type FavoriteTargetType, useAnalytics } from '@/lib/analytics';
 import { useIsPhone } from '@/lib/usePhoneLayout';
+import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { RequestButtons } from '../../RequestLake';
 import { LakeAction } from '../actions/LakeAction';
@@ -22,6 +29,7 @@ import { withNewReport } from '../chrome';
 import { lakeMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
+import { panelLinkState } from '../panels/panelNavigation';
 import { PhoneLakeDrawer } from '../phone/PhoneLakeDrawer';
 import { reportSheetLinkState } from '../sheet/sheetHostModel';
 import { AboutTab } from './AboutTab';
@@ -38,6 +46,12 @@ import { takeWaterBodyOpenSource } from './openSource';
 import { ReportsTab } from './ReportsTab';
 import { WeatherTab } from './WeatherTab';
 import { weatherSamplesOverlay } from './weather/weatherModel';
+
+/**
+ * The survivors of the merged lakes whose old links were opened this session. Coming back to such a
+ * page (from a card), its read starts over, and the map mustn't be sent back to the old id for it.
+ */
+const survivors = new Map<string, string>();
 
 /**
  * `/water/$id` — a lake chosen (boards 1.2–1.14). The sidebar beside the region map (the layout's): the header,
@@ -57,13 +71,23 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   // A `?sub=` that names no live bay on this lake falls back to the lake, rather than framing nothing.
   const bay = sub ? (subAreas?.find((s) => s._id === sub && !s.removed) ?? null) : null;
   const liveSub = bay?._id;
+  // The map takes the lake by its survivor's id, as its own features and every card do (D36): under
+  // the link's old one, opening a card would look like going to another lake.
+  const mapId = body?._id ?? survivors.get(id) ?? id;
+  useEffect(() => {
+    if (body && body._id !== id) survivors.set(id, body._id);
+  }, [body, id]);
+  // On the way out of a card, the bay the map still has shaded stays so until the bays answer.
+  const [shaded] = useState(() => useSkaterMapStore.getState().specs.view?.focus?.subAreaId);
+  const baysPending = result === undefined || (body !== null && subAreas === undefined);
+  const mapSub = liveSub ?? (baysPending && sub === shaded ? sub : undefined);
 
   const samples = useMemo(
     () => (tab === 'weather' && body ? weatherSamplesOverlay(body, subAreas, liveSub) : null),
     [tab, body, subAreas, liveSub],
   );
   useMapSpec(
-    useMemo(() => lakeMapSpec(id, liveSub, samples), [id, liveSub, samples]),
+    useMemo(() => lakeMapSpec(mapId, mapSub, samples), [mapId, mapSub, samples]),
     { onOpenImagery: () => nav.push(nav.with({ act: 'imagery' })) },
   );
 
@@ -182,7 +206,13 @@ export function LakeSidebarView({
               <AlertStrip waterBodyId={lake._id} />
               <AccidentHere
                 waterBodyId={lake._id}
-                linkTo={(reportId) => nav.link(`/report/${encodeURIComponent(reportId)}`)}
+                linkTo={(reportId) =>
+                  nav.link(
+                    `/report/${encodeURIComponent(reportId)}`,
+                    undefined,
+                    fromLake(lake, bay),
+                  )
+                }
               />
             </>
           }
@@ -197,6 +227,14 @@ export function LakeSidebarView({
 
 /** A bay row, as `subAreas.listForBody` returns it. */
 export type Bay = FunctionReturnType<typeof api.subAreas.listForBody>[number];
+
+/** What the sidebar's doors tell the card they open: closing it is a step back to this page. */
+function fromLake(lake: Doc<'waterBodies'>, bay: Bay | null) {
+  return panelLinkState('water_body', {
+    bodyId: lake._id,
+    ...(bay !== null ? { subAreaId: bay._id } : {}),
+  });
+}
 
 function TabBody({
   tab,
@@ -214,14 +252,17 @@ function TabBody({
   const open =
     (path: 'hazard' | 'report' | 'bounty') =>
     (id: string, event: ReactMouseEvent<HTMLAnchorElement>) =>
-      nav.link(`/${path}/${id}`).onClick(event);
+      nav.link(`/${path}/${id}`, undefined, fromLake(lake, bay)).onClick(event);
   switch (tab) {
     case 'reports':
       return (
         <ReportsTab
           waterBodyId={lake._id}
           {...(subAreaId !== undefined ? { subAreaId } : {})}
-          onOpen={{ hazard: open('hazard'), report: (id) => nav.push(`/report/${id}`) }}
+          onOpen={{
+            hazard: open('hazard'),
+            report: (id) => nav.push(`/report/${id}`, fromLake(lake, bay)),
+          }}
           onOpenBounties={open('bounty')}
         />
       );

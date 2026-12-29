@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
 
@@ -10,7 +10,11 @@ const signOut = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const sheet = vi.hoisted(() => ({ value: null as unknown }));
 
 vi.mock('convex/react', () => convexReact);
-vi.mock('@tanstack/react-router', () => router);
+vi.mock('@tanstack/react-router', () => ({
+  ...router,
+  useNavigate: () => vi.fn(),
+  useCanGoBack: () => false,
+}));
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => fakes.auth }));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
@@ -31,6 +35,7 @@ import { PHONE_QUERY, useIsPhone } from '@/lib/usePhoneLayout';
 import { FeedbackHost } from '../feedback/FeedbackHost';
 import { GlobalSearch } from '../GlobalSearch';
 import { LatestFrame } from '../latest/LatestFrame';
+import { CLOSING_MS, useClosePanel } from '../panels/panelNavigation';
 import { LatestPhoneBar } from './LatestPhoneBar';
 import { PhoneChrome } from './PhoneChrome';
 import { closesLake, PhoneLakeDrawer, snapName } from './PhoneLakeDrawer';
@@ -321,6 +326,20 @@ describe('PhoneLakeDrawer', () => {
     esc();
     expect(useChromeStore.getState().phoneDrawerSnap).toBe('half');
     expect(fakes.push).not.toHaveBeenCalled();
+    esc();
+    expect(fakes.push).toHaveBeenCalledWith('/');
+  });
+
+  it('takes no Esc in the moment after a card closed over it: that’s one double press', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    phone.matches = true;
+    renderHook(() => useClosePanel(null)).result.current();
+    fakes.push.mockClear();
+    render(lake());
+    esc();
+    expect(fakes.push).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(CLOSING_MS);
     esc();
     expect(fakes.push).toHaveBeenCalledWith('/');
   });

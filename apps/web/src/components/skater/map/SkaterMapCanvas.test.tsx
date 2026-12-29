@@ -195,7 +195,16 @@ const theme = { resolvedTheme: 'dark' as 'dark' | 'light' };
 vi.mock('@/components/theme-provider', () => ({ useTheme: () => theme }));
 
 const navigate = vi.fn();
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
+/** Where the router is: Explore, unless a test says. */
+const router = vi.hoisted(() => ({
+  latestLocation: { pathname: '/', state: {} as Record<string, unknown> },
+  /** The page that's drawn, which a navigation is a beat ahead of. */
+  state: { resolvedLocation: { pathname: '/' } },
+}));
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigate,
+  useRouter: () => router,
+}));
 
 const toast = vi.fn();
 vi.mock('@/components/kit/toast', () => ({ toast: (o: unknown) => toast(o) }));
@@ -781,6 +790,46 @@ describe('data into the map', () => {
     });
   });
 
+  it('a pin on a lake’s page tells its card the way back there, bay and all', async () => {
+    router.latestLocation = { pathname: '/water/mascoma', state: {} };
+    router.state.resolvedLocation = { pathname: '/water/mascoma' };
+    onTestFinished(() => {
+      router.latestLocation = { pathname: '/', state: {} };
+      router.state.resolvedLocation = { pathname: '/' };
+    });
+    const lake = { bodyId: 'mascoma', subAreaId: 'bay1' };
+    await mount(lakeMapSpec('mascoma', 'bay1'));
+    const pin = () => screen.getByRole('button', { name: /Hazard: Open water/ });
+    fireEvent.click(pin());
+    const state = { panelSource: 'map', panelLake: lake, panelSteps: 1 };
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state,
+    });
+    // Pressed over another card, it's a page further.
+    router.latestLocation = { pathname: '/hazard/h2', state };
+    fireEvent.click(pin());
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state: { ...state, panelSteps: 2 },
+    });
+    // On the way to another lake, whose page isn't drawn: the map's focus is still on this one.
+    router.latestLocation = { pathname: '/water/crystal', state: {} };
+    fireEvent.click(pin());
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state: { panelSource: 'map' },
+    });
+    // Its own card is up: pressing it again opens nothing.
+    navigate.mockClear();
+    router.latestLocation = { pathname: '/hazard/h1', state };
+    fireEvent.click(pin());
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D488)', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
     const path = (lat: number) => ({
@@ -1152,6 +1201,23 @@ describe('depth bands (B03 §2)', () => {
     expect(painted).not.toHaveBeenCalled();
     expect(switched).not.toHaveBeenCalled();
     expect(map().fitBounds).toHaveBeenCalledOnce();
+  });
+
+  it('stays drawn and framed as a merged lake goes from its old link’s id to its survivor’s', async () => {
+    // Read by the old id, which answers with the survivor; the survivor's own read isn't back yet.
+    results.set('waterBodies:get', (args: { waterBodyId: string }) =>
+      args.waterBodyId === 'old' ? { available: true, body: MASCOMA } : undefined,
+    );
+    const view = await mount(lakeMapSpec('old'));
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+    expect(opacity()).toBe(1);
+    const painted = vi.spyOn(map(), 'setPaintProperty');
+    view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+    view.rerender(<Harness spec={panelMapSpec('mascoma', { hazardId: 'h1' })} />);
+    expect(painted).not.toHaveBeenCalled();
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
   });
 
   it('ignores other sources’ data', async () => {

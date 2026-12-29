@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
+import { lakeMapSpec } from '../map/mapSpec';
 import { activeMapHandlers } from '../map/useMapSpec';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
@@ -336,7 +337,10 @@ describe('the header', () => {
     const read = within(line).getByRole('link', { name: ACCIDENT_READ });
     expect(read).toHaveAttribute('href', '/report/r-acc');
     fireEvent.click(read);
-    expect(fakes.push).toHaveBeenCalledWith('/report/r-acc');
+    expect(fakes.push).toHaveBeenCalledWith('/report/r-acc', {
+      panelSource: 'water_body',
+      panelLake: { bodyId: 'mascoma' },
+    });
   });
 
   it('never says that nobody has', () => {
@@ -399,6 +403,41 @@ describe('a bay (1.10) and an inactive lake (1.13)', () => {
     });
   });
 
+  it('shades the bay on the map before the bays are read, as it was left', () => {
+    answer({ 'subAreas:listForBody': undefined });
+    useSkaterMapStore.setState({ specs: { view: lakeMapSpec('mascoma', 'bay1'), flow: null } });
+    const focus = () => useSkaterMapStore.getState().specs.view?.focus;
+    const { unmount } = renderLake({ sub: 'bay1' });
+    expect(focus()).toEqual({ bodyId: 'mascoma', subAreaId: 'bay1' });
+    unmount();
+    // A link's bay is shaded only once it's known to be one: a gone one would dim all the others.
+    renderLake({ sub: 'bay1' });
+    expect(focus()).toEqual({ bodyId: 'mascoma' });
+  });
+
+  it('tells a card opened from a bay which bay', () => {
+    answer();
+    renderLake({ sub: 'bay1' });
+    fireEvent.click(screen.getByText('Open water / lead'));
+    expect(fakes.push).toHaveBeenLastCalledWith('/hazard/h1', {
+      panelSource: 'water_body',
+      panelLake: { bodyId: 'mascoma', subAreaId: 'bay1' },
+    });
+  });
+
+  it('gives the map a merged lake by its survivor, whatever id the link had', () => {
+    answer({ 'waterBodies:get': lake({ _id: 'survivor' }) });
+    const { unmount } = renderLake({}, 'merged-away');
+    const spec = useSkaterMapStore.getState().specs.view;
+    expect(spec?.focus).toEqual({ bodyId: 'survivor' });
+    expect(spec?.fit).toEqual({ kind: 'body', bodyId: 'survivor' });
+    unmount();
+    // Back from a card, the page's read starts over; the map isn't sent to the old id meanwhile.
+    answer({ 'waterBodies:get': undefined });
+    renderLake({}, 'merged-away');
+    expect(useSkaterMapStore.getState().specs.view?.focus).toEqual({ bodyId: 'survivor' });
+  });
+
   it('falls back to the lake when the bay isn’t a live one', () => {
     answer({ 'subAreas:listForBody': [{ ...NORTH, removed: true }] });
     renderLake({ sub: 'bay1' });
@@ -430,13 +469,22 @@ describe('the Reports tab', () => {
     renderLake();
     expect(screen.getByRole('button', { name: 'About known hazards' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Open water / lead'));
-    expect(fakes.push).toHaveBeenLastCalledWith('/hazard/h1');
+    expect(fakes.push).toHaveBeenLastCalledWith('/hazard/h1', {
+      panelSource: 'water_body',
+      panelLake: { bodyId: 'mascoma' },
+    });
     expect(screen.getByText('Pat Lacasse')).toBeInTheDocument();
     expect(screen.getByText('Experienced only')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Black ice from the launch to the islands.'));
-    expect(fakes.push).toHaveBeenLastCalledWith('/report/r1');
+    expect(fakes.push).toHaveBeenLastCalledWith('/report/r1', {
+      panelSource: 'water_body',
+      panelLake: { bodyId: 'mascoma' },
+    });
     fireEvent.click(screen.getByText('2 open bounties'));
-    expect(fakes.push).toHaveBeenLastCalledWith('/bounty/b1');
+    expect(fakes.push).toHaveBeenLastCalledWith('/bounty/b1', {
+      panelSource: 'water_body',
+      panelLake: { bodyId: 'mascoma' },
+    });
   });
 
   it('says the full sentence on an empty list, and no (i)', () => {
@@ -729,6 +777,20 @@ describe('the lake behind a card', () => {
     expect(behind?.querySelector('[data-slot="lake-sidebar"]')).toHaveTextContent('Mascoma Lake');
     expect(fakes.capture).not.toHaveBeenCalled();
     expect(useSkaterMapStore.getState().specs.view).toBeNull();
+  });
+
+  it('is the bay’s sidebar while the card has the bay on the map, once the bay is read', () => {
+    answer({ 'subAreas:listForBody': undefined });
+    fakes.location = { pathname: '/report/r1', searchStr: '' };
+    useSkaterMapStore.setState({ specs: { view: lakeMapSpec('mascoma', 'bay1'), flow: null } });
+    const { container, unmount } = render(<LakeBehind waterBodyId="mascoma" />);
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    answer();
+    render(<LakeBehind waterBodyId="mascoma" />);
+    expect(document.querySelector('[data-slot="lake-behind"] h1')).toHaveTextContent(
+      'Mascoma North',
+    );
   });
 
   it('draws nothing for a lake that is gone', () => {
