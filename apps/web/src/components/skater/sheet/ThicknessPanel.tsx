@@ -20,6 +20,7 @@ import {
 import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { disarmResend } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { HeldChips } from './HeldChips';
 import { SheetChip } from './SheetChip';
@@ -407,6 +408,9 @@ function ReadingEditor({
       supportable: boolean | undefined;
     }>,
   ) => {
+    // What can't be read yet never reaches the sheet, so nothing else would tell a *Post* waiting to
+    // go out by itself that the author is writing again: it would go without this reading.
+    disarmResend();
     const m = over.mode ?? mode;
     const meth = over.method ?? (m === 'poke' ? 'poke' : method === 'poke' ? 'estimated' : method);
     const v = cmIn(over.value ?? value, opened.valueCm);

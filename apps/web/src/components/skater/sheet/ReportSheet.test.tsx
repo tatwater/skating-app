@@ -23,6 +23,7 @@ import { endGpxRun, type GpxRun, resetGpxRunsForTests, startGpxRun } from '@/lib
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import {
   getSheet,
+  getSheetResend,
   restoreStoredSheet,
   setSheet,
   setSheetAttempt,
@@ -1220,6 +1221,42 @@ describe('the rest of the paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server said no.');
     expect(h.capture).toHaveBeenCalledWith('report_post_retried', { offline: false });
+  });
+
+  it.each([
+    ['nothing more is typed', null, true],
+    ['a thickness it can’t read is typed', ['Thickness in inches', '3 or so'], false],
+    ['a poke count it can’t read is typed', ['Pokes to go through', 'a few'], false],
+  ] as const)('a failed Post, when the connection is back and %s', async (_, typed, goes) => {
+    const post = withEnd(withLake(openSheet()));
+    h.post.mockResolvedValueOnce({
+      kind: 'refused',
+      message: 'No connection.',
+      draft: failed(post),
+    });
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    setSheet(post);
+    const view = render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
+    if (typed?.[0] === 'Pokes to go through')
+      fireEvent.click(screen.getByRole('button', { name: 'Pokes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No connection.');
+    expect(getSheetResend()).toBe('waiting');
+    h.status = 'offline';
+    view.rerender(<Connected />);
+    if (typed !== null)
+      fireEvent.change(screen.getByLabelText(typed[0]), { target: { value: typed[1] } });
+    expect(getSheetResend()).toBe(goes ? 'waiting' : 'none');
+    h.status = 'online';
+    view.rerender(<Connected />);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(h.post).toHaveBeenCalledTimes(goes ? 2 : 1);
   });
 
   it('a limit holding the Post is a toast in its own words; no line on the sheet (B07-2)', async () => {
