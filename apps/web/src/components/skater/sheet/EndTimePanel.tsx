@@ -1,28 +1,34 @@
 import {
   endTimeRow,
   formatSkateTime,
+  freshnessRefusal,
   instantForClockAtOrBefore,
   precisionForChoice,
   resolveSkateWindow,
+  STALE_REPORT_MESSAGE,
   sectionSummary,
   selectedChips,
   selectedValues,
   startTimeChips,
   zonedInstantOnDayOf,
 } from '@skating/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { InfoTip } from '@/components/kit/info-tip';
 import { Input } from '@/components/kit/input';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
+import { useMinuteNow } from '@/lib/useMinuteNow';
+import { cn } from '@/lib/utils';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
 import {
-  clampToWindow,
   dayStartOf,
+  earliestEndOn,
   endOnDay,
   ladderOnDay,
+  latestEnd,
   offeredEndChips,
+  startWithEnd,
 } from './reportCalendar';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
@@ -63,14 +69,16 @@ export function EndTimePanel({
   dispatch,
   setReport,
   gaps,
+  editing,
   timeZone,
   photoEnd,
 }: SectionProps) {
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
-  // Read once, at mount: the ladder must not tick under the cursor.
-  const [now] = useState(() => Date.now());
+  // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open.
+  // The ladder itself is cut from when the sheet opened, and doesn't move under the cursor.
+  const now = useMinuteNow();
   const row = endTimeRow({
     openedAtMs: sheet.openedAtMs,
     nowMs: now,
@@ -98,6 +106,16 @@ export function EndTimePanel({
     sheet.scalars.accident === undefined;
   const wanted = known ? guess : undefined;
   const chosenMs = chosen?.ms;
+  const startMs = sheet.scalars.skateStartTime;
+  /** Every new end brings its start along when it lands on another day (`startWithEnd`). */
+  const bringStart = useCallback(
+    (toEndMs: number, opts?: { quiet?: boolean }) => {
+      if (startMs === undefined) return;
+      const value = startWithEnd(startMs, chosenMs, toEndMs, timeZone);
+      if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value }, opts);
+    },
+    [startMs, chosenMs, timeZone, dispatch],
+  );
   useEffect(() => {
     if (!mobile || !untouched || wanted === chosenMs) return;
     if (wanted === undefined) {
@@ -114,15 +132,13 @@ export function EndTimePanel({
       },
       { quiet: true },
     );
-  }, [mobile, untouched, wanted, chosenMs, dispatch, setReport]);
+    bringStart(wanted, { quiet: true });
+  }, [mobile, untouched, wanted, chosenMs, dispatch, setReport, bringStart]);
 
-  const choose = (ms: number) =>
-    dispatch({
-      type: 'select',
-      field: 'endTime',
-      key: 'chosen',
-      value: { ms, precision: precisionForChoice(row, ms) },
-    });
+  const choose = (ms: number, precision = precisionForChoice(row, ms)) => {
+    dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });
+    bringStart(ms);
+  };
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
   const day = chosen !== undefined ? dayStartOf(chosen.ms, timeZone) : openDay;
@@ -133,13 +149,12 @@ export function EndTimePanel({
     // sheet-open clock carried to another day is exactly the "now" a desk is not offered, and on
     // a phone the preselect has already made it `chosen` when it applies.
     const from = chosen?.ms ?? row.chips.find((c) => !c.pinned)?.ms ?? row.chips[0]?.ms ?? now;
-    dispatch({
-      type: 'select',
-      field: 'endTime',
-      key: 'chosen',
-      value: { ms: endOnDay(from, dayStartMs, now, timeZone), precision: 'half_hour' },
-    });
+    choose(endOnDay(from, dayStartMs, now, timeZone), 'half_hour');
   };
+  // An edit was posted in its time, and is never held to the week again.
+  const tooOld =
+    !editing && !gps && chosen !== undefined && freshnessRefusal(chosen.ms, now) === 'too_old';
+  const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
   // photo's, which isn't on a chip: selecting it again would leave the row as it was.
   const resetEnd = () => {
@@ -155,6 +170,7 @@ export function EndTimePanel({
         value: { ms: preMs, precision: 'minute' },
         defaulted: true,
       });
+      bringStart(preMs);
     }
   };
 
@@ -236,11 +252,22 @@ export function EndTimePanel({
                 onChange={(e) => {
                   const minute = timeInputToMinuteOfDay(e.target.value);
                   if (!Number.isFinite(minute)) return;
-                  // Clamped into the window on the row's minute grain (`clampToWindow` aligns its
-                  // edges), so a typed end stays off the seconds whichever edge it hits.
-                  choose(clampToWindow(zonedInstantOnDayOf(day, minute, timeZone), now));
+                  // Never after now. One the week has passed is kept as typed and said to be too
+                  // old below: moved to a time that posts, it would be a time nobody gave.
+                  choose(Math.min(zonedInstantOnDayOf(day, minute, timeZone), latestEnd(now)));
                 }}
               />
+            ) : null}
+            {tooOld || earliest !== null ? (
+              <p
+                data-slot="end-limit"
+                className={cn('m-0 text-assist leading-body', tooOld ? 'text-warn' : 'text-fg3')}
+              >
+                {tooOld ? 'That’s too long ago. ' : ''}
+                {earliest !== null
+                  ? `Reports can be posted up to a week after you got off the ice, so on this day it has to be ${clock(earliest, timeZone)} or later.`
+                  : STALE_REPORT_MESSAGE}
+              </p>
             ) : null}
           </div>
         )}

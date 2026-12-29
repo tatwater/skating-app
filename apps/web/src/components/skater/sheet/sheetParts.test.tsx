@@ -2,6 +2,7 @@ import {
   type DraftPhoto,
   emptySheet,
   endTimeRow,
+  freshnessRefusal,
   openPostSheet,
   type PostSheet,
   type SheetReport,
@@ -684,11 +685,13 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     wentIn = false,
     lake = 'b1',
     photoEnd,
+    editing = false,
   }: {
     sunset?: number;
     wentIn?: boolean;
     lake?: string | null;
     photoEnd?: number | null;
+    editing?: boolean;
   }) {
     const [report, setReport] = useState<SheetReport>(() => ({
       id: 'r1',
@@ -718,7 +721,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         dispatch={dispatch}
         setReport={(u) => setReport(u)}
         gaps={new Set()}
-        editing={false}
+        editing={editing}
         timeZone={NH}
         photoEnd={photoEnd}
       />
@@ -918,6 +921,109 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect((latest as SheetReport).sheet.scalars.skateStartTime).toBe(deepest);
     // How long reads back from it.
     expect(screen.getByRole('button', { name: /\d h \d{2}/ })).toBeInTheDocument();
+  });
+
+  /** The calendar's live days, oldest first. */
+  const openDays = async () => {
+    fireEvent.click(document.querySelector('[data-attr="sheet-day"]') as HTMLElement);
+    return within(await screen.findByRole('group', { name: 'Which day was it?' }))
+      .getAllByRole('button')
+      .filter((d) => !(d as HTMLButtonElement).disabled) as HTMLElement[];
+  };
+  const start = () => (latest as SheetReport).sheet.scalars.skateStartTime;
+  const at = (ms: number | undefined) =>
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: NH,
+      weekday: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(ms);
+
+  it('another day takes the start along: the same two clocks, the same length', async () => {
+    render(<Panel />);
+    const end = Math.floor(NOW / 1_800_000) * 1_800_000 - 1_800_000;
+    act(() => {
+      panelDispatch?.({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: end, precision: 'half_hour' },
+      });
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: end - 2 * 3_600_000 });
+    });
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    expect(ends()).toEqual([end - 48 * 3_600_000]);
+    expect(start()).toBe(end - 50 * 3_600_000);
+    expect(screen.getByRole('button', { name: '2 h 00' })).toBeInTheDocument();
+    // And back again.
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    expect(ends()).toEqual([end]);
+    expect(start()).toBe(end - 2 * 3_600_000);
+    // An end taken off and given again on another day doesn't leave the start behind either.
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    act(() => panelDispatch?.({ type: 'deselect', field: 'endTime', key: 'chosen' }));
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    expect((ends()[0] as number) - (start() as number)).toBeLessThan(24 * 3_600_000);
+  });
+
+  it('under a finger, Reset brings the start back to today with the end', async () => {
+    coarsePointer();
+    render(<Panel />);
+    const [now] = ends() as [number];
+    act(() =>
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: now - 3_600_000 }),
+    );
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    fireEvent.change(screen.getByLabelText('The minute you got off the ice'), {
+      target: { value: '16:07' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0] as HTMLElement);
+    expect(ends()).toEqual([now]);
+    expect(start()).toBeLessThan(now);
+    expect(start()).toBeGreaterThan(now - 24 * 3_600_000);
+  });
+
+  it('on the oldest day offers times that can post, and says from when', async () => {
+    render(<Panel />);
+    fireEvent.click((await openDays())[0] as HTMLElement);
+    const [end] = ends() as [number];
+    expect(freshnessRefusal(end, NOW)).toBeNull();
+    const limit = document.querySelector('[data-slot="end-limit"]') as HTMLElement;
+    const from = new Intl.DateTimeFormat('en-US', {
+      timeZone: NH,
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(Math.ceil((NOW - 7 * 24 * 3_600_000) / 60_000) * 60_000);
+    expect(limit).toHaveTextContent(`so on this day it has to be ${from} or later.`);
+    expect(limit).not.toHaveTextContent(/too long ago/);
+    // A time from before then is kept as it was typed, and said to be too old.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    fireEvent.change(screen.getByLabelText('The minute you got off the ice'), {
+      target: { value: '00:05' },
+    });
+    expect(at(ends()[0])).toMatch(/12:05 AM$/);
+    expect(document.querySelector('[data-slot="end-limit"]')).toHaveTextContent(
+      /^That’s too long ago\./,
+    );
+    // Any other day says nothing about it.
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    expect(document.querySelector('[data-slot="end-limit"]')).toBeNull();
+  });
+
+  it('an edit of an old report is not held to the week', () => {
+    render(<Panel editing />);
+    const old = NOW - 40 * 24 * 3_600_000;
+    act(() =>
+      panelDispatch?.({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: old, precision: 'half_hour' },
+      }),
+    );
+    expect(document.querySelector('[data-slot="end-limit"]')).toBeNull();
   });
 
   it('a typed start is time-only, its date inferred: a later clock reading is last night', () => {

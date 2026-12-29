@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import type { Colleague } from '@/components/kit/top-bar-parts';
 
@@ -56,18 +56,8 @@ export function useHeartbeat(enabled: boolean, send: () => unknown): void {
   }, [enabled]);
 }
 
-/**
- * The instant the console reads presence, the tape and the Overview's ages against, moved on once a
- * minute (the coarsest age Home writes).
- */
-export function useMinuteNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), HEARTBEAT_MS);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
+/** The console reads presence, the tape and the Overview's ages against this, at Home's coarsest age. */
+export { useMinuteNow } from '@/lib/useMinuteNow';
 
 /**
  * A read keyed on the clock (`{ now: minute }`, or the day) through the clock's turn. Each new minute
