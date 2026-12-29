@@ -691,6 +691,11 @@ describe('home and drive time', () => {
 
   it('summarizes a set home, clears it, and opens the change view', async () => {
     const setHome = mutation('profiles:setHome');
+    const zone = { type: 'Polygon', coordinates: [] };
+    fakes.queries.set(
+      'profiles:current',
+      me({ cachedIsochrones: { band30: zone, band60: zone }, outerRadiusMeters: 9 }),
+    );
     page('home');
     expect(screen.getByText('30 · 60 · 90 min')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Change home' }));
