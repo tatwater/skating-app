@@ -50,7 +50,7 @@ import {
   type MutationCtx,
 } from './_generated/server';
 import { meterOrs, ORS_PROVIDER, recordApiCall } from './lib/apiMeter';
-import { ceilingCount, ceilingRefusalInAction } from './lib/limits';
+import { ceilingCount } from './lib/limits';
 import { DOC_MAX, errorClassOf } from './lib/readBudget';
 import { clearFailure, failureOf, recordFailure, runItem } from './lib/recurringWork';
 import { geoJson, latLng } from './lib/validators';
@@ -77,8 +77,8 @@ export const LOST_RETRY_MS = 6 * 60 * 60_000;
 /** How long after a recompute was due {@link checkZones} looks: well past the longest one takes. */
 export const CHECK_AFTER_MS = 10 * 60_000;
 
-/** Failures no try later today gets past: HeiGIT's quota spent, or our own ceiling for the day. */
-const SPENT_FOR_THE_DAY: ReadonlySet<string> = new Set(['Http403', 'DayCeiling']);
+/** Failures no try later today gets past: HeiGIT's quota spent, or our own line ({@link DAY_LINE}). */
+const SPENT_FOR_THE_DAY: ReadonlySet<string> = new Set(['Http403', 'DayLine']);
 
 /**
  * One outage can park many people at once. The daily retry takes this many a turn, and has five turns
@@ -295,11 +295,14 @@ async function recomputeOne(
     });
     return { outcome };
   }
-  // A person's own change was held to the day's ceiling when they made it (`takeBaseChange`); a retry
-  // nobody is waiting on holds itself to it.
-  const paused = retry.retryOf !== undefined && (await ceilingRefusalInAction(ctx, 'ors')) !== null;
+  // A person's own change was held to the day's ceiling when they made it (`takeBaseChange`). A retry
+  // stops well short of that, at the by-hand run's line: the rest of the day is for people changing
+  // where they skate from.
+  const paused =
+    retry.retryOf !== undefined &&
+    ((await ctx.runQuery(internal.isochrones.atDayLine, {})) as boolean);
   const { failure, ...bands } = paused
-    ? ({ failure: 'DayCeiling' } as OrsAnswer)
+    ? ({ failure: 'DayLine' } as OrsAnswer)
     : await fetchOrsBands(ctx, origin);
   const place = {
     userId,
@@ -351,55 +354,59 @@ export async function askForZones(
   userId: Id<'profiles'>,
   at: number,
 ): Promise<Id<'_scheduled_functions'>> {
-  await ctx.scheduler.runAt(at + CHECK_AFTER_MS, internal.isochrones.checkZones, { userId });
+  await ctx.scheduler.runAt(at + CHECK_AFTER_MS, internal.isochrones.checkZones, {
+    userId,
+    since: at,
+  });
   return ctx.scheduler.runAt(at, internal.isochrones.recompute, { userId });
 }
 
 /**
- * **Whether a recompute that was due ever finished.** One that did left the origin it was drawn from,
- * or a failure on record; zones still `working` with no failure mean it was lost, which is a failure
- * like any other. A mutation, since those the scheduler does see through.
+ * **Whether a recompute due at `since` ever finished.** One that did left the origin it was drawn from,
+ * or a failure on record. Zones still `working` with no failure since then mean it was lost, which is a
+ * failure like any other; one from before is another place's, and says nothing of this. A mutation,
+ * since those the scheduler does see through.
  */
 export const checkZones = internalMutation({
-  args: { userId: v.id('profiles') },
+  args: { userId: v.id('profiles'), since: v.number() },
   returns: v.null(),
-  handler: async (ctx, { userId }) => {
+  handler: async (ctx, { userId, since }) => {
     const now = Date.now();
     const profile = await ctx.db.get(userId);
     if (profile === null || driveTimeZones(profile, now) !== 'working') return null;
-    if ((await failureOf(ctx, 'driveTimeZones', userId)) !== null) return null;
+    const failure = await failureOf(ctx, 'driveTimeZones', userId);
+    if (failure !== null && failure.lastFailedAt >= since) return null;
     await recordZonesFailure(ctx, userId, 'Lost', now, {});
     return null;
   },
 });
 
 /**
- * **The daily retry of zones that couldn't be worked out** (`recurringJobs.retryParkedDaily`): the
- * least recently tried parked ones, {@link DAILY_BATCH} a turn, then those with no try of their own
- * coming (a spent quota, or a try that was lost: {@link LOST_RETRY_MS}). It asks a service, which a
- * mutation can't, so each is stamped as tried now (behind every other, and out of this run) and its
- * recompute scheduled; that clears the row, or records one more failure on it.
+ * **The daily retry of zones that couldn't be worked out** (`recurringJobs.retryParkedDaily`),
+ * {@link DAILY_BATCH} a turn: first those with no try of their own coming (a spent quota, or a try that
+ * was lost: {@link LOST_RETRY_MS}), then the least recently tried parked ones. That way round, homes no
+ * road reaches can't keep the others waiting: every one taken joins the back of the parked. It asks a
+ * service, which a mutation can't, so each is stamped as tried now (which puts it there, and out of
+ * this run) and its recompute scheduled; that clears the row, or records one more failure on it.
  */
 export async function retryDriveTimeZones(
   ctx: MutationCtx,
   cutoff: number,
   now: number,
 ): Promise<'asked' | 'none'> {
-  const parked = await ctx.db
+  const stopped = await ctx.db
     .query('jobFailures')
-    .withIndex('by_job_parked', (q) =>
-      q.eq('job', 'driveTimeZones').gt('parkedAt', 0).lt('parkedAt', cutoff),
-    )
+    .withIndex('by_job_parked', (q) => q.eq('job', 'driveTimeZones').eq('parkedAt', undefined))
+    .filter((q) => q.lt(q.field('lastFailedAt'), cutoff - LOST_RETRY_MS))
     .take(DAILY_BATCH);
   const rows =
-    parked.length > 0
-      ? parked
+    stopped.length > 0
+      ? stopped
       : await ctx.db
           .query('jobFailures')
           .withIndex('by_job_parked', (q) =>
-            q.eq('job', 'driveTimeZones').eq('parkedAt', undefined),
+            q.eq('job', 'driveTimeZones').gt('parkedAt', 0).lt('parkedAt', cutoff),
           )
-          .filter((q) => q.lt(q.field('lastFailedAt'), cutoff - LOST_RETRY_MS))
           .take(DAILY_BATCH);
   for (const row of rows) {
     await ctx.db.patch(row._id, { parkedAt: now, retriedAt: now });
@@ -424,8 +431,8 @@ const PAGE_BYTES = 2 * DOC_MAX;
  */
 export const ASK_GAP_MS = 4_000;
 /**
- * The run stops once this many isochrones have been asked for today by anyone: short of the 500 a
- * day HeiGIT publishes, so it never spends what the day's skaters need.
+ * The run, and every retry, stops once this many isochrones have been asked for today by anyone: short
+ * of the 500 a day HeiGIT publishes, so neither spends what the day's skaters need.
  */
 export const DAY_LINE = 400;
 /**
@@ -467,10 +474,10 @@ type MissingPage = {
   isDone: boolean;
 };
 
-/** Isochrones asked for today, by the meter's count. */
-export const askedToday = internalQuery({
+/** Whether today's isochrones, by the meter's count, have reached {@link DAY_LINE}. */
+export const atDayLine = internalQuery({
   args: {},
-  handler: (ctx): Promise<number> => ceilingCount(ctx, 'ors'),
+  handler: async (ctx): Promise<boolean> => (await ceilingCount(ctx, 'ors')) >= DAY_LINE,
 });
 
 const totalsValidator = v.object({
@@ -520,7 +527,7 @@ export const recomputeMissing = internalAction({
     run.scanned += page.scanned;
     let stopped: StopReason | undefined;
     for (const userId of page.missing) {
-      if (((await ctx.runQuery(internal.isochrones.askedToday, {})) as number) >= DAY_LINE) {
+      if ((await ctx.runQuery(internal.isochrones.atDayLine, {})) as boolean) {
         stopped = 'dayLine';
         break;
       }

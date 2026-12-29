@@ -179,8 +179,8 @@ production* run has carried the merge.
 
 - **Never two at once**, and dev and production on different days: they share one key and one daily quota,
   and each counts only its own requests.
-- **It can stop early**, and the line says why. `dayLine`: 400 were asked for today on that deployment, and
-  the rest of the day's quota is left for skaters. `quotaSpent`: the service answered 403. Run it again
+- **It can stop early**, and the line says why. `dayLine`: 400 were asked for today on that deployment, by
+  anyone; the retries stop there too, and the rest of the day's quota is left for skaters. `quotaSpent`: the service answered 403. Run it again
   tomorrow for either. `failing`: ten in a row failed, so look at the *Health* page and the logs first.
 - **Running it again is safe.** It starts from the top and asks only for those still missing.
 

@@ -15,6 +15,7 @@ import {
 } from './isochrones';
 import { apiCallDayMs, meterOrs, ORS_PROVIDER } from './lib/apiMeter';
 import { failingWorkOf } from './lib/cronJobState';
+import { DAILY_RETRIES } from './recurringJobs';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -456,27 +457,28 @@ describe('a recompute that fails (D514)', () => {
     expect(await failures(t)).toEqual([]);
   });
 
-  test('a retry holds itself to the day’s ceiling, and asks nothing past it', async () => {
+  test('a retry stops at the by-hand run’s line for the day, and asks nothing past it', async () => {
     const t = convexTestWithGeo();
     const userId = await seedProfile(t, HOME);
     stubOrs(503);
     await recompute(t, userId);
     await t.run(async (ctx) => {
       const row = await ctx.db.query('externalApiCalls').first();
-      if (row) await ctx.db.patch(row._id, { calls: 1_500 });
+      if (row) await ctx.db.patch(row._id, { calls: DAY_LINE });
     });
     const asked = stubOrs();
     await runWaiting(t);
     expect(asked).not.toHaveBeenCalled();
-    expect(await failures(t)).toMatchObject([{ attempts: 2, errorClass: 'DayCeiling' }]);
+    expect(await failures(t)).toMatchObject([{ attempts: 2, errorClass: 'DayLine' }]);
     // Nothing gets past it today: the daily retry's.
     expect(await waiting(t)).toEqual([]);
   });
 
   test('a recompute that never finished is found, and one that did is left alone', async () => {
     const t = convexTestWithGeo();
+    const since = Date.now();
     const check = (userId: Id<'profiles'>) =>
-      t.mutation(internal.isochrones.checkZones, { userId });
+      t.mutation(internal.isochrones.checkZones, { userId, since });
     const lost = await seedProfile(t);
     await t
       .withIdentity({ subject: 'clerk_a' })
@@ -488,7 +490,15 @@ describe('a recompute that fails (D514)', () => {
     for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
     await check(lost);
     expect(await failures(t)).toMatchObject([{ key: lost, attempts: 1, errorClass: 'Lost' }]);
-    // On record already: not counted twice.
+    // An old place's failure, from before the change, is no sign of this one's.
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('jobFailures').first();
+      if (row) await ctx.db.patch(row._id, { errorClass: 'Http410', lastFailedAt: since - 1 });
+    });
+    for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
+    await check(lost);
+    expect(await failures(t)).toMatchObject([{ key: lost, attempts: 1, errorClass: 'Lost' }]);
+    // On record since: not counted twice.
     await check(lost);
     expect(await failures(t)).toMatchObject([{ attempts: 1 }]);
     stubOrs();
@@ -586,6 +596,22 @@ describe('the daily retry of drive-time zones', () => {
     await daily(t);
     expect(await waiting(t)).toHaveLength(DAILY_BATCH + 5);
     for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
+  });
+
+  test('homes no road reaches never keep a stopped one waiting', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < DAILY_BATCH * DAILY_RETRIES; i++) await park(t, await seedProfile(t, HOME));
+    const stopped = await seedProfile(t, HOME);
+    await park(t, stopped, {
+      attempts: 1,
+      errorClass: 'Http403',
+      parkedAt: undefined,
+      lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000,
+    });
+    await daily(t);
+    const asked = await waiting(t);
+    expect(asked.map((r) => (r.args[0] as { userId: string }).userId)).toContain(stopped);
+    for (const job of asked) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
   test('takes over one whose own next try was lost, and leaves one still waiting', async () => {
