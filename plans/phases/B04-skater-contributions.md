@@ -313,6 +313,24 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   filing from it is refused. By then it's past the week it could be posted in, and it's erased with the report.
   It was so before D513, and editing the report covers most of what someone would delete it for. *Not yet
   planned.*
+- **2026-12-29 · found by** the review of #351 (closing a card steps back to the lake page it was opened
+  from) — two ways a card on the web still loses that page, so closing it opens the lake afresh on the
+  Reports tab, whichever tab was open. Opening and closing the *New report* sheet over the card: the
+  sheet's close (`leaveTo` in `sheet/ReportSheetHost.tsx`) replaces the entry with one that has no
+  state, and the way back rides in it. And a link from one card to another (a report on a hazard's, a
+  report's or a bounty's card), which passes no door. The fix is to carry the door through both, a step
+  further for each page added, as `pinLinkState` in `panels/panelNavigation.ts` does for a second pin.
+  *Not yet planned.*
+- **2026-12-29 · found by** #351's CI — not a skater page, but kept here at the founder's word (the
+  feature is B06's): `emailText` in `packages/core` can drop words that follow badly broken `<svg>` and
+  `<script>` markup, so support would read an email without them.
+  `<li =="><svg width="16"><mtext>  </svg><svg><script/></mtext>aa</svg>` comes out empty where a browser
+  shows "aa". Rare in real mail, but the randomized test that found it (`emailText.parse5.test.ts`, seed
+  `-1929787858`) can fail any pull request's CI until it's fixed; a re-run gets past it. *Not yet planned.*
+- **2026-12-29 · owed from** #351 — nobody has clicked its pin fix through in the signed-in app; tests
+  cover it, through the real router. On a lake's *Weather* tab, press a pin, press another over its card,
+  then Esc: it should land back on *Weather*, and Back from there should leave the lake. The same from a
+  bay, and on a phone. *Planned:* the founder's next pass on dev.
 
 ---
 
