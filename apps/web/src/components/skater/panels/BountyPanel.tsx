@@ -30,7 +30,7 @@ import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
 import { PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
-import { useMapSpec } from '../map/useMapSpec';
+import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
 import { thinIceMark } from '../thinIce/thinIceWords';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
@@ -108,8 +108,9 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     phone && bodyId !== undefined ? { waterBodyId: bodyId } : 'skip',
   );
   const bodyBbox = body?.available ? body.body.bbox : undefined;
+  const loading = usePanelLoadingSpec();
   const spec = useMemo(() => {
-    if (bodyId === undefined) return PANEL_LOADING_SPEC;
+    if (bodyId === undefined) return detail === undefined ? loading : PANEL_LOADING_SPEC;
     // `null` holds the camera until the box is in, or it would fly there twice.
     const fit = !phone
       ? undefined
@@ -120,7 +121,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       ...(subAreaId !== undefined ? { subAreaId } : {}),
       ...(fit !== undefined ? { fit } : {}),
     });
-  }, [bodyId, subAreaId, phone, bountyId, body, bodyBbox]);
+  }, [loading, detail, bodyId, subAreaId, phone, bountyId, body, bodyBbox]);
   useMapSpec(spec);
   usePanelViewed('bounty_viewed', bountyId);
   const lake = useMemo(

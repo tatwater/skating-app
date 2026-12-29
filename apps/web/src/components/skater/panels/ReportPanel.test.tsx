@@ -5,7 +5,7 @@ import {
   ACCIDENT_QUESTIONS,
   accidentLead,
 } from '@skating/core';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -40,6 +40,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
 
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
+import { openOverLake } from './openOverLake';
 import { PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT } from './panelFixtures';
 import { cardFit } from './panelPhoneFit';
@@ -137,6 +138,21 @@ describe('ReportPanel', () => {
     expect(screen.getByRole('button', { name: /^Back/ })).toHaveTextContent('Back');
     expect(useSkaterMapStore.getState().specs.view).toEqual(PANEL_LOADING_SPEC);
     expect(fakes.capture).toHaveBeenCalledWith('report_viewed', { source: 'deep_link' });
+  });
+
+  it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
+    const held = {
+      focus: { bodyId: 'w1' },
+      layers: { depth: true, putIns: true, labels: true },
+      fit: { kind: 'body', bodyId: 'w1' },
+    };
+    const drawn = openOverLake(<ReportPanel reportId="r1" />);
+    // Never a map without the lake, however briefly: that clears its depth and draws it again.
+    for (const spec of drawn) expect(spec).toMatchObject(held);
+    expect(drawn.at(-1)?.id).toBe('panel-loading');
+    cleanup();
+    fakes.queries.set('reports:get', null);
+    expect(openOverLake(<ReportPanel reportId="r1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
   });
 
   it('says so inside the card when the report isn’t there, and goes back to Explore', async () => {

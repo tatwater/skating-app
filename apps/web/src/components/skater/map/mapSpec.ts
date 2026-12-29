@@ -5,7 +5,8 @@
  * nothing about a view may outlive it by accident. A view states the *whole* of what it wants — a
  * field it leaves out takes the default here, never the last view's value — and `SkaterMap` diffs
  * the old spec against the new one and applies only the difference. That is what "no view inherits
- * the last view's layers" means in code, and `diffMapSpec` / `applyMapSpecOps` are pure so it can be
+ * the last view's layers" means in code (a card still loading is the one exception, on purpose:
+ * `panelLoadingSpec`), and `diffMapSpec` / `applyMapSpecOps` are pure so it can be
  * proven rather than hoped (`mapSpec.test.ts`).
  *
  * **Hazards are not a field.** A focused lake always draws its hazards (the layers menu shows the
@@ -234,11 +235,39 @@ export function lakeMapSpec(
   });
 }
 
-/** While the card resolves, the map stays where it is: no focus, no fit. */
+/**
+ * A card with no lake to show: opened over no map (a link, a page without one) and not resolved yet,
+ * or resolved to nothing. The lake it opened over isn't its own, so nothing is chosen.
+ */
 export const PANEL_LOADING_SPEC = defineMapSpec({
   id: 'panel-loading',
   dock: { zoom: true, layers: true },
 });
+
+/**
+ * While a card resolves, the map stays as the view it opened over left it (`held`): same lake, same
+ * layers, same dock. Letting go of the lake for that round trip would clear its depth, marks and
+ * names, and draw them all again when the card names the same lake.
+ *
+ * The fit is held too, so the camera isn't framed again once the card asks for the lake's own fit —
+ * except on a phone (`holdFit` false), where the card frames for its sheet and a held lake fit would
+ * answer the sheet's rise first. What belonged to the last view alone goes with it: its overlays,
+ * its mode, and the hazard its card was open on.
+ */
+export function panelLoadingSpec(held: MapSpec | null, holdFit: boolean): MapSpec {
+  if (!held?.visible) return PANEL_LOADING_SPEC;
+  const { focus } = held;
+  return defineMapSpec({
+    id: PANEL_LOADING_SPEC.id,
+    focus: focus && {
+      bodyId: focus.bodyId,
+      ...(focus.subAreaId !== undefined ? { subAreaId: focus.subAreaId } : {}),
+    },
+    layers: held.layers,
+    fit: holdFit ? held.fit : null,
+    dock: held.dock,
+  });
+}
 
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
@@ -259,11 +288,12 @@ export function panelMapSpec(
     /**
      * Frame something other than the lake, or **`null` to frame nothing yet**.
      *
-     * Only the hazard card passes either: a `MapFit` when the pin it is about does not sit on the
-     * lake it is filed under (`strayHazardFit`), and `null` while it still has only half the answer
-     * — the hazard's box back and the lake's not. `null` holds the camera where the skater left it
-     * rather than flying it to a lake that may turn out to be the wrong one, and it does that
-     * **without** giving up the lake's focus and layers, so the pin they clicked stays drawn.
+     * The hazard card passes a `MapFit` when the pin it is about does not sit on the lake it is
+     * filed under (`strayHazardFit`), and the fit it opened over (`panelLoadingSpec`; `null` when
+     * there was none) while it still has only half the answer — the hazard's box back and the
+     * lake's not. Either holds the camera where the skater left it rather than flying it to a lake
+     * that may turn out to be the wrong one, **without** giving up the lake's focus and layers, so
+     * the pin they clicked stays drawn. A phone's cards pass their own (`panelPhoneFit`).
      */
     fit?: MapFit | null;
   } = {},

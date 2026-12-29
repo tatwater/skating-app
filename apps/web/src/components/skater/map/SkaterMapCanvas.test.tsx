@@ -7,6 +7,7 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { PHONE_QUERY } from '@/lib/usePhoneLayout';
@@ -291,7 +292,8 @@ const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
 );
 const { exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import('./mapSpec');
 const { fitPaddingFor, useMapCover } = await import('./mapCover');
-const { useMapSpec } = await import('./useMapSpec');
+const { useMapSpec, usePanelLoadingSpec } = await import('./useMapSpec');
+const { PanelColumn } = await import('../panels/InsetCard');
 const {
   default: SkaterMapCanvas,
   CAMERA_WRITE_DELAY_MS,
@@ -1100,6 +1102,56 @@ describe('depth bands (B03 §2)', () => {
     ).toBeInTheDocument();
     // Polygons carry no agency, so they credit nobody rather than inventing one.
     expect(useSkaterMapStore.getState().contourCredit).toBeNull();
+  });
+
+  it('stays drawn, and the camera put, while a card opened from the lake loads, and on its way back', async () => {
+    // As the app has it: one canvas for good, and the views swapping beside it, a card in its column
+    // (which draws it one commit after the lake's page has gone).
+    const Lake = () => {
+      useMapSpec(lakeMapSpec('mascoma'));
+      return null;
+    };
+    const Card = ({ loaded }: { loaded: boolean }) => {
+      const loading = usePanelLoadingSpec();
+      useMapSpec(loaded ? panelMapSpec('mascoma', { hazardId: 'h1' }) : loading);
+      return null;
+    };
+    const page = (view: ReactNode) => (
+      <>
+        <SkaterMapCanvas />
+        {view}
+      </>
+    );
+    const view = render(page(<Lake />));
+    await act(async () => {
+      map().fire('load');
+    });
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+    expect(opacity()).toBe(1);
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+
+    const painted = vi.spyOn(map(), 'setPaintProperty');
+    const switched = vi.spyOn(map(), 'setLayoutProperty');
+    const legend = () => screen.queryByRole('img', { name: /Depth bands/ });
+    for (const step of ['loading', 'loaded', 'back'] as const) {
+      view.rerender(
+        page(
+          step === 'back' ? (
+            <Lake />
+          ) : (
+            <PanelColumn>
+              <Card loaded={step === 'loaded'} />
+            </PanelColumn>
+          ),
+        ),
+      );
+      expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
+      expect(legend()).toBeInTheDocument();
+    }
+    expect(painted).not.toHaveBeenCalled();
+    expect(switched).not.toHaveBeenCalled();
+    expect(map().fitBounds).toHaveBeenCalledOnce();
   });
 
   it('ignores other sources’ data', async () => {

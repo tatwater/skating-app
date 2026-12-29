@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -27,9 +27,11 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
+import { PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { BountyPanel, wantersFor } from './BountyPanel';
 import { BountyPanelView, wantLine } from './BountyPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
+import { openOverLake } from './openOverLake';
 import { BOUNTY_MINE, BOUNTY_NORTH } from './panelFixtures';
 import { cardFit } from './panelPhoneFit';
 
@@ -145,6 +147,21 @@ describe('BountyPanel', () => {
     fakes.queries.set('bounties:getDetail', null);
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Bounty not available' })).toBeInTheDocument();
+  });
+
+  it('keeps the lake it opened over on the map while the bounty loads, and lets go when there’s none', () => {
+    const held = {
+      focus: { bodyId: 'w1' },
+      layers: { depth: true, putIns: true, labels: true },
+      fit: { kind: 'body', bodyId: 'w1' },
+    };
+    const drawn = openOverLake(<BountyPanel bountyId="b1" />);
+    // Never a map without the lake, however briefly: that clears its depth and draws it again.
+    for (const spec of drawn) expect(spec).toMatchObject(held);
+    expect(drawn.at(-1)?.id).toBe('panel-loading');
+    cleanup();
+    fakes.queries.set('bounties:getDetail', null);
+    expect(openOverLake(<BountyPanel bountyId="b1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
   });
 
   it('draws board 2.6: three want a report, no points, back to the bay', async () => {

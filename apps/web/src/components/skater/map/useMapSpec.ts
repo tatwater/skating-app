@@ -1,7 +1,8 @@
 import type * as maplibregl from 'maplibre-gl';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useIsPhone } from '@/lib/usePhoneLayout';
 import { type MapSpecSlot, useSkaterMapStore } from '@/stores/skaterMapStore';
-import type { MapSpec } from './mapSpec';
+import { type MapSpec, panelLoadingSpec } from './mapSpec';
 
 /**
  * How a view talks to the one persistent map (B03 §1.8): it declares a spec, and that's all.
@@ -69,6 +70,33 @@ export function useMapSpec(
     },
     [declare, slot, owner],
   );
+}
+
+/**
+ * A card's spec until it knows its lake: the map as the view it opened over left it
+ * (`panelLoadingSpec`), decided once, in the first render. In a card that's what its column holds
+ * (`useHoldMap`).
+ */
+export function usePanelLoadingSpec(): MapSpec {
+  const phone = useIsPhone();
+  const [spec] = useState(() => panelLoadingSpec(useSkaterMapStore.getState().specs.view, !phone));
+  return spec;
+}
+
+/**
+ * Holds the map for a card that isn't on the page yet. The card's column mounts in the commit the
+ * last view leaves in, and its card only in the next one: with nothing declared between the two, the
+ * map would hide and let everything go. The last view's spec is still there to read in the column's
+ * first render, and its cleanup runs before this effect. Declared once: from then on the slot is the
+ * card's, and no re-render here may take it back.
+ */
+export function useHoldMap(): void {
+  const declare = useSkaterMapStore((s) => s.declareMapSpec);
+  const held = usePanelLoadingSpec();
+  useEffect(() => {
+    declare('view', held);
+    return () => declare('view', null);
+  }, [declare, held]);
 }
 
 // ── The instance, for the two tools that must own GL sources ──────────────────────────────────
