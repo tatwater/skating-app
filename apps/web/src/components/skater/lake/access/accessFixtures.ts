@@ -118,3 +118,17 @@ export const MASCOMA_ACCESS = {
     },
   ],
 } as unknown as AccessData;
+
+/** An icy lot no launch names. */
+export const ICY_CHURCH_LOT = {
+  id: 'alert-icy',
+  targetType: 'parking_area',
+  parkingAreaId: 'lot-church',
+  reason: 'icy_lot',
+  note: 'Spikes help from the road down.',
+  status: 'active',
+  official: false,
+  createdAt: ACCESS_NOW - DAY,
+  confirmCount: 0,
+  denyCount: 0,
+} as unknown as AccessData['alerts'][number];

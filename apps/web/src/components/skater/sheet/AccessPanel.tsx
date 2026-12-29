@@ -1,3 +1,5 @@
+import { api } from '@skating/convex/api';
+import type { Id } from '@skating/convex/dataModel';
 import {
   ACCESS_CONDITION_REASONS,
   ACCESS_REASON_LABELS,
@@ -9,11 +11,15 @@ import {
   sectionSummary,
   selectedValues,
 } from '@skating/core';
+import { useQuery } from 'convex/react';
 import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckboxRow } from '@/components/kit/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { Input } from '@/components/ui/input';
+import { useSignedInArgs } from '@/lib/signedInArgs';
 import { cn } from '@/lib/utils';
+import { AccessFoundList } from '../AccessFoundList';
+import { accessFound } from '../accessFound';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
@@ -142,6 +148,13 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
   const named = instrument ? nearest.slice(0, NAMED_PUT_INS) : nearest;
   const elsewhereSet = putInId === undefined && point !== undefined;
 
+  // An edit files no conditions and can't change the ones filed: it shows them, or the author would
+  // take them for lost.
+  const filed = useQuery(
+    api.accessAlerts.forReport,
+    useSignedInArgs(editing ? { reportId: report.id as Id<'reports'> } : 'skip'),
+  );
+  const filedFound = filed ? accessFound(filed) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
   const target = putInId !== undefined || parkingAreaId !== undefined;
   // With no map to tell two of the same name apart, the chip says where each one is.
@@ -178,7 +191,9 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
   return (
     <SheetPanel
       label="Access"
-      summary={sectionSummary(sheet, 'access', timeZone)}
+      summary={
+        sectionSummary(sheet, 'access', timeZone) || filedFound.map((f) => f.found).join(' · ')
+      }
       collapsed={sheet.collapsed.access}
       onToggle={() =>
         dispatch({ type: 'setCollapsed', section: 'access', collapsed: !sheet.collapsed.access })
@@ -278,7 +293,16 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
         >
           What did you find there?
         </SubLabel>
-        {editing ? null : target ? (
+        {editing ? (
+          filed && (
+            <>
+              <AccessFoundList found={filedFound} notes={filed.notes} />
+              <SheetHint>
+                These went up when you posted, and editing the report leaves them as they are.
+              </SheetHint>
+            </>
+          )
+        ) : target ? (
           <>
             <div className="flex flex-wrap gap-1.5">
               {ACCESS_CONDITION_REASONS.map((reason) => {

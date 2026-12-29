@@ -48,7 +48,7 @@ vi.mock('../../usePhotoDrafts', async () => {
 });
 
 import { AccessTab } from './AccessTab';
-import { ACCESS_NOW, MASCOMA_ACCESS } from './access/accessFixtures';
+import { ACCESS_NOW, ICY_CHURCH_LOT, MASCOMA_ACCESS } from './access/accessFixtures';
 import { askForPutIn, usePutInAsked } from './access/putInAsked';
 
 beforeAll(() => {
@@ -85,6 +85,22 @@ const tab = (props: Partial<Parameters<typeof AccessTab>[0]> = {}) =>
 const card = (name: string) => screen.getByRole('article', { name });
 
 describe('AccessTab', () => {
+  it('says what was found at a lot no launch names, on the lot’s own row', () => {
+    fakes.queries.set('accessPoints:accessForBody', {
+      ...MASCOMA_ACCESS,
+      alerts: [...MASCOMA_ACCESS.alerts, ICY_CHURCH_LOT],
+    });
+    tab();
+    const row = within(screen.getByRole('region', { name: 'Parking' }))
+      .getByText('Church lot')
+      .closest('[data-slot="parking-row"]') as HTMLElement;
+    expect(within(row).getByText('Icy lot')).toBeInTheDocument();
+    expect(within(row).getByText('Spikes help from the road down.')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'It’s open' })).toBeInTheDocument();
+    // The other lot's alert is on its launch's card, not here.
+    expect(within(row).queryByText('Snowed in')).toBeNull();
+  });
+
   it('draws the loading frame until the access answer arrives', () => {
     fakes.queries.set('accessPoints:accessForBody', undefined);
     const { container } = tab();

@@ -1273,3 +1273,127 @@ describe('accessAlerts.kind (A10-3, PR #75 review)', () => {
     expect((await t.run((ctx) => ctx.db.get(id)))?.kind).toBe('condition');
   });
 });
+
+describe('what a report found at its lot (D197)', () => {
+  /** A lot on two lakes, `other` the first it was linked to, and a report on the second. */
+  async function atSharedLot(over: { showPutIn?: boolean; name?: string } = {}) {
+    const base = await setup();
+    const { t, waterBodyId, author } = base;
+    const other = await seedBody(t);
+    const parkingAreaId = await t.run(async (ctx) => {
+      const lot = await ctx.db.insert('parkingAreas', {
+        coord: { lat: 44.011, lng: -72 },
+        ...(over.name === '' ? {} : { name: over.name ?? 'Church lot' }),
+        amenities: [],
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: Date.now(),
+      });
+      for (const body of [other, waterBodyId]) {
+        await ctx.db.insert('parkingAreaBodies', {
+          parkingAreaId: lot,
+          waterBodyId: body,
+          inferred: false,
+          createdAt: Date.now(),
+        });
+      }
+      return lot;
+    });
+    const reportId = await t.run((ctx) =>
+      ctx.db.insert('reports', {
+        authorId: author.id,
+        waterBodyId,
+        point: { lat: 44, lng: -72 },
+        skateEndTime: Date.now() - 3_600_000,
+        reportTime: Date.now(),
+        source: 'native',
+        iceTypes: [],
+        surfaceTags: [],
+        photoIds: [],
+        hazardIdsCreated: [],
+        moderationStatus: 'visible',
+        ...(over.showPutIn !== undefined ? { showPutIn: over.showPutIn } : {}),
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    const file = (reason: 'icy_lot' | 'snowed_in' | 'plank_needed', putInId?: Id<'putIns'>) =>
+      author.as.mutation(api.accessAlerts.create, {
+        ...(putInId === undefined
+          ? { targetType: 'parking_area' as const, parkingAreaId }
+          : { targetType: 'put_in' as const, putInId }),
+        reason,
+        note: 'Park by the hall',
+        reportId,
+      });
+    const reader = await seedUser(t, 'reader');
+    return { ...base, other, parkingAreaId, reportId, file, reader };
+  }
+
+  test('is filed on the report’s own lake when the lot serves two, and still refused off the lot’s lakes', async () => {
+    const { t, waterBodyId, reportId, file, parkingAreaId } = await atSharedLot();
+    const id = await file('icy_lot');
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ waterBodyId, reportId });
+    const access = await t.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(access.alerts).toMatchObject([{ parkingAreaId, reason: 'icy_lot' }]);
+    // The lot no longer serving the report's lake, the claim is about another water body again.
+    await t.run(async (ctx) => {
+      for (const link of await ctx.db.query('parkingAreaBodies').collect())
+        if (link.waterBodyId === waterBodyId) await ctx.db.delete(link._id);
+    });
+    await expect(file('snowed_in')).rejects.toThrow('about another water body');
+  });
+
+  test('reads back on the report by place, each line once, and outlives the alert’s clock', async () => {
+    const { t, putInId, reportId, file, reader } = await atSharedLot();
+    const icy = await file('icy_lot');
+    await file('snowed_in');
+    await file('plank_needed', putInId);
+    const read = () => reader.as.query(api.accessAlerts.forReport, { reportId });
+    const all = {
+      places: [
+        { name: 'Church lot', reasons: ['icy_lot', 'snowed_in'] },
+        { name: expect.any(String), reasons: ['plank_needed'] },
+      ],
+      notes: ['Park by the hall'],
+    };
+    expect(await read()).toEqual(all);
+    await t.run((ctx) => ctx.db.patch(icy, { status: 'expired' }));
+    expect(await read()).toEqual(all);
+    await t.run((ctx) => ctx.db.patch(icy, { status: 'retracted' }));
+    expect((await read())?.places[0]?.reasons).toEqual(['snowed_in']);
+  });
+
+  test('names a lot by what it is when it has no name, or a moderator has hidden it', async () => {
+    const { t, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot();
+    await file('icy_lot');
+    await file('plank_needed', putInId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(parkingAreaId, { status: 'hidden' });
+      await ctx.db.patch(putInId, { status: 'hidden' });
+    });
+    const seen = await reader.as.query(api.accessAlerts.forReport, { reportId });
+    expect(seen?.places.map((p) => p.name)).toEqual(['The parking lot', 'The launch']);
+  });
+
+  test('says nothing signed out, on a hidden report, or where nothing was found', async () => {
+    const { t, reportId, file, reader } = await atSharedLot({ name: '' });
+    expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
+    await file('icy_lot');
+    expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toMatchObject({
+      places: [{ name: 'The parking lot' }],
+    });
+    expect(await t.query(api.accessAlerts.forReport, { reportId })).toBeNull();
+    await t.run((ctx) => ctx.db.patch(reportId, { moderationStatus: 'hidden' }));
+    expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
+  });
+
+  test('a report that keeps its put-in back keeps its lot back too, except from its author and staff', async () => {
+    const { t, author, reportId, file, reader } = await atSharedLot({ showPutIn: false });
+    await file('icy_lot');
+    const mod = await seedUser(t, 'mod', 'moderator');
+    expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
+    for (const who of [author, mod])
+      expect(await who.as.query(api.accessAlerts.forReport, { reportId })).not.toBeNull();
+  });
+});

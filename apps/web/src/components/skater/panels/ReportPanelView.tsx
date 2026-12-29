@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
+import { AccessFoundList } from '../AccessFoundList';
+import type { AccessFound } from '../accessFound';
 import { AccidentStory, type AccidentStoryData } from '../accident/AccidentStory';
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
 import { DeviceCredit } from '../credit/DeviceCredit';
@@ -52,6 +54,8 @@ export interface ReportPanelData {
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
+  /** What they found at the launch or the lot; `null` when they said nothing about it. */
+  access: { found: AccessFound[]; notes: string[] } | null;
   notes?: string;
   /** The other lakes of the same post, in the author's order. */
   siblings: ReadonlyArray<{ reportId: string; bodyName: string }>;
@@ -181,6 +185,11 @@ export function ReportPanelView({
                 </div>
               ))}
             </dl>
+          </CardSection>
+        )}
+        {data.access !== null && (
+          <CardSection label="Getting there">
+            <AccessFoundList found={data.access.found} notes={data.access.notes} />
           </CardSection>
         )}
         {weather}

@@ -8,10 +8,14 @@ import {
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakes, resetFakes } from '../testMocks';
 import { AccessPanel } from './AccessPanel';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import type { SheetBody } from './useSheetBody';
+
+vi.mock('convex/react', async () => (await import('../testMocks')).convexReact);
+beforeEach(resetFakes);
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 const LAUNCH = { lat: 43.9, lng: -72.15 };
@@ -262,7 +266,32 @@ describe('the conditions (§7.2 / D197)', () => {
    * The chips file their alerts as part of a *create* (the flush's step 7). An edit has no such
    * step, so offering them on the edit door would take a plank the author clicked and file nothing.
    */
-  it('are not offered on the edit door — they say so instead', () => {
+  it('are shown on the edit door as they were filed, to read and not to change', () => {
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [{ name: 'Town lot', reasons: ['icy_lot'] }],
+      notes: ['Spikes help.'],
+    });
+    const { get } = renderPanel({ editing: true });
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      'Town lot: Icy lotSpikes help.',
+    );
+    expect(screen.getByText(/editing the report leaves them as they are/)).toBeInTheDocument();
+    expect(fakes.calls).toContainEqual({
+      name: 'accessAlerts:forReport',
+      args: { reportId: 'r1' },
+    });
+    // Folded, the row still says so. Nothing of it is on the sheet, so a save can't file it again.
+    fireEvent.click(screen.getByRole('button', { name: /^Access/ }));
+    expect(screen.getByRole('button', { name: /^Access/ })).toHaveTextContent('Icy lot');
+    expect(get().sheet.fields.accessConditions.chips).toEqual([]);
+  });
+
+  it('are not asked for on a new report', () => {
+    renderPanel();
+    expect(fakes.calls).toEqual([]);
+  });
+
+  it('are not offered on the edit door', () => {
     renderPanel({ editing: true });
     expect(screen.queryByRole('button', { name: 'Plank needed' })).not.toBeInTheDocument();
     expect(screen.getByText('What did you find there?')).toBeInTheDocument();

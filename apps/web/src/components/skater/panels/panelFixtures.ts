@@ -85,6 +85,10 @@ export const REPORT_PAT: ReportPanelData = {
     { label: 'Sky', value: 'Clear' },
     { label: 'Put in at', value: 'Mascoma Lake Boat Launch' },
   ],
+  access: {
+    found: [{ place: 'Boat launch lot', found: 'Icy lot · Snowed in' }],
+    notes: ['The far end by the kiosk was the only part dug out.'],
+  },
   siblings: [{ reportId: 'r9', bodyName: 'Mascoma North' }],
   photos: [
     { photoId: 'p1', url: null, thumbUrl: null },
