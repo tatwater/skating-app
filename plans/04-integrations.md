@@ -190,7 +190,8 @@ a 1–3 m ridge.
 
 **OpenRouteService** isochrones, hosted, cached per user (D18) — three bands, with 60 → 90 min as a
 radius because hosted ORS caps the isochrone. Quotas are per endpoint (~2,000 directions/day, 40/min;
-out-of-quota is a 403), so an ETL can't starve the app. Self-hosting is a backlog item
+isochrones published as 500/day, 20/min; out-of-quota is a 403), so an ETL can't starve the app. A failed
+one keeps what was drawn from the same place, is recorded and tried again (D514). Self-hosting is a backlog item
 (`backlog/self-hosted-ors.md`).
 
 ### Geocoding — Geoapify, for the typed home address
