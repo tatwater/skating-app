@@ -325,7 +325,7 @@ describe('two pins folded into one', () => {
   test('the survivor shows the mark of the one folded into it, and an unmerge gives it back', async () => {
     const { t, lake, author, reader } = await world();
     const mod = await seedPerson(t, 'mod', {}, { role: 'moderator' });
-    const first = await drop(reader, lake, { wentThroughAt: undefined });
+    const first = await drop(reader, lake, { wentThroughAt: undefined, seenAt: AT });
     const reportId = await post(author, lake, { hazards: [pinArgs(MARKED, 5)] });
     const [survivor, loser] = await survivorAndLoser(t);
     expect(survivor._id).toBe(first);
@@ -342,13 +342,31 @@ describe('two pins folded into one', () => {
   test('two marks: the newest shows, and the other is still there when that report goes', async () => {
     const { t, lake, reader } = await world();
     const sam = await seedPerson(t, 'Sam');
-    const first = await drop(reader, lake, { wentThroughAt: AT - DAY });
+    const first = await drop(reader, lake, { wentThroughAt: AT - DAY, seenAt: AT - DAY });
     const reportId = await post(sam, lake, { hazards: [pinArgs(MARKED, 5)] });
     await survivorAndLoser(t);
     expect((await shown(reader, lake, first)).wentThroughAt).toBe(OFF_ICE);
     await sam.as.mutation(api.reports.remove, { reportId });
     expect(await shown(reader, lake, first)).toEqual({
       wentThroughAt: AT - DAY,
+      provisional: false,
+    });
+  });
+
+  test('a report’s pin seen before one already posted takes it in, and leaves it on the map when the report goes', async () => {
+    const { t, lake, reader } = await world();
+    const sam = await seedPerson(t, 'Sam');
+    const first = await drop(reader, lake, { wentThroughAt: AT });
+    const reportId = await post(sam, lake, { hazards: [pinArgs(MARKED, 5)] });
+    const [survivor, loser] = await survivorAndLoser(t);
+    expect(loser._id).toBe(first);
+    expect(survivor).toMatchObject({ originReportId: reportId, firstReportedAt: OFF_ICE });
+    expect((await shown(reader, lake, survivor._id)).wentThroughAt).toBe(OFF_ICE);
+    // The link to the one posted first still opens the hazard.
+    expect((await reader.as.query(api.hazards.get, { hazardId: first }))?._id).toBe(survivor._id);
+    await sam.as.mutation(api.reports.remove, { reportId });
+    expect(await shown(reader, lake, survivor._id)).toEqual({
+      wentThroughAt: AT,
       provisional: false,
     });
   });
