@@ -1333,7 +1333,7 @@ deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1
 
 | Action | Per person | Global ceiling |
 |---|---|---|
-| Home or travel base change (`profiles.setHome`, `setTravelBase`; an ORS recompute each) | 10 a day | ORS 1,500 a day |
+| Home or travel base change (`profiles.setHome`, `setTravelBase`; an ORS recompute each) | 10 a day | ORS 450 isochrones a day, shared with their retries (D514; 1,500 until then) |
 | Address suggestions (`geocode.suggest`) | 100 a day | Geoapify 2,500 a day |
 | Weather a person asks for, fetched on a cache miss (forecast, weather since, past weather) | 200 a day | Open-Meteo 7,000 weighted calls a day |
 | Weather fetched by `reports.create` and `posts.create` | none of its own (§6.1) | Open-Meteo, the same 7,000 |

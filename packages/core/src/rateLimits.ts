@@ -114,12 +114,106 @@ export const CEILING_PROVIDERS = ['ors', 'geoapify', 'open-meteo'] as const;
 export type CeilingProvider = (typeof CEILING_PROVIDERS)[number];
 
 /**
- * **The ceilings**, a UTC day each: OpenRouteService and Geoapify in requests, Open-Meteo in the
- * weighted calls it bills (the meter's `weightedCalls`; D158's line, so the weather page's guard and
- * this one are one number).
+ * **Drive-time zones: every number of what we ask OpenRouteService for, and when** (D514). Isochrones
+ * have a quota of their own there, smaller than walking directions' (which this doesn't cover).
+ *
+ * `perDay` is 450 because HeiGIT's free plan publishes **500 isochrones a day, 20 a minute**; the rest
+ * is headroom. The founder is confirming the 500 on the provider's dashboard: if it is another number,
+ * change `perDay` here. One deployment counts only its own requests, and dev shares production's key.
+ *
+ * Everything that asks draws on `perDay` ({@link isochroneRefusal}, checked and counted in one
+ * transaction before each request), so together they never pass it:
+ *
+ * | Who asks | How much of the day |
+ * |---|---|
+ * | a person's own change of home or travel base | all but what's still kept for the daily retry |
+ * | the two quick retries, and the by-hand recovery run | the same, less `keptForPeople` |
+ * | the daily retry | its own `keptForDailyRetry` whatever else happened, then as the quick retries |
+ */
+export const ISOCHRONES = {
+  /** The day's ceiling, everyone together. */
+  perDay: 450,
+  /** Of it, what only the daily retry may use, so the longest waiting are asked for every day. */
+  keptForDailyRetry: 50,
+  /** Of it, what no retry and no recovery run may touch. */
+  keptForPeople: 100,
+  /** How many people a run of the daily retry asks for at most. */
+  dailyRetries: 200,
+  /** The daily retry's pace: 5 a minute. With the recovery's 10, that leaves people 5 of the 20. */
+  dailyRetryGapMs: 12_000,
+  /** The recovery run's pace: 10 a minute. */
+  recoveryGapMs: 6_000,
+  /** Failures in a row that say it's the service and not the person: the recovery run stops. */
+  recoveryStopsAfter: 10,
+  /**
+   * How long after the first and second failure in a row the next try comes; the third parks it for the
+   * daily retry. The first outlasts the per-minute quota (a 429), the second a short outage.
+   */
+  retryWaitsMs: [5 * 60_000, 60 * 60_000],
+  /** Up to this share is added to each wait, so those that failed together don't come back together. */
+  retryJitter: 0.2,
+  /** A failure whose quick retry hasn't come by now has lost it, so the daily retry takes it. */
+  lostAfterMs: 6 * HOUR_MS,
+  /**
+   * How long after the service says its own quota is spent (a 403) no retry and no recovery run asks.
+   * Not the rest of our day: its day doesn't turn over when ours does.
+   */
+  refusedForMs: 3 * HOUR_MS,
+  /** How long after a change its zones are checked for a recompute that never finished. */
+  checkAfterMs: 10 * 60_000,
+  /** How long one request may take. */
+  timeoutMs: 15_000,
+} as const;
+
+/** The day's counts for {@link ISOCHRONES}, by their meter's provider key. */
+export const ISOCHRONE_METERS = {
+  /** Every isochrone asked for: the one the ceiling and the Cost Ledger read. */
+  asked: 'ors',
+  /** Those of them the daily retry asked for. */
+  byDailyRetry: 'ors-daily-retry',
+  /** Those the service refused for its day's quota (a 403); the row's `updatedAt` is the last. */
+  refused: 'ors-refused',
+} as const;
+
+export interface IsochronesSpent {
+  asked: number;
+  byDailyRetry: number;
+  /** Whether the service said its own quota was spent within `refusedForMs`. */
+  refused: boolean;
+}
+
+/** Who an isochrone is for: a person's own change, a quick retry or the recovery run, or the daily one. */
+export type IsochroneAsker = 'person' | 'retry' | 'dailyRetry';
+
+/** What is still kept for the daily retry today. */
+export function keptForDailyRetry(byDailyRetry: number): number {
+  return Math.max(0, ISOCHRONES.keptForDailyRetry - byDailyRetry);
+}
+
+/**
+ * **Whether one more isochrone may be asked for today**: `null`, or why not. `quotaSpent` is the
+ * service's own word (a 403 lately), which holds what we ask on our own account; a person's change
+ * still tries. `dayLine` is ours.
+ */
+export function isochroneRefusal(
+  asker: IsochroneAsker,
+  spent: IsochronesSpent,
+): 'quotaSpent' | 'dayLine' | null {
+  if (asker !== 'person' && spent.refused) return 'quotaSpent';
+  if (spent.asked >= ISOCHRONES.perDay) return 'dayLine';
+  const kept = keptForDailyRetry(spent.byDailyRetry);
+  if (asker === 'dailyRetry' && kept > 0) return null;
+  const line = ISOCHRONES.perDay - kept - (asker === 'person' ? 0 : ISOCHRONES.keptForPeople);
+  return spent.asked < line ? null : 'dayLine';
+}
+
+/**
+ * **The ceilings**, a UTC day each: OpenRouteService (isochrones only, {@link ISOCHRONES}) and
+ * Geoapify in requests, Open-Meteo in the weighted calls it bills (the meter's `weightedCalls`; D158's
+ * line, so the weather page's guard and this one are one number).
  */
 export const CEILINGS: Readonly<Record<CeilingProvider, number>> = {
-  ors: 1_500,
+  ors: ISOCHRONES.perDay,
   geoapify: 2_500,
   'open-meteo': OPEN_METEO_PAID_TRIGGER_PER_DAY,
 };

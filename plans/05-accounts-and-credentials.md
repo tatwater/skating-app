@@ -240,7 +240,7 @@ hostname of a service that isn't ours) stays out.
 Dashboard: <https://account.heigit.org> (`openrouteservice.org/plans` 301s there). Its free plan is
 published as **500 isochrones a day, 20 a minute**, and 2,000 directions a day, 40 a minute (read from
 a search engine's copy on 2026-12-29, since the page itself needs a browser: check it in the
-dashboard). What A06d's routing pass measured, on the old address:
+dashboard). The app holds itself to 450 isochrones a day on that figure (`ISOCHRONES`, D514). What A06d's routing pass measured, on the old address:
 
 | | observed |
 |---|---|

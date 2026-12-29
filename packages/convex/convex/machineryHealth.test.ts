@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { CRON_JOBS, HEALTH_RUNNABLE, type HealthRunnableJob } from './cronJobs';
-import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
+import { ORS_PROVIDER, recordApiCall } from './lib/apiMeter';
 import { CLERK_UNFINISHED_KEY, HEALTH_WORK_OF, RETRIED_BY_ITS_WALK } from './lib/cronJobState';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
 import {
@@ -1151,9 +1151,9 @@ describe('meters', () => {
   test('the ORS meter counts one call a request', async () => {
     const t = harness();
     const admin = await seedPerson(t, 'admin', 'admin');
-    await t.action(async (ctx) => {
-      await meterOrs(ctx);
-      await meterOrs(ctx);
+    await t.run(async (ctx) => {
+      await recordApiCall(ctx, ORS_PROVIDER, 1, T0);
+      await recordApiCall(ctx, ORS_PROVIDER, 1, T0);
     });
     expect((await admin.query(api.machineryHealth.meters, { day: T0 })).ors.today).toBe(2);
   });

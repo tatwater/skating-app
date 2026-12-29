@@ -14939,7 +14939,7 @@ take its place. A report whose track the dedup had already changed isn't changed
 **Related:** D68, D485, D511, [`phase-A08`](./phases/A08-notification-pipeline.md) §2.4a,
 [`phase-B09`](./phases/B09-garmin-connection.md) §4.4.
 
-## D514 — Drive-time zones that couldn't be worked out are kept, recorded, retried and said (Phase 04; extends D18, D258)
+## D514 — Drive-time zones that couldn't be worked out are kept, recorded, retried and said (Phase 04; extends D18, D258; amends D467's ceiling)
 
 **Decided (2026-12-29):** the routing service moved its address, the old one stopped answering on 2026-11-24, and
 nobody could tell. A failed recompute logged a line, saved the person with no zones, erasing good ones, and never
@@ -14948,12 +14948,17 @@ came back.
 - **Zones already drawn from the same place stay** when a new try fails. Zones drawn from another place never do.
 - **A failure is recorded** where other recurring work's is (`jobFailures`, by class, never a place), so staff see
   it on Health: amber while it's being tried, red once it's parked.
-- **It's tried again** after 5 minutes and after an hour. The third failure in a row parks it, and the daily retry
-  asks once a day from then on. When the day's quota is spent, the next try is the daily one. A try that was
-  killed before it could answer counts as a failure.
+- **It's tried again** after 5 minutes and after an hour. The third failure in a row parks it. From then on, or
+  when the day's quota was spent, the daily retry asks, whoever has waited longest first. A try the day had no
+  room for doesn't cost someone their place. A try that was killed before it could answer counts as a failure.
+- **Zones have a daily allowance of their own: 450 requests**, where D467 had 1,500. The routing service publishes
+  500 a day for them, fewer than for walking routes, which this doesn't touch. Changes of home, retries and a
+  recovery run all come out of the 450: 50 are kept for the daily retry and 100 for people changing where they
+  skate from. The founder is confirming the 500 on the service's dashboard. The numbers are one block,
+  `ISOCHRONES`.
 - **Settings says so**: that the 30 and 60 minute zones aren't there yet, that we'll keep trying, and which alerts
   wait on them. Both apps say it by the home, and the web beside the nearby alerts too.
-- **Staff can ask for everyone who lacks zones** with one command, paced under the service's published quota, that
+- **Staff can ask for everyone who lacks zones** with one command, paced under the service's limit a minute, that
   stops when the service keeps saying no (`docs/deployment-and-release.md`, *Convex*).
 
 **Why:** an alert with a 30 or 60 minute reach matches nothing without zones, and one of them is that someone went
@@ -14962,4 +14967,4 @@ through the ice nearby. Someone who isn't being told should know it.
 **Cost:** a home the service can't route from (no road near it) stays parked, so the Health page stays red for it and it
 costs one request a day.
 
-**Related:** D11, D18, D258, [`phase-04`](./phases/04-drive-time-and-filtering.md).
+**Related:** D11, D18, D258, D467, [`phase-04`](./phases/04-drive-time-and-filtering.md).

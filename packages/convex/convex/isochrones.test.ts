@@ -1,21 +1,12 @@
-import { driveTimeZones } from '@skating/core';
+import { driveTimeZones, ISOCHRONE_METERS, ISOCHRONES, type IsochroneAsker } from '@skating/core';
 import { convexTest } from 'convex-test';
+import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import {
-  ASK_GAP_MS,
-  DAILY_BATCH,
-  DAILY_SPREAD_MS,
-  DAY_LINE,
-  LOST_RETRY_MS,
-  RETRY_WAITS_MS,
-  STOP_AFTER_FAILURES,
-} from './isochrones';
-import { apiCallDayMs, meterOrs, ORS_PROVIDER } from './lib/apiMeter';
+import { apiCallDayMs, ORS_PROVIDER } from './lib/apiMeter';
 import { failingWorkOf } from './lib/cronJobState';
-import { DAILY_RETRIES } from './recurringJobs';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -118,6 +109,21 @@ function stubOrs(status = 200, body: unknown = orsResponse()) {
   return fetchMock;
 }
 
+/** Today's meter, set to what has been asked for already. */
+const spend = (t: T, provider: string, calls: number, now = Date.now()) =>
+  t.run(async (ctx) => {
+    const dayMs = apiCallDayMs(now);
+    const rows = await ctx.db.query('externalApiCalls').collect();
+    const row = rows.find((r) => r.provider === provider && r.dayMs === dayMs);
+    if (row) await ctx.db.patch(row._id, { calls, updatedAt: now });
+    else {
+      const counted = { provider, dayMs, calls, weightedCalls: calls, updatedAt: now };
+      await ctx.db.insert('externalApiCalls', counted);
+    }
+  });
+/** What a retry may bring the day to, with nothing yet asked for by the daily one. */
+const RETRY_LINE = ISOCHRONES.perDay - ISOCHRONES.keptForDailyRetry - ISOCHRONES.keptForPeople;
+
 /** The recomputes waiting to run, soonest first. */
 const waiting = (t: T) =>
   t.run(async (ctx) =>
@@ -176,30 +182,6 @@ describe('isochrones.recompute', () => {
     expect(p?.outerRadiusMeters).toBeGreaterThan(100_000); // but the outer radius still lands
     // A request that failed was still asked: it counts against the day.
     expect(await orsMeter(t)).toMatchObject([{ calls: 1 }]);
-  });
-
-  test('a meter that fails never takes the drive times down with it', async () => {
-    const t = convexTestWithGeo();
-    const userId = (await seedProfile(t, { lat: 44, lng: -72 })) as Id<'profiles'>;
-    vi.stubEnv('ORS_API_KEY', 'test-key');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(orsResponse()), { status: 200 })),
-    );
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(
-      meterOrs({
-        runMutation: async () => {
-          throw new Error('meter down');
-        },
-      } as never),
-    ).resolves.toBeUndefined();
-    expect(warn).toHaveBeenCalled();
-    await t.action(internal.isochrones.recompute, { userId });
-    expect((await t.run((ctx) => ctx.db.get(userId)))?.cachedIsochrones?.band30).toEqual(
-      square(0.5),
-    );
-    warn.mockRestore();
   });
 
   test('skips the ORS call entirely when ORS_API_KEY is unset', async () => {
@@ -273,14 +255,17 @@ describe('a recompute that fails (D514)', () => {
       'lastFailedAt',
     ]);
     const [soon] = await waiting(t);
-    expect((soon?.scheduledTime ?? 0) - before).toBeGreaterThanOrEqual(RETRY_WAITS_MS[0]);
-    expect(soon?.args[0]).toEqual({ userId, retryOf: first?._id });
+    expect((soon?.scheduledTime ?? 0) - before).toBeGreaterThanOrEqual(ISOCHRONES.retryWaitsMs[0]);
+    expect(soon?.args[0]).toEqual({
+      userId,
+      retryOf: { id: first?._id, failedAt: first?.lastFailedAt },
+    });
 
     const second = Date.now();
     await runWaiting(t);
     expect((await failures(t))[0]).toMatchObject({ _id: first?._id, attempts: 2 });
     expect(((await waiting(t))[0]?.scheduledTime ?? 0) - second).toBeGreaterThanOrEqual(
-      RETRY_WAITS_MS[1],
+      ISOCHRONES.retryWaitsMs[1],
     );
     expect(await t.run((ctx) => failingWorkOf(ctx, 'driveTimeZones'))).toMatchObject({
       failing: 1,
@@ -426,7 +411,10 @@ describe('a recompute that fails (D514)', () => {
     await recompute(t, userId);
     expect(await failures(t)).toMatchObject([{ attempts: 1 }]);
     const asked = stubOrs();
-    await t.action(internal.isochrones.recompute, { userId, retryOf: old?._id });
+    await t.action(internal.isochrones.recompute, {
+      userId,
+      retryOf: { id: old?._id as Id<'jobFailures'>, failedAt: old?.lastFailedAt ?? 0 },
+    });
     expect(asked).not.toHaveBeenCalled();
     // One already past that check when the record went: its failure is dropped as well.
     expect(
@@ -457,21 +445,107 @@ describe('a recompute that fails (D514)', () => {
     expect(await failures(t)).toEqual([]);
   });
 
-  test('a retry stops at the by-hand run’s line for the day, and asks nothing past it', async () => {
+  test('a retry the day has no room for asks nothing, and leaves the record as it was', async () => {
     const t = convexTestWithGeo();
     const userId = await seedProfile(t, HOME);
     stubOrs(503);
     await recompute(t, userId);
-    await t.run(async (ctx) => {
-      const row = await ctx.db.query('externalApiCalls').first();
-      if (row) await ctx.db.patch(row._id, { calls: DAY_LINE });
-    });
+    const before = await failures(t);
+    await spend(t, ORS_PROVIDER, RETRY_LINE);
     const asked = stubOrs();
     await runWaiting(t);
     expect(asked).not.toHaveBeenCalled();
-    expect(await failures(t)).toMatchObject([{ attempts: 2, errorClass: 'DayLine' }]);
-    // Nothing gets past it today: the daily retry's.
+    // Not a try: no count, and its place in the daily retry's queue is kept.
+    expect(await failures(t)).toEqual(before);
     expect(await waiting(t)).toEqual([]);
+    expect(await orsMeter(t)).toMatchObject([{ calls: RETRY_LINE }]);
+  });
+
+  test('a person’s change has what the retries leave, and past that waits its turn on record', async () => {
+    const t = convexTestWithGeo();
+    const asked = stubOrs();
+    await spend(t, ORS_PROVIDER, RETRY_LINE);
+    await recompute(t, await seedProfile(t, HOME));
+    expect(asked).toHaveBeenCalledTimes(1);
+    await spend(t, ORS_PROVIDER, ISOCHRONES.perDay - ISOCHRONES.keptForDailyRetry);
+    const late = await seedProfile(t, HOME);
+    await recompute(t, late);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(await failures(t)).toMatchObject([{ key: late, attempts: 1, errorClass: 'DayLine' }]);
+    expect(await waiting(t)).toEqual([]);
+    // The 90 minute reach needs no one.
+    expect((await profileOf(t, late))?.outerRadiusMeters).toBeGreaterThan(100_000);
+  });
+
+  test('the service’s own refusal holds every retry for a while, and not a person', async () => {
+    // Midday: the hold is read off the day's own row.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 12));
+    const t = convexTestWithGeo();
+    const first = await seedProfile(t, HOME);
+    const second = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, first);
+    const asked = stubOrs(403);
+    await recompute(t, second);
+    expect(asked).toHaveBeenCalledTimes(1);
+    await runWaiting(t);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect((await failures(t)).map((r) => r.errorClass)).toEqual(['Http503', 'Http403']);
+    await recompute(t, second);
+    expect(asked).toHaveBeenCalledTimes(2);
+    // Its day turns over when it does: asked again once the hold is over.
+    await spend(t, ISOCHRONE_METERS.refused, 2, Date.now() - ISOCHRONES.refusedForMs);
+    const [row] = await failures(t);
+    await t.action(internal.isochrones.recompute, {
+      userId: first,
+      retryOf: { id: row?._id as Id<'jobFailures'>, failedAt: row?.lastFailedAt ?? 0 },
+    });
+    expect(asked).toHaveBeenCalledTimes(3);
+  });
+
+  test('one failure is never asked for twice, however many retries name it', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    const asked = stubOrs(503);
+    await recompute(t, userId);
+    const [job] = await waiting(t);
+    await runWaiting(t);
+    await t.action(internal.isochrones.recompute, job?.args[0] as never);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  test('a new home ends the old one’s record and retries at once', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    const asked = stubOrs(503);
+    await recompute(t, userId);
+    const [old] = await waiting(t);
+    await t
+      .withIdentity({ subject: 'clerk_a' })
+      .mutation(api.profiles.setHome, { homeCoord: AWAY });
+    expect(await failures(t)).toEqual([]);
+    await t.action(internal.isochrones.recompute, old?.args[0] as never);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  test('a request whose answer never came goes to the back, not off the queue', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    const [row] = await failures(t);
+    const retryOf = { id: row?._id as Id<'jobFailures'>, failedAt: row?.lastFailedAt ?? 0 };
+    const begin = { userId, asker: 'retry' as const, send: true, retryOf };
+    expect(await t.mutation(internal.isochrones.beginRecompute, begin)).toEqual({
+      stands: true,
+      origin: HOME,
+      refusal: null,
+    });
+    const [after] = await failures(t);
+    expect(after?.lastFailedAt).toBeGreaterThan(retryOf.failedAt);
+    expect(after?.attempts).toBe(1);
+    expect((await t.mutation(internal.isochrones.beginRecompute, begin)).stands).toBe(false);
   });
 
   test('a recompute that never finished is found, and one that did is left alone', async () => {
@@ -508,6 +582,21 @@ describe('a recompute that fails (D514)', () => {
     await t.run((ctx) => ctx.db.delete(lost));
     await check(lost);
     expect(await failures(t)).toEqual([]);
+  });
+
+  test('a lost recompute from the same home is found too, though its zones read as missing', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    const since = Date.now();
+    await t
+      .withIdentity({ subject: 'clerk_a' })
+      .mutation(api.profiles.setHome, { homeCoord: HOME });
+    expect(await failures(t)).toEqual([]);
+    await t.mutation(internal.isochrones.checkZones, { userId, since });
+    expect(await failures(t)).toMatchObject([{ errorClass: 'Lost' }]);
+    for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
   test('zones that failed before the stamp read as not yet once the home moves', async () => {
@@ -553,10 +642,6 @@ describe('the daily retry of drive-time zones', () => {
     await park(t, userId);
     stubOrs();
     expect(await daily(t)).toEqual({ freed: 0, failed: 0, more: false });
-    // Once a run, and spread out: many parked by one outage don't all ask in the same minute.
-    const asked = await waiting(t);
-    expect(asked).toHaveLength(1);
-    expect((asked[0]?.scheduledTime ?? Infinity) - Date.now()).toBeLessThanOrEqual(DAILY_SPREAD_MS);
     await runWaiting(t);
     expect(await failures(t)).toEqual([]);
     expect((await profileOf(t, userId))?.cachedIsochrones?.band30).toEqual(square(0.5));
@@ -582,7 +667,10 @@ describe('the daily retry of drive-time zones', () => {
     expect(await waiting(t)).toEqual([]);
     await t.run(async (ctx) => {
       const row = await ctx.db.query('jobFailures').first();
-      if (row) await ctx.db.patch(row._id, { lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000 });
+      if (row)
+        await ctx.db.patch(row._id, { lastFailedAt: Date.now() - ISOCHRONES.lostAfterMs - 1_000 });
+      // As by the next day: the hold is over.
+      for (const r of await ctx.db.query('externalApiCalls').collect()) await ctx.db.delete(r._id);
     });
     stubOrs();
     await daily(t);
@@ -590,29 +678,103 @@ describe('the daily retry of drive-time zones', () => {
     expect(await failures(t)).toEqual([]);
   });
 
-  test('asks for everyone one outage parked, not five of them', async () => {
+  const dailyKeys = async (t: T) =>
+    (await waiting(t)).map((r) => (r.args[0] as { userId: string }).userId);
+
+  test('takes the longest waiting first, parked or not, at its own pace, up to its cap', async () => {
     const t = convexTestWithGeo();
-    for (let i = 0; i < DAILY_BATCH + 5; i++) await park(t, await seedProfile(t, HOME));
+    const order: string[] = [];
+    const base = Date.now() - 10 * 86_400_000;
+    for (let i = 0; i < ISOCHRONES.dailyRetries + 5; i++) {
+      const key = await seedProfile(t, HOME);
+      order.push(key);
+      await park(t, key, {
+        lastFailedAt: base + i,
+        ...(i % 3 === 0 ? { parkedAt: undefined, attempts: 1, errorClass: 'Http403' } : {}),
+      });
+    }
     await daily(t);
-    expect(await waiting(t)).toHaveLength(DAILY_BATCH + 5);
+    expect(await dailyKeys(t)).toEqual(order.slice(0, ISOCHRONES.dailyRetries));
+    const [a, b] = await waiting(t);
+    expect((b?.scheduledTime ?? 0) - (a?.scheduledTime ?? 0)).toBeGreaterThanOrEqual(
+      ISOCHRONES.dailyRetryGapMs - 1_000,
+    );
     for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
-  test('homes no road reaches never keep a stopped one waiting', async () => {
+  test('run twice, it asks once', async () => {
     const t = convexTestWithGeo();
-    for (let i = 0; i < DAILY_BATCH * DAILY_RETRIES; i++) await park(t, await seedProfile(t, HOME));
-    const stopped = await seedProfile(t, HOME);
-    await park(t, stopped, {
-      attempts: 1,
-      errorClass: 'Http403',
-      parkedAt: undefined,
-      lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000,
-    });
+    await park(t, await seedProfile(t, HOME));
+    const asked = stubOrs(410);
     await daily(t);
-    const asked = await waiting(t);
-    expect(asked.map((r) => (r.args[0] as { userId: string }).userId)).toContain(stopped);
-    for (const job of asked) await t.run((ctx) => ctx.scheduler.cancel(job._id));
+    await daily(t);
+    const jobs = await waiting(t);
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) {
+      await t.run((ctx) => ctx.scheduler.cancel(job._id));
+      await t.action(internal.isochrones.recompute, job.args[0]);
+    }
+    expect(asked).toHaveBeenCalledTimes(1);
   });
+
+  test('everyone still failing is asked for again within a bounded number of days (property)', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const kept = ISOCHRONES.keptForDailyRetry;
+    await fc.assert(
+      fc.asyncProperty(
+        // How many past one day's kept share, which of them a road reaches, and which are parked.
+        fc.integer({ min: 1, max: 2 * kept }),
+        fc.integer({ min: 2, max: 5 }),
+        fc.integer({ min: 1, max: 4 }),
+        async (extra, healthyEvery, parkedEvery) => {
+          vi.useFakeTimers({ toFake: ['Date'] });
+          let now = Date.UTC(2027, 0, 1, 9, 50);
+          vi.setSystemTime(now);
+          const t = convexTestWithGeo();
+          const lng = new Map<number, string>();
+          const n = kept + extra;
+          for (let i = 0; i < n; i++) {
+            const home = { lat: 44, lng: -72 - i / 1_000 };
+            const id = await seedProfile(t, home);
+            lng.set(home.lng, id);
+            await park(t, id, {
+              lastFailedAt: now - 86_400_000 + i,
+              ...(i % parkedEvery === 0 ? {} : { parkedAt: undefined, attempts: 1 }),
+            });
+          }
+          const tried = new Set<string>();
+          vi.stubEnv('ORS_API_KEY', 'test-key');
+          vi.stubGlobal(
+            'fetch',
+            vi.fn(async (_url: string, init: RequestInit) => {
+              const [[x]] = JSON.parse(String(init.body)).locations as [[number, number]];
+              const id = lng.get(x) as string;
+              tried.add(id);
+              const healthy = [...lng.values()].indexOf(id) % healthyEvery === 0;
+              return new Response(JSON.stringify(orsResponse()), { status: healthy ? 200 : 404 });
+            }),
+          );
+          // Everyone else has the day down to what is kept, every day, before the retry runs.
+          const days = Math.ceil(n / kept);
+          for (let d = 0; d < days; d++, now += 86_400_000) {
+            vi.setSystemTime(now);
+            await spend(t, ORS_PROVIDER, ISOCHRONES.perDay - kept, now);
+            await daily(t);
+            for (const job of await waiting(t)) {
+              await t.run((ctx) => ctx.scheduler.cancel(job._id));
+              if (!(job.args[0] as { byDailyRetry?: boolean }).byDailyRetry) continue;
+              vi.setSystemTime(Math.max(Date.now(), job.scheduledTime));
+              await t.action(internal.isochrones.recompute, job.args[0]);
+            }
+            const [meter] = (await orsMeter(t)).filter((r) => r.dayMs === apiCallDayMs(now));
+            expect(meter?.calls).toBeLessThanOrEqual(ISOCHRONES.perDay);
+          }
+          expect(tried.size).toBe(n);
+        },
+      ),
+      { numRuns: 6 },
+    );
+  }, 60_000);
 
   test('takes over one whose own next try was lost, and leaves one still waiting', async () => {
     const t = convexTestWithGeo();
@@ -621,7 +783,7 @@ describe('the daily retry of drive-time zones', () => {
     await park(t, lost, {
       attempts: 1,
       parkedAt: undefined,
-      lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000,
+      lastFailedAt: Date.now() - ISOCHRONES.lostAfterMs - 1_000,
     });
     await park(t, fresh, { attempts: 1, parkedAt: undefined });
     await daily(t);
@@ -649,7 +811,7 @@ describe('isochrones.recomputeMissing', () => {
     const last = () => log.mock.calls.at(-1)?.[0] as string | undefined;
     // Not `finishInProgressScheduledFunctions` until it's over: a page's own pause is one of these timers.
     for (let i = 0; i < 100 && last() === undefined; i++) {
-      await vi.advanceTimersByTimeAsync(ASK_GAP_MS / 4);
+      await vi.advanceTimersByTimeAsync(ISOCHRONES.recoveryGapMs / 4);
     }
     await started;
     await t.finishInProgressScheduledFunctions();
@@ -709,25 +871,60 @@ describe('isochrones.recomputeMissing', () => {
       }),
     );
     await runAll(t);
-    expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(ASK_GAP_MS);
+    expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(ISOCHRONES.recoveryGapMs);
   });
 
   test('stops at a spent quota, and after too many failures in a row, saying which', async () => {
     for (const [status, stopped, asks] of [
       [403, 'quotaSpent', 1],
-      [410, 'failing', STOP_AFTER_FAILURES],
+      [410, 'failing', ISOCHRONES.recoveryStopsAfter],
     ] as const) {
       const t = convexTestWithGeo();
-      for (let i = 0; i < STOP_AFTER_FAILURES + 1; i++) await seedProfile(t, HOME, SILENT);
+      for (let i = 0; i < ISOCHRONES.recoveryStopsAfter + 1; i++)
+        await seedProfile(t, HOME, SILENT);
       const asked = stubOrs(status);
       const { first, line } = await runAll(t);
-      expect(first).toMatchObject({ stopped, asked: asks, failed: asks, isDone: false });
+      expect(first).toMatchObject({ stopped, asked: asks, failed: asks, isDone: true });
       expect(line).toContain(`stopped (${stopped})`);
       expect(asked).toHaveBeenCalledTimes(asks);
-      // Each is on the record, as any recompute's failure.
-      expect(await failures(t)).toHaveLength(asks);
+      // Everyone is on record, those it didn't get to as well, so the daily retry comes to them.
+      const people = ISOCHRONES.recoveryStopsAfter + 1;
+      expect(line).toContain(`${people - asks} left to the daily retry`);
+      const rows = await failures(t);
+      expect(rows).toHaveLength(people);
+      expect(rows.filter((r) => r.errorClass === 'DayLine')).toHaveLength(people - asks);
       vi.useRealTimers();
     }
+  });
+
+  test('once stopped, it reads the pages left without asking, and moves no one already waiting', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < 5; i++) await seedProfile(t, HOME, SILENT);
+    const waitingAlready = await seedProfile(t, HOME, SILENT);
+    await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'driveTimeZones',
+        key: waitingAlready,
+        attempts: 3,
+        errorClass: 'Http404',
+        firstFailedAt: 1,
+        lastFailedAt: 2,
+        parkedAt: 2,
+      }),
+    );
+    const asked = stubOrs(403);
+    const { first, line } = await runAll(t, { pageSize: 2 });
+    expect(first).toMatchObject({ stopped: 'quotaSpent', asked: 1, left: 1, isDone: false });
+    expect(line).toContain('stopped (quotaSpent) — 6 profiles read, 1 asked for');
+    expect(line).toContain('5 left to the daily retry');
+    expect(asked).toHaveBeenCalledTimes(1);
+    const rows = await failures(t);
+    expect(rows).toHaveLength(6);
+    expect(rows.find((r) => r.key === waitingAlready)).toMatchObject({
+      attempts: 3,
+      errorClass: 'Http404',
+      lastFailedAt: 2,
+    });
   });
 
   test('a success between failures starts that count again', async () => {
@@ -750,15 +947,7 @@ describe('isochrones.recomputeMissing', () => {
   test('stops at its line for the day, whoever did the asking', async () => {
     const t = convexTestWithGeo();
     await seedProfile(t, HOME, SILENT);
-    await t.run((ctx) =>
-      ctx.db.insert('externalApiCalls', {
-        provider: ORS_PROVIDER,
-        dayMs: apiCallDayMs(Date.now()),
-        calls: DAY_LINE,
-        weightedCalls: DAY_LINE,
-        updatedAt: Date.now(),
-      }),
-    );
+    await spend(t, ORS_PROVIDER, RETRY_LINE);
     const asked = stubOrs();
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await t.action(internal.isochrones.recomputeMissing, {})).toMatchObject({
@@ -770,14 +959,60 @@ describe('isochrones.recomputeMissing', () => {
   });
 });
 
-describe('isochrones.getOriginForIsochrones', () => {
-  test('returns the home coord, or null when unset', async () => {
+describe('isochrones.beginRecompute', () => {
+  test('gives the home, or null when unset, and counts nothing it isn’t to send', async () => {
     const t = convexTestWithGeo();
     const withHome = await seedProfile(t, HOME);
     const withoutHome = await seedProfile(t);
-    const originOf = (userId: Id<'profiles'>) =>
-      t.query(internal.isochrones.getOriginForIsochrones, { userId });
-    expect(await originOf(withHome)).toEqual({ origin: HOME, stands: true });
-    expect(await originOf(withoutHome)).toEqual({ origin: null, stands: true });
+    const begin = (userId: Id<'profiles'>, send: boolean) =>
+      t.mutation(internal.isochrones.beginRecompute, { userId, asker: 'person', send });
+    const stands = { stands: true, refusal: null };
+    expect(await begin(withHome, false)).toEqual({ ...stands, origin: HOME });
+    expect(await begin(withoutHome, true)).toEqual({ ...stands, origin: null });
+    expect(await orsMeter(t)).toEqual([]);
+  });
+
+  test('never lets the day past its ceiling, and tells staff once (property)', async () => {
+    const asker = fc.constantFrom<IsochroneAsker>('person', 'retry', 'dailyRetry');
+    await fc.assert(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: ISOCHRONES.keptForDailyRetry }),
+        fc.integer({ min: 0, max: 20 }),
+        fc.array(asker, { minLength: 30, maxLength: 80 }),
+        async (byDaily, short, askers) => {
+          const t = convexTestWithGeo();
+          const userId = await seedProfile(t, HOME);
+          const kept = ISOCHRONES.keptForDailyRetry - byDaily;
+          const start = ISOCHRONES.perDay - kept - 1 - short;
+          await spend(t, ORS_PROVIDER, start);
+          if (byDaily > 0) await spend(t, ISOCHRONE_METERS.byDailyRetry, byDaily);
+          let sent = 0;
+          for (const who of askers) {
+            const { refusal } = await t.mutation(internal.isochrones.beginRecompute, {
+              userId,
+              asker: who,
+              send: true,
+            });
+            if (refusal === null) sent++;
+          }
+          const [meter] = await orsMeter(t);
+          expect(meter?.calls).toBe(start + sent);
+          expect(start + sent).toBeLessThanOrEqual(ISOCHRONES.perDay);
+          const alerts = await t.run(async (ctx) =>
+            (await ctx.db.system.query('_scheduled_functions').collect()).filter((r) =>
+              r.name.includes('broadcastToStaff'),
+            ),
+          );
+          // Told exactly when a person's change would be refused.
+          const { refusal } = await t.mutation(internal.isochrones.beginRecompute, {
+            userId,
+            asker: 'person',
+            send: true,
+          });
+          expect(alerts).toHaveLength(refusal === null ? 0 : 1);
+        },
+      ),
+      { numRuns: 25 },
+    );
   });
 });

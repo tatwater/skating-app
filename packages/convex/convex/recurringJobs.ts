@@ -45,7 +45,7 @@ import {
 import { COUNT_LIMITS } from './corpusTaskJobs';
 import { retryParkedFeatureMembers } from './featureMembers';
 import { recordPromptFailure } from './gpsActivities';
-import { retryDriveTimeZones } from './isochrones';
+import { askAgainDaily } from './isochrones';
 import { requireCapability } from './lib/auth';
 import { hasRefreshBudget, refreshBodyLibrary } from './lib/bodyLibrary';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
@@ -184,8 +184,9 @@ const DAILY_JOBS = [
  * refresh is tried once and, failing, it stays parked and goes to the back — never released to the
  * minute drain, so work that fails for good stays parked, and red on Health, for a person.
  *
- * A person's drive-time zones are asked of a service, so theirs is scheduled rather than run here
- * ({@link retryDriveTimeZones}) and counts as neither freed nor failed: its own recompute says which.
+ * People's drive-time zones are asked of a service, so theirs are scheduled rather than run here, all
+ * the run's at once ({@link askAgainDaily}, which has a cap of its own), and count as neither freed nor
+ * failed: each one's recompute says which.
  */
 export const retryParkedDaily = internalMutation({
   args: {
@@ -233,7 +234,7 @@ export const retryParkedDaily = internalMutation({
           }
           tried++;
           if (outcome === 'freed') freed++;
-          else if (outcome === 'failed') failed++;
+          else failed++;
         }
       }
       // Mirrored failures of recordings and cards that went some other way (erased with an account,
@@ -259,14 +260,14 @@ export const retryParkedDaily = internalMutation({
 
 /**
  * Try the least recently tried parked piece of one job; `none` when it has none left this run, `defer`
- * when the piece needs a fresh transaction, `asked` when its try was scheduled.
+ * when the piece needs a fresh transaction.
  */
 async function retryOne(
   ctx: MutationCtx,
   job: (typeof DAILY_JOBS)[number],
   cutoff: number,
   now: number,
-): Promise<'freed' | 'failed' | 'asked' | 'none' | 'defer'> {
+): Promise<'freed' | 'failed' | 'none' | 'defer'> {
   if (job === 'prompt') {
     const row = await ctx.db
       .query('gpsActivities')
@@ -328,7 +329,10 @@ async function retryOne(
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   if (job === 'bodyLibrary') return retryLibraryBody(ctx, cutoff, now);
-  if (job === 'driveTimeZones') return retryDriveTimeZones(ctx, cutoff, now);
+  if (job === 'driveTimeZones') {
+    await askAgainDaily(ctx, cutoff);
+    return 'none';
+  }
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
   // were last tried). Only what failed before the run began. Each under the walk's own body limits
   // and the walk's page ceiling — half of each transaction limit (D416): a retry that can't afford
