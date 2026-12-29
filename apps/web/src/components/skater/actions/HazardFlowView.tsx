@@ -86,6 +86,8 @@ export interface HazardFlowViewProps {
   draft: HazardDraft;
   /** What's drawn is wholly off the lake (D508). */
   offLake?: boolean;
+  /** A crossing from longer ago than one stays on the map (`isCrossingTooOld`). */
+  crossingTooOld?: boolean;
   photos: readonly PhotoPreview[];
   /** How many photos a restored draft had that didn't come back (`0` hides the note). */
   lostPhotos: number;
@@ -119,11 +121,21 @@ const PRESSABLE =
   'cursor-pointer rounded-control border border-solid border-line2 bg-transparent text-left text-fg1 outline-none transition-[background-color,border-color,color] duration-(--duration-fast) ease-standard hover:bg-lift-05 hover:text-fg focus-visible:shadow-focus disabled:cursor-default disabled:text-fg-disabled';
 
 export function HazardFlowView(props: HazardFlowViewProps) {
-  const { draft, offLake, photos, lostPhotos, nudge, error, submitting, container } = props;
+  const {
+    draft,
+    offLake,
+    crossingTooOld,
+    photos,
+    lostPhotos,
+    nudge,
+    error,
+    submitting,
+    container,
+  } = props;
   const step = stepOf(draft);
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
-  const blocker = postBlocker(draft, offLake);
+  const blocker = postBlocker(draft, offLake, crossingTooOld);
   const held =
     blocker ??
     (nudge !== null ? 'Confirm the one already here, or say this is a different hazard' : null);

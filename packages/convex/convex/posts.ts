@@ -39,7 +39,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { startAndSchedule } from './groupShares';
-import { assertSeenAt, HAZARD_MAX_PER_REPORT, isBundleableHazard } from './hazards';
+import { HAZARD_MAX_PER_REPORT, isBundleableHazard } from './hazards';
 import { assertCanPostHazards, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -171,7 +171,9 @@ export const fileSightingPins = mutation({
     const result = validateReportInput(
       {
         waterBodyId: args.waterBodyId,
-        skateEndTime: now,
+        // Refused in the future and never for its age: what they saw goes on the map, dated and faded, even
+        // where the Post it came with is a day too late.
+        skateEndTime: args.skateEndTime ?? now,
         ...(args.observedFrom !== undefined ? { observedFrom: args.observedFrom } : {}),
         sightings: args.sightings,
       },
@@ -220,7 +222,6 @@ export const fileSightingPins = mutation({
       throw new ConvexError('Users under 18 cannot post hazards');
     }
     assertCanPostHazards(profile);
-    assertSeenAt(args.skateEndTime, now);
     const body = await resolveSurvivor(ctx, args.waterBodyId);
     if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 

@@ -25,9 +25,12 @@ import { toast } from '../../kit/toast';
  */
 export function TakeBackHazard({
   hazardId,
+  onSending,
   onTakenBack,
 }: {
   hazardId: Id<'hazards'>;
+  /** It's on its way to the server, or came back from it still on the map. */
+  onSending?: (sending: boolean) => void;
   /** It's off the map: the page about it has nothing left to show. */
   onTakenBack: () => void;
 }) {
@@ -35,9 +38,11 @@ export function TakeBackHazard({
   return (
     <TakeBackHazardView
       onTakeBack={async () => {
+        onSending?.(true);
         try {
           await withdraw({ hazardId });
         } catch (error) {
+          onSending?.(false);
           if (toastServerRefusal(error)) return 'answered';
           toast({ title: 'Not removed. Check your connection and try again.', tone: 'bad' });
           return 'unsent';

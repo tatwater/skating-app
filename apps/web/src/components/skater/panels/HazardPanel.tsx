@@ -82,6 +82,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const confirm = useMutation(api.hazardConfirmations.confirm);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // Taken back here, it's off the map before the server's answer is in and this page has closed.
+  const [takingBack, setTakingBack] = useState(false);
 
   const bodyId = body?.available ? body.body._id : hazard?.waterBodyId;
   // A pin that isn't on the lake it's filed under frames itself, not the lake (`strayHazardFit`) —
@@ -146,7 +148,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     label: 'Hazard',
   };
 
-  if (hazard === undefined) {
+  if (hazard === undefined || (hazard === null && takingBack)) {
     return (
       <InsetCard {...common} backTo={null}>
         <PanelLoading />
@@ -307,7 +309,15 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
           )
         }
         {...(isOwn && !leaving
-          ? { takeBack: <TakeBackHazard hazardId={hazard._id} onTakenBack={close} /> }
+          ? {
+              takeBack: (
+                <TakeBackHazard
+                  hazardId={hazard._id}
+                  onSending={setTakingBack}
+                  onTakenBack={close}
+                />
+              ),
+            }
           : {})}
         moderator={me ? <HazardModeratorControls hazardId={hazardId} /> : undefined}
       />

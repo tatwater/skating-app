@@ -7,6 +7,7 @@ import {
 } from '@fortawesome/sharp-light-svg-icons';
 import {
   dropPhoto,
+  freshnessRefusal,
   movePhotoToReport,
   placePhotoByHand,
   reportEndMs,
@@ -64,6 +65,10 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
   const ordered = reportsInTimeOrder(post);
   const here = ordered.find((r) => r.id === reportId);
   const lake = here?.sheet.waterBodyId;
+  // A hazard is held to the week a report is, and an old report being edited is past it: drawn there, it
+  // would be refused with nothing on the sheet to put right.
+  const hereEnd = here === undefined ? undefined : reportEndMs(here);
+  const tooOld = hereEnd !== undefined && freshnessRefusal(hereEnd, Date.now()) === 'too_old';
 
   const moveTo = (to: string) =>
     updateSheet((p) => movePhotoToReport(p, photo.id, to, sheetCandidates(p, outlines)));
@@ -161,14 +166,16 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
               Take it off the map
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem
-            data-attr="photo-tile-hazard"
-            disabled={reportId === null || lake === undefined}
-            icon={<FontAwesomeIcon icon={faTriangleExclamation} />}
-            onClick={asHazard}
-          >
-            This is a hazard…
-          </DropdownMenuItem>
+          {tooOld ? null : (
+            <DropdownMenuItem
+              data-attr="photo-tile-hazard"
+              disabled={reportId === null || lake === undefined}
+              icon={<FontAwesomeIcon icon={faTriangleExclamation} />}
+              onClick={asHazard}
+            >
+              This is a hazard…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             data-attr="photo-tile-leave-out"
             className="text-fg2"

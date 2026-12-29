@@ -36,6 +36,7 @@ import {
   clearType,
   flipShore,
   hasWork,
+  isCrossingTooOld,
   isOffLake,
   resize,
   shapeOnLake,
@@ -406,6 +407,7 @@ export function HazardFlow({
       <HazardFlowView
         draft={draft}
         offLake={isOffLake(draft, polygon)}
+        crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
         photos={photos}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,

@@ -12,6 +12,7 @@ import {
   type HazardType,
   hazardOnWater,
   hazardTypeLabel,
+  isPassageExpired,
   type LatLng,
   metersToFeet,
   offersShoreBand,
@@ -456,9 +457,31 @@ export function postLabel(draft: HazardDraft): string {
     : `Post ${hazardTypeLabel(draft.hazardType).toLowerCase()}`;
 }
 
+/** A crossing from a skate longer ago than a crossing stays on the map (D64) would never be seen. */
+export const CROSSING_TOO_OLD =
+  'A crossing comes off the map after three days, so this one would be off it already';
+
+/** Is this a crossing the map would drop as it's posted? Nothing else leaves the map with time (D64). */
+export function isCrossingTooOld(
+  draft: HazardDraft,
+  seenAt: number | undefined,
+  now: number,
+): boolean {
+  return (
+    draft.hazardType !== null &&
+    seenAt !== undefined &&
+    isPassageExpired(draft.hazardType, seenAt, now)
+  );
+}
+
 /** Why Post is asleep, as its tooltip; `null` when it can go. */
-export function postBlocker(draft: HazardDraft, offLake = false): string | null {
+export function postBlocker(
+  draft: HazardDraft,
+  offLake = false,
+  crossingTooOld = false,
+): string | null {
   if (draft.hazardType === null) return 'Pick what you saw, then place it on the map';
+  if (crossingTooOld) return CROSSING_TOO_OLD;
   if (isBrokenArea(draft)) return 'That doesn’t close into an area. Draw it again';
   if (shapeOf(draft) === null) return 'Place it on the map first';
   if (offLake) return HAZARD_OFF_WATER_WORDS;

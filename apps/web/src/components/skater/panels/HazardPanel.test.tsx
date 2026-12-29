@@ -88,12 +88,12 @@ function seed(over: Record<string, unknown> = {}) {
   fakes.queries.set('profiles:current', { _id: 'u9', status: 'active', displayName: 'Kate' });
 }
 
-const renderPanel = (action?: 'confirm') =>
-  render(
-    <PanelColumn>
-      <HazardPanel hazardId="h1" {...(action ? { action } : {})} />
-    </PanelColumn>,
-  );
+const panel = (action?: 'confirm') => (
+  <PanelColumn>
+    <HazardPanel hazardId="h1" {...(action ? { action } : {})} />
+  </PanelColumn>
+);
+const renderPanel = (action?: 'confirm') => render(panel(action));
 
 describe('the verdict taxonomy', () => {
   it('counts each verdict by a name the taxonomy has', () => {
@@ -446,6 +446,28 @@ describe('taking back your own hazard', () => {
     expect(withdraw).not.toHaveBeenCalled();
     await remove();
     await waitFor(() => expect(withdraw).toHaveBeenCalledExactlyOnceWith({ hazardId: 'h1' }));
+    await waitFor(() => expect(panelFakes.navigate).toHaveBeenCalled());
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: 'Your hazard is off the map.' });
+  });
+
+  it('never says the hazard isn’t found between its going and the page closing', async () => {
+    mine();
+    let answer = () => {};
+    const withdraw = vi.fn().mockReturnValue(
+      new Promise<null>((done) => {
+        answer = () => done(null);
+      }),
+    );
+    fakes.mutations.set('hazardWithdrawal:withdraw', withdraw);
+    const view = renderPanel();
+    await ask();
+    await remove();
+    await waitFor(() => expect(withdraw).toHaveBeenCalledOnce());
+    // The live read has it gone before the server's answer is in.
+    fakes.queries.set('hazards:get', null);
+    view.rerender(panel());
+    expect(screen.queryByText('Hazard not found')).toBeNull();
+    answer();
     await waitFor(() => expect(panelFakes.navigate).toHaveBeenCalled());
     expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: 'Your hazard is off the map.' });
   });

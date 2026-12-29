@@ -6,6 +6,7 @@ import {
   postSheetForEdit,
   reportEndMs,
   selectedValues,
+  sheetReducer,
   updateReport,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1573,6 +1574,33 @@ describe('PhotoTileMenu', () => {
     let sheet: PostSheet | null = null;
     render(<SheetProbe onSheet={(p) => (sheet = p)} />);
     expect((sheet as PostSheet | null)?.reports[1]?.photos.map((p) => p.id)).toEqual(['ph']);
+  });
+
+  it('offers a hazard from it only while one that old could still be posted', async () => {
+    const post = twoLakesWithPhoto();
+    const endingAt = (ms: number): PostSheet => ({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms, precision: 'half_hour' },
+        }),
+      })),
+    });
+    const open = async (daysAgo: number) => {
+      const { unmount } = mount(endingAt(Date.now() - daysAgo * 86_400_000));
+      await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+      await screen.findByText('This photo is from');
+      const offered = screen.queryByRole('menuitem', { name: 'This is a hazard…' }) !== null;
+      unmount();
+      return offered;
+    };
+    expect(await open(6)).toBe(true);
+    // A report edited weeks on: past the week, the server says no to it.
+    expect(await open(10)).toBe(false);
   });
 
   it('on a phone, places it through the map that opens over the sheet', async () => {

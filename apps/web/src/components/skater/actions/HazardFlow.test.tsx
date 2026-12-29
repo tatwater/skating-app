@@ -69,6 +69,7 @@ import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { HazardFlow } from './HazardFlow';
+import { CROSSING_TOO_OLD } from './hazardFlowModel';
 import type { HazardFlowMapState } from './useHazardMap';
 
 /** The skater layout's binding, which the flow waits on. */
@@ -904,6 +905,29 @@ describe('a hazard drawn while writing up an earlier day', () => {
     await waitFor(() =>
       expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ observedAt: seenAt })),
     );
+  });
+});
+
+describe('a crossing from an earlier day', () => {
+  const crossing = async (daysAgo: number) => {
+    mount({ seenAt: Date.now() - daysAgo * 86_400_000 });
+    fireEvent.click(await screen.findByRole('button', { name: /^Crossed here|[Cc]rossing/ }));
+    capture(43.63, -72.15);
+    return screen.getByRole('button', { name: /^Post / });
+  };
+
+  it('older than the map keeps one can’t be posted to vanish, and Post says why', async () => {
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const post = await crossing(4);
+    expect(post).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(post);
+    expect(await screen.findByText(new RegExp(CROSSING_TOO_OLD))).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('from the day before yesterday posts', async () => {
+    expect(await crossing(2)).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 

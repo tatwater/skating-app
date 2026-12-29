@@ -14,7 +14,6 @@ import {
   REPORT_MAX_CHIPS_PER_FIELD,
   REPORT_MAX_PHOTOS,
   REPORT_MAX_READINGS,
-  STALE_HAZARD_MESSAGE,
   sightingPinKey,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -297,7 +296,7 @@ const drawLakeWide = (t: T, lake: Id<'waterBodies'>): Promise<Id<'hazards'>> =>
   });
 
 describe("a Report's sighting pins on their own", () => {
-  test('are dated by the day they were seen, and one older than a report may be is refused', async () => {
+  test('are dated by the day they were seen, however long the post has waited, and never the future', async () => {
     const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
@@ -309,9 +308,10 @@ describe("a Report's sighting pins on their own", () => {
         observedFrom: 'on_ice',
         sightings: [OPEN_NORTH],
       });
-    await expect(send(Date.now() - 8 * 24 * HOUR)).rejects.toThrow(STALE_HAZARD_MESSAGE);
+    await expect(send(Date.now() + 2 * HOUR)).rejects.toThrow('is in the future');
     expect(await hazardsOn(t, lake)).toEqual([]);
-    const seen = Date.now() - 4 * 24 * HOUR;
+    // The post itself is too late by now. What they saw still goes on the map (D3).
+    const seen = Date.now() - 8 * 24 * HOUR;
     await send(seen);
     expect(await hazardsOn(t, lake)).toMatchObject([
       { firstReportedAt: seen, lastConfirmedAt: seen },
