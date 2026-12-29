@@ -1,5 +1,5 @@
 import { ACCIDENT_READ, accidentPinLine } from '@skating/core';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,9 +24,11 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
+import { lakeMapSpec, PANEL_LOADING_SPEC } from '../map/mapSpec';
 import { HazardPanel, VERDICT_EVENT } from './HazardPanel';
 import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
+import { openOverLake } from './openOverLake';
 import { HAZARD_LEAD, HAZARD_THIN } from './panelFixtures';
 import { cardFit } from './panelPhoneFit';
 
@@ -110,6 +112,40 @@ describe('HazardPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Hazard not found' })).toBeInTheDocument();
     expect(screen.getByText(/may have been removed from the map/)).toBeInTheDocument();
     expect(screen.queryByText(/no longer there|cleared|gone/i)).toBeNull();
+  });
+
+  it('keeps the lake it opened over on the map while the hazard loads, and lets go when there’s none', () => {
+    const held = {
+      focus: { bodyId: 'w1' },
+      layers: { depth: true, putIns: true, labels: true },
+      fit: { kind: 'body', bodyId: 'w1' },
+    };
+    const drawn = openOverLake(<HazardPanel hazardId="h1" />);
+    // Never a map without the lake, however briefly: that clears its depth and draws it again.
+    for (const spec of drawn) expect(spec).toMatchObject(held);
+    expect(drawn.at(-1)?.id).toBe('panel-loading');
+    cleanup();
+    fakes.queries.set('hazards:get', null);
+    expect(openOverLake(<HazardPanel hazardId="h1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
+  });
+
+  it('holds the camera until its lake’s box is in too, and lets a phone’s card do its own framing', () => {
+    const heldFit = () => useSkaterMapStore.getState().specs.view?.fit;
+    seed();
+    fakes.queries.delete('waterBodies:get');
+    useSkaterMapStore.setState({ specs: { view: lakeMapSpec('w9'), flow: null } });
+    const { unmount } = renderPanel();
+    expect(useSkaterMapStore.getState().specs.view?.focus?.bodyId).toBe('w1');
+    expect(heldFit()).toEqual({ kind: 'body', bodyId: 'w9' });
+    unmount();
+    const restore = stubPhone();
+    try {
+      useSkaterMapStore.setState({ specs: { view: lakeMapSpec('w9'), flow: null } });
+      renderPanel();
+      expect(heldFit()).toBeNull();
+    } finally {
+      restore();
+    }
   });
 
   it('draws the hazard, names confirmers but never the reporter as their own, brackets its mark', async () => {

@@ -23,6 +23,7 @@ import { Kbd } from '../../kit/kbd';
 import { OverlayRoot } from '../../kit/overlay-nesting';
 import { Skeleton } from '../../kit/skeleton';
 import { blockingModalOpen } from '../chrome';
+import { useHoldMap } from '../map/useMapSpec';
 import { Carried } from '../phone/Carried';
 import { PhoneLakeSheet, useCarriedSheet } from '../phone/PhoneLakeDrawer';
 import { escBelongsElsewhere, type FocusReturn, restoreFocus } from './panelNavigation';
@@ -91,6 +92,8 @@ export function PanelColumn({
 }) {
   const [el, setEl] = useState<HTMLElement | null>(null);
   const phone = useIsPhone();
+  // The card waits for the column's element, and the map must not go in the meantime.
+  useHoldMap();
   return (
     <div
       ref={setEl}

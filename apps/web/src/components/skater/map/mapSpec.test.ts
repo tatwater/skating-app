@@ -14,6 +14,8 @@ import {
   type MapInteractions,
   type MapSpec,
   mapClickAction,
+  PANEL_LOADING_SPEC,
+  panelLoadingSpec,
   panelMapSpec,
   resolveMapSpec,
   SPEC_LAYERS,
@@ -274,6 +276,62 @@ describe('the views’ specs', () => {
   it('latest: labels, no request-a-lake', () => {
     expect(latestMapSpec().interactions.requestLake).toBe(false);
     expect(latestMapSpec().layers.labels).toBe(true);
+  });
+});
+
+describe('panelLoadingSpec', () => {
+  const data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+  it('holds the lake, its layers, its dock and its frame until the card knows its own', () => {
+    const lake = lakeMapSpec('m', 's', { key: 'w', data });
+    const loading = panelLoadingSpec(lake, true);
+    expect(loading).toMatchObject({
+      id: 'panel-loading',
+      focus: { bodyId: 'm', subAreaId: 's' },
+      layers: lake.layers,
+      dock: lake.dock,
+      fit: lake.fit,
+    });
+    // The Weather tab's points are that tab's, and a loading card takes no request for a lake.
+    expect(loading.overlays.samples).toBeNull();
+    expect(loading.interactions.requestLake).toBe(false);
+  });
+
+  it('changes nothing the map draws on the way from a lake to its card', () => {
+    const lake = lakeMapSpec('m');
+    const loading = panelLoadingSpec(lake, true);
+    const drawn = (a: MapSpec, b: MapSpec) =>
+      diffMapSpec(a, b)
+        .map((op) => op.kind)
+        .filter((kind) => kind !== 'id' && kind !== 'interaction');
+    expect(drawn(lake, loading)).toEqual([]);
+    expect(drawn(loading, panelMapSpec('m'))).toEqual([]);
+    // A hazard's card only puts the brackets on its mark.
+    expect(drawn(loading, panelMapSpec('m', { hazardId: 'h' }))).toEqual(['focus']);
+  });
+
+  it('lets go of the last card’s own hazard, track and key', () => {
+    const track = { key: 'r1', data };
+    const last = panelMapSpec('m', { hazardId: 'h', track, trackKey: { title: 'Your track' } });
+    const loading = panelLoadingSpec(last, true);
+    expect(loading.focus).toEqual({ bodyId: 'm' });
+    expect(loading.overlays.track).toBeNull();
+    expect(loading.trackKey).toBeNull();
+  });
+
+  it('holds no frame for a phone, whose card frames for its own sheet', () => {
+    const loading = panelLoadingSpec(lakeMapSpec('m'), false);
+    expect(loading.fit).toBeNull();
+    expect(loading.focus).toEqual({ bodyId: 'm' });
+  });
+
+  it('keeps the region’s names from a view with no lake, and has nothing to hold from no map', () => {
+    expect(panelLoadingSpec(exploreMapSpec(), true)).toMatchObject({
+      focus: null,
+      layers: exploreMapSpec().layers,
+    });
+    expect(panelLoadingSpec(null, true)).toBe(PANEL_LOADING_SPEC);
+    expect(panelLoadingSpec(HIDDEN_MAP_SPEC, true)).toBe(PANEL_LOADING_SPEC);
   });
 });
 

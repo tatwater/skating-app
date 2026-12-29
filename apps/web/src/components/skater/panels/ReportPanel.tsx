@@ -37,7 +37,7 @@ import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
-import { useMapSpec } from '../map/useMapSpec';
+import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
@@ -130,12 +130,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     if (!drawn || body === undefined) return null;
     return cardFit(`report:${reportId}`, overlaysBox(track$, photos$) ?? bodyBbox);
   }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$]);
+  const loading = usePanelLoadingSpec();
   const spec = useMemo(
     () =>
       hosted
         ? HIDDEN_MAP_SPEC
         : bodyId === undefined
-          ? PANEL_LOADING_SPEC
+          ? report === undefined
+            ? loading
+            : PANEL_LOADING_SPEC
           : panelMapSpec(bodyId, {
               track: track$,
               photos: photos$,
@@ -145,7 +148,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                   ? null
                   : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
             }),
-    [hosted, bodyId, track$, photos$, keyTitle, credit, phone, phoneFit],
+    [hosted, report, loading, bodyId, track$, photos$, keyTitle, credit, phone, phoneFit],
   );
   useMapSpec(spec);
 

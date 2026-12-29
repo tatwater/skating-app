@@ -27,7 +27,7 @@ import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
-import { useMapSpec } from '../map/useMapSpec';
+import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { FlagDialog } from './FlagDialog';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
@@ -105,20 +105,22 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   // enough to frame on: it arrives with the hazard, one round trip before the lake does, and
   // framing the lake in that gap is what sent a skater who clicked a pin on Mascoma to a body near
   // Albany — by the time the lake's box came back and said the two disagree, the map had already
-  // flown. So the fit is withheld (`fit: null`) until both boxes are in, while the lake's focus and
-  // layers stay declared: holding the *whole* spec instead would drop the hazard marks, the put-ins
-  // and the labels for that round trip, so the pin the skater just clicked would vanish while its
-  // card loaded. Holding the camera is free — it is already wherever they clicked from.
+  // flown. So until both boxes are in, the fit is the one the card opened over (`loading.fit`), and
+  // the lake's focus and layers stay declared, so the pin the skater just clicked is still drawn
+  // while its card loads. Holding the camera is free — it is already wherever they clicked from.
   const framed = hazard !== undefined && body !== undefined;
+  const loading = usePanelLoadingSpec();
   const spec = useMemo(
     () =>
       bodyId === undefined
-        ? PANEL_LOADING_SPEC
+        ? hazard === undefined
+          ? loading
+          : PANEL_LOADING_SPEC
         : panelMapSpec(bodyId, {
             hazardId,
-            ...(framed ? (fit ? { fit } : {}) : { fit: null }),
+            ...(framed ? (fit ? { fit } : {}) : { fit: loading.fit }),
           }),
-    [bodyId, framed, hazardId, fit],
+    [bodyId, framed, hazard, hazardId, fit, loading],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);
