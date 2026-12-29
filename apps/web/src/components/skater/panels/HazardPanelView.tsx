@@ -61,7 +61,7 @@ export interface HazardPanelData {
     profileImageUrl?: string;
     deleted?: true;
   } | null;
-  /** "Reported Thursday by Sarah Berman · confirmed by Rob Tremblay and Pat Lacasse". */
+  /** "Reported Thursday by Sarah Berman · confirmed by Rob Tremblay", or "Seen Thursday, posted today…". */
   byline: string;
   /** The notes that do the work of not sounding like an all-clear, in reading order. */
   notes: readonly string[];
@@ -92,6 +92,11 @@ export interface HazardPanelViewProps {
   /** `?action=confirm`: the card opens on the verdicts. */
   action?: 'confirm';
   weather?: ReactNode;
+  /**
+   * The author's own way to remove a marker they posted by mistake. It stands in for "Nothing here —
+   * never was": an author's say on their own marker isn't counted, so that button did nothing.
+   */
+  takeBack?: ReactNode;
   /** Moderator levers, below everything; they render nothing for anyone else. */
   moderator?: ReactNode;
 }
@@ -103,9 +108,11 @@ export function HazardPanelView({
   confirmError = null,
   action,
   weather,
+  takeBack,
   moderator,
 }: HazardPanelViewProps) {
   const passage = isPassageMarker(data.type);
+  const offered = takeBack === undefined ? VERDICTS : VERDICTS.filter((v) => v !== 'never_existed');
   const [arming, setArming] = useState(false);
   const questionId = useId();
   const verdictsRef = useRef<HTMLFieldSetElement>(null);
@@ -215,7 +222,7 @@ export function HazardPanelView({
             >
               {passage ? 'Been through here?' : 'Seen this recently?'}
             </legend>
-            {VERDICTS.map((verdict) =>
+            {offered.map((verdict) =>
               verdict === 'fully_healed' && arming ? (
                 <div
                   key={verdict}
@@ -278,6 +285,7 @@ export function HazardPanelView({
           </fieldset>
         </>
       )}
+      {takeBack}
       {moderator}
     </>
   );

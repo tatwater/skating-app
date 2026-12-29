@@ -150,6 +150,7 @@ const NARROWS: HazardRowInput = {
   provisional: false,
   subAreaName: 'The Narrows, by Shaker Bridge',
   firstReportedAt: NOW - 2 * DAY,
+  createdAt: NOW - 2 * DAY,
   confirmCount: 2,
 };
 

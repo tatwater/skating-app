@@ -19,6 +19,8 @@ import {
   yearIfOld,
 } from '@skating/core';
 
+import { daysBetween } from '../panels/panelTime';
+
 /**
  * The lake sidebar's rules, as pure functions (B03 §1.1): what the header's facts say, what an In
  * view row says, what a hazard row and a report row say, and the hazard list's copy rule. Every
@@ -232,6 +234,7 @@ export interface HazardRowInput {
   healingState?: 'none' | 'healing_unsafe' | 'disputed';
   subAreaName?: string;
   firstReportedAt: number;
+  createdAt: number;
   confirmCount: number;
   clusterConfirmCount?: number;
 }
@@ -253,7 +256,9 @@ export interface HazardRowModel {
 
 export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
   const confirmed = confirmerClause([], h.clusterConfirmCount ?? h.confirmCount);
-  const line = [h.subAreaName, `reported ${relativeWhen(h.firstReportedAt, now)}`, confirmed]
+  // One written up on a later day was seen then, not reported then.
+  const verb = daysBetween(h.firstReportedAt, h.createdAt) > 0 ? 'seen' : 'reported';
+  const line = [h.subAreaName, `${verb} ${relativeWhen(h.firstReportedAt, now)}`, confirmed]
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
     .join(' · ');
   const tags: string[] = [];
