@@ -421,7 +421,11 @@ export default function SkaterMapCanvas() {
         map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, animate });
         break;
     }
-    lastFitKey.current = key;
+    // A body's frame is kept under its survivor's id, which is what the view names it by next.
+    lastFitKey.current =
+      pendingFit.kind === 'body' && focusBody
+        ? fitKey({ kind: 'body', bodyId: focusBody._id })
+        : key;
     movedByHand.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, liveMap, specRef]);

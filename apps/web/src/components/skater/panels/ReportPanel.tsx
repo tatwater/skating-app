@@ -38,13 +38,14 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { useBayBehind } from './bayBehind';
 import { Comments } from './Comments';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { OwnActions } from './OwnActions';
 import { PanelDrawer } from './PanelDrawer';
-import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
@@ -131,6 +132,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     return cardFit(`report:${reportId}`, overlaysBox(track$, photos$) ?? bodyBbox);
   }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$]);
   const loading = usePanelLoadingSpec();
+  const { behind } = usePanelDoor(loading.focus);
+  const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
   const spec = useMemo(
     () =>
       hosted
@@ -140,6 +143,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             ? loading
             : PANEL_LOADING_SPEC
           : panelMapSpec(bodyId, {
+              ...(subAreaId !== undefined ? { subAreaId } : {}),
               track: track$,
               photos: photos$,
               ...(phone && phoneFit !== undefined ? { fit: phoneFit } : {}),
@@ -148,17 +152,38 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
                   ? null
                   : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
             }),
-    [hosted, report, loading, bodyId, track$, photos$, keyTitle, credit, phone, phoneFit],
+    [
+      hosted,
+      report,
+      loading,
+      bodyId,
+      subAreaId,
+      track$,
+      photos$,
+      keyTitle,
+      credit,
+      phone,
+      phoneFit,
+    ],
   );
   useMapSpec(spec);
 
   usePanelViewed('report_viewed', reportId);
-  const lake = useMemo(() => (bodyId === undefined ? null : { bodyId }), [bodyId]);
-  const lakeClose = useClosePanel(lake);
+  const loaded = report !== undefined;
+  const lake = useMemo(
+    () =>
+      bodyId === undefined
+        ? loaded
+          ? null
+          : undefined
+        : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
+    [loaded, bodyId, subAreaId],
+  );
+  const lakeClose = useClosePanel(lake, behind);
   const close = host?.onClose ?? lakeClose;
   // Thousands of ponds have no name (it's stored empty): the card says so, never a blank title.
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
-  const backTo = host?.backTo ?? lakeName;
+  const backTo = host?.backTo ?? (bayName === null ? lakeName : (bayName ?? null));
 
   // Hosted, it's the page's drawer; over its lake, the inset card. Same contract, same mechanics.
   const Card = hosted ? PanelDrawer : InsetCard;

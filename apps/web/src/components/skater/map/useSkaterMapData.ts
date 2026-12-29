@@ -17,7 +17,7 @@ import {
   weatherDimmedBodyIds,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { bodyFeaturesToFeatureCollection, hazardsToFeatureCollection } from '@/lib/hazardMap';
 import { useMapTiles } from '@/lib/mapTileSubscriptions';
@@ -154,7 +154,14 @@ export function useSkaterMapData({
 
   // The focused lake.
   const focusArgs = visible && focusId ? { waterBodyId: focusId } : 'skip';
-  const focusRead = useQuery(api.waterBodies.get, focusArgs);
+  const focusAnswer = useQuery(api.waterBodies.get, focusArgs);
+  // An old link's lake is read by the id it was merged from, then named by its survivor's: the same
+  // lake, already in hand, so its depth and its frame don't wait on a second read of it.
+  const lastAnswer = useRef(focusAnswer);
+  if (focusAnswer !== undefined) lastAnswer.current = focusAnswer;
+  const last = lastAnswer.current;
+  const focusRead =
+    focusAnswer === undefined && last?.available && last.body._id === focusId ? last : focusAnswer;
   // A merged body reads as its survivor; a removed one reads as unavailable, and frames nothing.
   const focusBody = focusRead?.available ? focusRead.body : undefined;
   // The id is the link's own and may be mistyped, which only `get` answers with `null`: the rest wait

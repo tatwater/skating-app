@@ -1154,6 +1154,23 @@ describe('depth bands (B03 §2)', () => {
     expect(map().fitBounds).toHaveBeenCalledOnce();
   });
 
+  it('stays drawn and framed as a merged lake goes from its old link’s id to its survivor’s', async () => {
+    // Read by the old id, which answers with the survivor; the survivor's own read isn't back yet.
+    results.set('waterBodies:get', (args: { waterBodyId: string }) =>
+      args.waterBodyId === 'old' ? { available: true, body: MASCOMA } : undefined,
+    );
+    const view = await mount(lakeMapSpec('old'));
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+    expect(opacity()).toBe(1);
+    const painted = vi.spyOn(map(), 'setPaintProperty');
+    view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+    view.rerender(<Harness spec={panelMapSpec('mascoma', { hazardId: 'h1' })} />);
+    expect(painted).not.toHaveBeenCalled();
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
+  });
+
   it('ignores other sources’ data', async () => {
     await mount();
     map().bandFeatures = [band(0)];

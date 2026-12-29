@@ -34,8 +34,9 @@ import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
 import { thinIceMark } from '../thinIce/thinIceWords';
 import { type BountyPanelData, BountyPanelView, type BountyWanter } from './BountyPanelView';
+import { useBayBehind } from './bayBehind';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
-import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { expiresLabel, whenLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
@@ -89,12 +90,20 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const detail = useQuery(api.bounties.getDetail, useSignedInArgs({ bountyId: bid }));
   const me = useQuery(api.profiles.current, {});
   const bodyId = detail?.waterBody?._id;
-  const subAreaId = detail?.subArea?._id;
+  const askedSubAreaId = detail?.subArea?._id;
+  const loading = usePanelLoadingSpec();
+  const { behind } = usePanelDoor(loading.focus);
+  // An ask for the whole lake, opened from one of its bays, goes back to that bay.
+  const bay = useBayBehind(behind, askedSubAreaId === undefined ? bodyId : undefined);
+  const subAreaId = askedSubAreaId ?? bay.subAreaId;
   const open = useQuery(
     api.bounties.listForBody,
     useSignedInArgs(
       bodyId !== undefined
-        ? { waterBodyId: bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) }
+        ? {
+            waterBodyId: bodyId,
+            ...(askedSubAreaId !== undefined ? { subAreaId: askedSubAreaId } : {}),
+          }
         : 'skip',
     ),
   );
@@ -108,7 +117,6 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     phone && bodyId !== undefined ? { waterBodyId: bodyId } : 'skip',
   );
   const bodyBbox = body?.available ? body.body.bbox : undefined;
-  const loading = usePanelLoadingSpec();
   const spec = useMemo(() => {
     if (bodyId === undefined) return detail === undefined ? loading : PANEL_LOADING_SPEC;
     // `null` holds the camera until the box is in, or it would fly there twice.
@@ -124,12 +132,17 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   }, [loading, detail, bodyId, subAreaId, phone, bountyId, body, bodyBbox]);
   useMapSpec(spec);
   usePanelViewed('bounty_viewed', bountyId);
+  const loaded = detail !== undefined;
   const lake = useMemo(
     () =>
-      bodyId === undefined ? null : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
-    [bodyId, subAreaId],
+      bodyId === undefined
+        ? loaded
+          ? null
+          : undefined
+        : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
+    [loaded, bodyId, subAreaId],
   );
-  const close = useClosePanel(lake);
+  const close = useClosePanel(lake, behind);
 
   const common = {
     onClose: close,
@@ -204,8 +217,11 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     if (bodyId === undefined) return;
     setAsking(true);
     try {
-      await create({ waterBodyId: bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) });
-      analytics.capture('bounty_posted', { scoped_to_sub_area: subAreaId !== undefined });
+      await create({
+        waterBodyId: bodyId,
+        ...(askedSubAreaId !== undefined ? { subAreaId: askedSubAreaId } : {}),
+      });
+      analytics.capture('bounty_posted', { scoped_to_sub_area: askedSubAreaId !== undefined });
     } catch (err) {
       if (!toastServerRefusal(err)) {
         toast({ title: 'Not sent. Check your connection and try again.', tone: 'bad' });
@@ -235,7 +251,11 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   }
 
   return (
-    <InsetCard {...common} backTo={target} foot={foot}>
+    <InsetCard
+      {...common}
+      backTo={subAreaName !== null || bay.name === null ? target : (bay.name ?? null)}
+      foot={foot}
+    >
       <BountyPanelView
         data={data}
         rateCandidate={(c) =>

@@ -33,6 +33,7 @@ import { BountyPanelView, wantLine } from './BountyPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
 import { BOUNTY_MINE, BOUNTY_NORTH } from './panelFixtures';
+import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 
 const now = Date.now();
@@ -162,6 +163,78 @@ describe('BountyPanel', () => {
     cleanup();
     fakes.queries.set('bounties:getDetail', null);
     expect(openOverLake(<BountyPanel bountyId="b1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
+  });
+
+  describe('for the whole lake, opened from a bay', () => {
+    const from = (sub = 's1') => openOverLake(<BountyPanel bountyId="b1" />, 'w1', sub);
+    beforeEach(() => {
+      seed({ subArea: null });
+      fakes.queries.set('subAreas:listForBody', [
+        { _id: 's1', name: 'Mascoma North', removed: false },
+      ]);
+      panelFakes.canGoBack = true;
+      panelFakes.state = { panelSource: 'water_body' };
+    });
+
+    it('keeps the bay shaded and named, and steps back to it', async () => {
+      for (const spec of from()) expect(spec.focus?.subAreaId).toBe('s1');
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Mascoma North/ }));
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+    });
+
+    it('names no lake in the bay’s place while the bay is read', async () => {
+      fakes.queries.delete('subAreas:listForBody');
+      from();
+      expect(await screen.findByRole('button', { name: /^Back/ })).not.toHaveTextContent('Mascoma');
+    });
+
+    it('lets go of a bay that’s gone', async () => {
+      expect(from('s9').at(-1)?.focus?.subAreaId).toBeUndefined();
+      expect(
+        await screen.findByRole('button', { name: /^Back to Mascoma Lake/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('knows the bay from its door when the map has nothing: after a reload, or a profile', async () => {
+      panelFakes.state = panelLinkState('water_body', { bodyId: 'w1', subAreaId: 's1' });
+      renderPanel();
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Mascoma North/ }));
+      expect(useSkaterMapStore.getState().specs.view?.focus?.subAreaId).toBe('s1');
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+    });
+
+    it('goes back to it while still loading, never to Explore', async () => {
+      fakes.queries.delete('bounties:getDetail');
+      from();
+      await userEvent.click(await screen.findByRole('button', { name: /^Back/ }));
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    });
+
+    it('is still an ask for the whole lake: “I want this too” asks for no bay', async () => {
+      const create = vi.fn().mockResolvedValue({ bountyId: 'b9' });
+      panelFakes.actions.set('bounties:create', create);
+      from();
+      await userEvent.click(await screen.findByRole('button', { name: /want this too/ }));
+      expect(create).toHaveBeenCalledWith({ waterBodyId: 'w1' });
+    });
+
+    it('goes to the bay a bounty is for, from the lake’s own page', async () => {
+      seed();
+      openOverLake(<BountyPanel bountyId="b1" />);
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Mascoma North/ }));
+      expect(panelFakes.back).not.toHaveBeenCalled();
+      expect(panelFakes.navigate).toHaveBeenCalledWith(
+        expect.objectContaining({ params: { id: 'w1' }, search: { sub: 's1' }, replace: true }),
+      );
+    });
+
+    it('goes to Explore when it isn’t there, as its bar says', async () => {
+      fakes.queries.set('bounties:getDetail', null);
+      from();
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Explore/ }));
+      expect(panelFakes.navigate).toHaveBeenCalledWith({ to: '/', replace: true });
+    });
   });
 
   it('draws board 2.6: three want a report, no points, back to the bay', async () => {

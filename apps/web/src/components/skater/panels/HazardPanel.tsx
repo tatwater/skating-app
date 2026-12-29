@@ -18,7 +18,6 @@ import {
   stalenessCaveat,
   waterBodyDisplayName,
 } from '@skating/core';
-import { useRouterState } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
@@ -28,10 +27,11 @@ import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { PANEL_LOADING_SPEC, panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
+import { useBayBehind } from './bayBehind';
 import { FlagDialog } from './FlagDialog';
 import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
-import { panelSourceOf, panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigation';
+import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
 import { dayLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
@@ -93,7 +93,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   );
   // On a phone the mark is framed above the card's sheet (`panelPhoneFit`), its lake or not.
   const phone = useIsPhone();
-  const source = panelSourceOf(useRouterState({ select: (s) => s.location.state }));
+  const loading = usePanelLoadingSpec();
+  const { source, behind } = usePanelDoor(loading.focus);
   const fromMap = source === 'map' || source === 'water_body';
   const fit = useMemo(
     () =>
@@ -109,7 +110,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   // the lake's focus and layers stay declared, so the pin the skater just clicked is still drawn
   // while its card loads. Holding the camera is free — it is already wherever they clicked from.
   const framed = hazard !== undefined && body !== undefined;
-  const loading = usePanelLoadingSpec();
+  const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
   const spec = useMemo(
     () =>
       bodyId === undefined
@@ -118,14 +119,24 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
           : PANEL_LOADING_SPEC
         : panelMapSpec(bodyId, {
             hazardId,
+            ...(subAreaId !== undefined ? { subAreaId } : {}),
             ...(framed ? (fit ? { fit } : {}) : { fit: loading.fit }),
           }),
-    [bodyId, framed, hazard, hazardId, fit, loading],
+    [bodyId, subAreaId, framed, hazard, hazardId, fit, loading],
   );
   useMapSpec(spec);
   usePanelViewed('hazard_viewed', hazardId);
-  const lake = useMemo(() => (bodyId === undefined ? null : { bodyId }), [bodyId]);
-  const close = useClosePanel(lake);
+  const loaded = hazard !== undefined;
+  const lake = useMemo(
+    () =>
+      bodyId === undefined
+        ? loaded
+          ? null
+          : undefined
+        : { bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) },
+    [loaded, bodyId, subAreaId],
+  );
+  const close = useClosePanel(lake, behind);
   const lakeName = body?.available ? waterBodyDisplayName(body.body.name) : null;
 
   const common = {
@@ -255,7 +266,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   return (
     <InsetCard
       {...common}
-      backTo={lakeName}
+      backTo={bayName === null ? lakeName : (bayName ?? null)}
       foot={
         <>
           <RatingsRow

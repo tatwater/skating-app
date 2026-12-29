@@ -30,6 +30,7 @@ import { HazardPanelView, healedConfirmLabel, VERDICTS } from './HazardPanelView
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
 import { HAZARD_LEAD, HAZARD_THIN } from './panelFixtures';
+import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 
 const DAY = 86_400_000;
@@ -127,6 +128,53 @@ describe('HazardPanel', () => {
     cleanup();
     fakes.queries.set('hazards:get', null);
     expect(openOverLake(<HazardPanel hazardId="h1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
+  });
+
+  describe('opened from a bay', () => {
+    const from = (sub = 's1') => openOverLake(<HazardPanel hazardId="h1" />, 'w1', sub);
+    beforeEach(() => {
+      seed();
+      fakes.queries.set('subAreas:listForBody', [
+        { _id: 's1', name: 'Mascoma North', removed: false },
+      ]);
+      panelFakes.canGoBack = true;
+      panelFakes.state = { panelSource: 'water_body' };
+    });
+
+    it('keeps the bay shaded and named, and steps back to it', async () => {
+      for (const spec of from()) expect(spec.focus?.subAreaId).toBe('s1');
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Mascoma North/ }));
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+    });
+
+    it('names no lake in the bay’s place while the bay is read', async () => {
+      fakes.queries.delete('subAreas:listForBody');
+      from();
+      expect(await screen.findByRole('button', { name: /^Back/ })).not.toHaveTextContent('Mascoma');
+    });
+
+    it('lets go of a bay that’s gone', async () => {
+      expect(from('s9').at(-1)?.focus?.subAreaId).toBeUndefined();
+      expect(
+        await screen.findByRole('button', { name: /^Back to Mascoma Lake/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('knows the bay from its door when the map has nothing: after a reload, or a profile', async () => {
+      panelFakes.state = panelLinkState('water_body', { bodyId: 'w1', subAreaId: 's1' });
+      renderPanel();
+      await userEvent.click(await screen.findByRole('button', { name: /^Back to Mascoma North/ }));
+      expect(useSkaterMapStore.getState().specs.view?.focus?.subAreaId).toBe('s1');
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+    });
+
+    it('goes back to it while still loading, never to Explore', async () => {
+      fakes.queries.delete('hazards:get');
+      from();
+      await userEvent.click(await screen.findByRole('button', { name: /^Back/ }));
+      expect(panelFakes.back).toHaveBeenCalledOnce();
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    });
   });
 
   it('holds the camera until its lake’s box is in too, and lets a phone’s card do its own framing', () => {
