@@ -228,9 +228,17 @@ function meterRow(ctx: QueryCtx, provider: string, now: number) {
     .first();
 }
 
-/** What has been asked of the day's isochrones, and by whom (core's `ISOCHRONES`). */
+/**
+ * What has been asked of the day's isochrones, and by whom (core's `ISOCHRONES`). The counts are
+ * today's; the service's last refusal is the newest of any day, since the hold it starts can run past
+ * our midnight.
+ */
 export async function isochronesSpent(ctx: QueryCtx, now: number): Promise<IsochronesSpent> {
-  const refused = await meterRow(ctx, ISOCHRONE_METERS.refused, now);
+  const refused = await ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) => q.eq('provider', ISOCHRONE_METERS.refused))
+    .order('desc')
+    .first();
   return {
     asked: (await meterRow(ctx, ISOCHRONE_METERS.asked, now))?.calls ?? 0,
     byDailyRetry: (await meterRow(ctx, ISOCHRONE_METERS.byDailyRetry, now))?.calls ?? 0,

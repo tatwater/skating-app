@@ -7,6 +7,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { apiCallDayMs, ORS_PROVIDER } from './lib/apiMeter';
 import { failingWorkOf } from './lib/cronJobState';
+import { isochronesSpent } from './lib/limits';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -478,7 +479,6 @@ describe('a recompute that fails (D514)', () => {
   });
 
   test('the service’s own refusal holds every retry for a while, and not a person', async () => {
-    // Midday: the hold is read off the day's own row.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.UTC(2027, 0, 1, 12));
     const t = convexTestWithGeo();
@@ -502,6 +502,43 @@ describe('a recompute that fails (D514)', () => {
       retryOf: { id: row?._id as Id<'jobFailures'>, failedAt: row?.lastFailedAt ?? 0 },
     });
     expect(asked).toHaveBeenCalledTimes(3);
+  });
+
+  test('the hold outlasts our midnight, though the day’s count starts again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 23, 50));
+    const t = convexTestWithGeo();
+    stubOrs(503);
+    await recompute(t, await seedProfile(t, HOME));
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 23, 55));
+    const asked = stubOrs(403);
+    await recompute(t, await seedProfile(t, HOME));
+    await spend(t, ORS_PROVIDER, ISOCHRONES.perDay);
+    const [job] = await waiting(t);
+    const retry = () => t.action(internal.isochrones.recompute, job?.args[0] as never);
+    vi.setSystemTime(Date.UTC(2027, 0, 2, 0, 5));
+    await retry();
+    expect(asked).toHaveBeenCalledTimes(1);
+    // Over the hold: yesterday's full day is no part of today's.
+    vi.setSystemTime(Date.UTC(2027, 0, 2, 2, 56));
+    await retry();
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+
+  test('the hold is as long at any time of day, and always ends', async () => {
+    const midnight = Date.UTC(2027, 0, 2);
+    for (const refusedAt of [-ISOCHRONES.refusedForMs, -1, 0, 1, 12 * 3_600_000]) {
+      const t = convexTestWithGeo();
+      // An older refusal says nothing of the newer one's hold.
+      await spend(t, ISOCHRONE_METERS.refused, 1, midnight - 3 * 86_400_000);
+      await spend(t, ISOCHRONE_METERS.refused, 1, midnight + refusedAt);
+      const heldAfter = (ms: number) =>
+        t.run(async (ctx) => (await isochronesSpent(ctx, midnight + refusedAt + ms)).refused);
+      expect(await heldAfter(0)).toBe(true);
+      expect(await heldAfter(ISOCHRONES.refusedForMs - 1)).toBe(true);
+      expect(await heldAfter(ISOCHRONES.refusedForMs)).toBe(false);
+      expect(await heldAfter(30 * 86_400_000)).toBe(false);
+    }
   });
 
   test('one failure is never asked for twice, however many retries name it', async () => {
@@ -925,6 +962,50 @@ describe('isochrones.recomputeMissing', () => {
       errorClass: 'Http404',
       lastFailedAt: 2,
     });
+  });
+
+  test('someone whose zones came while it ran isn’t put on record as failed', async () => {
+    const t = convexTestWithGeo();
+    const first = await seedProfile(t, HOME, SILENT);
+    const meanwhile = await seedProfile(t, HOME, SILENT);
+    const still = await seedProfile(t, HOME, SILENT);
+    stubOrs();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await t.run((ctx) => ctx.db.patch(meanwhile, READY));
+        return new Response('no', { status: 403 });
+      }),
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await t.action(internal.isochrones.recomputeMissing, {})).toMatchObject({
+      stopped: 'quotaSpent',
+      left: 1,
+    });
+    log.mockRestore();
+    expect((await failures(t)).map((r) => r.key)).toEqual([first, still]);
+  });
+
+  test('someone whose zones came while it ran isn’t asked for, nor failed over it', async () => {
+    const t = convexTestWithGeo();
+    const first = await seedProfile(t, HOME, SILENT);
+    const meanwhile = await seedProfile(t, HOME, SILENT);
+    const asked = vi.fn(async () => {
+      await t.run((ctx) => ctx.db.patch(meanwhile, READY));
+      return new Response('no', { status: 503 });
+    });
+    stubOrs();
+    vi.stubGlobal('fetch', asked);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await t.action(internal.isochrones.recomputeMissing, {})).toMatchObject({
+      asked: 1,
+      failed: 1,
+      failedInARow: 1,
+      left: 0,
+    });
+    log.mockRestore();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect((await failures(t)).map((r) => r.key)).toEqual([first]);
   });
 
   test('a success between failures starts that count again', async () => {
