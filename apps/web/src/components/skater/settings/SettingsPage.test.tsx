@@ -2,6 +2,7 @@ import {
   ANALYTICS_CONSENT_COPY,
   ANALYTICS_CONSENT_VERSION,
   CONSENT_RECORD_RETENTION,
+  DRIVE_TIME_ZONES_COPY,
   LOCATE_GIVE_UP_MS,
   MAX_SUPPORT_BODY_LENGTH,
   OAUTH_RESULT_COPY,
@@ -607,6 +608,19 @@ describe('home and drive time', () => {
     );
     expect(setHome).toHaveBeenCalledWith({ homeCoord: { lat: 43.7, lng: -72.29 } });
     expect(navigate).toHaveBeenCalledWith('/settings/home', { replace: true });
+  });
+
+  it('a home whose zones couldn’t be worked out says so, here and by the nearby alerts', () => {
+    const home = { lat: 43.7, lng: -72.29 };
+    fakes.queries.set(
+      'profiles:current',
+      me({ cachedIsochronesOrigin: home, outerRadiusMeters: 9 }),
+    );
+    const { unmount } = page('home');
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.missingAlerts)).toBeInTheDocument();
+    unmount();
+    page('notifications');
+    expect(screen.getByText(/30 and 60 minute drive-time zones yet/)).toBeInTheDocument();
   });
 
   it('types an address, picks a suggestion, and saves it', async () => {

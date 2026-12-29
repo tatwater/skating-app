@@ -724,6 +724,7 @@ function home(over: Partial<HomeSectionProps> = {}): HomeSectionProps {
     view: 'summary',
     hasHome: true,
     bands: [30, 60, 90],
+    zones: 'ready',
     address: '',
     onAddressChange: () => {},
     lookup: { state: 'idle', attribution: ATTR },
@@ -754,6 +755,16 @@ export const Home: Story = {
   render: () => (
     <Frame section="home">
       <HomeSection {...home({ travel })} />
+    </Frame>
+  ),
+};
+
+/** Home set, and its 30 and 60 minute zones couldn't be worked out: which alerts that costs. */
+export const HomeZonesMissing: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="home">
+      <HomeSection {...home({ zones: 'missing' })} />
     </Frame>
   ),
 };
@@ -880,6 +891,7 @@ export const Notifications: Story = {
         allRadius={30}
         greatRadius={90}
         hasHome
+        zones="ready"
         onPrefChange={() => {}}
         onRadiusChange={() => {}}
         onChannelChange={() => {}}

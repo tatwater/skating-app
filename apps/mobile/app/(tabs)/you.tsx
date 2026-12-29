@@ -8,6 +8,8 @@ import {
   AGGREGATE_OPT_OUT_LABEL,
   CHANNEL_PREF_LABELS,
   DRIVE_TIME_BANDS,
+  DRIVE_TIME_ZONES_COPY,
+  driveTimeZones,
   effectiveChannelPrefs,
   isLeaving,
   NOTIFICATION_PREF_DEFAULTS,
@@ -190,6 +192,7 @@ function HomeLocation() {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const hasHome = profile?.homeCoord !== undefined;
+  const zones = profile ? driveTimeZones(profile, Date.now()) : 'none';
 
   // The Home step's rule (core's `createLocateRead`): the button stops looking busy after a while
   // even if the read is never answered, and only the newest read nobody superseded is saved. This
@@ -261,6 +264,20 @@ function HomeLocation() {
         <Text color="danger" fontSize={13}>
           Couldn't get your location.
         </Text>
+      ) : null}
+      {zones === 'working' ? (
+        <Text color="foregroundMuted" fontSize={13}>
+          Drive-time zones: {DRIVE_TIME_ZONES_COPY.working}
+        </Text>
+      ) : zones === 'missing' ? (
+        <YStack gap="1">
+          <Paragraph color="foreground" fontSize={13}>
+            {DRIVE_TIME_ZONES_COPY.missingWhy}
+          </Paragraph>
+          <Paragraph color="foregroundMuted" fontSize={13}>
+            {DRIVE_TIME_ZONES_COPY.missingAlerts}
+          </Paragraph>
+        </YStack>
       ) : null}
     </YStack>
   );

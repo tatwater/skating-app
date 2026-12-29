@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   analyticsAllowed,
   DRIVE_TIME_BANDS,
+  driveTimeZones,
   effectiveChannelPrefs,
   hasLivingName,
   isLeaving,
@@ -368,6 +369,7 @@ function HomeForm({ profile, view, onNavigate }: HomeProps) {
       view={view === 'travel' ? 'summary' : view}
       hasHome={profile.homeCoord !== undefined}
       bands={DRIVE_TIME_BANDS}
+      zones={driveTimeZones(profile, Date.now())}
       address={address}
       onAddressChange={(value) => {
         setChosen(null);
@@ -412,6 +414,7 @@ function Notifications({ profile }: { profile: Profile }) {
       allRadius={profile.allRadiusMinutes}
       greatRadius={profile.greatRadiusMinutes}
       hasHome={profile.homeCoord !== undefined}
+      zones={driveTimeZones(profile, Date.now())}
       onPrefChange={(key, on) => save(setPrefs({ prefs: { [key]: on } }))}
       onRadiusChange={(which, minutes) =>
         save(
