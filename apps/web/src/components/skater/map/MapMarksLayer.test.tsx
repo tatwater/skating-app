@@ -302,12 +302,22 @@ describe('MapMarksLayer', () => {
       window.matchMedia = wasMedia;
     });
 
-    /** What a tap sends: the finger's arrival, its press and leaving, then the click. */
-    const tap = (el: Element) => {
+    /** Where a mark's center is, from the transform that put its box there. */
+    const centerOf = (el: Element) => {
+      const [x, y] = ((el as HTMLElement).style.transform.match(/-?[\d.]+/g) ?? []).map(Number);
+      return { clientX: (x ?? 0) + 17, clientY: (y ?? 0) + 17 };
+    };
+    /**
+     * What a tap sends: the finger's arrival, its press and leaving, then the focus and the click.
+     * `el` is what the browser hit; the finger is at its center unless `at` says where.
+     */
+    const tap = (el: Element, at = centerOf(el)) => {
       for (const type of ['pointerEnter', 'pointerDown', 'pointerUp', 'pointerLeave'] as const) {
-        fireEvent[type](el, { pointerType: 'touch' });
+        fireEvent[type](el, { pointerType: 'touch', ...at });
       }
-      fireEvent.click(el);
+      // The browser focuses what it hit, unless the press said not to.
+      if (fireEvent.mouseDown(el, at)) act(() => (el as HTMLElement).focus());
+      fireEvent.click(el, { detail: 1, ...at });
     };
     const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
     const putIns = [
@@ -343,6 +353,33 @@ describe('MapMarksLayer', () => {
       expect(plate()).toBeNull();
     });
 
+    it('a put-in keeps its place as the pointer turns from a mouse to a finger', () => {
+      let coarse = false;
+      const heard = new Set<() => void>();
+      window.matchMedia = ((query: string) => ({
+        ...wasMedia(query),
+        matches: coarse && query === '(pointer: coarse)',
+        addEventListener: (_: string, tell: () => void) => heard.add(tell),
+        removeEventListener: (_: string, tell: () => void) => heard.delete(tell),
+      })) as unknown as typeof window.matchMedia;
+      render(
+        <MapMarksLayer
+          map={fakeMap().map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+        />,
+      );
+      expect(screen.getByRole('img', { name: 'Put-in: Shakoma Beach' })).toBeInTheDocument();
+      coarse = true;
+      act(() => {
+        for (const tell of heard) tell();
+      });
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      expect(beach.style.transform).toBe('translate(183px, 183px)');
+    });
+
     it('a key shows a put-in’s name and then opens it too: it has no finger to tap again', () => {
       const onOpenPutIn = vi.fn();
       render(
@@ -361,6 +398,83 @@ describe('MapMarksLayer', () => {
       expect(onOpenPutIn).not.toHaveBeenCalled();
       fireEvent.click(beach, { detail: 0 });
       expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(putIns[0]);
+    });
+
+    describe('where marks crowd, and each one’s room is over its neighbor’s', () => {
+      // 30 px apart: `far` is drawn last, so the browser gives it all of the overlap.
+      const crowd = [
+        hazard({ id: 'mine', lng: 5, lat: 5, hazardType: 'pressure_ridge' }),
+        hazard({ id: 'far', lng: 5.3, lat: 5 }),
+      ];
+      const crowded = (over: Partial<Parameters<typeof MapMarksLayer>[0]> = {}) => {
+        const { map } = fakeMap();
+        const onOpenHazard = vi.fn();
+        const onOpenPutIn = vi.fn();
+        render(
+          <MapMarksLayer
+            map={map}
+            labels={[]}
+            putIns={[]}
+            hazards={crowd}
+            onOpenHazard={onOpenHazard}
+            onOpenPutIn={onOpenPutIn}
+            {...over}
+          />,
+        );
+        return { onOpenHazard, onOpenPutIn };
+      };
+      const far = () => screen.getByRole('button', { name: 'Hazard: Open water / lead' });
+      const mine = () => screen.getByRole('button', { name: 'Hazard: Pressure ridge' });
+
+      it('a tap opens the nearest, whichever the browser says it hit', () => {
+        const { onOpenHazard } = crowded();
+        tap(far(), { clientX: 506, clientY: 500 });
+        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('mine');
+        // …and it's the nearest that's named and focused, never the neighbor.
+        expect(mine()).toHaveFocus();
+        expect(plate()).toHaveTextContent('Pressure ridge');
+        tap(far(), { clientX: 524, clientY: 500 });
+        expect(onOpenHazard).toHaveBeenLastCalledWith('far');
+        expect(plate()).toHaveTextContent('Open water / lead');
+      });
+
+      it('names the nearest while the finger is still down', () => {
+        crowded();
+        fireEvent.pointerEnter(far(), { pointerType: 'touch', clientX: 506, clientY: 500 });
+        expect(plate()).toHaveTextContent('Pressure ridge');
+      });
+
+      it('two on one point: the one the browser hit', () => {
+        const { onOpenHazard } = crowded({
+          hazards: [hazard({ id: 'under' }), hazard({ id: 'over', hazardType: 'pressure_ridge' })],
+        });
+        tap(mine(), { clientX: 503, clientY: 500 });
+        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('over');
+      });
+
+      it('a put-in beside a hazard takes both its taps, though the hazard is over it', () => {
+        const beside = { id: 'p', lng: 4.7, lat: 5, name: 'Shakoma Beach' };
+        const { onOpenHazard, onOpenPutIn } = crowded({ putIns: [beside] });
+        const at = { clientX: 480, clientY: 500 };
+        tap(mine(), at);
+        expect(plate()).toHaveTextContent('Shakoma Beach');
+        tap(mine(), at);
+        expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(beside);
+        expect(onOpenHazard).not.toHaveBeenCalled();
+      });
+
+      it('a key opens the mark it’s on, with no point to measure from', () => {
+        const { onOpenHazard } = crowded();
+        fireEvent.click(far(), { detail: 0 });
+        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('far');
+      });
+
+      it('a mouse has no room to overlap: it opens what it points at', () => {
+        window.matchMedia = wasMedia;
+        const { onOpenHazard } = crowded();
+        fireEvent.click(far(), { detail: 1, clientX: 514, clientY: 500 });
+        expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('far');
+      });
     });
 
     it('a press anywhere else, or the map moving, puts the name away', () => {
