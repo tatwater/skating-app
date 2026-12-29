@@ -30,7 +30,6 @@ import {
   type TrustClass,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
-import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   internalMutation,
@@ -39,6 +38,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { askForZones } from './isochrones';
 import {
   canReceiveNotifications,
   getCurrentProfile,
@@ -532,7 +532,7 @@ export const setHome = mutation({
     // Zones from before the stamp (B03 §11) were drawn from the home being left, and say so from here
     // on: unstamped, they'd read as the new home's until its own came, or for good if those didn't.
     const unstamped =
-      profile.cachedIsochrones !== undefined && profile.cachedIsochronesOrigin === undefined;
+      profile.outerRadiusMeters !== undefined && profile.cachedIsochronesOrigin === undefined;
     const moved =
       homeCoord?.lat !== profile.homeCoord?.lat || homeCoord?.lng !== profile.homeCoord?.lng;
     await ctx.db.patch(profile._id, {
@@ -542,7 +542,7 @@ export const setHome = mutation({
     // A clear while a travel base is in force moves no origin: the bands stay the base's until it
     // ends (its own recompute), and redrawing them here would be an uncounted ORS call per tap.
     if (homeCoord !== undefined || !isTravelBaseActive(profile.travelBase, Date.now())) {
-      await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+      await askForZones(ctx, profile._id, Date.now());
     }
     return profile._id;
   },
@@ -574,11 +574,9 @@ export const setTravelBase = mutation({
     }
     await takeBaseChange(ctx, profile);
     await cancelTravelBaseExpiry(ctx, profile);
-    const expiryJobId = await ctx.scheduler.runAt(until, internal.isochrones.recompute, {
-      userId: profile._id,
-    });
+    const expiryJobId = await askForZones(ctx, profile._id, until);
     await ctx.db.patch(profile._id, { travelBase: { coord, until, expiryJobId } });
-    await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    await askForZones(ctx, profile._id, Date.now());
     return profile._id;
   },
 });
@@ -596,7 +594,7 @@ export const clearTravelBase = mutation({
     if (profile.travelBase === undefined) return profile._id;
     await cancelTravelBaseExpiry(ctx, profile);
     await ctx.db.patch(profile._id, { travelBase: undefined });
-    await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    await askForZones(ctx, profile._id, Date.now());
     return profile._id;
   },
 });

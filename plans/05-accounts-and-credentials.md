@@ -230,7 +230,7 @@ hostname of a service that isn't ours) stays out.
 
 ## 3. Setup notes worth keeping — the parts that were hard-won
 
-### 3a. OpenRouteService — the portal moved and the limits are were measured (2026-08-13)
+### 3a. OpenRouteService — the portal moved and the limits were measured (2026-08-13)
 
 **The API's address is `https://api.heigit.org/openrouteservice/v2/…`** (`@skating/core`'s
 `openRouteService.ts`, the one place it's written). `api.openrouteservice.org` answers `410` since

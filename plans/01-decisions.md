@@ -14949,7 +14949,8 @@ came back.
 - **A failure is recorded** where other recurring work's is (`jobFailures`, by class, never a place), so staff see
   it on Health: amber while it's being tried, red once it's parked.
 - **It's tried again** after 5 minutes and after an hour. The third failure in a row parks it, and the daily retry
-  asks once a day from then on.
+  asks once a day from then on. When the day's quota is spent, the next try is the daily one. A try that was
+  killed before it could answer counts as a failure.
 - **Settings says so**: that the 30 and 60 minute zones aren't there yet, that we'll keep trying, and which alerts
   wait on them. Both apps say it by the home, and the web beside the nearby alerts too.
 - **Staff can ask for everyone who lacks zones** with one command, paced under the service's published quota, that
@@ -14958,7 +14959,7 @@ came back.
 **Why:** an alert with a 30 or 60 minute reach matches nothing without zones, and one of them is that someone went
 through the ice nearby. Someone who isn't being told should know it.
 
-**Cost:** a home the service can't route from (no road near it) stays parked, so Health stays red for it and it
+**Cost:** a home the service can't route from (no road near it) stays parked, so the Health page stays red for it and it
 costs one request a day.
 
 **Related:** D11, D18, D258, [`phase-04`](./phases/04-drive-time-and-filtering.md).

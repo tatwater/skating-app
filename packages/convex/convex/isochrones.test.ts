@@ -1,3 +1,4 @@
+import { driveTimeZones } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -5,6 +6,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
   ASK_GAP_MS,
+  DAILY_BATCH,
   DAILY_SPREAD_MS,
   DAY_LINE,
   LOST_RETRY_MS,
@@ -258,8 +260,17 @@ describe('a recompute that fails (D514)', () => {
       attempts: 1,
       errorClass: 'Http410',
     });
-    // Ids, numbers and a class: nothing of where they live.
-    expect(JSON.stringify(first)).not.toContain('44');
+    // Ids, times and a class: nothing of where they live.
+    expect(Object.keys(first ?? {}).sort()).toEqual([
+      '_creationTime',
+      '_id',
+      'attempts',
+      'errorClass',
+      'firstFailedAt',
+      'job',
+      'key',
+      'lastFailedAt',
+    ]);
     const [soon] = await waiting(t);
     expect((soon?.scheduledTime ?? 0) - before).toBeGreaterThanOrEqual(RETRY_WAITS_MS[0]);
     expect(soon?.args[0]).toEqual({ userId, retryOf: first?._id });
@@ -458,6 +469,46 @@ describe('a recompute that fails (D514)', () => {
     await runWaiting(t);
     expect(asked).not.toHaveBeenCalled();
     expect(await failures(t)).toMatchObject([{ attempts: 2, errorClass: 'DayCeiling' }]);
+    // Nothing gets past it today: the daily retry's.
+    expect(await waiting(t)).toEqual([]);
+  });
+
+  test('a recompute that never finished is found, and one that did is left alone', async () => {
+    const t = convexTestWithGeo();
+    const check = (userId: Id<'profiles'>) =>
+      t.mutation(internal.isochrones.checkZones, { userId });
+    const lost = await seedProfile(t);
+    await t
+      .withIdentity({ subject: 'clerk_a' })
+      .mutation(api.profiles.setHome, { homeCoord: HOME });
+    const due = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(due.filter((r) => r.name.includes('checkZones'))).toMatchObject([
+      { args: [{ userId: lost }] },
+    ]);
+    for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
+    await check(lost);
+    expect(await failures(t)).toMatchObject([{ key: lost, attempts: 1, errorClass: 'Lost' }]);
+    // On record already: not counted twice.
+    await check(lost);
+    expect(await failures(t)).toMatchObject([{ attempts: 1 }]);
+    stubOrs();
+    await runWaiting(t);
+    await check(lost);
+    expect(await failures(t)).toEqual([]);
+    await t.run((ctx) => ctx.db.delete(lost));
+    await check(lost);
+    expect(await failures(t)).toEqual([]);
+  });
+
+  test('zones that failed before the stamp read as not yet once the home moves', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME, { outerRadiusMeters: 9 });
+    await t
+      .withIdentity({ subject: 'clerk_a' })
+      .mutation(api.profiles.setHome, { homeCoord: AWAY });
+    const p = (await profileOf(t, userId)) as Doc<'profiles'>;
+    expect(driveTimeZones(p, Date.now())).toBe('working');
+    for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
   test('asking to be deleted takes the record with the home', async () => {
@@ -511,6 +562,30 @@ describe('the daily retry of drive-time zones', () => {
       { attempts: 4, parkedAt: expect.any(Number), retriedAt: expect.any(Number) },
     ]);
     expect(await waiting(t)).toEqual([]);
+  });
+
+  test('takes one a spent quota stopped, which no try of its own follows', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(403);
+    await recompute(t, userId);
+    expect(await waiting(t)).toEqual([]);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('jobFailures').first();
+      if (row) await ctx.db.patch(row._id, { lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000 });
+    });
+    stubOrs();
+    await daily(t);
+    await runWaiting(t);
+    expect(await failures(t)).toEqual([]);
+  });
+
+  test('asks for everyone one outage parked, not five of them', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < DAILY_BATCH + 5; i++) await park(t, await seedProfile(t, HOME));
+    await daily(t);
+    expect(await waiting(t)).toHaveLength(DAILY_BATCH + 5);
+    for (const job of await waiting(t)) await t.run((ctx) => ctx.scheduler.cancel(job._id));
   });
 
   test('takes over one whose own next try was lost, and leaves one still waiting', async () => {

@@ -18,7 +18,11 @@
  * - records the failure in `jobFailures` (`driveTimeZones`, keyed by profile id; a class, never a
  *   place), so Health counts it under *retry parked recurring work*;
  * - schedules the next try ({@link RETRY_WAITS_MS}) until the third failure in a row parks it
- *   (`lib/attempts`); from then on the daily retry asks ({@link retryDriveTimeZones}).
+ *   (`lib/attempts`); from then on the daily retry asks ({@link retryDriveTimeZones}). A spent
+ *   quota goes straight to the daily retry: nothing sooner can get through.
+ *
+ * A recompute that never got as far as {@link storeBands} (an action runs once at most, and a deploy
+ * can kill it) is caught by {@link checkZones}, scheduled beside each one ({@link askForZones}).
  *
  * Settings reads where a person's zones stand off their own profile (core's `driveTimeZones`).
  * {@link recomputeMissing} is the by-hand run for everyone who has an origin and no zones.
@@ -70,10 +74,18 @@ export const RETRY_WAITS_MS: readonly [number, number] = [5 * 60_000, 60 * 60_00
  */
 export const LOST_RETRY_MS = 6 * 60 * 60_000;
 
+/** How long after a recompute was due {@link checkZones} looks: well past the longest one takes. */
+export const CHECK_AFTER_MS = 10 * 60_000;
+
+/** Failures no try later today gets past: HeiGIT's quota spent, or our own ceiling for the day. */
+const SPENT_FOR_THE_DAY: ReadonlySet<string> = new Set(['Http403', 'DayCeiling']);
+
 /**
- * The daily retry spreads its asks over this long, at random: one outage can park many people at once,
- * and asked for together most would only be told 429.
+ * One outage can park many people at once. The daily retry takes this many a turn, and has five turns
+ * a run (`recurringJobs`' `DAILY_RETRIES`), so 200 a day of the 500 HeiGIT publishes; and it spreads
+ * them over {@link DAILY_SPREAD_MS} at random, since asked for together most would only be told 429.
  */
+export const DAILY_BATCH = 40;
 export const DAILY_SPREAD_MS = 30 * 60_000;
 
 /** The answer to "what is there to draw?": see {@link getOriginForIsochrones}. */
@@ -180,7 +192,7 @@ export const storeBands = internalMutation({
  * One failed try, recorded by the rule, and its next scheduled while it isn't parked. A recompute
  * that is no retry (a new home, a base set or over, the by-hand run) starts the count again: what
  * failed before was for another place, or another day. Its new row also ends the old one's retries,
- * which look for theirs.
+ * which look for theirs. A quota spent for the day waits for the daily retry instead.
  */
 async function recordZonesFailure(
   ctx: MutationCtx,
@@ -194,7 +206,7 @@ async function recordZonesFailure(
     ...(byDailyRetry === true ? { byDailyRetry: true } : {}),
   });
   const row = (await failureOf(ctx, 'driveTimeZones', userId)) as Doc<'jobFailures'>;
-  if (row.parkedAt !== undefined) return;
+  if (row.parkedAt !== undefined || SPENT_FOR_THE_DAY.has(errorClass)) return;
   // Spread by a fifth, so those an outage failed together don't come back together.
   const wait = (RETRY_WAITS_MS[row.attempts - 1] ?? RETRY_WAITS_MS[1]) * (1 + Math.random() / 5);
   await ctx.scheduler.runAfter(wait, internal.isochrones.recompute, { userId, retryOf: row._id });
@@ -315,7 +327,7 @@ async function recomputeOne(
  * base while it's in force); if neither, clears the cache. Otherwise computes the local crow-flies
  * `outerRadiusMeters` (always) and asks ORS for the 30/60 polygons; without them the outer radius
  * still gives a usable 90 band, and the failure is recorded and tried again ({@link storeBands}).
- * Scheduled by `setHome`, `setTravelBase`/`clearTravelBase`, and once at a base's `until`, so the
+ * Scheduled ({@link askForZones}) by `setHome`, `setTravelBase`/`clearTravelBase`, and once at a base's `until`, so the
  * bands come home on their own; and, with `retryOf`, by a failure and the daily retry.
  */
 export const recompute = internalAction({
@@ -330,36 +342,74 @@ export const recompute = internalAction({
 });
 
 /**
+ * **Ask for a person's zones** at `at`: what every change to where they're drawn from schedules. The
+ * recompute, and {@link checkZones} after it. Returns the recompute's id, for a caller that may cancel
+ * it.
+ */
+export async function askForZones(
+  ctx: MutationCtx,
+  userId: Id<'profiles'>,
+  at: number,
+): Promise<Id<'_scheduled_functions'>> {
+  await ctx.scheduler.runAt(at + CHECK_AFTER_MS, internal.isochrones.checkZones, { userId });
+  return ctx.scheduler.runAt(at, internal.isochrones.recompute, { userId });
+}
+
+/**
+ * **Whether a recompute that was due ever finished.** One that did left the origin it was drawn from,
+ * or a failure on record; zones still `working` with no failure mean it was lost, which is a failure
+ * like any other. A mutation, since those the scheduler does see through.
+ */
+export const checkZones = internalMutation({
+  args: { userId: v.id('profiles') },
+  returns: v.null(),
+  handler: async (ctx, { userId }) => {
+    const now = Date.now();
+    const profile = await ctx.db.get(userId);
+    if (profile === null || driveTimeZones(profile, now) !== 'working') return null;
+    if ((await failureOf(ctx, 'driveTimeZones', userId)) !== null) return null;
+    await recordZonesFailure(ctx, userId, 'Lost', now, {});
+    return null;
+  },
+});
+
+/**
  * **The daily retry of zones that couldn't be worked out** (`recurringJobs.retryParkedDaily`): the
- * least recently tried parked one, else one whose own next try was lost ({@link LOST_RETRY_MS}). It
- * asks a service, which a mutation can't, so it is stamped as tried now (behind every other, and out
- * of this run) and its recompute scheduled, spread over {@link DAILY_SPREAD_MS}; that clears the row, or records one more failure on it.
+ * least recently tried parked ones, {@link DAILY_BATCH} a turn, then those with no try of their own
+ * coming (a spent quota, or a try that was lost: {@link LOST_RETRY_MS}). It asks a service, which a
+ * mutation can't, so each is stamped as tried now (behind every other, and out of this run) and its
+ * recompute scheduled; that clears the row, or records one more failure on it.
  */
 export async function retryDriveTimeZones(
   ctx: MutationCtx,
   cutoff: number,
   now: number,
 ): Promise<'asked' | 'none'> {
-  const row =
-    (await ctx.db
-      .query('jobFailures')
-      .withIndex('by_job_parked', (q) =>
-        q.eq('job', 'driveTimeZones').gt('parkedAt', 0).lt('parkedAt', cutoff),
-      )
-      .first()) ??
-    (await ctx.db
-      .query('jobFailures')
-      .withIndex('by_job_parked', (q) => q.eq('job', 'driveTimeZones').eq('parkedAt', undefined))
-      .filter((q) => q.lt(q.field('lastFailedAt'), cutoff - LOST_RETRY_MS))
-      .first());
-  if (row === null) return 'none';
-  await ctx.db.patch(row._id, { parkedAt: now, retriedAt: now });
-  await ctx.scheduler.runAfter(Math.random() * DAILY_SPREAD_MS, internal.isochrones.recompute, {
-    userId: row.key as Id<'profiles'>,
-    retryOf: row._id,
-    byDailyRetry: true,
-  });
-  return 'asked';
+  const parked = await ctx.db
+    .query('jobFailures')
+    .withIndex('by_job_parked', (q) =>
+      q.eq('job', 'driveTimeZones').gt('parkedAt', 0).lt('parkedAt', cutoff),
+    )
+    .take(DAILY_BATCH);
+  const rows =
+    parked.length > 0
+      ? parked
+      : await ctx.db
+          .query('jobFailures')
+          .withIndex('by_job_parked', (q) =>
+            q.eq('job', 'driveTimeZones').eq('parkedAt', undefined),
+          )
+          .filter((q) => q.lt(q.field('lastFailedAt'), cutoff - LOST_RETRY_MS))
+          .take(DAILY_BATCH);
+  for (const row of rows) {
+    await ctx.db.patch(row._id, { parkedAt: now, retriedAt: now });
+    await ctx.scheduler.runAfter(Math.random() * DAILY_SPREAD_MS, internal.isochrones.recompute, {
+      userId: row.key as Id<'profiles'>,
+      retryOf: row._id,
+      byDailyRetry: true,
+    });
+  }
+  return rows.length > 0 ? 'asked' : 'none';
 }
 
 // ── Everyone who has an origin and no zones, by hand ────────────────────────────────────────────

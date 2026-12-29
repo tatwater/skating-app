@@ -270,5 +270,5 @@ export const DRIVE_TIME_ZONES_COPY = {
     'We haven’t been able to work out your 30 and 60 minute drive-time zones yet. We’ll keep trying.',
   /** Which alerts wait: every one a 30 or 60 minute reach decides. */
   missingAlerts:
-    'Until we do, you won’t get nearby alerts that reach 30 or 60 minutes out: the daily digest, great reports, thin ice, bounties near you, or someone going through the ice. Alerts set to 90 minutes still come, and so do the ones about lakes you’ve favorited.',
+    'Until we do, nearby alerts that reach 30 or 60 minutes out may not come: the daily digest, great reports, thin ice, bounties near you, or someone going through the ice. Alerts set to 90 minutes still come, and so do the ones about lakes you’ve favorited.',
 } as const;

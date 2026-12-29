@@ -1222,6 +1222,8 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
   const now = Date.now();
   // Finalized: no longer overdue (D258).
   await clearFailure(ctx, 'finalizeDeletions', profile._id);
+  // The request cleared this too; an account finalized at once never made one.
+  await clearFailure(ctx, 'driveTimeZones', profile._id);
   // The chain's record (D378), in the tombstone's own transaction: its last stage, then sealed — kept
   // 30 days, and its one pointer to this account cleared, so nothing in it leads back to them.
   await recordDeletionStage(ctx, profile._id, 'tombstone', {}, true, now);
