@@ -262,7 +262,7 @@ function MapDockControls({
     <>
       <div
         data-slot="map-dock"
-        className="absolute top-4 right-4 z-(--z-map-control) flex flex-col items-end gap-2.5"
+        className="pointer-events-none absolute top-4 right-4 z-(--z-map-control) flex flex-col items-end gap-2.5 *:pointer-events-auto"
       >
         {controls.zoom && (
           <MapZoom
@@ -288,6 +288,8 @@ function MapDockControls({
           data-slot="map-foot-controls"
           className={cn(
             'absolute bottom-[calc(var(--space-4)+var(--map-foot-room,0px))] left-4 z-(--z-map-control) flex flex-col items-start gap-3',
+            // The box around them is the map's, so where the key has stepped aside nothing is in the way.
+            'pointer-events-none *:pointer-events-auto',
             // Away from the region, the lake these explain is off the screen too: on a map too narrow
             // for both, they make way for the button back.
             away && 'max-xl:hidden',

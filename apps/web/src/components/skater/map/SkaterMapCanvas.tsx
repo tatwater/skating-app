@@ -45,6 +45,7 @@ import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
+import { leaveControls, MapOverlay, onOpenMap } from './MapOverlay';
 import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
 import {
   hitProperty,
@@ -245,7 +246,10 @@ export default function SkaterMapCanvas() {
       const isWater = (at: { x: number; y: number }) => isUnlistedWater(hitsAt([at.x, at.y]));
       return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
     };
+    // What lies over the map is inside it (`MapOverlay`), so its presses come here too.
+    leaveControls(map);
     map.on('click', (e) => {
+      if (!onOpenMap(map, e.originalEvent)) return;
       const current = specRef.current;
       const hits = hitsAt(e.point);
       const ours = (layer: string) => hits.filter((h) => h.layerId === layer);
@@ -276,6 +280,7 @@ export default function SkaterMapCanvas() {
     // Right-click works too (Review 2): anywhere the view takes requests, the request flow resolves
     // the coordinate itself, a dormant body under it included.
     map.on('contextmenu', (e) => {
+      if (!onOpenMap(map, e.originalEvent)) return;
       const current = specRef.current.interactions;
       if (!current.requestLake || current.click !== 'navigate') return;
       e.preventDefault();
@@ -286,6 +291,7 @@ export default function SkaterMapCanvas() {
       });
     });
     map.on('mousemove', WATER_FILL_LAYER, (e) => {
+      if (!onOpenMap(map, e.originalEvent)) return;
       const id = e.features?.[0]?.properties?._id;
       const store = useSkaterMapStore.getState();
       const next = typeof id === 'string' ? id : null;
@@ -715,65 +721,74 @@ export default function SkaterMapCanvas() {
   return (
     <>
       <div ref={containerRef} className={MAP_CONTAINER_CLASS} data-slot="map-canvas" />
-      {map && loaded && spec.visible && (
-        <MapMarksLayer
-          map={map}
-          labels={data.labels}
-          putIns={spec.layers.putIns ? data.putInMarks : []}
-          hazards={data.hazardMarks}
-          selectedHazardId={spec.focus?.hazardId ?? null}
-          onOpenHazard={openHazard}
-          {...(focusId !== undefined
-            ? {
-                onOpenPutIn: (putIn: PutInMarkModel) => {
-                  askForPutIn(putIn);
-                  navigate({
-                    to: '/water/$id',
-                    params: { id: focusId },
-                    search: { tab: 'access', ...(focusSub !== undefined ? { sub: focusSub } : {}) },
-                  });
-                },
-              }
-            : {})}
-          reserved={reserved}
-          onMarksPlaced={onMarksPlaced}
-          imagery={imageryOn}
-          placedLabels={placedLabels}
-        />
-      )}
-      {map && loaded && spec.visible && (
-        <MapKey kinds={keyKinds} className="bottom-[var(--map-cover,0px)]" />
-      )}
-      {spec.mode && (
-        <MapModeBar
-          mode={spec.mode.mode}
-          step={spec.mode.step}
-          exitLabel={spec.mode.exitLabel ?? 'Cancel'}
-          onExit={() => activeMapHandlers().onExitMode?.()}
-        >
-          {spec.mode.line}
-        </MapModeBar>
-      )}
-      <div ref={dockRef}>
-        <MapDockControls
-          controls={dock}
-          onZoomIn={() => mapRef.current?.zoomIn()}
-          onZoomOut={() => mapRef.current?.zoomOut()}
-          atMaxZoom={zoomBounds.atMax}
-          atMinZoom={zoomBounds.atMin}
-          onLocate={locate}
-          locating={locating}
-          onOpenImagery={handlers.onOpenImagery}
-          depthShown={depthDrawn}
-          depthBands={bands}
-          trackKey={spec.trackKey}
-          onReturnToRegion={() =>
-            mapRef.current?.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 })
-          }
-          lakeName={focusBody?.name ?? null}
-          contourCredit={contourCreditLine}
-        />
-      </div>
+      <MapOverlay map={liveMap()}>
+        {map && loaded && spec.visible && (
+          <MapMarksLayer
+            map={map}
+            labels={data.labels}
+            putIns={spec.layers.putIns ? data.putInMarks : []}
+            hazards={data.hazardMarks}
+            selectedHazardId={spec.focus?.hazardId ?? null}
+            onOpenHazard={openHazard}
+            {...(focusId !== undefined
+              ? {
+                  onOpenPutIn: (putIn: PutInMarkModel) => {
+                    askForPutIn(putIn);
+                    navigate({
+                      to: '/water/$id',
+                      params: { id: focusId },
+                      search: {
+                        tab: 'access',
+                        ...(focusSub !== undefined ? { sub: focusSub } : {}),
+                      },
+                    });
+                  },
+                }
+              : {})}
+            reserved={reserved}
+            onMarksPlaced={onMarksPlaced}
+            imagery={imageryOn}
+            placedLabels={placedLabels}
+          />
+        )}
+        {map && loaded && spec.visible && (
+          <MapKey
+            kinds={keyKinds}
+            // Along itself under one finger, where it's longer than the map; never the page's pinch.
+            className="touch-pan-x bottom-[var(--map-cover,0px)]"
+          />
+        )}
+        {spec.mode && (
+          <MapModeBar
+            mode={spec.mode.mode}
+            step={spec.mode.step}
+            exitLabel={spec.mode.exitLabel ?? 'Cancel'}
+            onExit={() => activeMapHandlers().onExitMode?.()}
+          >
+            {spec.mode.line}
+          </MapModeBar>
+        )}
+        <div ref={dockRef}>
+          <MapDockControls
+            controls={dock}
+            onZoomIn={() => mapRef.current?.zoomIn()}
+            onZoomOut={() => mapRef.current?.zoomOut()}
+            atMaxZoom={zoomBounds.atMax}
+            atMinZoom={zoomBounds.atMin}
+            onLocate={locate}
+            locating={locating}
+            onOpenImagery={handlers.onOpenImagery}
+            depthShown={depthDrawn}
+            depthBands={bands}
+            trackKey={spec.trackKey}
+            onReturnToRegion={() =>
+              mapRef.current?.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 })
+            }
+            lakeName={focusBody?.name ?? null}
+            contourCredit={contourCreditLine}
+          />
+        </div>
+      </MapOverlay>
     </>
   );
 }

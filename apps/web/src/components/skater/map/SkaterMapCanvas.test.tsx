@@ -40,6 +40,10 @@ class FakeMap {
   >();
   canvas = document.createElement('canvas');
   container = document.createElement('div');
+  /** Where MapLibre listens, in the page as the real one's is. */
+  canvasContainer = document.createElement('div');
+  /** …and where it keeps its own controls: beside it. */
+  controlContainer = document.createElement('div');
   rendered: unknown[] = [];
   /** The contour source's line features; `bandFeatures` are its band layer's. */
   sourceFeatures: unknown[] = [];
@@ -64,6 +68,11 @@ class FakeMap {
     this.options = options;
     Object.defineProperty(this.container, 'clientWidth', { value: 1000 });
     Object.defineProperty(this.container, 'clientHeight', { value: 800 });
+    this.canvasContainer.append(this.canvas);
+    this.controlContainer.className = 'maplibregl-control-container';
+    this.controlContainer.append(document.createElement('summary'));
+    this.container.append(this.controlContainer);
+    (options.container as HTMLElement).append(this.canvasContainer);
     FakeMap.instances.push(this);
   }
   on(event: string, a: string | Handler, b?: Handler) {
@@ -80,7 +89,10 @@ class FakeMap {
     // MapLibre's style is writable from the moment it fires `load`, which is also when the shell
     // hands the map to `onLoad` to add its layers.
     if (event === 'load') this.styleLoaded = true;
-    for (const h of this.handlers.get(event) ?? []) h(e);
+    // A press is the open map's unless the test says what it landed on.
+    const press = event === 'click' || event === 'contextmenu';
+    const sent = press ? { originalEvent: { target: this.canvas }, ...(e as object) } : e;
+    for (const h of this.handlers.get(event) ?? []) h(sent);
   }
   /**
    * Every style write goes through MapLibre's `_checkLoaded`, which **throws** before `load` and on
@@ -143,6 +155,9 @@ class FakeMap {
   getCanvas() {
     return this.canvas;
   }
+  getCanvasContainer() {
+    return this.canvasContainer;
+  }
   getContainer() {
     return this.container;
   }
@@ -172,6 +187,7 @@ class FakeMap {
   remove() {
     this.removed = true;
     this.styleLoaded = false;
+    this.canvasContainer.remove();
   }
 }
 
@@ -995,12 +1011,20 @@ describe('data into the map', () => {
     expect(map().layers.get('water-hover')?.filter).toEqual(['==', ['get', '_id'], 'crystal']);
     act(() =>
       map().layerHandlers.get('mousemove:water-fill')?.({
+        originalEvent: { target: map().canvas },
         features: [{ properties: { _id: 'mascoma' } }],
       }),
     );
     expect(useSkaterMapStore.getState().hoveredBodyId).toBe('mascoma');
     expect(map().canvas.style.cursor).toBe('pointer');
-    act(() => map().layerHandlers.get('mousemove:water-fill')?.({ features: [] }));
+    const over = (target: Element, features: unknown[]) =>
+      act(() =>
+        map().layerHandlers.get('mousemove:water-fill')?.({ originalEvent: { target }, features }),
+      );
+    over(map().canvas, []);
+    expect(useSkaterMapStore.getState().hoveredBodyId).toBeNull();
+    // Pointing at a control isn't pointing at the lake under it.
+    over(screen.getByRole('button', { name: 'Zoom in' }), [{ properties: { _id: 'mascoma' } }]);
     expect(useSkaterMapStore.getState().hoveredBodyId).toBeNull();
     act(() => map().layerHandlers.get('mouseleave:water-fill')?.());
     expect(map().canvas.style.cursor).toBe('');
@@ -1426,6 +1450,152 @@ describe('clicks', () => {
     click([{ source: 'protomaps', sourceLayer: 'roads' }]);
     expect(navigate).not.toHaveBeenCalled();
     expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+  });
+});
+
+describe('what lies over the map', () => {
+  const mark = () => screen.getByRole('button', { name: /Hazard: Open water/ });
+  const legend = () => screen.getByRole('img', { name: /Depth bands/ });
+  /** The real MapLibre listens on its canvas container; so does this. */
+  const heard = (types: readonly string[]) => {
+    const seen = vi.fn();
+    for (const type of types) {
+      map().canvasContainer.addEventListener(type, (e) => seen(e.type, e.target));
+    }
+    return seen;
+  };
+  const withDepth = async (spec = lakeMapSpec('mascoma'), handlers = {}) => {
+    await mount(spec, handlers);
+    map().bandFeatures = [band(0), band(2)];
+    act(() => map().fire('sourcedata', { sourceId: 'bathymetry' }));
+  };
+
+  it('hands the map every wheel, drag and finger that begins on it', async () => {
+    const onExitMode = vi.fn();
+    await withDepth(
+      { ...lakeMapSpec('mascoma'), mode: { mode: 'Trace', line: 'Draw it' } },
+      { onExitMode, onOpenImagery: vi.fn() },
+    );
+    const over = [
+      mark(),
+      screen.getByRole('img', { name: /^Put-in/ }),
+      legend(),
+      screen.getByRole('list', { name: 'Map key' }),
+      screen.getByRole('button', { name: 'Map layers' }),
+      screen.getByRole('button', { name: /Latest imagery/ }),
+      screen.getByRole('button', { name: 'Cancel' }),
+      map().controlContainer.firstElementChild as Element,
+    ];
+    const types = ['wheel', 'mousedown', 'touchstart', 'touchmove'] as const;
+    const seen = heard(types);
+    for (const el of over) {
+      seen.mockClear();
+      fireEvent.wheel(el);
+      fireEvent.mouseDown(el);
+      fireEvent.touchStart(el);
+      fireEvent.touchMove(el);
+      expect(seen.mock.calls.map(([type]) => type)).toEqual(types);
+    }
+  });
+
+  it('keeps a mark’s click the mark’s: the lake under it doesn’t open too', async () => {
+    await mount();
+    navigate.mockClear();
+    map().rendered = [
+      { layer: { id: 'water-fill' }, source: 'water', properties: { _id: 'mascoma' } },
+    ];
+    const press = { point: { x: 1, y: 1 }, lngLat: { lng: -72.2, lat: 43.7 } };
+    // As MapLibre does: every click its container hears goes to its own listeners.
+    map().canvasContainer.addEventListener('click', (originalEvent) => {
+      map().fire('click', { originalEvent, ...press });
+    });
+    fireEvent.click(mark());
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: '/hazard/$id' }),
+    );
+    fireEvent.click(map().canvas);
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/water/$id', params: { id: 'mascoma' } });
+  });
+
+  it('asks for no lake from a long press or a right-click on a mark', async () => {
+    await mount({ ...lakeMapSpec('mascoma') });
+    const at = { preventDefault: vi.fn(), point: { x: 5, y: 7 }, lngLat: { lng: -72, lat: 43 } };
+    act(() => map().fire('contextmenu', { ...at, originalEvent: { target: mark() } }));
+    expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+    // MapLibre's own event for a held finger was never dispatched, so it has a point and no target.
+    let under: Element = mark();
+    document.elementFromPoint = () => under;
+    onTestFinished(() => void Reflect.deleteProperty(document, 'elementFromPoint'));
+    const held = { ...at, originalEvent: new MouseEvent('contextmenu', { clientX: 5 }) };
+    act(() => map().fire('contextmenu', held));
+    expect(useSkaterMapStore.getState().pendingMapClick).toBeNull();
+    under = map().canvas;
+    act(() => map().fire('contextmenu', held));
+    expect(useSkaterMapStore.getState().pendingMapClick).toMatchObject({ lng: -72 });
+  });
+
+  describe('leaves a control its own press', () => {
+    /** Whether the map is told to keep out of a press on `target`. */
+    const left = (type: string, target: Element, fingers?: number) => {
+      const preventDefault = vi.fn();
+      const touches = fingers === undefined ? {} : { touches: { length: fingers } };
+      map().fire(type, { preventDefault, originalEvent: { target, ...touches } });
+      return preventDefault.mock.calls.length > 0;
+    };
+
+    it('a button’s click, double click and one finger, but not its pinch', async () => {
+      await mount();
+      const zoom = screen.getByRole('button', { name: 'Zoom in' });
+      const icon = zoom.querySelector('svg') as SVGElement;
+      expect(left('mousedown', zoom)).toBe(true);
+      expect(left('dblclick', icon)).toBe(true);
+      expect(left('touchstart', icon, 1)).toBe(true);
+      expect(left('touchstart', zoom, 2)).toBe(false);
+      // The credits' ⓘ is a `<summary>`.
+      expect(left('dblclick', map().controlContainer.firstElementChild as Element)).toBe(true);
+    });
+
+    it('none of a mark’s, the depth key’s or the open map’s', async () => {
+      await withDepth();
+      for (const el of [mark(), legend(), map().canvas]) {
+        expect(left('mousedown', el)).toBe(false);
+        expect(left('dblclick', el)).toBe(false);
+        expect(left('touchstart', el, 1)).toBe(false);
+      }
+      // Nor a press on nothing an element could be.
+      expect(left('mousedown', document as unknown as Element)).toBe(false);
+    });
+
+    it('one finger along a key that’s longer than the map, which scrolls it', async () => {
+      await mount();
+      const key = screen.getByRole('list', { name: 'Map key' });
+      expect(left('touchstart', key, 1)).toBe(false);
+      Object.defineProperty(key, 'scrollWidth', { value: 500 });
+      expect(left('touchstart', key.firstElementChild as Element, 1)).toBe(true);
+      expect(left('touchstart', key, 2)).toBe(false);
+      // A mouse has nothing to scroll it with but the wheel, which is the map's.
+      expect(left('mousedown', key)).toBe(false);
+    });
+  });
+
+  it('is up before the map has loaded, and through a theme switch, without being mounted again', async () => {
+    const view = render(<Harness spec={lakeMapSpec('mascoma')} />);
+    const zoom = screen.getByRole('button', { name: 'Zoom in' });
+    const first = map();
+    expect(first.canvasContainer).not.toContainElement(zoom);
+    zoom.focus();
+    await act(async () => first.fire('load'));
+    expect(first.canvasContainer).toContainElement(zoom);
+    expect(zoom).toHaveFocus();
+    theme.resolvedTheme = 'light';
+    view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+    expect(map()).not.toBe(first);
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBe(zoom);
+    await act(async () => map().fire('load'));
+    expect(map().canvasContainer).toContainElement(zoom);
+    expect(mark()).toBeInTheDocument();
+    view.unmount();
+    expect(document.querySelector('[data-slot="map-overlay"]')).toBeNull();
   });
 });
 

@@ -10,7 +10,7 @@ function fakeMap(width = 1000, height = 800) {
   Object.defineProperty(container, 'clientWidth', { value: width });
   Object.defineProperty(container, 'clientHeight', { value: height });
   let offset = 0;
-  const map: ProjectingMap & { pan(dx: number): void } = {
+  const map: ProjectingMap & { pan(dx: number): void; rest(): void } = {
     project: ([lng, lat]) => ({ x: lng * 100 + offset, y: lat * 100 }),
     getContainer: () => container,
     on: (event, handler) => {
@@ -22,7 +22,10 @@ function fakeMap(width = 1000, height = 800) {
     },
     pan(dx) {
       offset += dx;
-      for (const h of handlers.get('move') ?? []) h();
+      for (const h of [...(handlers.get('move') ?? [])]) h();
+    },
+    rest() {
+      for (const h of [...(handlers.get('moveend') ?? [])]) h();
     },
   };
   return { map, handlers };
@@ -247,6 +250,54 @@ describe('MapMarksLayer', () => {
     expect(document.querySelector('[data-slot="map-hover-plate"]')).not.toBeNull();
     fireEvent.blur(mark);
     expect(document.querySelector('[data-slot="map-hover-plate"]')).toBeNull();
+  });
+
+  describe('a plate over a map that moves under it', () => {
+    const plateOf = () => document.querySelector<HTMLElement>('[data-slot="map-hover-plate"]');
+    const setup = () => {
+      const { map } = fakeMap();
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[hazard({ id: 'a' }), hazard({ id: 'b', lng: 7, hazardType: 'pressure_ridge' })]}
+          onOpenHazard={vi.fn()}
+        />,
+      );
+      const [a, b] = screen.getAllByRole('button') as [HTMLElement, HTMLElement];
+      return { map, a, b };
+    };
+
+    it('comes off as the map goes, and is back on its mark where it stops', () => {
+      const { map, a } = setup();
+      fireEvent.pointerEnter(a, { pointerType: 'mouse' });
+      const was = Number.parseFloat(plateOf()?.style.left ?? '');
+      act(() => map.pan(40));
+      expect(plateOf()).toBeNull();
+      act(() => map.pan(20));
+      act(() => map.rest());
+      expect(plateOf()).toHaveTextContent('Open water / lead');
+      expect(Number.parseFloat(plateOf()?.style.left ?? '')).toBe(was + 60);
+    });
+
+    it('stays off once the pointer has left the mark', () => {
+      const { map, a } = setup();
+      fireEvent.pointerEnter(a, { pointerType: 'mouse' });
+      act(() => map.pan(40));
+      fireEvent.pointerLeave(a, { pointerType: 'mouse' });
+      act(() => map.rest());
+      expect(plateOf()).toBeNull();
+    });
+
+    it('is the mark’s the pointer came to since', () => {
+      const { map, a, b } = setup();
+      fireEvent.pointerEnter(a, { pointerType: 'mouse' });
+      act(() => map.pan(40));
+      fireEvent.pointerEnter(b, { pointerType: 'mouse' });
+      act(() => map.rest());
+      expect(plateOf()).toHaveTextContent('Pressure ridge');
+    });
   });
 
   it('over imagery, fades the one hazard the mouse rests on, and only then', () => {

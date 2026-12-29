@@ -79,6 +79,7 @@ const HALF = MARK_BOX / 2;
 
 /** What the plate says, and where. `held` is the put-in a tap put it up for. */
 interface Plate {
+  key: string;
   x: number;
   y: number;
   title: string;
@@ -175,6 +176,32 @@ export function MapMarksLayer({
       tapped.current = null;
     };
   }, [heldId, map, aimed]);
+  // A mark can be under the pointer, or focused, while the map moves: a drag or a wheel that began on
+  // it is the map's. Its plate comes off for that, and is put back on it where the map stops.
+  const lifted = useRef<Plate | null>(null);
+  useEffect(() => {
+    if (hover === null || hover.held !== undefined) return;
+    const lift = () => {
+      lifted.current = hover;
+      setHover(null);
+    };
+    map.on('move', lift);
+    return () => {
+      map.off('move', lift);
+    };
+  }, [hover, map]);
+  useEffect(() => {
+    const putBack = () => {
+      const plate = lifted.current;
+      const at = plate && centers.current.get(plate.key);
+      lifted.current = null;
+      if (at) setHover({ ...plate, x: at.x, y: at.y });
+    };
+    map.on('moveend', putBack);
+    return () => {
+      map.off('moveend', putBack);
+    };
+  }, [map]);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -190,7 +217,14 @@ export function MapMarksLayer({
     more: Pick<Plate, 'held' | 'caption'> = {},
   ) => {
     const at = centers.current.get(key);
-    if (at) setHover({ x: at.x, y: at.y, title, body, ...more });
+    lifted.current = null;
+    if (at) setHover({ key, x: at.x, y: at.y, title, body, ...more });
+  };
+  /** The pointer or the focus has left the mark: its plate goes, whether it's up or waiting. */
+  const hidePlate = () => {
+    lifted.current = null;
+    // A put-in's held name isn't another mark's to put away: the tap may have been the put-in's.
+    setHover((at) => (at?.held === undefined ? null : at));
   };
   const showHazard = (key: string) => {
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
@@ -342,7 +376,7 @@ export function MapMarksLayer({
             if (e.pointerType !== 'touch') showPlate(key, 'Put-in', m.name ?? 'Unnamed');
           },
           onPointerLeave: (e: ReactPointerEvent) => {
-            if (e.pointerType !== 'touch') setHover(null);
+            if (e.pointerType !== 'touch') hidePlate();
           },
         };
         // Under a mouse it's a mark to point at, not a control: no focus pair (the hazard marks are
@@ -398,11 +432,10 @@ export function MapMarksLayer({
             }}
             onPointerLeave={() => {
               setPeekId((current) => (current === h.id ? null : current));
-              // A put-in's held name isn't this mark's to put away: the tap may have been the put-in's.
-              setHover((at) => (at?.held === undefined ? null : at));
+              hidePlate();
             }}
             onFocus={() => showHazard(key)}
-            onBlur={() => setHover(null)}
+            onBlur={hidePlate}
             className={cn(
               'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
               'transition-opacity duration-(--duration-base) ease-standard',
