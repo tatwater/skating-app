@@ -25,6 +25,7 @@ import {
 } from '../../kit/drawer';
 import { blockingModalOpen } from '../chrome';
 import { useCoverMapFoot } from '../map/mapCover';
+import { cardJustClosed } from '../panels/panelNavigation';
 import { Carried } from './Carried';
 
 /**
@@ -235,6 +236,8 @@ export function PhoneLakeSheet({
 
   const close = useRef(() => {});
   close.current = onClose ?? (() => router.history.push('/'));
+  const leavesToExplore = useRef(true);
+  leavesToExplore.current = onClose === undefined;
 
   useEffect(() => {
     if (!escapes) return;
@@ -243,7 +246,8 @@ export function PhoneLakeSheet({
       if (blockingModalOpen()) return;
       event.preventDefault();
       if (useChromeStore.getState().phoneDrawerSnap === 'full') setSnap('half');
-      else close.current();
+      // The second half of a double Esc that closed a card over this lake isn't for the lake.
+      else if (!leavesToExplore.current || !cardJustClosed()) close.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

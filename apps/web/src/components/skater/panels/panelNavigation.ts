@@ -117,6 +117,14 @@ export function resolvePanelSource(state: unknown, canGoBack: boolean): PanelVie
 /** How long a close holds off the next one: the browser's step back, and the lake drawn. */
 export const CLOSING_MS = 1000;
 
+/** When a card last closed: it outlives the card, for the page it leaves to. */
+let cardClosedAt = Number.NEGATIVE_INFINITY;
+
+/** Whether a card closed only a moment ago, so an Esc now is still the one that closed it. */
+export function cardJustClosed(): boolean {
+  return Date.now() - cardClosedAt < CLOSING_MS;
+}
+
 function sameLake(a: PanelLake, b: PanelLake | null): boolean {
   return a.bodyId === b?.bodyId && a.subAreaId === b.subAreaId;
 }
@@ -144,6 +152,7 @@ export function useClosePanel(
     const now = Date.now();
     if (now - closedAt.current < CLOSING_MS) return;
     closedAt.current = now;
+    cardClosedAt = now;
     const to = lake === undefined ? behind : lake;
     if (to === null) {
       void navigate({ to: '/', replace: true });
