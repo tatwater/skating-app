@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, screen, userEvent, waitFor } from 'storybook/test';
 
-import { pagesIn, pressBack, StoryRouter } from '../skater/panels/storyRouter';
+import { onHeldEntry, pagesIn, pressBack, StoryRouter } from '../skater/panels/storyRouter';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -185,6 +185,8 @@ export const TopOneFirst: Story = {
     await waitFor(() => expect(screen.queryByText('Drop it?')).toBeNull());
     await expect(screen.getByText('The form')).toBeVisible();
     await expect(pagesIn()).toBe(page);
+    // Held again for the form that's still open, before the next story draws.
+    await waitFor(() => expect(onHeldEntry()).toBe(true));
   },
 };
 
