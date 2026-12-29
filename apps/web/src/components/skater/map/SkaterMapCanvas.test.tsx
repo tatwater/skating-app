@@ -1584,6 +1584,21 @@ describe('what lies over the map', () => {
     });
   });
 
+  it('leaves a key that’s longer than the map a wheel sideways along it, and no other wheel', async () => {
+    await mount();
+    const key = screen.getByRole('list', { name: 'Map key' });
+    const left = (target: Element, deltaX: number, deltaY: number) => {
+      const preventDefault = vi.fn();
+      map().fire('wheel', { preventDefault, originalEvent: { target, deltaX, deltaY } });
+      return preventDefault.mock.calls.length > 0;
+    };
+    expect(left(key, 40, 2)).toBe(false);
+    Object.defineProperty(key, 'scrollWidth', { value: 500 });
+    expect(left(key.firstElementChild as Element, 40, 2)).toBe(true);
+    expect(left(key, 2, 40)).toBe(false);
+    expect(left(map().canvas, 40, 2)).toBe(false);
+  });
+
   describe('leaves a mark its second press', () => {
     const mouse = (type: string, target: Element, detail: number) => {
       const preventDefault = vi.fn();

@@ -71,10 +71,16 @@ export function onOpenMap(map: Pick<maplibregl.Map, 'getCanvas'>, press: MouseEv
 const isOnMark = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[data-slot="map-marks"]') !== null;
 
+/** Whether this is on a key that's longer than the map, which slides along itself. */
+const longKeyAt = (target: EventTarget | null) => {
+  const key = target instanceof Element ? target.closest('[data-slot="map-key"]') : null;
+  return key !== null && key.scrollWidth > key.clientWidth;
+};
+
 /**
  * Whether a press is a control's alone, for the map to leave be: a button's (two quick presses of
  * *Zoom in* are two, not a double click on the map), or one finger along a key too long for the map,
- * which scrolls it. A wheel and a second finger are still the map's, wherever they land, and so is a
+ * which scrolls it. A wheel up or down and a second finger are still the map's, wherever they land, and so is a
  * drag from a mark.
  */
 function isControlsOwn(press: MouseEvent | TouchEvent): boolean {
@@ -82,8 +88,7 @@ function isControlsOwn(press: MouseEvent | TouchEvent): boolean {
   const finger = 'touches' in press;
   if (finger && press.touches.length > 1) return false;
   if (press.target.closest('button, summary, a') !== null) return true;
-  const key = finger ? press.target.closest('[data-slot="map-key"]') : null;
-  return key !== null && key.scrollWidth > key.clientWidth;
+  return finger && longKeyAt(press.target);
 }
 
 type OverlaidMap = Pick<
@@ -116,6 +121,12 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   map.on('dblclick', (e) => {
     leave(e);
     if (firstOnMark || isOnMark(e.originalEvent.target)) e.preventDefault();
+  });
+
+  // A wheel or a trackpad sideways along a key too long for the map scrolls it, as a finger does.
+  map.on('wheel', (e) => {
+    const { target, deltaX, deltaY } = e.originalEvent;
+    if (Math.abs(deltaX) > Math.abs(deltaY) && longKeyAt(target)) e.preventDefault();
   });
 
   // A finger: MapLibre counts taps itself, for its double tap and for the drag after a tap that zooms.
