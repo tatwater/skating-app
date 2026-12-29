@@ -519,17 +519,20 @@ const stopReason = v.union(v.literal('dayLine'), v.literal('quotaSpent'), v.lite
 type StopReason = Infer<typeof stopReason>;
 
 /**
- * Put people a stopped run didn't get to on record, so the daily retry comes to them: those whose zones
- * failed before failures were recorded have nothing else that would. One already on record keeps its
- * place. A page's worth at most.
+ * Put someone a stopped run didn't get to on record, so the daily retry comes to them: those whose
+ * zones failed before failures were recorded have nothing else that would. One already on record keeps
+ * its place. Read again here, since the page they were found on may be minutes old: false, and nothing
+ * written, when their zones have come since. One person a call, as a profile can weigh a megabyte.
  */
 export const leaveToDailyRetry = internalMutation({
-  args: { userIds: v.array(v.id('profiles')) },
-  returns: v.null(),
-  handler: async (ctx, { userIds }) => {
+  args: { userId: v.id('profiles') },
+  returns: v.boolean(),
+  handler: async (ctx, { userId }) => {
     const now = Date.now();
-    for (const userId of userIds) await recordZonesFailure(ctx, userId, HELD.dayLine, now, {});
-    return null;
+    const profile = await ctx.db.get(userId);
+    if (profile === null || !lacksZones(profile, now)) return false;
+    await recordZonesFailure(ctx, userId, HELD.dayLine, now, {});
+    return true;
   },
 });
 
@@ -594,10 +597,11 @@ export const recomputeMissing = internalAction({
       if (failure === QUOTA_REFUSED) stopped = 'quotaSpent';
       else if (run.failedInARow >= ISOCHRONES.recoveryStopsAfter) stopped = 'failing';
     }
-    const left = page.missing.slice(reached);
-    if (left.length > 0) {
-      await ctx.runMutation(internal.isochrones.leaveToDailyRetry, { userIds: left });
-      run.left += left.length;
+    for (const userId of page.missing.slice(reached)) {
+      const left: boolean = await ctx.runMutation(internal.isochrones.leaveToDailyRetry, {
+        userId,
+      });
+      if (left) run.left++;
     }
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.isochrones.recomputeMissing, {
