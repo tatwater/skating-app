@@ -2,7 +2,7 @@ import {
   cmToInches,
   describeWhere,
   formatThicknessReading,
-  inchesToCm,
+  readThicknessEntry,
   roundTo,
   sectionSummary,
   THICKNESS_BAND_LABELS,
@@ -17,7 +17,7 @@ import {
   thicknessBandOfKey,
   type Where,
 } from '@skating/core';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -64,7 +64,12 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // A second reading: the one being typed settles into the list as its chip and a fresh editor opens
   // under the next key. With nothing said in it yet, the next key is the one already open, and the
   // same button again is a no-op; the other one reopens it the other way.
+  // Something typed in it that can't be read is still something said: it is put right first, or the
+  // new editor would take its place and it would be gone.
+  const addingRef = useRef<HTMLDivElement>(null);
   const add = (spot: boolean) => {
+    const unread = unreadThickness(addingRef.current);
+    if (unread !== null) return unread.focus();
     let n = 1;
     while (chips.some((c) => c.key === `reading:${n}`)) n++;
     const key = `reading:${n}`;
@@ -237,7 +242,10 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       })}
 
       {addingKey !== null ? (
-        <div className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5">
+        <div
+          ref={addingRef}
+          className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
+        >
           <ReadingEditor
             key={`${addingKey}:${addingSpot ? 'spot' : 'figure'}`}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke;
@@ -378,8 +386,16 @@ function ReadingEditor({
   );
   const [supportable, setSupportable] = useState(reading.supportable);
 
-  const num = (v: string) =>
-    v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
+  // What the boxes opened on, exactly: they show it to the hundredth, and a change to the rest of the
+  // reading must not round it.
+  const [opened] = useState(reading);
+  const cmIn = (typed: string, stored: number | undefined) => {
+    if (stored !== undefined && typed === inches(stored)) return stored;
+    const entry = readThicknessEntry(typed);
+    return entry.kind === 'read' ? entry.cm : undefined;
+  };
+  const countIn = (typed: string) =>
+    typed.trim() === '' || !Number.isFinite(Number(typed)) ? undefined : Number(typed);
   const build = (
     over: Partial<{
       mode: Mode;
@@ -393,10 +409,10 @@ function ReadingEditor({
   ) => {
     const m = over.mode ?? mode;
     const meth = over.method ?? (m === 'poke' ? 'poke' : method === 'poke' ? 'estimated' : method);
-    const v = num(over.value ?? value);
-    const lo = num(over.min ?? min);
-    const hi = num(over.max ?? max);
-    const count = num(over.pokes ?? pokes);
+    const v = cmIn(over.value ?? value, opened.valueCm);
+    const lo = cmIn(over.min ?? min, opened.minCm);
+    const hi = cmIn(over.max ?? max, opened.maxCm);
+    const count = countIn(over.pokes ?? pokes);
     const word = 'supportable' in over ? over.supportable : supportable;
     const single = m === 'single' || (m === 'poke' && v !== undefined);
     const hasFigure =
@@ -412,10 +428,10 @@ function ReadingEditor({
       method: hasFigure || word === undefined ? meth : 'estimated',
       // A number in the single mode, and the poke mode's guess — the validator takes a `valueCm`
       // beside a count, never beside a range — else whatever range the reading carries.
-      ...(single && v !== undefined ? { valueCm: inchesToCm(v) } : {}),
+      ...(single && v !== undefined ? { valueCm: v } : {}),
       // *At most* alone is a range from zero: a top with no floor is refused as no range.
-      ...(hasFigure && !single && (lo ?? hi) !== undefined ? { minCm: inchesToCm(lo ?? 0) } : {}),
-      ...(hasFigure && !single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
+      ...(hasFigure && !single && (lo ?? hi) !== undefined ? { minCm: lo ?? 0 } : {}),
+      ...(hasFigure && !single && hi !== undefined ? { maxCm: hi } : {}),
       ...(meth === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
       ...(word !== undefined ? { supportable: word } : {}),
       // What the reading carries that these fields don't edit.
@@ -449,47 +465,43 @@ function ReadingEditor({
         </Button>
       </div>
       {mode === 'single' ? (
-        <Input
-          inputMode="decimal"
-          className={cn(TOUCH_FIELD, 'max-w-40')}
+        <InchesInput
+          className="max-w-40"
           placeholder="inches"
-          aria-label="Thickness in inches"
+          label="Thickness in inches"
           value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            build({ value: e.target.value });
+          alone
+          onChange={(next) => {
+            setValue(next);
+            build({ value: next });
           }}
         />
       ) : mode === 'range' ? (
-        <div className="flex max-w-80 items-center gap-2">
-          <Input
-            className={TOUCH_FIELD}
-            inputMode="decimal"
+        <div className="flex max-w-80 items-start gap-2">
+          <InchesInput
             placeholder="at least"
-            aria-label="At least, in inches"
+            label="At least, in inches"
             value={min}
-            onChange={(e) => {
-              setMin(e.target.value);
-              build({ min: e.target.value });
+            onChange={(next) => {
+              setMin(next);
+              build({ min: next });
             }}
           />
-          <span className="text-foreground-muted">–</span>
-          <Input
-            className={TOUCH_FIELD}
-            inputMode="decimal"
+          <span className="flex h-10 items-center text-foreground-muted">–</span>
+          <InchesInput
             placeholder="at most"
-            aria-label="At most, in inches"
+            label="At most, in inches"
             value={max}
-            onChange={(e) => {
-              setMax(e.target.value);
-              build({ max: e.target.value });
+            onChange={(next) => {
+              setMax(next);
+              build({ max: next });
             }}
           />
         </div>
       ) : mode === 'poke' ? (
-        <div className="flex max-w-96 items-center gap-2">
+        <div className="flex max-w-96 items-start gap-2">
           <Input
-            className={TOUCH_FIELD}
+            className={cn(TOUCH_FIELD, 'flex-1')}
             inputMode="numeric"
             placeholder="pokes to go through"
             aria-label="Pokes to go through"
@@ -499,15 +511,13 @@ function ReadingEditor({
               build({ pokes: e.target.value });
             }}
           />
-          <Input
-            className={TOUCH_FIELD}
-            inputMode="decimal"
+          <InchesInput
             placeholder="your guess, in"
-            aria-label="Your guess, in inches"
+            label="Your guess, in inches"
             value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              build({ value: e.target.value });
+            onChange={(next) => {
+              setValue(next);
+              build({ value: next });
             }}
           />
         </div>
@@ -539,6 +549,76 @@ function ReadingEditor({
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>{SPOT_PLACE_HINT}</SheetHint>
       ) : null}
+    </div>
+  );
+}
+
+export const UNREAD_THICKNESS =
+  'We couldn’t read that as a thickness, so it isn’t on your report yet. Try inches, like 3.5 or 3 1/2.';
+const UNREAD_ALONE = ' For two numbers, use “A range”.';
+
+/** What *Post* says while one of the boxes holds something unread. */
+export const UNREAD_THICKNESS_POST =
+  'One of your thicknesses isn’t one we could read. Fix it or clear it, then try again.';
+
+/** The first thickness box in there holding something that isn't a thickness, to go back to. */
+export function unreadThickness(within: ParentNode | null): HTMLInputElement | null {
+  return within?.querySelector<HTMLInputElement>('[data-unread-thickness]') ?? null;
+}
+
+/**
+ * A box for inches. A fraction is as good as a decimal, and what it was taken to mean is said under
+ * it; text that is no thickness is said to be none, there, once they've left the box or pressed
+ * *Post*, and never while they are half way through `3 1/2`.
+ */
+function InchesInput({
+  label,
+  placeholder,
+  value,
+  onChange,
+  className,
+  alone = false,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (next: string) => void;
+  className?: string;
+  /** The one box of its kind, where two numbers may be a range that went in the wrong place. */
+  alone?: boolean;
+}) {
+  const id = useId();
+  const [left, setLeft] = useState(false);
+  const entry = readThicknessEntry(value);
+  const unread = entry.kind === 'unread';
+  const told = unread && left;
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <Input
+        inputMode="decimal"
+        autoComplete="off"
+        className={cn(TOUCH_FIELD, className)}
+        placeholder={placeholder}
+        aria-label={label}
+        value={value}
+        {...(unread ? { 'data-unread-thickness': '' } : {})}
+        {...(told ? { 'aria-invalid': true, 'aria-describedby': id } : {})}
+        onChange={(e) => {
+          if (readThicknessEntry(e.target.value).kind !== 'unread') setLeft(false);
+          onChange(e.target.value);
+        }}
+        onBlur={() => setLeft(true)}
+      />
+      <div id={id} role="status" className="empty:hidden">
+        {told ? (
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
+            {UNREAD_THICKNESS}
+            {alone ? UNREAD_ALONE : ''}
+          </p>
+        ) : entry.kind === 'read' && !entry.plain ? (
+          <SheetHint>That’s {roundTo(entry.inches, 2)}″.</SheetHint>
+        ) : null}
+      </div>
     </div>
   );
 }

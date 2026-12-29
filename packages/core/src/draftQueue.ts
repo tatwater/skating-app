@@ -36,6 +36,7 @@ import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLim
 import {
   normalizeSightings,
   type ReportInput,
+  reportErrorWords,
   reportPhotosRefusal,
   validateReportInput,
 } from './report';
@@ -1087,9 +1088,7 @@ export async function flushPost(
       if (input === null) throw new PermanentFlushError(leg(r, 'This report has no content.'));
       const validation = validateReportInput(input, { now });
       if (!validation.ok) {
-        throw new PermanentFlushError(
-          leg(r, validation.errors.map((e) => `${e.field}: ${e.message}`).join('; ')),
-        );
+        throw new PermanentFlushError(leg(r, reportErrorWords(validation.errors)));
       }
       // 3. Resolve the bundled hazards (D55) — **before** the rules and the uploads: a server id passes
       //    through; a local id is asked of the hazard queue (which flushes it first if it hasn't

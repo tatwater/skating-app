@@ -309,10 +309,77 @@ export type ReportValidationResult =
  * constant so the check and the copy can't drift into a silently-dead detector.
  */
 export const FUTURE_SKATE_TIME_MESSAGE = 'cannot be in the future';
+const RANGE_UPSIDE_DOWN = 'minCm must be ≤ maxCm';
+const SIGHTING_NEEDS_VANTAGE =
+  'needs to say how it was seen — on the ice, from shore, or secondhand';
 
 /** Did this validation fail on the future-skate-time rule? See `FUTURE_SKATE_TIME_MESSAGE`. */
 export function hasFutureSkateTimeError(errors: readonly ReportValidationError[]): boolean {
   return errors.some((e) => e.field === 'skateEndTime' && e.message === FUTURE_SKATE_TIME_MESSAGE);
+}
+
+/** What each part of a report is called when something in it is refused. */
+const PART_WORDS: Readonly<Record<string, string>> = {
+  waterBodyId: 'the lake',
+  skateEndTime: 'the time you got off the ice',
+  skateEndPrecision: 'the time you got off the ice',
+  skateStartTime: 'the time you got on the ice',
+  observedFrom: 'how you saw it',
+  sighting: 'what you saw',
+  sightings: 'what you saw',
+  iceTypes: 'the ice',
+  surfaceTags: 'the surface',
+  skateQuality: 'how it was',
+  suitability: 'who it’s for',
+  iceThickness: 'the thickness',
+  thinIceContext: 'the thin ice questions',
+  accident: 'the part about someone going through',
+  snow: 'the snow',
+  snowCoverCm: 'the snow',
+  conditions: 'the weather',
+  point: 'where you got on the ice',
+  putInId: 'where you got on the ice',
+};
+
+const sentence = (words: string) => `${words[0]?.toUpperCase()}${words.slice(1)}.`;
+
+/** One refusal as a sentence. The field's own name is ours, so it never appears. */
+function errorSentence({ field, message }: ReportValidationError): string {
+  // A cap's words count something out already: "31 places is more than one report can carry; …".
+  if (/^\d.* more than one report can carry; /.test(message)) return sentence(message);
+  if (message.includes(' characters; shorten ')) {
+    return sentence(field === 'notes' ? `your notes ${message}` : `one of your notes ${message}`);
+  }
+  if (/^iceThickness\.readings\[\d+\]$/.test(field)) {
+    return message === RANGE_UPSIDE_DOWN
+      ? 'One of your thickness ranges is upside down: its “at most” is less than its “at least”.'
+      : 'One of your thickness readings has no number. Add one, say whether the ice held you, or remove the reading.';
+  }
+  if (/^iceThickness\.readings\[\d+\]\.pokeCount$/.test(field))
+    return 'One of your poke tests needs its number of pokes, as a whole number.';
+  if (field === 'skateEndTime') {
+    return message === FUTURE_SKATE_TIME_MESSAGE
+      ? 'The time you got off the ice is in the future. Check the day and the time.'
+      : 'Say when you got off the ice.';
+  }
+  if (field === 'skateStartTime')
+    return 'The time you got on the ice has to be before the time you got off it.';
+  if (field === 'accident.who') return 'Say who went in.';
+  if (field === 'accident.at')
+    return 'The time someone went through should be within the day before you got off the ice.';
+  if (field === 'sightings' && message === SIGHTING_FROM_ICE_MESSAGE) return sentence(message);
+  if (field === 'sightings' && message === SIGHTING_NEEDS_VANTAGE)
+    return 'Say how you saw it: on the ice, from shore, or secondhand.';
+  const part = PART_WORDS[field.split(/[.[]/)[0] as string] ?? 'this report';
+  return `Something about ${part} didn’t come through right. Check it and try again.`;
+}
+
+/**
+ * **What a refused report says to its author**: the validator's findings as sentences, each once.
+ * `field: message` is for a log, not for anyone to read.
+ */
+export function reportErrorWords(errors: readonly ReportValidationError[]): string {
+  return [...new Set(errors.map(errorSentence))].join(' ');
 }
 
 export interface ReportValidationContext {
@@ -386,7 +453,7 @@ function validateReading(
     ) {
       errors.push({ field: path, message: 'minCm and maxCm must be numbers ≥ 0' });
     } else if (maxCm !== undefined && minCm > maxCm) {
-      errors.push({ field: path, message: 'minCm must be ≤ maxCm' });
+      errors.push({ field: path, message: RANGE_UPSIDE_DOWN });
     }
   } else if (!isPoke && !(reading.method === 'estimated' && reading.supportable !== undefined)) {
     errors.push({
@@ -695,10 +762,7 @@ export function validateReportInput(
     if (sightingAllowedFrom(input.observedFrom, sighting.where)) continue;
     errors.push({
       field: 'sightings',
-      message:
-        input.observedFrom === 'on_ice'
-          ? SIGHTING_FROM_ICE_MESSAGE
-          : 'needs to say how it was seen — on the ice, from shore, or secondhand',
+      message: input.observedFrom === 'on_ice' ? SIGHTING_FROM_ICE_MESSAGE : SIGHTING_NEEDS_VANTAGE,
     });
     break;
   }

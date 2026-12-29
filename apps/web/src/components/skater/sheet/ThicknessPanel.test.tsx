@@ -13,7 +13,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import { ADD_SPOT, readingLabel, SPOT_PLACE_HINT, ThicknessPanel } from './ThicknessPanel';
+import {
+  ADD_SPOT,
+  readingLabel,
+  SPOT_PLACE_HINT,
+  ThicknessPanel,
+  UNREAD_THICKNESS,
+} from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { whereClickOnWater } from './WhereCards';
 
@@ -436,5 +442,88 @@ describe('ThicknessPanel', () => {
     click("Didn't check");
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     expect(p.readings()).toEqual([]);
+  });
+});
+
+describe('ThicknessPanel: a thickness as people type it', () => {
+  it('reads a fraction into the number, says which, and keeps it through a redraw', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '3 1/2');
+    near(p.readings()[0]?.valueCm, 3.5);
+    expect(screen.getByText('That’s 3.5″.')).toBeInTheDocument();
+    // Settled into the list, as a draft picked up again and a report being edited both open it.
+    click('+ A measurement');
+    expect(screen.getAllByLabelText('Thickness in inches')[0]).toHaveValue('3.5');
+    near(p.readings()[0]?.valueCm, 3.5);
+  });
+
+  it('says nothing back for a plain number', () => {
+    renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '3.5');
+    expect(screen.queryByText(/That’s/)).toBeNull();
+  });
+
+  it('reads both ends of a range and the guess beside the pokes', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('A range');
+    type('At least, in inches', '2½');
+    type('At most, in inches', '3-3/4"');
+    near(p.readings()[0]?.minCm, 2.5);
+    near(p.readings()[0]?.maxCm, 3.75);
+    click('Pokes');
+    type('Pokes to go through', '4');
+    type('Your guess, in inches', '3/4');
+    near(p.readings()[0]?.valueCm, 0.75);
+    expect(p.readings()[0]?.pokeCount).toBe(4);
+  });
+
+  it('takes centimeters as centimeters', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '9 cm');
+    expect(p.readings()[0]?.valueCm).toBe(9);
+    expect(screen.getByText('That’s 3.54″.')).toBeInTheDocument();
+  });
+
+  it('never leaves half a fraction stored, and speaks up only once they leave the box', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '3');
+    near(p.readings()[0]?.valueCm, 3);
+    type('Thickness in inches', '3 1/');
+    expect(p.readings()).toEqual([]);
+    expect(screen.queryByText(new RegExp(UNREAD_THICKNESS))).toBeNull();
+    fireEvent.blur(screen.getByLabelText('Thickness in inches'));
+    expect(screen.getByRole('status')).toHaveTextContent(UNREAD_THICKNESS);
+    expect(screen.getByLabelText('Thickness in inches')).toBeInvalid();
+    type('Thickness in inches', '3 1/2');
+    expect(screen.queryByText(new RegExp(UNREAD_THICKNESS))).toBeNull();
+    near(p.readings()[0]?.valueCm, 3.5);
+  });
+
+  it('keeps the text and the place of one it can’t read, rather than opening another over it', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('Choose on the lake');
+    act(() => p.whereMode().onChange({ sector: 'N' }));
+    p.exit();
+    type('Thickness in inches', 'about 3');
+    click('+ A measurement');
+    click(ADD_SPOT);
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('about 3');
+    expect(screen.getByLabelText('Thickness in inches')).toHaveFocus();
+    type('Thickness in inches', '3 1/4');
+    near(p.readings()[0]?.valueCm, 3.25);
+    expect(p.readings()[0]?.where).toEqual({ sector: 'N' });
+  });
+
+  it('does not round what is stored when something else about it is changed', () => {
+    const valueCm = inchesToCm(3.0625);
+    const p = renderPanel({ start: [{ method: 'measured', valueCm }] });
+    click('Held me');
+    expect(p.readings()[0]).toEqual({ method: 'measured', valueCm, supportable: true });
   });
 });

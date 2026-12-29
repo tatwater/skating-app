@@ -48,6 +48,7 @@ import { PhotoTileMenu } from './PhotoTileMenu';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
+import { UNREAD_THICKNESS_POST } from './ThicknessPanel';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -613,6 +614,32 @@ describe('posting (5.23–5.27)', () => {
     expect(refused?.[1]).toEqual({ missing_count: expect.any(Number) });
     expect(screen.getAllByText('Needed').length).toBeGreaterThan(0);
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
+  });
+
+  it('holds a Post over a thickness it couldn’t read, goes to it, and sends once it’s put right', async () => {
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
+    const box = screen.getByLabelText('Thickness in inches');
+    fireEvent.change(box, { target: { value: '3 or so' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREAD_THICKNESS_POST);
+    expect(box).toHaveFocus();
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: '3 1/2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    const sent = h.post.mock.calls[0]?.[1] as PostSheet;
+    expect(
+      sent.reports[0]?.sheet.fields.thickness.chips.map(
+        (c) => (c.value as { valueCm: number }).valueCm,
+      ),
+    ).toEqual([3.5 * 2.54]);
   });
 
   it('is busy while a file given to the Post is on its way, and comes back once it’s in or refused', async () => {

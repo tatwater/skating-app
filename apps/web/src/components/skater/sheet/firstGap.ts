@@ -26,9 +26,15 @@ function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
  * nothing under it to scroll to until its answers are open. Returns a way to stop.
  */
 export function goToFirstGap(sheet: ParentNode, { photos = false } = {}): () => void {
-  const at = firstGap(sheet, photos);
+  return goTo(firstGap(sheet, photos));
+}
+
+/** Goes to one answer in the sheet, the same way. */
+export function goTo(at: HTMLElement | null): () => void {
   bringTo(at);
-  const panel = at?.closest('[data-gap]')?.querySelector('[data-slot="collapsible-content"]');
+  const panel = at
+    ?.closest('[data-slot="sheet-section"], [data-gap]')
+    ?.querySelector('[data-slot="collapsible-content"]');
   if (at === null || !panel || typeof ResizeObserver === 'undefined') return () => {};
   const unfolding = new ResizeObserver(() => at.scrollIntoView({ block: 'start' }));
   const stop = () => {

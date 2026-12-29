@@ -23,6 +23,7 @@ import {
   isBrowsableSeason,
   isMinor,
   type PostCardData,
+  reportErrorWords,
   SIGHTINGS,
   seasonEndMs,
   seasonOf,
@@ -177,6 +178,7 @@ export const fileSightingPins = mutation({
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
+        message: reportErrorWords(result.errors),
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
       });
     }

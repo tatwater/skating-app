@@ -69,7 +69,7 @@ import { AccidentWaitDialog } from './AccidentWaitDialog';
 import { graveReport } from './accidentModel';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { endFromPhotos, guessedEndMs } from './endGuess';
-import { goToFirstGap } from './firstGap';
+import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
@@ -98,6 +98,7 @@ import {
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
+import { UNREAD_THICKNESS_POST, unreadThickness } from './ThicknessPanel';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
@@ -305,10 +306,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   }, [showing, phone]);
   // A refused *Post* goes to what it asks for, every time it's pressed: once the tab it's on is up
   // and its section is open, so after the effect above has put a new tab at its top.
-  const [goTo, setGoTo] = useState<{ photos: boolean } | null>(null);
+  const [goTo, setGoTo] = useState<{ photos: boolean } | { unread: true } | null>(null);
   useEffect(() => {
     if (goTo === null || column.current === null) return;
-    return goToFirstGap(column.current, goTo);
+    return 'unread' in goTo
+      ? goToAnswer(unreadThickness(column.current))
+      : goToFirstGap(column.current, goTo);
   }, [goTo]);
 
   const sender =
@@ -362,6 +365,23 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     if (filesOnTheWay) return;
     setMessage(null);
     const now = Date.now();
+    // A thickness nobody could read is on the screen and not in the report: posting would drop it.
+    if (!sent && active !== undefined && unreadThickness(column.current) !== null) {
+      setMessage(UNREAD_THICKNESS_POST);
+      updateSheet(
+        (p) =>
+          updateReport(
+            p,
+            active.id,
+            (x) => ({ ...x, sheet: openGaps(x.sheet, new Set(['thickness'])) }),
+            { quiet: true },
+          ),
+        { quiet: true },
+      );
+      // A new one each time, so a second press goes back to it.
+      setGoTo({ unread: true });
+      return;
+    }
     // A sent Post is not asked the create-only rules again: it may be live (flushPost skips them too).
     const found = sent ? [] : postRefusals(post, now);
     setRefusals(found);
