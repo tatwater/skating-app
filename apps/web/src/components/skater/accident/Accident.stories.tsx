@@ -516,6 +516,7 @@ export const Settings: Story = {
             allRadius={30}
             greatRadius={90}
             hasHome
+            zones="ready"
             onPrefChange={fn()}
             onRadiusChange={fn()}
             onChannelChange={fn()}

@@ -4,6 +4,8 @@ import {
   CHANNEL_PREF_LABELS,
   type ChannelPrefs,
   DRIVE_TIME_BANDS,
+  DRIVE_TIME_ZONES_COPY,
+  type DriveTimeZones,
   NOTIFICATION_EMAIL_ELIGIBLE,
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
@@ -95,6 +97,8 @@ export interface NotificationsSectionProps {
   allRadius: number | undefined;
   greatRadius: number | undefined;
   hasHome: boolean;
+  /** Where the 30 and 60 minute drive-time zones stand (core's `driveTimeZones`). */
+  zones: DriveTimeZones;
   onPrefChange: (key: NotificationPrefKey, on: boolean) => void;
   onRadiusChange: (which: 'all' | 'great', minutes: number | undefined) => void;
   onChannelChange: (channel: NotificationChannel, on: boolean) => void;
@@ -156,6 +160,11 @@ export function NotificationsSection(props: NotificationsSectionProps) {
           {group.title === 'Nearby' && !props.hasHome && (
             <BlockText muted>
               Set a home under Home and drive time for these to reach you.
+            </BlockText>
+          )}
+          {group.title === 'Nearby' && props.zones === 'missing' && (
+            <BlockText muted>
+              {DRIVE_TIME_ZONES_COPY.missingWhy} {DRIVE_TIME_ZONES_COPY.missingAlerts}
             </BlockText>
           )}
         </Section>

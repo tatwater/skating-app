@@ -144,6 +144,10 @@ scope by favorites and drive-time; put-ins and directions are on the map.*
 - ⚪ **Reverse spatial index for fan-out (D172)** — trigger ~1,000 profiles → A08
 - 🟢 **`showPutIn` has no client control** — the switch on both report forms, the profile default and `redactPutIn` at the read APIs landed with A10-2 (2026-09-21)
 
+#### Owed
+- The recompute for everyone left without drive-time zones since the routing service moved (D514), once on dev and once on production → `docs/deployment-and-release.md`, *Drive-time zones that are missing*
+- A phone build, for the phone's Settings to say so when zones couldn't be worked out
+
 ## Phase 05 — Newsfeed
 🟢 **Complete** 2026-07-17 · PR #18 · [plan](./phases/05-newsfeed.md) · D28
 

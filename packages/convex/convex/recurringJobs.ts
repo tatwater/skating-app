@@ -28,6 +28,7 @@
  * | the Corpus tasks' backfill (by hand) | a body | `jobFailures` | the same: the drift repair retries it while failing; once parked, retried daily — the lanes say `pending` until none is owed |
  * | repair corpus tasks drift | a body, or a lane's counts | `jobFailures` | its walk retries it while the body has a question; failing or parked, retried daily too — a body that left the walk has no other |
  * | drain the bodies library queue | a body's library refresh | on its `bodyLibraryQueue` row | out of the drain's range; retried daily in place, staying parked while it fails (an audited write of the body also releases it) |
+ * | a person's drive-time zones (`isochrones.recompute`, no cron) | a person | `jobFailures` | tried again twice, minutes and an hour on; then parked, asked for again daily |
  */
 
 import { CORPUS_TASK_LANES, ROLLOVER_STANDING_JOB, seasonOf } from '@skating/core';
@@ -44,6 +45,7 @@ import {
 import { COUNT_LIMITS } from './corpusTaskJobs';
 import { retryParkedFeatureMembers } from './featureMembers';
 import { recordPromptFailure } from './gpsActivities';
+import { askAgainDaily } from './isochrones';
 import { requireCapability } from './lib/auth';
 import { hasRefreshBudget, refreshBodyLibrary } from './lib/bodyLibrary';
 import { FAILING_JOBS, type FailingJob } from './lib/enums';
@@ -159,6 +161,7 @@ const DAILY_JOBS = [
   'recurrencePass',
   'featureMembers',
   'bodyLibrary',
+  'driveTimeZones',
 ] as const;
 
 /**
@@ -180,6 +183,10 @@ const DAILY_JOBS = [
  * A body the Bodies library's queue parked is retried in place ({@link retryLibraryBody}): its
  * refresh is tried once and, failing, it stays parked and goes to the back — never released to the
  * minute drain, so work that fails for good stays parked, and red on Health, for a person.
+ *
+ * People's drive-time zones are asked of a service, so theirs are scheduled rather than run here, all
+ * the run's at once ({@link askAgainDaily}, which has a cap of its own), and count as neither freed nor
+ * failed: each one's recompute says which.
  */
 export const retryParkedDaily = internalMutation({
   args: {
@@ -322,6 +329,10 @@ async function retryOne(
   if (job === 'corpusBackfill') return retryCorpusBackfill(ctx, cutoff, now);
   if (job === 'corpusRepair') return retryCorpusRepair(ctx, cutoff, now);
   if (job === 'bodyLibrary') return retryLibraryBody(ctx, cutoff, now);
+  if (job === 'driveTimeZones') {
+    await askAgainDaily(ctx, cutoff);
+    return 'none';
+  }
   // The rollover's bodies: any failing one, least recently failed first (parked ones by when they
   // were last tried). Only what failed before the run began. Each under the walk's own body limits
   // and the walk's page ceiling — half of each transaction limit (D416): a retry that can't afford
@@ -671,4 +682,6 @@ const CRON_OF: Record<FailingJob, string> = {
   geoMarks: 'retry parked body geometry',
   // B01-8i: a People row whose refresh threw, retried by the drift repair's own walk a day later.
   peopleDrift: 'repair people rows drift',
+  // D514: run by a home or travel base changing, not by cron; its own two retries, then the daily one.
+  driveTimeZones: 'retry parked recurring work',
 };

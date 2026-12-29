@@ -1,4 +1,5 @@
 import {
+  DRIVE_TIME_ZONES_COPY,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_PREF_KEYS,
   NOTIFICATION_PREF_LABELS,
@@ -33,6 +34,7 @@ describe('notifications', () => {
         allRadius={undefined}
         greatRadius={undefined}
         hasHome
+        zones="ready"
         onPrefChange={onPrefChange}
         onRadiusChange={() => {}}
         onChannelChange={() => {}}
@@ -58,6 +60,7 @@ describe('notifications', () => {
         allRadius={60}
         greatRadius={undefined}
         hasHome
+        zones="ready"
         onPrefChange={onPrefChange}
         onRadiusChange={() => {}}
         onChannelChange={() => {}}
@@ -87,6 +90,7 @@ describe('notifications', () => {
         allRadius={over.all}
         greatRadius={over.great}
         hasHome={over.hasHome ?? true}
+        zones="ready"
         onPrefChange={onPrefChange}
         onRadiusChange={() => {}}
         onChannelChange={() => {}}
@@ -135,6 +139,7 @@ describe('notifications', () => {
         allRadius={undefined}
         greatRadius={undefined}
         hasHome
+        zones="ready"
         onPrefChange={() => {}}
         onRadiusChange={onRadiusChange}
         onChannelChange={() => {}}
@@ -223,6 +228,7 @@ describe('home', () => {
     view: 'summary',
     hasHome: true,
     bands: [30, 60, 90],
+    zones: 'ready',
     address: '',
     onAddressChange: () => {},
     lookup: { state: 'idle', attribution: null },
@@ -278,6 +284,19 @@ describe('home', () => {
     render(<HomeSection {...base} view="travel" />);
     expect(screen.getByRole('button', { name: 'Change home' })).toBeInTheDocument();
     expect(screen.queryByText('Temporary base')).toBeNull();
+  });
+
+  it('zones that aren’t there say so, and which alerts that costs', () => {
+    const { rerender } = render(<HomeSection {...base} />);
+    expect(screen.getByText('30 · 60 · 90 min')).toBeInTheDocument();
+    rerender(<HomeSection {...base} zones="working" />);
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.working)).toBeInTheDocument();
+    expect(screen.queryByText(DRIVE_TIME_ZONES_COPY.missingWhy)).toBeNull();
+    rerender(<HomeSection {...base} zones="missing" />);
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.missing)).toBeInTheDocument();
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.missingWhy)).toBeInTheDocument();
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.missingAlerts)).toBeInTheDocument();
+    expect(screen.queryByText('30 · 60 · 90 min')).toBeNull();
   });
 
   it('a travel day that left the list reads blank rather than wrong', () => {

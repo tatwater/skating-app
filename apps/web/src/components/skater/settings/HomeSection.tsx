@@ -5,7 +5,7 @@ import {
   faLocationDot,
   faPen,
 } from '@fortawesome/sharp-light-svg-icons';
-import type { LocateReadState } from '@skating/core';
+import { DRIVE_TIME_ZONES_COPY, type DriveTimeZones, type LocateReadState } from '@skating/core';
 
 import { Button } from '../../kit/button';
 import { Field, FieldLabel } from '../../kit/input';
@@ -71,6 +71,8 @@ export interface HomeSectionProps {
   hasHome: boolean;
   /** The drive-time bands the home feeds. */
   bands: readonly number[];
+  /** Where the 30 and 60 minute ones stand (core's `driveTimeZones`). */
+  zones: DriveTimeZones;
   /** The typed address: what's in the field, what the provider said, and what was picked. */
   address: string;
   onAddressChange: (value: string) => void;
@@ -168,7 +170,14 @@ export function HomeSection(props: HomeSectionProps) {
   );
 }
 
-function HomeSummary({ bands, onEdit, onClear, saving }: HomeSectionProps) {
+/** What the summary's *Drive-time zones* row says: the bands, or where they've got to. */
+function zonesLine(zones: DriveTimeZones, bands: readonly number[]): string {
+  if (zones === 'working') return DRIVE_TIME_ZONES_COPY.working;
+  if (zones === 'missing') return DRIVE_TIME_ZONES_COPY.missing;
+  return bandsLabel(bands);
+}
+
+function HomeSummary({ bands, zones, onEdit, onClear, saving }: HomeSectionProps) {
   return (
     <Block>
       <Rows label="Home">
@@ -189,13 +198,19 @@ function HomeSummary({ bands, onEdit, onClear, saving }: HomeSectionProps) {
         >
           Set
         </Row>
-        <Row label="Drive-time zones" mono>
-          {bandsLabel(bands)}
+        <Row label="Drive-time zones" mono={zones === 'ready'} muted={zones !== 'ready'}>
+          {zonesLine(zones, bands)}
         </Row>
         <Row label="Used by">
           The drive-time filter on Latest, Wanted near you, and two notifications
         </Row>
       </Rows>
+      {zones === 'missing' && (
+        <div data-slot="zones-missing" className="mt-(--space-4) flex flex-col gap-(--space-2)">
+          <BlockText>{DRIVE_TIME_ZONES_COPY.missingWhy}</BlockText>
+          <BlockText muted>{DRIVE_TIME_ZONES_COPY.missingAlerts}</BlockText>
+        </div>
+      )}
     </Block>
   );
 }

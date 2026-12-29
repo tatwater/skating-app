@@ -950,7 +950,27 @@ describe('the tombstone', () => {
   test('scrubs every PII field and keeps the row', async () => {
     const t = harness();
     const user = await seedUser(t, 'leaver');
+    // A deletion finalized at once never passes the request, which clears this for the others (D514).
+    await t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'driveTimeZones',
+        key: user.id,
+        attempts: 3,
+        errorClass: 'Http410',
+        firstFailedAt: Date.now(),
+        lastFailedAt: Date.now(),
+        parkedAt: Date.now(),
+      }),
+    );
     await finalize(t, user.id);
+    expect(
+      await t.run((ctx) =>
+        ctx.db
+          .query('jobFailures')
+          .withIndex('by_job_key', (q) => q.eq('job', 'driveTimeZones'))
+          .collect(),
+      ),
+    ).toEqual([]);
 
     const profile = await t.run((ctx) => ctx.db.get(user.id));
     expect(profile).not.toBeNull();

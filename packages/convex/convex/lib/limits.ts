@@ -20,6 +20,8 @@
  * checks reads one document; an action checks through a query, which never conflicts with the
  * meter's writes. A check is not a reservation, so calls already in flight when the day's count
  * reaches the line still go out: a ceiling can be passed by as many calls as are running at once.
+ * Drive-time zones are the exception: `isochrones.beginRecompute` allows and counts each request in
+ * one transaction, so theirs can't be.
  * Staff hear about it from the meter (`lib/apiMeter`), once a day, when the count crosses.
  *
  * **Never a ceiling on safety work.** Only person-asked calls with a plain refusal call these; the
@@ -33,6 +35,10 @@ import {
   ceilingRefusal,
   countTake,
   decideTake,
+  ISOCHRONE_METERS,
+  ISOCHRONES,
+  type IsochronesSpent,
+  keptForDailyRetry,
   LIMITS,
   type LimitAction,
   type LimitRefusal,
@@ -212,19 +218,40 @@ export async function takeLimitInAction(
   if (refusal !== null) throw new ConvexError(refusal);
 }
 
-/** The day's count toward `provider`'s ceiling, from the meter's row. */
+/** Today's row of the meter for `provider` (a UTC day), if anything was counted. */
+function meterRow(ctx: QueryCtx, provider: string, now: number) {
+  // The meter's UTC day (`lib/apiMeter`'s `apiCallDayMs`; not imported, so the meter can import this).
+  const dayMs = nextUtcDayMs(now) - 86_400_000;
+  return ctx.db
+    .query('externalApiCalls')
+    .withIndex('by_provider_day', (q) => q.eq('provider', provider).eq('dayMs', dayMs))
+    .first();
+}
+
+/** What has been asked of the day's isochrones, and by whom (core's `ISOCHRONES`). */
+export async function isochronesSpent(ctx: QueryCtx, now: number): Promise<IsochronesSpent> {
+  const refused = await meterRow(ctx, ISOCHRONE_METERS.refused, now);
+  return {
+    asked: (await meterRow(ctx, ISOCHRONE_METERS.asked, now))?.calls ?? 0,
+    byDailyRetry: (await meterRow(ctx, ISOCHRONE_METERS.byDailyRetry, now))?.calls ?? 0,
+    refused: refused !== null && now - refused.updatedAt < ISOCHRONES.refusedForMs,
+  };
+}
+
+/**
+ * The day's count toward `provider`'s ceiling, from the meter's row. OpenRouteService's has what is
+ * still kept for the daily retry counted as spent: it is, to anyone this ceiling refuses.
+ */
 export async function ceilingCount(
   ctx: QueryCtx,
   provider: CeilingProvider,
   now: number = Date.now(),
 ): Promise<number> {
-  // The meter's UTC day (`lib/apiMeter`'s `apiCallDayMs`; not imported, so the meter can import this).
-  const dayMs = nextUtcDayMs(now) - 86_400_000;
-  const row = await ctx.db
-    .query('externalApiCalls')
-    .withIndex('by_provider_day', (q) => q.eq('provider', provider).eq('dayMs', dayMs))
-    .first();
-  return row?.[CEILING_UNIT[provider]] ?? 0;
+  if (provider === 'ors') {
+    const { asked, byDailyRetry } = await isochronesSpent(ctx, now);
+    return asked + keptForDailyRetry(byDailyRetry);
+  }
+  return (await meterRow(ctx, provider, now))?.[CEILING_UNIT[provider]] ?? 0;
 }
 
 /** The refusal when `provider`'s ceiling is reached today, else `null`. */
@@ -268,7 +295,7 @@ const CEILING_NAMES: Readonly<Record<CeilingProvider, string>> = {
 };
 
 const CEILING_PAUSES: Readonly<Record<CeilingProvider, string>> = {
-  ors: 'Skaters can’t set a new home or travel base until then.',
+  ors: `Skaters can’t set a new home or travel base until then. Up to ${ISOCHRONES.keptForDailyRetry} of them are kept for drive-time zones that couldn’t be worked out before.`,
   geoapify: 'Address search answers “try later” until then; “Use my current location” still works.',
   'open-meteo':
     'Weather a skater opens that isn’t already stored waits until then, and new reports skip their filled-in conditions. The hazard weather refresh, the weather alerts and the archive keep running.',

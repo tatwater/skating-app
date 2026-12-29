@@ -230,10 +230,17 @@ hostname of a service that isn't ours) stays out.
 
 ## 3. Setup notes worth keeping — the parts that were hard-won
 
-### 3a. OpenRouteService — the portal moved and the limits are measured, not published (2026-08-13)
+### 3a. OpenRouteService — the portal moved and the limits were measured (2026-08-13)
 
-Dashboard: <https://account.heigit.org> (`openrouteservice.org/plans` 301s there). Neither the plans
-page nor `/restrictions/` publishes per-endpoint quotas; what A06d's routing pass measured:
+**The API's address is `https://api.heigit.org/openrouteservice/v2/…`** (`@skating/core`'s
+`openRouteService.ts`, the one place it's written). `api.openrouteservice.org` answers `410` since
+2026-11-24. Only the address changed: the same key, header, paths and answers
+([HeiGIT's announcement](https://ask.openrouteservice.org/t/deprecating-api-openrouteservice-org-in-favour-of-api-heigit-org/7912)).
+
+Dashboard: <https://account.heigit.org> (`openrouteservice.org/plans` 301s there). Its free plan is
+published as **500 isochrones a day, 20 a minute**, and 2,000 directions a day, 40 a minute (read from
+a search engine's copy on 2026-12-29, since the page itself needs a browser: check it in the
+dashboard). The app holds itself to 450 isochrones a day on that figure (`ISOCHRONES`, D514). What A06d's routing pass measured, on the old address:
 
 | | observed |
 |---|---|

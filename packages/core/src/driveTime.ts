@@ -192,6 +192,16 @@ function sameCoord(a: LatLng, b: LatLng | undefined): boolean {
 }
 
 /**
+ * Whether what the recompute stored was drawn from today's origin: its stamp matches, or it has none
+ * (bands from before travel bases, drawn from home) and no base is in force.
+ */
+function drawnFromHere(profile: DriveTimeProfile, now: number): boolean {
+  return profile.cachedIsochronesOrigin === undefined
+    ? !isTravelBaseActive(profile.travelBase, now)
+    : sameCoord(profile.cachedIsochronesOrigin, driveOrigin(profile, now));
+}
+
+/**
  * A viewer's drive-time inputs at `now`: the bands to classify with and the origin the 90-band
  * radius is drawn from (`bandForCoord`'s `home` argument). `null` profile ⇒ no bands.
  *
@@ -208,10 +218,7 @@ export function viewerDriveTime(
 ): { bands: DriveTimeBands; origin: LatLng | undefined } {
   if (!profile) return { bands: {}, origin: undefined };
   const origin = driveOrigin(profile, now);
-  const polygonsFit =
-    profile.cachedIsochronesOrigin === undefined
-      ? !isTravelBaseActive(profile.travelBase, now)
-      : sameCoord(profile.cachedIsochronesOrigin, origin);
+  const polygonsFit = drawnFromHere(profile, now);
   const bands: DriveTimeBands = {
     ...(polygonsFit && profile.cachedIsochrones?.band30 !== undefined
       ? { band30: profile.cachedIsochrones.band30 as DriveTimeBands['band30'] }
@@ -225,3 +232,43 @@ export function viewerDriveTime(
   };
   return { bands, origin };
 }
+
+/**
+ * **Where a person's 30 and 60 minute zones stand:**
+ *
+ * - `none`: no home and no travel base, so nothing to draw.
+ * - `ready`: both polygons are stored, drawn from today's origin.
+ * - `missing`: they were asked for from here and didn't come (one of them, or both). The 90 band, a
+ *   plain radius, still works.
+ * - `working`: today's origin is newer than what is stored, so its recompute hasn't landed yet.
+ *
+ * Read off the profile alone, so it is also right about the ones that failed before failures were
+ * recorded: the recompute stamps where it drew from (and the 90 band's radius) even when the
+ * polygons didn't come.
+ */
+export type DriveTimeZones = 'none' | 'working' | 'missing' | 'ready';
+
+export function driveTimeZones(profile: DriveTimeProfile, now: number): DriveTimeZones {
+  const { bands, origin } = viewerDriveTime(profile, now);
+  if (origin === undefined) return 'none';
+  if (bands.band30 !== undefined && bands.band60 !== undefined) return 'ready';
+  return drawnFromHere(profile, now) && bands.outerRadiusMeters !== undefined
+    ? 'missing'
+    : 'working';
+}
+
+/**
+ * What Settings says about zones that aren't there, on the web and the phone. About a map area we
+ * couldn't draw and which alerts need it, never about ice (D3).
+ */
+export const DRIVE_TIME_ZONES_COPY = {
+  /** The *Drive-time zones* line while the first answer is on its way. */
+  working: 'Working them out…',
+  /** The same line once it failed: the plain-radius band is the one that still works. */
+  missing: 'Just 90 min for now',
+  missingWhy:
+    'We haven’t been able to work out your 30 and 60 minute drive-time zones yet. We’ll keep trying.',
+  /** Which alerts wait: every one a 30 or 60 minute reach decides. */
+  missingAlerts:
+    'Until we do, nearby alerts that reach 30 or 60 minutes out may not come: the daily digest, great reports, thin ice, bounties near you, or someone going through the ice. Alerts set to 90 minutes still come, and so do the ones about lakes you’ve favorited.',
+} as const;

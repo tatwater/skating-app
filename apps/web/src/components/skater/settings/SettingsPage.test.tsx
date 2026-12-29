@@ -2,6 +2,7 @@ import {
   ANALYTICS_CONSENT_COPY,
   ANALYTICS_CONSENT_VERSION,
   CONSENT_RECORD_RETENTION,
+  DRIVE_TIME_ZONES_COPY,
   LOCATE_GIVE_UP_MS,
   MAX_SUPPORT_BODY_LENGTH,
   OAUTH_RESULT_COPY,
@@ -609,6 +610,19 @@ describe('home and drive time', () => {
     expect(navigate).toHaveBeenCalledWith('/settings/home', { replace: true });
   });
 
+  it('a home whose zones couldn’t be worked out says so, here and by the nearby alerts', () => {
+    const home = { lat: 43.7, lng: -72.29 };
+    fakes.queries.set(
+      'profiles:current',
+      me({ cachedIsochronesOrigin: home, outerRadiusMeters: 9 }),
+    );
+    const { unmount } = page('home');
+    expect(screen.getByText(DRIVE_TIME_ZONES_COPY.missingAlerts)).toBeInTheDocument();
+    unmount();
+    page('notifications');
+    expect(screen.getByText(/30 and 60 minute drive-time zones yet/)).toBeInTheDocument();
+  });
+
   it('types an address, picks a suggestion, and saves it', async () => {
     m.suggest.mockImplementation(async ({ text }: { text: string }) => ({
       status: 'ok',
@@ -677,6 +691,11 @@ describe('home and drive time', () => {
 
   it('summarizes a set home, clears it, and opens the change view', async () => {
     const setHome = mutation('profiles:setHome');
+    const zone = { type: 'Polygon', coordinates: [] };
+    fakes.queries.set(
+      'profiles:current',
+      me({ cachedIsochrones: { band30: zone, band60: zone }, outerRadiusMeters: 9 }),
+    );
     page('home');
     expect(screen.getByText('30 · 60 · 90 min')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Change home' }));

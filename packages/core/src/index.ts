@@ -161,6 +161,7 @@ export * from './openMeteoBackoff';
 export * from './openMeteoQuota';
 export * from './openMeteoRoute';
 export * from './openMeteoRunCost';
+export * from './openRouteService';
 export * from './osm';
 export * from './outlineLod';
 export * from './ownedFamilies';

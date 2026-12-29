@@ -7,8 +7,11 @@ import {
   ceilingRefusal,
   countTake,
   decideTake,
+  ISOCHRONES,
+  type IsochroneAsker,
   isLimitAction,
   isLimitRefusal,
+  isochroneRefusal,
   LIMIT_ACTIONS,
   LIMITS,
   type LimitRule,
@@ -193,7 +196,7 @@ describe('the settings block', () => {
     expect(LIMITS.comment).toEqual({ max: 30, windowMs: HOUR });
     expect(LIMITS.flag).toEqual({ max: 20, windowMs: DAY });
     expect(LIMITS.dataExport).toEqual({ max: 1, windowMs: DAY });
-    expect(CEILINGS).toEqual({ ors: 1_500, geoapify: 2_500, 'open-meteo': 7_000 });
+    expect(CEILINGS).toEqual({ ors: 450, geoapify: 2_500, 'open-meteo': 7_000 });
   });
 
   test('every limit stays far under the 8,192-item array cap', () => {
@@ -211,8 +214,8 @@ describe('the settings block', () => {
   });
 
   test('a ceiling is reached at its number', () => {
-    expect(ceilingReached('ors', 1_499)).toBe(false);
-    expect(ceilingReached('ors', 1_500)).toBe(true);
+    expect(ceilingReached('ors', 449)).toBe(false);
+    expect(ceilingReached('ors', 450)).toBe(true);
     expect(nextUtcDayMs(DAY + 5)).toBe(2 * DAY);
     expect(nextUtcDayMs(DAY)).toBe(2 * DAY);
   });
@@ -278,5 +281,73 @@ describe('limitRefusalIn', () => {
     expect(limitRefusalIn(new ConvexError({ code: 'other', message: 'x' }))).toBeNull();
     expect(limitRefusalIn(new Error('plain'))).toBeNull();
     expect(limitRefusalIn(r)).toBeNull();
+  });
+});
+
+describe('the day’s isochrones (D514)', () => {
+  const asker = fc.constantFrom<IsochroneAsker>('person', 'retry', 'dailyRetry');
+  /** One day of asks, in any order: what each kind got. */
+  function day(asks: readonly IsochroneAsker[]) {
+    const spent = { asked: 0, byDailyRetry: 0, refused: false };
+    const got = { person: 0, retry: 0, dailyRetry: 0 };
+    for (const who of asks) {
+      if (isochroneRefusal(who, spent) !== null) continue;
+      spent.asked++;
+      if (who === 'dailyRetry') spent.byDailyRetry++;
+      got[who]++;
+    }
+    return { spent, got };
+  }
+  /** Runs of one kind after another, long enough to spend a day. */
+  const asks = fc
+    .array(fc.tuple(asker, fc.integer({ min: 1, max: 600 })), { maxLength: 12 })
+    .map((runs) => runs.flatMap(([who, n]) => Array.from({ length: n }, () => who)));
+
+  test('never more than the ceiling in a day, whatever the mix', () => {
+    fc.assert(
+      fc.property(asks, (mix) => {
+        expect(day(mix).spent.asked).toBeLessThanOrEqual(ISOCHRONES.perDay);
+      }),
+    );
+  });
+
+  test('what’s kept for the daily retry and for people is there, whatever went before', () => {
+    fc.assert(
+      fc.property(asks, (before) => {
+        const all = (who: IsochroneAsker) => Array.from({ length: 1_000 }, () => who);
+        expect(day([...before, ...all('dailyRetry')]).got.dailyRetry).toBeGreaterThanOrEqual(
+          ISOCHRONES.keptForDailyRetry,
+        );
+        expect(day([...before, ...all('person')]).got.person).toBeGreaterThanOrEqual(
+          ISOCHRONES.keptForPeople,
+        );
+      }),
+    );
+  });
+
+  test('a count already past the ceiling lets nobody through', () => {
+    for (const who of ['person', 'retry', 'dailyRetry'] as const) {
+      expect(isochroneRefusal(who, { asked: 1_200, byDailyRetry: 0, refused: false })).toBe(
+        'dayLine',
+      );
+    }
+  });
+
+  test('the service’s own refusal holds the retries, and lets a person try', () => {
+    const spent = { asked: 3, byDailyRetry: 0, refused: true };
+    expect(isochroneRefusal('retry', spent)).toBe('quotaSpent');
+    expect(isochroneRefusal('dailyRetry', spent)).toBe('quotaSpent');
+    expect(isochroneRefusal('person', spent)).toBeNull();
+  });
+
+  test('the numbers fit the plan and each other', () => {
+    const i = ISOCHRONES;
+    expect(i.perDay).toBe(450);
+    expect(i.keptForDailyRetry + i.keptForPeople).toBeLessThan(i.perDay);
+    // Both paces at once stay under the twenty a minute, with room for people.
+    expect(60_000 / i.dailyRetryGapMs + 60_000 / i.recoveryGapMs).toBeLessThan(20);
+    // The quick retries are over before the daily one takes a failure for lost.
+    expect(i.retryWaitsMs[1] * (1 + i.retryJitter)).toBeLessThan(i.lostAfterMs);
+    expect(i.timeoutMs).toBeLessThan(i.checkAfterMs);
   });
 });

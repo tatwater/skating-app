@@ -259,4 +259,6 @@ export const HEALTH_RELIEVED_BY: Readonly<Record<string, string>> = {
   'repair inbox items drift': 'retry parked recurring work',
   'repair corpus tasks drift': 'retry parked recurring work',
   'drain the bodies library queue': 'retry parked recurring work',
+  // What the retry's own row counts: a known feature's member job, a person's drive-time zones.
+  'retry parked recurring work': 'retry parked recurring work',
 };

@@ -725,7 +725,7 @@ describe('a linked lot’s walk is routed by ORS foot-hiking (D313)', () => {
     });
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.openrouteservice.org/v2/directions/foot-hiking/geojson');
+    expect(url).toBe('https://api.heigit.org/openrouteservice/v2/directions/foot-hiking/geojson');
     expect(JSON.parse(String(init.body))).toEqual({
       coordinates: [
         [-0.001, 0.5],

@@ -222,17 +222,6 @@ export function resolvePutInName(
 // The approach leg (D87) — walked, not flown
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * The ORS `foot-hiking` **GeoJSON** directions endpoint.
- *
- * The GeoJSON variant rather than the default, deliberately: the plain endpoint returns an encoded
- * polyline and puts the summary somewhere subtly different per version, while this one puts
- * `summary.distance` and `ascent` in a documented place on `features[0].properties`. Same key, same
- * account, same free tier as Phase 04's `driving-car` isochrones (D87).
- */
-export const ORS_FOOT_HIKING_URL =
-  'https://api.openrouteservice.org/v2/directions/foot-hiking/geojson';
-
 /** The subset of an ORS directions response the approach leg reads. */
 export interface OrsRouteResponse {
   features?: {

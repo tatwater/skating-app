@@ -31,6 +31,7 @@ import {
   CEILINGS,
   type CeilingProvider,
   ceilingReached,
+  ISOCHRONE_METERS,
 } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { ActionCtx, MutationCtx } from '../_generated/server';
@@ -69,12 +70,16 @@ export function openMeteoCallWeight(variableCount: number, dayCount: number): nu
  * row. The cost is that every metered call contends on one document per provider per day; at the
  * volumes D158 is watching for (single-digit thousands a day) that is nothing, and if it ever became
  * hot the fix is sharding the row by hour, not abandoning the count.
+ *
+ * `kept` is what counts as spent toward the ceiling without having been asked, before this call and
+ * after it: the part of the day's isochrones still kept for the daily retry.
  */
 export async function recordApiCall(
   ctx: MutationCtx,
   provider: string,
   weightedCalls: number,
   nowMs: number,
+  kept: { before: number; after: number } = { before: 0, after: 0 },
 ): Promise<void> {
   const dayMs = apiCallDayMs(nowMs);
   const existing = await ctx.db
@@ -88,7 +93,12 @@ export async function recordApiCall(
   } else {
     await ctx.db.insert('externalApiCalls', { provider, dayMs, ...after, updatedAt: nowMs });
   }
-  await alertOnCrossing(ctx, provider, before, after);
+  await alertOnCrossing(
+    ctx,
+    provider,
+    { calls: before.calls + kept.before, weightedCalls: before.weightedCalls },
+    { calls: after.calls + kept.after, weightedCalls: after.weightedCalls },
+  );
 }
 
 /**
@@ -142,25 +152,12 @@ export async function meterOpenMeteo(
 
 /**
  * The meter's provider key for OpenRouteService (B01-8e, the founder's ruling 7): the in-app
- * drive-time requests only (`isochrones.ts`, one request per recompute of a person's bands). The
- * laptop's access transform calls ORS too and stays unrecorded (Ma55).
+ * drive-time requests only (`isochrones.ts`, one request per recompute of a person's bands). Counted
+ * by `isochrones.beginRecompute` in the transaction that allows the request, and not beside the fetch
+ * as the others are: that is what keeps a day's under core's `ISOCHRONES`. The laptop's access
+ * transform calls ORS too and stays unrecorded (Ma55).
  */
-export const ORS_PROVIDER = 'ors';
-
-/**
- * Count one ORS request from inside an action, the way {@link meterOpenMeteo} counts Open-Meteo's: one
- * call, weight 1, today's `externalApiCalls` row for {@link ORS_PROVIDER} (the backing mutation is
- * `isochrones.recordOrsCallMutation`, since `lib/` holds helpers, not registered functions). Called
- * once per request, just before it is sent. It must never take the fetch down with it, so it
- * swallows its own failure, loudly.
- */
-export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<void> {
-  try {
-    await ctx.runMutation(internal.isochrones.recordOrsCallMutation, { nowMs: Date.now() });
-  } catch (err) {
-    console.warn('externalApiCalls ORS metering failed (fetch continues)', err);
-  }
-}
+export const ORS_PROVIDER = ISOCHRONE_METERS.asked;
 
 /**
  * The meter's provider key for ORS's walking directions (B07-2): one per `foot-hiking` leg the app
@@ -169,7 +166,10 @@ export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<voi
  */
 export const ORS_DIRECTIONS_PROVIDER = 'ors-directions';
 
-/** Count one walking-directions request, as {@link meterOrs} counts a drive-time one. */
+/**
+ * Count one walking-directions request from inside an action, just before it is sent, the way
+ * {@link meterOpenMeteo} counts Open-Meteo's. Swallows its own failure, loudly.
+ */
 export async function meterOrsDirections(ctx: MeterCtx): Promise<void> {
   try {
     await ctx.runMutation(internal.accessPoints.recordOrsDirectionsCallMutation, {
@@ -194,8 +194,8 @@ export async function meterOrsDirections(ctx: MeterCtx): Promise<void> {
 export const GEOAPIFY_PROVIDER = 'geoapify';
 
 /**
- * Count one Geoapify request from inside the action, just before it is sent, as {@link meterOrs}
- * counts ORS (the backing mutation is `geocode.recordGeoapifyCallMutation`). Swallows its own
+ * Count one Geoapify request from inside the action, just before it is sent, as
+ * {@link meterOrsDirections} counts ORS (the backing mutation is `geocode.recordGeoapifyCallMutation`). Swallows its own
  * failure, loudly: a lost count is a gap, never a lost suggestion.
  */
 export async function meterGeoapify(ctx: MeterCtx): Promise<void> {
@@ -293,7 +293,7 @@ export async function meterFly(ctx: MutationCtx, ms: number): Promise<void> {
  * `ledgerMeters.recordResendSend`). Called by `sendEmailOutcome` only on a 2xx — after the email has
  * left, so it can't delay or stop one; a send skipped for want of a key, refused, rate limited past its
  * retries, timed out or answered 5xx is never counted. Swallows its own failure, loudly, as
- * {@link meterOrs}.
+ * {@link meterOrsDirections}.
  */
 export async function meterResend(ctx: MeterCtx, providerCount?: number): Promise<void> {
   try {

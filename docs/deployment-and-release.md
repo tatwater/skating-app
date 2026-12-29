@@ -152,6 +152,41 @@ On production both are part of the cutover's step 4.5. If production was already
 when the merge landed, run them there once a *Deploy production* run has carried them, with the
 same commands and `--tier production --deployment diligent-guanaco-965`.
 
+### Drive-time zones that are missing
+
+A person's 30 and 60 minute zones come from OpenRouteService (D514). One that fails is tried again on its
+own: twice within about an hour, then daily, up to 200 people a day. Run this after an outage there, or
+after a fix to how we ask, to work out everyone's at once rather than wait. **Owed once on dev and once on production** after the merge
+that moved us to the service's new address: everyone who set a home between 2026-11-24 and that merge has no
+zones, and nothing recorded it.
+
+First, how many. It asks the service nothing, and answers `scanned` and `missing`:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function isochrones:countMissing
+```
+
+Then the run. One call pages itself to the end, one person every 6 seconds, and logs one line of totals,
+numbers only:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function isochrones:recomputeMissing
+```
+
+Once that line is in the logs, the count again: `missing: 0`, or those the line says failed or were left. On
+production, the same commands with `--tier production --deployment diligent-guanaco-965`, once a *Deploy
+production* run has carried the merge.
+
+- **Never two at once**, and dev and production on different days: they share one key and one daily quota,
+  and each counts only its own requests.
+- **It can stop early**, and the line says why. Everyone it didn't get to is left to the daily retry, so
+  running it again is only quicker. `dayLine`: today's requests on that deployment, by anyone,
+  reached what a run may use (300, or up to 350 once the daily retry has had its 50); the rest of the 450 is
+  for people changing their home. Tomorrow has room again. `quotaSpent`: the service answered 403 within the
+  last three hours. Run it again later. `failing`: ten in a row failed, so look at the *Health* page and the
+  logs first. The numbers are `ISOCHRONES`, in `packages/core/src/rateLimits.ts`.
+- **Running it again is safe.** It starts from the top and asks only for those still missing.
+
 ### Changing a person's name (on their request)
 
 A name is never changed in the app (D476). A person writes to support@skate.report (a marriage, a
