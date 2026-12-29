@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 
@@ -404,6 +404,27 @@ describe('MapMarksLayer', () => {
       expect(plate()).toBeNull();
     });
 
+    it('a finger that slid the map a little as it tapped still has its second tap', () => {
+      const { map } = fakeMap();
+      const onOpenPutIn = vi.fn();
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={putIns}
+          hazards={[]}
+          onOpenHazard={vi.fn()}
+          onOpenPutIn={onOpenPutIn}
+        />,
+      );
+      const beach = screen.getByRole('button', { name: 'Put-in: Shakoma Beach' });
+      tap(beach);
+      act(() => map.pan(4));
+      expect(plate()).toHaveTextContent('Shakoma Beach');
+      tap(beach);
+      expect(onOpenPutIn).toHaveBeenCalledExactlyOnceWith(putIns[0]);
+    });
+
     it('a put-in keeps its place as the pointer turns from a mouse to a finger', () => {
       let coarse = false;
       const heard = new Set<() => void>();
@@ -484,6 +505,11 @@ describe('MapMarksLayer', () => {
         // …and it's the nearest that's named and focused, never the neighbor.
         expect(mine()).toHaveFocus();
         expect(plate()).toHaveTextContent('Pressure ridge');
+        // Later than a double tap's second would be.
+        const later = vi
+          .spyOn(Event.prototype, 'timeStamp', 'get')
+          .mockReturnValue(Number.MAX_SAFE_INTEGER);
+        onTestFinished(() => later.mockRestore());
         tap(far(), { clientX: 524, clientY: 500 });
         expect(onOpenHazard).toHaveBeenLastCalledWith('far');
         expect(plate()).toHaveTextContent('Open water / lead');
@@ -543,6 +569,61 @@ describe('MapMarksLayer', () => {
       expect(plate()).not.toBeNull();
       act(() => map.pan(20));
       expect(plate()).toBeNull();
+    });
+  });
+
+  describe('a hazard pressed twice in one go', () => {
+    const twice = () => {
+      const onOpenHazard = vi.fn();
+      const elsewhere = vi.fn();
+      render(
+        <>
+          <MapMarksLayer
+            map={fakeMap().map}
+            labels={[]}
+            putIns={[]}
+            hazards={[
+              hazard({ id: 'a' }),
+              hazard({ id: 'b', lng: 7, hazardType: 'pressure_ridge' }),
+            ]}
+            onOpenHazard={onOpenHazard}
+          />
+          <button type="button" onClick={elsewhere}>
+            Come up over it
+          </button>
+        </>,
+      );
+      const a = screen.getByRole('button', { name: 'Hazard: Open water / lead' });
+      const b = screen.getByRole('button', { name: 'Hazard: Pressure ridge' });
+      const over = screen.getByRole('button', { name: 'Come up over it' });
+      return { onOpenHazard, elsewhere, a, b, over };
+    };
+    const at = (x: number, detail = 1) => ({ detail, clientX: x, clientY: 500 });
+
+    it('opens once, whatever is under the second press by then', () => {
+      const { onOpenHazard, elsewhere, a, b, over } = twice();
+      fireEvent.click(a, at(500));
+      for (const el of [a, b, over]) fireEvent.click(el, at(503, 2));
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('a');
+      expect(elsewhere).not.toHaveBeenCalled();
+    });
+
+    it('but a press elsewhere, a key or a later one is its own', () => {
+      const { onOpenHazard, elsewhere, a, b, over } = twice();
+      const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+      onTestFinished(() => now.mockRestore());
+      fireEvent.click(a, at(500));
+      fireEvent.click(over, at(503, 0));
+      expect(elsewhere).toHaveBeenCalledOnce();
+      fireEvent.click(b, at(700));
+      expect(onOpenHazard).toHaveBeenLastCalledWith('b');
+      now.mockReturnValue(1500);
+      fireEvent.click(over, at(700));
+      expect(elsewhere).toHaveBeenCalledTimes(2);
+      // A key opens one with no point for a second press to be near.
+      fireEvent.click(a, at(0, 0));
+      fireEvent.click(over, at(0));
+      expect(elsewhere).toHaveBeenCalledTimes(3);
     });
   });
 

@@ -19,11 +19,17 @@ type Handler = (e?: unknown) => void;
 
 class FakeHandler {
   enabled = true;
+  /** How often it was turned off, which is how MapLibre's taps are forgotten. */
+  offs = 0;
+  isEnabled() {
+    return this.enabled;
+  }
   enable() {
     this.enabled = true;
   }
   disable() {
     this.enabled = false;
+    this.offs += 1;
   }
   disableRotation() {}
 }
@@ -1555,11 +1561,11 @@ describe('what lies over the map', () => {
       expect(left('dblclick', map().controlContainer.firstElementChild as Element)).toBe(true);
     });
 
-    it('none of a mark’s, the depth key’s or the open map’s', async () => {
+    it('none of the depth key’s or the open map’s, nor what a drag from a mark begins with', async () => {
       await withDepth();
+      for (const el of [legend(), map().canvas]) expect(left('dblclick', el)).toBe(false);
       for (const el of [mark(), legend(), map().canvas]) {
         expect(left('mousedown', el)).toBe(false);
-        expect(left('dblclick', el)).toBe(false);
         expect(left('touchstart', el, 1)).toBe(false);
       }
       // Nor a press on nothing an element could be.
@@ -1576,6 +1582,114 @@ describe('what lies over the map', () => {
       // A mouse has nothing to scroll it with but the wheel, which is the map's.
       expect(left('mousedown', key)).toBe(false);
     });
+  });
+
+  describe('leaves a mark its second press', () => {
+    const mouse = (type: string, target: Element, detail: number) => {
+      const preventDefault = vi.fn();
+      map().fire(type, { preventDefault, originalEvent: { target, detail } });
+      return preventDefault.mock.calls.length > 0;
+    };
+
+    it('a double click with either half on the mark isn’t the map’s to zoom by', async () => {
+      await mount();
+      const { canvas } = map();
+      const pair = (first: Element, second: Element) => {
+        mouse('mousedown', first, 1);
+        mouse('mousedown', second, 2);
+        return mouse('dblclick', second, 2);
+      };
+      expect(pair(mark(), mark())).toBe(true);
+      expect(pair(mark(), canvas)).toBe(true);
+      expect(pair(canvas, mark())).toBe(true);
+      expect(pair(canvas, canvas)).toBe(false);
+    });
+
+    it('a lone finger’s taps on it aren’t counted; the water’s and a pinch’s are', async () => {
+      await mount();
+      const zooms = () => [map().doubleClickZoom, map().touchZoomRotate];
+      const offs = () => zooms().map((zoom) => zoom.offs);
+      /** Whether a touch had MapLibre forget its taps, leaving both zooms as they were. */
+      const forgot = (type: string, target: Element, fingers: number) => {
+        const was = offs();
+        const on = zooms().map((zoom) => zoom.enabled);
+        map().fire(type, {
+          preventDefault: vi.fn(),
+          originalEvent: { target, touches: { length: fingers } },
+        });
+        expect(zooms().map((zoom) => zoom.enabled)).toEqual(on);
+        const now = offs();
+        expect(new Set(now.map((n, i) => n - (was[i] ?? 0))).size).toBe(1);
+        return now[0] !== was[0];
+      };
+      expect(forgot('touchstart', mark(), 1)).toBe(true);
+      expect(forgot('touchend', mark(), 0)).toBe(true);
+      expect(forgot('touchstart', map().canvas, 1)).toBe(false);
+      expect(forgot('touchend', map().canvas, 0)).toBe(false);
+      // The second finger of a pinch, and the two of them lifting.
+      expect(forgot('touchstart', mark(), 1)).toBe(true);
+      expect(forgot('touchstart', mark(), 2)).toBe(false);
+      expect(forgot('touchend', mark(), 1)).toBe(false);
+      expect(forgot('touchend', mark(), 0)).toBe(false);
+    });
+
+    it('a view that has turned the zooms off keeps them off', async () => {
+      const spec = lakeMapSpec('mascoma');
+      await mount({ ...spec, interactions: { ...spec.interactions, zoom: false } });
+      map().fire('touchstart', { originalEvent: { target: mark(), touches: { length: 1 } } });
+      expect(map().doubleClickZoom.enabled).toBe(false);
+      expect(map().touchZoomRotate.enabled).toBe(false);
+    });
+  });
+
+  describe('leaves a control its own keys', () => {
+    /** Whether the map's keys are on by the time MapLibre's own listener hears one from `target`. */
+    const mapHears = (target: Element) => {
+      let on: boolean | null = null;
+      const { canvasContainer, keyboard } = map();
+      const listen = () => {
+        on = keyboard.enabled;
+      };
+      canvasContainer.addEventListener('keydown', listen, { once: true });
+      fireEvent.keyDown(target, { key: 'ArrowRight' });
+      return on;
+    };
+
+    it('and has the map’s only from the map or a mark', async () => {
+      await mount();
+      const control = screen.getByRole('button', { name: 'Zoom in' });
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      control.parentElement?.append(slider);
+      expect(mapHears(mark())).toBe(true);
+      expect(mapHears(slider)).toBe(false);
+      expect(mapHears(map().canvas)).toBe(true);
+      expect(mapHears(control)).toBe(false);
+      expect(mapHears(mark())).toBe(true);
+      slider.remove();
+    });
+
+    it('and gives the map none in a view that has turned them off', async () => {
+      const spec = lakeMapSpec('mascoma');
+      await mount({ ...spec, interactions: { ...spec.interactions, pan: false, zoom: false } });
+      expect(mapHears(map().canvas)).toBe(false);
+    });
+  });
+
+  it('keeps Tab’s order, and a reader’s: the map, its credits, the marks, the dock', async () => {
+    await mount();
+    const { canvas, controlContainer } = map();
+    const order = [
+      canvas,
+      controlContainer,
+      mark(),
+      screen.getByRole('list', { name: 'Map key' }),
+      screen.getByRole('button', { name: 'Zoom in' }),
+    ];
+    for (const [i, el] of order.slice(1).entries()) {
+      const before = order[i] as Element;
+      expect(before.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
   });
 
   it('is up before the map has loaded, and through a theme switch, without being mounted again', async () => {

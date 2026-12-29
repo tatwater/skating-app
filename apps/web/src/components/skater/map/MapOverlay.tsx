@@ -10,9 +10,9 @@ import { createPortal } from 'react-dom';
  * finger on a mark only slid the map, and one with both magnified the whole page. Inside it, all of
  * them bubble to the map and take its `touch-action`.
  *
- * What it costs is that presses bubble too, so the canvas asks this file whose a press was:
+ * What it costs is that presses and keys bubble too, so the canvas asks this file whose a press was:
  * {@link onOpenMap} before a click on the map does anything, and {@link leaveControls} to leave a
- * button its double click and the one finger on it.
+ * control its keys, its double click and the one finger on it, and a mark its second tap.
  *
  * MapLibre's own controls, the credits' ⓘ, come along: it keeps them beside the canvas container.
  *
@@ -68,28 +68,87 @@ export function onOpenMap(map: Pick<maplibregl.Map, 'getCanvas'>, press: MouseEv
   return at === null || at === map.getCanvas();
 }
 
+const isOnMark = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[data-slot="map-marks"]') !== null;
+
 /**
  * Whether a press is a control's alone, for the map to leave be: a button's (two quick presses of
  * *Zoom in* are two, not a double click on the map), or one finger along a key too long for the map,
- * which scrolls it. A wheel and a second finger are still the map's, wherever they land, and so is all
- * of a mark's.
+ * which scrolls it. A wheel and a second finger are still the map's, wherever they land, and so is a
+ * drag from a mark.
  */
 function isControlsOwn(press: MouseEvent | TouchEvent): boolean {
-  if (!(press.target instanceof Element)) return false;
+  if (!(press.target instanceof Element) || isOnMark(press.target)) return false;
   const finger = 'touches' in press;
   if (finger && press.touches.length > 1) return false;
-  const button = press.target.closest('button, summary, a');
-  if (button !== null) return button.closest('[data-slot="map-marks"]') === null;
+  if (press.target.closest('button, summary, a') !== null) return true;
   const key = finger ? press.target.closest('[data-slot="map-key"]') : null;
   return key !== null && key.scrollWidth > key.clientWidth;
 }
 
-/** Has the map leave a control's own presses be: bound once, on each map it builds. */
-export function leaveControls(map: Pick<maplibregl.Map, 'on'>): void {
+type OverlaidMap = Pick<
+  maplibregl.Map,
+  'on' | 'getCanvas' | 'getCanvasContainer' | 'doubleClickZoom' | 'touchZoomRotate' | 'keyboard'
+>;
+
+/**
+ * Has the map leave be what isn't its own of what it hears from over it: bound once, on each map it
+ * builds.
+ *
+ * - **A control's press** ({@link isControlsOwn}).
+ * - **A mark's second press.** Two quick ones on a mark are the mark's (a put-in's second opens it),
+ *   where on open water they zoom. Refusing the press itself would take the drag and the pinch that
+ *   begin with it, so only the zooms go.
+ * - **A control's keys.** The map's arrows, + and − are for the map or a mark in focus, where the view
+ *   gives the map any (`keysOn`).
+ */
+export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   const leave = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
     if (isControlsOwn(e.originalEvent)) e.preventDefault();
   };
-  map.on('mousedown', leave);
-  map.on('touchstart', leave);
-  map.on('dblclick', leave);
+
+  // A mouse: the pair is the mark's if either click was, since the first may have moved the map.
+  let firstOnMark = false;
+  map.on('mousedown', (e) => {
+    leave(e);
+    if (e.originalEvent.detail <= 1) firstOnMark = isOnMark(e.originalEvent.target);
+  });
+  map.on('dblclick', (e) => {
+    leave(e);
+    if (firstOnMark || isOnMark(e.originalEvent.target)) e.preventDefault();
+  });
+
+  // A finger: MapLibre counts taps itself, for its double tap and for the drag after a tap that zooms.
+  // Turned off and on again, both forget them. It tells us of each touch before it counts it, so a
+  // tap forgotten as it lands and as it lifts is never one of two. Only a lone finger's: a pinch,
+  // which the second of these also does, is under way once there's another.
+  let loneOnMark = false;
+  const forgetTaps = () => {
+    for (const zoom of [map.doubleClickZoom, map.touchZoomRotate]) {
+      if (!zoom.isEnabled()) continue;
+      zoom.disable();
+      zoom.enable();
+    }
+  };
+  map.on('touchstart', (e) => {
+    leave(e);
+    loneOnMark = e.originalEvent.touches.length === 1 && isOnMark(e.originalEvent.target);
+    if (loneOnMark) forgetTaps();
+  });
+  map.on('touchend', () => {
+    if (loneOnMark) forgetTaps();
+    loneOnMark = false;
+  });
+
+  // MapLibre has no event for a key and doesn't ask whether it was taken, so its keys are on or off by
+  // where each lands, before it hears it. The key itself goes on, to the control and to the page.
+  map.getCanvasContainer().addEventListener(
+    'keydown',
+    ({ target }) => {
+      const ours = target === map.getCanvas() || isOnMark(target);
+      if (ours && keysOn()) map.keyboard.enable();
+      else map.keyboard.disable();
+    },
+    { capture: true },
+  );
 }

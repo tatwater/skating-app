@@ -131,11 +131,13 @@ function setVisibility(map: maplibregl.Map, ids: readonly string[], on: boolean)
   }
 }
 
+const keysMoveMap = ({ pan, zoom }: MapInteractions) => pan || zoom;
+
 function setInteractions(map: maplibregl.Map, interactions: MapInteractions) {
   const toggle = (handler: { enable(): void; disable(): void }, on: boolean) =>
     on ? handler.enable() : handler.disable();
   toggle(map.dragPan, interactions.pan);
-  toggle(map.keyboard, interactions.pan || interactions.zoom);
+  toggle(map.keyboard, keysMoveMap(interactions));
   toggle(map.scrollZoom, interactions.zoom);
   toggle(map.doubleClickZoom, interactions.zoom);
   toggle(map.boxZoom, interactions.zoom);
@@ -247,7 +249,7 @@ export default function SkaterMapCanvas() {
       return near && waterBetween(point, near.shore, isWater) ? near.id : undefined;
     };
     // What lies over the map is inside it (`MapOverlay`), so its presses come here too.
-    leaveControls(map);
+    leaveControls(map, () => keysMoveMap(specRef.current.interactions));
     map.on('click', (e) => {
       if (!onOpenMap(map, e.originalEvent)) return;
       const current = specRef.current;

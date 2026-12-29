@@ -31,7 +31,8 @@ import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDe
  * itself), nor does a touch (a tap opens it).
  *
  * **A finger has no hover**, so a tap on a put-in is what shows its name, which stays until the next
- * tap or the map moves. A second tap on it opens it in its lake's Getting there.
+ * tap or the map moves. A second tap on it opens it in its lake's Getting there. A hazard opens on the
+ * first, so a double tap's second is nobody's (`opened`).
  *
  * **Where marks crowd, a tap is the nearest one's.** A finger's room around each mark overlaps its
  * neighbors', and the browser gives an overlap to whichever was drawn last: a skater tapping their own
@@ -76,6 +77,13 @@ export interface MapMarksLayerProps {
 }
 
 const HALF = MARK_BOX / 2;
+
+/** A second press this soon and this near is the first one's double: MapLibre's own two numbers. */
+const DOUBLE_MS = 500;
+const DOUBLE_PX = 30;
+
+/** A finger that taps can slide the map a little: less than this, and the name it put up stays. */
+const SLIP_PX = 10;
 
 /** What the plate says, and where. `held` is the put-in a tap put it up for. */
 interface Plate {
@@ -160,6 +168,13 @@ export function MapMarksLayer({
   useEffect(() => {
     if (heldId === null) return;
     const drop = () => setHover((at) => (at?.held === heldId ? null : at));
+    const slide = () => {
+      setHover((at) => {
+        if (at?.held !== heldId) return at;
+        const c = centers.current.get(at.key);
+        return c && Math.hypot(c.x - at.x, c.y - at.y) < SLIP_PX ? at : null;
+      });
+    };
     const onDown = (event: PointerEvent) => {
       const own = [...markNodes.current].find(([, node]) =>
         node.contains(event.target as Node),
@@ -169,10 +184,10 @@ export function MapMarksLayer({
       if (tapped.current === null) drop();
     };
     document.addEventListener('pointerdown', onDown, true);
-    map.on('move', drop);
+    map.on('move', slide);
     return () => {
       document.removeEventListener('pointerdown', onDown, true);
-      map.off('move', drop);
+      map.off('move', slide);
       tapped.current = null;
     };
   }, [heldId, map, aimed]);
@@ -202,6 +217,21 @@ export function MapMarksLayer({
       map.off('moveend', putBack);
     };
   }, [map]);
+  // Where and when a press last opened a hazard. By the second press of a double, its page has moved the
+  // map or come up over it, so that one would open whatever is there by then: it's dropped instead.
+  const opened = useRef<{ at: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const dropSecond = (event: MouseEvent) => {
+      const first = opened.current;
+      if (first === null || event.detail === 0) return;
+      if (event.timeStamp - first.at >= DOUBLE_MS) return;
+      if (Math.hypot(event.clientX - first.x, event.clientY - first.y) >= DOUBLE_PX) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener('click', dropSecond, true);
+    return () => document.removeEventListener('click', dropSecond, true);
+  }, []);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -244,6 +274,7 @@ export function MapMarksLayer({
     if (key !== own) markNodes.current.get(key)?.focus({ preventScroll: true });
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
     if (h) {
+      opened.current = byKey ? null : { at: event.timeStamp, x: event.clientX, y: event.clientY };
       onOpenHazard(h.id);
       return;
     }

@@ -6,7 +6,7 @@ import { expect, fn, waitFor, within } from 'storybook/test';
 import { MapPane } from '@/components/kit/map-controls';
 import { MapKey } from '@/components/kit/map-key';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
-import { fingerPath, must, phoneScreen, realFinger } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, realFinger, realKeyboard } from '../../kit/storyKit';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap } from './MapOverlay';
@@ -34,6 +34,7 @@ const HAZARDS = [
 const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach' }];
 
 const openHazard = fn();
+const openPutIn = fn();
 const pressMap = fn();
 const zoomIn = fn();
 let live: MapLibreMap | null = null;
@@ -52,7 +53,7 @@ function OverARealMap() {
         layers: [{ id: 'ground', type: 'background', paint: { 'background-color': '#dfeaf2' } }],
       },
     });
-    leaveControls(made);
+    leaveControls(made, () => true);
     made.on('click', (e) => {
       if (onOpenMap(made, e.originalEvent)) pressMap();
     });
@@ -77,6 +78,7 @@ function OverARealMap() {
             putIns={PUT_INS}
             hazards={HAZARDS}
             onOpenHazard={openHazard}
+            onOpenPutIn={openPutIn}
           />
         )}
         <MapKey kinds={['putIn', 'hazard']} className="touch-pan-x" />
@@ -106,7 +108,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function ready(root: HTMLElement) {
   await waitFor(() => must(root.querySelector('[data-pin="b"]')), { timeout: 10_000 });
   const map = must(live);
-  for (const spy of [openHazard, pressMap, zoomIn]) spy.mockClear();
+  for (const spy of [openHazard, openPutIn, pressMap, zoomIn]) spy.mockClear();
   const pin = (id: string) => must(root.querySelector<HTMLElement>(`[data-pin="${id}"]`));
   const slot = (name: string) => must(root.querySelector<HTMLElement>(`[data-slot="${name}"]`));
   /** The map as it began, still, once MapLibre has let go of the last wheel. */
@@ -285,7 +287,7 @@ export const Pinch: Story = {
   },
 };
 
-/** A tap opens the mark; two quick ones also zoom, as on open water; a button's two are its own. */
+/** Two quick taps zoom open water. On a mark they're the mark's, and on a button the button's. */
 export const Taps: Story = {
   render: () => <OverARealMap />,
   play: async ({ canvasElement }) => {
@@ -293,28 +295,128 @@ export const Taps: Story = {
     const { map, pin, reset } = await ready(canvasElement);
     await waitFor(() => expect(pin('p').localName).toBe('button'));
     await reset(TAP_APART);
+    const twice = async (at: { x: number; y: number }) => {
+      await realFinger()([at]);
+      await realFinger()([at]);
+    };
 
-    await realFinger()([middle(pin('b'))]);
-    await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('b'));
-    await expect(pressMap).not.toHaveBeenCalled();
+    await twice(middle(map.getCanvas()));
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(START.zoom + 0.5));
+    await expect(pressMap).toHaveBeenCalled();
+    pressMap.mockClear();
     await reset(TAP_APART);
 
-    // Two quick taps on open water zoom the map, and so do two on a mark.
-    for (const el of [map.getCanvas(), pin('a')]) {
-      const at = middle(el);
-      await realFinger()([at]);
-      await realFinger()([at]);
-      await waitFor(() => expect(map.getZoom()).toBeGreaterThan(START.zoom + 0.5));
-      await reset(TAP_APART);
+    // A hazard opens on the first and once; a put-in's second is what opens it.
+    await twice(middle(pin('b')));
+    await wait(TAP_APART);
+    await expect(openHazard).toHaveBeenCalledExactlyOnceWith('b');
+    await twice(middle(pin('p')));
+    await waitFor(() => expect(openPutIn).toHaveBeenCalledOnce());
+    await wait(TAP_APART);
+
+    // One on a mark and one on the water beside it are no pair, either way around.
+    const { x, y } = middle(pin('p'));
+    const beside = { x: x + 28, y };
+    await expect(document.elementFromPoint(beside.x, beside.y)).toBe(map.getCanvas());
+    for (const pair of [
+      [{ x: x + 10, y }, beside],
+      [beside, { x: x + 10, y }],
+    ] as const) {
+      for (const at of pair) await realFinger()([at]);
+      await wait(TAP_APART);
     }
-    // Two on Zoom in are two presses of it.
     const zoom = middle(within(canvasElement).getByRole('button', { name: 'Zoom in' }));
-    zoomIn.mockClear();
-    await realFinger()([zoom]);
-    await realFinger()([zoom]);
+    await twice(zoom);
     await waitFor(() => expect(zoomIn).toHaveBeenCalledTimes(2));
     await wait(400);
     await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+/** A tap on a mark and then a drag from it is a drag, not MapLibre's one-finger zoom. */
+export const TapThenDrag: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    await waitFor(() => expect(pin('p').localName).toBe('button'));
+    await reset(TAP_APART);
+    const { x, y } = middle(pin('p'));
+    await realFinger()([{ x, y }]);
+    await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y + 80 }));
+    await waitFor(() => expect(map.getCenter().lng).toBeLessThan(START.center[0] - 0.3));
+    await expect(map.getZoom()).toBe(START.zoom);
+    await expect(openPutIn).not.toHaveBeenCalled();
+  },
+};
+
+/** A double click zooms open water, and opens a hazard once; on neither mark does it zoom. */
+export const DoubleClick: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    const { map, pin, reset } = await ready(canvasElement);
+    const twice = (el: Element) => {
+      const { x, y } = middle(el);
+      const send = (type: string, detail: number) =>
+        el.dispatchEvent(
+          new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            detail,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+      for (const n of [1, 2]) for (const type of ['mousedown', 'mouseup', 'click']) send(type, n);
+      send('dblclick', 2);
+    };
+    twice(map.getCanvas());
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(START.zoom + 0.5));
+    await reset();
+    twice(pin('a'));
+    twice(pin('p'));
+    await wait(400);
+    await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+    await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+/** The arrows and + move the map from the map or a mark, and nothing from a control. */
+export const Keys: Story = {
+  render: () => <OverARealMap />,
+  play: async ({ canvasElement }) => {
+    const { map, pin, slot, reset } = await ready(canvasElement);
+    const east = () => map.getCenter().lng > START.center[0] + 0.3;
+    for (const el of [map.getCanvas(), pin('a')]) {
+      el.focus();
+      await realKeyboard().press('{ArrowRight}');
+      await waitFor(() => expect(east()).toBe(true));
+      await reset();
+    }
+    // A slider in the dock is stepped by them, and still hears them.
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slot('map-dock').append(slider);
+    const layers = within(canvasElement).getByRole('button', { name: 'Map layers' });
+    for (const el of [slider, layers]) {
+      el.focus();
+      await realKeyboard().press('{ArrowRight}');
+      await realKeyboard().press('+');
+    }
+    await wait(400);
+    await expect(slider.value).toBe('51');
+    await expect(map.getCenter().lng).toBeCloseTo(START.center[0], 5);
+    await expect(map.getZoom()).toBe(START.zoom);
+    slider.remove();
+
+    // Enter opens the mark it's on and leaves the map be; the map's keys are its own again after.
+    pin('a').focus();
+    await realKeyboard().press('{Enter}');
+    await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+    await expect(pressMap).not.toHaveBeenCalled();
+    await expect(map.getZoom()).toBe(START.zoom);
+    await realKeyboard().press('{ArrowRight}');
+    await waitFor(() => expect(east()).toBe(true));
   },
 };
 

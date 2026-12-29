@@ -263,6 +263,8 @@ export const NearestMarkWins: Story = {
       await waitFor(() => expect(openHazard, `${dx} px along`).toHaveBeenLastCalledWith(id));
       await waitFor(() => expect(mark(id)).toHaveFocus());
       openHazard.mockClear();
+      // Half a second, or the next is this one's double tap.
+      await new Promise((done) => setTimeout(done, 550));
     }
   },
 };
