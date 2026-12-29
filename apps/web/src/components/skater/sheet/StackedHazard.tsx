@@ -1,6 +1,6 @@
-import { sheetReducer, updateReport } from '@skating/core';
+import { reportEndMs, sheetReducer, updateReport } from '@skating/core';
 import { useRef, useState } from 'react';
-import { updateSheet } from '@/lib/sheetStore';
+import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { HazardSheetFrame } from './HazardSheetFrame';
 import { useSheetLayer } from './sheetLayers';
@@ -52,6 +52,9 @@ export function StackedHazard({
       ? seedPhotos?.filter((file) => !photoFiles.includes(file))
       : seedPhotos;
   });
+  // What was seen that day was seen that day, however long after the report is written.
+  const report = useSheet()?.reports.find((r) => r.id === reportId);
+  const seenAt = report === undefined ? undefined : reportEndMs(report);
   // Back shuts the sheet from outside the flow, which then can't know it was left: a Post still on its
   // way would come back saying the sheet is open.
   const goneBack = useRef(false);
@@ -75,6 +78,7 @@ export function StackedHazard({
         if (open && !goneBack.current) onClose();
       }}
       {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
+      {...(seenAt !== undefined ? { seenAt } : {})}
     />
   );
 }

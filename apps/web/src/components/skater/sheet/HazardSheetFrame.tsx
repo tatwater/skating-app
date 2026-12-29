@@ -34,6 +34,8 @@ export interface HazardSheetFrameProps {
   onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
   /** Photos to start the hazard with (a report photo's *This is a hazard…*). */
   seedPhotos?: readonly File[];
+  /** When it was seen (`HazardFlow`'s `seenAt`): the report's end time, when stacked on one. */
+  seenAt?: number;
 }
 
 /**
@@ -68,6 +70,7 @@ export function HazardSheetFrame({
   onClose,
   onDone,
   seedPhotos,
+  seenAt,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
   const phone = useSheetPhone();
@@ -195,6 +198,7 @@ export function HazardSheetFrame({
             container={frame}
             onClose={onClose}
             {...(onDone !== undefined ? { onDone } : {})}
+            {...(seenAt !== undefined ? { seenAt } : {})}
           />
         </HazardSheetChrome>
       </DialogContent>

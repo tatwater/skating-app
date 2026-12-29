@@ -11,6 +11,7 @@ import {
   type HazardDraft as HazardShapeDraft,
   type HazardType,
   hazardOnWater,
+  hazardTypeLabel,
   type LatLng,
   metersToFeet,
   offersShoreBand,
@@ -441,11 +442,18 @@ export function sizeCopy(draft: HazardDraft): SizeCopy | null {
     value:
       shape.geometryKind === 'polygon'
         ? `about ${aboutFeet(shape.bufferMeters)} ft of give around the edge`
-        : `about ${aboutFeet(shape.radiusMeters)} ft around the spot`,
+        : `about ${aboutFeet(shape.radiusMeters * 2)} ft across`,
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',
   };
+}
+
+/** What Post says: the kind it would put on the map, so a wrong pick is read before it goes. */
+export function postLabel(draft: HazardDraft): string {
+  return draft.hazardType === null
+    ? 'Post hazard'
+    : `Post ${hazardTypeLabel(draft.hazardType).toLowerCase()}`;
 }
 
 /** Why Post is asleep, as its tooltip; `null` when it can go. */

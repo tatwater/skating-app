@@ -199,7 +199,7 @@ export const HazardWhatDidYouSee: Story = {
     // Picked: the type alone, with the × that starts over; the map is listening for a line.
     await expect(q.getByRole('button', { name: 'Pick a different type' })).toBeVisible();
     await expect(q.getByRole('button', { name: 'A line' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(q.getByRole('button', { name: 'Post hazard' })).toHaveAttribute(
+    await expect(q.getByRole('button', { name: 'Post pressure ridge' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -237,7 +237,7 @@ export const HazardTracingALine: Story = {
     q.getByRole('button', { name: 'Done' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(q.getByRole('button', { name: 'Keep tracing' })).toBeVisible();
-    await expect(q.getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
+    await expect(q.getByRole('button', { name: 'Post pressure ridge' })).not.toHaveAttribute(
       'aria-disabled',
     );
   },

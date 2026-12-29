@@ -1,3 +1,4 @@
+import { openPostSheet } from '@skating/core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -38,7 +39,13 @@ vi.mock('./HazardSheetFrame', async () => {
     },
   };
   return {
-    HazardSheetFrame: ({ waterBodyId, onClose, onDone, seedPhotos }: HazardSheetFrameProps) => {
+    HazardSheetFrame: ({
+      waterBodyId,
+      onClose,
+      onDone,
+      seedPhotos,
+      seenAt,
+    }: HazardSheetFrameProps) => {
       frame.seeds = seedPhotos;
       return (
         <div role="dialog" aria-label="Report a hazard">
@@ -56,6 +63,7 @@ vi.mock('./HazardSheetFrame', async () => {
             instrument={instrument}
             onClose={onClose}
             {...(onDone !== undefined ? { onDone } : {})}
+            {...(seenAt !== undefined ? { seenAt } : {})}
           />
         </div>
       );
@@ -64,6 +72,7 @@ vi.mock('./HazardSheetFrame', async () => {
 });
 
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
+import { setSheet } from '@/lib/sheetStore';
 import { StackedHazard } from './StackedHazard';
 import { closeTopSheetLayer } from './sheetLayers';
 
@@ -102,7 +111,7 @@ beforeEach(() => {
 });
 
 /** The report under it, as far as this is concerned: a button, and the hazard it opens. */
-function Opener({ photo }: { photo?: File }) {
+function Opener({ photo, reportId = 'r1' }: { photo?: File; reportId?: string }) {
   useHazardDraftOwnerBinding();
   const [open, setOpen] = useState(false);
   return (
@@ -113,7 +122,7 @@ function Opener({ photo }: { photo?: File }) {
       {open ? (
         <StackedHazard
           waterBodyId="mascoma"
-          reportId="r1"
+          reportId={reportId}
           container={null}
           onClose={() => setOpen(false)}
           {...(photo !== undefined ? { seedPhotos: [photo] } : {})}
@@ -139,6 +148,28 @@ async function halfAnswer() {
   fireEvent.change(note(), { target: { value: 'soft near the inlet' } });
 }
 
+describe('a hazard drawn for a day already over', () => {
+  it('takes the end time of the report it was opened from', async () => {
+    const endMs = Date.now() - 3 * 86_400_000;
+    let id = 0;
+    const post = openPostSheet(
+      'body',
+      { waterBodyId: 'mascoma', gpsWindow: { endMs } },
+      Date.now(),
+      () => `id${id++}`,
+    );
+    act(() => setSheet(post));
+    const create = vi.fn().mockResolvedValue('h1');
+    fakes.mutations.set('hazards:create', create);
+    render(<Opener reportId={post.reports[0]?.id ?? ''} />);
+    await halfAnswer();
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ seenAt: endMs });
+    act(() => setSheet(null));
+  });
+});
+
 describe('Back out of a hazard half told', () => {
   it('keeps every answer: the kind, the spot, its size, the words and the photo', async () => {
     render(<Opener />);
@@ -154,7 +185,7 @@ describe('Back out of a hazard half told', () => {
     expect(note()).toHaveValue('soft near the inlet');
     expect(useHazardDraftStore.getState().draft).toEqual(before);
     expect(useHazardDraftStore.getState().photoFiles).toEqual([file]);
-    expect(screen.getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).not.toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -203,7 +234,7 @@ describe('Back out of a hazard half told', () => {
     );
     render(<Opener />);
     await halfAnswer();
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(fakes.mutations.get('hazards:create')).toHaveBeenCalled());
     back();
     await waitFor(() => expect(sheet()).toBeNull());

@@ -249,7 +249,12 @@ describe('size copy, in feet (3.7)', () => {
   it('says each primitive’s size as an estimate', () => {
     const spot = applyMapClick(chooseType(base, 'thin_ice'), at(43.62, -72.14), POLY);
     expect(sizeCopy(spot)).toMatchObject({ question: 'Roughly how big?', narrower: 'Smaller' });
-    expect(sizeCopy(spot)?.value).toMatch(/^about [\d,]+ ft around the spot$/);
+    // How far across, which is how a person sizes a hole: twice the radius it is stored as.
+    const radiusMeters = 40;
+    expect(
+      sizeCopy({ ...spot, shape: { geometryKind: 'point_radius', coord: null, radiusMeters } })
+        ?.value,
+    ).toBe('about 260 ft across');
     const line = chooseType(base, 'pressure_ridge');
     expect(sizeCopy(line)).toMatchObject({ question: 'Roughly how wide?', wider: 'Wider' });
     const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');

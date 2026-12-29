@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_HAZARD_DRAFT, type HazardDraft } from '@/stores/hazardDraftStore';
 
 import { SHEET_PHONE_QUERY } from '../sheet/sheetLayout';
-import { HazardFlowView, type HazardFlowViewProps } from './HazardFlowView';
+import { HazardFlowView, type HazardFlowViewProps, POST_SETTLE_MS } from './HazardFlowView';
 import { ringCorners } from './useHazardMap';
 
 vi.mock('../../photoPipeline', () => ({
@@ -104,6 +104,14 @@ describe('on a phone (B10)', () => {
   });
   const foot = () =>
     within(document.querySelector('[data-slot="hazard-flow-foot"]') as HTMLElement);
+  const LINE = {
+    geometryKind: 'line' as const,
+    vertices: [
+      { lat: 1, lng: 2 },
+      { lat: 1.001, lng: 2 },
+    ],
+    bufferMeters: 15,
+  };
   const tracing: Partial<HazardDraft> = {
     hazardType: 'pressure_ridge',
     drawKind: 'line',
@@ -134,7 +142,38 @@ describe('on a phone (B10)', () => {
     expect(p.onStopPlacing).toHaveBeenCalledOnce();
     // One of each on the screen, and no Cancel or Post that can't be pressed.
     expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Post hazard' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Post/ })).toBeNull();
+  });
+
+  it('doesn’t take the second half of a double tap on Done as a press on Post', () => {
+    phone();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
+    try {
+      const p = props(tracing);
+      const { rerender } = render(<HazardFlowView {...p} />);
+      const drawn = { ...p.draft, placing: false, shape: LINE };
+      rerender(<HazardFlowView {...p} draft={drawn} />);
+      const post = foot().getByRole('button', { name: 'Post pressure ridge' });
+      clock.mockReturnValue(5_090);
+      fireEvent.click(post);
+      expect(p.onPost).not.toHaveBeenCalled();
+      // Never disabled: a keyboard and a screen reader can land on it from the start.
+      expect(post).toBeEnabled();
+      expect(post).not.toHaveAttribute('aria-disabled', 'true');
+      clock.mockReturnValue(5_000 + POST_SETTLE_MS);
+      fireEvent.click(post);
+      expect(p.onPost).toHaveBeenCalledOnce();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('takes the first press on Post when nothing was swapped for it', () => {
+    phone();
+    const p = props({ ...tracing, placing: false, shape: LINE });
+    render(<HazardFlowView {...p} />);
+    fireEvent.click(foot().getByRole('button', { name: 'Post pressure ridge' }));
+    expect(p.onPost).toHaveBeenCalledOnce();
   });
 
   it('leaves them beside the question at a laptop’s width', () => {
