@@ -228,8 +228,9 @@ export function thinIceContextLine(context: ThinIceContext | undefined): string 
 
 /**
  * One reading in words, with where it was: `1.5″ (measured), held, north end`. A spot marked only
- * *held* or *didn't hold* is nothing without its place, so one that can't be named says it was part of
- * the lake, as a sighting does. `null` for a reading that carries nothing.
+ * *held* or *didn't hold* is nothing without its place, so one that can't be named still says how much
+ * of the lake it speaks for: a tapped point is one spot, anything wider is part of the lake. `null` for
+ * a reading that carries nothing.
  */
 export function thicknessReadingLine(
   reading: ThicknessReading & { where?: Where },
@@ -239,6 +240,7 @@ export function thicknessReadingLine(
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames);
   if (place) return `${words}, ${place}`;
+  if (reading.where.point !== undefined) return `${words}, at one spot`;
   return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;
 }
 

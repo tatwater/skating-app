@@ -468,10 +468,32 @@ describe('thicknessReadingLine', () => {
     ).toMatch(/^Didn’t hold, .*Mill Bay$/);
   });
 
-  it('says part of the lake for a place with no name, never the whole of it', () => {
+  it('says a tapped point was one spot, not a part of the lake', () => {
     expect(
       thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
-    ).toBe('Didn’t hold, part of the lake');
+    ).toBe('Didn’t hold, at one spot');
+    expect(
+      thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(5), where: { point } }),
+    ).toBe('5″ (measured), at one spot');
+    // In a bay this page has no name for, a point is still a point.
+    expect(
+      thicknessReadingLine({
+        method: 'estimated',
+        supportable: true,
+        where: { subAreaId: 'x', point },
+      }),
+    ).toBe('Held, at one spot');
+    // A point with a name is said by it.
+    expect(
+      thicknessReadingLine({
+        method: 'measured',
+        valueCm: inchesToCm(5),
+        where: { point: { ...point, name: 'the boat ramp' } },
+      }),
+    ).toMatch(/^5″ \(measured\), .*the boat ramp$/);
+  });
+
+  it('says part of the lake for a wider place with no name, never the whole of it', () => {
     // A bay this page has no name for is still only a part.
     expect(
       thicknessReadingLine({ method: 'estimated', supportable: true, where: { subAreaId: 'x' } }),
