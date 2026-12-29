@@ -236,6 +236,8 @@ export const requestDeletion = mutation({
       // a profile with nothing on it.
       profileVisibility: 'private',
     });
+    // Nor is anything left to draw zones for (D514).
+    await clearFailure(ctx, 'driveTimeZones', profile._id);
     await refreshPersonRow(ctx, profile._id);
 
     // The words come off now, not at finalize. Scheduled rather than inline because a prolific

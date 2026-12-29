@@ -1115,6 +1115,10 @@ export const FAILING_JOBS = [
   // B01-8i (People): a People row whose refresh threw in the drift repair (keyed by profile id, never
   // parked: the row is stamped and comes round again in a day; cleared when it refreshes).
   'peopleDrift',
+  // D514: a person's 30 and 60 minute drive-time zones that OpenRouteService didn't answer for (keyed
+  // by profile id, a class and never a place), tried again twice shortly, parked at the third, daily
+  // after that.
+  'driveTimeZones',
 ] as const;
 export type FailingJob = (typeof FAILING_JOBS)[number];
 

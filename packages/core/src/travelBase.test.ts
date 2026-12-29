@@ -2,7 +2,9 @@ import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import {
+  DRIVE_TIME_ZONES_COPY,
   driveOrigin,
+  driveTimeZones,
   isTravelBaseActive,
   isValidTravelBaseUntil,
   TRAVEL_BASE_MAX_MS,
@@ -134,5 +136,61 @@ describe('viewerDriveTime', () => {
         if (out.band30 !== undefined) expect(origin).toEqual(drawnFrom);
       }),
     );
+  });
+});
+
+describe('driveTimeZones', () => {
+  const bands = { band30: SQUARE, band60: SQUARE };
+  const here = { homeCoord: HOME, cachedIsochronesOrigin: HOME, outerRadiusMeters: 9 };
+
+  it('none without a home or a base; ready with both polygons drawn from here', () => {
+    expect(driveTimeZones({}, 0)).toBe('none');
+    expect(driveTimeZones({ ...here, cachedIsochrones: bands }, 0)).toBe('ready');
+    // From before the stamp: home's.
+    expect(driveTimeZones({ homeCoord: HOME, cachedIsochrones: bands }, 0)).toBe('ready');
+  });
+
+  it('missing once they were asked for from here and didn’t both come', () => {
+    expect(driveTimeZones(here, 0)).toBe('missing');
+    expect(driveTimeZones({ ...here, cachedIsochrones: { band30: SQUARE } }, 0)).toBe('missing');
+    expect(driveTimeZones({ homeCoord: HOME, outerRadiusMeters: 9 }, 0)).toBe('missing');
+  });
+
+  it('working while nothing has come back for today’s origin', () => {
+    expect(driveTimeZones({ homeCoord: HOME }, 0)).toBe('working');
+    const away = { ...here, cachedIsochrones: bands, travelBase: { coord: AWAY, until: 100 } };
+    expect(driveTimeZones(away, 50)).toBe('working');
+    expect(driveTimeZones(away, 100)).toBe('ready');
+  });
+
+  it('is never ready on polygons drawn from somewhere else', () => {
+    const coord = fc.constantFrom(HOME, AWAY, { lat: 0, lng: 0 });
+    fc.assert(
+      fc.property(instant, span, coord, coord, (now, offset, base, drawnFrom) => {
+        const profile = {
+          homeCoord: HOME,
+          travelBase: { coord: base, until: now + offset },
+          cachedIsochrones: bands,
+          cachedIsochronesOrigin: drawnFrom,
+          outerRadiusMeters: 9,
+        };
+        const same = JSON.stringify(driveOrigin(profile, now)) === JSON.stringify(drawnFrom);
+        expect(driveTimeZones(profile, now)).toBe(same ? 'ready' : 'working');
+      }),
+    );
+  });
+
+  it('the words name every alert a 30 or 60 minute reach decides, and claim nothing about ice', () => {
+    const { missingAlerts, ...rest } = DRIVE_TIME_ZONES_COPY;
+    for (const alert of [
+      'daily digest',
+      'great reports',
+      'thin ice',
+      'bounties',
+      'going through',
+    ]) {
+      expect(missingAlerts).toContain(alert);
+    }
+    expect([missingAlerts, ...Object.values(rest)].join(' ')).not.toMatch(/safe|skateable/i);
   });
 });

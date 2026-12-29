@@ -529,7 +529,16 @@ export const setHome = mutation({
     // A new home asks OpenRouteService for its bands (B07-2): the day's ceiling, then the person's
     // limit. Clearing one never asks, and is never refused: it is the private coordinate leaving.
     if (homeCoord !== undefined) await takeBaseChange(ctx, profile);
-    await ctx.db.patch(profile._id, { homeCoord });
+    // Zones from before the stamp (B03 §11) were drawn from the home being left, and say so from here
+    // on: unstamped, they'd read as the new home's until its own came, or for good if those didn't.
+    const unstamped =
+      profile.cachedIsochrones !== undefined && profile.cachedIsochronesOrigin === undefined;
+    const moved =
+      homeCoord?.lat !== profile.homeCoord?.lat || homeCoord?.lng !== profile.homeCoord?.lng;
+    await ctx.db.patch(profile._id, {
+      homeCoord,
+      ...(unstamped && moved ? { cachedIsochronesOrigin: profile.homeCoord } : {}),
+    });
     // A clear while a travel base is in force moves no origin: the bands stay the base's until it
     // ends (its own recompute), and redrawing them here would be an uncounted ORS call per tap.
     if (homeCoord !== undefined || !isTravelBaseActive(profile.travelBase, Date.now())) {

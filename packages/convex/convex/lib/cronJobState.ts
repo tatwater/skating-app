@@ -59,6 +59,7 @@ export const HEALTH_WORK_OF: Readonly<Record<FailingJob, string>> = {
   featureMembers: 'retry parked recurring work',
   geoMarks: 'retry parked body geometry',
   peopleDrift: 'repair people rows drift',
+  driveTimeZones: 'retry parked recurring work',
 };
 
 /**
@@ -238,7 +239,7 @@ export function addWork(a: CronWork, b: CronWork): CronWork {
  * **The work the named crons own**, by cron: every `jobFailures` job whose owner is among them (two
  * small ranges each, as {@link healthWorkOf} reads them), and the erasure's and the library's parked
  * work when theirs is. A cron with no work is absent ({@link workOf} reads it as {@link NO_WORK}).
- * Bounded: at most 44 `jobFailures` ranges and the Clerk reconcile's one point read, 7 erasure ranges
+ * Bounded: at most 56 `jobFailures` ranges and the Clerk reconcile's one point read, 7 erasure ranges
  * and 2 queue ranges, each at most {@link HEALTH_WORK_CAP} + 1 rows (the erasure's across its tables).
  */
 export async function cronWorkOf(

@@ -1,9 +1,18 @@
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
-import { meterOrs, ORS_PROVIDER } from './lib/apiMeter';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  ASK_GAP_MS,
+  DAILY_SPREAD_MS,
+  DAY_LINE,
+  LOST_RETRY_MS,
+  RETRY_WAITS_MS,
+  STOP_AFTER_FAILURES,
+} from './isochrones';
+import { apiCallDayMs, meterOrs, ORS_PROVIDER } from './lib/apiMeter';
+import { failingWorkOf } from './lib/cronJobState';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -29,7 +38,11 @@ const NOTIF_PREFS = {
 };
 
 /** Seed a profile with an optional private home coord; returns its id. */
-async function seedProfile(t: ReturnType<typeof convexTest>, home?: { lat: number; lng: number }) {
+async function seedProfile(
+  t: ReturnType<typeof convexTest>,
+  home?: { lat: number; lng: number },
+  over: Partial<Doc<'profiles'>> = {},
+): Promise<Id<'profiles'>> {
   return t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: 'clerk_a',
@@ -44,6 +57,7 @@ async function seedProfile(t: ReturnType<typeof convexTest>, home?: { lat: numbe
       role: 'member' as const,
       status: 'active' as const,
       createdAt: Date.now(),
+      ...over,
     }),
   );
 }
@@ -74,6 +88,7 @@ function orsResponse() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -83,6 +98,39 @@ const orsMeter = async (t: ReturnType<typeof convexTest>) =>
   (await t.run((ctx) => ctx.db.query('externalApiCalls').collect())).filter(
     (r) => r.provider === ORS_PROVIDER,
   );
+
+type T = ReturnType<typeof convexTest>;
+const HOME = { lat: 44, lng: -72 };
+const AWAY = { lat: 45, lng: -73 };
+const profileOf = (t: T, id: Id<'profiles'>) => t.run((ctx) => ctx.db.get(id));
+const failures = (t: T) => t.run((ctx) => ctx.db.query('jobFailures').collect());
+const recompute = (t: T, userId: Id<'profiles'>) =>
+  t.action(internal.isochrones.recompute, { userId });
+
+/** ORS answering `status`, with both bands when it is 200 and no `body` is given. */
+function stubOrs(status = 200, body: unknown = orsResponse()) {
+  vi.stubEnv('ORS_API_KEY', 'test-key');
+  const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+/** The recomputes waiting to run, soonest first. */
+const waiting = (t: T) =>
+  t.run(async (ctx) =>
+    (await ctx.db.system.query('_scheduled_functions').collect())
+      .filter((r) => r.name.includes('recompute') && r.state.kind === 'pending')
+      .sort((a, b) => a.scheduledTime - b.scheduledTime),
+  );
+
+/** Run the one recompute waiting, as the scheduler would call it. */
+async function runWaiting(t: T) {
+  const [job, ...more] = await waiting(t);
+  expect(more).toEqual([]);
+  if (job === undefined) throw new Error('nothing waiting');
+  await t.run((ctx) => ctx.scheduler.cancel(job._id));
+  await t.action(internal.isochrones.recompute, job.args[0]);
+}
 
 describe('isochrones.recompute', () => {
   test('stores ORS 30/60 bands + the crow-flies outer radius when a home is set', async () => {
@@ -182,19 +230,453 @@ describe('isochrones.recompute', () => {
   });
 });
 
+describe('a recompute that fails (D514)', () => {
+  test('is asked of the host HeiGIT moved to', async () => {
+    const t = convexTestWithGeo();
+    const fetchMock = stubOrs();
+    await recompute(t, await seedProfile(t, HOME));
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.heigit.org/openrouteservice/v2/isochrones/driving-car');
+    expect(init.headers).toMatchObject({ Authorization: 'test-key' });
+    expect(JSON.parse(String(init.body))).toEqual({
+      locations: [[HOME.lng, HOME.lat]],
+      range: [1800, 3600],
+      range_type: 'time',
+    });
+  });
+
+  test('is recorded by class, tried twice more, then parked where Health counts it', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(410);
+    const before = Date.now();
+    await recompute(t, userId);
+    const [first] = await failures(t);
+    expect(first).toMatchObject({
+      job: 'driveTimeZones',
+      key: userId,
+      attempts: 1,
+      errorClass: 'Http410',
+    });
+    // Ids, numbers and a class: nothing of where they live.
+    expect(JSON.stringify(first)).not.toContain('44');
+    const [soon] = await waiting(t);
+    expect((soon?.scheduledTime ?? 0) - before).toBeGreaterThanOrEqual(RETRY_WAITS_MS[0]);
+    expect(soon?.args[0]).toEqual({ userId, retryOf: first?._id });
+
+    const second = Date.now();
+    await runWaiting(t);
+    expect((await failures(t))[0]).toMatchObject({ _id: first?._id, attempts: 2 });
+    expect(((await waiting(t))[0]?.scheduledTime ?? 0) - second).toBeGreaterThanOrEqual(
+      RETRY_WAITS_MS[1],
+    );
+    expect(await t.run((ctx) => failingWorkOf(ctx, 'driveTimeZones'))).toMatchObject({
+      failing: 1,
+      parked: 0,
+    });
+
+    await runWaiting(t);
+    expect((await failures(t))[0]).toMatchObject({ attempts: 3, parkedAt: expect.any(Number) });
+    expect(await waiting(t)).toEqual([]);
+    expect(await t.run((ctx) => failingWorkOf(ctx, 'driveTimeZones'))).toMatchObject({
+      failing: 0,
+      parked: 1,
+    });
+  });
+
+  test('a retry that gets through clears the record', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    stubOrs();
+    await runWaiting(t);
+    expect(await failures(t)).toEqual([]);
+    expect(await waiting(t)).toEqual([]);
+    expect((await profileOf(t, userId))?.cachedIsochrones?.band60).toEqual(square(1));
+  });
+
+  test.each([
+    ['a spent quota', () => stubOrs(403), 'Http403'],
+    [
+      'one polygon',
+      () => stubOrs(200, { features: orsResponse().features.slice(0, 1) }),
+      'BandsMissing',
+    ],
+    ['no key', () => undefined, 'NoKey'],
+    [
+      'a dropped connection',
+      () => {
+        stubOrs();
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+      },
+      'TypeError',
+    ],
+    [
+      'no answer in time',
+      () => {
+        stubOrs();
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('late', 'TimeoutError')));
+      },
+      'TimedOut',
+    ],
+  ])('%s is a failure, by its class', async (_name, stub, errorClass) => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stub();
+    await recompute(t, userId);
+    expect(await failures(t)).toMatchObject([{ errorClass }]);
+    // The origin and the 90 band's radius are stored, so Settings reads "couldn't", not "not yet".
+    expect(await profileOf(t, userId)).toMatchObject({ cachedIsochronesOrigin: HOME });
+    expect((await profileOf(t, userId))?.outerRadiusMeters).toBeGreaterThan(100_000);
+  });
+
+  test('the polygon that did come is kept', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(200, { features: orsResponse().features.slice(1) });
+    await recompute(t, userId);
+    expect((await profileOf(t, userId))?.cachedIsochrones).toEqual({ band60: square(1) });
+  });
+
+  test('polygons Convex won’t store are a failure too', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    const ring = Array.from({ length: 8_200 }, (_, i) => [i / 10_000, 0]);
+    stubOrs(200, {
+      features: [1800, 3600].map((value) => ({
+        properties: { value },
+        geometry: { type: 'Polygon', coordinates: [ring] },
+      })),
+    });
+    await recompute(t, userId);
+    expect(await failures(t)).toMatchObject([{ key: userId, attempts: 1 }]);
+    expect((await profileOf(t, userId))?.cachedIsochrones).toBeUndefined();
+  });
+
+  test('keeps the zones already drawn from the same place', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs();
+    await recompute(t, userId);
+    stubOrs(503);
+    await recompute(t, userId);
+    expect(await profileOf(t, userId)).toMatchObject({
+      cachedIsochrones: { band30: square(0.5), band60: square(1) },
+      cachedIsochronesOrigin: HOME,
+    });
+    expect(await failures(t)).toHaveLength(1);
+  });
+
+  test('never keeps zones for a place since left, stamped or from before the stamp', async () => {
+    for (const stamp of [{ cachedIsochronesOrigin: HOME }, {}]) {
+      const t = convexTestWithGeo();
+      const userId = await seedProfile(t, HOME, {
+        cachedIsochrones: { band30: square(0.5), band60: square(1) },
+        outerRadiusMeters: 9,
+        ...stamp,
+      });
+      stubOrs(503);
+      await t
+        .withIdentity({ subject: 'clerk_a' })
+        .mutation(api.profiles.setHome, { homeCoord: AWAY });
+      // From the change on, the old polygons say whose they are, before any answer.
+      expect(await profileOf(t, userId)).toMatchObject({ cachedIsochronesOrigin: HOME });
+      await runWaiting(t);
+      const p = await profileOf(t, userId);
+      expect(p?.cachedIsochrones).toBeUndefined();
+      expect(p?.cachedIsochronesOrigin).toEqual(AWAY);
+    }
+  });
+
+  test('saving the same home again leaves unstamped zones its own', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME, {
+      cachedIsochrones: { band30: square(0.5), band60: square(1) },
+    });
+    stubOrs(503);
+    await t
+      .withIdentity({ subject: 'clerk_a' })
+      .mutation(api.profiles.setHome, { homeCoord: HOME });
+    await runWaiting(t);
+    expect((await profileOf(t, userId))?.cachedIsochrones?.band30).toEqual(square(0.5));
+  });
+
+  test('a new home counts from one again, and the old home’s retry finds nothing to do', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    await runWaiting(t);
+    const [old] = await failures(t);
+    expect(old?.attempts).toBe(2);
+    await t.run((ctx) => ctx.db.patch(userId, { homeCoord: AWAY }));
+    await recompute(t, userId);
+    expect(await failures(t)).toMatchObject([{ attempts: 1 }]);
+    const asked = stubOrs();
+    await t.action(internal.isochrones.recompute, { userId, retryOf: old?._id });
+    expect(asked).not.toHaveBeenCalled();
+    // One already past that check when the record went: its failure is dropped as well.
+    expect(
+      await t.mutation(internal.isochrones.storeBands, {
+        userId,
+        origin: AWAY,
+        computedAt: Date.now(),
+        failure: 'Http503',
+        retryOf: old?._id,
+      }),
+    ).toBe('moved');
+    expect(await failures(t)).toMatchObject([{ attempts: 1 }]);
+  });
+
+  test('a retry with the home gone, or the person, clears the record', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    await t.run((ctx) => ctx.db.patch(userId, { homeCoord: undefined }));
+    await runWaiting(t);
+    expect(await failures(t)).toEqual([]);
+
+    const gone = await seedProfile(t, HOME);
+    await recompute(t, gone);
+    await t.run((ctx) => ctx.db.delete(gone));
+    await runWaiting(t);
+    expect(await failures(t)).toEqual([]);
+  });
+
+  test('a retry holds itself to the day’s ceiling, and asks nothing past it', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('externalApiCalls').first();
+      if (row) await ctx.db.patch(row._id, { calls: 1_500 });
+    });
+    const asked = stubOrs();
+    await runWaiting(t);
+    expect(asked).not.toHaveBeenCalled();
+    expect(await failures(t)).toMatchObject([{ attempts: 2, errorClass: 'DayCeiling' }]);
+  });
+
+  test('asking to be deleted takes the record with the home', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    stubOrs(503);
+    await recompute(t, userId);
+    await t.withIdentity({ subject: 'clerk_a' }).mutation(api.accountDeletion.requestDeletion, {});
+    expect(await failures(t)).toEqual([]);
+  });
+});
+
+describe('the daily retry of drive-time zones', () => {
+  const daily = (t: T) => t.mutation(internal.recurringJobs.retryParkedDaily, {});
+  const park = (t: T, key: Id<'profiles'>, over: Partial<Doc<'jobFailures'>> = {}) =>
+    t.run((ctx) =>
+      ctx.db.insert('jobFailures', {
+        job: 'driveTimeZones',
+        key,
+        attempts: 3,
+        errorClass: 'Http410',
+        firstFailedAt: Date.now() - 1_000,
+        lastFailedAt: Date.now() - 1_000,
+        parkedAt: Date.now() - 1_000,
+        ...over,
+      }),
+    );
+
+  test('asks again for a parked one: through, it is cleared', async () => {
+    const t = convexTestWithGeo();
+    const userId = await seedProfile(t, HOME);
+    await park(t, userId);
+    stubOrs();
+    expect(await daily(t)).toEqual({ freed: 0, failed: 0, more: false });
+    // Once a run, and spread out: many parked by one outage don't all ask in the same minute.
+    const asked = await waiting(t);
+    expect(asked).toHaveLength(1);
+    expect((asked[0]?.scheduledTime ?? Infinity) - Date.now()).toBeLessThanOrEqual(DAILY_SPREAD_MS);
+    await runWaiting(t);
+    expect(await failures(t)).toEqual([]);
+    expect((await profileOf(t, userId))?.cachedIsochrones?.band30).toEqual(square(0.5));
+  });
+
+  test('failing again, it stays parked for tomorrow, with no try of its own', async () => {
+    const t = convexTestWithGeo();
+    await park(t, await seedProfile(t, HOME));
+    stubOrs(410);
+    await daily(t);
+    await runWaiting(t);
+    expect(await failures(t)).toMatchObject([
+      { attempts: 4, parkedAt: expect.any(Number), retriedAt: expect.any(Number) },
+    ]);
+    expect(await waiting(t)).toEqual([]);
+  });
+
+  test('takes over one whose own next try was lost, and leaves one still waiting', async () => {
+    const t = convexTestWithGeo();
+    const lost = await seedProfile(t, HOME);
+    const fresh = await seedProfile(t, HOME);
+    await park(t, lost, {
+      attempts: 1,
+      parkedAt: undefined,
+      lastFailedAt: Date.now() - LOST_RETRY_MS - 1_000,
+    });
+    await park(t, fresh, { attempts: 1, parkedAt: undefined });
+    await daily(t);
+    expect((await waiting(t)).map((r) => (r.args[0] as { userId: string }).userId)).toEqual([lost]);
+  });
+});
+
+describe('isochrones.recomputeMissing', () => {
+  const READY = {
+    cachedIsochrones: { band30: square(0.5), band60: square(1) },
+    cachedIsochronesOrigin: HOME,
+    outerRadiusMeters: 9,
+  };
+  /** As the failures from before they were recorded left a profile. */
+  const SILENT = { cachedIsochronesOrigin: HOME, outerRadiusMeters: 9, cachedIsochronesAt: 1 };
+
+  /** Drive the by-hand run and the pages it schedules, past its pauses, short of any retry. */
+  async function runAll(t: T, args: { pageSize?: number } = {}) {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let first: unknown;
+    const started = t.action(internal.isochrones.recomputeMissing, args).then((r) => {
+      first = r;
+    });
+    const last = () => log.mock.calls.at(-1)?.[0] as string | undefined;
+    // Not `finishInProgressScheduledFunctions` until it's over: a page's own pause is one of these timers.
+    for (let i = 0; i < 100 && last() === undefined; i++) {
+      await vi.advanceTimersByTimeAsync(ASK_GAP_MS / 4);
+    }
+    await started;
+    await t.finishInProgressScheduledFunctions();
+    const line = last();
+    log.mockRestore();
+    return { first, line };
+  }
+
+  test('asks for everyone with an origin and no zones, page by page, and no one else', async () => {
+    const t = convexTestWithGeo();
+    const silent = await seedProfile(t, HOME, SILENT);
+    const ready = await seedProfile(t, HOME, READY);
+    const homeless = await seedProfile(t);
+    // A travel base in force, its zones still home's.
+    const away = await seedProfile(t, HOME, {
+      ...READY,
+      travelBase: { coord: AWAY, until: Date.now() + 86_400_000 },
+    });
+    const never = await seedProfile(t, HOME);
+    const asked = stubOrs();
+    expect(await t.action(internal.isochrones.countMissing, { pageSize: 2 })).toEqual({
+      scanned: 5,
+      missing: 3,
+    });
+    expect(asked).not.toHaveBeenCalled();
+
+    const { first, line } = await runAll(t, { pageSize: 2 });
+    expect(first).toMatchObject({ scanned: 2, asked: 1, isDone: false });
+    expect(line).toContain('done — 5 profiles read, 3 asked for, 3 worked out, 0 failed');
+    expect(asked).toHaveBeenCalledTimes(3);
+    for (const id of [silent, away, never]) {
+      expect((await profileOf(t, id))?.cachedIsochrones?.band60).toEqual(square(1));
+    }
+    expect((await profileOf(t, away))?.cachedIsochronesOrigin).toEqual(AWAY);
+    expect((await profileOf(t, ready))?.cachedIsochronesAt).toBeUndefined();
+    expect((await profileOf(t, homeless))?.cachedIsochronesAt).toBeUndefined();
+    vi.useRealTimers();
+    // Again, it has no one to ask for.
+    expect(await t.action(internal.isochrones.countMissing, {})).toEqual({
+      scanned: 5,
+      missing: 0,
+    });
+    await t.action(internal.isochrones.recomputeMissing, {});
+    expect(asked).toHaveBeenCalledTimes(3);
+  });
+
+  test('waits between one person and the next', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < 2; i++) await seedProfile(t, HOME, SILENT);
+    const at: number[] = [];
+    stubOrs();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        at.push(Date.now());
+        return new Response(JSON.stringify(orsResponse()), { status: 200 });
+      }),
+    );
+    await runAll(t);
+    expect((at[1] ?? 0) - (at[0] ?? 0)).toBeGreaterThanOrEqual(ASK_GAP_MS);
+  });
+
+  test('stops at a spent quota, and after too many failures in a row, saying which', async () => {
+    for (const [status, stopped, asks] of [
+      [403, 'quotaSpent', 1],
+      [410, 'failing', STOP_AFTER_FAILURES],
+    ] as const) {
+      const t = convexTestWithGeo();
+      for (let i = 0; i < STOP_AFTER_FAILURES + 1; i++) await seedProfile(t, HOME, SILENT);
+      const asked = stubOrs(status);
+      const { first, line } = await runAll(t);
+      expect(first).toMatchObject({ stopped, asked: asks, failed: asks, isDone: false });
+      expect(line).toContain(`stopped (${stopped})`);
+      expect(asked).toHaveBeenCalledTimes(asks);
+      // Each is on the record, as any recompute's failure.
+      expect(await failures(t)).toHaveLength(asks);
+      vi.useRealTimers();
+    }
+  });
+
+  test('a success between failures starts that count again', async () => {
+    const t = convexTestWithGeo();
+    for (let i = 0; i < 5; i++) await seedProfile(t, HOME, SILENT);
+    stubOrs();
+    let n = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        ++n === 3
+          ? new Response(JSON.stringify(orsResponse()), { status: 200 })
+          : new Response('no', { status: 503 }),
+      ),
+    );
+    const { first } = await runAll(t);
+    expect(first).toMatchObject({ asked: 5, ready: 1, failed: 4, failedInARow: 2, isDone: true });
+  });
+
+  test('stops at its line for the day, whoever did the asking', async () => {
+    const t = convexTestWithGeo();
+    await seedProfile(t, HOME, SILENT);
+    await t.run((ctx) =>
+      ctx.db.insert('externalApiCalls', {
+        provider: ORS_PROVIDER,
+        dayMs: apiCallDayMs(Date.now()),
+        calls: DAY_LINE,
+        weightedCalls: DAY_LINE,
+        updatedAt: Date.now(),
+      }),
+    );
+    const asked = stubOrs();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await t.action(internal.isochrones.recomputeMissing, {})).toMatchObject({
+      stopped: 'dayLine',
+      asked: 0,
+    });
+    expect(asked).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
 describe('isochrones.getOriginForIsochrones', () => {
   test('returns the home coord, or null when unset', async () => {
     const t = convexTestWithGeo();
-    const withHome = (await seedProfile(t, { lat: 44, lng: -72 })) as Id<'profiles'>;
-    const withoutHome = (await seedProfile(t)) as Id<'profiles'>;
-    expect(await t.query(internal.isochrones.getOriginForIsochrones, { userId: withHome })).toEqual(
-      {
-        lat: 44,
-        lng: -72,
-      },
-    );
-    expect(
-      await t.query(internal.isochrones.getOriginForIsochrones, { userId: withoutHome }),
-    ).toBeNull();
+    const withHome = await seedProfile(t, HOME);
+    const withoutHome = await seedProfile(t);
+    const originOf = (userId: Id<'profiles'>) =>
+      t.query(internal.isochrones.getOriginForIsochrones, { userId });
+    expect(await originOf(withHome)).toEqual({ origin: HOME, stands: true });
+    expect(await originOf(withoutHome)).toEqual({ origin: null, stands: true });
   });
 });

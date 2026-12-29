@@ -16,7 +16,7 @@
  * **What each read costs** (the founder's cost rule, D358; measured on a throwaway backend, see the
  * phase doc): `summary` — 53 heartbeat point reads, a last run unless the last tick failed, the four
  * weather chains' newest runs (≤ 24 each, as `cronRuns.openRun` scans), and the work counts
- * (`lib/cronJobState`'s `cronWorkOf`: ≤ 55 small ranges, each ≤ 21 rows), and with `corpus: true` three
+ * (`lib/cronJobState`'s `cronWorkOf`: ≤ 66 small ranges, each ≤ 21 rows), and with `corpus: true` three
  * `importRuns` rows (the newest corpus, enrichment and summer aerial runs), a campaign's passes (≤ 20
  * each), the newest summer aerial build's rows (one `by_campaign` range, ≤ 50: `aerialTail`), and the
  * newest campaign row with its passes as its page reads them (`owedViewOf`: ≤ 1 + 20 + 50 rows, three
@@ -707,9 +707,9 @@ export type ParkedSource =
 /**
  * **The work each of Health's six relieves** — what *nothing parked* reads at press time, `null` for
  * the rollup (it relieves none). From the retries' own walks: the daily recurring retry walks the
- * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill and the Bodies library's queue
- * when parked, and the rollover's bodies and the Corpus tasks' repair whether parked or failing
- * (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
+ * prompts, the cards, the Inbox's backfill, the Corpus tasks' backfill, the Bodies library's queue, the
+ * known features' member jobs and people's drive-time zones when parked, and the rollover's bodies and
+ * the Corpus tasks' repair whether parked or failing (`recurringJobs`' `retryOne`); the erasure retry its parked content and photo settlements; the
  * geometry retry its parked bodies and its parked mark walks; the others their `jobFailures` mirror.
  */
 export const HEALTH_RUN_PARKED: Readonly<
@@ -723,6 +723,9 @@ export const HEALTH_RUN_PARKED: Readonly<
     { failing: 'corpusTaskBackfill' },
     { failing: 'corpusTaskRepair', any: true },
     { queue: 'bodyLibraryQueue' },
+    // The two counted on the retry's own row, which it walks as well.
+    { failing: 'featureMembers' },
+    { failing: 'driveTimeZones' },
   ],
   'retry parked erasure work': [{ erasure: 'content' }, { erasure: 'settlements' }],
   'retry parked notifications': [{ failing: 'notifications' }],
