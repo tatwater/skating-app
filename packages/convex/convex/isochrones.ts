@@ -90,7 +90,10 @@ const retryOfValidator = v.object({ id: v.id('jobFailures'), failedAt: v.number(
 
 /** What {@link beginRecompute} answers. */
 type Begun = {
-  /** False when the failure a retry was for has been tried since, or is gone: nothing to do. */
+  /**
+   * False when there is nothing to do: the failure a retry was for has been tried since, or is gone, or
+   * the recovery run came to someone who has their zones by now.
+   */
   stands: boolean;
   /** Where to draw from now: the travel base while it's in force, else home; `null` with neither. */
   origin: { lat: number; lng: number } | null;
@@ -107,6 +110,8 @@ type Begun = {
  * - `send` is false when there is no key to send it with: nothing is counted.
  * - A retry gives the failure it is for as it saw it. A row that has moved on since was
  *   tried by something else (the daily retry run twice, say), and isn't asked for twice.
+ * - The recovery run asks `onlyIfMissing`: the page it found someone on may be minutes old, and one
+ *   whose zones came since isn't asked for again, nor put on record if that would have failed.
  * - The person's failure row, if there is one, is stamped as tried now, which puts it at the back of
  *   the daily retry's queue even if this action is killed before it can say how it went.
  */
@@ -116,13 +121,14 @@ export const beginRecompute = internalMutation({
     asker: v.union(v.literal('person'), v.literal('retry'), v.literal('dailyRetry')),
     send: v.boolean(),
     retryOf: v.optional(retryOfValidator),
+    onlyIfMissing: v.optional(v.boolean()),
   },
   returns: v.object({
     stands: v.boolean(),
     origin: v.union(latLng, v.null()),
     refusal: v.union(v.literal('quotaSpent'), v.literal('dayLine'), v.null()),
   }),
-  handler: async (ctx, { userId, asker, send, retryOf }): Promise<Begun> => {
+  handler: async (ctx, { userId, asker, send, retryOf, onlyIfMissing }): Promise<Begun> => {
     const now = Date.now();
     if (
       retryOf !== undefined &&
@@ -131,6 +137,9 @@ export const beginRecompute = internalMutation({
       return { stands: false, origin: null, refusal: null };
     }
     const profile = await ctx.db.get(userId);
+    if (onlyIfMissing === true && (profile === null || !lacksZones(profile, now))) {
+      return { stands: false, origin: null, refusal: null };
+    }
     const origin = (profile && driveOrigin(profile, now)) ?? null;
     if (origin === null || !send) return { stands: true, origin, refusal: null };
     const spent = await isochronesSpent(ctx, now);
@@ -304,18 +313,25 @@ async function fetchOrsBands(
   }
 }
 
-/** One recompute's outcome: {@link storeBands}', with the class of a failure. */
-type Recomputed = { outcome: Stored; failure?: string };
+/**
+ * One recompute's outcome: {@link storeBands}', with the class of a failure; `notNeeded` when
+ * {@link beginRecompute} found nothing to do.
+ */
+type Recomputed = { outcome: Stored | 'notNeeded'; failure?: string };
 
-/** Which retry a recompute is, if it is one. */
-type Retry = { retryOf?: Infer<typeof retryOfValidator>; byDailyRetry?: boolean };
+/** Which retry a recompute is, if it is one, and whether it is only for someone still without zones. */
+type Retry = {
+  retryOf?: Infer<typeof retryOfValidator>;
+  byDailyRetry?: boolean;
+  onlyIfMissing?: boolean;
+};
 
 /** {@link recompute}'s body, which {@link recomputeMissing} runs for one person after another. */
 async function recomputeOne(
   ctx: ActionCtx,
   userId: Id<'profiles'>,
   asker: IsochroneAsker,
-  { retryOf, byDailyRetry }: Retry = {},
+  { retryOf, byDailyRetry, onlyIfMissing }: Retry = {},
 ): Promise<Recomputed> {
   const apiKey = process.env.ORS_API_KEY;
   const { stands, origin, refusal }: Begun = await ctx.runMutation(
@@ -325,9 +341,10 @@ async function recomputeOne(
       asker,
       send: Boolean(apiKey),
       ...(retryOf !== undefined ? { retryOf } : {}),
+      ...(onlyIfMissing !== undefined ? { onlyIfMissing } : {}),
     },
   );
-  if (!stands) return { outcome: 'moved' };
+  if (!stands) return { outcome: 'notNeeded' };
   const computedAt = Date.now();
   if (!origin) {
     const outcome: Stored = await ctx.runMutation(internal.isochrones.storeBands, {
@@ -580,13 +597,16 @@ export const recomputeMissing = internalAction({
       if (run.asked > 0) {
         await new Promise((resolve) => setTimeout(resolve, ISOCHRONES.recoveryGapMs));
       }
-      const { outcome, failure } = await recomputeOne(ctx, userId, 'retry');
+      const { outcome, failure } = await recomputeOne(ctx, userId, 'retry', {
+        onlyIfMissing: true,
+      });
       if (isHeld(failure)) {
         stopped = failure === HELD.quotaSpent ? 'quotaSpent' : 'dayLine';
         break;
       }
-      run.asked++;
       reached++;
+      if (outcome === 'notNeeded') continue;
+      run.asked++;
       if (outcome === 'ready') run.ready++;
       if (failure === undefined) {
         run.failedInARow = 0;
