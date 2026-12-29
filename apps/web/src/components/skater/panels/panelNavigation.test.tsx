@@ -22,6 +22,7 @@ import {
   panelSourceOf,
   panelTriggerKey,
   panelTriggerProps,
+  pinLinkState,
   resolvePanelSource,
   restoreFocus,
   useClosePanel,
@@ -80,6 +81,44 @@ describe('the door a card came through', () => {
     });
   });
 
+  it('a pin on a lake’s page names the lake and its bay, one step back', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    const pin = pinLinkState({ pathname: '/water/w1', state: { key: 'k' } }, bay);
+    expect(panelSourceOf(pin)).toBe('map');
+    expect(panelLakeOf(pin)).toEqual(bay);
+    expect(pin).toMatchObject({ panelSteps: 1 });
+    // The map's focus can name a hazard too; the way back doesn't.
+    const focus = { bodyId: 'w1', hazardId: 'h1' };
+    expect(pinLinkState({ pathname: '/water/w1', state: null }, focus)).toEqual({
+      panelSource: 'map',
+      panelLake: { bodyId: 'w1' },
+      panelSteps: 1,
+    });
+  });
+
+  it('a pin pressed over a card that knows its lake’s page is a step further from it', () => {
+    const bay = { bodyId: 'w1', subAreaId: 's1' };
+    const over = (state: unknown) => pinLinkState({ pathname: '/report/r1', state }, null);
+    const first = over(panelLinkState('water_body', bay));
+    expect(first).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 2 });
+    expect(over(first)).toEqual({ panelSource: 'map', panelLake: bay, panelSteps: 3 });
+  });
+
+  it('a pin pressed anywhere else says only that it was a pin', () => {
+    const plain = panelLinkState('map');
+    const focus = { bodyId: 'w1' };
+    expect(pinLinkState({ pathname: '/', state: {} }, null)).toEqual(plain);
+    expect(pinLinkState({ pathname: '/water/w1', state: {} }, null)).toEqual(plain);
+    // Over a card from a notification: its lake is on the map, but its page isn't behind it.
+    const card = { pathname: '/hazard/h1', state: panelLinkState('notification') };
+    expect(pinLinkState(card, focus)).toEqual(plain);
+    // Steps nobody could have taken are no steps.
+    for (const panelSteps of [0, -1, 1.5, '1', undefined]) {
+      const state = { ...panelLinkState('map', focus), panelSteps };
+      expect(pinLinkState({ pathname: '/hazard/h1', state }, focus)).toEqual(plain);
+    }
+  });
+
   it('counts a card with no door and no history as deep-linked, and an unnamed in-app door as nothing', () => {
     expect(resolvePanelSource(undefined, false)).toBe('deep_link');
     expect(resolvePanelSource({}, true)).toBeNull();
@@ -104,6 +143,17 @@ describe('useClosePanel', () => {
     expect(panelFakes.back).toHaveBeenCalledOnce();
     expect(panelFakes.navigate).not.toHaveBeenCalled();
   });
+
+  it.each([1, 3])(
+    'steps back %i to the lake’s page from a pin pressed that far from it',
+    (steps) => {
+      panelFakes.canGoBack = true;
+      panelFakes.state = { ...panelLinkState('map', lake), panelSteps: steps };
+      renderHook(() => useClosePanel(lake, lake)).result.current();
+      expect(panelFakes.back).toHaveBeenCalledExactlyOnceWith(-steps);
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
+    },
+  );
 
   it('steps back once: a second Esc doesn’t step past the lake, before the step lands or after', () => {
     vi.useFakeTimers();
@@ -141,7 +191,7 @@ describe('useClosePanel', () => {
     panelFakes.state = panelLinkState('water_body');
     renderHook(() => useClosePanel(undefined, bay)).result.current();
     expect(panelFakes.back).toHaveBeenCalledOnce();
-    // From a pin on the lake's map: no step the bar can promise, but the same page.
+    // From a pin over a card with no lake's page behind it: no step to take, but the same lake.
     panelFakes.state = panelLinkState('map');
     renderHook(() => useClosePanel(undefined, bay)).result.current();
     expect(panelFakes.navigate).toHaveBeenLastCalledWith({

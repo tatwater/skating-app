@@ -195,7 +195,16 @@ const theme = { resolvedTheme: 'dark' as 'dark' | 'light' };
 vi.mock('@/components/theme-provider', () => ({ useTheme: () => theme }));
 
 const navigate = vi.fn();
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
+/** Where the router is: Explore, unless a test says. */
+const router = vi.hoisted(() => ({
+  latestLocation: { pathname: '/', state: {} as Record<string, unknown> },
+  /** The page that's drawn, which a navigation is a beat ahead of. */
+  state: { resolvedLocation: { pathname: '/' } },
+}));
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => navigate,
+  useRouter: () => router,
+}));
 
 const toast = vi.fn();
 vi.mock('@/components/kit/toast', () => ({ toast: (o: unknown) => toast(o) }));
@@ -779,6 +788,46 @@ describe('data into the map', () => {
       params: { id: 'h1' },
       state: { panelSource: 'map' },
     });
+  });
+
+  it('a pin on a lake’s page tells its card the way back there, bay and all', async () => {
+    router.latestLocation = { pathname: '/water/mascoma', state: {} };
+    router.state.resolvedLocation = { pathname: '/water/mascoma' };
+    onTestFinished(() => {
+      router.latestLocation = { pathname: '/', state: {} };
+      router.state.resolvedLocation = { pathname: '/' };
+    });
+    const lake = { bodyId: 'mascoma', subAreaId: 'bay1' };
+    await mount(lakeMapSpec('mascoma', 'bay1'));
+    const pin = () => screen.getByRole('button', { name: /Hazard: Open water/ });
+    fireEvent.click(pin());
+    const state = { panelSource: 'map', panelLake: lake, panelSteps: 1 };
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state,
+    });
+    // Pressed over another card, it's a page further.
+    router.latestLocation = { pathname: '/hazard/h2', state };
+    fireEvent.click(pin());
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state: { ...state, panelSteps: 2 },
+    });
+    // On the way to another lake, whose page isn't drawn: the map's focus is still on this one.
+    router.latestLocation = { pathname: '/water/crystal', state: {} };
+    fireEvent.click(pin());
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: '/hazard/$id',
+      params: { id: 'h1' },
+      state: { panelSource: 'map' },
+    });
+    // Its own card is up: pressing it again opens nothing.
+    navigate.mockClear();
+    router.latestLocation = { pathname: '/hazard/h1', state };
+    fireEvent.click(pin());
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D488)', async () => {

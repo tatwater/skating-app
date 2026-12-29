@@ -49,6 +49,7 @@ function fill(to: string, params?: Record<string, string>): string {
 const router = {
   history: {
     back: () => panelFakes.back(),
+    go: (steps: number) => panelFakes.back(steps),
     push: (...args: unknown[]) => fakes.push(...(args as [string])),
   },
 };
