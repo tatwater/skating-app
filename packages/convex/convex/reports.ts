@@ -892,6 +892,7 @@ export const update = mutation({
         authorId: profile._id,
         reportId: args.reportId,
         now,
+        seenAt: n.skateEndTime,
         budget: HAZARD_MAX_PER_REPORT - hazardIds.length,
       });
       if (derived.length > 0) {

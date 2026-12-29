@@ -39,7 +39,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { startAndSchedule } from './groupShares';
-import { HAZARD_MAX_PER_REPORT, isBundleableHazard } from './hazards';
+import { assertSeenAt, HAZARD_MAX_PER_REPORT, isBundleableHazard } from './hazards';
 import { assertCanPostHazards, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -158,6 +158,8 @@ export const fileSightingPins = mutation({
   args: {
     waterBodyId: v.id('waterBodies'),
     idempotencyKey: v.string(),
+    /** When they got off the ice, which dates the pins; an app that predates it sends none. */
+    skateEndTime: v.optional(v.number()),
     observedFrom: reportContent.observedFrom,
     sightings: v.array(chipInput(SIGHTINGS)),
     coveredBy: v.optional(v.array(v.id('hazards'))),
@@ -218,6 +220,7 @@ export const fileSightingPins = mutation({
       throw new ConvexError('Users under 18 cannot post hazards');
     }
     assertCanPostHazards(profile);
+    assertSeenAt(args.skateEndTime, now);
     const body = await resolveSurvivor(ctx, args.waterBodyId);
     if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
@@ -232,6 +235,7 @@ export const fileSightingPins = mutation({
       drawn,
       authorId: profile._id,
       now,
+      ...(args.skateEndTime !== undefined ? { seenAt: args.skateEndTime } : {}),
       budget: HAZARD_MAX_PER_REPORT - coveredBy.length - filedBefore,
       // The lake is held: it wakes once, and its card is recomputed once, below.
       inPost: true,

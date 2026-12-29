@@ -682,6 +682,8 @@ export async function createReportRow(
       {
         ...hazard,
         waterBodyId: body._id,
+        // Seen that day, whenever the Report is written.
+        seenAt: n.skateEndTime,
         ...(marked !== undefined && wentThroughAt !== undefined ? { wentThroughAt } : {}),
       },
       profile._id,
@@ -723,6 +725,7 @@ export async function createReportRow(
           authorId: profile._id,
           reportId,
           now,
+          seenAt: n.skateEndTime,
           budget: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0) - attachHazardIds.length,
           inPost: true,
           // A pin this Report's sighting already has — filed on its own when an earlier send failed

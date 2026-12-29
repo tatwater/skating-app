@@ -525,6 +525,47 @@ describe('reports.create', () => {
       expect(report?.hazardIdsCreated?.length).toBeGreaterThan(0);
     });
 
+    test('a pin is dated by the day it was seen, not the day the report was written, an edit’s too', async () => {
+      const t = convexTestWithGeo();
+      const { id } = await seedBody(t);
+      const asUser = await seedUser(t, 'clerk_a');
+      const now = Date.now();
+      const base = {
+        ...OBSERVED,
+        skateEndTime: now - 5 * 86_400_000,
+        observedFrom: 'on_ice' as const,
+      };
+      const south = { type: 'open' as const, where: { sector: 'S' as const } };
+      const reportId = await asUser.mutation(api.reports.create, {
+        ...base,
+        waterBodyId: id,
+        sightings: [south],
+      });
+      const [pin] = await hazardsOf(t);
+      expect(pin).toMatchObject({
+        firstReportedAt: base.skateEndTime,
+        lastConfirmedAt: base.skateEndTime,
+      });
+      // When it was posted is still its own fact, and it's on the map: faded, never gone.
+      expect(pin?.createdAt).toBeGreaterThanOrEqual(now);
+      const view = await asUser.query(api.hazards.get, { hazardId: pin?._id as Id<'hazards'> });
+      expect(view).toMatchObject({ status: 'active' });
+      expect(view?.freshness).not.toBe('fresh');
+      // An edit is never held to the week, so neither is what it adds.
+      const skateEndTime = now - 20 * 86_400_000;
+      await asUser.mutation(api.reports.update, {
+        ...base,
+        skateEndTime,
+        reportId,
+        sightings: [south, { type: 'skim', where: { sector: 'N' } }],
+      });
+      const added = (await hazardsOf(t)).find((h) => h.type === 'thin_ice');
+      expect(added).toMatchObject({
+        firstReportedAt: skateEndTime,
+        lastConfirmedAt: skateEndTime,
+      });
+    });
+
     test('an edit pins only the sightings it adds, never the ones it kept', async () => {
       const t = convexTestWithGeo();
       const { id } = await seedBody(t);

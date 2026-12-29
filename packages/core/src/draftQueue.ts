@@ -863,6 +863,8 @@ export interface PostFlushEffects {
   fileSightingPins?(input: {
     waterBodyId: string;
     idempotencyKey: string;
+    /** When they were seen: the pins are dated by it. */
+    skateEndTime?: number;
     observedFrom?: ReportInput['observedFrom'];
     sightings: NonNullable<ReportInput['sightings']>;
     coveredBy: string[];
@@ -1025,6 +1027,7 @@ export async function flushPost(
         const filed = await effects.fileSightingPins({
           waterBodyId: original.waterBodyId,
           idempotencyKey: original.idempotencyKey,
+          ...(input !== null ? { skateEndTime: input.skateEndTime } : {}),
           ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
           sightings: input?.sightings ?? [],
           coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),

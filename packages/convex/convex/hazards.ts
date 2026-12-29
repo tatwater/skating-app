@@ -195,6 +195,18 @@ export function toShape(args: {
 }
 
 /**
+ * A person's own answer to when they saw a hazard, held to the window a report's end time is
+ * (`freshnessRefusal`) and refused in words. For what a client sends: a Report's own end time is held to
+ * it by the Report's rules, and an edit's may be older.
+ */
+export function assertSeenAt(seenAt: number | undefined, now: number): void {
+  const refusal = seenAt === undefined ? null : freshnessRefusal(seenAt, now);
+  if (refusal !== null) {
+    throw new ConvexError(refusal === 'too_old' ? STALE_HAZARD_MESSAGE : FUTURE_HAZARD_MESSAGE);
+  }
+}
+
+/**
  * Insert a hazard. Shared by the public `create` mutation and `reports.create`'s in-report path, so
  * both produce byte-identical rows — an in-report hazard is not a second-class hazard.
  */
@@ -212,6 +224,7 @@ export async function insertHazard(
     wentThroughAt?: number;
     idempotencyKey?: string;
     capturedAt?: number;
+    /** Taken as it is, never past now: what a client sends is asked first (`assertSeenAt`). */
     seenAt?: number;
     dismissedDuplicateOf?: Id<'hazards'>;
   },
@@ -249,10 +262,6 @@ export async function insertHazard(
   const footprint = hazardFootprint(shape);
   const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
-  const refusal = args.seenAt === undefined ? null : freshnessRefusal(args.seenAt, now);
-  if (refusal !== null) {
-    throw new ConvexError(refusal === 'too_old' ? STALE_HAZARD_MESSAGE : FUTURE_HAZARD_MESSAGE);
-  }
   // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
   // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
   // still stamped inside the skate window for the D55 auto-bundle.
@@ -346,6 +355,7 @@ export const create = mutation({
     }
     // Granular posting permission (D57): a moderator can restrict hazard posting alone (finer than a ban).
     assertCanPostHazards(profile);
+    assertSeenAt(args.seenAt, now);
     const hazardId = await insertHazard(ctx, args, profile._id, now);
     // Auto-merge runs here, in the same mutation (D80, layer 4). Any later and there is a window in
     // which the map shows two pins for one ridge, which is the state it exists to remove. Returns the

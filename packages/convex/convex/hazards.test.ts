@@ -1731,6 +1731,22 @@ describe('hazards.listForBody — cluster consensus', () => {
  * can put both pins back.
  */
 describe('hazards auto-merge', () => {
+  // The earlier sighting survives a merge, so the pin that stays can be the one last seen longer ago.
+  test('one seen days ago, folded with a newer pin of the same spot, fades from the newer look', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    const seenAt = Date.now() - 5 * 24 * 60 * 60 * 1000;
+    const survivor = await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { seenAt }));
+    const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => h._id)).toEqual([survivor]);
+    expect(listed[0]).toMatchObject({ firstReportedAt: seenAt, freshness: 'fresh' });
+    const one = await alex.as.query(api.hazards.get, { hazardId: survivor });
+    expect(one?.freshness).toBe('fresh');
+  });
+
   const eastOf = (meters: number) => ({
     type: 'Point' as const,
     coordinates: [0.5 + meters / 111_320, 0.5],
