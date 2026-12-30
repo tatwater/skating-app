@@ -1456,6 +1456,38 @@ you're standing) and D536 (short stretches of shore, and crossings). Beside thos
 another, a second finger down in the middle of a drag, a long stretch of shore dragged by its end (each step works
 the band out again), and *Your location* on the ice.
 
+### 8.18 A posted hazard can be moved, and a crossing goes with its ridge
+
+§8.16 left two things: a drawing couldn't be changed once it was posted, and a crossing was left standing when its
+ridge came down. One PR, backend and web. Two optional fields on `hazards` (`crossesHazardId`, `reshapedAt`) and an
+index of its own (`by_crosses`, only ever read by exact values); `contentRevisions` takes a third kind of row. **The
+backend goes first:** the web asks queries it doesn't have yet.
+
+| | Before | Now |
+| --- | --- | --- |
+| **A hazard in the wrong place** | take it back, mark it again | *Move or redraw it* on its page, for a day, until anyone else has had a say (D543) |
+| **Its age** | starts again with the new mark | stays (D544) |
+| **What a moderator sees** | one mark withdrawn, another posted | *Edit history*: when, from where to where, how far (D545) |
+| **A ridge taken back, hidden or healed** | its crossing stays up | its crossing leaves the map with it (D546) |
+| **A ridge moved** | — | its author's crossings go along, or come off where it left them (D547) |
+
+**One editor.** What *Report a hazard* knew about drawing on a lake came out of it (`usePlacing`, `HazardMapSheet`), and
+both forms use it. Changing one that's up keeps its own draft, so it can't take the place of a hazard half drawn.
+
+**What the build found.**
+- A stretch of shore is stored as an area of up to hundreds of points. Past sixty, their handles are on top of each
+  other, so one like that is moved whole or drawn again; and an area in two pieces, or with a hole, is only drawn again,
+  with its old mark left on the map to go by.
+- A hazard drawn as one with a neighbor's, though never folded into it, counts as joined: moving it would have lowered
+  how many people that mark says saw it.
+- A crossing past its time comes back when somebody says they got across, so one goes along with its ridge even then.
+- The lake's list puts old marks behind a button, and would have hidden a ridge while showing its crossing.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at dragging a posted ridge from its
+page, a stretch of shore opened again, Back out of a half-made change, and a ridge moved with a crossing on it.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

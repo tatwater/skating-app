@@ -440,10 +440,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **sightings of a part of a lake stored before it** keep the old
   wedge on the map, beside new ones cut from the lake's shape. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **a crossing isn't tied to its ridge**. It stands on it on the map, and
-  taking the ridge down leaves it. Tying them needs a field on the hazard. *Not yet planned.*
+  taking the ridge down leaves it. Tying them needs a field on the hazard. *Built 2026-12-30 on the web (D546).*
 - **2026-12-30 · found by** the same build — **a posted hazard can't be redrawn**. The editor changes a drawing until
   it's posted; after that its author can only take it back and mark it again. §3.1's *Move* could open the same
-  editor. *Not yet planned.*
+  editor. *Built 2026-12-30 on the web (D543, B03 §8.18): moving and reshaping, not changing the kind.*
+- **2026-12-30 · found by** the build of B03 §8.18 — **the phone app** can't move or redraw a posted hazard, and a
+  crossing posted from it isn't tied to its ridge, so it stays up when the ridge comes down. *Not yet planned.*
 
 ---
 
@@ -611,6 +613,10 @@ deletion section gains the same statement; the lawyer's read is the L3 row in th
 ## §3 — Server gaps
 
 ### §3.1 — Amend a hazard: move it, change its type
+
+> **2026-12-30:** moving and reshaping are built on the web, by a tighter rule than this one (`hazardReshape`, D543 to
+> D545): any answer closes it, and so does a day. Changing the type, §3.5's line for other skaters and the phone are
+> still this phase's.
 
 One mutation, `hazards.amend({ hazardId, type?, shape? })` (shape = `geometryKind`, `geometry`,
 `radiusMeters?`, `bufferMeters?`, the create's own validators), at least one of the two. Online only.
