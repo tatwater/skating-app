@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { type LatLng, pointInPolygon } from './geometry';
+import { distanceToPolygonMeters, haversineMeters, type LatLng, pointInPolygon } from './geometry';
 import {
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_MAX_VERTICES,
@@ -13,6 +13,7 @@ import {
   deriveShoreBand,
   offersShoreBand,
   SHORE_BAND_MAX_TAP_DISTANCE_M,
+  SHORE_BAND_MIN_LENGTH_M,
   SHORE_BAND_TYPES,
   shoreBandRefusalText,
 } from './shoreBand';
@@ -134,7 +135,7 @@ describe('deriveShoreBand', () => {
     ).toBe(true);
   });
 
-  it('refuses two taps that resolve to the same shoreline vertex', () => {
+  it('refuses two ends at the same spot on the shore', () => {
     const p = ringPoint(OUTER, 4);
     expect(deriveShoreBand(SIMPLE_LAKE, p, p, { halfWidthMeters: 10 })).toEqual({
       ok: false,
@@ -270,32 +271,61 @@ describe('the warned footprint vs the selected half-width (D67)', () => {
  * The refusal a skater is most likely to hit, and the two escapes its copy has to name.
  *
  * Decision 4's "go the other way" exists for the small pond where the band you mean is most of the
- * perimeter — which is the same case where a default-width band closes on itself and gets refused. So
- * the wording matters: "try a shorter section" alone sends someone away from what they meant, when
- * narrowing keeps the two ends they picked.
+ * perimeter. Two ends short of meeting no longer close the ring by themselves (each stops where it was
+ * marked), but a shore that nearly touches itself still does: a pond with a neck narrower than the
+ * band is wide. So the wording matters: narrowing keeps the two ends they picked.
  */
 describe('a band that closes on itself (the near-full-perimeter case)', () => {
   // ~100 m radius, so the perimeter is ~630 m — a real pond, not a pathological one.
   const POND_RING = circleRing(40, 0.0009);
   const POND: Polygon = { type: 'Polygon', coordinates: [POND_RING] };
-  /** Two ends ~31 m apart the short way round, so "the other way" is ~600 m of the perimeter. */
-  const ENDS = [ringPoint(POND_RING, 0), ringPoint(POND_RING, 38)] as const;
 
-  it('refuses at the default half-width, and is rescued by narrowing rather than re-picking', () => {
-    const wide = deriveShoreBand(POND, ENDS[0], ENDS[1], {
-      halfWidthMeters: 25, // SHORE_BAND_DEFAULT_HALF_WIDTH_M
+  it('goes nearly all the way round a pond, and stops at both ends', () => {
+    // Ends ~31 m apart the short way round. Round ends sealed that gap at this width.
+    const around = deriveShoreBand(POND, ringPoint(POND_RING, 0), ringPoint(POND_RING, 38), {
+      halfWidthMeters: 25,
       theOtherWay: true,
     });
-    expect(wide.ok).toBe(false);
-    if (wide.ok) return;
-    expect(wide.reason).toBe('unusable_band');
+    expect(around.ok).toBe(true);
+    if (!around.ok) return;
+    expect(isValidHazardShape(polygonShape(around.band.vertices, 25))).toBe(true);
+  });
+
+  it('refuses one that seals a neck, and is rescued by narrowing rather than re-picking', () => {
+    const cos = Math.cos((CENTER.lat * Math.PI) / 180);
+    const at = (x: number, y: number): Position => [
+      CENTER.lng + x / 111_320 / cos,
+      CENTER.lat + y / 111_320,
+    ];
+    // Two basins, 200 m each, joined by a neck 40 m wide.
+    const corners: [number, number][] = [
+      [0, 0],
+      [200, 0],
+      [200, 200],
+      [120, 200],
+      [120, 260],
+      [200, 260],
+      [200, 460],
+      [0, 460],
+      [0, 260],
+      [80, 260],
+      [80, 200],
+      [0, 200],
+      [0, 0],
+    ];
+    const pond: Polygon = { type: 'Polygon', coordinates: [corners.map(([x, y]) => at(x, y))] };
+    const [ax, ay] = at(20, 460) as [number, number];
+    const [bx, by] = at(180, 460) as [number, number];
+    const ends = [
+      { lng: ax, lat: ay },
+      { lng: bx, lat: by },
+    ] as const;
+    const wide = deriveShoreBand(pond, ...ends, { halfWidthMeters: 25, theOtherWay: true });
+    expect(wide).toEqual({ ok: false, reason: 'unusable_band' });
 
     // Same two ends, one press of −. This is why the width stepper must stay on the band while a
     // refusal is on screen — on both clients.
-    const narrow = deriveShoreBand(POND, ENDS[0], ENDS[1], {
-      halfWidthMeters: 15,
-      theOtherWay: true,
-    });
+    const narrow = deriveShoreBand(pond, ...ends, { halfWidthMeters: 15, theOtherWay: true });
     expect(narrow.ok).toBe(true);
     if (!narrow.ok) return;
     expect(isValidHazardShape(polygonShape(narrow.band.vertices, 15))).toBe(true);
@@ -305,6 +335,145 @@ describe('a band that closes on itself (the near-full-perimeter case)', () => {
     const text = shoreBandRefusalText('unusable_band');
     expect(text).toMatch(/narrower/i);
     expect(text).toMatch(/more shore between them/i);
+  });
+});
+
+describe('the band starts and ends where it was marked', () => {
+  /** Meters along the shore of `SIMPLE_LAKE`'s ring from corner 4, on its edge toward corner 5. */
+  const from = ringPoint(OUTER, 4);
+  const to = ringPoint(OUTER, 5);
+  const EDGE_M = haversineMeters(from, to);
+  const onEdge = (meters: number): LatLng => ({
+    lat: from.lat + ((to.lat - from.lat) * meters) / EDGE_M,
+    lng: from.lng + ((to.lng - from.lng) * meters) / EDGE_M,
+  });
+  const band = (body: Polygon | MultiPolygon, a: LatLng, b: LatLng, halfWidthMeters = 25) => {
+    const result = deriveShoreBand(body, a, b, { halfWidthMeters });
+    if (!result.ok) throw new Error(result.reason);
+    return result.band;
+  };
+
+  it('takes a short stretch between two corners of the outline', () => {
+    // The outline's corners here are ~190 m apart, and that used to be the shortest there was.
+    expect(EDGE_M).toBeGreaterThan(150);
+    const { arc, arcLengthMeters } = band(SIMPLE_LAKE, onEdge(40), onEdge(60));
+    expect(arcLengthMeters).toBeCloseTo(20, 1);
+    expect(arc).toHaveLength(2);
+  });
+
+  it('refuses one shorter than a boat, from either direction', () => {
+    const near = [onEdge(40), onEdge(40 + SHORE_BAND_MIN_LENGTH_M - 1)] as const;
+    for (const [a, b] of [near, [near[1], near[0]] as const]) {
+      expect(deriveShoreBand(SIMPLE_LAKE, a, b, { halfWidthMeters: 25 })).toEqual({
+        ok: false,
+        reason: 'degenerate_arc',
+      });
+    }
+  });
+
+  it('ends square at both ends, however short', () => {
+    for (const [start, stop] of [
+      [40, 60],
+      [20, 170],
+    ] as const) {
+      const { vertices } = band(SIMPLE_LAKE, onEdge(start), onEdge(stop));
+      const along = vertices.map((v) => {
+        const cos = Math.cos((from.lat * Math.PI) / 180);
+        const [ex, ey] = [(to.lng - from.lng) * cos, to.lat - from.lat];
+        const [vx, vy] = [(v.lng - from.lng) * cos, v.lat - from.lat];
+        return ((vx * ex + vy * ey) / (ex * ex + ey * ey)) * EDGE_M;
+      });
+      // It ran a whole half-width, 25 m, past each.
+      expect(Math.min(...along)).toBeGreaterThan(start - 1);
+      expect(Math.max(...along)).toBeLessThan(stop + 1);
+    }
+  });
+
+  it('keeps all of the marked shore, its full width between the ends (D3, property)', () => {
+    /** A shore that wanders in and out, as real ones do. */
+    const wandering = fc
+      .array(fc.double({ min: 0.75, max: 1.25, noNaN: true }), { minLength: 24, maxLength: 90 })
+      .map((radii): Polygon => {
+        const ring = radii.map((r, i): Position => {
+          const a = (2 * Math.PI * i) / radii.length;
+          return [CENTER.lng + 0.01 * r * Math.cos(a), CENTER.lat + 0.01 * r * Math.sin(a)];
+        });
+        return { type: 'Polygon', coordinates: [[...ring, ring[0] as Position]] };
+      });
+    fc.assert(
+      fc.property(
+        wandering,
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        fc.double({ min: 0.01, max: 0.4, noNaN: true }),
+        fc.constantFrom(8, 25, 60),
+        (body, start, reach, halfWidthMeters) => {
+          const ring = body.coordinates[0] as Position[];
+          const n = ring.length - 1;
+          const at = (share: number): LatLng => {
+            const x = (((share % 1) + 1) % 1) * n;
+            const a = ringPoint(ring, Math.floor(x));
+            const b = ringPoint(ring, Math.floor(x) + 1);
+            const t = x - Math.floor(x);
+            return { lat: a.lat + t * (b.lat - a.lat), lng: a.lng + t * (b.lng - a.lng) };
+          };
+          const result = deriveShoreBand(body, at(start), at(start + reach), { halfWidthMeters });
+          if (!result.ok) return;
+          const { arc, vertices } = result.band;
+          const drawn = polygonShape(vertices, 0).geometry as Polygon;
+          const cos = Math.cos((CENTER.lat * Math.PI) / 180);
+          arc.slice(0, -1).forEach((p, i) => {
+            const q = arc[i + 1] as LatLng;
+            // The middle of each edge of the marked shore is in the band.
+            const mid = { lat: (p.lat + q.lat) / 2, lng: (p.lng + q.lng) / 2 };
+            expect(distanceToPolygonMeters(mid, drawn)).toBeLessThan(1);
+            // So is the water beside it, once a half-width in from both ends.
+            const clear = [arc[0], arc[arc.length - 1]].every(
+              (end) => haversineMeters(end as LatLng, mid) > 2 * halfWidthMeters,
+            );
+            if (!clear) return;
+            for (const side of [0.95, -0.95]) {
+              const [dx, dy] = [(q.lng - p.lng) * cos, q.lat - p.lat];
+              const length = Math.hypot(dx, dy) || 1;
+              const out = (side * halfWidthMeters) / 111_320;
+              const beside = {
+                lat: mid.lat + (out * dx) / length,
+                lng: mid.lng - (out * dy) / length / cos,
+              };
+              expect(distanceToPolygonMeters(beside, drawn)).toBeLessThan(1);
+            }
+          });
+        },
+      ),
+      { numRuns: 60 },
+    );
+  }, 60_000);
+
+  it('leaves an end round where the shore doubles back past it', () => {
+    // A spit: the shore heads east for 60 m, then back west past where it started.
+    const M = 1 / 111_320;
+    const cos = Math.cos((CENTER.lat * Math.PI) / 180);
+    const at = (x: number, y: number): Position => [CENTER.lng + (x * M) / cos, CENTER.lat + y * M];
+    const spit: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          at(0, 0),
+          at(12, 0),
+          at(12, 8),
+          at(-15, 8),
+          at(-15, 400),
+          at(600, 400),
+          at(600, -300),
+          at(0, -300),
+          at(0, 0),
+        ],
+      ],
+    };
+    const [sx, sy] = at(0, 0) as [number, number];
+    const [ex, ey] = at(-15, 300) as [number, number];
+    const { arc, vertices } = band(spit, { lng: sx, lat: sy }, { lng: ex, lat: ey });
+    const drawn = polygonShape(vertices, 0).geometry as Polygon;
+    for (const p of arc) expect(distanceToPolygonMeters(p, drawn)).toBeLessThan(1);
   });
 });
 
