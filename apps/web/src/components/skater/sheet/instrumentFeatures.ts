@@ -11,11 +11,12 @@ import {
   type LabelableLandmark,
   type LatLng,
   landmarkLabelFeatures,
+  type WherePoint,
 } from '@skating/core';
 import type { FeatureCollection, LineString, MultiPolygon, Polygon } from 'geojson';
 import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
 import type { MapKeyKind } from '../../kit/map-key';
-import { HAZARD_KEY_KIND, type HazardTone, withBayAngles } from '../map/mapDerive';
+import { HAZARD_KEY_KIND, type HazardTone, hazardMarksFrom, withBayAngles } from '../map/mapDerive';
 
 export interface InstrumentPin {
   id: string;
@@ -32,6 +33,13 @@ export interface InstrumentHazard {
   healing?: boolean;
 }
 
+/** A spot on the lake the report says something of, and what. */
+export interface InstrumentSpot {
+  id: string;
+  said: string;
+  point: WherePoint;
+}
+
 export interface InstrumentInput {
   polygon: Polygon | MultiPolygon | null;
   pins: readonly InstrumentPin[];
@@ -42,6 +50,8 @@ export interface InstrumentInput {
   photos: readonly { id: string; coord: LatLng }[];
   /** `[lng, lat]` pairs of the linked track. */
   track?: readonly (readonly number[])[];
+  /** Where the report's ice, thicknesses and sightings were put on the map, each with its words. */
+  spots?: readonly InstrumentSpot[];
   /** A point the author set by hand (no put-in chosen). */
   point?: LatLng;
   /** The lake's own places, by name: the same names its page's map has. */
@@ -82,7 +92,7 @@ export function lakeFeatures(polygon: Polygon | MultiPolygon | null): FeatureCol
 /** The marks' share of the input: what `InstrumentMarks` draws. */
 export type InstrumentMarksInput = Pick<
   InstrumentInput,
-  'pins' | 'chosenPinId' | 'hazards' | 'photos' | 'point'
+  'pins' | 'chosenPinId' | 'hazards' | 'hazardShapes' | 'photos' | 'point' | 'spots'
 >;
 
 /** One mark on the instrument: a launch or lot, a hazard, a placed photo, or the hand-set point. */
@@ -95,8 +105,24 @@ function hazardTone(h: InstrumentHazard): HazardTone {
   return h.passage ? 'passage' : h.healing ? 'healing' : 'danger';
 }
 
+/** Each drawing's marks, by hazard, worked out once: the marks are asked for on every frame of a drag. */
+const spotsByShapes = new WeakMap<FeatureCollection, ReadonlyMap<string, LatLng>>();
+
+/** Where the lake's page puts each hazard's mark: on what it covers, which the middle of its box may not be. */
+function hazardSpots(shapes: FeatureCollection | undefined): ReadonlyMap<string, LatLng> {
+  if (shapes === undefined) return new Map();
+  const known = spotsByShapes.get(shapes);
+  if (known !== undefined) return known;
+  const spots = new Map<string, LatLng>();
+  for (const { id, memberIds, lat, lng } of hazardMarksFrom(shapes))
+    for (const each of memberIds ?? [id]) spots.set(each, { lat, lng });
+  spotsByShapes.set(shapes, spots);
+  return spots;
+}
+
 /** The marks, bottom to top: pins (chosen lit), hazards, photos, the hand-set point. */
 export function instrumentMarks(input: InstrumentMarksInput): InstrumentMark[] {
+  const drawn = hazardSpots(input.hazardShapes);
   return [
     ...input.pins.map((p) => ({
       id: p.id,
@@ -106,7 +132,10 @@ export function instrumentMarks(input: InstrumentMarksInput): InstrumentMark[] {
     })),
     ...input.hazards.map((h) => ({
       id: h.id,
-      coord: { lat: (h.bbox.minLat + h.bbox.maxLat) / 2, lng: (h.bbox.minLng + h.bbox.maxLng) / 2 },
+      coord: drawn.get(h.id) ?? {
+        lat: (h.bbox.minLat + h.bbox.maxLat) / 2,
+        lng: (h.bbox.minLng + h.bbox.maxLng) / 2,
+      },
       kind: 'hazard' as const,
       tone: hazardTone(h),
       chosen: false,

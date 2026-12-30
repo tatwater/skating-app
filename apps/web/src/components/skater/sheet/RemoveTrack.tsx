@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { getSheet, updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { LeaveQuestion } from './LeaveQuestion';
+import { answersGiven, placesThatGo } from './offItsLake';
 import { reportPinsOut } from './sheetHostModel';
 import { useSheetContainer } from './sheetSlots';
-import { tookItsLake, withoutTrack } from './trackRemoval';
+import { reportWithoutTrack, tookItsLake, withoutTrack } from './trackRemoval';
 
 /** Said where the lake is the track's: what stays on that lake's map whatever becomes of the report. */
 export const pinsStayWords = (lake: string) =>
@@ -57,7 +58,7 @@ export function RemoveTrack({ report }: { report: SheetReport }) {
   );
 }
 
-/** What goes, and what stays, for this Report's track. */
+/** What goes, and what stays, for this Report's track: only what's there of each. */
 export function removalWords(report: SheetReport): string {
   const times = report.sheet.fields.endTime.chips.some((c) => c.key === 'gps');
   const photos = report.photos.some((p) => p.placement === 'track' && p.placeOnMap);
@@ -66,7 +67,16 @@ export function removalWords(report: SheetReport): string {
     ...(photos ? ['the places it gave your photos'] : []),
   ];
   const line = `Its line comes off the map${also.length > 0 ? `, along with ${also.join(' and ')}` : ''}.`;
-  return tookItsLake(report)
-    ? `${line} It also picked ${report.bodyName ?? 'the lake'}, so you’ll choose the lake again, and anything you said about places there goes: where you got on, how the access was, spots on the map, and the hazards you answered. The rest of your answers stay.`
-    : `${line} The lake and the rest of your answers stay.`;
+  // What's theirs, with what the track gave already off.
+  const left = reportWithoutTrack(report);
+  const answers = answersGiven(left).length > 0;
+  const places = placesThatGo(left);
+  if (!tookItsLake(report))
+    return `${line} The lake stays${answers || places !== null ? ', and so do your answers' : ''}.`;
+  return [
+    line,
+    `It also picked ${report.bodyName ?? 'the lake'}, so you’ll choose the lake again.`,
+    ...(places !== null ? [places] : []),
+    ...(answers ? [places !== null ? 'The rest of your answers stay.' : 'Your answers stay.'] : []),
+  ].join(' ');
 }

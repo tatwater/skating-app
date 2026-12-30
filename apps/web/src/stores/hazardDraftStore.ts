@@ -1,9 +1,10 @@
-import type {
-  HazardDraft as HazardShapeDraft,
-  HazardType,
-  LatLng,
-  SeenAnswer,
-  ShoreBandRefusal,
+import {
+  type HazardDraft as HazardShapeDraft,
+  type HazardType,
+  type LatLng,
+  type SeenAnswer,
+  type ShoreBandRefusal,
+  shoreBandDraft,
 } from '@skating/core';
 import { create } from 'zustand';
 import { localStore, readJson, removeKey, writeJson } from './storage';
@@ -183,11 +184,20 @@ interface HazardDraftState {
 
 /**
  * A restored draft is never mid-placement: the map it was listening to is gone, and coming back to a
- * map that silently eats the next click would be a trap. The nudge is asked again at Post.
+ * map that silently eats the next click would be a trap. The nudge is asked again at Post. A stretch of
+ * shore kept from when one was drawn past its ends comes back ending where it was marked.
  */
 function restore(stored: unknown): HazardDraft | null {
   if (!stored || typeof stored !== 'object') return null;
-  const draft = { ...EMPTY_HAZARD_DRAFT, ...stored, placing: false, nearbyHazardId: null };
+  const draft: HazardDraft = {
+    ...EMPTY_HAZARD_DRAFT,
+    ...stored,
+    placing: false,
+    nearbyHazardId: null,
+  };
+  if (draft.drawKind === 'shore' && draft.shape?.geometryKind === 'polygon') {
+    draft.shape = shoreBandDraft(draft.shape.vertices);
+  }
   return draft.step === 'confirm' ? { ...draft, step: 'details' } : draft;
 }
 

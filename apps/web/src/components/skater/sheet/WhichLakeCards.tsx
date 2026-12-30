@@ -1,13 +1,14 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCamera, faImage, faMagnifyingGlass, faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useRef, useState } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 import { INK_PRIMARY } from '../styles';
 import { useSheetPhone } from './sheetLayout';
+import type { TakesFiles } from './sheetSlots';
 
 /** The step's heading, for everyone. The Report's tab still asks *Which lake?*. */
 const QUICK_START = 'Quick start';
@@ -20,7 +21,8 @@ const QUICK_START = 'Quick start';
  *
  * - **From your devices** — the `watch` slot fills the card (a connected watch's skates, the prompt to
  *   connect one, or that it's coming soon). The GPX import is the card's own foot, not the slot's, so
- *   a file being read there is never interrupted by the watch's state changing above it. It sits
+ *   a file being read there is never interrupted by the watch's state changing above it. A file
+ *   dropped anywhere on the card is the import's, since the card looks like one place to drop it. It sits
  *   behind the `gpx-import` flag (D239, D240): flag off, it stands inert and says so.
  * - **From your photos** — a photo taken on the water picks its lake (the sort is the second
  *   half's); today the photos land on the Post and the lake is still asked.
@@ -49,8 +51,11 @@ export function WhichLakeCards({
   ordinal: number;
   /** The `gpx-import` flag. */
   gpxEnabled: boolean;
-  /** The GPX import flow, when the flag is on and the flow is mounted: given its row's words. */
-  gpx?: (lead: ReactNode) => ReactNode;
+  /**
+   * The GPX import flow, when the flag is on and the flow is mounted: given its row's words, and a ref
+   * to hand the import back in, for the card to pass on what's dropped anywhere on it.
+   */
+  gpx?: (lead: ReactNode, takesFiles: Ref<TakesFiles>) => ReactNode;
   photosBusy: boolean;
   onPhotos: (files: File[]) => void;
   /** The photos already added, which named no lake: a phone's card says they're in, and what's next. */
@@ -66,6 +71,8 @@ export function WhichLakeCards({
 }) {
   const phone = useSheetPhone();
   const root = useRef<HTMLDivElement>(null);
+  const takesTrack = useRef<TakesFiles>(null);
+  const gpxTaken = gpxEnabled && gpx !== undefined;
   const toSearch = () => {
     const field = root.current?.querySelector<HTMLElement>('[data-attr="which-lake-search"]');
     field?.focus({ preventScroll: true });
@@ -88,8 +95,8 @@ export function WhichLakeCards({
       data-mount="gpx-import"
       className="border-0 border-t border-solid border-line pt-(--space-3)"
     >
-      {gpxEnabled && gpx !== undefined ? (
-        gpx(words)
+      {gpxTaken ? (
+        gpx(words, takesTrack)
       ) : (
         <div className="flex flex-wrap items-center gap-(--space-2)">
           {words}
@@ -115,7 +122,13 @@ export function WhichLakeCards({
       key="has"
       className="grid shrink-0 grid-cols-1 gap-(--space-6) in-data-phone:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-18rem)] @min-[40rem]/which-lake:min-h-[22.875rem] @min-[46rem]/which-lake:min-h-[21.875rem] @min-[50rem]/which-lake:min-h-[19.375rem] @min-[40rem]/which-lake:grid-cols-2"
     >
-      <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={gpxFoot}>
+      <Card
+        icon={faRoute}
+        title={WATCH_CARD_WORDS.title}
+        sub={WATCH_CARD_WORDS.sub}
+        foot={gpxFoot}
+        {...(gpxTaken ? { onFiles: (files) => takesTrack.current?.(files) } : {})}
+      >
         {watch}
       </Card>
       <Card icon={faCamera} title="From your photos" sub="Detects the lake and time if available">
@@ -168,7 +181,10 @@ export function WhichLakeCards({
   );
 }
 
-/** One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. */
+/**
+ * One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. With `onFiles`
+ * a file can be dropped anywhere on it.
+ */
 function Card({
   icon,
   title,
@@ -176,6 +192,7 @@ function Card({
   children,
   foot,
   className,
+  onFiles,
 }: {
   icon: typeof faRoute;
   title: string;
@@ -183,14 +200,35 @@ function Card({
   children?: ReactNode;
   foot?: ReactNode;
   className?: string;
+  onFiles?: TakesFiles;
 }) {
+  const [dragging, setDragging] = useState(false);
   return (
     <section
       aria-label={title}
+      data-dragging={dragging ? '' : undefined}
       className={cn(
         'flex min-h-0 flex-col gap-(--space-4) border border-solid border-line2 p-(--space-5)',
+        dragging && 'bg-lift-05',
         className,
       )}
+      {...(onFiles !== undefined
+        ? {
+            onDragOver: (e) => {
+              e.preventDefault();
+              setDragging(true);
+            },
+            // Heard from everything on the card as the file crosses it: only off the card is it gone.
+            onDragLeave: (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+            },
+            onDrop: (e) => {
+              e.preventDefault();
+              setDragging(false);
+              onFiles(Array.from(e.dataTransfer.files));
+            },
+          }
+        : {})}
     >
       <div className="flex items-start gap-(--space-3_5)">
         <span className="flex size-9 shrink-0 items-center justify-center bg-fg1 text-bg">

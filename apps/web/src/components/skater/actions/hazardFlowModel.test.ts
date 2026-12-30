@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
+import { moveHandle } from './drawingEdit';
 import {
   adjustLine,
   applyMapClick,
@@ -306,7 +307,8 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     d = applyMapClick(d, LAKE[5] as LatLng, POLY);
     expect(d.placing).toBe(false);
     expect(whereLine(d)).toMatch(/^Following about [\d,]+ ft of shoreline\.$/);
-    expect(shapeOf(d)).not.toBeNull();
+    // Drawn and posted as wide as it says, with nothing added past where it was marked.
+    expect(shapeOf(d)).toMatchObject({ geometryKind: 'polygon', bufferMeters: 0 });
     expect(replaceLabel(d)).toBe('Pick a different stretch');
     // A third click (after re-arming) starts the pick again.
     const again = applyMapClick({ ...d, placing: true }, LAKE[9] as LatLng, POLY);
@@ -729,6 +731,24 @@ describe('a hazard that’s up, opened to be changed (D543)', () => {
     const again = chooseDrawKind(draft, 'area');
     expect(again.placing).toBe(true);
     expect(drawnPoints(again)).toEqual([]);
+  });
+
+  it.each([
+    ['as they go up now, with no margin', undefined, 'just what’s drawn'],
+    ['posted before, with the one it had', 10, 'about 35 ft of give around the edge'],
+  ])('a stretch of shore is drawn as it’s stored: %s', (_, margin, size) => {
+    let picked = chooseDrawKind(chooseType(base, 'open_water'), 'shore');
+    for (const end of [LAKE[0], LAKE[3]]) picked = applyMapClick(picked, end as LatLng, POLY);
+    const posted = shapeOnLake(picked, POLY) as HazardShape;
+    expect(posted.bufferMeters).toBe(0);
+    const up = margin === undefined ? posted : { ...posted, bufferMeters: margin };
+    const opened = draftOfHazard('mascoma', 'open_water', up);
+    expect(sameDrawing(shapeOnLake(opened, POLY) as HazardShape, up)).toBe(true);
+    expect(sizeCopy(opened)?.value).toBe(size);
+    // Carried whole, every point goes the same way and its margin is what it was.
+    const [from, to] = [LAKE[0] as LatLng, LAKE[1] as LatLng];
+    const moved = moveHandle(opened, { role: 'whole' }, to, null, from) as HazardDraft;
+    expect(shapeOf(moved)?.bufferMeters).toBe(up.bufferMeters);
   });
 
   it('a line with that many points has an end to carry on from, and keeps what’s traced', () => {

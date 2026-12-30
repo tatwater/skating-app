@@ -6133,6 +6133,8 @@ opposite, "safe." Suitability phrases appear in 3% of reports — real, small, a
 
 ## D191 — `observedFrom` is provenance the reader sees; relay is not a kind (A10)
 
+> **Amended by [D555](#d555--a-question-nobody-answered-is-stored-unanswered-b03-amends-d191):** nothing is filled in for them.
+
 **Decided (2026-09-18).** Every Report carries `observedFrom: on_ice | shore | secondhand`,
 defaulting to *on the ice* (two taps to change), shown on the card and the detail. Scouting from
 shore, a car, a webcam or a satellite is a first-class Report. A relayed observation is not its own
@@ -6147,6 +6149,8 @@ its own decay and its own card for a 9% case that shrinks as the poster's friend
 **Related:** D3, D22, D50.
 
 ## D192 — End time is required, to the half hour, pinned to the minute when possible (A10)
+
+> **Amended by [D556](#d556--now-is-when-they-came-to-the-sheet-b03-amends-d192):** on the web, "now" is read again.
 
 **Decided (2026-09-18).** `skateEndTime` is filled exactly from a track when one exists. Otherwise
 the sheet offers a chip row: the **minute the sheet was opened** ("04:12 PM"), pinned and kept if
@@ -15668,6 +15672,92 @@ goes by (`crossingAfter`). What closes a crossing (D543) closes its ridge too, s
 ridge would carry that answer somewhere it was never given.
 
 **Related:** D3, D543, D546, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D553 — One report is one skate, less than a day long, and times that can't stand are kept and said (B03; extends D192)
+
+**Decided (2026-12-30, the builder's call):** 1500 typed into *How long* posted as a 25-hour skate, which *Edit* then
+read as one hour. An end moved before the start blanked *How long* and said nothing.
+
+- **A start is before its end by less than 24 hours of time gone by**, so a clock change doesn't move the line. The
+  sheet and the server read one rule (`skateWindow` in core), however the times were given: typed, by length, on the
+  ruler, from a track or on an edit.
+- **A start that can't stand is kept as it was given**, said to be wrong under *When* for as long as it is, and holds
+  *Post*. *Post*'s reason leads there.
+- **A track of a day or more offers *Leave out the start***, since its times aren't its author's to change.
+- **A start on another day names the day**, in the sheet's line and on its tab.
+
+**Cost:** a report already posted with a longer skate is shown as it was, and can't be edited until its times are put
+right.
+
+**Related:** D192, D523, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
+
+## D554 — What's drawn is what was marked, and a part of a lake is called what's shaded (B03; amends D67, D532, D536)
+
+**Decided (2026-12-30, the builder's call):** a stretch of shore carried its type's 10 m margin on top of the width
+its author gave, all round. 18 ft of shore was drawn 84 ft long, and "about 7 ft" out was drawn about 40.
+
+- **A stretch of shore has no margin of its own.** It ends at its marks, cut square to the shore, and goes out as far
+  as the words say. What's posted, stored and drawn is one shape. Every other hazard keeps its margin.
+- **One posted before keeps the margin it was stored with.** A draft kept from before comes back without it.
+- **The noun goes by how the lake lies**, as the shading does: *Northwest side* of a lake that runs northeast,
+  *Northwest corner* of one that runs north, *Northwest end* of one that runs northwest. Where only the word was
+  stored, one between two says *northwest part*.
+- **Near shore is shaded**, as a band inside the water.
+- **Every spot a report has placed stays on its map**, with what was said there, and not only while its question is
+  open.
+
+**Why:** the drawing is what the next skater goes by, and the words beside it have to be the same claim.
+
+**Cost:** a stretch of shore drawn at the starting width now warns about 80 ft out, as its words say, where it
+warned about 115. A question for the founder, in §8.20.
+
+**Related:** D3, D67, D532, D536, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
+
+## D555 — A question nobody answered is stored unanswered (B03; amends D191)
+
+**Decided (2026-12-30, the builder's call):** the sheet filled in *On the ice* as it opened, so a report whose author
+never touched *How did you see it?* was stored as seen from on the ice.
+
+- **Nothing is chosen until they choose it**, on the web and the phone, and a report posted without it says nothing.
+- **Opening an older report in *Edit* adds no answer.** It used to.
+- **A draft kept from before loses the answer that was filled in**, unless its author went on to say what they saw but
+  didn't skate, which only someone on the ice was asked.
+- **What was stored before stays.** Nothing tells a filled-in one from a chosen one.
+
+**Why:** how it was seen is there for a reader to weigh a report by. A guess of ours reads as their word.
+
+**Cost:** *What did you see but not skate?* shows after the question over it is answered. The console's first skate of
+the season counts only reports that say *On the ice*, so it will find fewer.
+
+**Related:** D3, D189, D191, D210, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
+
+## D556 — "Now" is when they came to the sheet (B03; amends D192)
+
+**Decided (2026-12-30, the builder's call):** "now" was the minute the sheet was first opened and stayed that through a
+reload, so it read 12:44 at 1:04.
+
+- **It's read again when the sheet is opened, reloaded or come back to**, and once more as it's pressed. It doesn't
+  tick while they look at it.
+- **The end time a phone fills in for them doesn't move.** It is the minute the sheet was opened, with a chip of its
+  own beside "now". Moving up by itself, it would say the ice was seen later than it was.
+
+**Cost:** the phone app's "now" is still the minute its sheet was opened.
+
+**Related:** D3, D192, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
+
+## D557 — The phone and the website round where someone is to the same 100 m (B03; extends D535)
+
+**Decided (2026-12-30, by the founder):** the phone rounded a position to about 330 m before asking which lake it was
+on, the website to about 100 m, and the privacy notice named only the phone's. One number, "about 100 m": 300 m
+"could easily land in another lake".
+
+- **One rule in core rounds both** (`lakeLookupCoord`: three decimals of a degree), and the notice names it, and the
+  website beside the phone. A guard holds the notice to the number.
+- **The phone asks about three times as often while someone skates.** The lake it last found stands while the next
+  answer is on its way, for as long as they're within 300 m of where it was given, so the hazards that warn on it
+  don't drop out.
+
+**Related:** D12, D20, D535, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
 
 ## D558 — A person picks the units they see and type in (B03; amends D25)
 

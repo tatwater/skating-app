@@ -2402,6 +2402,38 @@ describe('reports.create place stamp + skate window (Phase 05)', () => {
       }),
     ).rejects.toThrow(/invalid_report/i);
   });
+
+  test('refuses a skate of a day or more, on a create and an edit, and takes one a minute under', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const day = 24 * 60 * 60_000;
+    const content = { ...OBSERVED, skateEndTime: SKATE_TIME };
+    const words = /whole day or more on the ice/;
+    await expect(
+      asUser.mutation(api.reports.create, {
+        ...content,
+        waterBodyId: id,
+        skateStartTime: SKATE_TIME - day,
+      }),
+    ).rejects.toThrow(words);
+    const reportId = await asUser.mutation(api.reports.create, {
+      ...content,
+      waterBodyId: id,
+      skateStartTime: SKATE_TIME - day + 60_000,
+    });
+    // One posted before there was a rule: any edit of it has to put the times right too.
+    await t.run((ctx) => ctx.db.patch(reportId, { skateStartTime: SKATE_TIME - day - 3_600_000 }));
+    const edit = (skateStartTime?: number) =>
+      asUser.mutation(api.reports.update, {
+        ...content,
+        reportId,
+        ...(skateStartTime !== undefined ? { skateStartTime } : {}),
+      });
+    await expect(edit(SKATE_TIME - day - 3_600_000)).rejects.toThrow(words);
+    await edit();
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.skateStartTime).toBeUndefined();
+  });
 });
 
 describe('posts.listFeed (global newsfeed, Phase 05)', () => {

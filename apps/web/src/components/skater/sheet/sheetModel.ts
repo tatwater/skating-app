@@ -17,12 +17,11 @@ import {
   SHEET_SECTIONS,
   type SheetReport,
   type SheetSection,
-  sectionFilled,
   sheetReducer,
   updateReport,
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
-import { lakeChangeWords, unplaced, withoutLake } from './offItsLake';
+import { lakeChangeWords, reportRemovalWords, unplaced, withoutLake } from './offItsLake';
 
 /** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
 export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
@@ -243,29 +242,11 @@ export function removeLake(post: PostSheet, reportId: string, mint: Mint): PostS
   return { ...post, reports: [{ ...withoutLake(report, mint()), id: mint() }], dirty: true };
 }
 
-/** Has the Report an answer that goes with its lake? Its photos and the Post's words are no lake's. */
-function answered(report: SheetReport): boolean {
-  const { sheet } = report;
-  return (
-    SHEET_SECTIONS.some((s) => s !== 'photos' && s !== 'writing' && sectionFilled(sheet, s)) ||
-    sheet.scalars.accident !== undefined ||
-    sheet.typedThickness !== undefined
-  );
-}
-
 /** What goes with a lake taken off the Post (`removeLake`), and what stays. As the only one it's a change. */
 export function lakeRemovalWords(post: PostSheet, report: SheetReport): string {
-  if (post.reports.length === 1) return lakeChangeWords(report);
-  return [
-    answered(report)
-      ? 'Its answers go with it: how it was, the ice, when, where you got on, and the hazards you answered. '
-      : '',
-    report.activityId !== undefined ? 'Its GPS track leaves this post too. ' : '',
-    'Your words stay.',
-    report.photos.length > 0
-      ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
-      : '',
-  ].join('');
+  return post.reports.length === 1
+    ? lakeChangeWords(post, report)
+    : reportRemovalWords(post, report);
 }
 
 /**

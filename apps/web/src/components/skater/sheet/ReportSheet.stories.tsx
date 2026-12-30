@@ -11,7 +11,7 @@ import {
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ConvexProvider, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapKey } from '@/components/kit/map-key';
@@ -34,7 +34,7 @@ import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
-import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
+import { SheetContainerProvider, SheetSlotsProvider, type TakesFiles } from './sheetSlots';
 import { ownReportWords, reportForTrack, type TrackToPlace } from './trackReport';
 import type { SheetBody } from './useSheetBody';
 import { WatchConnect, WatchSoon } from './WatchConnect';
@@ -148,7 +148,9 @@ function Search() {
 }
 
 /** The GPX import as the first card's foot draws it: its words, then the button. */
-const gpxRow = (lead: ReactNode) => <GpxImportView lead={lead} busy={false} onFiles={fn()} />;
+const gpxRow = (lead: ReactNode, takesFiles: Ref<TakesFiles>) => (
+  <GpxImportView lead={lead} takesFiles={takesFiles} busy={false} onFiles={fn()} />
+);
 
 /** 5.2 / 5.3: three cards, the search's under the other two at their full width, all in view. */
 export const WhichLake: Story = {
@@ -1073,7 +1075,12 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
       const file = report.fileTrack !== undefined;
       await expect(q.queryAllByText(LAKE_IS_TRACKS)).toHaveLength(onChange || file ? 0 : 1);
       await expect(q.queryAllByText(LAKE_IS_FILE_TRACKS)).toHaveLength(file ? 1 : 0);
-      await expect(q.queryAllByRole('button', { name: 'Remove track' })).toHaveLength(file ? 1 : 0);
+      const remove = q.queryAllByRole('button', { name: 'Remove track' });
+      await expect(remove).toHaveLength(file ? 1 : 0);
+      // On the line's own left edge.
+      const when = must(quad.querySelector('[data-slot="phone-instrument-when"]'));
+      for (const button of remove)
+        await expect(button.getBoundingClientRect().left).toBe(when.getBoundingClientRect().left);
       const strip = must(quad.querySelector<HTMLElement>('[data-slot="phone-instrument"]'));
       await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
     }

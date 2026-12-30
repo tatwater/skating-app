@@ -38,6 +38,16 @@ describe('panelTime', () => {
     expect(dayLabel(at(4, 9), now)).toBe('Jan 4');
   });
 
+  it('names the day where the lake is, when it’s told where', () => {
+    const noon = Date.UTC(2027, 0, 16, 17);
+    const label = (ms: number, timeZone: string) => dayLabel(ms, noon, timeZone);
+    const early = Date.UTC(2027, 0, 16, 6);
+    expect(label(early, 'America/New_York')).toBe('Today');
+    expect(label(early, 'America/Los_Angeles')).toBe('Yesterday');
+    expect(label(Date.UTC(2027, 0, 14, 3), 'America/New_York')).toBe('Wednesday');
+    expect(label(Date.UTC(2027, 0, 5, 3), 'America/New_York')).toBe('Jan 4');
+  });
+
   it('says when a hazard was seen, and when it was posted if that was a later day', () => {
     const seen = (firstReportedAt: number, createdAt: number) =>
       hazardWhen({ firstReportedAt, createdAt }, now);

@@ -8,6 +8,7 @@ import {
   openPostSheet,
   type PostSheet,
   type SheetReport,
+  SKATE_WINDOW_WORDS,
   sectionSummary,
   selectedValues,
   sheetReducer,
@@ -1110,6 +1111,75 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(ends()).toEqual(chose);
   });
 
+  /** They look at something else and come back `ms` later. */
+  const backAfter = (ms: number) => {
+    vi.setSystemTime(Date.now() + ms);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+  const nowChip = () => screen.getByRole('button', { name: /· now/ });
+  const clockOf = (ms: number) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: NH, hour: 'numeric', minute: '2-digit' }).format(
+      ms,
+    );
+
+  it('under a finger, now is now again when they come back, and the guess stays the minute it was', () => {
+    coarsePointer();
+    render(<Panel />);
+    const guessed = ends();
+    const said = clockOf(NOW);
+    expect(nowChip()).toHaveTextContent(`${said} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
+    backAfter(20 * 60_000);
+    expect(nowChip()).toHaveTextContent(`${clockOf(NOW + 20 * 60_000)} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'false');
+    // An end that moved up by itself would read fresher than what they saw.
+    expect(ends()).toEqual(guessed);
+    expect(screen.getByRole('button', { name: said })).toHaveAttribute('aria-pressed', 'true');
+    // And said to be theirs, it's the minute it was, exactly.
+    fireEvent.click(screen.getByRole('button', { name: said }));
+    expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([
+      { ms: guessed[0], precision: 'minute' },
+    ]);
+  });
+
+  it('under a finger, now is the minute it’s pressed', () => {
+    coarsePointer();
+    render(<Panel />);
+    vi.setSystemTime(NOW + 7 * 60_000);
+    fireEvent.click(nowChip());
+    const pressed = Math.floor((NOW + 7 * 60_000) / 60_000) * 60_000;
+    expect(ends()).toEqual([pressed]);
+    expect(nowChip()).toHaveTextContent(`${clockOf(pressed)} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('under a finger, coming back in the evening keeps the morning beside now and the guess', () => {
+    coarsePointer();
+    render(<Panel sunset={NOW + 3_600_000} />);
+    const guessed = clockOf(ends()[0] as number);
+    backAfter(4 * 3_600_000);
+    // The end's own chips come first; Started's follow.
+    const clocks = screen
+      .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+      .map((b) => b.textContent)
+      .slice(0, 4);
+    // The sun rose nine hours before it set here, so its morning is 7:00.
+    expect(clocks).toEqual(['3:52 PM · now', '12:30 PM', guessed, '7:00 AM']);
+  });
+
+  it('on a desk, coming back brings later half hours, and still no "now"', () => {
+    render(<Panel />);
+    const first = () =>
+      screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ })[0]?.textContent;
+    const was = first();
+    backAfter(2 * 3_600_000);
+    expect(first()).not.toBe(was);
+    expect(screen.queryByRole('button', { name: /· now/ })).toBeNull();
+    expect(ends()).toEqual([]);
+  });
+
   it('the guess goes when the lake turns out to be in the dark', () => {
     coarsePointer();
     const { rerender } = render(<Panel />);
@@ -1468,10 +1538,10 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     fireEvent.change(box, { target: { value: '12:00' } });
     expect(at(ends()[0])).toMatch(/12:00 PM$/);
     expect(box).toBeValid();
-    expect(screen.getByRole('status')).toHaveTextContent(aheadWords('12:00 PM'));
+    expect(screen.getByText(aheadWords('12:00 PM'))).toBeInTheDocument();
     // Off the ladder it stays up with the picker closed.
     fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
-    expect(screen.getByRole('status')).toHaveTextContent(aheadWords('12:00 PM'));
+    expect(screen.getByText(aheadWords('12:00 PM'))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^When/ }));
     expect(screen.getByRole('button', { name: /^When/ })).not.toHaveTextContent('Not yet');
   });
@@ -1490,7 +1560,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       );
     endAt(end);
     fireEvent.click(screen.getByRole('button', { name: 'How long' }));
-    const box = screen.getByLabelText('How long you were on the ice, in minutes');
+    let box = screen.getByLabelText('How long you were on the ice, in minutes');
     const typed = (value: string) => fireEvent.change(box, { target: { value } });
     typed('90');
     expect(box).toHaveValue('90');
@@ -1505,6 +1575,12 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(box).toHaveValue('9x');
     expect(box).toBeInvalid();
     expect(start()).toBeUndefined();
+    // Closed and opened again, it isn't back with nothing said of it.
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    box = screen.getByLabelText('How long you were on the ice, in minutes');
+    expect(box).toHaveValue('');
+    typed('9x');
     typed('');
     expect(box).toBeValid();
     typed('0');
@@ -1515,9 +1591,86 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     );
     expect(box).toHaveValue('60');
     expect(screen.queryByText('Enter a duration greater than zero.')).toBeNull();
-    // An end before the start is no length.
+    // An end before the start is no length, and that's said where it happened.
     endAt(end - 4 * 3_600_000);
     expect(box).toHaveValue('');
+    expect(screen.getByText(SKATE_WINDOW_WORDS.backward)).toBeInTheDocument();
+    expect(start()).toBe(end - 2 * 3_600_000);
+    // Folded, it still has something to put right.
+    const when = screen.getByRole('button', { name: /^When/ });
+    fireEvent.click(when);
+    expect(when).toHaveTextContent('Check the times');
+    fireEvent.click(when);
+    endAt(end);
+    expect(screen.queryByText(SKATE_WINDOW_WORDS.backward)).toBeNull();
+    expect(when).not.toHaveTextContent('Check the times');
+  });
+
+  /** An end three hours back, to the minute. */
+  const threeBack = Math.floor(NOW / 60_000) * 60_000 - 3 * 3_600_000;
+  const setTimes = (endMs: number, startMs?: number, precision: 'minute' | 'gps' = 'minute') =>
+    act(() => {
+      const value = { ms: endMs, precision };
+      panelDispatch?.({ type: 'select', field: 'endTime', key: 'chosen', value });
+      if (startMs !== undefined)
+        panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: startMs });
+    });
+
+  it('a length of a day or more stays as typed, and is said to be too long until it isn’t', () => {
+    render(<Panel />);
+    setTimes(threeBack);
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    const box = screen.getByLabelText('How long you were on the ice, in minutes');
+    const typed = (value: string) => fireEvent.change(box, { target: { value } });
+    typed('1500');
+    expect(box).toHaveValue('1500');
+    expect(box).toBeInvalid();
+    expect(box).toHaveAccessibleDescription(SKATE_WINDOW_WORDS.too_long);
+    // Kept, so *Post* has it to refuse.
+    expect(start()).toBe(threeBack - 1500 * 60_000);
+    typed('1440');
+    expect(screen.getByText(SKATE_WINDOW_WORDS.too_long)).toBeInTheDocument();
+    typed('1439');
+    expect(box).toBeValid();
+    expect(screen.queryByText(SKATE_WINDOW_WORDS.too_long)).toBeNull();
+  });
+
+  it('pressing How long opens and closes its box, and never takes a typed start off', () => {
+    render(<Panel />);
+    setTimes(threeBack);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' }).at(-1) as HTMLElement);
+    const clockThen = new Intl.DateTimeFormat('en-GB', {
+      timeZone: NH,
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(threeBack - 47 * 60_000);
+    fireEvent.change(screen.getByLabelText('The minute you got on the ice'), {
+      target: { value: clockThen },
+    });
+    const typed = start();
+    expect(typed).toBe(threeBack - 47 * 60_000);
+    const chip = screen.getByRole('button', { name: '0 h 47' });
+    const box = () => screen.queryByLabelText('How long you were on the ice, in minutes');
+    for (const open of [true, false, true, false]) {
+      fireEvent.click(chip);
+      expect(box() !== null).toBe(open);
+      expect(start()).toBe(typed);
+    }
+    // *Reset* is what takes it off.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' }).at(-1) as HTMLElement);
+    expect(start()).toBeUndefined();
+  });
+
+  it('a track of a day or more is said to be, and its start can be left out', () => {
+    render(<Panel />);
+    setTimes(threeBack, threeBack - 25 * 3_600_000, 'gps');
+    expect(screen.getByText('25 h 00')).toBeInTheDocument();
+    expect(screen.getByText(SKATE_WINDOW_WORDS.too_long)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave out the start' }));
+    expect(start()).toBeUndefined();
+    expect(screen.queryByText(SKATE_WINDOW_WORDS.too_long)).toBeNull();
+    // The end is the track's still.
+    expect(ends()).toEqual([threeBack]);
   });
 
   it('an edit of an old report is not held to the week', () => {

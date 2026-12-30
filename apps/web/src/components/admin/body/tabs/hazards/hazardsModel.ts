@@ -371,7 +371,10 @@ function shapeWords(f: FeatureInput): string {
     return sayable(f.radiusMeters) ? `Point, ${Math.round(f.radiusMeters)} m` : 'Point';
   }
   const kind = f.geometryKind === 'line' ? 'Line' : 'Area';
-  return sayable(f.bufferMeters) ? `${kind}, ${Math.round(f.bufferMeters)} m band` : kind;
+  // A stretch of shore has none of its own (D554).
+  return sayable(f.bufferMeters) && f.bufferMeters > 0
+    ? `${kind}, ${Math.round(f.bufferMeters)} m band`
+    : kind;
 }
 
 export function featureRows(features: readonly FeatureInput[]): FeatureRow[] {

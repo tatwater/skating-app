@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-23**
+**Last updated: 2026-12-30**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -78,8 +78,9 @@ anyone under 18, and an account cannot be created for one.
   the community layer off for all your own tracks in Settings.
 - **Device location while the map is open** — with your permission, the app reads the phone's
   location to frame the map, work out which water body you are on, and warn you near a
-  reported hazard. To work out the water body it sends that position, rounded to roughly
-  300 m, to our server; the lookup is not stored.
+  reported hazard. To work out the water body, the phone app sends that position to our server,
+  rounded to roughly 100 m, and so does the website when you press "Use the lake I'm at"; the
+  lookup is not stored.
 - **On-ice mode (optional)** — if you turn on on-ice mode during a skate, the app keeps
   reading your location in the background for that session only, so it can warn you as you
   approach a reported hazard with the phone in your pocket. Those location readings stay on

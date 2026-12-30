@@ -1,7 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTriangleExclamation } from '@fortawesome/sharp-regular-svg-icons';
 import type { DraftPhoto } from '@skating/core';
-import { createContext, type ReactNode, useContext, useState } from 'react';
+import { createContext, type ReactNode, type Ref, useContext, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useAnalytics } from '@/lib/analytics';
@@ -25,6 +25,9 @@ export interface StackedHazardSlotProps {
   onClose: () => void;
 }
 
+/** What a card does with the files dropped on it. */
+export type TakesFiles = (files: readonly File[]) => void;
+
 /** 5.2 — the GPX card's import flow (flag `gpx-import` on). */
 export interface GpxImportSlotProps {
   /** The Report the track seeds (its lake, day and times). */
@@ -38,6 +41,8 @@ export interface GpxImportSlotProps {
   variant?: 'drop' | 'link';
   /** `drop`: what the row says before its button, so that a file dropped on the words lands too. */
   lead?: ReactNode;
+  /** `drop`: handed the import itself, for the whole card to be somewhere a file can be dropped. */
+  takesFiles?: Ref<TakesFiles>;
   /** The lake's zone, for naming a track's day against the Report's (the sheet's clock rule). */
   timeZone?: string;
 }

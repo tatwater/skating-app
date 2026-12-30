@@ -481,6 +481,36 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   a ridge drawn 1,500 m long went back to 1,000 m. A merge must never shrink the ice it warns about (D80).
   `refreshMergedFootprint` reads one step down and has to read them all, and an unmerge has to put right every ridge
   above it. *Not yet planned.*
+- **2026-12-30 · found by** the build of B03 §8.20 — **the phone's "now"** is still the minute its sheet was opened
+  (D556), and its end time can't be told apart from it. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's thickness readings** still go on one press of *Remove*, and
+  don't say that what was typed is waiting behind *No number*. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a part of a lake, where only its word was stored**: the report's page,
+  its card, a share, an email and a hazard's own words don't have the lake's shape, so they say "northwest part", and
+  "north end" for the long north side of a lake that runs east. The sheet says "north side". *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a part of a bay** shades nothing on the report's map. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the region map's mark for a bent line** can stand off the line. The
+  hazard form's was put right. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a report started from a bay's page** opens its maps there, and its
+  heading still names only the lake. The hazard form's map leaves out the put-ins that page shows. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the scale bar's words** can land on a hazard's mark, and going from a line
+  to a spot can leave the spot off the edge of the map. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **words in *How long*** are said to be wrong but don't hold *Post*, which
+  posts without a start. *Not yet planned*: a length that can't be read should hold it, as a start that can't stand does.
+- **2026-12-30 · found by** the same build — **the time on a report's tab** is in the viewer's zone and the panel's in
+  the lake's, so they differ for someone reporting from another zone. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the ruler on a desk** can print NOW over an hour's name. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a count of pokes that couldn't be read** isn't said to be waiting once a
+  number or *No number* takes its place. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the console's first skate of the season** counts reports that say *On the
+  ice*. Fewer will, now nothing is filled in (D555). *Not yet planned*: whether a rating or a track should count too.
+- **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling, 2026-12-29).
+  What a draft from the watch now shows, with nothing about the watch changed:
+  - One of a day or more says "That’s a whole day or more on the ice. A report is about one skate, so check when you got
+    on and when you got off." under *When*, with a button, "Leave out the start", and can't be posted until then.
+  - *How did you see it?* opens with nothing chosen.
+  - The panel *From your devices* lights up while a file is held over any of it.
+  - *Change lake* and *Remove* name what's on the report, "your GPS track" among it.
 - **2026-12-30 · left by** the build of B03 §8.21 — **the staff console** is in US units whatever a moderator has
   picked for themselves. Its numbers would need the same pass the skater's pages had (D562). *Not yet planned.*
 - **2026-12-30 · left by** the same build — **a person's own notification email** is in US units, though the push about

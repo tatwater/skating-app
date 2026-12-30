@@ -41,6 +41,7 @@ import { type AccessConditionReason, isAccessCondition } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
+import type { LakeAxis } from './lakeParts';
 import {
   type MinimumSetTerm,
   minimumSetGaps,
@@ -129,7 +130,7 @@ export interface SheetChip<V> {
   confidence?: number;
   evidence?: EvidenceSpan;
   /**
-   * A solid chip the *sheet* set rather than the author (`observedFrom: on_ice`, D191). Serializes
+   * A solid chip the *sheet* set rather than the author (the pinned end time, D192). Serializes
    * like any solid chip, but an extraction in the same untouched field may step it down to a ghost —
    * a default is what stands until someone says otherwise, and the author's prose counts.
    */
@@ -274,6 +275,8 @@ export interface ReportSheetState {
    * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
    */
   endDayMs?: number;
+  /** They said they didn't check how thick it was. Only for the sheet: a report says it by saying nothing. */
+  didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
 }
@@ -282,7 +285,7 @@ function emptyField<V>(multi: boolean): ChipField<V> {
   return { chips: [], multi, touched: false };
 }
 
-/** A fresh sheet on a body (door one), or with no body yet (door two). `observedFrom` defaults to on the ice, untouched. */
+/** A fresh sheet on a body (door one), or with no body yet (door two). Nothing on it is answered (D555). */
 export function emptySheet(
   openedAtMs: number,
   waterBodyId?: string,
@@ -292,9 +295,6 @@ export function emptySheet(
   for (const key of Object.keys(FIELD_SECTION) as SheetFieldKey[]) {
     (fields as Record<SheetFieldKey, ChipField<unknown>>)[key] = emptyField(MULTI_FIELDS.has(key));
   }
-  // D191: on the ice is the default, and it is a *default* — solid so it serializes, untouched so
-  // an extraction that reads "from the shore" may still move it.
-  fields.observedFrom.chips = [{ key: 'on_ice', value: 'on_ice', tier: 'solid', defaulted: true }];
   return {
     ...(waterBodyId !== undefined ? { waterBodyId } : {}),
     openedAtMs,
@@ -337,8 +337,9 @@ export function withoutPinnedEnd(sheet: ReportSheetState): ReportSheetState {
  * `state.fields[key].chips`, so a field the stored state lacks would throw rather than read as
  * empty; each missing field starts empty here. D210 renamed the single-select `sighting` to the
  * located `sightings` list: its chip is lifted into the list, so the author's choice survives the
- * update rather than vanishing (or failing the flush). The same object back when nothing needed
- * doing.
+ * update rather than vanishing (or failing the flush). An *On ice* the sheet once filled in for
+ * them goes, since nobody said it (`withoutFilledInVantage`). The same object back when nothing
+ * needed doing.
  */
 export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const stored = state.fields as unknown as Record<string, ChipField<unknown> | undefined>;
@@ -346,7 +347,7 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const missing = (Object.keys(FIELD_SECTION) as SheetFieldKey[]).filter(
     (key) => stored[key] === undefined,
   );
-  if (legacy === undefined && missing.length === 0) return state;
+  if (legacy === undefined && missing.length === 0) return withoutFilledInVantage(state);
   const { sighting: _lifted, ...rest } = stored;
   const fields: Record<string, ChipField<unknown> | undefined> = { ...rest };
   for (const key of missing) fields[key] = emptyField(MULTI_FIELDS.has(key));
@@ -357,7 +358,31 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
       chips: legacy.chips.map((chip) => ({ ...chip, value: { type: chip.value } })),
     };
   }
-  return { ...state, fields: fields as unknown as SheetFields };
+  return withoutFilledInVantage({ ...state, fields: fields as unknown as SheetFields });
+}
+
+/**
+ * *On ice* taken off a sheet an earlier build filled it in on: unanswered is unanswered (D555). Kept,
+ * as the author's own, once they said what they saw but didn't skate: that was only ever asked of
+ * someone on the ice, and without it their answer would be refused.
+ */
+function withoutFilledInVantage(state: ReportSheetState): ReportSheetState {
+  const { observedFrom } = state.fields;
+  if (!observedFrom.chips.some((chip) => chip.defaulted === true)) return state;
+  const onIce = selectedValues(state, 'sightings').length > 0;
+  return {
+    ...state,
+    fields: {
+      ...state.fields,
+      observedFrom: {
+        ...observedFrom,
+        touched: onIce || observedFrom.touched,
+        chips: onIce
+          ? observedFrom.chips.map(({ defaulted: _filledIn, ...chip }) => chip)
+          : observedFrom.chips.filter((chip) => chip.defaulted !== true),
+      },
+    },
+  };
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────────────────────────
@@ -375,7 +400,7 @@ export type SheetAction =
   /**
    * The author taps a chip: a ghost or extracted chip becomes solid; a new value is added solid; a
    * value with an existing key replaces it. `defaulted` is the *sheet* selecting on the author's
-   * behalf (the pinned end-time preselect, D192, the way `observedFrom: on_ice` is set at open):
+   * behalf (the pinned end-time preselect, D192):
    * the chip is solid but `defaulted`, and the field is not `touched` — a default stands until
    * someone says otherwise, and the author's prose counts (D191).
    */
@@ -405,8 +430,16 @@ export type SheetAction =
       fields: Partial<{ [K in SheetFieldKey]: ExtractedValue<FieldValue<K>>[] }>;
     }
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
-  /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
-  | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /**
+   * The quick thickness row (D195): one band at most, and `null` takes it off. `didntCheck` with it is the
+   * author saying so; a band taken off says nothing in its place. Precise readings are untouched.
+   */
+  | {
+      type: 'selectThicknessBand';
+      band: ThicknessBand | null;
+      where?: Where;
+      didntCheck?: true;
+    }
   /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
   | { type: 'pickEndDay'; ms?: number }
   /** A reading's boxes hold something it doesn't say; without `typed`, they no longer do. */
@@ -444,11 +477,23 @@ function withoutEndDay(state: ReportSheetState): ReportSheetState {
 }
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
-  const next = reduce(state, action);
+  const next = withDidntCheck(reduce(state, action), action);
   // An end time chosen, or taken back, has the last word on its day too.
   return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
     ? withoutEndDay(next)
     : next;
+}
+
+/** *Didn't check* stands until they give a thickness some way, or take a band off. */
+function withDidntCheck(state: ReportSheetState, action: SheetAction): ReportSheetState {
+  if (action.type === 'selectThicknessBand' && action.didntCheck)
+    return { ...state, didntCheck: true };
+  const gave =
+    action.type === 'selectThicknessBand' ||
+    (action.type === 'select' && action.field === 'thickness');
+  if (!gave || state.didntCheck === undefined) return state;
+  const { didntCheck: _said, ...rest } = state;
+  return rest;
 }
 
 function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
@@ -702,7 +747,7 @@ export function hasUnreadThickness(state: ReportSheetState): boolean {
  * The chip row *under 2 / 2–3 / 3–4 / 4–6 / 6+* — a band is stored as one `estimated` reading with
  * the band's edges in cm (a lower bound only for *6+*; *under 2* is `0–2`, because the validator
  * spells an upper bound alone as `minCm: 0` — a bare `maxCm` is refused as no range), so every
- * downstream reader sees a reading, not a new shape. `didn't check` is the absence of a band.
+ * downstream reader sees a reading, not a new shape. On a report, *didn't check* is no reading at all.
  */
 export const THICKNESS_BANDS = ['under_2', '2_3', '3_4', '4_6', '6_plus'] as const;
 export type ThicknessBand = (typeof THICKNESS_BANDS)[number];
@@ -1138,12 +1183,6 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     .filter((k) => FIELD_SECTION[k] === section)
     .some((k) => selectedValues(state, k).length > 0);
   switch (section) {
-    case 'observedFrom':
-      // The default is a default, not a fill — but a tap or an extraction that moved it is one.
-      return (
-        selectedChips(state, 'observedFrom').some((c) => c.defaulted !== true) ||
-        selectedValues(state, 'sightings').length > 0
-      );
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':
@@ -1186,6 +1225,8 @@ export function sectionSummary(
   section: SheetSection,
   timeZone: string,
   units: Units = 'us',
+  /** How the lake lies (`lakeAxis`), so a part is called here what its chip calls it. */
+  axisDeg?: LakeAxis,
 ): string {
   const s = state.scalars;
   // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
@@ -1206,7 +1247,9 @@ export function sectionSummary(
     }
     case 'observedFrom': {
       const [from] = selectedValues(state, 'observedFrom');
-      const seen = selectedValues(state, 'sightings').map((chip) => describeSighting(chip));
+      const seen = selectedValues(state, 'sightings').map((chip) =>
+        describeSighting(chip, undefined, axisDeg),
+      );
       return [from && humanizeEnum(from), ...seen].filter(Boolean).join(' · ');
     }
     case 'endTime': {
@@ -1215,7 +1258,7 @@ export function sectionSummary(
     }
     case 'iceAndSurface':
       return [...selectedValues(state, 'iceTypes'), ...selectedValues(state, 'surfaceTags')]
-        .map((chip) => describeLocatedChip(chip))
+        .map((chip) => describeLocatedChip(chip, undefined, axisDeg))
         .join(' · ');
     case 'snow': {
       const [c] = selectedValues(state, 'snowCoverage');
@@ -1232,7 +1275,7 @@ export function sectionSummary(
     }
     case 'thickness':
       return selectedValues(state, 'thickness')
-        .map((r) => thicknessReadingLine(r, undefined, units))
+        .map((r) => thicknessReadingLine(r, undefined, units, axisDeg))
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'hazards': {

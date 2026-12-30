@@ -273,6 +273,36 @@ describe('moving a hazard you posted', () => {
     expect(await w.t.run((ctx) => ctx.db.query('contentRevisions').collect())).toHaveLength(1);
   });
 
+  test('a stretch of shore keeps the margin it’s stored with, none included', async () => {
+    const w = await world();
+    const band = (east: number) => ({
+      geometryKind: 'polygon' as const,
+      geometry: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [0, 0],
+            [300, 0],
+            [300, 12],
+            [0, 12],
+            [0, 0],
+          ].map(([e = 0, n = 0]) => [0.5 + (e + east) * M, 0.5 + n * M]),
+        ],
+      },
+    });
+    for (const [bufferMeters, north] of [
+      [0, 0],
+      [10, 1],
+    ] as const) {
+      const at = (east: number) => ({ ...band(east + north * 2000), bufferMeters });
+      const id = await w.draw(w.author, { type: 'thin_ice', ...at(0) });
+      expect(await w.offer(id)).toMatchObject({ open: true, drawing: at(0) });
+      expect(await w.reshape(id, at(0))).toMatchObject({ changed: false });
+      expect(await w.reshape(id, at(40))).toMatchObject({ changed: true });
+      expect(await w.row(id)).toMatchObject(at(40));
+    }
+  });
+
   test('one that came with a report is changed the same way, and its place words go', async () => {
     const w = await world();
     const reportId = await post(w.author, w.lake, {

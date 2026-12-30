@@ -201,9 +201,12 @@ export function describeRevisionValue(
   }
   if (field === 'geometry') return describeDrawing(value);
   if (field === 'geometryKind') return DRAWN_AS[String(value)] ?? String(value);
-  if (field === 'radiusMeters' || field === 'bufferMeters')
-    // To the foot or the meter: rounded further, a small change of size would read as none.
-    return typeof value === 'number' ? `about ${formatHeight(value, opts.units)}` : null;
+  if (field === 'radiusMeters' || field === 'bufferMeters') {
+    if (typeof value !== 'number')
+      // To the foot or the meter: rounded further, a small change of size would read as none.
+      return null;
+    return value > 0 ? `about ${formatHeight(value, opts.units)}` : 'none';
+  }
   if (field === 'point') {
     const p = value as { lat?: number; lng?: number };
     return typeof p.lat === 'number' && typeof p.lng === 'number'

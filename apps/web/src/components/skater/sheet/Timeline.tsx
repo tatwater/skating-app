@@ -23,22 +23,36 @@ const QUARTER_MS = 15 * MINUTE_MS;
  * that changes its digits never moves the box (no layout shift as it follows the handle).
  */
 const CARET_LABEL =
-  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums max-lg:translate-x-(--lean)';
+  'inline-block min-w-[11ch] whitespace-nowrap text-center font-semibold text-[10px] tabular-nums translate-x-(--lean) lg:translate-x-(--lean-wide)';
 
 /**
- * On a tablet's ruler an hour is narrower than a caret's label, so START and END, centered on their
- * carets, were set over one another. There each leans away from the other, both the same way where
- * leaning apart would take one off the pane.
+ * START and END, centered on their carets, are set over one another where the skate is narrower on the
+ * ruler than a label: any on a tablet's, a short one (24 minutes, say) on a desk's. There each leans
+ * away from the other, both the same way where leaning apart would take one off the pane.
  */
 function leans(start: number | undefined, end: number | undefined) {
-  const at = (start: string, end: string) => ({
-    start: { '--lean': start } as CSSProperties,
-    end: { '--lean': end } as CSSProperties,
-  });
-  if (start === undefined || end === undefined || end - start > 0.4) return at('0', '0');
-  if (start < 0.2) return at('0', '100%');
-  if (end > 0.8) return at('-100%', '0');
-  return at('-50%', '50%');
+  const tablet = leanApart(start, end, { within: 0.4, edge: 0.2 });
+  const desk = leanApart(start, end, { within: 0.14, edge: 0.06 });
+  const at = (i: 0 | 1) => ({ '--lean': tablet[i], '--lean-wide': desk[i] }) as CSSProperties;
+  return { start: at(0), end: at(1) };
+}
+
+/** How far each label moves, start then end, on a ruler where `within` of it is a label's width. */
+function leanApart(
+  start: number | undefined,
+  end: number | undefined,
+  { within, edge }: { within: number; edge: number },
+): [start: string, end: string] {
+  if (start === undefined || end === undefined) return ['0', '0'];
+  // A start past its end, kept while it's said to be wrong: the two have changed sides.
+  if (start > end) {
+    const [first, second] = leanApart(end, start, { within, edge });
+    return [second, first];
+  }
+  if (end - start > within) return ['0', '0'];
+  if (start < edge) return ['0', '100%'];
+  if (end > 1 - edge) return ['-100%', '0'];
+  return ['-50%', '50%'];
 }
 
 /**

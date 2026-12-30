@@ -1,4 +1,12 @@
-import { dayStartOf, type ReportSheetState, type SheetReport, selectedValues } from '@skating/core';
+import {
+  dayStartOf,
+  type FieldValue,
+  type ReportSheetState,
+  type SheetFieldKey,
+  type SheetReport,
+  selectedValues,
+  sheetReducer,
+} from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
@@ -31,7 +39,12 @@ vi.mock('./InstrumentMap', () => ({
   }: {
     label: string;
     onPick: (c: { lat: number; lng: number }) => void;
-    input: { hazards: { healing?: boolean }[]; track?: unknown[]; photos: unknown[] };
+    input: {
+      hazards: { healing?: boolean }[];
+      track?: unknown[];
+      photos: unknown[];
+      spots?: { said: string }[];
+    };
     keyDim?: boolean;
     children?: ReactNode;
   }) => {
@@ -44,6 +57,7 @@ vi.mock('./InstrumentMap', () => ({
         data-hazards={input.hazards.length}
         data-track={input.track?.length ?? 0}
         data-photos={input.photos.length}
+        data-spots={input.spots?.map((s) => s.said).join('; ')}
       >
         {children}
       </section>
@@ -284,6 +298,36 @@ describe('InstrumentPane (5.1)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onExit).toHaveBeenCalled();
     expect(mode.current).toBeNull();
+  });
+
+  it('keeps a spot on the map once its question is done, and off it while another asks', () => {
+    const where = { point: { coord: { lat: 43.65, lng: -72.15 }, radiusMeters: 75 } };
+    const post = openSheet();
+    const [report] = post.reports;
+    if (!report) throw new Error('a report');
+    let sheet = report.sheet;
+    const add = (action: Parameters<typeof sheetReducer>[1]) => {
+      sheet = sheetReducer(sheet, action);
+    };
+    const select = <K extends SheetFieldKey>(field: K, key: string, value: FieldValue<K>) =>
+      add({ type: 'select', field, key, value } as Parameters<typeof sheetReducer>[1]);
+    select('iceTypes', 'black_ice', { type: 'black_ice', where });
+    select('surfaceTags', 'rough', { type: 'rough', where });
+    select('sightings', 'open', { type: 'open', where });
+    select('thickness', 't1', { method: 'measured', valueCm: 7.62, where });
+    select('thickness', 't2', { method: 'poke', supportable: false, where });
+    select('thickness', 't3', { method: 'measured', where });
+    // A part of the lake is no spot on it.
+    select('thickness', 't4', { method: 'measured', valueCm: 5.08, where: { sector: 'N' } });
+    setSheet({ ...post, reports: [{ ...report, sheet }] });
+    renderPane();
+    const map = screen.getByRole('region', { name: /with your put-in/ });
+    expect(map).toHaveAttribute(
+      'data-spots',
+      'Black ice; Rough; Still open; 3″; Didn’t hold; Thickness',
+    );
+    act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
+    expect(map).not.toHaveAttribute('data-spots');
   });
 
   it('hands the overlay the pin a chip is pointing at, mode or no mode', () => {

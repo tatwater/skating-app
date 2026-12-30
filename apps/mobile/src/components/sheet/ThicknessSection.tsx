@@ -1,4 +1,5 @@
 import {
+  lakeAxis,
   RANGE_BACKWARD,
   rangeBackward,
   sectionSummary,
@@ -91,7 +92,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   return (
     <SheetSection
       label="Thickness"
-      summary={sectionSummary(sheet, 'thickness', timeZone, units)}
+      summary={sectionSummary(sheet, 'thickness', timeZone, units, lakeAxis(body?.silhouette))}
       collapsed={sheet.collapsed.thickness}
       onToggle={() =>
         dispatch({
@@ -115,12 +116,8 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         ))}
         <SheetChip
           label="Didn't check"
-          tier={
-            band === null && precise.length === 0 && sheet.fields.thickness.touched
-              ? 'solid'
-              : undefined
-          }
-          onPress={() => dispatch({ type: 'selectThicknessBand', band: null })}
+          tier={band === null && precise.length === 0 && sheet.didntCheck ? 'solid' : undefined}
+          onPress={() => dispatch({ type: 'selectThicknessBand', band: null, didntCheck: true })}
         />
       </XStack>
       {band !== null || precise.length > 0 ? (

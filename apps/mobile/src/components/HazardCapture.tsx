@@ -20,7 +20,6 @@ import {
   duplicateNudge,
   findDuplicateCandidate,
   HAZARD_BUFFER_STEPS_M,
-  HAZARD_DEFAULT_BUFFER_M,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_TYPE_LABELS,
   HAZARD_TYPE_PRESETS,
@@ -37,6 +36,7 @@ import {
   relativeWhen,
   resizeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  shoreBandDraft,
   shoreBandRefusalText,
   stepSize,
   switchDraftKind,
@@ -451,11 +451,7 @@ export function HazardCapture() {
     }
     setShoreError(null);
     setShoreArcLength(result.band.arcLengthMeters);
-    setHazardDraft({
-      geometryKind: 'polygon',
-      vertices: result.band.vertices,
-      bufferMeters: HAZARD_DEFAULT_BUFFER_M[hazardDraftType],
-    });
+    setHazardDraft(shoreBandDraft(result.band.vertices));
   }, [
     hazardDraftType,
     hazardShoreTaps,
@@ -927,9 +923,8 @@ export function HazardCapture() {
             </Paragraph>
           ) : snapped ? (
             <Paragraph color="foregroundMuted" fontSize={13}>
-              Following {Math.round(shoreArcLength ?? 0)} m of shoreline. The extra margin is the
-              usual one for this type — an estimate, not a survey. The part that falls on land is
-              trimmed off.
+              Following {Math.round(shoreArcLength ?? 0)} m of shoreline. The part that falls on
+              land is trimmed off.
             </Paragraph>
           ) : banding ? (
             // Two taps in, nothing back yet — the cache read and derive are synchronous, so this is
@@ -973,9 +968,9 @@ export function HazardCapture() {
           <XStack gap="2" alignItems="center" flexWrap="wrap">
             <Button
               size="xl"
-              accessibilityLabel={isLine || banding ? 'Narrower' : 'Smaller'}
+              accessibilityLabel={isLine || snapping ? 'Narrower' : 'Smaller'}
               onPress={() =>
-                banding
+                snapping
                   ? setShoreHalfWidth((w) => stepSize(w, HAZARD_BUFFER_STEPS_M, -1))
                   : setHazardDraft(resizeDraft(hazardDraft, -1))
               }
@@ -983,13 +978,11 @@ export function HazardCapture() {
               −
             </Button>
             <Text color="foreground" fontSize={13} flex={1}>
-              {/* `banding` before the primitive: a refused snap can leave the draft a circle, and the
+              {/* `snapping` before the primitive: a refused snap can leave the draft a circle, *Re-pick*
+                  leaves the last band until both ends are given again, and the
                   number under the stepper has to be the one the stepper is moving. */}
-              {/* Both numbers, because the half-width isn't the whole footprint: `hazardFootprint`
-                  adds the type's margin outside the derived ring (D67), so a bare "25 m out" would
-                  under-report what actually warns by 10 m. */}
-              {banding
-                ? `about ${shoreHalfWidth} m out from shore — warns to ${shoreHalfWidth + HAZARD_DEFAULT_BUFFER_M[hazardDraftType]} m`
+              {snapping
+                ? `about ${shoreHalfWidth} m out from shore`
                 : hazardDraft.geometryKind === 'point_radius'
                   ? `about ${hazardDraft.radiusMeters * 2} m across`
                   : hazardDraft.geometryKind === 'line'
@@ -998,9 +991,9 @@ export function HazardCapture() {
             </Text>
             <Button
               size="xl"
-              accessibilityLabel={isLine || banding ? 'Wider' : 'Bigger'}
+              accessibilityLabel={isLine || snapping ? 'Wider' : 'Bigger'}
               onPress={() =>
-                banding
+                snapping
                   ? setShoreHalfWidth((w) => stepSize(w, HAZARD_BUFFER_STEPS_M, 1))
                   : setHazardDraft(resizeDraft(hazardDraft, 1))
               }

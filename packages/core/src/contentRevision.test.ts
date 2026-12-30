@@ -262,6 +262,7 @@ describe('a hazard that was moved or redrawn', () => {
     expect(describeRevisionValue('geometry', { type: 'Nothing' })).toBeNull();
     expect(describeRevisionValue('radiusMeters', 'wide')).toBeNull();
     expect(describeRevisionValue('bufferMeters', 3.048)).toBe('about 10 ft');
+    expect(describeRevisionValue('bufferMeters', 0)).toBe('none');
     expect(describeRevisionValue('description', 'by the_point')).toBe('by the_point');
     const [gone] = lines(spot(43.6), spot(43.6, { geometry: undefined }));
     expect(gone?.[2]).toBeNull();

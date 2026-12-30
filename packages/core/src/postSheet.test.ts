@@ -38,7 +38,12 @@ import {
   unplacePhotoByHand,
   updateReport,
 } from './postSheet';
-import { FUTURE_REPORT_MESSAGE, REPORT_CHIP_NOTE_MAX_CHARS, STALE_REPORT_MESSAGE } from './report';
+import {
+  FUTURE_REPORT_MESSAGE,
+  REPORT_CHIP_NOTE_MAX_CHARS,
+  SIGHTING_NEEDS_VANTAGE_WORDS,
+  STALE_REPORT_MESSAGE,
+} from './report';
 import { emptyReportForm } from './reportForm';
 import {
   type ReportSheetState,
@@ -47,6 +52,7 @@ import {
   sheetReducer,
   toReportInput,
 } from './reportSheet';
+import { SKATE_WINDOW_WORDS } from './skateWindow';
 import { PUT_IN_CLIP_M } from './track';
 import {
   heldOff,
@@ -503,6 +509,41 @@ describe('postRefusals (D189 / D199 before Post)', () => {
     expect(refused(ending(NOW + 86_400_000, 'gps'))[0]?.gaps).toEqual(['endTime']);
     const edit: PostSheet = { ...ending(NOW + 16 * 60_000), mode: { kind: 'edit', reportId: 'r' } };
     expect(refused(edit)[0]?.message).toBe(FUTURE_REPORT_MESSAGE);
+  });
+
+  it('a report already posted as no time at all can still be edited, and none can be posted that way', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const end = NOW - 3_600_000;
+    const instant = updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+      ...r,
+      sheet: [
+        {
+          type: 'select' as const,
+          field: 'endTime' as const,
+          key: 'chosen',
+          value: { ms: end, precision: 'minute' },
+        },
+        { type: 'setScalar' as const, key: 'skateStartTime' as const, value: end },
+      ].reduce(sheetReducer, r.sheet),
+    }));
+    expect(postRefusals(instant, NOW)[0]?.message).toBe(SKATE_WINDOW_WORDS.backward);
+    expect(postRefusals({ ...instant, mode: { kind: 'edit', reportId: 'r' } }, NOW)).toEqual([]);
+  });
+
+  it('something seen and not how is refused under How did you see it?', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const seen = updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'sightings',
+        key: 'open',
+        value: { type: 'open' },
+      }),
+    }));
+    expect(postRefusals(seen, NOW)).toMatchObject([
+      { gaps: [], section: 'observedFrom', message: SIGHTING_NEEDS_VANTAGE_WORDS },
+    ]);
   });
 
   it('a reading left without its number is named in words, not by its field', () => {
@@ -1564,6 +1605,23 @@ describe('what was found getting on, in an edit (D538)', () => {
     expect(editedAccess(change(opened({ conditions: [] }), plank))).toEqual({
       conditions: ['plank_needed'],
     });
+  });
+
+  it('a reading with no number says which section it’s in', () => {
+    const empty = {
+      type: 'select' as const,
+      field: 'thickness' as const,
+      key: 'reading:1',
+      value: { method: 'measured' },
+    };
+    expect(postRefusals(change(opened(), empty), NOW)).toEqual([
+      {
+        reportId: 'rep-1',
+        gaps: [],
+        section: 'thickness',
+        message: expect.stringMatching(/^One of your thickness readings has no number\./),
+      },
+    ]);
   });
 
   it('a line past its limit holds the Post and the save, and says where', () => {

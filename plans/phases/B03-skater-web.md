@@ -1579,11 +1579,67 @@ limit, on three shores (a corner every 5, 15 and 30 m) and from 60 m off the sho
   can still be taken back), another skater's crossing (one, and 200), and a 1,001st pattern (neither).
 - With 26 crossings, taking the ridge back takes 25 with it. The last stays on record, and is off the map with the ridge.
 - No limit of ours was lowered.
+- **Neither column changed with folded ridges.** A crossing is measured against every line its ridge is drawn from, which
+  reads those marks once more when it's posted or moved: 25 of them at the 500-point cap are 25 documents and 0.26 MB. A
+  ridge others are folded into can't be moved or taken back at all.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
 
 **Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at dragging a posted ridge from its
 page, a stretch of shore opened again, Back out of a half-made change, and a ridge moved with a crossing on it.
+
+### 8.20 What a look at the sheet and the map tools in a browser turned up
+
+§8.14 and §8.16 were tried in a signed-in app by hand, on a phone's width and a desk's. Most held. This is the PR for
+what didn't, with nothing new to it. The hazard editor and how hazards are grouped were being worked on at the same
+time and aren't here. No schema change, and nothing has to run after it ships. D553 to D556 are the builder's calls,
+for the founder to look over.
+
+**The maps.**
+- **Two presses of a zoom button are two steps at any pace**, by mouse and finger. A press on a control tells the
+  engine to leave it alone, and the engine answers by stopping the camera, so the second step started from a fraction
+  of the first. Tried 30, 60, 90, 130, 180, 240, 320 and 400 ms apart.
+- A stretch of shore ends at its marks and goes as far out as it says. A part of a lake is called what's shaded, near
+  shore is shaded, and placed spots stay drawn (D554).
+- The zoom buttons are clear of the credits, the mark for a bent line stands on it, *Remove point* can be read over
+  the map, and a report started from a bay's page opens its maps on that bay.
+
+**The sheet.**
+- One skate is less than a day, and times that can't stand together say so (D553). *How long* opens and closes its box
+  and takes nothing off.
+- *Change lake*, *Remove* and *Remove track* name what's on this report and nothing else. Hazards are said to come off
+  the report and stay on the map.
+- *Remove* on a reading asks first, and names what goes. What was typed and couldn't be read is said to be waiting
+  behind *No number* too. *Post* leads to a reading with no number, and "+ A measurement" says why it opens no second.
+  Taking a range off no longer lights *Didn't check*.
+- "Now" is now (D556), and how it was seen is only what they say (D555).
+- A GPS file can be dropped anywhere on *From your devices*.
+- Typing over a time keeps every digit. START and END keep apart on a short skate, and *Remove track* lines up.
+
+**The phone app and the website** round a position the same (D557), and `PRIVACY.md` says so.
+
+**What the build found.**
+- The old story for the zoom buttons sent bare clicks, which never press anything, so it passed. The new ones send
+  the whole press.
+- 01:23 PM typed over a filled time came out as 12:03 AM. The browser calls the box empty after the first digit, and
+  the time it had was put back over it.
+- The band's stored outline has to be simplified, which swung each cut end round and ran one side past its mark.
+- Finer rounding made the phone's lake, and the hazards that warn on it, go away at each new ask (D557).
+- On a lake of two ponds, the line between its sides was smoothed across the gap, so a corner of the smaller one could
+  hold no water. Each pond now has its own. A property test met one in about 4,000 made-up lakes.
+- **Not a bug:** with a range measured at 1–3″, a thicker reading beside it lifts *Experienced only*. That is the
+  founder's rule (D502).
+
+**For the founder:** a stretch of shore starts at about 80 ft out, and until now it warned about 115 ft out because of
+the margin. Keep 80, or start it at about 130? Its author can change it either way, and nobody measures it on the
+ice. The build kept 80, since it is what the form has always said.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
+now shows, in its own words.
+
+**Not tried:** any of it in a signed-in app or on a device. The maps' gestures, the time box and the layout were run in
+a real browser in Storybook, and the rest has its tests. On a real phone, look at two quick presses of a zoom button,
+the clock keypad over a filled time, and "now" after the sheet has been away for a while.
 
 ### 8.21 Units
 

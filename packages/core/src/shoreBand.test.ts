@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { distanceToPolygonMeters, haversineMeters, type LatLng, pointInPolygon } from './geometry';
+import { distanceToPolygonMeters, haversineMeters, type LatLng } from './geometry';
+import { draftToShape, HAZARD_BUFFER_STEPS_M, switchDraftKind } from './hazardDraft';
 import {
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_MAX_VERTICES,
@@ -15,6 +16,7 @@ import {
   SHORE_BAND_MAX_TAP_DISTANCE_M,
   SHORE_BAND_MIN_LENGTH_M,
   SHORE_BAND_TYPES,
+  shoreBandDraft,
   shoreBandRefusalText,
   shorePointNear,
 } from './shoreBand';
@@ -195,76 +197,99 @@ describe('deriveShoreBand', () => {
 });
 
 /**
- * **How far out from shore the warned footprint actually reaches** — the arithmetic a reviewer read as
- * a double-buffer bug, asserted here so it is a decision rather than an accident.
- *
- * A band derived at half-width `H` and stored with halo `B` warns from `H + B` out. That is two
- * *different* quantities, not one applied twice (D67): `H` is a claim about the **ice** — rotten shore
- * ice runs tens of meters out — and `B` is the type's uncertainty about **where any hazard's edge is**,
- * which every other hazard in the app also gets. Dropping `B` would make a shore band the one hazard
- * whose footprint is exactly its author's eyeball estimate, which is D3's "never assert safety" read
- * backwards: the fail-safe direction for a hazard footprint is *out*, not in.
- *
- * What that costs is disclosure, and the clients pay it — both name `H + B` next to the stepper rather
- * than letting `H` imply the whole footprint.
+ * What's posted and drawn, against what was marked. The type's margin used to go on top of the
+ * half-width: 33 ft past each end and 33 ft further out than the form's words.
  */
-describe('the warned footprint vs the selected half-width (D67)', () => {
-  // A ~2.2 km-radius lake, so the shore is locally near-straight and "distance out from shore" at the
-  // arc's midpoint is a clean measurement rather than a curvature artifact.
-  const BIG_RING = circleRing(180, 0.02);
-  const BIG_LAKE: Polygon = { type: 'Polygon', coordinates: [BIG_RING] };
-
-  /** How far inward from `from`, toward `CENTER`, the geometry still contains a point (meters). */
-  function reachInland(geom: Polygon | MultiPolygon, from: LatLng): number {
-    const dLat = CENTER.lat - from.lat;
-    const dLng = CENTER.lng - from.lng;
-    const norm = Math.hypot(dLat, dLng);
-    const degPerM = 1 / 111_320;
-    let last = 0;
-    for (let m = 0; m <= 120; m += 0.25) {
-      const point = {
-        lat: from.lat + (dLat / norm) * m * degPerM,
-        lng: from.lng + (dLng / norm) * m * degPerM * (1 / Math.cos((from.lat * Math.PI) / 180)),
-      };
-      if (pointInPolygon(point, geom)) last = m;
-    }
-    return last;
-  }
-
-  it('reaches the half-width alone when the halo is zero, and half-width + halo with it', () => {
-    const halfWidthMeters = 25; // SHORE_BAND_DEFAULT_HALF_WIDTH_M
-    const halo = HAZARD_DEFAULT_BUFFER_M.thin_ice; // 10
-    const result = deriveShoreBand(BIG_LAKE, ringPoint(BIG_RING, 0), ringPoint(BIG_RING, 10), {
-      halfWidthMeters,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-
-    const midpoint = result.band.arc[Math.floor(result.band.arc.length / 2)] as LatLng;
-    const ringOnly = hazardFootprint(polygonShape(result.band.vertices, 0));
-    const warned = hazardFootprint(polygonShape(result.band.vertices, halo));
-
-    // The stored ring is exactly what the skater asked for.
-    expect(reachInland(ringOnly, midpoint)).toBeCloseTo(halfWidthMeters, 0);
-    // The warned footprint is that plus the type's uncertainty margin — 35 m, not 25.
-    expect(reachInland(warned, midpoint)).toBeCloseTo(halfWidthMeters + halo, 0);
+describe('a stretch of shore is drawn where it was marked, and as far out as it says', () => {
+  const COS = Math.cos((CENTER.lat * Math.PI) / 180);
+  const at = (x: number, y: number): LatLng => ({
+    lat: CENTER.lat + y / 111_320,
+    lng: CENTER.lng + x / 111_320 / COS,
   });
+  const back = ([lng = 0, lat = 0]: Position): [number, number] => [
+    (lng - CENTER.lng) * 111_320 * COS,
+    (lat - CENTER.lat) * 111_320,
+  ];
+  const position = (p: LatLng): Position => [p.lng, p.lat];
+  /** What the app draws and the server stores, in meters about the lake's middle. */
+  const footprint = (body: Polygon, a: LatLng, b: LatLng, halfWidthMeters: number) => {
+    const result = deriveShoreBand(body, a, b, { halfWidthMeters });
+    if (!result.ok) throw new Error(result.reason);
+    const shape = draftToShape(shoreBandDraft(result.band.vertices));
+    if (shape === null) throw new Error('not a shape that can be posted');
+    const drawn = hazardFootprint(shape);
+    if (drawn.type !== 'Polygon') throw new Error('in pieces');
+    return drawn.coordinates.flat().map(back);
+  };
+  const halfWidths = fc.constantFrom(...HAZARD_BUFFER_STEPS_M);
 
-  it('never warns *less* far than the band the skater drew', () => {
-    // The direction that matters for D3. Whatever the halo is, the footprint can only grow.
-    for (const halfWidthMeters of [8, 15, 25, 40]) {
-      const result = deriveShoreBand(BIG_LAKE, ringPoint(BIG_RING, 0), ringPoint(BIG_RING, 10), {
-        halfWidthMeters,
-      });
-      expect(result.ok).toBe(true);
-      if (!result.ok) return;
-      const midpoint = result.band.arc[Math.floor(result.band.arc.length / 2)] as LatLng;
-      const warned = reachInland(
-        hazardFootprint(polygonShape(result.band.vertices, HAZARD_DEFAULT_BUFFER_M.open_water)),
-        midpoint,
-      );
-      expect(warned).toBeGreaterThanOrEqual(halfWidthMeters);
-    }
+  it('on a straight shore, end to end and no further (property)', () => {
+    /** 6 km of straight south shore. */
+    const corners = [at(-3000, 0), at(3000, 0), at(3000, 2000), at(-3000, 2000), at(-3000, 0)];
+    const lake: Polygon = { type: 'Polygon', coordinates: [corners.map(position)] };
+    fc.assert(
+      fc.property(
+        fc.double({ min: -1500, max: 0, noNaN: true }),
+        fc.double({ min: SHORE_BAND_MIN_LENGTH_M + 0.5, max: 2500, noNaN: true }),
+        halfWidths,
+        fc.boolean(),
+        (from, length, halfWidth, backward) => {
+          const ends = [at(from, 0), at(from + length, 0)] as const;
+          const [a, b] = backward ? [ends[1], ends[0]] : ends;
+          const drawn = footprint(lake, a, b, halfWidth);
+          const [xs, ys] = [drawn.map(([x]) => x), drawn.map(([, y]) => y)];
+          // A tenth of a meter, or a hundredth of the width where that's more.
+          const close = Math.max(0.1, halfWidth / 100, length / 1000);
+          expect(Math.abs(Math.min(...xs) - from)).toBeLessThan(close);
+          expect(Math.abs(Math.max(...xs) - (from + length))).toBeLessThan(close);
+          expect(Math.abs(Math.max(...ys) - halfWidth)).toBeLessThan(close);
+          expect(Math.abs(Math.min(...ys) + halfWidth)).toBeLessThan(close);
+        },
+      ),
+      { numRuns: 60 },
+    );
+  }, 60_000);
+
+  it('on a round one too, whichever way it bends (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 300, max: 2500 }),
+        fc.double({ min: 0, max: 6, noNaN: true }),
+        fc.double({ min: 8, max: 600, noNaN: true }),
+        halfWidths,
+        (radius, start, length, halfWidth) => {
+          fc.pre(halfWidth < radius / 4);
+          const on = (angle: number) => at(radius * Math.cos(angle), radius * Math.sin(angle));
+          const ring = Array.from({ length: 720 }, (_, i) => on((i * Math.PI) / 360));
+          const lake: Polygon = {
+            type: 'Polygon',
+            coordinates: [[...ring, ring[0] as LatLng].map(position)],
+          };
+          const sweep = length / radius;
+          const drawn = footprint(lake, on(start), on(start + sweep), halfWidth);
+          // Each end is cut straight across a shore that bends, so a corner of it stands this far off.
+          // The rest is the outline's own edges, and what dropping some of its points moves the band by.
+          const close = 0.5 + halfWidth / 8 + halfWidth ** 2 / (2 * (radius - halfWidth));
+          for (const [x, y] of drawn) {
+            const from = Math.hypot(x, y);
+            const past = Math.atan2(y, x) - start - sweep / 2;
+            const along = Math.atan2(Math.sin(past), Math.cos(past));
+            expect(Math.abs(from - radius)).toBeLessThan(halfWidth + close);
+            expect((Math.abs(along) - sweep / 2) * from).toBeLessThan(close);
+          }
+          expect(Math.min(...drawn.map(([x, y]) => Math.hypot(x, y)))).toBeLessThan(
+            radius - halfWidth + close,
+          );
+        },
+      ),
+      { numRuns: 60 },
+    );
+  }, 60_000);
+
+  it('a line made of it again has a width to be posted with', () => {
+    const line = switchDraftKind(shoreBandDraft([at(0, 0), at(50, 0)]), 'line', 'thin_ice');
+    expect(line).toMatchObject({ bufferMeters: HAZARD_DEFAULT_BUFFER_M.thin_ice });
+    expect(draftToShape(line)).not.toBeNull();
   });
 });
 

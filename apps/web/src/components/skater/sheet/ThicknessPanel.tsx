@@ -3,6 +3,8 @@ import {
   describeWhere,
   formatThicknessReading,
   hasUnreadThickness,
+  type LakeAxis,
+  lakeAxis,
   RANGE_BACKWARD,
   rangeBackward,
   readThicknessEntry,
@@ -40,10 +42,12 @@ import { disarmResend } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { HeldChips } from './HeldChips';
+import { LeaveQuestion } from './LeaveQuestion';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { TOUCH_FIELD } from './sheetLayout';
+import { useSheetContainer } from './sheetSlots';
 import { ThinIceQuestions } from './ThinIceQuestions';
 import { WhereCards } from './WhereCards';
 
@@ -94,9 +98,19 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // Something typed in it that can't be read is still something said: it is put right first, or the
   // new editor would take its place and it would be gone.
   const addingRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
+  /** They asked for another with one still to put right, and are told that's why there isn't one. */
+  const [firstThis, setFirstThis] = useState(false);
+  const addingTyped = addingKey === null ? undefined : sheet.typedThickness?.[addingKey];
+  const addingUnread =
+    addingTyped !== undefined && thicknessBoxesUnread(addingTyped.mode, addingTyped);
+  if (firstThis && !addingUnread) setFirstThis(false);
   const add = (spot: boolean) => {
     const unread = unreadThickness(addingRef.current);
-    if (unread !== null) return unread.focus();
+    if (unread !== null) {
+      setFirstThis(true);
+      return unread.focus();
+    }
     if (addingKey !== null && adding === null) {
       if (spot === addingSpot) return;
       // What waits in it goes along: under *No number* it goes on waiting, and as a number it's back.
@@ -126,6 +140,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     setAddingSpot(spot);
     setAddingKey(`reading:${n}`);
   };
+  /** The reading's own *Remove* went with it: on to the way to add another. */
+  const afterRemoval = () =>
+    requestAnimationFrame(() => addRef.current?.focus({ preventScroll: true }));
   const closeAdding = () => {
     if (addingKey !== null) keepTyped(addingKey, undefined);
     setPendingWhere(undefined);
@@ -163,6 +180,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       : null;
   if (whereFor !== null && openKey === null) setWhereFor(null);
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
+  const axis = lakeAxis(body?.silhouette);
   /**
    * A reading's place: where the author measured (never a recommendation, D3). Closed, a chip that
    * names it; open, the same where card the ice and the sightings use, so the instrument takes the
@@ -200,7 +218,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         <SubLabel>{question}</SubLabel>
         <SheetChip
           compact
-          label={placeLabel(reading.where, bayNames)}
+          label={placeLabel(reading.where, bayNames, axis)}
           {...(reading.where ? { tier: 'solid' as const } : {})}
           onClick={() => setWhereFor(key)}
         />
@@ -211,7 +229,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   return (
     <SheetPanel
       label="Thickness"
-      summary={sectionSummary(sheet, 'thickness', timeZone, units)}
+      summary={sectionSummary(sheet, 'thickness', timeZone, units, axis)}
       collapsed={sheet.collapsed.thickness}
       onToggle={() =>
         dispatch({
@@ -237,16 +255,13 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         ))}
         <SheetChip
           label="Didn't check"
-          {...(band === null &&
-          precise.length === 0 &&
-          addingKey === null &&
-          sheet.fields.thickness.touched
+          {...(band === null && precise.length === 0 && addingKey === null && sheet.didntCheck
             ? { tier: 'solid' as const }
             : {})}
           onClick={() => {
             // A blank editor goes with it: nothing was said in it.
             if (adding === null) closeAdding();
-            dispatch({ type: 'selectThicknessBand', band: null });
+            dispatch({ type: 'selectThicknessBand', band: null, didntCheck: true });
           }}
         />
       </div>
@@ -290,6 +305,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         return (
           <div
             key={chip.key}
+            // Where *Post* goes when this is what it can't take (`firstGap`).
+            {...(readingFigure(r) === null ? { 'data-to-fix': '' } : {})}
             className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
           >
             <ReadingEditor
@@ -303,6 +320,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
               onRemove={() => {
                 keepTyped(chip.key, undefined);
                 dispatch({ type: 'deselect', field: 'thickness', key: chip.key });
+                afterRemoval();
               }}
             />
             {placeOf(chip.key, r, (where) => setWhere(chip.key, where))}
@@ -342,6 +360,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             onRemove={() => {
               if (adding) dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
               closeAdding();
+              afterRemoval();
             }}
             fresh
           />
@@ -357,7 +376,13 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="ghost" className="in-data-phone:h-10" onClick={() => add(false)}>
+        <Button
+          ref={addRef}
+          size="sm"
+          variant="ghost"
+          className="in-data-phone:h-10"
+          onClick={() => add(false)}
+        >
           + A measurement
         </Button>
         <Button
@@ -370,6 +395,9 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           {ADD_SPOT}
         </Button>
       </div>
+      <div aria-live="polite" className="empty:hidden">
+        {firstThis ? <SheetHint>{FIRST_THIS_ONE}</SheetHint> : null}
+      </div>
       <ThinIceQuestions sheet={sheet} dispatch={dispatch} />
     </SheetPanel>
   );
@@ -379,6 +407,26 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
 export const ADD_SPOT = "+ A spot that held or didn't";
 export const SPOT_PLACE_HINT = 'Say where it was too, so people know which spot you mean.';
 export const SPOT_MODE = 'No number';
+/** Said when they ask for another while the open one has something in it nobody can read. */
+export const FIRST_THIS_ONE = 'Fix or clear the one above first, then you can add another.';
+
+/** What goes with a reading that's removed, each thing only where there is one. */
+export function readingGoes(
+  reading: ThicknessReadingInput,
+  typed: boolean,
+  units: Units = 'us',
+): string | null {
+  const { supportable, ...rest } = reading;
+  const figure = readingFigure(rest, units);
+  const goes = [
+    ...(figure !== null ? [figure] : []),
+    ...(typed ? [figure === null ? 'what you typed' : 'the rest of what you typed'] : []),
+    ...(supportable === undefined ? [] : [supportable ? 'that it held' : 'that it didn’t hold']),
+    ...(reading.where !== undefined ? ['where it was'] : []),
+  ];
+  return goes.length === 0 ? null : `This goes: ${list.format(goes)}.`;
+}
+const list = new Intl.ListFormat('en-US');
 
 /** Is this reading only *held* or *didn't hold*? */
 const onlyHeld = (r: ThicknessReadingInput) =>
@@ -395,17 +443,27 @@ const onlyHeld = (r: ThicknessReadingInput) =>
  */
 export function readingLabel(reading: ThicknessReadingInput, units: Units = 'us'): string {
   if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
+  const figure = readingFigure(reading, units);
+  return figure === null ? 'New measurement' : `${figure} measurement`;
+}
+
+/** What a reading came to and nothing else (*4.5″*, *3 pokes*, *Held*); `null` with nothing in it yet. */
+export function readingFigure(reading: ThicknessReadingInput, units: Units = 'us'): string | null {
+  if (onlyHeld(reading)) return reading.supportable ? 'Held' : 'Didn’t hold';
   const { supportable: _word, ...figure } = reading;
   const text = formatThicknessReading(figure, units);
-  if (text === null) return 'New measurement';
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  return `${text.endsWith(method) ? text.slice(0, -method.length) : text} measurement`;
+  return text?.endsWith(method) ? text.slice(0, -method.length) : text;
 }
 
 /** The closed chip: what was picked, in words, or the way to pick it. */
-function placeLabel(where: Where | undefined, bayNames: Readonly<Record<string, string>>): string {
+function placeLabel(
+  where: Where | undefined,
+  bayNames: Readonly<Record<string, string>>,
+  axis: LakeAxis,
+): string {
   if (where === undefined) return 'Choose on the lake';
-  const words = describeWhere(where, bayNames);
+  const words = describeWhere(where, bayNames, axis);
   if (words) return `${words[0]?.toUpperCase()}${words.slice(1)}`;
   return where.point ? 'A point on the lake' : 'Somewhere on the lake';
 }
@@ -545,6 +603,10 @@ function ReadingEditor({
   };
 
   const waits = thicknessWaitingWords({ mode, method, value, min, max, pokes, units });
+  // As *Remove track* does: it asks first, unless there's nothing in it to lose.
+  const container = useSheetContainer();
+  const [asking, setAsking] = useState(false);
+  const goes = readingGoes(reading, typed !== undefined, units);
 
   return (
     <div className="flex flex-col gap-2">
@@ -559,9 +621,28 @@ function ReadingEditor({
           />
         ))}
         <span className="flex-1" />
-        <Button size="xs" variant="ghost" className="in-data-phone:h-9" onClick={onRemove}>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="in-data-phone:h-9"
+          onClick={() => (goes === null ? onRemove() : setAsking(true))}
+        >
           Remove
         </Button>
+        <LeaveQuestion
+          open={asking}
+          title="Remove this reading?"
+          leave="Remove reading"
+          keep="Keep it"
+          container={container}
+          onKeep={() => setAsking(false)}
+          onLeave={() => {
+            setAsking(false);
+            onRemove();
+          }}
+        >
+          <p className="m-0 text-row text-fg1">{goes}</p>
+        </LeaveQuestion>
       </div>
       {mode === 'single' ? (
         <ThicknessInput

@@ -385,16 +385,36 @@ export function thicknessWaiting({ mode, method, value, min, max, pokes }: Typed
   return mode === 'range' && filled(value) && !filled(min) && !filled(max);
 }
 
-/** Said while a thickness they typed is out of sight and off the report; `null` when none is. */
+/** Longer than this and what they typed isn't said back whole. */
+const QUOTED_MAX_CHARS = 24;
+
+/** What's waiting, as it's named: the thickness it reads as, else the text as they typed it. */
+function waitingThickness(typed: string, units?: Units): string {
+  const figure = thicknessFigureOf(readThicknessEntry(typed, units));
+  if (figure !== undefined) {
+    // In the unit they typed it in, whichever the box asked for: it's their own number.
+    const typedIn = thicknessTypedUnit(figure) === 'cm' ? 'metric' : 'us';
+    return `The ${formatThickness(figure, typedIn)} you typed`;
+  }
+  const text = typed.trim();
+  return text.length > QUOTED_MAX_CHARS ? 'What you typed' : `The “${text}” you typed`;
+}
+
+/**
+ * Said while a thickness they typed is out of sight and off the report, one nobody could read
+ * included; `null` when none is.
+ */
 export function thicknessWaitingWords(boxes: TypedBoxes): string | null {
   if (boxes.mode !== 'spot' && boxes.mode !== 'range') return null;
-  const figure =
-    thicknessWaiting({ ...boxes, pokes: '' }) &&
-    thicknessFigureOf(readThicknessEntry(boxes.value, boxes.units));
-  if (!figure) return null;
-  // In the unit they typed it in, whichever the box asked for: it's their own number.
-  const typedIn = thicknessTypedUnit(figure) === 'cm' ? 'metric' : 'us';
-  return `The ${formatThickness(figure, typedIn)} you typed isn’t on your report now. It’s still here if you go back.`;
+  if (!thicknessWaiting({ ...boxes, pokes: '' })) return null;
+  // The one box has it whichever way it was typed; a sheet kept before it did has the two ends.
+  const typed = filled(boxes.value)
+    ? boxes.value
+    : [boxes.min, boxes.max]
+        .map((end) => end.trim())
+        .filter(filled)
+        .join('–');
+  return `${waitingThickness(typed, boxes.units)} isn’t on your report now. It’s still here if you go back.`;
 }
 
 /** What the two boxes say, between them, when the range in them runs backward. */

@@ -140,7 +140,13 @@ function isControlsOwn(press: MouseEvent | TouchEvent): boolean {
 
 type OverlaidMap = Pick<
   maplibregl.Map,
-  'on' | 'getCanvas' | 'getCanvasContainer' | 'doubleClickZoom' | 'touchZoomRotate' | 'keyboard'
+  | 'on'
+  | 'getCanvas'
+  | 'getCanvasContainer'
+  | 'doubleClickZoom'
+  | 'touchZoomRotate'
+  | 'keyboard'
+  | keyof StepMap
 >;
 
 /**
@@ -156,7 +162,9 @@ type OverlaidMap = Pick<
  */
 export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   const leave = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
-    if (isControlsOwn(e.originalEvent)) e.preventDefault();
+    if (!isControlsOwn(e.originalEvent)) return;
+    e.preventDefault();
+    keepStepping(map);
   };
 
   // A mouse: the pair is the mark's if either click was, since the first may have moved the map.
@@ -222,6 +230,9 @@ type StepMap = Pick<
 /** Where each map's zoom button is taking it, while it's on its way. */
 const headedFor = new WeakMap<object, number>();
 
+/** The maps a control is being pressed over just now, in whose name MapLibre is about to stop them. */
+const pressedOver = new WeakSet<object>();
+
 /**
  * One press of a zoom button: a whole step from where the last press was going. MapLibre's own
  * `zoomIn` steps from where the map has got to, so a second press right after the first took back
@@ -229,12 +240,33 @@ const headedFor = new WeakMap<object, number>();
  */
 export function stepZoom(map: StepMap, by: 1 | -1): void {
   const from = headedFor.get(map) ?? map.getZoom();
-  const to = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by));
+  headFor(map, Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by)));
+}
+
+function headFor(map: StepMap, to: number): void {
   // Ends the last step's own move, and its `moveend` with it, before this one is under way.
   map.zoomTo(to);
   // With reduced motion it's there already.
   if (!map.isMoving()) return;
   headedFor.set(map, to);
   // However it ends: there, or taken over by a wheel or a finger.
-  map.once('moveend', () => headedFor.delete(map));
+  map.once('moveend', () => {
+    if (!pressedOver.has(map)) headedFor.delete(map);
+  });
+}
+
+/**
+ * Carries a step on through a press of a control. MapLibre stops the map at any press it's asked to
+ * leave be, and again at the double click two of them make, which left each step a fraction done and
+ * the next one starting from there. Asked while MapLibre is telling us of the press, before it stops.
+ */
+function keepStepping(map: StepMap): void {
+  const to = headedFor.get(map);
+  if (to === undefined) return;
+  pressedOver.add(map);
+  queueMicrotask(() => {
+    pressedOver.delete(map);
+    // The press may have been a step of its own by now, and be on its way.
+    if (headedFor.get(map) === to && !map.isMoving()) headFor(map, to);
+  });
 }

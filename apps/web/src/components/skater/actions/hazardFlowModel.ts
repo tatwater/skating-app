@@ -26,6 +26,7 @@ import {
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  shoreBandDraft,
   shorePointNear,
   spotOnWater,
   stepSize,
@@ -324,7 +325,7 @@ export function chooseDrawKind(draft: HazardDraft, kind: HazardDrawKind): Hazard
       ...draft,
       drawKind: 'shore',
       shore: emptyShore(),
-      shape: { geometryKind: 'polygon', vertices: [], bufferMeters: HAZARD_DEFAULT_BUFFER_M[type] },
+      shape: shoreBandDraft([]),
       ringOpen: false,
       placing: true,
     });
@@ -371,9 +372,7 @@ function closeRing(draft: HazardDraft): HazardDraft {
  */
 export function deriveShore(draft: HazardDraft, polygon: BodyPolygon | null): HazardDraft {
   const shore = draft.shore;
-  const type = draft.hazardType;
-  if (shore === null || type === null || shore.taps.length < 2) return draft;
-  const buffer = HAZARD_DEFAULT_BUFFER_M[type];
+  if (shore === null || draft.hazardType === null || shore.taps.length < 2) return draft;
   const [a, b] = shore.taps as [LatLng, LatLng];
   const result = polygon
     ? deriveShoreBand(polygon, a, b, {
@@ -385,13 +384,13 @@ export function deriveShore(draft: HazardDraft, polygon: BodyPolygon | null): Ha
     return settle({
       ...draft,
       shore: { ...shore, refusal: result.reason, arcLengthMeters: null },
-      shape: { geometryKind: 'polygon', vertices: [], bufferMeters: buffer },
+      shape: shoreBandDraft([]),
     });
   }
   return settle({
     ...draft,
     shore: { ...shore, refusal: null, arcLengthMeters: result.band.arcLengthMeters },
-    shape: { geometryKind: 'polygon', vertices: result.band.vertices, bufferMeters: buffer },
+    shape: shoreBandDraft(result.band.vertices),
   });
 }
 
@@ -653,9 +652,12 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
   return {
     question: 'Roughly how big?',
     value:
-      shape.geometryKind === 'polygon'
-        ? `about ${near(shape.bufferMeters)} of give around the edge`
-        : `about ${near(shape.radiusMeters * 2)} across`,
+      shape.geometryKind !== 'polygon'
+        ? `about ${near(shape.radiusMeters * 2)} across`
+        : shape.bufferMeters > 0
+          ? `about ${near(shape.bufferMeters)} of give around the edge`
+          : // A stretch of shore, opened again: its own width is all of it.
+            'just what’s drawn',
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',
