@@ -12,10 +12,17 @@ import {
   WIND_UNIT,
 } from '@skating/core';
 import { useState } from 'react';
+import { Platform } from 'react-native';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
 import { SheetChip } from './SheetChip';
+
+/**
+ * A keypad with a minus on it, which the decimal pad has on neither platform: in Celsius a skating day
+ * is mostly below zero. No `inputMode` beside it, which would win.
+ */
+const BELOW_ZERO_KEYPAD = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric';
 
 /**
  * The weather, corrected by the author (founder call, 2026-09-21): the archive's hour is the
@@ -90,8 +97,7 @@ export function WeatherCorrection({
             Air {TEMPERATURE_UNIT[units]}
           </Text>
           <Input
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+            keyboardType={BELOW_ZERO_KEYPAD}
             value={air}
             onChangeText={(v) => {
               setAir(v);

@@ -74,10 +74,12 @@ function RootNavigator() {
     if (units !== undefined) keepUnits(units);
   }, [units]);
 
-  // Whoever signs in next starts with no hold and no "new account" memory.
+  // Whoever signs in next starts with no hold, no "new account" memory and nobody else's units.
   const ended = sessionEnded(isLoaded, isSignedIn);
   useEffect(() => {
-    if (ended) dispatch({ type: 'signedOut' });
+    if (!ended) return;
+    dispatch({ type: 'signedOut' });
+    keepUnits('us');
   }, [ended]);
 
   // A suspension's end changes the route with no query changing: the gate wakes for it (each wake

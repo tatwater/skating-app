@@ -96,7 +96,8 @@ export function WeatherCorrection({
           Air {TEMPERATURE_UNIT[units]}
           <Input
             id={`${id}-air`}
-            inputMode="decimal"
+            // A phone's decimal pad has no minus on it, and in Celsius most skating days need one.
+            inputMode={units === 'metric' ? 'text' : 'decimal'}
             value={air}
             onChange={(e) => {
               setAir(e.target.value);

@@ -56,6 +56,7 @@ describe('WeatherCorrection (5.22)', () => {
       </UnitsProvider>,
     );
     expect(screen.getByLabelText('Air °C')).toHaveValue('-10');
+    expect(screen.getByLabelText('Air °C')).toHaveAttribute('inputmode', 'text'); // a minus to hand
     expect(screen.getByLabelText('Wind km/h')).toHaveValue('16');
     fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
     expect(onChange.mock.lastCall?.[0]).toMatchObject({ airTempC: -9.7, windSpeedKph: 16.4 });

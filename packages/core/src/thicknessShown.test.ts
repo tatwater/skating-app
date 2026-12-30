@@ -253,6 +253,11 @@ describe('what was typed', () => {
     expect(asTypedOf({ minCm: cm, asTyped: { unit: 'in', low } })).toEqual({ unit: 'in', low });
     expect(asTypedOf({ minCm: cm, maxCm: 20, asTyped: { unit: 'in', low } })).toBeUndefined();
     expect(asTypedOf({ asTyped: { unit: 'in', low } })).toBeUndefined();
+    // The right number at any length is no reason to keep, or show, a thousand zeros.
+    expect(asTypedOf({ valueCm: 3, asTyped: { unit: 'cm', low: '3.00' } })).toBeDefined();
+    expect(
+      asTypedOf({ valueCm: 3, asTyped: { unit: 'cm', low: `3.${'0'.repeat(1000)}` } }),
+    ).toBeUndefined();
     // Whatever a client sends, it's never thrown on.
     for (const asTyped of [
       { unit: 'ft', low },

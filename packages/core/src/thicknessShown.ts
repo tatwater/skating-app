@@ -204,9 +204,13 @@ const CM_PER_INCH = 2.54;
 const SAME_CM = 1e-6;
 const same = (a: number, b: number) => Math.abs(a - b) < SAME_CM;
 
+/** Longer than any thickness is written, and short enough to keep on a report whoever sent it. */
+const TYPED_MAX = 16;
+
 /** Does this text say this many centimeters? */
 const says = (text: string | undefined, unit: ThicknessUnit, cm: number | undefined): boolean => {
   if (text === undefined || cm === undefined) return text === cm;
+  if (text.length > TYPED_MAX) return false;
   const figure = readFigure(text);
   return figure !== null && same(figure.n * (unit === 'in' ? CM_PER_INCH : 1), cm);
 };
