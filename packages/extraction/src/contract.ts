@@ -35,6 +35,7 @@ import {
   HAZARD_TYPES,
   ICE_TYPES,
   OBSERVED_FROM,
+  OWN_THICKNESS_METHODS,
   SECTORS,
   SIGHTINGS,
   SKATE_END_PRECISIONS,
@@ -44,7 +45,6 @@ import {
   SNOW_IMPEDIMENTS,
   SUITABILITIES,
   SURFACE_TAGS,
-  THICKNESS_METHODS,
   WHERE_EXTENTS,
 } from '@skating/core';
 import { z } from 'zod';
@@ -120,7 +120,7 @@ export function defaultVocabulary(): Vocabulary {
     sectors: [...SECTORS],
     whereExtents: [...WHERE_EXTENTS],
     accessConditions: [...ACCESS_CONDITION_REASONS],
-    thicknessMethods: [...THICKNESS_METHODS],
+    thicknessMethods: [...OWN_THICKNESS_METHODS],
   };
 }
 
@@ -175,7 +175,7 @@ export const LocatedChipSchema = z.object({
 });
 
 export const ThicknessReadingSchema = z.object({
-  method: z.enum(THICKNESS_METHODS),
+  method: z.enum(OWN_THICKNESS_METHODS),
   valueCm: z.number().optional(),
   minCm: z.number().optional(),
   maxCm: z.number().optional(),

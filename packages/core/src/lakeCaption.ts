@@ -93,6 +93,14 @@ export const STATE_NAMES: Record<string, string> = {
   NY: 'New York',
 };
 
+/** What a state is typed as: its code, and its name where we know it. */
+export function typedStateNames(states: readonly string[]): string[] {
+  return states.flatMap((code) => {
+    const name = STATE_NAMES[code];
+    return name === undefined ? [code] : [code, name];
+  });
+}
+
 /** Acres with thousands separators, whole for anything over an acre. */
 function formatAcres(sqm: number): string {
   const acres = sqMetersToAcres(sqm);

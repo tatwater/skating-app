@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { silhouetteRings, type WatchMakerId } from '@skating/core';
+import { type PostSheet, silhouetteRings, type WatchMakerId } from '@skating/core';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { type ReactNode, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -22,10 +22,17 @@ import { useSheetTracks } from '@/lib/sheetTracks';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { useWatchRow } from '../settings/useWatchRow';
+import { sayTracksMoved } from './movedAside';
 import { hearOfSkates, isOnPost, learnSkatesOn } from './sameSkate';
 import { useSheetContainer, type WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
-import { ALREADY_WORDS, ownReportWords, postFullWords, reportForTrack } from './trackReport';
+import {
+  ALREADY_WORDS,
+  ownReportWords,
+  postFullWords,
+  reportForTrack,
+  type TrackElsewhere,
+} from './trackReport';
 import { WatchConnect, WatchMakerName, WatchSoon } from './WatchConnect';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
@@ -110,6 +117,7 @@ function useWatchSkates(
       const said: Parameters<typeof toast>[0][] = [];
       hearOfSkates([listing]);
       let landed = false;
+      let elsewhere: TrackElsewhere | null = null;
       // Whatever is on screen by now, as a file's track lands.
       const took = await updateDraft(draftId, (p) => {
         const on = reportForTrack(
@@ -127,10 +135,29 @@ function useWatchSkates(
         if (on === 'full') said.push({ title: postFullWords('this skate'), tone: 'bad' });
         if (on === 'already') said.push({ title: ALREADY_WORDS, tone: 'warn' });
         if (typeof on === 'string') return p;
-        if (on.misfit !== null)
-          said.push({ title: ownReportWords({ misfit: on.misfit, plan, lake }, timeZone) });
         landed = true;
-        return withWatchSkate(on.post, on.reportId, skate, listing.waterBodyName);
+        const seed = (to: PostSheet, id: string) =>
+          withWatchSkate(to, id, skate, listing.waterBodyName);
+        const next = seed(on.post, on.reportId);
+        const after = next.reports.find((r) => r.id === on.reportId);
+        if (on.misfit !== null)
+          elsewhere = {
+            misfit: on.misfit,
+            plan,
+            lake,
+            ...(after !== undefined
+              ? {
+                  aside: {
+                    activityId: skate.activityId,
+                    plan,
+                    lake,
+                    went: { before: on.before, after },
+                    seed,
+                  },
+                }
+              : {}),
+          };
+        return next;
       });
       if (took !== 'changed') landed = false;
       if (!isWanted(draftId, owner)) return false;
@@ -140,6 +167,12 @@ function useWatchSkates(
       }
       // The Report was taken off, or the Post has gone: nowhere to put it, and nothing said why.
       if (!landed && said.length === 0) said.push({ title: SKATE_LATE, tone: 'bad' });
+      // Assigned in the update, which TypeScript can't see.
+      const moved = elsewhere as TrackElsewhere | null;
+      if (landed && moved !== null) {
+        said.push({ title: ownReportWords(moved, timeZone) });
+        sayTracksMoved(draftId, reportId, [moved], timeZone);
+      }
       for (const what of said) toast(what);
       // Stamped only once a Report holds it: a draft that took no change opened nothing.
       if (landed) markSkateSheetOpened(convex, skate.activityId);

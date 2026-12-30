@@ -14,7 +14,7 @@ import {
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { ReportCard } from '../cards/ReportCard';
 import { AccidentHereView } from '../lake/AccidentHere';
 import { LakeHeader } from '../lake/LakeHeader';
@@ -35,6 +35,8 @@ import { AccidentWaitDialog } from '../sheet/AccidentWaitDialog';
 import { pairQuads, SkaterPair } from '../storySupport';
 import {
   ACCIDENT,
+  ACCIDENT_GEAR,
+  ACCIDENT_SPOT,
   accidentReport,
   CARD_ACCIDENT,
   HAZARD_ACCIDENT,
@@ -244,6 +246,8 @@ function Report({ accident = ACCIDENT, own = false }: { accident?: Accident; own
                 authorName: 'Pat Example',
                 timeZone: ZONE,
                 now: BOARD_NOW,
+                gear: ACCIDENT_GEAR,
+                spot: ACCIDENT_SPOT,
               }),
             }}
             {...(own ? author : {})}
@@ -278,6 +282,9 @@ export const OpenReport: Story = {
       const q = within(quad);
       await expect(q.getByText(accidentLead(['companion'], 'Pat'))).toBeVisible();
       await expect(q.getByText(ACCIDENT_COMMENT_NOTE)).toBeVisible();
+      await expect(q.getByText(ACCIDENT_SPOT.place)).toBeVisible();
+      await expect(q.getByRole('link', { name: ACCIDENT_WEB_WORDS.seeSpot })).toBeVisible();
+      await expect(q.getByText('Ice claws, throw rope')).toBeVisible();
       for (const said of Object.values(ACCIDENT_OUTCOME_LABELS)) {
         await expect(q.queryByText(said)).toBeNull();
       }

@@ -61,6 +61,28 @@ export const ACCESS_CONDITION_REASONS = [
 ] as const;
 export type AccessConditionReason = (typeof ACCESS_CONDITION_REASONS)[number];
 
+/** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
+const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);
+
+/** What an access condition is about: the put-in, or the lot. */
+export type AccessConditionTarget =
+  | { targetType: 'put_in'; putInId: string }
+  | { targetType: 'parking_area'; parkingAreaId: string };
+
+/**
+ * Which of a report's two places a condition is about (D197). Lot-shaped ones go to the lot when one is
+ * chosen, everything else to the put-in; with only one chosen, everything goes there. `null` with neither:
+ * a condition needs a thing to be a condition of. The sheet files by this, and so does an edit.
+ */
+export function accessConditionTarget(
+  reason: string,
+  { putInId, parkingAreaId }: { putInId?: string; parkingAreaId?: string },
+): AccessConditionTarget | null {
+  if (parkingAreaId !== undefined && (putInId === undefined || LOT_SHAPED_REASONS.has(reason)))
+    return { targetType: 'parking_area', parkingAreaId };
+  return putInId === undefined ? null : { targetType: 'put_in', putInId };
+}
+
 /** Is this reason a condition (rides along) rather than a blocker (demotes the launch)? */
 export function isAccessCondition(reason: string): reason is AccessConditionReason {
   return (ACCESS_CONDITION_REASONS as readonly string[]).includes(reason);
@@ -245,6 +267,8 @@ export function accessAlertIsLive(alert: AccessAlertRecord, nowMs: number): bool
  * 3. **Otherwise the newest confirmation resets the clock.** A confirmation is evidence gathered
  *    *now*, so the TTL runs from the observation rather than from the original assertion — which is
  *    what lets a genuinely long closure stay up through a winter without anybody re-authoring it.
+ *    One older than the assertion itself resets nothing: a report corrected to a later day saw it
+ *    after them (D538).
  */
 export function deriveAccessAlertLifecycle(
   alert: AccessAlertRecord,
@@ -299,7 +323,7 @@ export function deriveAccessAlertLifecycle(
     };
   }
 
-  const base = lastConfirmedAt ?? alert.createdAt;
+  const base = Math.max(lastConfirmedAt ?? alert.createdAt, alert.createdAt);
   return {
     status: alert.status === 'expired' && lastConfirmedAt === undefined ? 'expired' : 'active',
     expiresAt: accessAlertExpiryFor(base, seasonEndMs),

@@ -12,12 +12,38 @@
  * writer has always cut a longer note to this rather than refused it, and still does.
  */
 export const ACCESS_ALERT_NOTE_MAX_CHARS = 500;
+/**
+ * The one line a report leaves for the next skater about the launch or the lot. It's shown whole, never
+ * cut: on the report, and under Getting there on the lake's page, once for each thing they found there. So
+ * it is held to what still reads as a line in both: about six lines of a phone's card. Anything longer is
+ * the report's own words.
+ */
+export const ACCESS_LINE_MAX_CHARS = 280;
+/** How near its limit a line is before the room left is said. */
+const ROOM_SAID_WITHIN = 40;
 /** A photo's caption. */
 export const PHOTO_CAPTION_MAX_CHARS = 500;
 /** The note a person adds to a flag. */
 export const FLAG_NOTE_MAX_CHARS = 1_000;
 /** An offline write's retry key: the apps send a UUID, about 36 characters. */
 export const IDEMPOTENCY_KEY_MAX_CHARS = 128;
+
+/**
+ * What a person writing in one short box is told as it fills: the characters left, once there are few,
+ * and how many too many past the end. `null` while there's plenty. Nothing is ever cut for them.
+ */
+export function roomLeft(
+  text: string | undefined,
+  max: number,
+): { over: boolean; words: string } | null {
+  const left = max - (text?.trim().length ?? 0);
+  if (left > ROOM_SAID_WITHIN) return null;
+  const n = Math.abs(left);
+  const chars = n === 1 ? '1 character' : `${n} characters`;
+  return left < 0
+    ? { over: true, words: `${chars} too long` }
+    : { over: false, words: `${chars} left` };
+}
 
 /**
  * What a person is told when their text is past its cap, or `null` when it fits. `what` names the

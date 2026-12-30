@@ -29,6 +29,7 @@ import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { recordSheetTrack, resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { AddTrack } from './AddTrack';
+import { MovedNotes } from './MovedNotes';
 import { SheetSlotsProvider } from './sheetSlots';
 import { WatchSkates } from './WatchSkates';
 import {
@@ -660,6 +661,11 @@ describe('WatchSkates (the slot)', () => {
     expect(getSheet()?.reports[0]).toEqual(post.reports[0]);
     expect(getSheet()?.reports[1]).toMatchObject({ activityId: 'a1', bodyName: 'Mascoma Lake' });
     expect(h.mutation).toHaveBeenCalledTimes(1);
+    // The sheet says it too, with the press that puts it where they started it.
+    const id = post.reports[0]?.id as string;
+    render(<MovedNotes post={getSheet() as PostSheet} activeId={id} onActivate={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Put it on report/ }));
+    expect(getSheet()?.reports).toMatchObject([{ id, activityId: 'a1', bodyName: 'Mascoma Lake' }]);
   });
 
   it('gives one started on a Report that has its track one of its own', async () => {

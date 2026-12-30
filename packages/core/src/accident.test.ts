@@ -404,6 +404,20 @@ describe('the words', () => {
       { label: 'Who helped', note: 'The town fire department.' },
     ]);
     expect(accidentRows({ who: ['me'] })).toEqual([]);
+    // What they had with them comes before how they got out, and only where the report's page asks for it.
+    const withGear = accidentStoryRows(stored, ['ice_claws', 'throw_rope']);
+    expect(withGear.map((r) => r.label)).toEqual([
+      'Why it was weak there',
+      'What they had with them',
+      'Getting out',
+      'Who helped',
+    ]);
+    expect(withGear[1]).toEqual({
+      label: 'What they had with them',
+      value: 'Ice claws, throw rope',
+    });
+    // None picked isn't "nothing with them", so nothing is said.
+    expect(accidentStoryRows(stored, [])).toEqual(accidentRows(stored));
     const out = (gotOut: AccidentInput['gotOut']) =>
       accidentRows({ who: ['me'], ...(gotOut ? { gotOut } : {}) })[0]?.value;
     expect(out(['self'])).toBe('On their own');

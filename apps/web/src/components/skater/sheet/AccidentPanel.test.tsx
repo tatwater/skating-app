@@ -4,6 +4,7 @@ import {
   ACCIDENT_WAIT,
   type SheetReport,
   sheetReducer,
+  THIN_ICE_QUESTIONS,
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
@@ -123,6 +124,22 @@ describe('who and how', () => {
       expect(within(note).getByText(line)).toBeInTheDocument();
     expect(within(note).getByText(ACCIDENT_WAIT.spot)).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(controls);
+  });
+
+  it('asks what they had with them, keeping what was said under Thickness', () => {
+    const start = accidentReport('r', { who: ['me'] });
+    const scalars = { ...start.sheet.scalars, thinIceContext: { reach: 'near_shore' as const } };
+    show({ ...start, sheet: { ...start.sheet, scalars } });
+    const gear = within(screen.getByRole('group', { name: THIN_ICE_QUESTIONS.gear }));
+    const said = () => report.sheet.scalars.thinIceContext;
+    fireEvent.click(gear.getByRole('button', { name: 'Ice claws' }));
+    fireEvent.click(gear.getByRole('button', { name: 'Throw rope' }));
+    expect(said()).toEqual({ reach: 'near_shore', gear: ['ice_claws', 'throw_rope'] });
+    expect(gear.getByRole('button', { name: 'Ice claws' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(gear.getByRole('button', { name: 'Ice claws' }));
+    fireEvent.click(gear.getByRole('button', { name: 'Throw rope' }));
+    // None picked is no answer, not "nothing with us".
+    expect(said()).toEqual({ reach: 'near_shore' });
   });
 
   it('takes the reasons, the way out and the words, an emptied box being no answer', () => {

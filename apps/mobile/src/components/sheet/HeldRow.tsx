@@ -12,23 +12,26 @@ export function HeldRow({
   held,
   onChange,
   required = false,
+  theirs = false,
 }: {
   held: boolean | undefined;
   onChange: (held: boolean | undefined) => void;
   required?: boolean;
+  /** The spot is somebody else's, who told them of it. */
+  theirs?: boolean;
 }) {
   const pick = (next: boolean) => onChange(tapHeld(held, next, required));
   return (
     <YStack gap="2">
-      <SubLabel>Did it hold you?</SubLabel>
+      <SubLabel>{theirs ? 'Did it hold them?' : 'Did it hold you?'}</SubLabel>
       <XStack gap={6} flexWrap="wrap">
         <SheetChip
-          label="Held me"
+          label={theirs ? 'Held them' : 'Held me'}
           tier={held === true ? 'solid' : undefined}
           onPress={() => pick(true)}
         />
         <SheetChip
-          label="Didn't hold me"
+          label={theirs ? "Didn't hold them" : "Didn't hold me"}
           tier={held === false ? 'solid' : undefined}
           onPress={() => pick(false)}
         />

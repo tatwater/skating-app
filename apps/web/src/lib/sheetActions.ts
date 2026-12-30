@@ -24,6 +24,7 @@ import {
   type AccessPhotoTarget,
   type AccessReason,
   confirmableVerdict,
+  editedAccess,
   flushErrorMessage,
   flushPost,
   type LimitRefusal,
@@ -474,6 +475,8 @@ export async function saveSheetEditOnWeb(
     }
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One it has already is no change.
+    // What they found at the launch, only when this edit changed it.
+    const access = editedAccess(post);
     const attachHazardIds = [...new Set([...spots, ...report.sheet.scalars.hazardIds])];
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of
     // either lands neither, and the sheet's "couldn't save" is always true of the whole edit.
@@ -484,6 +487,7 @@ export async function saveSheetEditOnWeb(
       ...(attachHazardIds.length > 0
         ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
         : {}),
+      ...(access !== undefined ? { access } : {}),
       ...(post.mode.postId !== undefined
         ? {
             post: {

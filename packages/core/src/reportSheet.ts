@@ -37,7 +37,7 @@
  * only asks it.
  */
 
-import type { AccessConditionReason } from './accessAlert';
+import { type AccessConditionReason, isAccessCondition } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
@@ -67,6 +67,7 @@ import {
   type ThinIceContext,
   thicknessReadingLine,
   thinAudienceReason,
+  thinIceContextFor,
   thinIceOf,
 } from './thinIce';
 import type {
@@ -803,6 +804,8 @@ export interface SheetSeed {
   photoIds?: readonly string[];
   /** The hazards the report already carries (drawn or bundled) — an edit never re-offers them. */
   hazardIds?: readonly string[];
+  /** What the report's author found at its launch and lot (D197), when that is known. */
+  access?: { conditions: readonly string[]; note?: string };
 }
 
 function solid<V>(key: string, value: V): SheetChip<V> {
@@ -862,6 +865,9 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     banded = true;
     return solid(thicknessBandKey(band), reading);
   });
+  f.accessConditions.chips = (seed.access?.conditions ?? [])
+    .filter(isAccessCondition)
+    .map((reason) => solid(reason, reason));
 
   const scalars: ReportSheetState['scalars'] = {
     ...state.scalars,
@@ -877,6 +883,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(seed.point !== undefined ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.parkingAreaId ? { parkingAreaId: seed.parkingAreaId } : {}),
+    ...(seed.access?.note !== undefined ? { accessNote: seed.access.note } : {}),
     ...(seed.conditions !== undefined ? { conditions: seed.conditions } : {}),
   };
   const touchedScalars: ReportSheetState['touchedScalars'] = {};
@@ -1007,6 +1014,10 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.plowedPath !== undefined ? { plowedPath: s.plowedPath } : {}),
   };
   const notes = s.notes.trim();
+  const thinIceContext = thinIceContextFor(s.thinIceContext, {
+    thin: thinIceOf({ readings }) !== null,
+    accident: s.accident !== undefined,
+  });
   return {
     waterBodyId: state.waterBodyId ?? '',
     // Someone who only says when they went in is asked for one time, not two (D503).
@@ -1022,9 +1033,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(readings.length > 0
       ? { iceThickness: { readings, ...(s.thicknessScope ? { scope: s.thicknessScope } : {}) } }
       : {}),
-    ...(s.thinIceContext !== undefined && thinIceOf({ readings }) !== null
-      ? { thinIceContext: s.thinIceContext }
-      : {}),
+    ...(thinIceContext !== undefined ? { thinIceContext } : {}),
     // Taken out on purpose is said out loud: an edit without the field leaves the stored one alone.
     ...(s.accident !== undefined
       ? { accident: s.accident }
@@ -1047,6 +1056,16 @@ export function toReportInput(state: ReportSheetState): ReportInput {
       ? { conditions: { ...s.conditions, source: s.conditions.source ?? ('user' as const) } }
       : {}),
   };
+}
+
+/** The weather the author gave themselves, or `undefined`: a looked-up block an edit opened with isn't. */
+export function ownConditions(state: ReportSheetState): ReportConditionsInput | undefined {
+  const { conditions } = state.scalars;
+  return conditions !== undefined &&
+    conditions.source !== 'openmeteo' &&
+    conditionsHasValue(conditions)
+    ? conditions
+    : undefined;
 }
 
 function conditionsHasValue(c: ReportConditionsInput): boolean {

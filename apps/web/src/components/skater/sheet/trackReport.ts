@@ -7,6 +7,7 @@ import {
 } from '@skating/core';
 import { addDifferentLake } from './AnotherReport';
 import { authoredEndMs } from './endGuess';
+import type { TrackAside } from './movedAside';
 import { dayKey, isBlank } from './photoSort';
 
 /**
@@ -78,6 +79,14 @@ export function roomForTracks(post: PostSheet, givenTo: string): number {
   return POST_MAX_REPORTS - post.reports.length + without.length;
 }
 
+/** `before`: the Report as it was, or `null` for one made to take the track. */
+export interface TrackPlaced {
+  post: PostSheet;
+  reportId: string;
+  misfit: TrackMisfit | null;
+  before: SheetReport | null;
+}
+
 /**
  * The Report a track goes on, and the Post with it there to take it — made here the way *Another
  * report* makes one (`addDifferentLake`) when there's none, so there is never one without its track.
@@ -102,18 +111,18 @@ export function reportForTrack(
     /** Whether the Post has this skate already, from another source (`isOnPost`). */
     onPost?: (post: PostSheet) => boolean;
   },
-): { post: PostSheet; reportId: string; misfit: TrackMisfit | null } | 'gone' | 'already' | 'full' {
+): TrackPlaced | 'gone' | 'already' | 'full' {
   const given = post.reports.find((r) => r.id === givenTo);
   if (given === undefined) return 'gone';
   if (post.reports.some((r) => r.activityId === track.activityId) || onPost(post)) return 'already';
   const misfit = trackMisfit(given, track, timeZone);
-  if (misfit === null) return { post, reportId: givenTo, misfit };
+  if (misfit === null) return { post, reportId: givenTo, misfit, before: given };
   const blank = post.reports.find(
     (r) => isOpenToAny(r) && !expected(r.id) && trackMisfit(r, track, timeZone) === null,
   );
-  if (blank !== undefined) return { post, reportId: blank.id, misfit };
+  if (blank !== undefined) return { post, reportId: blank.id, misfit, before: blank };
   if (post.reports.length >= POST_MAX_REPORTS) return 'full';
-  return { ...addDifferentLake(post, now, mint), misfit };
+  return { ...addDifferentLake(post, now, mint), misfit, before: null };
 }
 
 /** A track on a Report other than the one it was given to. */
@@ -121,6 +130,8 @@ export interface TrackElsewhere {
   misfit: TrackMisfit;
   plan: { endTime: number };
   lake: { name: string } | null;
+  /** What it takes to put it where it was given after all; none for a draft that isn't to be seen. */
+  aside?: Pick<TrackAside, 'activityId' | 'plan' | 'lake' | 'went' | 'seed'>;
 }
 
 /** What's said when a track has its own Report, and so isn't where it was given. */
@@ -157,7 +168,8 @@ export const ALREADY_WORDS = 'That track is already on this post.';
 export const postFullWords = (what: string) =>
   `A post can carry at most ${POST_MAX_REPORTS} reports, so ${what} wasn't added.`;
 
-function longDay(ms: number, timeZone: string): string {
+/** "Friday, December 12", in the zone. */
+export function longDay(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone,
     weekday: 'long',

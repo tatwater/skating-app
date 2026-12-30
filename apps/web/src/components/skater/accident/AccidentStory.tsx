@@ -4,12 +4,21 @@ import {
   ACCIDENT_STORY_TITLE,
   type AccidentRow,
 } from '@skating/core';
+import { Link } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { Button } from '../../kit/button';
 import { Textarea } from '../../kit/textarea';
 import { CardSection } from '../panels/InsetCard';
+import { panelTriggerProps } from '../panels/panelNavigation';
+
+/** The spot, as an ordinary hazard of the lake's: the pin to open, and its place in the lake's own words. */
+export interface AccidentStorySpot {
+  hazardId: string;
+  /** "The Narrows, by Shaker Bridge"; absent where nothing nearby has a name. */
+  place?: string;
+}
 
 /** *What happened*, already in words: core's lead, time, rows and rescue date. */
 export interface AccidentStoryData {
@@ -17,6 +26,8 @@ export interface AccidentStoryData {
   lead: string;
   /** "around noon on Saturday". */
   when: string;
+  /** Where they went through; `null` when they put no spot on the map. */
+  spot: AccidentStorySpot | null;
   rows: readonly AccidentRow[];
   /** "Rescue details added Jan 11", once there are any. */
   rescueLine: string | null;
@@ -47,8 +58,9 @@ export function AccidentStory({
           <strong className="font-semibold">{story.lead}</strong>{' '}
           <span className="text-fg1">{sentence(story.when)}</span>
         </p>
-        {story.rows.length > 0 && (
+        {(story.rows.length > 0 || story.spot !== null) && (
           <dl className="m-0 flex flex-col gap-(--space-3)">
+            {story.spot !== null && <Where spot={story.spot} />}
             {story.rows.map((row) => (
               <div key={row.label} className="flex flex-col gap-[0.1875rem]">
                 <dt className="text-[0.75rem] text-fg3">{row.label}</dt>
@@ -70,6 +82,29 @@ export function AccidentStory({
         {onSaveRescue !== undefined && <RescueEditor rescue={story.rescue} onSave={onSaveRescue} />}
       </div>
     </CardSection>
+  );
+}
+
+/** First of the rows: where to keep away from. The spot itself is on the map, a press away. */
+function Where({ spot }: { spot: AccidentStorySpot }) {
+  return (
+    <div data-slot="accident-where" className="flex flex-col gap-[0.1875rem]">
+      <dt className="text-[0.75rem] text-fg3">{ACCIDENT_WEB_WORDS.where}</dt>
+      {spot.place !== undefined && (
+        <dd className="m-0 text-row leading-body text-fg1">{spot.place}</dd>
+      )}
+      <dd className="m-0">
+        <Link
+          to="/hazard/$id"
+          params={{ id: spot.hazardId }}
+          data-attr="accident-spot-link"
+          {...panelTriggerProps('hazard', spot.hazardId)}
+          className="text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
+        >
+          {ACCIDENT_WEB_WORDS.seeSpot}
+        </Link>
+      </dd>
+    </div>
   );
 }
 

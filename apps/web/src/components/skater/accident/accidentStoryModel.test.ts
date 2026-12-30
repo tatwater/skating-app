@@ -28,6 +28,7 @@ describe('what happened, in words', () => {
     expect(story).toEqual({
       lead: accidentLead(['companion'], 'Pat'),
       when: expect.stringMatching(/1 PM on Friday/),
+      spot: null,
       rows: accidentRows(shown),
       rescueLine: rescueAddedLine(RESCUE.updatedAt, ZONE, RESCUE.updatedAt),
       rescue: RESCUE.text,
@@ -38,6 +39,13 @@ describe('what happened, in words', () => {
     const story = accidentStory({ who: ['me'] }, at);
     expect(story).toMatchObject({ rows: [], rescueLine: null, rescue: null });
     expect(story.when).not.toBe('');
+  });
+
+  it('says where, and what they had with them, when the report does', () => {
+    const spot = { hazardId: 'h1', place: 'North Cove' };
+    const story = accidentStory({ who: ['me'] }, { ...at, gear: ['flotation'], spot });
+    expect(story.spot).toEqual(spot);
+    expect(story.rows).toEqual([{ label: 'What they had with them', value: 'Flotation' }]);
   });
 
   it('starts with a capital whoever wrote it, a deleted account’s report included', () => {
