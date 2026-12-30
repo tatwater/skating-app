@@ -1073,7 +1073,12 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
       const file = report.fileTrack !== undefined;
       await expect(q.queryAllByText(LAKE_IS_TRACKS)).toHaveLength(onChange || file ? 0 : 1);
       await expect(q.queryAllByText(LAKE_IS_FILE_TRACKS)).toHaveLength(file ? 1 : 0);
-      await expect(q.queryAllByRole('button', { name: 'Remove track' })).toHaveLength(file ? 1 : 0);
+      const remove = q.queryAllByRole('button', { name: 'Remove track' });
+      await expect(remove).toHaveLength(file ? 1 : 0);
+      // On the line's own left edge.
+      const when = must(quad.querySelector('[data-slot="phone-instrument-when"]'));
+      for (const button of remove)
+        await expect(button.getBoundingClientRect().left).toBe(when.getBoundingClientRect().left);
       const strip = must(quad.querySelector<HTMLElement>('[data-slot="phone-instrument"]'));
       await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
     }

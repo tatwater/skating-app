@@ -22,10 +22,10 @@ import {
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { InfoTip } from '@/components/kit/info-tip';
 import { Input } from '@/components/kit/input';
-import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
+import { ClockInput } from './ClockInput';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
 import { earliestEndOn, endOnDay, ladderOnDay, offeredEndChips } from './reportCalendar';
@@ -289,19 +289,14 @@ export function EndTimePanel({
               </div>
             ) : null}
             {picking ? (
-              <Input
-                type="time"
-                className="max-w-36"
+              <ClockInput
                 aria-label="The minute you got off the ice"
-                value={chosen !== undefined ? toTimeInput(chosen.ms, timeZone) : ''}
+                ms={chosen?.ms}
+                timeZone={timeZone}
                 {...(refused ? { 'aria-invalid': true, 'aria-describedby': limitId } : {})}
-                onChange={(e) => {
-                  const minute = timeInputToMinuteOfDay(e.target.value);
-                  if (!Number.isFinite(minute)) return;
-                  // One the week has passed, or that hasn't come yet, is kept as typed and said to be
-                  // so below: moved to a time that posts, it would be a time nobody gave.
-                  choose(zonedInstantOnDayOf(day, minute, timeZone));
-                }}
+                // One the week has passed, or that hasn't come yet, is kept as typed and said to be so
+                // below: moved to a time that posts, it would be a time nobody gave.
+                onMinute={(minute) => choose(zonedInstantOnDayOf(day, minute, timeZone))}
               />
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
@@ -466,21 +461,18 @@ function StartWindow({
           </div>
         )}
         {picking === 'start' && end ? (
-          <Input
-            type="time"
-            className="max-w-36"
+          <ClockInput
             aria-label="The minute you got on the ice"
-            value={start !== undefined ? toTimeInput(start, timeZone) : ''}
+            ms={start}
+            timeZone={timeZone}
             {...(trouble === 'backward'
               ? { 'aria-invalid': true, 'aria-describedby': errorId }
               : {})}
-            onChange={(e) => {
-              const minute = timeInputToMinuteOfDay(e.target.value);
-              if (!Number.isFinite(minute)) return;
-              // The date is the clock's own doing: the latest reading at or before the end —
-              // "11:00 PM" against a morning end is last night.
-              resolve({ start: instantForClockAtOrBefore(end.ms, minute, timeZone) });
-            }}
+            // The date is the clock's own doing: the latest reading at or before the end —
+            // "11:00 PM" against a morning end is last night.
+            onMinute={(minute) =>
+              resolve({ start: instantForClockAtOrBefore(end.ms, minute, timeZone) })
+            }
           />
         ) : null}
         {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}

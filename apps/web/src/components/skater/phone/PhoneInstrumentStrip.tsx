@@ -86,11 +86,12 @@ export function PhoneInstrumentStrip({
           >
             {whenLine(report, timeZone, now)}
           </span>
-          {/* Under the when line, from its left edge: the import's own end alignment is the map's. */}
+          {/* Under the when line, from its left edge: the import's own end alignment is the map's. Its
+              link's text is set in from its box, so the box goes out by that; *Remove track* has a border. */}
           <AddTrack
             report={report}
             timeZone={timeZone}
-            className="-ml-(--space-2) flex flex-wrap gap-(--space-2) [&>fieldset]:items-start"
+            className="-ml-(--space-2) has-[[data-attr=remove-track]]:ml-0 flex flex-wrap gap-(--space-2) [&>fieldset]:items-start"
           />
         </div>
       </div>

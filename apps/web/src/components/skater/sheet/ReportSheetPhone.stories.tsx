@@ -240,16 +240,21 @@ const SKATES: readonly (readonly [number | undefined, number | undefined])[] = [
   [undefined, at(16)],
 ];
 
-/** An hour is narrower than its name on a tablet: every word on the ruler is still its own. */
-export const TheRulerOnATablet: Story = {
+/** A ruler to a skate, `rem` wide on a screen of that size: every word on each is still its own. */
+const rulers = (
+  skates: readonly (readonly [number | undefined, number | undefined])[],
+  rem: number,
+  screen: readonly [number, number],
+  now = at(20, 22),
+): Story => ({
   render: () => (
-    <div className="w-[22rem]">
-      {SKATES.map(([startMs, endMs]) => (
+    <div style={{ width: `${rem}rem` }}>
+      {skates.map(([startMs, endMs]) => (
         <Timeline
           key={`${startMs}-${endMs}`}
           model={timelineModel({
             timeZone: 'America/New_York',
-            nowMs: at(20, 22),
+            nowMs: now,
             ...(startMs !== undefined ? { startMs } : {}),
             ...(endMs !== undefined ? { endMs } : {}),
             sun: { sunriseMs: at(7, 20), sunsetMs: at(16, 16) },
@@ -261,10 +266,10 @@ export const TheRulerOnATablet: Story = {
     </div>
   ),
   play: async () => {
-    await phoneScreen(768, 1024);
-    const rulers = [...document.querySelectorAll('fieldset')];
-    await expect(rulers).toHaveLength(SKATES.length);
-    for (const ruler of rulers) {
+    await phoneScreen(...screen);
+    const drawn = [...document.querySelectorAll('fieldset')];
+    await expect(drawn).toHaveLength(skates.length);
+    for (const ruler of drawn) {
       const words = [...ruler.querySelectorAll('span')]
         .filter((el) => el.childElementCount === 0 && el.textContent !== '' && el.checkVisibility())
         .map((el) => {
@@ -289,11 +294,29 @@ export const TheRulerOnATablet: Story = {
       await expect(over).toEqual([]);
       for (const { box } of words) {
         await expect(box.left).toBeGreaterThanOrEqual(0);
-        await expect(box.right).toBeLessThanOrEqual(22 * 16);
+        await expect(box.right).toBeLessThanOrEqual(rem * 16);
       }
     }
   },
-};
+});
+
+/** An hour is narrower than its name on a tablet. */
+export const TheRulerOnATablet: Story = rulers(SKATES, 22, [768, 1024]);
+
+/** A short skate is narrower than START and END on a desk too. */
+export const TheRulerOnADesk: Story = rulers(
+  [
+    [at(13, 5), at(13, 29)],
+    [at(14), at(14)],
+    [at(13), at(13, 50)],
+    [at(10, 45), at(12)],
+    [at(10), at(15)],
+  ],
+  40,
+  [1100, 700],
+  // Looked back on the next day: a desk's *Now* shares its line with the hours.
+  at(34),
+);
 
 /** *When*'s day is as tall as the chips beside it, and so is each day it opens (an edit always has one). */
 export const TheDay: Story = {
