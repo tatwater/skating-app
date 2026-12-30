@@ -38,7 +38,7 @@
  */
 
 import type { AccessConditionReason } from './accessAlert';
-import type { AccidentInput } from './accident';
+import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
 import {
@@ -66,6 +66,7 @@ import {
   type ThinIce,
   type ThinIceContext,
   thicknessReadingLine,
+  thinAudienceReason,
   thinIceOf,
 } from './thinIce';
 import type {
@@ -956,6 +957,27 @@ export function sheetAudience(state: ReportSheetState): Suitability | undefined 
     { readings: selectedValues(state, 'thickness') },
     state.scalars.accident !== undefined,
   );
+}
+
+/** Is the audience it will be posted with one we set, over the author's own answer or none? */
+export function sheetAudienceSet(state: ReportSheetState): boolean {
+  const audience = sheetAudience(state);
+  return audience !== undefined && audience !== selectedValues(state, 'suitability')[0];
+}
+
+/**
+ * Why a choice in *Who is it for?* is struck through, and what we set it to where we did; `null` with
+ * all four open. Thin ice holds it tighter than an accident does, so where both are true its reason is
+ * the one given.
+ */
+export function sheetAudienceReason(state: ReportSheetState): string | null {
+  const [chosen] = selectedValues(state, 'suitability');
+  const thin = thinAudienceReason({ readings: selectedValues(state, 'thickness') }, chosen);
+  if (thin !== null) return thin;
+  if (state.scalars.accident === undefined) return null;
+  return sheetAudienceSet(state)
+    ? `${ACCIDENT_QUESTIONS.audience} We’ve set it to Not for beginners.`
+    : ACCIDENT_QUESTIONS.audience;
 }
 
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */

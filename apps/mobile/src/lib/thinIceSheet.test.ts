@@ -8,7 +8,6 @@ import {
   type Suitability,
   selectedValues,
   sheetReducer,
-  THIN_ICE_QUESTIONS,
   type ThicknessReadingInput,
   toReportInput,
 } from '@skating/core';
@@ -84,6 +83,7 @@ describe('who it is for', () => {
       expect(option(sheet, value)).toEqual({
         value,
         tier: undefined,
+        assumed: false,
         available: false,
         action: null,
       });
@@ -94,8 +94,11 @@ describe('who it is for', () => {
     let sheet = play(blank(), under2);
     const posted = () => toReportInput(sheet).suitability;
     expect(lit(sheet)).toEqual([posted()]);
+    // Set for them, so it isn't drawn as though they had picked it.
+    expect(option(sheet, 'experienced_only').assumed).toBe(true);
     sheet = play(sheet, option(sheet, 'dont_go').action);
     expect(posted()).toBe('dont_go');
+    expect(option(sheet, 'dont_go').assumed).toBe(false);
     expect(lit(sheet)).toEqual(['dont_go']);
     // Taking *Don't go* back falls to *Experienced only*, never to nothing.
     sheet = play(sheet, option(sheet, 'dont_go').action);
@@ -133,6 +136,7 @@ describe('who it is for after someone went through', () => {
     expect(lit(play(blank(), accident))).toEqual([]);
     const moved = play(blank(), pick('beginner_friendly'), accident);
     expect(lit(moved)).toEqual(['not_for_beginners']);
+    expect(option(moved, 'not_for_beginners').assumed).toBe(true);
     // Said beside the row alone: no reading moved it.
     expect(audienceMoved(moved)).toBe(false);
     const back = play(moved, { type: 'setScalar', key: 'accident', value: undefined });
@@ -141,7 +145,7 @@ describe('who it is for after someone went through', () => {
 
   it('gives thin ice’s reason when that holds it tighter', () => {
     const sheet = play(blank(), accident, under2);
-    expect(audienceReason(sheet)).toBe(THIN_ICE_QUESTIONS.audience);
+    expect(audienceReason(sheet)).toMatch(/^The thinnest you found was under 2″, so we’ve set/);
     expect(option(sheet, 'not_for_beginners').available).toBe(false);
   });
 });

@@ -31,6 +31,7 @@ export function SheetChip({
   emphasis = false,
   onPoint,
   unavailable = false,
+  assumed = false,
   describedBy,
 }: {
   label: string;
@@ -55,6 +56,11 @@ export function SheetChip({
    * nothing. Say why in words on the page and point `describedBy` at them; a tooltip isn't enough.
    */
   unavailable?: boolean;
+  /**
+   * Selected, and not by them: their other answers set it. It wears the weaker fill, without the ✎
+   * that says it came from their writing. Say so in words too, and point `describedBy` at them.
+   */
+  assumed?: boolean;
   /** The id of the words that explain the chip. */
   describedBy?: string;
 }) {
@@ -84,6 +90,7 @@ export function SheetChip({
       }
       data-attr="sheet-chip"
       data-tier={tier}
+      {...(assumed ? { 'data-assumed': '' } : {})}
       className={cn(
         'relative inline-flex cursor-pointer items-center gap-(--space-1_5) rounded-control border border-solid font-(family-name:--family-sans) outline-none',
         'transition-[background-color,color] duration-(--duration-fast) ease-standard focus-visible:shadow-focus',
@@ -92,8 +99,8 @@ export function SheetChip({
         compact
           ? 'min-h-6.5 px-(--space-2) text-assist in-data-phone:min-h-9 in-data-phone:px-(--space-2_5) pointer-coarse:min-h-9'
           : 'min-h-7.5 px-(--space-2_5) text-row in-data-phone:min-h-10 pointer-coarse:min-h-10',
-        tier === 'solid' && 'border-fg bg-fg text-bg',
-        tier === 'extracted' && 'border-fg2 bg-fg2 text-bg',
+        tier === 'solid' && !assumed && 'border-fg bg-fg text-bg',
+        (tier === 'extracted' || (tier === 'solid' && assumed)) && 'border-fg2 bg-fg2 text-bg',
         tier === 'ghost' && 'border-dashed border-line2 bg-transparent text-fg2',
         tier === undefined &&
           (unavailable

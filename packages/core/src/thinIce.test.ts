@@ -6,6 +6,8 @@ import {
   emptySheet,
   sheetAudience,
   sheetAudienceChoices,
+  sheetAudienceReason,
+  sheetAudienceSet,
   sheetFromReport,
   sheetReducer,
   sheetThinIce,
@@ -25,6 +27,7 @@ import {
   THIN_ICE_QUESTIONS,
   thicknessReadingLine,
   thicknessTestedLine,
+  thinAudienceReason,
   thinFigureIn,
   thinFigureNudge,
   thinIceContextLine,
@@ -185,6 +188,66 @@ describe('who it is for', () => {
   });
 });
 
+describe('why who it’s for is held', () => {
+  const HELD = 'so we’ve set this to Experienced only. You can make it Don’t go.';
+  const why = (...readings: ThicknessReadingInput[]) => thinAudienceReason({ readings }, undefined);
+
+  it('says what is true of what was typed: a number, a range, a floor, a poke test', () => {
+    expect(why(inches(1.5))).toBe(`The thinnest you found was under 2″, ${HELD}`);
+    // `1-3`, `1 1/2 - 3` and `0-4` all go over 2″, so nothing says they don't.
+    for (const [min, max] of [
+      [1, 3],
+      [1.5, 3],
+      [0, 4],
+      [0, 2],
+    ] as const) {
+      expect(why(range(min, max))).toBe(`The thinnest you found was under 2″, ${HELD}`);
+    }
+    // *At least 1″* may be any thickness at all over that.
+    expect(why(range(1))).toBe(`At least 1″ could still be under 2″, ${HELD}`);
+    expect(why(pokes(2))).toBe(`It went through in 2 pokes, ${HELD}`);
+    expect(why(pokes(0))).toBe(`It went through without a poke, ${HELD}`);
+  });
+
+  it('goes by a reading known to be under the line before one that only may be', () => {
+    expect(why(range(1), inches(1.75))).toBe(`The thinnest you found was under 2″, ${HELD}`);
+    expect(why(pokes(1), range(0.5))).toBe(`At least 0.5″ could still be under 2″, ${HELD}`);
+    // A poke test's inches are a guess, so its count is what is said.
+    expect(why(pokes(2, { valueCm: inchesToCm(1) }))).toBe(`It went through in 2 pokes, ${HELD}`);
+  });
+
+  it('says it was set for them only where it was', () => {
+    const thin = { readings: [inches(1)] };
+    for (const own of ['dont_go', 'experienced_only'] as const) {
+      expect(thinAudienceReason(thin, own)).toBe(
+        'The thinnest you found was under 2″, so this goes out for experienced skaters, or as Don’t go.',
+      );
+    }
+    expect(thinAudienceReason(thin, 'beginner_friendly')).toContain('we’ve set this');
+  });
+
+  it('is there exactly while the row is held, and never says over 2″ is any better', () => {
+    const cmOf = fc.double({ min: 0, max: 30, noNaN: true });
+    const any = fc.oneof(
+      cmOf.map((valueCm) => ({ method: 'measured' as const, valueCm })),
+      fc.tuple(cmOf, fc.option(cmOf, { nil: undefined })).map(([minCm, more]) => ({
+        method: 'measured' as const,
+        minCm,
+        ...(more !== undefined ? { maxCm: minCm + more } : {}),
+      })),
+      fc.integer({ min: 0, max: 6 }).map((pokeCount) => ({ method: 'poke' as const, pokeCount })),
+      fc.boolean().map((supportable) => ({ method: 'estimated' as const, supportable })),
+    );
+    fc.assert(
+      fc.property(fc.array(any, { maxLength: 5 }), (readings) => {
+        const said = thinAudienceReason({ readings }, undefined);
+        expect(said !== null).toBe(audienceChoices({ readings }).length === 2);
+        if (said !== null) expect(said).not.toMatch(/over 2″|thicker|safe/i);
+      }),
+    );
+  });
+});
+
 const NOW = 1_800_000_000_000;
 const report = (over: Partial<ReportInput>): ReportInput => ({
   waterBodyId: 'b1',
@@ -265,6 +328,8 @@ describe('the sheet', () => {
     s = sheetReducer(s, { type: 'selectThicknessBand', band: 'under_2' });
     expect(sheetAudience(s)).toBe('experienced_only');
     expect(sheetAudienceChoices(s)).toEqual(['dont_go', 'experienced_only']);
+    expect(sheetAudienceSet(s)).toBe(true);
+    expect(sheetAudienceReason(s)).toContain('we’ve set this to Experienced only');
     expect(toReportInput(s).suitability).toBe('experienced_only');
     s = sheetReducer(s, { type: 'selectThicknessBand', band: '4_6' });
     expect(sheetThinIce(s)).toBeNull();
