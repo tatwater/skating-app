@@ -220,6 +220,43 @@ describe('hazards.create', () => {
     expect(hazard?.lastConfirmedAt).toBe(hazard?.firstReportedAt);
   });
 
+  test('one that waited on a phone fades from when it was captured, however old, never refused', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const waterBodyId = await seedBody(t);
+    const DAY = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const send = async (capturedAt: number, over = {}) => {
+      const id = await user.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, { capturedAt, ...over }),
+      );
+      const row = await t.run((ctx) => ctx.db.get(id));
+      if (row === null) throw new Error('hazard vanished');
+      return row;
+    };
+    const old = await send(now - 10 * DAY);
+    expect(old).toMatchObject({
+      firstReportedAt: now - 10 * DAY,
+      lastConfirmedAt: now - 10 * DAY,
+      status: 'active',
+    });
+    expect((await user.as.query(api.hazards.get, { hazardId: old._id }))?.freshness).toBe('stale');
+    // A phone whose clock is ahead, or gives no time at all: its warning goes up, seen now.
+    for (const wrong of [now + 3 * DAY, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      const row = await send(wrong, { type: 'pressure_ridge' });
+      expect(row.firstReportedAt).toBeGreaterThanOrEqual(now);
+      expect(row.firstReportedAt).toBeLessThanOrEqual(Date.now());
+      expect(row.lastConfirmedAt).toBe(row.firstReportedAt);
+      await t.run((ctx) => ctx.db.delete(row._id));
+    }
+    // A crossing nobody has looked at in three days is off the map, waiting on a phone or not (D64).
+    const crossing = await send(now - 4 * DAY, { type: 'ridge_crossing' });
+    const listed = await user.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => h._id)).toEqual([old._id]);
+    expect((await user.as.query(api.hazards.get, { hazardId: crossing._id }))?.expired).toBe(true);
+  });
+
   test('fills the type-aware radius default when the client omits one', async () => {
     const t = harness();
     const user = await seedUser(t, 'author');

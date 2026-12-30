@@ -262,11 +262,13 @@ export async function insertHazard(
   const footprint = hazardFootprint(shape);
   const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
-  // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
-  // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
-  // still stamped inside the skate window for the D55 auto-bundle.
-  const seenAt = Math.min(args.seenAt ?? args.capturedAt ?? now, now);
-  const lifecycle = initialLifecycleState(args.seenAt === undefined ? now : seenAt);
+  // When it was seen: the report's day, or the capture time of one that waited for a signal, else now.
+  // Clamped to the server clock (mirrors the `observedAt` handling for confirmations), so it is stamped
+  // inside the skate window for the D55 auto-bundle, and it fades from then however late it arrives. A
+  // phone whose clock gives no time at all still files its warning, seen now.
+  const sent = args.seenAt ?? args.capturedAt ?? now;
+  const seenAt = Number.isFinite(sent) ? Math.min(sent, now) : now;
+  const lifecycle = initialLifecycleState(seenAt);
   // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D503), and a
   // crossing is the one pin that says you can go this way (D64).
   const wentThroughAt = isPassageMarker(args.type)
