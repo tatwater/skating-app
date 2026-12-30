@@ -968,9 +968,9 @@ export function HazardCapture() {
           <XStack gap="2" alignItems="center" flexWrap="wrap">
             <Button
               size="xl"
-              accessibilityLabel={isLine || banding ? 'Narrower' : 'Smaller'}
+              accessibilityLabel={isLine || snapping ? 'Narrower' : 'Smaller'}
               onPress={() =>
-                banding
+                snapping
                   ? setShoreHalfWidth((w) => stepSize(w, HAZARD_BUFFER_STEPS_M, -1))
                   : setHazardDraft(resizeDraft(hazardDraft, -1))
               }
@@ -978,9 +978,10 @@ export function HazardCapture() {
               −
             </Button>
             <Text color="foreground" fontSize={13} flex={1}>
-              {/* `banding` before the primitive: a refused snap can leave the draft a circle, and the
+              {/* `snapping` before the primitive: a refused snap can leave the draft a circle, *Re-pick*
+                  leaves the last band until both ends are given again, and the
                   number under the stepper has to be the one the stepper is moving. */}
-              {banding
+              {snapping
                 ? `about ${shoreHalfWidth} m out from shore`
                 : hazardDraft.geometryKind === 'point_radius'
                   ? `about ${hazardDraft.radiusMeters * 2} m across`
@@ -990,9 +991,9 @@ export function HazardCapture() {
             </Text>
             <Button
               size="xl"
-              accessibilityLabel={isLine || banding ? 'Wider' : 'Bigger'}
+              accessibilityLabel={isLine || snapping ? 'Wider' : 'Bigger'}
               onPress={() =>
-                banding
+                snapping
                   ? setShoreHalfWidth((w) => stepSize(w, HAZARD_BUFFER_STEPS_M, 1))
                   : setHazardDraft(resizeDraft(hazardDraft, 1))
               }

@@ -202,11 +202,12 @@ function MapLayoutInner() {
     const online = onlineBody !== undefined ? (onlineBody?.waterBodyId ?? null) : undefined;
     if (online !== undefined) lastAnswer.current = { bodyId: online, at: onIceCoord };
     const last = lastAnswer.current;
-    const resolved = resolveOnIceBody(
-      online,
-      resolveCachedBody(onIceCoord)?.waterBodyId ?? null,
-      last && haversineMeters(last.at, onIceCoord) < ANSWER_HOLDS_M ? last.bodyId : null,
-    );
+    const resolved = resolveOnIceBody(online, {
+      cachedHere: resolveCachedBody(onIceCoord, 0)?.waterBodyId ?? null,
+      lastNearby:
+        last && haversineMeters(last.at, onIceCoord) < ANSWER_HOLDS_M ? last.bodyId : null,
+      cachedNearest: resolveCachedBody(onIceCoord)?.waterBodyId ?? null,
+    });
     setOnIceWaterBodyId(resolved);
     // Record the dwell (Phase 09b) so the report form can later prefill the skate window from when the
     // device was actually on this lake. On-device only (D12); best-effort while unarmed (foreground-only).

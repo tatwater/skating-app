@@ -353,17 +353,18 @@ export function dismissBanner(session: AlertSession): AlertSession {
  *
  * The **server** answer is authoritative and covers any listed lake, including one never opened on this
  * device. It arrives as `undefined` while loading and forever when offline, so until it answers we
- * fall back to the **offline cache** (drawer-viewed bodies only) — that's what keeps no-signal capture
- * resolving, and then on the lake the server last named **near here** (`lastNearbyBodyId`), so asking
- * again a hundred meters on doesn't take the lake away for the length of a request. Pure so the
+ * go by what the device has, surest first: the cached lake this very spot is **on**, then the lake the
+ * server last named **near here**, so asking again a hundred meters on doesn't take the lake (and the
+ * hazards that warn on it) away for the length of a request, or trade it for a cached neighbor's; then the
+ * nearest cached lake, which is what keeps no-signal capture resolving from the car. Pure so the
  * precedence is unit-tested rather than tangled into an effect.
  */
 export function resolveOnIceBody(
   onlineBodyId: string | null | undefined,
-  cachedBodyId: string | null,
-  lastNearbyBodyId: string | null = null,
+  device: { cachedHere: string | null; lastNearby: string | null; cachedNearest: string | null },
 ): string | null {
-  return onlineBodyId !== undefined ? onlineBodyId : (cachedBodyId ?? lastNearbyBodyId);
+  if (onlineBodyId !== undefined) return onlineBodyId;
+  return device.cachedHere ?? device.lastNearby ?? device.cachedNearest;
 }
 
 /** Inputs to the once-per-open auto-select decision. */
