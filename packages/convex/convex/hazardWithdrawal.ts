@@ -33,6 +33,7 @@ import { requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncPassTasks } from './lib/corpusPass';
+import { ownCrossings } from './lib/crossingTies';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -79,7 +80,10 @@ async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promis
  * that reaches it says so): a cap that silently dropped the pattern this pin is in would let a shared
  * record be withdrawn, and an unknown is never "not joined".
  */
-async function isJoined(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean | 'unknown'> {
+export async function isJoined(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+): Promise<boolean | 'unknown'> {
   if (hazard.mergedIntoHazardId !== undefined) return true;
   const folded = await ctx.db
     .query('hazards')
@@ -122,6 +126,11 @@ export async function hazardWithdrawRefusal(
 /**
  * Take the author's own pin off the map. The caller has asked `hazardWithdrawRefusal`, and refreshes the
  * lake's card once, however many went.
+ *
+ * **A ridge takes the crossings its author marked on it along** (D546), each held to the same rule as if
+ * they'd taken it back themselves. One that has to stay on record, or that somebody else marked, isn't
+ * touched, and isn't on the map either: a crossing is only ever drawn while its ridge is
+ * (`lib/crossingTies`).
  */
 export async function withdrawHazard(
   ctx: MutationCtx,
@@ -154,6 +163,11 @@ export async function withdrawHazard(
   await refreshClockOf(ctx, new ReadBudget(), 'hazard', withdrawn, now);
   // On their record's Deleted list, unless a decision holds it (`lib/withdrawals`).
   await syncWithdrawal(ctx, 'hazard', hazard._id, withdrawn);
+  for (const crossing of (await ownCrossings(ctx, hazard)).crossings) {
+    if (crossing.moderationStatus !== 'visible') continue;
+    if ((await hazardWithdrawRefusal(ctx, crossing, hazard.createdByUserId)) !== null) continue;
+    await withdrawHazard(ctx, crossing, now);
+  }
 }
 
 /** The author withdraws their own hazard: gone from the map as if never posted. Idempotent. */

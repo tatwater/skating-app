@@ -1,6 +1,7 @@
 /**
- * Author edits keep their history (A10-3, founder call 2026-09-21): before `posts.update` or
- * `reports.update` patches a row, the content block as it stood is written to `contentRevisions`.
+ * Author edits keep their history (A10-3, founder call 2026-09-21): before `posts.update`,
+ * `reports.update` or `hazardReshape.reshape` patches a row, the content block as it stood is written to
+ * `contentRevisions`.
  * The live row is always the latest; the rows here are what it used to say, for a moderator who
  * wants to know whether an edit changed a claim. The card only ever shows *Edited* (off
  * `editedAt`); nothing here is rendered to a skater.
@@ -84,12 +85,30 @@ export function postSnapshotOf(post: Doc<'posts'>): PostSnapshot {
   };
 }
 
+/** Where a hazard was, as it was drawn, and what it said: all `hazardReshape.reshape` can change. */
+export type HazardSnapshot = Pick<
+  Doc<'hazards'>,
+  'geometryKind' | 'geometry' | 'radiusMeters' | 'bufferMeters' | 'description'
+>;
+
+export function hazardSnapshotOf(hazard: Doc<'hazards'>): HazardSnapshot {
+  const { geometryKind, geometry, radiusMeters, bufferMeters, description } = hazard;
+  return {
+    geometryKind,
+    geometry,
+    ...(radiusMeters !== undefined ? { radiusMeters } : {}),
+    ...(bufferMeters !== undefined ? { bufferMeters } : {}),
+    ...(description !== undefined ? { description } : {}),
+  };
+}
+
 /** Record what a row said before this edit. Called before the patch, in the same transaction. */
 export async function recordRevision(
   ctx: MutationCtx,
   target:
     | { targetType: 'post'; targetId: Id<'posts'>; snapshot: PostSnapshot }
-    | { targetType: 'report'; targetId: Id<'reports'>; snapshot: ReportSnapshot },
+    | { targetType: 'report'; targetId: Id<'reports'>; snapshot: ReportSnapshot }
+    | { targetType: 'hazard'; targetId: Id<'hazards'>; snapshot: HazardSnapshot },
   authorId: Id<'profiles'>,
   now: number,
 ): Promise<Id<'contentRevisions'>> {

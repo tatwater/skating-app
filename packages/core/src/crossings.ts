@@ -60,7 +60,7 @@ function nearestAlong(from: LatLng, path: readonly Position[]): LatLng | null {
 }
 
 /** The nearest place on a hazard as it was drawn: along a line, or in an area, or at its nearest edge. */
-function nearestOn(from: LatLng, { shape }: CrossableHazard): LatLng | null {
+export function nearestOn(from: LatLng, { shape }: Pick<CrossableHazard, 'shape'>): LatLng | null {
   const { geometry, radiusMeters = 0 } = shape;
   switch (geometry.type) {
     case 'LineString':

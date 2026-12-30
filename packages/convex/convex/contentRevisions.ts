@@ -1,7 +1,7 @@
 /**
  * What an author changed (D205) — the moderator's read of `contentRevisions`.
  *
- * `posts.update` and `reports.update` write what a row used to say before they patch it
+ * `posts.update`, `reports.update` and `hazardReshape.reshape` write what a row used to say before they patch it
  * (`lib/revisions.ts`). This is the only thing that reads those rows back other than the author's
  * own data export: a **moderator-only** query returning the stored snapshots alongside the live
  * content block, so the console can show what each edit moved (`@skating/core`'s `revisionHistory`
@@ -18,8 +18,11 @@ import { ConvexError, v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
-import { postSnapshotOf, reportSnapshotOf } from './lib/revisions';
+import { hazardSnapshotOf, postSnapshotOf, reportSnapshotOf } from './lib/revisions';
 import { literals } from './lib/validators';
+
+/** What has a history: a Post's words, a Report's content, where a hazard was drawn (D545). */
+const REVISED = ['post', 'report', 'hazard'] as const;
 
 /**
  * One row's edit history, oldest first, with the live content block to compare the last snapshot
@@ -28,7 +31,7 @@ import { literals } from './lib/validators';
  */
 export const listForTarget = query({
   args: {
-    targetType: literals(['post', 'report']),
+    targetType: literals(REVISED),
     targetId: v.string(),
   },
   handler: async (ctx, { targetType, targetId }) => {
@@ -69,7 +72,7 @@ export const listForTarget = query({
 
 async function liveBlock(
   ctx: QueryCtx,
-  targetType: 'post' | 'report',
+  targetType: (typeof REVISED)[number],
   targetId: string,
 ): Promise<{ snapshot: Record<string, unknown>; editedAt?: number } | null> {
   if (targetType === 'post') {
@@ -78,6 +81,14 @@ async function liveBlock(
     return {
       snapshot: postSnapshotOf(post) as Record<string, unknown>,
       ...(post.editedAt !== undefined ? { editedAt: post.editedAt } : {}),
+    };
+  }
+  if (targetType === 'hazard') {
+    const hazard = await ctx.db.get(targetId as Id<'hazards'>);
+    if (!hazard) return null;
+    return {
+      snapshot: hazardSnapshotOf(hazard) as Record<string, unknown>,
+      ...(hazard.reshapedAt !== undefined ? { editedAt: hazard.reshapedAt } : {}),
     };
   }
   const report = await ctx.db.get(targetId as Id<'reports'>);
@@ -91,7 +102,7 @@ async function liveBlock(
 /** Has this row been edited at all? A cheap existence check for the console's *History* affordance. */
 export const countForTarget = query({
   args: {
-    targetType: literals(['post', 'report']),
+    targetType: literals(REVISED),
     targetId: v.string(),
   },
   handler: async (ctx, { targetType, targetId }) => {

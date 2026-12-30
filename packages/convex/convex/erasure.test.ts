@@ -1019,6 +1019,29 @@ describe('the clocks backfill', () => {
 });
 
 describe('nothing of an item outlives its erasure, however much it carries', () => {
+  test('a hazard its author moved more times than a pass can take goes with every place it was', async () => {
+    const { t, author, waterBodyId } = await setup();
+    const hazardId = await seedHazard(t, author.id, waterBodyId);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 30; i++)
+        await ctx.db.insert('contentRevisions', {
+          targetType: 'hazard',
+          targetId: hazardId,
+          authorId: author.id,
+          snapshot: { geometryKind: 'point_radius', radiusMeters: i },
+          replacedAt: T0 + i,
+        });
+    });
+    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    advance(31 * DAY);
+    await t.mutation(internal.erasure.eraseDue, { pageSize: 1 });
+    expect(await get(t, hazardId)).not.toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    await nextRun(t);
+    expect(await get(t, hazardId)).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query('contentRevisions').collect())).toEqual([]);
+  });
+
   test('a Report and its Post with more revisions than a pass erase over several passes, never stranding one', async () => {
     const { t, author, waterBodyId } = await setup();
     const { postId, reportIds } = await seedPost(t, author.id, waterBodyId, 1);

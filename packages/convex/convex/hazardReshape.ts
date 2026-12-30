@@ -1,0 +1,387 @@
+/**
+ * An author moving or redrawing a hazard they posted (founder, 2026-12-30: "Yes, if it hasn't already been
+ * confirmed by someone else. But there aught to be a point after which modifying isn't allowed anymore").
+ *
+ * **What an edit changes is where the hazard is and nothing else.** When it was seen, when it was last seen,
+ * when it was posted, what's been said of it, the weather it has faded by: none of those are written here, so
+ * a hazard that was three days old is three days old where it stands now (D3). Its kind can't change either,
+ * since a kind fades at its own rate.
+ *
+ * **Until when** is core's `reshapeClosed`, over what the server alone can see ({@link reshapeFacts}). The
+ * query and the mutation ask the one rule, so a card never offers what a save would refuse, and the save
+ * asks again in its own transaction: an answer that lands while someone is dragging a corner wins.
+ *
+ * **Nobody is told.** A hazard being posted tells nobody either; what does send something is another
+ * skater's answer on it, and a drawing with one of those can't be changed.
+ *
+ * **It never joins one hazard to another.** Posting folds a drawing into one it lands on; an edit doesn't, so
+ * a correction can't be absorbed into somebody else's mark. Two that stand on each other afterwards are drawn
+ * and counted as one, as any two are.
+ *
+ * What it was before goes to `contentRevisions`, where a moderator reads it, as an edited report's does.
+ */
+
+import {
+  CROSSING_REACH_M,
+  clusterDuplicates,
+  crossedName,
+  crossingOnto,
+  describeSighting,
+  type HazardShape,
+  isMinor,
+  isPassageExpired,
+  isPassageMarker,
+  type LatLng,
+  pointRadiusShape,
+  RESHAPE_CLOSED_WORDS,
+  RESHAPE_OVERTAKEN_WORDS,
+  type ReshapeClosed,
+  type ReshapeFacts,
+  type ReshapeRefusalCode,
+  reshapeClosed,
+  reshapeUntil,
+  SIGHTING_HAZARD_TYPE,
+  type Sighting,
+  sameDrawing,
+} from '@skating/core';
+import { ConvexError, v } from 'convex/values';
+import type { Doc, Id } from './_generated/dataModel';
+import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import { bayUnder, clusterRowOf, clusterScopeFor, placeDrawing, toShape } from './hazards';
+import { isJoined, withdrawHazard } from './hazardWithdrawal';
+import { assertCanPostHazards, currentContributor, requireContributor } from './lib/auth';
+import { resolveSurvivor } from './lib/bodies';
+import { recomputeBodySummary } from './lib/bodySummary';
+import {
+  drawnShapeOf,
+  markOf,
+  othersCross,
+  ownCrossings,
+  ridgeGone,
+  ridgeOf,
+  tieFor,
+} from './lib/crossingTies';
+import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
+import { takeLimit } from './lib/limits';
+import { isListed } from './lib/listing';
+import { hazardSnapshotOf, recordRevision } from './lib/revisions';
+import { geoJson, literals } from './lib/validators';
+
+/** A no to a new drawing: `closed` for good, `overtaken` until it's opened again (core's `reshapeEnded`). */
+function refusal(
+  code: ReshapeRefusalCode,
+  message: string,
+): ConvexError<{
+  code: ReshapeRefusalCode;
+  message: string;
+}> {
+  return new ConvexError({ code, message });
+}
+
+/** Has anyone but its author answered on it, whatever they said? One row is enough to know. */
+async function othersAnswered(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean> {
+  const theirs = await ctx.db
+    .query('hazardConfirmations')
+    .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
+    .filter((q) => q.neq(q.field('userId'), hazard.createdByUserId))
+    .first();
+  return theirs !== null;
+}
+
+/**
+ * Has a moderator ruled on it: hidden it, put it back, taken it out of a merge, answered a flag on it, or
+ * made it a feature of the lake? The rows with no person on them are the machine's.
+ */
+async function moderatorRuled(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean> {
+  if (hazard.promotedToFeatureId !== undefined || (hazard.noMergeWith ?? []).length > 0)
+    return true;
+  const ruling = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', hazard._id))
+    .filter((q) =>
+      q.and(
+        q.neq(q.field('actorId'), undefined),
+        q.neq(q.field('action'), 'author_delete' as const),
+      ),
+    )
+    .first();
+  if (ruling !== null) return true;
+  const flag = await ctx.db
+    .query('contentFlags')
+    .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', hazard._id))
+    .filter((q) => q.neq(q.field('resolvedByUserId'), undefined))
+    .first();
+  return flag !== null;
+}
+
+/**
+ * Is it one mark with another: folded together (`isJoined`, which stays closed when it can't tell), or drawn
+ * and counted as one with somebody else's nearby? Theirs is as sure as it is partly by this one, and moving
+ * this one away would leave it less so: nobody dims another person's warning (D3).
+ */
+async function joinedWithAnother(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean> {
+  if ((await isJoined(ctx, hazard)) !== false) return true;
+  // Two crossings are never one (D64).
+  if (isPassageMarker(hazard.type)) return false;
+  const nearby = await clusterScopeFor(ctx, hazard);
+  const mark = clusterDuplicates(nearby.map(clusterRowOf)).find((cluster) =>
+    cluster.members.some((member) => member.id === hazard._id),
+  );
+  return mark?.members.some((m) => m.createdByUserId !== hazard.createdByUserId) ?? false;
+}
+
+/** Everything the server knows of a hazard that core's rule asks, its author's crossings on it included. */
+async function reshapeFacts(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  now: number,
+): Promise<ReshapeFacts & { crossings: Doc<'hazards'>[] }> {
+  const { crossings, more } = await ownCrossings(ctx, hazard);
+  // A crossing follows its ridge, so what holds one still holds the other: moved with the ridge, it would
+  // carry somebody's answer to a place they never gave it.
+  let [answered, moderated] = [false, false];
+  for (const row of [hazard, ...crossings]) {
+    answered ||= await othersAnswered(ctx, row);
+    moderated ||= await moderatorRuled(ctx, row);
+  }
+  return {
+    postedAt: hazard.createdAt,
+    offMap:
+      hazard.authorDeletedAt !== undefined ||
+      hazard.moderationStatus !== 'visible' ||
+      hazard.status !== 'active' ||
+      isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
+      (await ridgeGone(ctx, hazard)),
+    accident: hazard.wentThroughAt !== undefined,
+    answered: answered || (crossedName(hazard.type) !== null && (await othersCross(ctx, hazard))),
+    joined: await joinedWithAnother(ctx, hazard),
+    moderated,
+    crowded: more,
+    // One that's past its time has nobody reading it: it stays as it was.
+    crossings: crossings.filter(
+      (crossing) =>
+        crossing.status === 'active' &&
+        crossing.moderationStatus === 'visible' &&
+        !isPassageExpired(crossing.type, crossing.lastConfirmedAt, now),
+    ),
+  };
+}
+
+/** What a card says to a hazard's author about changing its drawing, and what the editor starts from. */
+export type ReshapeOffer =
+  | { open: false; why: ReshapeClosed }
+  | {
+      open: true;
+      /** When the time to change it runs out. The page asks its own clock: this answer can sit there past it. */
+      until: number;
+      /** The drawing as it stands, and the stamp a save of a new one is checked against. */
+      drawing: HazardShape;
+      basedOn: number | null;
+      /** Where its author marked a crossing on it, which goes with it. */
+      crossings: LatLng[];
+      /** What it crosses, for a crossing. */
+      crossesHazardId?: Id<'hazards'>;
+    };
+
+/**
+ * Can the reader move or redraw this hazard, and if not, why? `null` for anyone who didn't post it, and for
+ * an author who can't post hazards now: there's nothing to offer or explain. It never says who answered,
+ * only that someone did.
+ */
+export const offer = query({
+  args: { hazardId: v.id('hazards') },
+  handler: async (ctx, { hazardId }): Promise<ReshapeOffer | null> => {
+    const profile = await currentContributor(ctx);
+    const hazard = profile === null ? null : await ctx.db.get(hazardId);
+    if (!profile || !hazard || hazard.createdByUserId !== profile._id) return null;
+    const now = Date.now();
+    if (profile.canPostHazards === false || isMinor(profile.dateOfBirth, now)) return null;
+    const facts = await reshapeFacts(ctx, hazard, now);
+    const why = reshapeClosed(facts, now);
+    if (why !== null) return { open: false, why };
+    return {
+      open: true,
+      until: reshapeUntil(hazard.createdAt),
+      drawing: drawnShapeOf(hazard),
+      basedOn: hazard.reshapedAt ?? null,
+      crossings: facts.crossings.map((crossing) => markOf(drawnShapeOf(crossing))),
+      ...(hazard.crossesHazardId !== undefined ? { crossesHazardId: hazard.crossesHazardId } : {}),
+    };
+  },
+});
+
+/**
+ * What a hazard made from a report's answer says once it's been moved (D210): the answer named a place, and
+ * it isn't standing there anymore. Anything a person wrote is left as they wrote it.
+ */
+function wordsAfterMove(hazard: Doc<'hazards'>): Partial<Pick<Doc<'hazards'>, 'description'>> {
+  if (hazard.fromSighting === undefined || hazard.description === undefined) return {};
+  const sighting = (Object.keys(SIGHTING_HAZARD_TYPE) as Sighting[]).find(
+    (type) => SIGHTING_HAZARD_TYPE[type] === hazard.type,
+  );
+  return sighting === undefined
+    ? {}
+    : { description: `Seen, not skated: ${describeSighting({ type: sighting })}` };
+}
+
+/** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
+async function redraw(
+  ctx: MutationCtx,
+  hazard: Doc<'hazards'>,
+  placed: ReturnType<typeof placeDrawing>,
+  crossesHazardId: Id<'hazards'> | undefined,
+  now: number,
+): Promise<void> {
+  await recordRevision(
+    ctx,
+    { targetType: 'hazard', targetId: hazard._id, snapshot: hazardSnapshotOf(hazard) },
+    hazard.createdByUserId,
+    now,
+  );
+  const bay = await bayUnder(ctx, hazard.waterBodyId, placed);
+  await ctx.db.patch(hazard._id, {
+    // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
+    geometryKind: placed.geometryKind,
+    geometry: placed.geometry,
+    radiusMeters: placed.radiusMeters,
+    bufferMeters: placed.bufferMeters,
+    bbox: placed.bbox,
+    clippedFootprint: placed.clippedFootprint,
+    subAreaId: bay?.subAreaId,
+    subAreaName: bay?.subAreaName,
+    crossesHazardId,
+    ...wordsAfterMove(hazard),
+    // Always later than the last, so two saves in one millisecond are still two.
+    reshapedAt: Math.max(now, (hazard.reshapedAt ?? 0) + 1),
+  });
+}
+
+/** What became of the crossings its author had marked on a ridge that moved. */
+export interface CrossingsFollowed {
+  moved: number;
+  removed: number;
+}
+
+/**
+ * The author's own crossings, after their ridge has moved: each goes to the nearest place on the new line,
+ * or comes off the map where the line went too far off to be what they crossed ({@link CROSSING_REACH_M}).
+ * It's never put anywhere they didn't say, and never left behind on ice with no ridge drawn there.
+ */
+async function followRidge(
+  ctx: MutationCtx,
+  ridge: Pick<Doc<'hazards'>, '_id' | 'type' | 'geometryKind'>,
+  line: HazardShape,
+  crossings: readonly Doc<'hazards'>[],
+  body: Doc<'waterBodies'>,
+  now: number,
+): Promise<CrossingsFollowed> {
+  const followed = { moved: 0, removed: 0 };
+  for (const crossing of crossings) {
+    const was = drawnShapeOf(crossing);
+    const at = crossingOnto(markOf(was), ridgeOf(ridge, line));
+    const placed = at === null ? null : placedOrNull(standingAt(was, crossing.type, at), body);
+    if (placed === null) {
+      await withdrawHazard(ctx, crossing, now);
+      followed.removed++;
+    } else if (!sameDrawing(drawnShapeOf(placed), was)) {
+      await redraw(ctx, crossing, placed, ridge._id, now);
+      followed.moved++;
+    }
+  }
+  return followed;
+}
+
+/** A crossing as big as it was, standing here. One drawn as anything but a spot becomes one. */
+function standingAt(was: HazardShape, type: Doc<'hazards'>['type'], at: LatLng): HazardShape {
+  const { radiusMeters } = toShape({
+    type,
+    geometryKind: 'point_radius',
+    geometry: was.geometry,
+    ...(was.radiusMeters !== undefined ? { radiusMeters: was.radiusMeters } : {}),
+  });
+  return pointRadiusShape(at, radiusMeters as number);
+}
+
+function placedOrNull(shape: HazardShape, body: Doc<'waterBodies'>) {
+  try {
+    return placeDrawing(shape, body);
+  } catch (error) {
+    if (error instanceof ConvexError) return null;
+    throw error;
+  }
+}
+
+/** Save a new drawing of a hazard the caller posted. */
+export const reshape = mutation({
+  args: {
+    hazardId: v.id('hazards'),
+    geometryKind: literals(HAZARD_GEOMETRY_KINDS),
+    geometry: geoJson,
+    radiusMeters: v.optional(v.number()),
+    bufferMeters: v.optional(v.number()),
+    /** The `basedOn` the editor opened with (`offer`): a save over a drawing it never showed is refused. */
+    basedOn: v.union(v.number(), v.null()),
+    /** For a crossing: the ridge it's on now. Absent, it keeps the one it had while it's still on it. */
+    crossesHazardId: v.optional(v.id('hazards')),
+  },
+  handler: async (ctx, args): Promise<{ changed: boolean; crossings: CrossingsFollowed }> => {
+    const profile = await requireContributor(ctx);
+    const now = Date.now();
+    // TODO(16+): fold into the uniform 16+ pass with legal (D41), as posting one does.
+    if (isMinor(profile.dateOfBirth, now))
+      throw new ConvexError('Users under 18 cannot post hazards');
+    assertCanPostHazards(profile);
+    const hazard = await ctx.db.get(args.hazardId);
+    // One answer for a hazard that isn't there and one that isn't theirs: whose it is isn't told here.
+    if (!hazard || hazard.createdByUserId !== profile._id)
+      throw new ConvexError('Only the person who posted this hazard can change it.');
+    const body = await resolveSurvivor(ctx, hazard.waterBodyId);
+    if (!body || !isListed(body)) throw new ConvexError('Water body not found');
+
+    const drawn = toShape({
+      type: hazard.type,
+      geometryKind: args.geometryKind,
+      geometry: args.geometry,
+      ...(args.radiusMeters !== undefined ? { radiusMeters: args.radiusMeters } : {}),
+      ...(args.bufferMeters !== undefined ? { bufferMeters: args.bufferMeters } : {}),
+    });
+    const unchanged = { changed: false, crossings: { moved: 0, removed: 0 } };
+    // Sent again after its answer was lost, or saved with nothing moved: it's where they want it already.
+    // Asked before anything can refuse, so a save that worked is never told it didn't.
+    const same = placedOrNull(drawn, body);
+    if (
+      same !== null &&
+      hazard.moderationStatus === 'visible' &&
+      sameDrawing(drawnShapeOf(same), drawnShapeOf(hazard))
+    )
+      return unchanged;
+
+    const facts = await reshapeFacts(ctx, hazard, now);
+    const why = reshapeClosed(facts, now);
+    if (why !== null) throw refusal('reshape_closed', RESHAPE_CLOSED_WORDS[why]);
+    if (args.basedOn !== (hazard.reshapedAt ?? null))
+      throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
+
+    // Once more for the words, where it can't be placed.
+    const placed = same ?? placeDrawing(drawn, body);
+    await takeLimit(ctx, profile, 'hazardReshape');
+    const tie = args.crossesHazardId ?? hazard.crossesHazardId;
+    const crossesHazardId = await tieFor(
+      ctx,
+      { ...hazard, ...(tie !== undefined ? { crossesHazardId: tie } : {}) },
+      drawnShapeOf(placed),
+    );
+    await redraw(ctx, hazard, placed, crossesHazardId, now);
+    const crossings = await followRidge(
+      ctx,
+      hazard,
+      drawnShapeOf(placed),
+      facts.crossings,
+      body,
+      now,
+    );
+    // It may have left the lake's card a crossing short, and never a count of anything new (A06c §5).
+    await recomputeBodySummary(ctx, hazard.waterBodyId, undefined, undefined, false);
+    return { changed: true, crossings };
+  },
+});

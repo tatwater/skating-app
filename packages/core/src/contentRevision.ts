@@ -1,8 +1,8 @@
 /**
  * What an author changed (D205, A10-5) — the moderator's comparison.
  *
- * `contentRevisions` holds what a Post or a Report *used to say*; the live row says what it says
- * now. Reading a stack of raw snapshots is not the question a moderator has, though. The question
+ * `contentRevisions` holds what a Post or a Report *used to say*, or where a hazard *used to be drawn*;
+ * the live row says what it says now. Reading a stack of raw snapshots is not the question a moderator has, though. The question
  * is narrow and almost always about one field: **did this edit change a claim?** A thickness that
  * went from 2 inches to 6, a *don't go* that became *good*, a hazard note that lost its warning —
  * those are the edits worth a second look. A reworded sentence is not.
@@ -13,8 +13,11 @@
  */
 
 import { type Accident, accidentRevisionLine } from './accident';
+import { haversineMeters } from './geometry';
+import { hazardCenterPoint } from './hazardGeometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
+import { metersToFeet } from './units';
 import { describeWhere } from './where';
 
 /** A field on the content block, as a moderator reads it. */
@@ -63,7 +66,46 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'parkingAreaId', label: 'Parking lot', claim: false },
   { key: 'showPutIn', label: 'Put-in shown', claim: false },
   { key: 'photoIds', label: 'Photos', claim: false },
+  // A hazard's drawing (D543): where a warning stands is a claim about the ice.
+  { key: 'geometry', label: 'Where it is', claim: true },
+  { key: 'geometryKind', label: 'Drawn as', claim: true },
+  { key: 'radiusMeters', label: 'Out from its middle', claim: true },
+  { key: 'bufferMeters', label: 'To each side', claim: true },
+  { key: 'description', label: 'What it says', claim: false },
 ];
+
+const DRAWN_AS: Readonly<Record<string, string>> = {
+  point_radius: 'a spot',
+  line: 'a line',
+  polygon: 'an area',
+};
+
+const aboutFeet = (meters: number): string =>
+  `about ${Math.round(metersToFeet(meters)).toLocaleString('en-US')} ft`;
+
+/** How many points a drawing has: an area's corners, its closing one not counted twice. */
+function pointsIn(geometry: { type?: unknown; coordinates?: unknown }): number {
+  const c = geometry.coordinates as unknown[];
+  if (geometry.type === 'LineString') return c.length;
+  const parts = (geometry.type === 'Polygon' ? [c] : c) as unknown[][][];
+  return parts.flat().reduce((n, ring) => n + ring.length - 1, 0);
+}
+
+/** Where a drawing is, by its middle, and how many points it has. */
+function describeDrawing(value: unknown): string | null {
+  const at = hazardCenterPoint(value);
+  if (at === null) return null;
+  const geometry = value as { type?: unknown; coordinates?: unknown };
+  const where = `${at.lat.toFixed(5)}, ${at.lng.toFixed(5)}`;
+  return geometry.type === 'Point' ? where : `${where}, through ${pointsIn(geometry)} points`;
+}
+
+/** What a move did, after where it went: how far its middle is from where it was. */
+function movedWords(before: unknown, after: unknown): string {
+  const [from, to] = [hazardCenterPoint(before), hazardCenterPoint(after)];
+  const off = from === null || to === null ? 0 : haversineMeters(from, to);
+  return off < 1 ? 'redrawn in place' : `moved ${aboutFeet(off)}`;
+}
 
 type Block = Record<string, unknown>;
 
@@ -73,7 +115,7 @@ type Block = Record<string, unknown>;
  * get that treatment: it would show a moderator words the author never wrote, and an edit that
  * only changed `a_b` to `a b` would render identically at both ends and report as no change.
  */
-const FREE_TEXT = new Set(['title', 'body', 'notes']);
+const FREE_TEXT = new Set(['title', 'body', 'notes', 'description']);
 
 function isLocated(
   value: unknown,
@@ -124,6 +166,10 @@ export function describeRevisionValue(
     const list = Array.isArray(value) ? value : [];
     return list.length === 0 ? null : `${list.length} photo${list.length === 1 ? '' : 's'}`;
   }
+  if (field === 'geometry') return describeDrawing(value);
+  if (field === 'geometryKind') return DRAWN_AS[String(value)] ?? String(value);
+  if (field === 'radiusMeters' || field === 'bufferMeters')
+    return typeof value === 'number' ? aboutFeet(value) : null;
   if (field === 'point') {
     const p = value as { lat?: number; lng?: number };
     return typeof p.lat === 'number' && typeof p.lng === 'number'
@@ -176,8 +222,12 @@ export function diffContentBlocks(
     const isSet = key in after;
     if (!wasSet && !isSet) continue;
     const was = describeRevisionValue(key, before[key], opts);
-    const now = describeRevisionValue(key, after[key], opts);
-    if (was === now) continue;
+    let now = describeRevisionValue(key, after[key], opts);
+    if (key === 'geometry') {
+      // Two drawings can have the same middle and as many points, and still not be the same one.
+      if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
+      if (was !== null && now !== null) now = `${now} (${movedWords(before[key], after[key])})`;
+    } else if (was === now) continue;
     out.push({ field: key, label, before: was, after: now, claim });
   }
   return out;
