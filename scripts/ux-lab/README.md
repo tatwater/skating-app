@@ -68,7 +68,7 @@ X and Y are screenshot pixels, counted from the top left. A screenshot is exactl
 | `hover X Y`, `rightclick X Y` | Desktop only. |
 | `drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]` | `--hold` presses and waits before it moves. |
 | `swipe X1 Y1 X2 Y2 [--ms 160]` | A flick, let go while moving. |
-| `scroll X Y DOWN [RIGHT]` | Pixels, from that point. Negative is up or left. On a phone one stroke goes only as far as a finger can; `fingerReached` in the answer says how far it got, so scroll again for more. |
+| `scroll X Y DOWN [RIGHT]` | Pixels, from that point. Negative is up or left. On a phone one stroke goes only as far as a finger can; `fingerReached` in the answer says how far it got, so scroll again for more. Too near the edge to move at all, it is refused. |
 | `zoom X Y FACTOR` | A two-finger pinch around the point, or the mouse wheel with the pointer there. 2 is closer, 0.5 is farther; roughly. |
 | `type TEXT` | Into whatever has the focus. Tap a field first. |
 | `key KEY` | `Enter`, `Escape`, `Tab`, `Backspace`, `ArrowDown`, `Meta+K` … |

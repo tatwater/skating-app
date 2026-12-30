@@ -92,6 +92,7 @@ describe('what counts as the person’s doing', () => {
       { kind: 'wait' },
       { kind: 'tap' },
       { kind: 'tap', error: 'tap needs a point: x y.' },
+      { kind: 'dialogs' },
       { kind: 'drop' },
     ];
     expect(userInputsOf(steps)).toEqual({ total: 3, byKind: { tap: 2, drop: 1 } });
@@ -144,6 +145,8 @@ describe('whose browser a command is for', () => {
     expect(() => runs.sameAccount(info, mine)).toThrow(/account 5/);
     expect(() => runs.sameAccount({ ...info, account: 4 }, mine)).not.toThrow();
     expect(() => runs.sameAccount(info, nobody)).not.toThrow();
+    // The lab's own page, where nobody is signed in.
+    expect(() => runs.sameAccount({ ...info, account: 0 }, mine)).not.toThrow();
   });
 
   it('can’t be confused by a run named for a command', () => {
@@ -180,12 +183,25 @@ describe('the mailbox', () => {
     );
   });
 
+  it('gives up on a process that is there and never answers', async () => {
+    await expect(
+      runs.ask(runs.runDir('one', home), ['look'], '/', process.pid, 30),
+    ).rejects.toThrow(/is gone/);
+  });
+
   it('knows which runs are open, and refuses a bad name', () => {
     expect(runs.liveRuns(home)).toEqual([]);
-    const info = { account: 1, viewport: 'phone', startedAt: '' } as const;
-    const put = (run: string, pid: number) =>
-      runs.writeJson(join(runs.runDir(run, home), 'run.json'), { ...info, run, pid });
+    const info = { account: 1, viewport: 'phone' } as const;
+    const put = (run: string, pid: number, ago = 0) =>
+      runs.writeJson(join(runs.runDir(run, home), 'run.json'), {
+        ...info,
+        run,
+        pid,
+        startedAt: new Date(Date.now() - ago).toISOString(),
+      });
     put('going', process.pid);
+    // Its number is another program's by now.
+    put('stale', process.pid, runs.LIFETIME_MS + 3_600_000);
     put('dead', 2 ** 30);
     put('done', process.pid);
     runs.writeJson(join(runs.runDir('done', home), 'summary.json'), {});

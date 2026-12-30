@@ -184,5 +184,6 @@ export async function makeAccounts(say: (line: object) => void, create: boolean)
     done.sort((a, b) => a.lab - b.lab);
     writeJson(ACCOUNTS_FILE, done);
     say({ lab, username: who.username, made, ...seen });
+    if (!seen.right) process.exitCode = 1;
   }
 }

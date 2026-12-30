@@ -77,6 +77,8 @@ export function addressed(
 
 /** Refuses a shell that says it is one account and a run that is signed in as another. */
 export function sameAccount(info: RunInfo, caller: Caller): void {
+  // Account 0 is the lab's own page, with nobody signed in: anyone's to use.
+  if (info.account === 0) return;
   if (caller.account !== '' && Number(caller.account) !== info.account) {
     throw new Error(
       `The run ${info.run} is account ${info.account}’s, and this shell is account ${caller.account}’s (LAB_ACCOUNT).`,
@@ -119,6 +121,17 @@ export function alive(pid: number): boolean {
   }
 }
 
+/** A run nobody finished ends itself: two hours of testing, and some room. */
+export const LIFETIME_MS = 2.5 * 3_600_000;
+
+/**
+ * Whether a run's browser is still up. Its process id alone can't say: after a restart of the machine
+ * another program may have it, so a run past its lifetime is over whoever has the number.
+ */
+export function isLive(info: RunInfo): boolean {
+  return Date.now() - Date.parse(info.startedAt) < LIFETIME_MS + 10 * 60_000 && alive(info.pid);
+}
+
 /** Every run whose browser is still up. */
 export function liveRuns(home = RUNS_DIR): RunInfo[] {
   if (!existsSync(home)) return [];
@@ -126,7 +139,7 @@ export function liveRuns(home = RUNS_DIR): RunInfo[] {
     .map((name) => ({ name, info: readJson<RunInfo>(join(home, name, 'run.json')) }))
     .filter(({ name, info }) => {
       if (info === null || existsSync(join(home, name, 'summary.json'))) return false;
-      return alive(info.pid);
+      return isLive(info);
     })
     .map(({ info }) => info as RunInfo);
 }
@@ -143,8 +156,18 @@ export interface Letter {
   cwd: string;
 }
 
+/** Longer than any one step may take, the longest typing included (`daemon.ts`). */
+const ANSWER_MS = 20 * 60_000;
+
 let sent = 0;
-export async function ask(dir: string, args: string[], cwd: string, pid: number): Promise<unknown> {
+export async function ask(
+  dir: string,
+  args: string[],
+  cwd: string,
+  pid: number,
+  patience = ANSWER_MS,
+): Promise<unknown> {
+  const from = Date.now();
   sent += 1;
   const id = `${Date.now()}-${process.pid}-${sent}`;
   writeJson(join(dir, 'mail', `${id}.in.json`), { id, args, cwd } satisfies Letter);
@@ -155,7 +178,7 @@ export async function ask(dir: string, args: string[], cwd: string, pid: number)
       rmSync(out, { force: true });
       return answer;
     }
-    if (i % 50 === 49 && !alive(pid)) {
+    if (Date.now() - from > patience || (i % 50 === 49 && !alive(pid))) {
       throw new Error('This run’s browser is gone. Start another run.');
     }
     await sleep(20);

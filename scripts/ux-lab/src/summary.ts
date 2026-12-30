@@ -46,8 +46,8 @@ function slowest(steps: readonly StepRecord[], of: (t: StepTiming) => number | n
     .slice(0, n);
 }
 
-/** The step kinds that touch nothing: the lab opening, and a tester looking or waiting. */
-const NOT_INPUTS = new Set(['start', 'look', 'wait']);
+/** The step kinds that touch nothing: the lab opening or being told something, a tester looking or waiting. */
+const NOT_INPUTS = new Set(['start', 'look', 'wait', 'dialogs']);
 
 /**
  * What the person did: every step that pressed, moved, typed or handed something over, and wasn't

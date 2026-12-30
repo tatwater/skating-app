@@ -94,7 +94,8 @@ export class Hands {
     path: readonly Point[][],
     ms: number,
     holdMs: number,
-    restMs: number,
+    /** Still before it lifts, this long; null lets go while moving. */
+    restMs: number | null,
   ): Promise<Gesture> {
     const first = path[0];
     const last = path.at(-1);
@@ -123,13 +124,28 @@ export class Hands {
         this.phone ? this.touch('touchMove', at) : this.mouse('mouseMoved', mx, my, true),
       );
     }
+    const [lx, ly] = last[0];
+    const lift = () =>
+      this.phone ? this.touch('touchEnd', []) : this.mouse('mouseReleased', lx, ly, false);
+    // Sent behind the last move without waiting for the page: a wait would be a rest, and throw nothing.
+    if (restMs === null) answers.push(lift());
     await Promise.all(answers);
     const gesture = await this.end();
-    // A finger that rests before it lifts throws nothing: the page stops where it was put.
-    await sleep(restMs);
-    if (this.phone) await this.touch('touchEnd', []);
-    else await this.mouse('mouseReleased', last[0][0], last[0][1], false);
+    if (restMs !== null) {
+      // A finger that rests before it lifts throws nothing: the page stops where it was put.
+      await sleep(restMs);
+      await lift();
+    }
     return gesture;
+  }
+
+  /** A flick: at one speed to the end, and let go there. */
+  swipe(a: Point, b: Point, ms: number): Promise<Gesture> {
+    const n = Math.max(2, Math.round(ms / FRAME_MS));
+    const path = Array.from({ length: n + 1 }, (_, i): Point[] => [
+      [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n],
+    ]);
+    return this.along(path, ms, 0, null);
   }
 
   drag(a: Point, b: Point, ms: number, holdMs: number, restMs = 60): Promise<Gesture> {

@@ -60,7 +60,8 @@ fingerprint() {
   {
     git rev-parse HEAD
     git diff HEAD -- apps/web packages PRIVACY.md pnpm-lock.yaml
-    git ls-files --others --exclude-standard -- apps/web packages
+    git ls-files -z --others --exclude-standard -- apps/web packages \
+      | while IFS= read -r -d '' file; do shasum -a 256 "$file"; done
     env | grep '^VITE_' | sort
     cat "$LAB/serve.sh"
   } | shasum -a 256 | cut -d' ' -f1
@@ -84,6 +85,8 @@ if [[ "${1:-}" == --rebuild || ! -f "$WEB/.output/server/index.mjs" || "$(cat "$
   FONTS='https://tiles.gliapp.co'
   LOCAL="http://localhost:$TILES_PORT/f"
   [[ ${#FONTS} == "${#LOCAL}" ]] || { echo "ux-lab: the fonts' address changed length; fix serve.sh" >&2; exit 1; }
+  grep -rqF --include='*.js' "$FONTS" "$WEB/.output/public" \
+    || { echo "ux-lab: the build has no $FONTS in it: the fonts' address changed; fix serve.sh" >&2; exit 1; }
   grep -rlF --include='*.js' "$FONTS" "$WEB/.output/public" \
     | while IFS= read -r file; do FONTS="$FONTS" LOCAL="$LOCAL" perl -pi -e 's/\Q$ENV{FONTS}\E/$ENV{LOCAL}/g' "$file"; done
   echo "$WANT" >"$STAMP"

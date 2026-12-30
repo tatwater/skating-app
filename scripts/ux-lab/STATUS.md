@@ -79,4 +79,5 @@ finding is on no issue. Ids never change; a new issue takes the next number.
 
 `register-build/` belongs to the session that wrote it. For another one, start from its `register.py` and `status.py`
 and replace the findings. What the page needs from it is `register.json`: `register-page.mjs` reads that, the
-screenshots it cites, `scenarios/matrix.md`, and `ideas.md` if there is one, and warns when the counts disagree.
+screenshots it cites, `scenarios/matrix.md`, and `ideas.md` if there is one, and warns when the counts disagree. A few
+sentences in `register-page.mjs` are about the first session (search it for `#353` and `R92`): replace those too.

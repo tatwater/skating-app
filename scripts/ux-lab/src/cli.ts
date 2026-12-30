@@ -1,7 +1,7 @@
 /** `lab <command>`: every command prints one line of JSON, and an error is a line too. */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeAccounts } from './accounts';
@@ -11,13 +11,14 @@ import type { Shot } from './exif';
 import { gpxOf, insideOutline, instantIn, metersOf, planSkate } from './gpx';
 import { findLake } from './lake';
 import { makePhotos, PHOTO_COUNT } from './photos';
+import { redact } from './redact';
 import {
   ACCOUNTS_FILE,
   addressed,
-  alive,
   ask,
   BASE_URL,
   type Caller,
+  isLive,
   type LabAccount,
   liveRuns,
   RUNS_DIR,
@@ -25,6 +26,7 @@ import {
   readJson,
   runDir,
   sameAccount,
+  writeJson,
 } from './runs';
 import { type StepRecord, userInputsOf } from './summary';
 
@@ -89,6 +91,14 @@ function place(text: string | undefined): { lat: number; lng: number } | null {
   return { lat, lng };
 }
 
+async function serverUp(): Promise<void> {
+  const up = await fetch(BASE_URL, { redirect: 'manual' }).then(
+    () => true,
+    () => false,
+  );
+  if (!up) throw new Error(`Nothing answers at ${BASE_URL}. Is serve.sh running?`);
+}
+
 async function start(args: string[]): Promise<void> {
   const f = flags(args);
   const run = f.run ?? caller.run;
@@ -115,18 +125,27 @@ async function start(args: string[]): Promise<void> {
     (a) => a.lab === Number(wanted),
   );
   if (!account) throw new Error('--account is 1 to 8.');
+  const geo = place(f.geo);
+  await serverUp();
   const busy = liveRuns().find((r) => r.account === account.lab);
   if (busy && f['allow-shared'] === undefined) {
     throw new Error(
       `Account ${account.lab} is in use by the run ${busy.run}. Finish it, or take another.`,
     );
   }
-  const up = await fetch(BASE_URL, { redirect: 'manual' }).then(
-    () => true,
-    () => false,
-  );
-  if (!up) throw new Error(`Nothing answers at ${BASE_URL}. Is serve.sh running?`);
-  const geo = place(f.geo);
+  // Taken at once, in this process's name, so that a second start beside this one finds it in use; the
+  // browser's process writes its own over it.
+  writeJson(join(dir, 'run.json'), {
+    run,
+    account: account.lab,
+    viewport,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+  } satisfies RunInfo);
+  const ticket = await signInTicket(account.clerkUserId).catch((err: Error) => {
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  });
 
   const order: StartOrder = {
     dir,
@@ -136,7 +155,7 @@ async function start(args: string[]): Promise<void> {
     viewport,
     geo: geo && { latitude: geo.lat, longitude: geo.lng },
     scheme,
-    ticket: await signInTicket(account.clerkUserId),
+    ticket,
   };
   return launch(dir, order, account.displayName);
 }
@@ -166,16 +185,17 @@ async function launch(dir: string, order: StartOrder, as: string): Promise<void>
     gone = true;
   });
   const ready = join(dir, 'ready.json');
-  for (let i = 0; i < 1500; i++) {
+  // Longer than signing in and the first picture may take by their own limits (`daemon.ts`).
+  for (let i = 0; i < 2400 && !gone; i++) {
     const first = readJson<{ error?: string }>(ready);
     if (first) {
       say({ run, account, as, viewport, files, ...first });
       if (first.error) process.exitCode = 1;
       return;
     }
-    if (gone) break;
     await new Promise((r) => setTimeout(r, 100));
   }
+  if (!gone && child.pid !== undefined) process.kill(-child.pid);
   throw new Error(`The browser didn’t start. See ${join(dir, 'browser.log')}`);
 }
 
@@ -297,8 +317,10 @@ async function main(): Promise<void> {
     case 'summary':
       return effort(args);
     case 'accounts':
+      await serverUp();
       return makeAccounts(say, true);
     case 'check-accounts':
+      await serverUp();
       return makeAccounts(say, false);
     case 'make-gpx':
       return makeGpx(args);
@@ -310,7 +332,7 @@ async function main(): Promise<void> {
   const info = readJson<RunInfo>(join(dir, 'run.json'));
   if (!info) throw new Error(`There is no run or command called ${run}. Run lab help.`);
   sameAccount(info, caller);
-  if (existsSync(join(dir, 'summary.json')) || !alive(info.pid)) {
+  if (existsSync(join(dir, 'summary.json')) || !isLive(info)) {
     throw new Error(`The run ${run} is over. Start another.`);
   }
   const answer = (await ask(dir, told, cwd, info.pid)) as {
@@ -321,6 +343,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: Error) => {
-  say({ error: err.message.split('\n')[0] });
+  // A browser's error can carry the address it was opening, and with it a sign-in ticket.
+  say({ error: redact(err.message.split('\n')[0] ?? '') });
   process.exitCode = 1;
 });

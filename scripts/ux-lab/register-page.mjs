@@ -690,7 +690,8 @@ function practiceChart(kind, title, target) {
   const W = 440;
   const [left, right, topY, baseY] = [30, 424, 34, 176];
   const top = Math.ceil(Math.max(...runs.flatMap(([, v]) => v)) / 10) * 10;
-  const x = (position) => left + 14 + ((position - 1) / 7) * (right - left - 28);
+  const longest = Math.max(8, ...runs.map(([, v]) => v.length));
+  const x = (position) => left + 14 + ((position - 1) / (longest - 1)) * (right - left - 28);
   const y = (v) => baseY - (v / top) * (baseY - topY);
   const line = (values) => values.map((v, i) => `${x(i + 1)},${y(v)}`).join(' ');
   const grid = [];

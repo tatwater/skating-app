@@ -12,7 +12,15 @@ import { serveControl } from './control';
 import { type Gesture, Hands, type Point } from './hands';
 import { isBlocked } from './hosts';
 import { redact, shownPath, shownRequest } from './redact';
-import { answer, BASE_URL, collect, type Letter, type RunInfo, writeJson } from './runs';
+import {
+  answer,
+  BASE_URL,
+  collect,
+  type Letter,
+  LIFETIME_MS,
+  type RunInfo,
+  writeJson,
+} from './runs';
 import { type StepRecord, type StepTiming, summarize } from './summary';
 
 export interface StartOrder extends BrowserOrder {
@@ -24,13 +32,16 @@ export interface StartOrder extends BrowserOrder {
   ticket?: string;
 }
 
-/** A run nobody finished ends itself: two hours of testing, and some room. */
-const LIFETIME_MS = 2.5 * 3_600_000;
 const SETTLE_CAP_MS = 3_000;
 const QUIET_MS = 250;
 /** A request older than this (a stream, a hung call) no longer holds a step up. */
 const STALE_REQUEST_MS = 5_000;
 const TARGET_MIN = 44;
+/** A finger that moves less than this is a press to Chrome, not a scroll. */
+const SCROLL_MIN = 20;
+const STEP_MS = 90_000;
+/** What a character may take on a slowed phone: the wait for typing grows with the text. */
+const CHARACTER_MS = 200;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -301,7 +312,7 @@ class Lab {
         return { by: ['touchmove', 'mousemove', 'pointermove'], gesture };
       }
       case 'swipe': {
-        const gesture = await hands.drag(point(0), point(2), flag('ms', 160), 0, 0);
+        const gesture = await hands.swipe(point(0), point(2), flag('ms', 160));
         return { by: ['touchmove', 'mousemove', 'pointermove'], gesture };
       }
       case 'scroll': {
@@ -317,6 +328,11 @@ class Lab {
         const ty = Math.min(height - 2, Math.max(2, y - dy));
         if (tx !== x - dx || ty !== y - dy) this.notes.fingerReached = { dy: y - ty, dx: x - tx };
         const far = Math.hypot(tx - x, ty - y);
+        if (far < SCROLL_MIN) {
+          throw new Error(
+            `A finger can move only ${Math.round(far)} px that way from there, which would be a tap. Start farther from the edge.`,
+          );
+        }
         const gesture = await hands.drag(
           [x, y],
           [tx, ty],
@@ -416,7 +432,8 @@ class Lab {
     let done: Awaited<ReturnType<Lab['act']>> = {};
     let error: string | undefined;
     try {
-      done = await within(90_000, kind, this.act(kind, args, cwd));
+      const typed = kind === 'type' ? args.join(' ').length : 0;
+      done = await within(STEP_MS + typed * CHARACTER_MS, kind, this.act(kind, args, cwd));
     } catch (err) {
       error = redact((err as Error).message.split('\n')[0] ?? '').slice(0, 300);
     }
