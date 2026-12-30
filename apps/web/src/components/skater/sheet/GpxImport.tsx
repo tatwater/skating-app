@@ -6,7 +6,7 @@ import { api } from '@skating/convex/api';
 import { type PostSheet, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
 import { Button } from '@/components/kit/button';
 import { toast, toastManager } from '@/components/kit/toast';
 import { accountScoped } from '@/lib/accountScoped';
@@ -36,7 +36,7 @@ import { authoredEndMs } from './endGuess';
 import { sayTracksMoved } from './movedAside';
 import { hearOfSkates, isOnPost, learnSkatesOn, type OwnSkate } from './sameSkate';
 import { setReportBody } from './sheetModel';
-import type { GpxImportSlotProps } from './sheetSlots';
+import type { GpxImportSlotProps, TakesFiles } from './sheetSlots';
 import {
   ALREADY_WORDS,
   ownReportsWords,
@@ -229,6 +229,7 @@ export function GpxImport({
   onImported,
   variant = 'drop',
   lead,
+  takesFiles,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
 }: GpxImportSlotProps) {
   const convex = useConvex();
@@ -433,7 +434,15 @@ export function GpxImport({
     };
   };
 
-  return <GpxImportView variant={variant} lead={lead} busy={busy} onFiles={take} />;
+  return (
+    <GpxImportView
+      variant={variant}
+      lead={lead}
+      {...(takesFiles !== undefined ? { takesFiles } : {})}
+      busy={busy}
+      onFiles={take}
+    />
+  );
 }
 
 function say(what: Parameters<typeof toast>[0]): void {
@@ -448,22 +457,26 @@ accountScoped(() => {
 
 /**
  * The drop zone's controls, Convex-free: choose or drop files. With a `lead` it is a whole row, words
- * and button, and a file dropped anywhere on it lands.
+ * and button, and a file dropped anywhere on it lands. With `takesFiles` the card around it takes the
+ * drop instead, wherever on the card it falls, so one on the row isn't taken twice.
  */
 export function GpxImportView({
   variant = 'drop',
   lead,
+  takesFiles,
   busy,
   onFiles,
 }: {
   variant?: 'drop' | 'link';
   lead?: ReactNode;
+  takesFiles?: Ref<TakesFiles>;
   busy: boolean;
   onFiles: (files: readonly File[]) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const link = variant === 'link';
   const row = lead !== undefined;
+  useImperativeHandle(takesFiles, () => onFiles);
   return (
     <fieldset
       aria-label="Import a GPX file"
@@ -471,11 +484,15 @@ export function GpxImportView({
         'm-0 flex min-w-0 gap-(--space-2) border-0 p-0',
         link ? 'flex-col items-end' : row ? 'flex-wrap items-center' : 'flex-col items-center',
       )}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        onFiles([...e.dataTransfer.files]);
-      }}
+      {...(takesFiles === undefined
+        ? {
+            onDragOver: (e) => e.preventDefault(),
+            onDrop: (e) => {
+              e.preventDefault();
+              onFiles([...e.dataTransfer.files]);
+            },
+          }
+        : {})}
     >
       {lead}
       {link ? (

@@ -1181,7 +1181,10 @@ function WhichLake({
         ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpxEnabled && gpxImport !== undefined
-          ? { gpx: (lead) => gpxImport({ reportId, onImported: () => {}, lead }) }
+          ? {
+              gpx: (lead, takesFiles) =>
+                gpxImport({ reportId, onImported: () => {}, lead, takesFiles }),
+            }
           : {})}
         photosBusy={photosBusy}
         photosAdded={photosAdded.map(({ id }) => ({ id, preview: sheetPhotoPreview(id) }))}
