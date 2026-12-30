@@ -5,6 +5,7 @@ import {
   type PostSheet,
   type SheetAction,
   sheetReducer,
+  sheetSightingKey,
   unplacePhotoByHand,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
@@ -477,6 +478,47 @@ describe('postSheetOnWeb', () => {
       fromReport: ticked.reports[0]?.idempotencyKey,
     });
     expect(ticked.reports[0]?.idempotencyKey).toBeDefined();
+  });
+
+  it('files *still there* for the hazard a sighting was said to be, and sends which it was', async () => {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    const cove = {
+      type: 'open' as const,
+      where: { point: { coord: { lat: 44.7, lng: -72.05 }, radiusMeters: 75 } },
+    };
+    const said = (hazardId: string | null): PostSheet => ({
+      ...post,
+      reports: [
+        {
+          ...first,
+          sheet: [
+            { type: 'select' as const, field: 'sightings' as const, key: 'open', value: cove },
+            {
+              type: 'answerSame' as const,
+              sighting: sheetSightingKey(cove) as string,
+              hazardId,
+            },
+          ].reduce(sheetReducer, first.sheet),
+        },
+      ],
+    });
+    const sent = async (hazardId: string | null) => {
+      const { client, find } = recorder({
+        'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
+      });
+      await postSheetOnWeb(client, said(hazardId), NOW);
+      const created = find('posts:create')[0]?.args as { reports?: { sameAs?: unknown }[] };
+      const [report] = created?.reports ?? [];
+      return { sameAs: report?.sameAs, votes: find('hazardConfirmations:confirm') };
+    };
+    const same = await sent('hz-1');
+    expect(same.sameAs).toEqual([{ sighting: sheetSightingKey(cove), hazardId: 'hz-1' }]);
+    expect(same.votes.map((v) => v.args)).toMatchObject([
+      { hazardId: 'hz-1', verdict: 'still_there', observedAt: NOW - 60_000 },
+    ]);
+    // A different one, or no answer, is word of nobody's hazard.
+    expect(await sent(null)).toEqual({ sameAs: undefined, votes: [] });
   });
 
   it('a vote that fails does not un-post the Post, and is said, on a saved edit too', async () => {

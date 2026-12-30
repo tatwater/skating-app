@@ -16,6 +16,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
 
 /**
@@ -105,6 +106,8 @@ describe('a report’s hazards', () => {
     const { t, lake, author, reader } = await world();
     const theirs = await draw(reader, lake, { seenAt: NOW - DAY });
     const reportId = await post(author, lake, { ...PLAIN, hazards: [pinArgs({}, 5)] });
+    const [own] = (await reportOf(t, reportId)).hazardIdsCreated as [Id<'hazards'>];
+    expect(await foldTogether(t, theirs, own)).toBe(theirs);
     expect(await listed(author, reportId)).toMatchObject([
       { id: theirs, firstReportedAt: OFF_ICE, mayTakeBack: false },
     ]);
@@ -145,8 +148,10 @@ describe('the hazards a draft has put up', () => {
       hazards: [],
       takenBack: [],
     });
-    // Drawn on top of someone else's, it's drawn as theirs.
-    expect(await draw(author, lake, { type: 'open_water' }, 905)).toBe(theirs);
+    // Drawn on top of someone else's it's their own, unless the two were folded together.
+    const onTop = await draw(author, lake, { type: 'open_water' }, 905);
+    expect(await own(author, [onTop])).toMatchObject([{ id: onTop, mayTakeBack: true }]);
+    await foldTogether(t, theirs, onTop);
     expect(await own(author, [theirs])).toMatchObject([{ id: theirs, mayTakeBack: false }]);
     const past = [...Array(HAZARD_MAX_PER_REPORT).fill('nonsense'), mine];
     expect(await own(author, past)).toEqual([]);
@@ -243,8 +248,9 @@ describe('a hazard drawn while editing a report', () => {
     const { t, lake, author, reader } = await world();
     const theirs = await draw(reader, lake, { seenAt: OFF_ICE });
     const reportId = await post(author, lake, PLAIN);
-    expect(await draw(author, lake, { drawnInReport: reportId }, 5)).toBe(theirs);
-    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([]);
+    const drawn = await draw(author, lake, { drawnInReport: reportId }, 5);
+    expect(await foldTogether(t, theirs, drawn)).toBe(theirs);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).not.toContain(theirs);
     expect(await listed(author, reportId)).toMatchObject([{ id: theirs, mayTakeBack: false }]);
   });
 

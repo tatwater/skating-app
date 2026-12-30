@@ -89,6 +89,7 @@ function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
     putInId: _putIn,
     parkingAreaId: _lot,
     accessNote: _note,
+    sameAs: _same,
     ...scalars
   } = sheet.scalars;
   const fields = Object.fromEntries(

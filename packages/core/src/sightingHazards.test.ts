@@ -13,6 +13,7 @@ import {
   drawnCoversDerived,
   fitToVertexCap,
   landmarkPointsOf,
+  mayBeSameHazard,
   sightingHazardShape,
   sightingKey,
   sightingPinKey,
@@ -387,5 +388,36 @@ describe('sightingPinKey (B07)', () => {
     // Another lake is another pin: a Report moved since is pinned afresh where it now is.
     expect(sightingPinKey('r1', 'wb-2', north)).not.toBe(key('r1', north));
     expect(sightingPinKey('r1', undefined, north)).not.toBe(key('r1', north));
+  });
+});
+
+describe('mayBeSameHazard — whether to ask, never whether it is', () => {
+  const [lng, lat] = [-72.05, 44.75];
+  const spot = (type: 'open_water' | 'thin_ice', east = 0, radiusMeters = 40) => ({
+    type,
+    shape: {
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [lng + east / 79_000, lat] },
+      radiusMeters,
+    },
+  });
+  const seen = spot('open_water');
+
+  it('asks about one of the same kind that covers it, however much bigger', () => {
+    expect(mayBeSameHazard(seen, spot('open_water', 10))).toBe(true);
+    expect(mayBeSameHazard(seen, spot('open_water', 500, 900))).toBe(true);
+  });
+
+  it('not of another kind, nor beside it, nor over only some of it', () => {
+    expect(mayBeSameHazard(seen, spot('thin_ice', 10))).toBe(false);
+    expect(mayBeSameHazard(seen, spot('open_water', 90))).toBe(false);
+    expect(mayBeSameHazard(spot('open_water', 0, 300), spot('open_water', 310, 40))).toBe(false);
+  });
+
+  it('counts what it shows as, too: the ice a fold gave it', () => {
+    const wide = hazardFootprint(spot('open_water', 200, 260).shape);
+    const small = spot('open_water', 400, 20);
+    expect(mayBeSameHazard(seen, small)).toBe(false);
+    expect(mayBeSameHazard(seen, { ...small, shown: wide })).toBe(true);
   });
 });

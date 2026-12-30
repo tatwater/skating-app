@@ -10,6 +10,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import { MERGE_COUNT_CAP, MERGE_PAGE_SIZE } from './hazardMerges';
 import { UNMERGE_APART, UNMERGE_GONE } from './hazards';
 import schema from './schema';
@@ -103,7 +104,7 @@ function createArgs(waterBodyId: Id<'waterBodies'>, overrides = {}) {
   };
 }
 
-/** Two skaters' pins drawn nearly on top of each other: the second folds into the first. */
+/** Two skaters' pins drawn nearly on top of each other, the second folded into the first. */
 async function seedMerge(t: T, waterBodyId: Id<'waterBodies'>, at = 0) {
   const alex = await seedUser(t, `alex${at}`);
   const sam = await seedUser(t, `sam${at}`);
@@ -111,7 +112,14 @@ async function seedMerge(t: T, waterBodyId: Id<'waterBodies'>, at = 0) {
     api.hazards.create,
     createArgs(waterBodyId, { geometry: eastOf(at) }),
   );
-  await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(at + 5) }));
+  await foldTogether(
+    t,
+    kept,
+    await sam.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { geometry: eastOf(at + 5) }),
+    ),
+  );
   const folded = await t.run(async (ctx) => {
     const all = await ctx.db.query('hazards').collect();
     return all.find((h) => h.mergedIntoHazardId === kept)?._id as Id<'hazards'>;

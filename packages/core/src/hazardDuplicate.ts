@@ -11,13 +11,13 @@
  * exactly where duplicates happen (two skaters, same ridge, no signal, both flagging it). Both clients
  * already hold the body's hazards to draw the map, so this is arithmetic over data in memory.
  *
- * Implemented by clustering the draft *with* the existing hazards rather than by a bespoke distance
- * check, so the nudge and the server's pooling can never disagree about what "the same ridge" means —
- * which is the entire reason D77 insists on one primitive.
+ * **It is the only way two people's pins become one hazard's evidence.** Nothing is pooled for being close
+ * (`clusterDuplicates`), so what a skater answers here is the whole of it: that one, and they've
+ * confirmed it; a different one, or never asked, and theirs is a hazard of its own.
  *
- * **Only a hazard of the same kind is offered.** Another kind is another hazard on the map
- * (`areToldApart`), so there is nothing to ask, and *Confirm that one* would have said "still there" about
- * open water for someone looking at thin ice.
+ * **Only a hazard of the same kind is offered.** Another kind is another hazard on the map, so there is
+ * nothing to ask, and *Confirm that one* would have said "still there" about open water for someone
+ * looking at thin ice.
  */
 
 import { polygonDistanceMeters } from './geometry';
@@ -61,8 +61,7 @@ export function findDuplicateCandidate<T extends ClusterableHazard>(
 
   const DRAFT_ID = '~draft';
   // `firstReportedAt: Infinity` puts the draft last in the canonical order by construction, so adding
-  // it can never reshuffle how the existing hazards cluster among themselves — the nudge sees exactly
-  // the groups the map does, plus wherever the draft lands.
+  // it can never reshuffle how the existing hazards group among themselves.
   const withDraft: ClusterableHazard[] = [
     ...existing.filter((h) => h.type === draft.type),
     { ...draft, id: DRAFT_ID, firstReportedAt: Number.POSITIVE_INFINITY },

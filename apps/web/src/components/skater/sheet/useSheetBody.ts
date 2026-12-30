@@ -41,6 +41,8 @@ export interface SheetHazard extends PassableHazard {
   label: string;
   /** Its latest verdict is "healing but unsafe" (D52): the map's healing tone. */
   healing?: boolean;
+  /** When it was first seen, for a question that says which one it means. */
+  firstReportedAt?: number;
 }
 
 export interface SheetBody {
@@ -185,6 +187,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         ...(h.createdByUserId !== undefined ? { createdByUserId: h.createdByUserId } : {}),
         ...(h.healingState === 'healing_unsafe' ? { healing: true } : {}),
         label: h.type.replace(/_/g, ' '),
+        firstReportedAt: h.firstReportedAt,
       }));
     return {
       waterBodyId,

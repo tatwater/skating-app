@@ -40,12 +40,14 @@
 import type { AccessConditionReason } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
-import type { HazardVerdict } from './hazardLifecycle';
+import { type HazardVerdict, saysStillPresent } from './hazardLifecycle';
 import {
   type MinimumSetTerm,
   minimumSetGaps,
+  normalizeSightings,
   type ReportConditionsInput,
   type ReportInput,
+  type SaidSame,
   type ThicknessReadingInput,
 } from './report';
 import {
@@ -59,6 +61,7 @@ import {
   toLocatedChip,
 } from './reportFields';
 import { humanizeEnum } from './reportView';
+import { sightingKey } from './sightingHazards';
 import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
   audienceChoices,
@@ -262,6 +265,12 @@ export interface ReportSheetState {
     hazardIds: string[];
     /** The tick-through (§6.2): passed hazard id → the author's verdict. Silence is never a vote. */
     passedVerdicts: Record<string, PassedVerdict>;
+    /**
+     * What the author said when a sighting lay on a hazard already on the map, by the sighting's key
+     * (`sheetSightingKey`): the id of the one they meant, or `null` for *a different one*. Unanswered is
+     * neither, and goes up as a hazard of its own.
+     */
+    sameAs?: Record<string, string | null>;
   };
   /** JSON-shaped (a draft persists this), never a `Set`. */
   touchedScalars: Partial<Record<keyof ReportSheetState['scalars'], true>>;
@@ -404,6 +413,8 @@ export type SheetAction =
       fields: Partial<{ [K in SheetFieldKey]: ExtractedValue<FieldValue<K>>[] }>;
     }
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
+  /** *Is that the one you mean?*, of a sighting: that hazard, or `null` for a different one. */
+  | { type: 'answerSame'; sighting: string; hazardId: string | null }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
   /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
@@ -466,7 +477,9 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
           chips: field.chips.filter((c) => !(c.tier === 'ghost' && c.source === 'peer')),
         };
       }
-      return { ...state, waterBodyId: action.waterBodyId, fields };
+      // Which of the last lake's hazards a sighting was, too.
+      const { sameAs: _last, ...scalars } = state.scalars;
+      return { ...state, waterBodyId: action.waterBodyId, fields, scalars };
     }
 
     case 'select':
@@ -633,6 +646,15 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         scalars: {
           ...state.scalars,
           passedVerdicts: { ...state.scalars.passedVerdicts, [action.hazardId]: action.verdict },
+        },
+      };
+
+    case 'answerSame':
+      return {
+        ...state,
+        scalars: {
+          ...state.scalars,
+          sameAs: { ...state.scalars.sameAs, [action.sighting]: action.hazardId },
         },
       };
 
@@ -883,7 +905,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
   for (const key of Object.keys(scalars) as (keyof typeof scalars)[]) {
     const v = scalars[key];
     if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0)) continue;
-    if (key === 'passedVerdicts') continue;
+    if (key === 'passedVerdicts' || key === 'sameAs') continue;
     touchedScalars[key] = true;
   }
   return { ...state, scalars, touchedScalars };
@@ -987,6 +1009,35 @@ export function sheetAudienceReason(state: ReportSheetState): string | null {
     : ACCIDENT_QUESTIONS.audience;
 }
 
+/** A sighting on the sheet as the server knows it (`sightingKey`), or `null` for one it wouldn't take. */
+export function sheetSightingKey(sighting: LocatedSighting): string | null {
+  const [normalized] = normalizeSightings([sighting]);
+  return normalized === undefined ? null : sightingKey(normalized);
+}
+
+/**
+ * The sightings on the sheet the author has said are a hazard already on the map, each with the one.
+ * Read off the sightings as they are now, so an answer about one since moved or taken off says nothing.
+ */
+function saidSame(state: ReportSheetState): SaidSame[] {
+  const answers = state.scalars.sameAs;
+  if (answers === undefined) return [];
+  const keys = new Set(selectedValues(state, 'sightings').map(sheetSightingKey));
+  return Object.entries(answers).flatMap(([sighting, hazardId]) =>
+    hazardId !== null && keys.has(sighting) ? [{ sighting, hazardId }] : [],
+  );
+}
+
+/**
+ * **Every answer this report gives about a hazard that isn't its own**, by the hazard's id: the ones
+ * given in *Did you see any of these?*, and *still there* for each one a sighting was said to be. The
+ * list's answer wins, since it's the one about that hazard by name.
+ */
+export function hazardAnswers(state: ReportSheetState): Record<string, PassedVerdict> {
+  const same = saidSame(state).map(({ hazardId }) => [hazardId, 'still_there'] as const);
+  return { ...Object.fromEntries(same), ...state.scalars.passedVerdicts };
+}
+
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
 export function toReportInput(state: ReportSheetState): ReportInput {
   const s = state.scalars;
@@ -1007,6 +1058,12 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.plowedPath !== undefined ? { plowedPath: s.plowedPath } : {}),
   };
   const notes = s.notes.trim();
+  // One they've since said is gone, in the list, isn't what they saw: that sighting needs its own.
+  const answers = hazardAnswers(state);
+  const sameAs = saidSame(state).filter(({ hazardId }) => {
+    const verdict = confirmableVerdict(answers[hazardId] ?? 'didnt_look');
+    return verdict !== null && saysStillPresent(verdict);
+  });
   return {
     waterBodyId: state.waterBodyId ?? '',
     // Someone who only says when they went in is asked for one time, not two (D503).
@@ -1015,6 +1072,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.skateStartTime !== undefined ? { skateStartTime: s.skateStartTime } : {}),
     ...(observedFrom !== undefined ? { observedFrom } : {}),
     ...(sightings.length > 0 ? { sightings } : {}),
+    ...(sameAs.length > 0 ? { sameAs } : {}),
     iceTypes: selectedValues(state, 'iceTypes'),
     surfaceTags: selectedValues(state, 'surfaceTags'),
     ...(quality !== undefined ? { skateQuality: quality } : {}),
@@ -1115,7 +1173,7 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
       // A thin reading fills the audience in for them (D502).
       return anySelected || sheetAudience(state) !== undefined;
     case 'hazards':
-      return s.hazardIds.length > 0 || Object.keys(s.passedVerdicts).length > 0;
+      return s.hazardIds.length > 0 || Object.keys(hazardAnswers(state)).length > 0;
     case 'access':
       return (
         anySelected ||
@@ -1200,7 +1258,7 @@ export function sectionSummary(
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'hazards': {
-      const answered = Object.values(s.passedVerdicts).filter((v) => v !== 'didnt_look').length;
+      const answered = Object.values(hazardAnswers(state)).filter((v) => v !== 'didnt_look').length;
       const parts = [
         s.hazardIds.length > 0 && `${s.hazardIds.length} marked`,
         answered > 0 && `${answered} answered`,

@@ -914,6 +914,7 @@ export const update = mutation({
       const derived = await deriveSightingHazards(ctx, {
         body,
         sightings: added,
+        sameAs: args.sameAs,
         drawn: await pinsDrawnIn(ctx, existing),
         authorId: profile._id,
         reportId: args.reportId,

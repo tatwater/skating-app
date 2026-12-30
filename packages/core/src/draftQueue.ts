@@ -867,6 +867,7 @@ export interface PostFlushEffects {
     skateEndTime?: number;
     observedFrom?: ReportInput['observedFrom'];
     sightings: NonNullable<ReportInput['sightings']>;
+    sameAs?: ReportInput['sameAs'];
     coveredBy: string[];
   }): Promise<SentPin[]>;
   /** Create the Post with its Reports inline (`posts.create`, idempotent on the Post's key). */
@@ -1030,6 +1031,7 @@ export async function flushPost(
           ...(input !== null ? { skateEndTime: input.skateEndTime } : {}),
           ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
           sightings: input?.sightings ?? [],
+          ...(input?.sameAs !== undefined ? { sameAs: input.sameAs } : {}),
           coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),
         });
         const fresh = new Set(filed.map((p) => p.key));

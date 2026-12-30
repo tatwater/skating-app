@@ -7,6 +7,7 @@ import {
   emptySheet,
   FIELD_SECTION,
   hasExtracted,
+  hazardAnswers,
   nextPlaceKey,
   type ReportSheetState,
   reviveSheetState,
@@ -19,6 +20,7 @@ import {
   selectedValues,
   sheetGaps,
   sheetReducer,
+  sheetSightingKey,
   toReportInput,
 } from './reportSheet';
 
@@ -670,6 +672,73 @@ describe('passed-hazard verdicts (D52 + didn’t look)', () => {
     ]);
     expect(confirmableVerdict('didnt_look')).toBeNull();
     expect(confirmableVerdict('fully_healed')).toBe('fully_healed');
+  });
+});
+
+describe('is that the one you mean? (`answerSame`)', () => {
+  const at = (lng: number) => ({
+    type: 'open' as const,
+    where: { point: { coord: { lat: 44.7, lng }, radiusMeters: 75 } },
+  });
+  const cove = at(-72.05);
+  const seen = (...sightings: ReturnType<typeof at>[]) =>
+    sightings.reduce(
+      (s, value, i) =>
+        sheetReducer(s, { type: 'select', field: 'sightings', key: `open#${i}`, value }),
+      emptySheet(OPENED, 'wb-1'),
+    );
+  const key = sheetSightingKey(cove) as string;
+  const same = (s: ReturnType<typeof seen>, hazardId: string | null) =>
+    sheetReducer(s, { type: 'answerSame', sighting: key, hazardId });
+
+  it('says nothing about anyone’s hazard until it’s answered, nor when it’s a different one', () => {
+    for (const s of [seen(cove), same(seen(cove), null), same(same(seen(cove), 'h1'), null)]) {
+      expect(hazardAnswers(s)).toEqual({});
+      expect(toReportInput(s)).not.toHaveProperty('sameAs');
+    }
+  });
+
+  it('*that one* is their still there about it, sent with which sighting it was, and counted', () => {
+    const s = same(seen(cove, at(-72.06)), 'h1');
+    expect(hazardAnswers(s)).toEqual({ h1: 'still_there' });
+    expect(toReportInput(s).sameAs).toEqual([{ sighting: key, hazardId: 'h1' }]);
+    expect(sectionFilled(s, 'hazards')).toBe(true);
+  });
+
+  it('goes with its sighting: taken off, or moved, it answers nothing', () => {
+    const s = same(seen(cove), 'h1');
+    const off = sheetReducer(s, { type: 'deselect', field: 'sightings', key: 'open#0' });
+    const moved = sheetReducer(s, {
+      type: 'select',
+      field: 'sightings',
+      key: 'open#0',
+      value: at(-72.2),
+    });
+    for (const none of [off, moved]) {
+      expect(hazardAnswers(none)).toEqual({});
+      expect(toReportInput(none)).not.toHaveProperty('sameAs');
+    }
+  });
+
+  it('the list’s own answer about that hazard wins, and one that isn’t still there leaves it unsaid', () => {
+    const s = same(seen(cove), 'h1');
+    const say = (verdict: 'healing_unsafe' | 'fully_healed' | 'didnt_look') =>
+      sheetReducer(s, { type: 'answerPassed', hazardId: 'h1', verdict });
+    expect(hazardAnswers(say('healing_unsafe'))).toEqual({ h1: 'healing_unsafe' });
+    expect(toReportInput(say('healing_unsafe')).sameAs).toHaveLength(1);
+    // Gone, they said: then what they saw needs a warning of its own.
+    expect(toReportInput(say('fully_healed'))).not.toHaveProperty('sameAs');
+    expect(toReportInput(say('didnt_look'))).not.toHaveProperty('sameAs');
+  });
+
+  it('naming the spot is the same sighting; another lake has none of these hazards', () => {
+    const named = {
+      ...cove,
+      where: { point: { ...cove.where.point, name: 'Mill Cove' } },
+    };
+    expect(sheetSightingKey(named)).toBe(key);
+    const s = sheetReducer(same(seen(cove), 'h1'), { type: 'setBody', waterBodyId: 'wb-2' });
+    expect(s.scalars).not.toHaveProperty('sameAs');
   });
 });
 

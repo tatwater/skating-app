@@ -102,6 +102,17 @@ export interface ReportConditionsInput {
   source?: ConditionSource;
 }
 
+/**
+ * **A sighting its author says is a hazard already on the map**, by the sighting's key (`sightingKey`).
+ * Theirs to say and never inferred: without it a sighting goes up as a hazard of its own, however close
+ * another one is. Never stored: it only settles what goes on the map. What they said of that hazard is a
+ * confirmation like any other.
+ */
+export interface SaidSame {
+  sighting: string;
+  hazardId: string;
+}
+
 export interface ReportInput {
   waterBodyId: string;
   /** When the skater **left the ice** — the primary sort key everywhere (D28; Phase 05 rename). */
@@ -119,6 +130,8 @@ export interface ReportInput {
   sightings?: ChipInput<Sighting>[];
   /** @deprecated The pre-D210 single sighting; lifted into `sightings`. Older clients only. */
   sighting?: Sighting;
+  /** The sightings that are of a hazard already on the map, since the author said so (`SaidSame`). */
+  sameAs?: SaidSame[];
   iceTypes?: ChipInput<IceType>[];
   surfaceTags?: ChipInput<SurfaceTag>[];
   skateQuality?: SkateQuality;

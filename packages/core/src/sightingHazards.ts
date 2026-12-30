@@ -343,7 +343,7 @@ function tappedAt(derived: HazardShape, drawn: HazardShape): boolean {
  * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching
  * (Greptile P1 on #82): a small pin inside a reported wedge is a finer claim about *part* of it, and
  * skipping the wedge for it would leave the rest of what they reported unwarned. Both are written then,
- * and both stay up: one person's two pins are never folded together (`shouldAutoMerge`).
+ * and both stay up.
  * Fails open: a footprint or clipper failure reads as "not covered", and the derived pin is written.
  */
 export function drawnCoversDerived(
@@ -362,4 +362,26 @@ export function drawnCoversDerived(
   } catch {
     return false;
   }
+}
+
+/** A hazard on the map, as it was drawn and, where the shore cut it or others were folded in, as it shows. */
+export interface MappedHazard {
+  type: HazardType;
+  shape: HazardShape;
+  shown?: Polygon | MultiPolygon;
+}
+
+/**
+ * **Could this sighting be of that hazard?** The same kind, and it covers what was said, as a lead the
+ * author drew themselves would (`drawnCoversDerived`). Only ever a question to ask them: *yes* is theirs
+ * to say, and until they do, theirs is a hazard of its own. One that covers only part of what they saw
+ * isn't asked about, since a *yes* would leave the rest with no warning on it.
+ */
+export function mayBeSameHazard(
+  derived: { type: HazardType; shape: HazardShape },
+  hazard: MappedHazard,
+): boolean {
+  const { type, shape, shown } = hazard;
+  const asShown = shown && { type, shape: { geometryKind: 'polygon' as const, geometry: shown } };
+  return drawnCoversDerived(derived, [{ type, shape }, ...(asShown ? [asShown] : [])]);
 }

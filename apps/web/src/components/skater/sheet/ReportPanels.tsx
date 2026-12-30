@@ -62,6 +62,7 @@ import { AccessPanel } from './AccessPanel';
 import { AccidentPanel, type AccidentPanelProps } from './AccidentPanel';
 import { EndTimePanel } from './EndTimePanel';
 import { HazardsPanel } from './HazardsPanel';
+import { SameHazard } from './SameHazard';
 import { ChipRow, SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { DispatchOpts, SectionProps } from './sectionProps';
@@ -244,7 +245,14 @@ function Audience({
 
 // ── How did you see it? (D191) ───────────────────────────────────────────────────────────────────
 
-export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
+export function ObservedFromPanel({
+  report,
+  body,
+  dispatch,
+  gaps,
+  editing,
+  timeZone,
+}: SectionProps) {
   // A sighting whose pin a failed send already put on the map, changed or removed since (B07).
   const attempt = useSheetAttempt();
   const sentReport = attempt?.reports.find((r) => r.id === report.id);
@@ -319,14 +327,6 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
               if (seen.every((c) => c.value.type === key)) setAsking(false);
             }}
           />
-          {refused ? <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint> : null}
-          {sightingsMakePins(
-            seen.map((c) => c.value),
-            landmarkPointsOf(body),
-          ) ? (
-            <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
-          ) : null}
-          {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           {cards.length > 0 && !asking ? (
             <div className="flex flex-wrap items-center gap-2">
               <SubLabel>Where?</SubLabel>
@@ -351,6 +351,17 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
             activeId={activeKey}
             onActivate={setActiveCard}
           />
+          {/* Under the cards, all of it: what an answer brings up or takes away moves nothing they
+              are about to press. */}
+          {refused ? <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint> : null}
+          {sightingsMakePins(
+            seen.map((c) => c.value),
+            landmarkPointsOf(body),
+          ) ? (
+            <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
+          ) : null}
+          {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
+          <SameHazard report={report} body={body} dispatch={dispatch} editing={editing} />
         </>
       ) : null}
     </SheetPanel>

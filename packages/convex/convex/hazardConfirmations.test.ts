@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -1028,18 +1029,11 @@ describe('named confirmers (D65)', () => {
 /**
  * Corroboration credit reads the **cluster**, not the row (A05c / D80, §2.2).
  *
- * This is the gate duplicates were splitting most quietly: a real ridge marked by three people and
- * confirmed by a fourth cleared the bar in the community's eyes and cleared it on no single pin, so
- * nobody was ever credited for it. The fix credits every person who independently *drew* the thing,
- * which is the same argument §2.4 makes for the merge case — drawing it is stronger evidence than a
- * confirm tap, not weaker.
+ * Two pins folded into one split this gate otherwise: a ridge drawn by two people and confirmed by a
+ * third clears the bar on neither pin alone. Everyone who *drew* it is credited, since drawing it is no
+ * weaker than a confirm tap.
  */
 describe('corroboration credit across a cluster', () => {
-  /**
-   * 30 m apart with 40 m radii: the footprints overlap, so they cluster — and their IoU is well under
-   * `AUTOMERGE_MIN_FOOTPRINT_IOU`, so they stay two rows. That combination is the case the pooling
-   * layers exist for, and the one a merge-only fix would never reach.
-   */
   const eastOf = (meters: number) => ({
     type: 'Point' as const,
     coordinates: [0.5 + meters / 111_320, 0.5],
@@ -1058,8 +1052,7 @@ describe('corroboration credit across a cluster', () => {
       geometry: eastOf(30),
       radiusMeters: 40,
     });
-    // Two rows, not one: near enough to be the same ridge, not overlapping enough to merge on a guess.
-    expect(second).not.toBe(first);
+    await foldTogether(t, first, second);
     return { t, alex, sam, waterBodyId, first, second };
   }
 
@@ -1084,7 +1077,7 @@ describe('corroboration credit across a cluster', () => {
     });
 
     // One confirm tap, and the row it landed on has a `confirmCount` of 1 — below the bar of 2. What
-    // clears the bar is the cluster: kim confirmed, and sam drew the same ridge independently.
+    // clears the bar is the cluster: kim confirmed, and sam drew the same ridge.
     expect(await t.run(async (ctx) => (await ctx.db.get(first))?.confirmCount)).toBe(1);
     expect(await creditsFor(t, alex.id)).toHaveLength(1);
     // Sam is credited too, and for *their own* pin — the award is keyed per row, so it can never be
@@ -1104,13 +1097,14 @@ describe('corroboration credit across a cluster', () => {
     const waterBodyId = await seedBody(t);
     const first = await seedHazard(alex, waterBodyId);
     // Alex again, 30 m east: same ridge, second pin, one person.
-    await alex.as.mutation(api.hazards.create, {
+    const second = await alex.as.mutation(api.hazards.create, {
       waterBodyId,
       type: 'open_water' as const,
       geometryKind: 'point_radius' as const,
       geometry: eastOf(30),
       radiusMeters: 40,
     });
+    await foldTogether(t, first, second);
     for (const who of ['kim', 'dana']) {
       const peer = await seedUser(t, who);
       await peer.as.mutation(api.hazardConfirmations.confirm, {

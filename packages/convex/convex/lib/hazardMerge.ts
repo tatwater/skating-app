@@ -1,9 +1,9 @@
 /**
- * The server half of auto-merge (A05c / D80, layer 4) — the tombstone, the survivor chain, and the
- * footprint rule that keeps a merge from ever shrinking warned area.
+ * Folding one hazard into another (A05c / D80, layer 4) — the tombstone, the survivor chain, and the
+ * footprint rule that keeps a merge from ever shrinking warned area. A moderator's to undo and redo;
+ * nothing folds two people's pins by itself any more (`@skating/core`'s `hazardMerge` says why).
  *
- * The bar itself is pure and lives in `@skating/core`'s `hazardMerge`; this module is the persistence
- * around it, modeled on D36's water-body merge (`lib/bodies.resolveSurvivor`) because that pattern is
+ * Modeled on D36's water-body merge (`lib/bodies.resolveSurvivor`) because that pattern is
  * already proven on this codebase and a moderator already knows how it behaves.
  */
 
@@ -13,12 +13,7 @@ import {
   hazardBbox,
   hazardFootprintOf,
   MERGE_CHAIN_MAX_HOPS,
-  type MergeCandidate,
-  mergeOverlapOf,
-  mergeSurvivorOf,
   polygonUnion,
-  seasonOf,
-  shouldAutoMerge,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -27,7 +22,6 @@ import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { writeAudit } from './audit';
 import { recomputeBodySummary } from './bodySummary';
 import { syncPassTasks } from './corpusPass';
-import { seedSideOf } from './seedPeople';
 
 /**
  * Follow a merged hazard to its surviving row, or `null` if the chain dead-ends.
@@ -63,37 +57,6 @@ function shapeOf(hazard: Doc<'hazards'>): HazardShape {
     geometry: hazard.geometry as HazardShape['geometry'],
     ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
     ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
-  };
-}
-
-/** A stored row as the pure bar reads it. */
-function toCandidate(hazard: Doc<'hazards'>): MergeCandidate {
-  return {
-    id: hazard._id,
-    type: hazard.type,
-    geometryKind: hazard.geometryKind,
-    geometry: hazard.geometry as HazardShape['geometry'],
-    ...(hazard.radiusMeters !== undefined ? { radiusMeters: hazard.radiusMeters } : {}),
-    ...(hazard.bufferMeters !== undefined ? { bufferMeters: hazard.bufferMeters } : {}),
-    ...(hazard.clippedFootprint !== undefined
-      ? { clippedFootprint: hazard.clippedFootprint as HazardShape['geometry'] }
-      : {}),
-    bbox: hazard.bbox,
-    firstReportedAt: hazard.firstReportedAt,
-    createdAt: hazard.createdAt,
-    createdByUserId: hazard.createdByUserId,
-    season: seasonOf(hazard.firstReportedAt),
-    moderationStatus: hazard.moderationStatus,
-    ...(hazard.mergedIntoHazardId !== undefined
-      ? { mergedIntoHazardId: hazard.mergedIntoHazardId }
-      : {}),
-    ...(hazard.promotedToFeatureId !== undefined
-      ? { promotedToFeatureId: hazard.promotedToFeatureId }
-      : {}),
-    ...(hazard.dismissedDuplicateOf !== undefined
-      ? { dismissedDuplicateOf: hazard.dismissedDuplicateOf }
-      : {}),
-    ...(hazard.noMergeWith !== undefined ? { noMergeWith: hazard.noMergeWith } : {}),
   };
 }
 
@@ -174,12 +137,16 @@ export async function refreshMergedFootprint(
  * the geometry as well as in the row.
  */
 export function drawnFootprintOf(hazard: Doc<'hazards'>): Polygon | MultiPolygon | null {
-  const { clippedFootprint: _stored, ...drawn } = toCandidate(hazard);
-  return hazardFootprintOf(drawn);
+  return hazardFootprintOf({
+    id: hazard._id,
+    type: hazard.type,
+    firstReportedAt: hazard.firstReportedAt,
+    ...shapeOf(hazard),
+  });
 }
 
 /**
- * Fold `loser` into `survivor`. Never called without `shouldAutoMerge` (or a moderator) saying yes.
+ * Fold `loser` into `survivor`. Never called without a moderator saying yes.
  *
  * Writes the tombstone, then recomputes the survivor's union footprint. Confirmations are untouched
  * by design — the pooling read path counts the chain, so the survivor's consensus already includes
@@ -198,11 +165,11 @@ export async function mergeHazards(
   }: {
     actorId?: Id<'profiles'>;
     reason: string;
-    /** The footprints' overlap the bar judged (0–1), when the machine merged. */
+    /** The footprints' overlap (0–1), on a merge the app made itself back when it did. */
     overlap?: number | null;
     /**
-     * The pin whose drawing set the merge off (the one just created), when the machine merged — the
-     * earlier sighting survives, so it may be either pin (an offline report can arrive older).
+     * The pin whose drawing set such a merge off — the earlier sighting survived, so it may be either
+     * pin (an offline report can arrive older).
      */
     triggerId?: Id<'hazards'>;
   },
@@ -411,54 +378,4 @@ export async function remergeHazards(
   const freshSurvivor = await ctx.db.get(survivor._id);
   if (freshLoser === null || freshSurvivor === null) throw new ConvexError(REMERGE_GONE);
   await mergeHazards(ctx, freshSurvivor, freshLoser, { actorId, reason });
-}
-
-/**
- * Try to fold a freshly-created hazard into an existing one (D80, layer 4).
- *
- * **Runs at create**, in the same mutation, which is the moment the duplicate actually appears and the
- * same moment the draw-time nudge fired. Any later — a sweep, a cron — and there is a window in which
- * the map shows two pins for one ridge, which is the state this exists to remove. The read is bounded
- * by body and season, exactly like the pooling scope it shares.
- *
- * Returns the surviving hazard's id, which is the new row's own id when nothing merged.
- */
-export async function tryAutoMerge(
-  ctx: MutationCtx,
-  hazardId: Id<'hazards'>,
-): Promise<{ survivorId: Id<'hazards'>; mergedLoserId?: Id<'hazards'> }> {
-  const fresh = await ctx.db.get(hazardId);
-  if (!fresh) return { survivorId: hazardId };
-
-  const season = seasonOf(fresh.firstReportedAt);
-  const siblings = await ctx.db
-    .query('hazards')
-    .withIndex('by_water_body_status', (q) =>
-      q.eq('waterBodyId', fresh.waterBodyId).eq('status', 'active'),
-    )
-    .collect();
-
-  const candidate = toCandidate(fresh);
-  // A fake person's pin from the dev seed and a real one never fold into each other (D287).
-  const side = seedSideOf(ctx);
-  const seedPin = (h: Doc<'hazards'>) => side.isSeed(h.createdByUserId);
-  const freshSeed = await seedPin(fresh);
-  for (const other of siblings) {
-    if (other._id === fresh._id) continue;
-    if (seasonOf(other.firstReportedAt) !== season) continue;
-    if (shouldAutoMerge(candidate, toCandidate(other)).merge !== true) continue;
-    if ((await seedPin(other)) !== freshSeed) continue;
-
-    // The earliest sighting survives — the honest first-seen date, and the one recurrence keys on.
-    const survivorIsOther = mergeSurvivorOf(candidate, toCandidate(other)).id === other._id;
-    const survivor = survivorIsOther ? other : fresh;
-    const loser = survivorIsOther ? fresh : other;
-    await mergeHazards(ctx, survivor, loser, {
-      reason: 'Footprints overlap above the automatic-merge bar (D80).',
-      overlap: mergeOverlapOf(candidate, toCandidate(other)),
-      triggerId: hazardId,
-    });
-    return { survivorId: survivor._id, mergedLoserId: loser._id };
-  }
-  return { survivorId: hazardId };
 }

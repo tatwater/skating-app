@@ -3,30 +3,46 @@
  *
  * `sightingHazardShape` (core) decides the shape; this reads what it needs — the body's outline and
  * only the bays the sightings name, so the read is bounded by the Report — and writes through
- * `insertHazard` + `tryAutoMerge`, the path every in-report hazard takes, with the Report as
- * provenance. A derived pin the author already drew (same type, under the tap or covering the rest —
- * `drawnCoversDerived`) is skipped; one they drew only part of is written, beside what they drew, and
- * folds only into somebody else's (`shouldAutoMerge`). Create derives from every sighting; an edit only from the sightings it adds,
- * since a pin already filed has its own lifecycle (confirmations, decay) that an edit must not
- * restart, and takes back the pins of the ones it takes off.
+ * `insertHazard`, the path every in-report hazard takes, with the Report as provenance. A derived pin
+ * the author already drew (same type, under the tap or covering the rest — `drawnCoversDerived`) is
+ * skipped; one they drew only part of is written, beside what they drew. Create derives from every
+ * sighting; an edit only from the sightings it adds, since a pin already filed has its own lifecycle
+ * (confirmations, decay) that an edit must not restart, and takes back the pins of the ones it takes off.
+ *
+ * **A sighting is a hazard of its own unless its author says which one it is.** One that lies on
+ * somebody else's hazard is asked about (`hazardsToAskAbout`), and only their *yes* (`sameAs`) leaves it
+ * without a pin: nothing here reads a sighting as word of another person's hazard because it's near.
  */
 
 import {
   describeSighting,
   drawnCoversDerived,
   type HazardShape,
+  hazardFootprint,
   hazardOnWater,
+  isInSeason,
   type LocatedSighting,
+  type MappedHazard,
+  mayBeSameHazard,
+  REPORT_MAX_CHIPS_PER_FIELD,
+  type SaidSame,
+  type SightingGeometryContext,
+  seasonOf,
   sightingHazardShape,
   sightingKey,
+  surfaceAreaSqM,
 } from '@skating/core';
+import { v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx } from '../_generated/server';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { HAZARD_MAX_PER_REPORT, insertHazard, isUserVisibleHazard, toShape } from '../hazards';
 import { hazardWithdrawRefusal, withdrawHazard } from '../hazardWithdrawal';
-import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
+import { resolveHazardSurvivor } from './hazardMerge';
 import { PINS_READ } from './reportPins';
+
+/** `ReportInput.sameAs` at the wire. A string for an id, as `putInId` is: one that names nothing is ignored. */
+export const saidSame = v.array(v.object({ sighting: v.string(), hazardId: v.string() }));
 
 type DrawnHazard = { type: Doc<'hazards'>['type']; shape: HazardShape };
 
@@ -100,16 +116,146 @@ export async function takeBackSightingPins(
   }
 }
 
+/** What the shapes of these sightings are read from: the outline, and the bays and landmarks they name. */
+async function geometryFor(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  sightings: readonly LocatedSighting[],
+): Promise<{ geometry: SightingGeometryContext; bayNames: Record<string, string> }> {
+  const bays: Record<string, Polygon | MultiPolygon> = {};
+  const bayNames: Record<string, string> = {};
+  for (const id of new Set(
+    sightings.flatMap((s) => (s.where?.subAreaId ? [s.where.subAreaId] : [])),
+  )) {
+    const bay = await ctx.db.get(id as Id<'waterBodySubAreas'>);
+    if (!bay || bay.waterBodyId !== body._id) continue;
+    bays[id] = bay.polygon as unknown as Polygon | MultiPolygon;
+    bayNames[id] = bay.name;
+  }
+  // A landmark chosen by name sits on its label point — land, often — so its point pins nothing
+  // (D202). The core rule (`landmarkChosenByName`) reads the picker's `byName`, and pins anyway
+  // once the point no longer sits on the label these points give.
+  const landmarkPoints: Record<string, { lat: number; lng: number }> = {};
+  for (const id of new Set(
+    sightings.flatMap((s) => (s.where?.point?.landmarkId ? [s.where.point.landmarkId] : [])),
+  )) {
+    const normalized = ctx.db.normalizeId('bodyLandmarks', id);
+    const landmark = normalized ? await ctx.db.get(normalized) : null;
+    if (landmark && landmark.waterBodyId === body._id) landmarkPoints[id] = landmark.point;
+  }
+  const geometry: SightingGeometryContext = {
+    outline: body.polygon as unknown as Polygon | MultiPolygon,
+    ...(body.interiorPoint ? { interiorPoint: body.interiorPoint } : {}),
+    bays,
+    landmarkPoints,
+  };
+  return { geometry, bayNames };
+}
+
 /**
- * Write the pins `sightings` imply on `body`, skipping any the author drew; returns the surviving
- * hazard ids (after auto-merge, deduped). At most `budget` new pins — the per-report hazard cap
- * bounds the write fan-out here as it does for drawn ones.
+ * The hazard a sighting makes on this lake, or `null` for none: no shape, or one nowhere near the water
+ * (D508), which stays a line on the card.
+ */
+function pinOf(sighting: LocatedSighting, geometry: SightingGeometryContext): DrawnHazard | null {
+  const derived = sightingHazardShape(sighting, geometry);
+  return derived && hazardOnWater(derived.shape, geometry.outline) !== null ? derived : null;
+}
+
+/** Is it still a hazard on this lake's map: not hidden, nor cleared, nor moved to another? */
+const isUpHere = (h: Doc<'hazards'> | null, body: Doc<'waterBodies'>): h is Doc<'hazards'> =>
+  isUserVisibleHazard(h) && h.status === 'active' && h.waterBodyId === body._id;
+
+const mappedHazardOf = (h: Doc<'hazards'>): MappedHazard => ({
+  ...drawnHazardOf(h),
+  ...(h.clippedFootprint !== undefined
+    ? { shown: h.clippedFootprint as unknown as Polygon | MultiPolygon }
+    : {}),
+});
+
+/**
+ * **For each sighting that would make a pin where a hazard of its kind already is, the hazard to ask
+ * about**: *is that the one you mean?* Not where one drawn in the same Report covers it, which is that
+ * one. Of several, the smallest: the lead somebody drew at the spot, before the half of the lake it's in.
+ */
+export async function hazardsToAskAbout(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  sightings: readonly LocatedSighting[],
+  /** The Report's own hazards, by id. */
+  own: ReadonlySet<string>,
+  now: number,
+): Promise<{ sighting: string; hazardId: Id<'hazards'> }[]> {
+  if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return [];
+  const { geometry } = await geometryFor(ctx, body, sightings);
+  const pins = sightings.flatMap((sighting) => {
+    const pin = pinOf(sighting, geometry);
+    return pin ? [{ key: sightingKey(sighting), pin }] : [];
+  });
+  if (pins.length === 0) return [];
+  const up = (
+    await ctx.db
+      .query('hazards')
+      .withIndex('by_water_body_status', (q) =>
+        q.eq('waterBodyId', body._id).eq('status', 'active'),
+      )
+      .collect()
+  ).filter((h) => isUserVisibleHazard(h) && isInSeason(h.firstReportedAt, seasonOf(now)));
+  // The ones they drew, as the Report's own pins are told from its sightings' (`pinsDrawnIn`).
+  const drawn = up.filter((h) => own.has(h._id) && h.fromSighting === undefined).map(drawnHazardOf);
+  const others = up.filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined);
+  const asked = new Map<string, Id<'hazards'>>();
+  for (const { key, pin } of pins) {
+    if (asked.has(key) || drawnCoversDerived(pin, drawn)) continue;
+    const [first] = others
+      .filter((h) => mayBeSameHazard(pin, mappedHazardOf(h)))
+      .map((h) => ({ id: h._id, size: sizeOf(h) }))
+      .sort((a, b) => a.size - b.size);
+    if (first) asked.set(key, first.id);
+  }
+  return [...asked].map(([sighting, hazardId]) => ({ sighting, hazardId }));
+}
+
+/** How much ice a hazard covers, in square meters; one that can't be measured is asked about last. */
+function sizeOf(hazard: Doc<'hazards'>): number {
+  const { shape, shown } = mappedHazardOf(hazard);
+  try {
+    return surfaceAreaSqM(shown ?? hazardFootprint(shape));
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+/**
+ * The hazards the author said their sightings are, by the sighting's key. Only one that's still up here
+ * and that the sighting could be of: their word settles which hazard they saw, never that a place they
+ * named needs no warning.
+ */
+async function saidToBe(
+  ctx: QueryCtx,
+  body: Doc<'waterBodies'>,
+  sameAs: readonly SaidSame[] | undefined,
+): Promise<Map<string, Doc<'hazards'>>> {
+  const said = new Map<string, Doc<'hazards'>>();
+  for (const { sighting, hazardId } of (sameAs ?? []).slice(0, REPORT_MAX_CHIPS_PER_FIELD)) {
+    const id = ctx.db.normalizeId('hazards', hazardId);
+    const hazard = id === null ? null : await resolveHazardSurvivor(ctx, id);
+    if (isUpHere(hazard, body)) said.set(sighting, hazard);
+  }
+  return said;
+}
+
+/**
+ * Write the pins `sightings` imply on `body`, skipping any the author drew or said is one already up;
+ * returns the new hazards' ids. At most `budget` new pins — the per-report hazard cap bounds the write
+ * fan-out here as it does for drawn ones.
  */
 export async function deriveSightingHazards(
   ctx: MutationCtx,
   args: {
     body: Doc<'waterBodies'>;
     sightings: readonly LocatedSighting[];
+    /** The ones the author said are hazards already on the map (`ReportInput.sameAs`). */
+    sameAs?: readonly SaidSame[] | undefined;
     drawn: readonly DrawnHazard[];
     authorId: Id<'profiles'>;
     /** The Report that said them; absent for a Post's pins filed on their own (`posts.fileSightingPins`). */
@@ -127,8 +273,9 @@ export async function deriveSightingHazards(
     /** A sighting whose pin is filed already (bundled under its `sightingPinKey`): not derived again. */
     filed?: (sighting: LocatedSighting) => boolean;
     /**
-     * With `keyOf`: what became of each keyed sighting this pass looked at — its pin's surviving id,
-     * or `null` when it needed none (no shape, a drawn hazard covers it, or no room was left).
+     * With `keyOf`: what became of each keyed sighting this pass looked at — its pin's id, or
+     * `null` when it needed none (no shape, a drawn hazard covers it, it's one already up, or no room
+     * was left).
      */
     settled?: Map<string, Id<'hazards'> | null>;
   },
@@ -136,33 +283,8 @@ export async function deriveSightingHazards(
   const { body } = args;
   if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return [];
   const budget = Math.max(0, args.budget ?? HAZARD_MAX_PER_REPORT);
-  const bays: Record<string, Polygon | MultiPolygon> = {};
-  const bayNames: Record<string, string> = {};
-  for (const id of new Set(
-    args.sightings.flatMap((s) => (s.where?.subAreaId ? [s.where.subAreaId] : [])),
-  )) {
-    const bay = await ctx.db.get(id as Id<'waterBodySubAreas'>);
-    if (!bay || bay.waterBodyId !== body._id) continue;
-    bays[id] = bay.polygon as unknown as Polygon | MultiPolygon;
-    bayNames[id] = bay.name;
-  }
-  // A landmark chosen by name sits on its label point — land, often — so its point pins nothing
-  // (D202). The core rule (`landmarkChosenByName`) reads the picker's `byName`, and pins anyway
-  // once the point no longer sits on the label these points give.
-  const landmarkPoints: Record<string, { lat: number; lng: number }> = {};
-  for (const id of new Set(
-    args.sightings.flatMap((s) => (s.where?.point?.landmarkId ? [s.where.point.landmarkId] : [])),
-  )) {
-    const normalized = ctx.db.normalizeId('bodyLandmarks', id);
-    const landmark = normalized ? await ctx.db.get(normalized) : null;
-    if (landmark && landmark.waterBodyId === body._id) landmarkPoints[id] = landmark.point;
-  }
-  const geometry = {
-    outline: body.polygon as unknown as Polygon | MultiPolygon,
-    ...(body.interiorPoint ? { interiorPoint: body.interiorPoint } : {}),
-    bays,
-    landmarkPoints,
-  };
+  const { geometry, bayNames } = await geometryFor(ctx, body, args.sightings);
+  const same = await saidToBe(ctx, body, args.sameAs);
   const out: Id<'hazards'>[] = [];
   let written = 0;
   /** Keys already filed in this pass: a sighting said twice is one pin, under one key. */
@@ -178,13 +300,13 @@ export async function deriveSightingHazards(
       if (key !== undefined) args.settled?.set(key, null);
       continue;
     }
-    const derived = sightingHazardShape(sighting, geometry);
-    // One nowhere near the water (D508) stays a line on the card, as one with no shape does: a
-    // refusal here would refuse the whole Report for a spot tapped on the bank.
+    // A refusal here would refuse the whole Report for a spot tapped on the bank: it's skipped.
+    const derived = pinOf(sighting, geometry);
+    const said = same.get(sightingKey(sighting));
     if (
       !derived ||
-      hazardOnWater(derived.shape, geometry.outline) === null ||
-      drawnCoversDerived(derived, args.drawn)
+      drawnCoversDerived(derived, args.drawn) ||
+      (said !== undefined && mayBeSameHazard(derived, mappedHazardOf(said)))
     ) {
       if (key !== undefined) args.settled?.set(key, null);
       continue;
@@ -211,9 +333,8 @@ export async function deriveSightingHazards(
       args.inPost ? body : undefined,
     );
     written++;
-    const { survivorId } = await tryAutoMerge(ctx, hazardId);
-    if (key !== undefined) args.settled?.set(key, survivorId);
-    if (!out.includes(survivorId)) out.push(survivorId);
+    if (key !== undefined) args.settled?.set(key, hazardId);
+    out.push(hazardId);
   }
   return out;
 }

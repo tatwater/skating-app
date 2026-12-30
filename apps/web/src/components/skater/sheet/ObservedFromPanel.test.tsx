@@ -6,19 +6,37 @@ import {
   SIGHTING_PIN_HINT,
   selectedValues,
   sheetReducer,
+  sheetSightingKey,
   toReportInput,
   validateReportInput,
 } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
-import { ConsoleModeProvider } from './ConsoleMode';
-import { ObservedFromPanel } from './ReportPanels';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { convexReact, fakes, resetFakes } from '../testMocks';
+import type { ConsoleMode } from './ConsoleMode';
+import type { SheetBody } from './useSheetBody';
+
+vi.mock('convex/react', () => convexReact);
+
+const { ConsoleModeProvider, useConsoleMode } = await import('./ConsoleMode');
+const { ObservedFromPanel } = await import('./ReportPanels');
+const { SAME_HAZARD_WORDS } = await import('./SameHazard');
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 
+let mode: ConsoleMode | null = null;
+
+beforeEach(() => {
+  resetFakes();
+  mode = null;
+});
+
 /** Drive the real reducer, so the panel is asserted against the rules and not against a spy. */
-function renderPanel(pre: SheetAction[] = []) {
+function renderPanel(
+  pre: SheetAction[] = [],
+  { body = null, editing = false }: { body?: SheetBody | null; editing?: boolean } = {},
+) {
   let latest: SheetReport | undefined;
   function Wrapper() {
     const [report, setReport] = useState<SheetReport>(() => ({
@@ -34,18 +52,23 @@ function renderPanel(pre: SheetAction[] = []) {
     return (
       <ObservedFromPanel
         report={report}
-        body={null}
+        body={body}
         dispatch={(action) => setReport((r) => ({ ...r, sheet: sheetReducer(r.sheet, action) }))}
         setReport={(update) => setReport(update)}
         gaps={new Set()}
-        editing={false}
+        editing={editing}
         timeZone="America/New_York"
       />
     );
   }
+  function ModeProbe() {
+    mode = useConsoleMode().mode;
+    return null;
+  }
   render(
     <ConsoleModeProvider>
       <Wrapper />
+      <ModeProbe />
     </ConsoleModeProvider>,
   );
   return () => latest as SheetReport;
@@ -92,7 +115,10 @@ describe('What did you see? — located sightings (D210)', () => {
     const get = renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     fireEvent.click(screen.getByRole('button', { name: 'South end' }));
-    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+    // Under the question, so its coming up doesn't move the *Done* they're about to press.
+    const hint = screen.getByText(SIGHTING_PIN_HINT);
+    const done = screen.getByRole('button', { name: 'Done' });
+    expect(done.compareDocumentPosition(hint)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     fireEvent.click(screen.getByRole('button', { name: '+ Another place' }));
     expect(screen.getByRole('tab', { name: /Still open \(2\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'North end' }));
@@ -113,5 +139,101 @@ describe('What did you see? — located sightings (D210)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Frozen over/ }));
     expect(screen.queryByText('Where was it frozen over?')).not.toBeInTheDocument();
     expect(post(get()).ok).toBe(true);
+  });
+});
+
+/**
+ * A sighting in a report is never taken as word of somebody else's hazard unless they say so: this is
+ * where they're asked.
+ */
+describe('is that the one you mean?', () => {
+  const DAY = 86_400_000;
+  const point = { coord: { lat: 43.9, lng: -72.15 }, radiusMeters: 75 };
+  const cove = { type: 'open' as const, where: { point } };
+  const KEY = sheetSightingKey(cove) as string;
+  const seen = (value: unknown = cove, key = 'open'): SheetAction =>
+    ({ type: 'select', field: 'sightings', key, value }) as SheetAction;
+  const body = {
+    waterBodyId: 'wb1',
+    name: 'Example Pond',
+    polygon: null,
+    silhouette: null,
+    frame: null,
+    bays: [],
+    landmarks: [],
+    putIns: [],
+    parking: [],
+    hazards: [{ id: 'h1', type: 'open_water', firstReportedAt: Date.now() - DAY }],
+    recentCards: [],
+    sunAt: () => null,
+    timeZone: 'America/New_York',
+  } as unknown as SheetBody;
+  const asks = (...rows: { sighting: string; hazardId: string }[]) =>
+    fakes.queries.set('sightingMatches:toAskAbout', rows);
+  const chip = (name: string) => screen.getByRole('button', { name });
+
+  it('says which one it is and when it was reported, and what no answer does', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    const get = renderPanel([seen()], { body });
+    const question = screen.getByRole('group', { name: /Is that the one you mean/ });
+    expect(question).toHaveTextContent(
+      /open water .*reported yesterday\. Is that the one you mean\?/,
+    );
+    expect(question).toHaveTextContent(SAME_HAZARD_WORDS.unanswered);
+    expect(toReportInput(get().sheet)).not.toHaveProperty('sameAs');
+  });
+
+  it('takes either answer, says what it does, and never holds the post', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    const get = renderPanel([seen()], { body });
+    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    expect(chip(SAME_HAZARD_WORDS.yes)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(SAME_HAZARD_WORDS.same)).toBeInTheDocument();
+    expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h1' }]);
+    fireEvent.click(chip(SAME_HAZARD_WORDS.no));
+    expect(chip(SAME_HAZARD_WORDS.yes)).toHaveAttribute('aria-pressed', 'false');
+    expect(chip(SAME_HAZARD_WORDS.no)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(SAME_HAZARD_WORDS.different)).toBeInTheDocument();
+    expect(toReportInput(get().sheet)).not.toHaveProperty('sameAs');
+    expect(post(get()).ok).toBe(true);
+  });
+
+  it('shows the one it means on the map, whatever the map was asking', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    renderPanel([seen()], { body });
+    fireEvent.click(screen.getByRole('button', { name: /See on map/ }));
+    expect(mode).toMatchObject({ kind: 'look', hazardId: 'h1' });
+  });
+
+  it('two at once each say what was seen', () => {
+    const other = { type: 'skim' as const, where: { point } };
+    asks(
+      { sighting: KEY, hazardId: 'h1' },
+      { sighting: sheetSightingKey(other) as string, hazardId: 'h1' },
+      // One it can't name yet: the lake's own list hasn't caught up.
+      { sighting: KEY, hazardId: 'h9' },
+    );
+    renderPanel([seen(), seen(other, 'skim')], { body });
+    const groups = screen.getAllByRole('group', { name: /Is that the one you mean/ });
+    expect(groups).toHaveLength(2);
+    expect(groups[0]?.querySelector('strong')).toBeInTheDocument();
+  });
+
+  it('asks only of one with a spot on this lake, naming the spot or not, and which report it’s in', () => {
+    renderPanel([seen({ type: 'open' })], { body });
+    renderPanel([seen({ type: 'frozen', where: { point } }, 'frozen')], { body });
+    expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout')).toEqual([]);
+    renderPanel([seen({ type: 'open', where: { point: { ...point, name: 'Mill Cove' } } })], {
+      body,
+      editing: true,
+    });
+    expect(fakes.calls.filter((c) => c.name === 'sightingMatches:toAskAbout').at(-1)?.args).toEqual(
+      {
+        waterBodyId: 'wb1',
+        sightings: [cove],
+        own: [],
+        posted: 'r1',
+      },
+    );
   });
 });
