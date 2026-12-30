@@ -27,11 +27,14 @@ export const LAKE_PLACES = {
 /** Half as wide as the drawing, the outermost ring and its line inside it. */
 const HALF = 24;
 const DOT = 2.75;
-/** From the dot out: each ring's radius, and how much of the light is left in it. */
+/**
+ * From the dot out: each ring's radius, and how much of the light is left in it. Even the last is
+ * brighter than the depth lines it crosses, or it reads as one of them.
+ */
 const RINGS = [
-  { radius: 7, light: 0.95 },
-  { radius: 14, light: 0.55 },
-  { radius: 22, light: 0.26 },
+  { radius: 7, light: 1 },
+  { radius: 14, light: 0.88 },
+  { radius: 22, light: 0.74 },
 ] as const;
 
 function Mark({ layout, className }: { layout: keyof typeof LAKE_PLACES; className?: string }) {
@@ -66,7 +69,8 @@ function Mark({ layout, className }: { layout: keyof typeof LAKE_PLACES; classNa
             <ellipse
               rx={radius}
               ry={radius * PITCH}
-              stroke="#F2F8FA"
+              stroke="#FFFFFF"
+              strokeWidth={1.25}
               vectorEffect="non-scaling-stroke"
             />
           </g>

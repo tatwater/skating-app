@@ -42,27 +42,29 @@ export function useEntrance(
       setArriving(false);
       return;
     }
-    let gone = false;
-    const play = () => {
-      const waiting = (stage.current?.getAnimations?.({ subtree: true }) ?? []).filter(
+    const waiting = () =>
+      (stage.current?.getAnimations?.({ subtree: true }) ?? []).filter(
         (animation) => Number(animation.effect?.getTiming().delay) >= WAIT_MS,
       );
-      for (const animation of waiting)
+    // Over when they are, whether the picture came or the wait ran out.
+    let gone = false;
+    Promise.allSettled(waiting().map((animation) => animation.finished)).then(() => {
+      if (!gone) setArriving(false);
+    });
+    const skip = () => {
+      for (const animation of waiting())
         if (Number(animation.currentTime) < WAIT_MS) animation.currentTime = WAIT_MS;
-      Promise.allSettled(waiting.map((animation) => animation.finished)).then(() => {
-        if (!gone) setArriving(false);
-      });
     };
-    if (here) play();
+    if (here) skip();
     else {
-      img.addEventListener('load', play);
+      img.addEventListener('load', skip);
       // No picture is no reason to keep the lake's name back.
-      img.addEventListener('error', play);
+      img.addEventListener('error', skip);
     }
     return () => {
       gone = true;
-      img?.removeEventListener('load', play);
-      img?.removeEventListener('error', play);
+      img?.removeEventListener('load', skip);
+      img?.removeEventListener('error', skip);
     };
   }, [arriving, plays, stage, land]);
 

@@ -619,6 +619,15 @@ describe('the entrance', () => {
     expect(label.currentTime).toBe(WAIT_MS);
   });
 
+  it('is over when the wait has run out, though the picture neither came nor failed', async () => {
+    const { end } = animations();
+    picture(false);
+    render(at('/'));
+    expect(stage()).toHaveAttribute('data-entrance');
+    await end();
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
   it('is over at once where nothing moves', async () => {
     picture(true);
     render(at('/'));
