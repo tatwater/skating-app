@@ -7,6 +7,7 @@ import {
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
+  hazardTypeLabel,
   type LatLng,
   photosLeftOutWords,
   relativeWhen,
@@ -313,6 +314,7 @@ export function HazardFlow({
         geometry_kind: shape.geometryKind,
         photo_count: photoIds.length,
       });
+      toast({ title: `On the map: ${hazardTypeLabel(type).toLowerCase()}.` });
       // Photos a limit left off: the hazard went without them, and the person hears so (D3, D268).
       if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
       finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
@@ -393,6 +395,7 @@ export function HazardFlow({
         ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       });
       capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });
+      toast({ title: 'Thanks. That’s noted on the one already there.' });
       finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
     } catch (e) {
       setNudge(null);

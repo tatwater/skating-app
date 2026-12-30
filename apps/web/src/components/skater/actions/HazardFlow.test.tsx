@@ -405,6 +405,9 @@ describe('the nearby nudge (3.8)', () => {
     expect(fakes.capture).toHaveBeenCalledWith('existing_hazard_confirmed', {
       confirmation_source: 'duplicate_nudge',
     });
+    expect(toasts.toast).toHaveBeenCalledWith({
+      title: 'Thanks. That’s noted on the one already there.',
+    });
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -906,6 +909,8 @@ describe('when it was seen, for one of its own', () => {
     await draw();
     expect(screen.getByText('Leave this and it goes up as seen just now.')).toBeInTheDocument();
     expect(await sent()).not.toHaveProperty('seenAt');
+    // And it says so, now that the form it was posted from is gone.
+    expect(toasts.toast).toHaveBeenCalledWith({ title: 'On the map: thin ice.' });
     cleanup();
     mount();
     await draw();
