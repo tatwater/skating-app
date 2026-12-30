@@ -206,6 +206,7 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
   const bays = { bay1: 'Malletts Bay' };
   it('composes extent, sector and bay the way a skater says it', () => {
     expect(describeWhere({ sector: 'N' })).toBe('north end');
+    expect(describeWhere({ sector: 'W' })).toBe('west side');
     expect(describeWhere({ extent: 'patches', sector: 'N', subAreaId: 'bay1' }, bays)).toBe(
       'patches north end of Malletts Bay',
     );

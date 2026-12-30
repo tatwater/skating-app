@@ -18,14 +18,9 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import outlines from './fixtures/outlines.json';
 import { clipFootprintToBody, HAZARD_DEFAULT_BUFFER_M, hazardFootprint } from './hazardGeometry';
+import { PARTITION_SECTORS, type PartitionSector } from './lakeParts';
 import { paddedBoxOf, shoreNear } from './outlineCrop';
-import {
-  PARTITION_SECTORS,
-  type PartitionSector,
-  sectorFrame,
-  sectorPolygon,
-  sectorPolygons,
-} from './sectorGeometry';
+import { sectorFrame, sectorPolygon, sectorPolygons } from './sectorGeometry';
 import { fitToVertexCap, sightingHazardShape } from './sightingHazards';
 
 /** `clipFootprintToBody` as it was before the crop: the whole outline, every time. */

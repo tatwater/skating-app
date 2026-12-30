@@ -27,15 +27,16 @@ const ctx = {
 };
 
 describe('sightingHazardShape (D210) — the pin a located open or skim sighting implies', () => {
-  it('open at the south end is an open_water polygon over the south wedge, a valid hazard shape', () => {
+  it('open at the south end is an open_water polygon over the south end, a valid hazard shape', () => {
     const got = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx);
     expect(got?.type).toBe('open_water');
     expect(got?.shape.geometryKind).toBe('polygon');
     expect(got && isValidHazardShape(got.shape)).toBe(true);
-    // It covers the south wedge's own witness point, the one the sheet's highlight is tested on.
+    // It covers a point well inside the south end.
     const frame = sectorFrame(WILLOUGHBY.polygon, WILLOUGHBY.interiorPoint ?? undefined);
     if (!frame || !got) throw new Error('fixture has a frame');
-    expect(pointInPolygon(sectorWitness(frame, 'S'), hazardFootprint(got.shape))).toBe(true);
+    const south = sectorWitness(frame, ctx.outline, 'S');
+    expect(south && pointInPolygon(south, hazardFootprint(got.shape))).toBe(true);
   });
 
   it('skim is thin_ice; the middle and an extent with a wedge still pin the wedge', () => {
@@ -253,8 +254,9 @@ describe('drawnCoversDerived — a drawn pin stands in for a derived one only wh
   const frame = sectorFrame(ctx.outline, ctx.interiorPoint);
   if (!frame) throw new Error('the fixture has a frame');
   const derived = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx);
-  if (!derived) throw new Error('the south wedge derives');
-  const south = sectorWitness(frame, 'S');
+  if (!derived) throw new Error('the south end derives');
+  const south = sectorWitness(frame, ctx.outline, 'S');
+  if (!south) throw new Error('the south end has water');
   const smallPin = {
     type: 'open_water' as const,
     shape: {

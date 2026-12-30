@@ -114,9 +114,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     const interior = (body?.interiorPoint ?? undefined) as LatLng | undefined;
     const frame = polygon ? sectorFrame(polygon, interior) : null;
     const silhouette: SilhouetteData | null =
-      polygon && frame
-        ? { ...silhouetteRings(polygon), origin: frame.origin, middleRadiusM: frame.middleRadiusM }
-        : null;
+      polygon && frame ? { ...silhouetteRings(polygon), origin: frame.origin } : null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')

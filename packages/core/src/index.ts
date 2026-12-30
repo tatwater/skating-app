@@ -122,6 +122,7 @@ export * from './lakeCaption';
 export * from './lakeDepth';
 export * from './lakeForecast';
 export * from './lakeGeometry';
+export * from './lakeParts';
 export * from './lakeProfile';
 export * from './lakeSearch';
 export * from './landmarks';

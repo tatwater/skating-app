@@ -175,3 +175,45 @@ describe('a tap that took a landmark’s name', () => {
     });
   });
 });
+
+describe('the parts of a lake', () => {
+  // Two arms to the north: no one north end, and its middle is dry land.
+  const horseshoe: [number, number][] = [
+    [-72.4, 44],
+    [-72.32, 44],
+    [-72.32, 44.08],
+    [-72.34, 44.08],
+    [-72.34, 44.02],
+    [-72.38, 44.02],
+    [-72.38, 44.08],
+    [-72.4, 44.08],
+    [-72.4, 44],
+  ];
+  const bent: SheetBody = {
+    ...body,
+    bays: [{ id: 'b1', name: 'Long Bay' }],
+    silhouette: {
+      rings: [horseshoe],
+      bbox: { minLat: 44, maxLat: 44.08, minLng: -72.4, maxLng: -72.32 },
+      origin: { lat: 44.01, lng: -72.36 },
+    },
+  };
+  const parts = (where?: Where) => {
+    const { unmount } = render(<WherePicker where={where} body={bent} onChange={() => {}} />);
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    unmount();
+    return names;
+  };
+
+  it('leaves out the ones this lake’s shape gives no one place to', () => {
+    const names = parts();
+    expect(names).toEqual(expect.arrayContaining(['South end', 'East side', 'Near shore']));
+    expect(names).not.toContain('North end');
+    expect(names).not.toContain('Middle');
+  });
+
+  it('keeps one that is already the answer, and offers them all inside a bay', () => {
+    expect(parts({ sector: 'N' })).toContain('North end');
+    expect(parts({ subAreaId: 'b1' })).toEqual(expect.arrayContaining(['North end', 'Middle']));
+  });
+});

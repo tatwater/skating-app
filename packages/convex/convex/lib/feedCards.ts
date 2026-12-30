@@ -33,7 +33,7 @@ import {
   type SilhouetteData,
   sanitizeFeedFilters,
   seasonOf,
-  sectorFrame,
+  sectorOrigin,
   silhouettePath,
   silhouetteRings,
   standingOf,
@@ -91,7 +91,7 @@ export interface BodyInfo {
   silhouette?: SilhouetteBase | null;
 }
 
-type SilhouetteBase = Pick<SilhouetteData, 'rings' | 'bbox' | 'origin' | 'middleRadiusM'>;
+type SilhouetteBase = Pick<SilhouetteData, 'rings' | 'bbox' | 'origin'>;
 
 /** Resolve a report's surviving water-body name + centroid, following `mergedIntoId` (D36); cached. */
 export async function bodyInfoFor(
@@ -129,7 +129,7 @@ function silhouetteBaseOf(info: BodyInfo): SilhouetteBase | null {
 }
 
 /**
- * The simplified rings, the bbox, the apex, the middle. `null` for an outline that is not a
+ * The simplified rings, the bbox, the center. `null` for an outline that is not a
  * polygon — the schema's `polygon` is the broad GeoJSON union, and a card must never be the read
  * that fails the whole page over one odd row.
  */
@@ -138,15 +138,13 @@ function silhouetteBaseFor(body: Doc<'waterBodies'>): SilhouetteBase | null {
   const geom = body.polygon as unknown as Parameters<typeof silhouetteRings>[0];
   const { rings, bbox } = silhouetteRings(geom);
   if (rings.length === 0) return null;
-  // `sectorFrame` is what the sheet's `where` means by a sector, so the card's wedge agrees with it;
-  // the interior point is honored when it is inside the water, else derived. `null` on a broken
-  // outline, in which case the apex falls back to the interior point (or the shoreline centroid).
-  const frame = sectorFrame(geom as never, body.interiorPoint ?? undefined);
+  // The parts of the lake a card shades come off its rings, where it's drawn: the full outline's are
+  // too much work for every lake on a page of cards.
+  const origin = sectorOrigin(geom as never, body.interiorPoint ?? undefined);
   return {
     rings,
     bbox,
-    origin: frame?.origin ?? body.interiorPoint ?? body.centroid,
-    ...(frame ? { middleRadiusM: frame.middleRadiusM } : {}),
+    origin: origin ?? body.interiorPoint ?? body.centroid,
   };
 }
 

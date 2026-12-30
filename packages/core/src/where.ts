@@ -197,7 +197,8 @@ export function describeWhere(where: Where, bayNames?: Readonly<Record<string, s
         ? humanizeEnum(where.sector).toLowerCase()
         : where.sector === 'head' || where.sector === 'mouth'
           ? `the ${where.sector}`
-          : `${COMPASS_WORDS[where.sector]} end`;
+          : // As the chip says it: a lake runs north to south in most mouths, so its east is a side.
+            `${COMPASS_WORDS[where.sector]} ${where.sector === 'E' || where.sector === 'W' ? 'side' : 'end'}`;
     parts.push(bay ? `${sector} of ${bay}` : sector);
   } else if (bay) {
     parts.push(bay);
@@ -241,8 +242,8 @@ export function describeSighting(
  * Could two `where`s be about the same water? The aggregates' question (A10 §12.2): "black ice,
  * north end" and "black ice, south end" are two observations, not one corroborated twice. Absent
  * (the whole body) overlaps everything; two bays overlap only when they are the same bay, and a bay
- * overlaps a claim with no bay; the eight compass wedges overlap only themselves, `middle` only
- * itself (the partition), `near_shore` everything (the band runs the whole shore), and the
+ * overlaps a claim with no bay; a compass word and `middle` overlap only themselves (their water can
+ * meet at the edges, but trust is earned by saying the same thing, not a neighboring one), `near_shore` everything (the band runs the whole shore), and the
  * bay-relative `head` / `mouth` anything — a still label cannot place them against a wedge. The
  * extent never matters: patches in the north are still in the north. Conservative by design —
  * when it cannot tell, it says yes.
