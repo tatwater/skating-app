@@ -1,5 +1,5 @@
 import type { NwsAlert } from '@skating/core';
-import { UNREPORTED_HAZARDS_POSSIBLE } from '@skating/core';
+import { HAZARD_TYPE_LABELS, UNREPORTED_HAZARDS_POSSIBLE } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -134,6 +134,7 @@ function Lake({ over }: { over?: (close: () => void) => ReactNode }) {
                       provisional: false,
                       subAreaName: 'The Narrows',
                       firstReportedAt: NOW,
+                      createdAt: NOW,
                       confirmCount: 2,
                     },
                   ]}
@@ -472,9 +473,9 @@ export const HazardForm: Story = {
     await tap(() => body.getByRole('button', { name: 'The map' }));
     await tap(() => within(foot()).getByRole('button', { name: 'Done' }));
     await waitFor(() =>
-      expect(within(foot()).getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
-        'aria-disabled',
-      ),
+      expect(
+        within(foot()).getByRole('button', { name: 'Post pressure ridge' }),
+      ).not.toHaveAttribute('aria-disabled'),
     );
     // Rows a finger can land on.
     for (const chip of ['A spot', 'A line', 'An area']) {
@@ -484,5 +485,39 @@ export const HazardForm: Story = {
     }
     await tap(() => within(foot()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.querySelector('[data-slot="hazard-sheet"]')).toBeNull());
+  },
+};
+
+/** Post names the kind it puts up: the longest there is, whole on the screen at either width. */
+export const HazardPostNamesTheKind: Story = {
+  render: () => <Lake over={(close) => <Hazard onClose={close} />} />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await drawerAt('half');
+    await userEvent.click(body.getByRole('button', { name: 'Open the action' }));
+    await body.findByRole('dialog', { name: 'Report a hazard' });
+    const longest = Object.values(HAZARD_TYPE_LABELS).reduce((a, b) =>
+      b.length > a.length ? b : a,
+    );
+    const kind = body.getByRole('button', { name: longest });
+    kind.scrollIntoView({ block: 'center' });
+    await tap(() => kind);
+    await tap(() => body.getByRole('button', { name: 'The map' }));
+    const foot = () => within(slot('hazard-flow-foot'));
+    const post = () => foot().getByRole('button', { name: `Post ${longest.toLowerCase()}` });
+    await waitFor(() => expect(post()).not.toHaveAttribute('aria-disabled'));
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => onScreen(post()));
+      const cancel = foot().getByRole('button', { name: 'Cancel' });
+      onScreen(cancel);
+      // A pixel for the rounding of a label that isn't a whole number of them wide.
+      await expect(post().scrollWidth).toBeLessThanOrEqual(post().clientWidth + 1);
+      // Too long to sit beside Cancel, it stays at the side Post is always on.
+      await expect(post().getBoundingClientRect().right).toBeGreaterThan(width - 24);
+    }
   },
 };

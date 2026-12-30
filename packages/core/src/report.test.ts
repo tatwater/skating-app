@@ -14,6 +14,7 @@ import {
   REPORT_NOTES_MAX_CHARS,
   REPORT_WIND_DIR_MAX_CHARS,
   type ReportInput,
+  reportErrorWords,
   reportPhotosRefusal,
   SIGHTING_FROM_ICE_MESSAGE,
   SKATE_TIME_FUTURE_TOLERANCE_MS,
@@ -940,5 +941,54 @@ describe('the caps on a Report’s lists (B07)', () => {
       );
       expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 1, 3)).toContain('keep it to 100 or fewer');
     });
+  });
+});
+
+describe('reportErrorWords', () => {
+  const words = (over: Partial<ReportInput>) => {
+    const result = validateReportInput(base(over), CTX);
+    return result.ok ? null : reportErrorWords(result.errors);
+  };
+  const reading = (r: object) => ({
+    iceThickness: { readings: [r as ThicknessReadingInput] },
+  });
+
+  it.each([
+    [reading({ method: 'measured' }), /^One of your thickness readings has no number\./],
+    [reading({ method: 'measured', minCm: 9, maxCm: 3 }), /upside down/],
+    [reading({ method: 'poke' }), /number of pokes/],
+    [reading({ method: 'measured', valueCm: -1 }), /^Something about the thickness didn’t/],
+    [{ skateEndTime: NOW + 48 * 3600e3 }, /in the future/],
+    [{ skateEndTime: 0 }, /^Say when you got off the ice\.$/],
+    [{ skateStartTime: NOW + 24 * 3600e3 }, /has to be before/],
+    [{ notes: 'x'.repeat(5_001) }, /^Your notes are 5,001 characters; shorten them to 5,000/],
+    [
+      { iceTypes: [{ type: 'black_ice', note: 'x'.repeat(281) }] },
+      /^One of your notes is 281 characters; shorten it/,
+    ],
+    [
+      { iceTypes: Array.from({ length: 31 }, () => 'black_ice' as const) },
+      /^31 places is more than one report can carry; keep it to 30 or fewer\.$/,
+    ],
+    [{ observedFrom: 'on_ice', sightings: ['open'] }, /^From the ice, a sighting says/],
+    [{ sightings: ['open'] }, /^Say how you saw it: on the ice, from shore, or secondhand\./],
+    [{ accident: { who: [] } }, /^Say who went in\.$/],
+    [{ accident: { who: ['me'], at: 1 } }, /within the day before you got off the ice/],
+    [{ snow: { depthCm: -1 } }, /^Something about the snow didn’t come through right/],
+  ] as [Partial<ReportInput>, RegExp][])('puts %j in a sentence', (over, expected) => {
+    const said = words(over);
+    expect(said).toMatch(expected);
+    // The field's own name is ours and never a person's to read.
+    expect(said).not.toMatch(/[a-z][A-Z]|\[\d+\]|\w+\.\w|Cm\b/);
+  });
+
+  it('says a thing once however many readings share it, and has a word for a field it does not know', () => {
+    const blank = { method: 'measured' } as ThicknessReadingInput;
+    expect(words({ iceThickness: { readings: [blank, blank] } })?.match(/no number/g)).toHaveLength(
+      1,
+    );
+    expect(reportErrorWords([{ field: 'mystery.part', message: 'is odd' }])).toBe(
+      'Something about this report didn’t come through right. Check it and try again.',
+    );
   });
 });

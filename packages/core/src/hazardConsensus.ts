@@ -64,6 +64,11 @@ export interface HazardConsensus {
    * ledger, which credits each person who independently drew the thing.
    */
   memberIds: readonly string[];
+  /**
+   * Distinct people who drew a member: one skater's two pins are one. Confirmers aren't in it, since
+   * answering "still there" about a pin isn't marking the spot.
+   */
+  reporterCount: number;
 }
 
 /**
@@ -89,6 +94,7 @@ export function clusterConsensus(
         confirmCount: member.confirmCount,
         lastConfirmedAt: member.lastConfirmedAt,
         memberIds: [member.id],
+        reporterCount: 1,
       });
     }
     return result;
@@ -131,7 +137,12 @@ export function clusterConsensus(
     // person who drew another are two independent sightings of the same ridge, which is exactly the
     // corroboration duplicates were losing.
     const count = witnesses.has(member.createdByUserId) ? witnesses.size - 1 : witnesses.size;
-    result.set(member.id, { confirmCount: count, lastConfirmedAt, memberIds });
+    result.set(member.id, {
+      confirmCount: count,
+      lastConfirmedAt,
+      memberIds,
+      reporterCount: authors.size,
+    });
   }
   return result;
 }

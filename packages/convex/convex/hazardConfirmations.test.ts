@@ -592,6 +592,30 @@ describe('gating', () => {
     expect(await t.run((ctx) => ctx.db.get(hazardId))).toMatchObject({ lastConfirmedAt: earlier });
   });
 
+  test('what someone saw earlier never replaces their own newer answer', async () => {
+    const { t, hazardId } = await setup();
+    const skater = await seedUser(t, 'skater');
+    const now = Date.now();
+    const say = (verdict: 'still_there' | 'fully_healed', observedAt: number) =>
+      skater.as.mutation(api.hazardConfirmations.confirm, {
+        hazardId,
+        verdict,
+        observedAt,
+        ...VIA,
+      });
+    const held = async () =>
+      (await t.run((ctx) => ctx.db.query('hazardConfirmations').collect())).map((v) => [
+        v.verdict,
+        v.createdAt,
+      ]);
+    await say('still_there', now - 1_000);
+    // Thursday's skate, written up on Saturday.
+    await say('fully_healed', now - 2 * 24 * 60 * 60 * 1000);
+    expect(await held()).toEqual([['still_there', now - 1_000]]);
+    await say('fully_healed', now);
+    expect(await held()).toEqual([['fully_healed', now]]);
+  });
+
   test('a late offline confirmation never ages a hazard a newer online vote already refreshed', async () => {
     const { t, hazardId } = await setup();
     const online = await seedUser(t, 'online');

@@ -28,6 +28,7 @@ import {
   RECOMMENDED_MIN_PHOTOS,
   RECOMMENDED_RECENCY_HOURS,
   type RecommendableReport,
+  reportErrorWords,
   reportPhotosRefusal,
   resolveSeason,
   type Season,
@@ -680,6 +681,7 @@ export const update = mutation({
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
+        message: reportErrorWords(result.errors),
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
       });
     }
@@ -890,6 +892,7 @@ export const update = mutation({
         authorId: profile._id,
         reportId: args.reportId,
         now,
+        seenAt: n.skateEndTime,
         budget: HAZARD_MAX_PER_REPORT - hazardIds.length,
       });
       if (derived.length > 0) {

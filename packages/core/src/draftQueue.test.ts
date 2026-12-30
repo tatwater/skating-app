@@ -1850,6 +1850,8 @@ describe('a failure inside the server (B07)', () => {
       {
         waterBodyId: 'wb-1',
         idempotencyKey: 'rkey-r1',
+        // The day they were seen, which dates the pins.
+        skateEndTime: expect.any(Number),
         observedFrom: 'on_ice',
         sightings: [{ type: 'open', where: { sector: 'N' } }],
         coveredBy: [],

@@ -7964,7 +7964,8 @@ Post should not have to leave the flow to restore a Report first.
    are either disputed or have no interactions at all." Another skater's `still_there` or
    `healing_unsafe` counts as saying it is there; no votes, or only others' `fully_healed`, leaves
    it withdrawable; the author's own votes never count. A withdrawal says "never here" (the D65
-   sense), never "healed": the pin goes as if not posted.
+   sense), never "healed": the pin goes as if not posted. *(2026-12-29: on the web the author has the
+   button, on the hazard's page, D516.)*
 8. **An access alert's author's "it's open" wins.** The founder's case: a skater reports an unplowed
    lot, a moderator pins it, the skater later sees it plowed. The author's own `open` vote resolves
    the alert at once, pinned or not — `resolved`, it was true and no longer is, never `retracted` —
@@ -14968,3 +14969,76 @@ through the ice nearby. Someone who isn't being told should know it.
 costs one request a day.
 
 **Related:** D11, D18, D258, D467, [`phase-04`](./phases/04-drive-time-and-filtering.md).
+
+## D515 — A hazard told by a report is dated by the report, and fades from then (B03; extends D54, D199, D210)
+
+**Decided (2026-12-29):** a hazard drawn while writing up a skate was dated the moment it was posted, so a crack
+seen on Thursday and written down on Sunday read as today's.
+
+- **It takes the report's end time**, as when it was seen and as where its fading starts. So do the pins a report's
+  own *open water* and *thin ice* answers make, on a post, on an edit that adds one, and when they go up on their
+  own. When it was posted stays its own fact, and the page says both if the days differ: *Seen Thursday, posted
+  today*.
+- **One window.** A hazard sent with a day is held to the seven days a report is (`freshnessRefusal`), and refused
+  in the same voice. A report being edited isn't held to them, so a pin its answers add is dated as far back as
+  the report is.
+- **A crossing from more than three days ago can't be posted.** Crossings leave the map after three days (D64),
+  so it would go up and never be seen. *Post* says so.
+- **The newest look still counts.** Two pins of one spot fade from the later of the two, and what a person saw on
+  Thursday never replaces what they said about the same hazard on Saturday.
+- **A cluster says how many people drew it**, not how many pins: one skater's two are one skater.
+
+**Why:** freshness is how the map says how much to trust a pin (D3). One that claims a look nobody took today is
+wrong in the direction that matters.
+
+**Cost:** a hazard keeps the day it was posted with. Drawn before the end time is picked, it is dated now; and a
+report whose day changes later doesn't take its hazards along. A backdated pin can be the earlier of two that
+merge, and then it's the one that stays, with the other's words and photos folded under it.
+
+**Not covered:** the spot where someone went through (D503) says the right day but still fades from the day it was
+posted, on both apps, as a hazard queued on the phone does.
+
+**Related:** D3, D54, D64, D80, D199, D210, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.12.
+
+## D516 — An author takes their own hazard back from its page (B03, B04; puts a button on D248's ruling 7)
+
+**Decided (2026-12-29):** the server has let an author withdraw a hazard since D248, and no screen offered it.
+What the page did offer them, *Nothing here — never was*, changed nothing, since an author's own say isn't counted.
+
+- **The button is the author's alone**, on the hazard's page on the web, where that verdict was. It asks once.
+- **The rules are the server's, unchanged.** No time limit. Refused once another skater currently says it's still
+  there or healing but unsafe; when it has been merged or is part of a pattern across seasons; when a moderator
+  made it permanent; and when the lake's history of patterns is too long to check. A refusal is a toast in the
+  server's words.
+- **It goes as if it had never been posted**: off the map and the lists, its link says it isn't available, nobody
+  is told, and it's erased after 30 days unless a flag or a verdict holds it. There is no undo.
+- **What's said afterwards is about the marker, never the ice** (D3): *Your hazard is off the map*.
+
+**Why:** a pin posted by mistake warns about something that was never there, and teaches people to ignore pins. Asking a moderator to
+remove your own mistake is work for both.
+
+**Cost:** the refusals are read after the press, not before it: B04 §3.2 still plans the answer before the tap.
+
+**Related:** D3, D65, D248, [`phase-B04`](./phases/B04-skater-contributions.md) §2.2.
+
+## D517 — What lies over the skater map lives inside MapLibre's canvas container (B03)
+
+**Decided (2026-12-29):** the marks, the key, the dock, a mode's bar and the credits were drawn beside the one
+element MapLibre listens on. A wheel or a drag that began on a mark did nothing, and a pinch with both fingers on
+marks magnified the page.
+
+- **They live inside that element** (`map/MapOverlay.tsx`), where MapLibre's own markers do, so every gesture that
+  begins on one reaches the map.
+- **What comes with it is asked for by name.** Presses and keys reach the map too, so a click, a long press or a
+  hover is the map's only when it landed on the canvas (`onOpenMap`). A button keeps its double click, its one
+  finger and its keys; a mark keeps its second tap; a key longer than the map keeps a finger or a sideways wheel
+  along it (`leaveControls`).
+- **Anything new drawn over the skater map goes in there**, and a control that takes a gesture of its own says so
+  in that file.
+
+**Why:** MapLibre counts only the fingers whose target it holds. Forwarding events to it from outside was the other
+way, and can't make a pinch of two fingers it never saw.
+
+**Cost:** a theme change builds another map, and a keyboard's place on the dock can be lost with the old one.
+
+**Related:** D507, [`phase-B03`](./phases/B03-skater-web.md) §8.12.

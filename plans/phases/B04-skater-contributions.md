@@ -331,6 +331,27 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   cover it, through the real router. On a lake's *Weather* tab, press a pin, press another over its card,
   then Esc: it should land back on *Weather*, and Back from there should leave the lake. The same from a
   bay, and on a phone. *Planned:* the founder's next pass on dev.
+- **2026-12-29 · found by** the build of B03 §8.12 — **a hazard keeps the day it was posted with** (D515).
+  Drawn before the report's end time is picked, which on a laptop starts empty, it is dated now; and changing
+  the report's day later doesn't move its hazards. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **the spot where someone went through** says the day it happened
+  but fades from the day it was posted, on both apps, and so does any hazard the phone sends from its offline
+  queue. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **the phone's report sheet** still drops a thickness typed as a
+  fraction (`thinIceSheet.ts`), changes only the end when the day changes (`EndTimeSection.tsx`), dates a
+  hazard by when it was drawn, not by the report, and shows no parking lot conditions on a report. Its hazard page has no way to
+  take one back. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **a parking lot picked with no condition ticked** isn't stored, so
+  neither the report nor *Edit* can say which lot it was. Storing it needs a field on the report. *Not yet
+  planned.*
+- **2026-12-29 · found by** the same build — **text a thickness box couldn't read** is on the screen and not in
+  the draft, so going to another lake's tab loses it and *Post* can't know. A count of pokes that isn't a plain
+  number is still dropped without a word. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **an author's own *Fully healed*** doesn't count toward removing
+  their hazard, but it does refresh it, so the pin they called healed reads as newly seen. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **a hazard unticked in a reopened draft** can come back ticked when
+  the end time changes, on both apps: the list is asked for again, and the draft's saved choices are applied to
+  it a second time. *Not yet planned.*
 
 ---
 
@@ -392,6 +413,8 @@ see it; another person's profile never shows it, and the read takes no username 
   block with the actions or the reason. The lake's *Known hazards* rows mark yours with a small "Yours";
   the actions stay on the card, so the list stays a list. On the map a pin is a pin; tapping it opens the
   card, and **Move** happens on the map (§2.3).
+  *(2026-12-29: the web's card has the take-back, D516, without the reason before the tap. The phone, Move
+  and the change of type are still this phase's.)*
 - **An access alert:** in the Getting there tab (web `AccessAlertBox`, phone `AccessSection`), your own
   alert gets *Retract* beside the votes.
 - **A no-public-access report:** in the About tab (web `PublicAccessView`, phone `PublicAccessSection`),

@@ -23,6 +23,7 @@ import {
   type AccessAlertModel,
   derivedPutIns,
   detectPlatform,
+  lotAlerts,
   lotDirections,
   lotLine,
   otherParking,
@@ -176,6 +177,9 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
                 key={lot.id}
                 name={lot.name ?? 'Parking lot'}
                 line={lotLine(lot)}
+                alerts={lotAlerts(access, lot, Date.now(), new Set(mine ?? [])).map((alert) => (
+                  <ConnectedAlert key={alert.id} alert={alert} moderator={moderator} />
+                ))}
                 directions={lotDirections(lot, platform)}
                 onDirections={opened('parking')}
               />

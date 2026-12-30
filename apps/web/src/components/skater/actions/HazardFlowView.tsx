@@ -24,6 +24,7 @@ import {
   type Ref,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -43,6 +44,7 @@ import {
   DRAW_KIND_LABELS,
   drawKindsFor,
   postBlocker,
+  postLabel,
   replaceLabel,
   shoreFlipTip,
   shoreTip,
@@ -51,6 +53,12 @@ import {
   stepOf,
   whereLine,
 } from './hazardFlowModel';
+
+/**
+ * How long Post ignores a press once it takes Done's place on a phone: past the second half of a
+ * double tap, short of a person reading it and pressing on purpose.
+ */
+export const POST_SETTLE_MS = 600;
 
 /** A row or a chip a finger can land on; a mouse keeps the board's own height. */
 const TOUCH_ROW = 'pointer-coarse:min-h-11';
@@ -78,6 +86,8 @@ export interface HazardFlowViewProps {
   draft: HazardDraft;
   /** What's drawn is wholly off the lake (D508). */
   offLake?: boolean;
+  /** A crossing from longer ago than one stays on the map (`isCrossingTooOld`). */
+  crossingTooOld?: boolean;
   photos: readonly PhotoPreview[];
   /** How many photos a restored draft had that didn't come back (`0` hides the note). */
   lostPhotos: number;
@@ -111,11 +121,21 @@ const PRESSABLE =
   'cursor-pointer rounded-control border border-solid border-line2 bg-transparent text-left text-fg1 outline-none transition-[background-color,border-color,color] duration-(--duration-fast) ease-standard hover:bg-lift-05 hover:text-fg focus-visible:shadow-focus disabled:cursor-default disabled:text-fg-disabled';
 
 export function HazardFlowView(props: HazardFlowViewProps) {
-  const { draft, offLake, photos, lostPhotos, nudge, error, submitting, container } = props;
+  const {
+    draft,
+    offLake,
+    crossingTooOld,
+    photos,
+    lostPhotos,
+    nudge,
+    error,
+    submitting,
+    container,
+  } = props;
   const step = stepOf(draft);
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
-  const blocker = postBlocker(draft, offLake);
+  const blocker = postBlocker(draft, offLake, crossingTooOld);
   const held =
     blocker ??
     (nudge !== null ? 'Confirm the one already here, or say this is a different hazard' : null);
@@ -126,6 +146,17 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   // the top of it, and the drawing's own buttons take the foot from two that can't be pressed yet.
   const drawing =
     phone && placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && nudge === null;
+  // Post comes up right where Done was, already lit: the second half of a double tap on Done is no
+  // answer to it. The press is ignored rather than the button disabled, so it can still be reached.
+  const postShownAt = useRef(Number.NEGATIVE_INFINITY);
+  const wasDrawing = useRef(drawing);
+  useLayoutEffect(() => {
+    if (wasDrawing.current && !drawing) postShownAt.current = performance.now();
+    wasDrawing.current = drawing;
+  }, [drawing]);
+  const post = () => {
+    if (performance.now() - postShownAt.current >= POST_SETTLE_MS) props.onPost();
+  };
   const where = useRef<HTMLElement>(null);
   useEffect(() => {
     if (phone && placing) where.current?.scrollIntoView?.({ block: 'start' });
@@ -271,7 +302,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
               render={
                 <Button
                   variant="primary"
-                  className={INK_PRIMARY}
+                  className={cn(INK_PRIMARY, 'ms-auto')}
                   data-attr="hazard-post"
                   aria-disabled="true"
                   // Drawn as disabled, not disabled: it still opens the tip that says why.
@@ -281,19 +312,19 @@ export function HazardFlowView(props: HazardFlowViewProps) {
                 />
               }
             >
-              Post hazard
+              {postLabel(draft)}
             </TooltipTrigger>
             <TooltipContent {...tip}>{held}</TooltipContent>
           </Tooltip>
         ) : (
           <Button
             variant="primary"
-            className={INK_PRIMARY}
+            className={cn(INK_PRIMARY, 'ms-auto')}
             data-attr="hazard-post"
             loading={submitting}
-            onClick={props.onPost}
+            onClick={post}
           >
-            Post hazard
+            {postLabel(draft)}
           </Button>
         )}
       </div>

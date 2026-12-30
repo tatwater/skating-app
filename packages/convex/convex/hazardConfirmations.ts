@@ -99,14 +99,17 @@ export const confirm = mutation({
     const existing = await findUserVote(ctx, targetId, profile._id);
     let firstContribution: boolean;
     if (existing) {
-      // This skater already has a vote on this hazard: refresh it. `createdAt` stays monotonic so a
-      // late-arriving offline replay can't drag their observation time backward.
-      await ctx.db.patch(existing._id, {
-        verdict,
-        ...(atCoord ? { atCoord } : {}),
-        via,
-        createdAt: Math.max(existing.createdAt, at),
-      });
+      // This skater already has a vote on this hazard: refresh it, unless what they say now is about
+      // an earlier look than the one it holds (a late offline replay, or an old skate written up). Their
+      // newer look stands, words and time: Thursday's answer dated Saturday would be one nobody gave.
+      if (at >= existing.createdAt) {
+        await ctx.db.patch(existing._id, {
+          verdict,
+          ...(atCoord ? { atCoord } : {}),
+          via,
+          createdAt: at,
+        });
+      }
       firstContribution = false;
     } else {
       await ctx.db.insert('hazardConfirmations', {

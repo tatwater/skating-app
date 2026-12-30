@@ -19,6 +19,11 @@ import {
 
 vi.mock('convex/react', () => convexWithActions);
 vi.mock('@tanstack/react-router', () => panelRouter);
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('../../kit/toast', async (load) => ({
+  ...(await load<typeof import('../../kit/toast')>()),
+  toast: toasts.toast,
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -48,6 +53,7 @@ const HAZARD = {
   description: 'Open lead from the bridge pilings into the north basin.',
   subAreaName: 'Mascoma North',
   firstReportedAt: now - 2 * DAY,
+  createdAt: now - 2 * DAY,
   lastConfirmedAt: now - DAY,
   confirmCount: 2,
   snowHidden: true,
@@ -58,6 +64,7 @@ beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();
   resetPanelFakes();
+  toasts.toast.mockClear();
   useSkaterMapStore.setState({ specs: { view: null, flow: null } });
 });
 
@@ -81,12 +88,12 @@ function seed(over: Record<string, unknown> = {}) {
   fakes.queries.set('profiles:current', { _id: 'u9', status: 'active', displayName: 'Kate' });
 }
 
-const renderPanel = (action?: 'confirm') =>
-  render(
-    <PanelColumn>
-      <HazardPanel hazardId="h1" {...(action ? { action } : {})} />
-    </PanelColumn>,
-  );
+const panel = (action?: 'confirm') => (
+  <PanelColumn>
+    <HazardPanel hazardId="h1" {...(action ? { action } : {})} />
+  </PanelColumn>
+);
+const renderPanel = (action?: 'confirm') => render(panel(action));
 
 describe('the verdict taxonomy', () => {
   it('counts each verdict by a name the taxonomy has', () => {
@@ -369,12 +376,135 @@ describe('HazardPanel', () => {
     expect(screen.queryByText(/went through/)).toBeNull();
   });
 
+  it('counts the people who marked the spot, not one person’s two pins', async () => {
+    const pins = [{ hazardId: 'h1' }, { hazardId: 'h7' }, { hazardId: 'h8' }];
+    seed({ clusterReporterCount: 2 });
+    fakes.queries.set('hazards:listClusterMembers', pins);
+    const { unmount } = renderPanel();
+    expect(await screen.findByText(/^2 skaters have marked this spot/)).toBeInTheDocument();
+    unmount();
+    seed({ clusterReporterCount: 1 });
+    fakes.queries.set('hazards:listClusterMembers', pins.slice(1));
+    renderPanel();
+    expect(await screen.findByText(/^1 skater has marked this spot twice/)).toBeInTheDocument();
+  });
+
+  it('says when it was seen as well as when it was posted, if those are different days', async () => {
+    seed({ createdAt: now });
+    renderPanel();
+    expect(await screen.findByText(/^Seen .+, posted .+ by Sarah Berman · /)).toBeInTheDocument();
+  });
+
   it('says the healing note for a healing hazard', async () => {
     seed({ healingState: 'healing_unsafe', type: 'thin_ice' });
     renderPanel();
     expect(
       await screen.findByText(/Reported healing, but still called unsafe/),
     ).toBeInTheDocument();
+  });
+});
+
+describe('taking back your own hazard', () => {
+  const mine = (over: Record<string, unknown> = {}) => {
+    seed(over);
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+  };
+  const ask = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Take this hazard back' }));
+    const question = await screen.findByRole('alertdialog', {
+      name: 'Remove the hazard you posted?',
+    });
+    expect(question).toHaveTextContent('Use this if you marked it by mistake.');
+    return question;
+  };
+  const remove = async () => {
+    // Red on the first press, gone on the second, as every delete is.
+    const action = screen.getByRole('button', { name: 'Remove hazard' });
+    await userEvent.click(action);
+    await userEvent.click(action);
+  };
+
+  it('is offered to its author alone, in place of the verdict that did nothing for them', async () => {
+    mine();
+    const { unmount } = renderPanel();
+    await screen.findByRole('button', { name: 'Take this hazard back' });
+    expect(screen.queryByRole('button', { name: /Nothing here — never was/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Healing — still unsafe/ })).toBeInTheDocument();
+    unmount();
+    seed();
+    renderPanel();
+    await screen.findByRole('button', { name: /Nothing here — never was/ });
+    expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
+  });
+
+  it('asks first, then removes it, closes its page, and says nothing about the ice (D3)', async () => {
+    mine();
+    const withdraw = vi.fn().mockResolvedValue(null);
+    fakes.mutations.set('hazardWithdrawal:withdraw', withdraw);
+    renderPanel();
+    await ask();
+    expect(withdraw).not.toHaveBeenCalled();
+    await remove();
+    await waitFor(() => expect(withdraw).toHaveBeenCalledExactlyOnceWith({ hazardId: 'h1' }));
+    await waitFor(() => expect(panelFakes.navigate).toHaveBeenCalled());
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: 'Your hazard is off the map.' });
+  });
+
+  it('never says the hazard isn’t found between its going and the page closing', async () => {
+    mine();
+    let answer = () => {};
+    const withdraw = vi.fn().mockReturnValue(
+      new Promise<null>((done) => {
+        answer = () => done(null);
+      }),
+    );
+    fakes.mutations.set('hazardWithdrawal:withdraw', withdraw);
+    const view = renderPanel();
+    await ask();
+    await remove();
+    await waitFor(() => expect(withdraw).toHaveBeenCalledOnce());
+    // The live read has it gone before the server's answer is in.
+    fakes.queries.set('hazards:get', null);
+    view.rerender(panel());
+    expect(screen.queryByText('Hazard not found')).toBeNull();
+    answer();
+    await waitFor(() => expect(panelFakes.navigate).toHaveBeenCalled());
+    expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: 'Your hazard is off the map.' });
+  });
+
+  it('a refusal is the server’s own words in a toast, and the page stays', async () => {
+    mine();
+    const words = 'Another skater has reported this hazard is there, so it stays up.';
+    fakes.mutations.set(
+      'hazardWithdrawal:withdraw',
+      vi.fn().mockRejectedValue(new ConvexError(words)),
+    );
+    renderPanel();
+    await ask();
+    await remove();
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: words, tone: 'bad' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(panelFakes.navigate).not.toHaveBeenCalled();
+  });
+
+  it('one that never got there says so, and leaves the question up to try again', async () => {
+    mine();
+    fakes.mutations.set(
+      'hazardWithdrawal:withdraw',
+      vi.fn().mockRejectedValue(new Error('offline')),
+    );
+    renderPanel();
+    await ask();
+    await remove();
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Not removed. Check your connection and try again.',
+        tone: 'bad',
+      }),
+    );
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
 });
 

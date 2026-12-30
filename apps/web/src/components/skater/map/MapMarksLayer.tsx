@@ -1,5 +1,6 @@
 import { HAZARD_TYPE_LABELS, type HazardType } from '@skating/core';
 import {
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
@@ -30,7 +31,12 @@ import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDe
  * itself), nor does a touch (a tap opens it).
  *
  * **A finger has no hover**, so a tap on a put-in is what shows its name, which stays until the next
- * tap or the map moves. A second tap on it opens it in its lake's Getting there.
+ * tap or the map moves. A second tap on it opens it in its lake's Getting there. A hazard opens on the
+ * first, so a double tap's second is nobody's (`opened`).
+ *
+ * **Where marks crowd, a tap is the nearest one's.** A finger's room around each mark overlaps its
+ * neighbors', and the browser gives an overlap to whichever was drawn last: a skater tapping their own
+ * hazard read somebody else's. So a tap is measured to every mark's center instead (`aimed`).
  */
 
 /** What this layer needs of a map: projection, size and camera events. Faked in tests. */
@@ -72,8 +78,16 @@ export interface MapMarksLayerProps {
 
 const HALF = MARK_BOX / 2;
 
+/** A second press this soon and this near is the first one's double: MapLibre's own two numbers. */
+const DOUBLE_MS = 500;
+const DOUBLE_PX = 30;
+
+/** A finger that taps can slide the map a little: less than this, and the name it put up stays. */
+const SLIP_PX = 10;
+
 /** What the plate says, and where. `held` is the put-in a tap put it up for. */
 interface Plate {
+  key: string;
   x: number;
   y: number;
   title: string;
@@ -81,6 +95,10 @@ interface Plate {
   caption?: string;
   held?: string;
 }
+
+/** A mark's key in this layer: put-ins and hazards share one set of nodes and centers. */
+const putInKey = (id: string) => `p:${id}`;
+const hazardKey = (id: string) => `h:${id}`;
 
 /** A finger's room around a mark, so a near miss is the mark's and not the lake's. */
 const FINGER_ROOM =
@@ -120,28 +138,100 @@ export function MapMarksLayer({
   const labelNodes = useRef(new Map<string, HTMLDivElement>());
   const lockupNodes = useRef(new Map<string, HTMLDivElement>());
   const markNodes = useRef(new Map<string, HTMLElement>());
+  /** Each mark's point, in map px, as last placed. */
+  const centers = useRef(new Map<string, { x: number; y: number }>());
   const widths = useRef(new Map<string, number>());
   const [hover, setHover] = useState<Plate | null>(null);
   const touch = useCoarsePointer();
+  /**
+   * The mark a press on `own` meant: under a finger the one whose center is nearest, since their rooms
+   * overlap; `own` itself on a tie, and always under a mouse, which has no room and points at one.
+   */
+  const aimed = useCallback(
+    (own: string, press: { clientX: number; clientY: number }): string => {
+      if (!touch) return own;
+      const host = map.getContainer().getBoundingClientRect();
+      const away = (key: string) => {
+        const c = centers.current.get(key);
+        if (!c) return Number.POSITIVE_INFINITY;
+        return Math.hypot(press.clientX - host.left - c.x, press.clientY - host.top - c.y);
+      };
+      let nearest = own;
+      for (const key of centers.current.keys()) if (away(key) < away(nearest)) nearest = key;
+      return nearest;
+    },
+    [map, touch],
+  );
   // A tap's plate: the put-in it's for, until the next press anywhere or the map moves under it.
   const heldId = hover?.held ?? null;
   const tapped = useRef<string | null>(null);
   useEffect(() => {
     if (heldId === null) return;
     const drop = () => setHover((at) => (at?.held === heldId ? null : at));
+    const slide = () => {
+      setHover((at) => {
+        if (at?.held !== heldId) return at;
+        const c = centers.current.get(at.key);
+        return c && Math.hypot(c.x - at.x, c.y - at.y) < SLIP_PX ? at : null;
+      });
+    };
     const onDown = (event: PointerEvent) => {
-      const pin = (event.target as Element | null)?.closest?.('[data-slot="put-in"]');
-      tapped.current = pin?.getAttribute('data-pin') === heldId ? heldId : null;
+      const own = [...markNodes.current].find(([, node]) =>
+        node.contains(event.target as Node),
+      )?.[0];
+      const held = own !== undefined && aimed(own, event) === putInKey(heldId);
+      tapped.current = held ? heldId : null;
       if (tapped.current === null) drop();
     };
     document.addEventListener('pointerdown', onDown, true);
-    map.on('move', drop);
+    map.on('move', slide);
     return () => {
       document.removeEventListener('pointerdown', onDown, true);
-      map.off('move', drop);
+      map.off('move', slide);
       tapped.current = null;
     };
-  }, [heldId, map]);
+  }, [heldId, map, aimed]);
+  // A mark can be under the pointer, or focused, while the map moves: a drag or a wheel that began on
+  // it is the map's. Its plate comes off for that, and is put back on it where the map stops.
+  const lifted = useRef<Plate | null>(null);
+  useEffect(() => {
+    if (hover === null || hover.held !== undefined) return;
+    const lift = () => {
+      lifted.current = hover;
+      setHover(null);
+    };
+    map.on('move', lift);
+    return () => {
+      map.off('move', lift);
+    };
+  }, [hover, map]);
+  useEffect(() => {
+    const putBack = () => {
+      const plate = lifted.current;
+      const at = plate && centers.current.get(plate.key);
+      lifted.current = null;
+      if (at) setHover({ ...plate, x: at.x, y: at.y });
+    };
+    map.on('moveend', putBack);
+    return () => {
+      map.off('moveend', putBack);
+    };
+  }, [map]);
+  // Where and when a press last opened a hazard. By the second press of a double, its page has moved the
+  // map or come up over it, so that one would open whatever is there by then: it's dropped instead.
+  const opened = useRef<{ at: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    const dropSecond = (event: MouseEvent) => {
+      const first = opened.current;
+      if (first === null || event.detail === 0) return;
+      if (event.timeStamp - first.at >= DOUBLE_MS) return;
+      if (Math.hypot(event.clientX - first.x, event.clientY - first.y) >= DOUBLE_PX) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    document.addEventListener('click', dropSecond, true);
+    return () => document.removeEventListener('click', dropSecond, true);
+  }, []);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -151,19 +241,54 @@ export function MapMarksLayer({
    * most need a word before you commit to a click, had no plate at all.
    */
   const showPlate = (
-    event: { currentTarget: Element },
+    key: string,
     title: string,
     body: string,
     more: Pick<Plate, 'held' | 'caption'> = {},
   ) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const host = map.getContainer().getBoundingClientRect();
-    setHover({
-      x: rect.left - host.left + HALF,
-      y: rect.top - host.top + HALF,
-      title,
-      body,
-      ...more,
+    const at = centers.current.get(key);
+    lifted.current = null;
+    if (at) setHover({ key, x: at.x, y: at.y, title, body, ...more });
+  };
+  /** The pointer or the focus has left the mark: its plate goes, whether it's up or waiting. */
+  const hidePlate = () => {
+    lifted.current = null;
+    // A put-in's held name isn't another mark's to put away: the tap may have been the put-in's.
+    setHover((at) => (at?.held === undefined ? null : at));
+  };
+  const showHazard = (key: string) => {
+    const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
+    if (h) showPlate(key, 'Hazard', hazardPlateBody(h));
+  };
+
+  /** The browser would focus the mark it hit, and that one's plate would name the neighbor. */
+  const keepFocus = (own: string, event: ReactMouseEvent) => {
+    if (aimed(own, event) !== own) event.preventDefault();
+  };
+
+  /** A press of a put-in, or of a hazard: whichever the skater aimed at. */
+  const press = (own: string, event: ReactMouseEvent<HTMLElement>) => {
+    // A key presses the mark it's on, and has no point to measure from.
+    const byKey = event.detail === 0;
+    const key = byKey ? own : aimed(own, event);
+    if (key !== own) markNodes.current.get(key)?.focus({ preventScroll: true });
+    const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
+    if (h) {
+      opened.current = byKey ? null : { at: event.timeStamp, x: event.clientX, y: event.clientY };
+      onOpenHazard(h.id);
+      return;
+    }
+    const m = putIns.find((putIn) => putInKey(putIn.id) === key);
+    if (!m) return;
+    // A second press of the same pin: by finger, or by a key, which has no pointer to hold it.
+    if (heldId === m.id && (tapped.current !== null || byKey)) {
+      setHover(null);
+      onOpenPutIn?.(m);
+      return;
+    }
+    showPlate(key, 'Put-in', m.name ?? 'Unnamed', {
+      held: m.id,
+      ...(onOpenPutIn ? { caption: 'Tap again for getting there' } : {}),
     });
   };
 
@@ -175,19 +300,21 @@ export function MapMarksLayer({
     const container = map.getContainer();
     const size = { width: container.clientWidth, height: container.clientHeight };
     const obstacles: Rect[] = [...(reserved?.() ?? [])];
+    centers.current.clear();
     const place = (key: string, lng: number, lat: number) => {
       const node = markNodes.current.get(key);
       const p = map.project([lng, lat]);
+      centers.current.set(key, { x: p.x, y: p.y });
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
       return p;
     };
     const marks: Rect[] = [];
     for (const m of putIns) {
-      const p = place(`p:${m.id}`, m.lng, m.lat);
+      const p = place(putInKey(m.id), m.lng, m.lat);
       marks.push(markObstacle(p.x, p.y));
     }
     for (const h of hazards) {
-      const p = place(`h:${h.id}`, h.lng, h.lat);
+      const p = place(hazardKey(h.id), h.lng, h.lat);
       obstacles.push(markObstacle(p.x, p.y));
       marks.push(markObstacle(p.x, p.y));
     }
@@ -227,10 +354,11 @@ export function MapMarksLayer({
 
   // Measure after every render that changed the set, then lay out; and again once the fonts land
   // (a lockup measured in the fallback face is the wrong width — the mock's Review 4 note).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a put-in is another element under a finger, and that one hasn't been placed.
   useLayoutEffect(() => {
     measure();
     frame();
-  }, [measure, frame]);
+  }, [measure, frame, touch]);
 
   useLayoutEffect(() => {
     let live = true;
@@ -266,8 +394,9 @@ export function MapMarksLayer({
       className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
     >
       {putIns.map((m) => {
+        const key = putInKey(m.id);
         const mark = {
-          ref: ref(markNodes.current, `p:${m.id}`),
+          ref: ref(markNodes.current, key),
           'aria-label': m.name ? `Put-in: ${m.name}` : 'Put-in',
           'data-slot': 'put-in',
           'data-pin': m.id,
@@ -275,10 +404,10 @@ export function MapMarksLayer({
           // the deterministic compass label; it is only missing when the lake has no interior point
           // to take a bearing from, and then the plate says the one true thing left.
           onPointerEnter: (e: ReactPointerEvent) => {
-            if (e.pointerType !== 'touch') showPlate(e, 'Put-in', m.name ?? 'Unnamed');
+            if (e.pointerType !== 'touch') showPlate(key, 'Put-in', m.name ?? 'Unnamed');
           },
           onPointerLeave: (e: ReactPointerEvent) => {
-            if (e.pointerType !== 'touch') setHover(null);
+            if (e.pointerType !== 'touch') hidePlate();
           },
         };
         // Under a mouse it's a mark to point at, not a control: no focus pair (the hazard marks are
@@ -304,18 +433,8 @@ export function MapMarksLayer({
               'pointer-events-auto absolute top-0 left-0 rounded-control outline-none focus-visible:shadow-focus',
               FINGER_ROOM,
             )}
-            onClick={(e) => {
-              // A second press of the same pin: by finger, or by a key, which has no pointer to hold it.
-              if (heldId === m.id && (tapped.current !== null || e.detail === 0)) {
-                setHover(null);
-                onOpenPutIn?.(m);
-                return;
-              }
-              showPlate(e, 'Put-in', m.name ?? 'Unnamed', {
-                held: m.id,
-                ...(onOpenPutIn ? { caption: 'Tap again for getting there' } : {}),
-              });
-            }}
+            onMouseDown={(e) => keepFocus(key, e)}
+            onClick={(e) => press(key, e)}
             {...mark}
           >
             <PutInMark />
@@ -323,29 +442,31 @@ export function MapMarksLayer({
         );
       })}
       {hazards.map((h) => {
+        const key = hazardKey(h.id);
         const selected = h.id === selectedHazardId;
         const peeking = imagery && peekId === h.id;
         return (
           <button
             key={h.id}
-            ref={ref(markNodes.current, `h:${h.id}`)}
+            ref={ref(markNodes.current, key)}
             type="button"
             data-slot="hazard"
             data-pin={h.id}
             aria-label={`Hazard: ${hazardName(h.hazardType)}${h.provisional ? ', not yet confirmed' : ''}`}
             aria-current={selected ? 'true' : undefined}
             data-peek={peeking ? '' : undefined}
-            onClick={() => onOpenHazard(h.id)}
+            onMouseDown={(e) => keepFocus(key, e)}
+            onClick={(e) => press(key, e)}
             onPointerEnter={(e) => {
               if (e.pointerType !== 'touch') setPeekId(h.id);
-              showPlate(e, 'Hazard', hazardPlateBody(h));
+              showHazard(aimed(key, e));
             }}
             onPointerLeave={() => {
               setPeekId((current) => (current === h.id ? null : current));
-              setHover(null);
+              hidePlate();
             }}
-            onFocus={(e) => showPlate(e, 'Hazard', hazardPlateBody(h))}
-            onBlur={() => setHover(null)}
+            onFocus={() => showHazard(key)}
+            onBlur={hidePlate}
             className={cn(
               'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
               'transition-opacity duration-(--duration-base) ease-standard',

@@ -374,6 +374,24 @@ describe('ReportPanel', () => {
     );
   });
 
+  it('says what was found at the lot, and nothing about it when nothing was said', async () => {
+    seed();
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [{ name: 'Church lot', reasons: ['icy_lot', 'snowed_in'] }],
+      notes: ['Spikes help from the road down.'],
+    });
+    const { unmount } = renderPanel();
+    expect(await screen.findByText('Icy lot · Snowed in')).toHaveTextContent(
+      'Church lot: Icy lot · Snowed in',
+    );
+    expect(screen.getByText('Spikes help from the road down.')).toBeInTheDocument();
+    unmount();
+    fakes.queries.set('accessAlerts:forReport', null);
+    renderPanel();
+    await screen.findByText('Black ice to the islands');
+    expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
+  });
+
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {
     seed({
       suitability: 'beginner_friendly',
@@ -615,6 +633,7 @@ describe('ReportPanelView', () => {
       'Thickness',
       'Snow',
       'Conditions',
+      'Getting there',
       'Also in this post',
       'Photos',
     ]);

@@ -28,6 +28,7 @@ describe('clusterConsensus', () => {
       confirmCount: 3,
       lastConfirmedAt: 5_000,
       memberIds: ['a'],
+      reporterCount: 1,
     });
   });
 
@@ -55,6 +56,19 @@ describe('clusterConsensus', () => {
       [vote('a', 'sam'), vote('b', 'kim'), vote('c', 'lee')],
     );
     expect(consensus.get('a')?.confirmCount).toBe(3);
+  });
+
+  it('counts the people who marked the spot, not their pins or their answers', () => {
+    const twice = clusterConsensus(
+      [member('a', 'alex'), member('b', 'alex')],
+      [vote('a', 'alex'), vote('b', 'sam')],
+    );
+    expect(twice.get('a')?.reporterCount).toBe(1);
+    const three = clusterConsensus(
+      [member('a', 'alex'), member('b', 'alex'), member('c', 'sam')],
+      [vote('a', 'sam')],
+    );
+    for (const id of ['a', 'b', 'c']) expect(three.get(id)?.reporterCount).toBe(2);
   });
 
   it('counts one person confirming two duplicates once', () => {

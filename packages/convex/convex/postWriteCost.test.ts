@@ -296,6 +296,28 @@ const drawLakeWide = (t: T, lake: Id<'waterBodies'>): Promise<Id<'hazards'>> =>
   });
 
 describe("a Report's sighting pins on their own", () => {
+  test('are dated by the day they were seen, however long the post has waited, and never the future', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const send = (skateEndTime: number) =>
+      t.withIdentity(ME).mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r1',
+        skateEndTime,
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      });
+    await expect(send(Date.now() + 2 * HOUR)).rejects.toThrow('is in the future');
+    expect(await hazardsOn(t, lake)).toEqual([]);
+    // The post itself is too late by now. What they saw still goes on the map (D3).
+    const seen = Date.now() - 8 * 24 * HOUR;
+    await send(seen);
+    expect(await hazardsOn(t, lake)).toMatchObject([
+      { firstReportedAt: seen, lastConfirmedAt: seen },
+    ]);
+  });
+
   test('pins what the sightings imply, once — a retry returns the same pins', async () => {
     const t = world();
     await profileFor(t, 'skater');

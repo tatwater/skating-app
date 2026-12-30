@@ -69,6 +69,7 @@ import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { HazardFlow } from './HazardFlow';
+import { CROSSING_TOO_OLD } from './hazardFlowModel';
 import type { HazardFlowMapState } from './useHazardMap';
 
 /** The skater layout's binding, which the flow waits on. */
@@ -181,7 +182,9 @@ describe('a spot off the lake (D508)', () => {
     expect(
       screen.getAllByText('That’s off the lake. Pick a spot on the water.').length,
     ).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Post pressure ridge' })).toHaveAttribute(
+      'aria-disabled',
+    );
   });
 });
 
@@ -275,7 +278,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     });
     expect(flowSpec()?.interactions.click).toBe('capture');
     // Post sleeps until it's placed, and says why.
-    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
@@ -287,7 +290,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Anything worth adding?' }), {
       target: { value: 'soft near the inlet' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]?.[0]).toMatchObject({
       waterBodyId: 'mascoma',
@@ -320,7 +323,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     fireEvent.change(screen.getByTestId('hazard-photo-input'), { target: { files: [extra] } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove extra.jpg' }));
     fireEvent.change(screen.getByTestId('hazard-photo-input'), { target: { files: [] } });
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(createPhoto).toHaveBeenCalledWith({
       storageId: 'storage_1',
@@ -336,7 +339,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     );
   });
 
-  it('a refused Post says so in amber and keeps the draft', async () => {
+  it('a refused Post is a toast in the server’s words, and keeps the draft', async () => {
     fakes.mutations.set(
       'hazards:create',
       vi.fn().mockRejectedValue(new ConvexError('Minors cannot post')),
@@ -344,8 +347,11 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     const { onClose } = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Minors cannot post');
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith({ title: 'Minors cannot post', tone: 'bad' }),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(useHazardDraftStore.getState().draft).not.toBeNull();
   });
@@ -355,7 +361,7 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Check your connection/);
   });
 });
@@ -377,7 +383,7 @@ describe('the nearby nudge (3.8)', () => {
     const utils = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     expect(await screen.findByText(/There is already a thin ice marked here/)).toBeInTheDocument();
     return utils;
   }
@@ -417,7 +423,7 @@ describe('the nearby nudge (3.8)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Open water / lead' }));
     // The prompt was asked about a thin ice; the new type has not been asked anything yet.
     expect(screen.queryByText(/There is already/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Post hazard' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Post open water / lead' })).toBeEnabled();
     expect(useHazardDraftStore.getState().draft).toMatchObject({
       hazardType: 'open_water',
       nearbyHazardId: null,
@@ -559,13 +565,13 @@ describe('the other ways to draw', () => {
     expect(
       await screen.findByText('Drawn with 2 corners — an area needs at least three.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
     fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }));
     await waitFor(() => expect(draw.control.startDrawing).toHaveBeenLastCalledWith(corners));
     // The third, then Done: the ring closes itself.
     act(() => draw.onCorners?.([...corners, [-72.1493, 43.6297]]));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('button', { name: 'Post hazard' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).not.toHaveAttribute(
       'aria-disabled',
     );
   });
@@ -779,7 +785,7 @@ describe('leaving', () => {
     const { onClose, tap, close, unmount } = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     tap(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     close();
     expect(onClose).toHaveBeenCalledOnce();
@@ -798,7 +804,7 @@ describe('leaving', () => {
     const { tap, close } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     tap(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     close();
     cleanup();
@@ -822,7 +828,7 @@ describe('leaving', () => {
     const first = mountFramed({ onDone });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     first.tap(43.63, -72.15);
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     const filed = useHazardDraftStore.getState().draft?.draftId;
     expect(filed).toEqual(expect.any(String));
@@ -855,6 +861,76 @@ describe('leaving', () => {
   });
 });
 
+describe('a hazard drawn while writing up an earlier day', () => {
+  const seenAt = Date.now() - 3 * 86_400_000;
+
+  it('is sent as seen when the report says, and one of its own as seen now', async () => {
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const { unmount } = mount({ seenAt });
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ seenAt });
+    unmount();
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('seenAt');
+  });
+
+  it('answers the one already there as of that day too', async () => {
+    const confirm = vi.fn().mockResolvedValue(null);
+    fakes.mutations.set('hazardConfirmations:confirm', confirm);
+    fakes.queries.set('hazards:listForBody', [
+      {
+        _id: 'h_old',
+        type: 'thin_ice',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72.15, 43.63] },
+        radiusMeters: 25,
+        bbox: { minLat: 43.6298, maxLat: 43.6302, minLng: -72.1503, maxLng: -72.1497 },
+        firstReportedAt: seenAt,
+        lastConfirmedAt: seenAt,
+      },
+    ]);
+    mount({ seenAt });
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm that one' }));
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ observedAt: seenAt })),
+    );
+  });
+});
+
+describe('a crossing from an earlier day', () => {
+  const crossing = async (daysAgo: number) => {
+    mount({ seenAt: Date.now() - daysAgo * 86_400_000 });
+    fireEvent.click(await screen.findByRole('button', { name: /^Crossed here|[Cc]rossing/ }));
+    capture(43.63, -72.15);
+    return screen.getByRole('button', { name: /^Post / });
+  };
+
+  it('older than the map keeps one can’t be posted to vanish, and Post says why', async () => {
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const post = await crossing(4);
+    expect(post).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(post);
+    expect(await screen.findByText(new RegExp(CROSSING_TOO_OLD))).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('from the day before yesterday posts', async () => {
+    expect(await crossing(2)).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
 describe('stacked inside the report sheet (5.10.1)', () => {
   it('draws on the host’s map, never the region map, and hands the result back', async () => {
     const onMapState = vi.fn();
@@ -874,7 +950,7 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     const state = onMapState.mock.calls.at(-1)?.[0];
     expect(state).toMatchObject({ capturing: true, mode: { mode: 'Placing a spot' } });
     act(() => state.onCapture({ lat: 43.63, lng: -72.15 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Post hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith(
         { outcome: 'filed', hazardId: 'h_stacked' },

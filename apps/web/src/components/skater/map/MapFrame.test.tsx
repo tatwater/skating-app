@@ -47,6 +47,14 @@ describe('MapFrame', () => {
     expect(screen.getByTestId('skater-map')).toBeInTheDocument();
   });
 
+  it('gives no pinch over the map to the page, its floats’ included', () => {
+    act(() => useSkaterMapStore.getState().declareMapSpec('view', exploreMapSpec()));
+    render(<MapFrame>explore</MapFrame>);
+    expect(mapColumn()).toHaveClass('touch-none');
+    expect(mapColumn()).toContainElement(document.querySelector('[data-slot="map-float-slot"]'));
+    expect(view()).not.toHaveClass('touch-none');
+  });
+
   it('keeps the one map mounted as the view changes underneath it', () => {
     act(() => useSkaterMapStore.getState().declareMapSpec('view', exploreMapSpec()));
     const { rerender } = render(<MapFrame>explore</MapFrame>);

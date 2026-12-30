@@ -23,6 +23,13 @@ const middle = (el: Element) => {
   const { left, top, width, height } = el.getBoundingClientRect();
   return { x: left + width / 2, y: top + height / 2 };
 };
+/** Marks placed by px from the pane's corner, for what a finger's room does between them. */
+const CROWD = [
+  // 30 px apart, as two hazards on one small lake are; the second is drawn over the first's room.
+  { id: 'mine', hazardType: 'pressure_ridge', lng: 150, lat: 300 },
+  { id: 'neighbor', hazardType: 'open_water', lng: 180, lat: 300 },
+].map((h) => ({ ...h, tone: 'danger' as const, provisional: false }));
+
 const LONG = 'Mascoma Lakeside Park Boat Ramp and Overflow Parking';
 
 /** Pins by where they fall in the pane, as parts of it: every corner, each edge, the middle. */
@@ -44,8 +51,13 @@ function PhoneMap({ at }: { at?: { x: number; y: number } }) {
         y: y * (pane.current?.clientHeight ?? 0),
       }),
       getContainer: () => must(pane.current),
-      on: () => undefined,
-      off: () => undefined,
+      // The screen's own resize is this map's.
+      on: (event: string, heard: () => void) => {
+        if (event === 'resize') window.addEventListener('resize', heard);
+      },
+      off: (event: string, heard: () => void) => {
+        if (event === 'resize') window.removeEventListener('resize', heard);
+      },
     }),
     [],
   );
@@ -197,6 +209,62 @@ export const PutInPlateStaysWhole: Story = {
         pin.blur();
         document.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
       }
+    }
+  },
+};
+
+const openHazard = fn();
+
+function CrowdedMap() {
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  const map = useMemo(
+    () => ({
+      project: ([x, y]: [number, number]) => ({ x, y }),
+      getContainer: () => must(pane),
+      on: () => undefined,
+      off: () => undefined,
+    }),
+    [pane],
+  );
+  return (
+    <div ref={setPane} className="relative h-dvh w-full overflow-hidden bg-raise">
+      {pane && (
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={CROWD}
+          onOpenHazard={openHazard}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Two hazards nearer than a finger is wide: a tap opens the one it's nearest, not the last drawn. */
+export const NearestMarkWins: Story = {
+  render: () => <CrowdedMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    openHazard.mockClear();
+    const mark = (id: string) => must(canvasElement.querySelector(`[data-pin="${id}"]`));
+    // Inside the neighbor's room, which is what the browser hits there.
+    const { x, y } = middle(mark('mine'));
+    await waitFor(() =>
+      expect(document.elementFromPoint(x + 8, y)?.closest('[data-pin]')).toBe(mark('neighbor')),
+    );
+    for (const [dx, id] of [
+      [0, 'mine'],
+      [8, 'mine'],
+      [22, 'neighbor'],
+      [30, 'neighbor'],
+    ] as const) {
+      await realFinger()([{ x: x + dx, y }]);
+      await waitFor(() => expect(openHazard, `${dx} px along`).toHaveBeenLastCalledWith(id));
+      await waitFor(() => expect(mark(id)).toHaveFocus());
+      openHazard.mockClear();
+      // Half a second, or the next is this one's double tap.
+      await new Promise((done) => setTimeout(done, 550));
     }
   },
 };

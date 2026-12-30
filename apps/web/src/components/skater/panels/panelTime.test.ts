@@ -8,6 +8,7 @@ import {
   dayLabel,
   daysBetween,
   expiresLabel,
+  hazardWhen,
   sinceLabel,
   skateWhen,
   whenLabel,
@@ -34,6 +35,16 @@ describe('panelTime', () => {
     expect(dayLabel(at(15, 9), now)).toBe('Yesterday');
     expect(dayLabel(at(14, 15), now)).toBe('Thursday');
     expect(dayLabel(at(4, 9), now)).toBe('Jan 4');
+  });
+
+  it('says when a hazard was seen, and when it was posted if that was a later day', () => {
+    const seen = (firstReportedAt: number, createdAt: number) =>
+      hazardWhen({ firstReportedAt, createdAt }, now);
+    expect(seen(at(14, 15), at(16, 9))).toBe('Seen Thursday, posted today');
+    expect(seen(at(4, 9), at(15, 9))).toBe('Seen Jan 4, posted yesterday');
+    // The same day, however far apart: one day is enough.
+    expect(seen(at(14, 9), at(14, 20))).toBe('Reported Thursday');
+    expect(seen(at(16, 9), at(16, 9))).toBe('Reported today');
   });
 
   it('gives a row’s corner its short age', () => {

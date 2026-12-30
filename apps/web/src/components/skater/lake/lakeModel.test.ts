@@ -175,6 +175,7 @@ describe('a hazard row', () => {
     freshness: 'fresh' as HazardFreshness,
     provisional: false,
     firstReportedAt: NOW - 2 * DAY,
+    createdAt: NOW - 2 * DAY,
     confirmCount: 2,
   };
 
@@ -184,6 +185,12 @@ describe('a hazard row', () => {
     expect(row.line).toBe('Mascoma North · reported 2 days ago · confirmed by 2 skaters');
     expect(row.caveat).toBeNull();
     expect(row.older).toBe(false);
+  });
+
+  it('one posted on a later day than it was seen says when it was seen', () => {
+    expect(hazardRowModel({ ...base, createdAt: NOW }, NOW).line).toBe(
+      'seen 2 days ago · confirmed by 2 skaters',
+    );
   });
 
   it('marks crossings, healing, disputes and unconfirmed pins', () => {

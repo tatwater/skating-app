@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { type HazardType, hazardTypeLabel } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect } from 'react';
+import { useSheet } from '@/lib/sheetStore';
 import { Checkbox } from './ui/checkbox';
 import { Label } from './ui/label';
 
@@ -72,7 +73,7 @@ export function HazardBundlePrompt({
   /** Reports the candidate set upward so the form can pre-check them (D55: pre-checked, opt-out). */
   onCandidates: (hazardIds: string[]) => void;
 }) {
-  const candidates = useQuery(
+  const offered = useQuery(
     api.hazards.listBundleCandidates,
     Number.isFinite(skateEndTime) && skateEndTime > 0
       ? {
@@ -83,7 +84,12 @@ export function HazardBundlePrompt({
       : 'skip',
   );
 
-  const candidateKey = (candidates ?? []).map((c) => c._id).join(',');
+  // One drawn from this Post already rides on it (`hazardIds`), dated inside its own window: asked
+  // about here too, it would be counted twice, and unchecking it would change nothing.
+  const carried = useSheet()?.reports.flatMap((r) => r.sheet.scalars.hazardIds) ?? [];
+  const candidates = (offered ?? []).filter((c) => !carried.includes(c._id));
+
+  const candidateKey = candidates.map((c) => c._id).join(',');
   // `candidateKey` is the stable content signature of the candidate set, so this only re-runs when
   // the actual hazards change — not on every query object identity.
   useEffect(() => {
@@ -91,10 +97,6 @@ export function HazardBundlePrompt({
   }, [candidateKey, onCandidates]);
 
   return (
-    <HazardBundlePromptView
-      candidates={candidates ?? []}
-      selectedIds={selectedIds}
-      onToggle={onToggle}
-    />
+    <HazardBundlePromptView candidates={candidates} selectedIds={selectedIds} onToggle={onToggle} />
   );
 }

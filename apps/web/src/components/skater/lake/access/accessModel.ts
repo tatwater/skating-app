@@ -212,6 +212,18 @@ export function otherParking(access: AccessData): AccessLot[] {
   return access.parking.filter((lot) => !named.has(lot.id));
 }
 
+/** The live alerts at a lot no put-in card names: the lot's row is the only place they can be read. */
+export function lotAlerts(
+  access: AccessData,
+  lot: Pick<AccessLot, 'id'>,
+  now: number,
+  ownAlertIds: ReadonlySet<string> = new Set(),
+): AccessAlertModel[] {
+  return (access.alerts ?? [])
+    .filter((alert) => alert.parkingAreaId === lot.id)
+    .map((alert) => alertModel(alert, now, ownAlertIds));
+}
+
 /** A lot on its own: its directions (always to the lot) and its line. */
 export function lotDirections(
   lot: AccessLot,

@@ -433,6 +433,22 @@ describe('postRefusals (D189 / D199 before Post)', () => {
     expect(postRefusals(located, NOW)).toEqual([]);
   });
 
+  it('a reading left without its number is named in words, not by its field', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const blank = updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'measured', where: { sector: 'N' } },
+      }),
+    }));
+    expect(postRefusals(blank, NOW)[0]?.message).toBe(
+      'One of your thickness readings has no number. Add one, say whether the ice held you, or remove the reading.',
+    );
+  });
+
   it('a week-old end time is refused with the window sentence; a future one too', () => {
     const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
     const old = updateReport(post, post.reports[0]?.id ?? '', (r) => ({

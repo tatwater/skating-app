@@ -1266,6 +1266,43 @@ A reload still asks nothing of a stored draft, which it brings back.
 
 ---
 
+### 8.12 Thirteen fixes to reporting a skate, after watching people do it
+
+A usability session on 2026-12-28 and 29 had people report skates on the web, on a laptop and on a phone. The
+founder picked thirteen of what it turned up for one PR. No schema change.
+
+**The hazards a report tells.**
+- One drawn from the report carries the day it was seen and fades from then (D515), and isn't offered to the same
+  report a second time by *You flagged hazards here*.
+- Its author can take it back from its page (D516).
+- On a phone *Post* comes up where *Done* was. For 600 ms it ignores a press, so a double tap on *Done* can't
+  publish. It is never disabled, so a keyboard or a screen reader can land on it from the start.
+- *Post* names the kind. A spot's size is its width, where it was half that. A cluster counts people, not pins.
+- Every refusal in the form is a toast (D268), where only a limit's was.
+
+**The report itself.**
+- A thickness typed as `3 1/2` is read, and said back as a number. What can't be read is said to be so at the box,
+  and *Post* goes back to it rather than dropping it (`thicknessEntry.ts` in core).
+- Changing the day moves the start with the end. The calendar, the times offered and *Post* agree on the seven
+  days, to the minute.
+- A thickness taken at a tapped point says it was at one spot, in the group email too.
+- What was found at a parking lot shows on the report, on *Getting there* and in *Edit*. It had been stored all
+  along and shown nowhere, except at a lot that serves several lakes: there it was refused, and lost, unless the
+  report's lake was the lot's first.
+- Refusals are sentences. They used to name the field.
+
+**The map.** On a phone a tap among crowded marks opens the nearest one, and a wheel, a drag or a pinch that
+begins on a mark moves the map (D517).
+
+**What the build found.** The pins a report's own answers make were dated by the posting as well, so they were
+fixed with the drawn ones. With real days on hazards, a crossing written up on the fourth day would have gone up
+already expired; *Post* now says so.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Only a real phone can prove:** a pinch with both fingers on marks, a double tap on a put-in, a long press beside
+a mark, and a double tap on *Done* while drawing a line.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

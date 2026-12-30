@@ -638,12 +638,15 @@ export function DerivedPutInCard({
 export function ParkingRow({
   name,
   line,
+  alerts,
   directions,
   onDirections,
   container,
 }: {
   name: string;
   line: string;
+  /** The live alerts, already connected. */
+  alerts?: ReactNode;
   directions: PutInCardModel['directions'];
   onDirections: () => void;
 } & Container) {
@@ -654,6 +657,7 @@ export function ParkingRow({
     >
       <span className="text-row font-medium text-fg">{name}</span>
       <span className="text-assist text-fg2">{line}</span>
+      {alerts}
       <DirectionsLink directions={directions} onOpen={onDirections} container={container} />
     </li>
   );

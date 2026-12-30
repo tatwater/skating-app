@@ -21,7 +21,7 @@ import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
 import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
-import { toastLimitRefusal } from '../../../lib/limitToast';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
@@ -36,6 +36,7 @@ import {
   clearType,
   flipShore,
   hasWork,
+  isCrossingTooOld,
   isOffLake,
   resize,
   shapeOnLake,
@@ -79,6 +80,11 @@ export interface HazardFlowProps {
    * must not close whatever it has opened since.
    */
   onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
+  /**
+   * When the hazard was seen, for one drawn while writing a report: the report's own end time. The
+   * hazard is dated and fades from then. Absent, it was seen now.
+   */
+  seenAt?: number;
   /** A portal container for the tooltips (the host sheet's, or a story's themed quad). */
   container?: HTMLElement | null;
 }
@@ -91,6 +97,14 @@ function messageOf(error: unknown, fallback: string, serverTrouble = SERVER_TROU
     return typeof data === 'string' ? data : (data.message ?? fallback);
   }
   return fallback;
+}
+
+/**
+ * Whatever the server said no to is a toast in its own words (D268). A failure inside it keeps the
+ * hazard's fuller words on the form, and one that never reached it says to check the connection.
+ */
+function refusedInToast(error: unknown): boolean {
+  return !serverFailureIn(error) && toastServerRefusal(error);
 }
 
 /** The body's polygon, narrowed to the two shapes a lake is stored as. */
@@ -132,6 +146,7 @@ export function HazardFlow({
   instrument,
   onClose,
   onDone,
+  seenAt,
   container,
 }: HazardFlowProps) {
   const { capture } = useAnalytics();
@@ -269,6 +284,7 @@ export function HazardFlow({
         ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
         ...(current.note.trim() ? { description: current.note.trim() } : {}),
         ...(photoIds.length > 0 ? { photoIds } : {}),
+        ...(seenAt !== undefined ? { seenAt } : {}),
         ...(dismissed ? { dismissedDuplicateOf: dismissed as Id<'hazards'> } : {}),
       });
       // The type, the primitive and how many photos — never the note, never the geometry (D240).
@@ -281,8 +297,8 @@ export function HazardFlow({
       if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
       finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
     } catch (e) {
-      // Any limit's refusal is a toast in its own words (D268); the draft stays as it is.
-      if (toastLimitRefusal(e)) return;
+      // The draft stays as it is.
+      if (refusedInToast(e)) return;
       setError(
         messageOf(
           e,
@@ -350,12 +366,14 @@ export function HazardFlow({
         hazardId: hazardId as Id<'hazards'>,
         verdict: 'still_there',
         via: 'duplicate_nudge',
+        ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       });
       capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });
       finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
     } catch (e) {
       setNudge(null);
       apply((d) => ({ ...d, nearbyHazardId: null, step: stepOf({ ...d, nearbyHazardId: null }) }));
+      if (refusedInToast(e)) return;
       setError(messageOf(e, 'Couldn’t confirm that one. File yours instead if you prefer.'));
     } finally {
       setSubmitting(false);
@@ -389,6 +407,7 @@ export function HazardFlow({
       <HazardFlowView
         draft={draft}
         offLake={isOffLake(draft, polygon)}
+        crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
         photos={photos}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,

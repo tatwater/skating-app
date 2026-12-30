@@ -33,8 +33,9 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayLabel } from './panelTime';
+import { dayLabel, hazardWhen } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
+import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -81,6 +82,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const confirm = useMutation(api.hazardConfirmations.confirm);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // Taken back here, it's off the map before the server's answer is in and this page has closed.
+  const [takingBack, setTakingBack] = useState(false);
 
   const bodyId = body?.available ? body.body._id : hazard?.waterBodyId;
   // A pin that isn't on the lake it's filed under frames itself, not the lake (`strayHazardFit`) —
@@ -145,7 +148,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     label: 'Hazard',
   };
 
-  if (hazard === undefined) {
+  if (hazard === undefined || (hazard === null && takingBack)) {
     return (
       <InsetCard {...common} backTo={null}>
         <PanelLoading />
@@ -188,7 +191,9 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     );
   }
   if (hazard.expired) notes.push(expiredCrossingNote());
-  if (cluster && cluster.length > 1) notes.push(consensusSummary(cluster.length));
+  if (cluster && cluster.length > 1) {
+    notes.push(consensusSummary(hazard.clusterReporterCount ?? cluster.length, cluster.length));
+  }
   if (hazard.promotedFeatureType !== undefined) notes.push(ALSO_A_KNOWN_FEATURE);
   if (hazard.freshness !== 'fresh') notes.push(stalenessCaveat(hazard.type));
   // A disputed crossing outranks a healing note: it's the stronger claim (D64).
@@ -240,7 +245,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             ...(reporter.deleted ? { deleted: true as const } : {}),
           },
     byline: [
-      `Reported ${dayLabel(hazard.firstReportedAt, now)}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
+      `${hazardWhen(hazard, now)}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
       confirmed ?? 'nobody else has confirmed it yet',
     ].join(' · '),
     notes,
@@ -303,6 +308,17 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             />
           )
         }
+        {...(isOwn && !leaving
+          ? {
+              takeBack: (
+                <TakeBackHazard
+                  hazardId={hazard._id}
+                  onSending={setTakingBack}
+                  onTakenBack={close}
+                />
+              ),
+            }
+          : {})}
         moderator={me ? <HazardModeratorControls hazardId={hazardId} /> : undefined}
       />
     </InsetCard>

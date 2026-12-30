@@ -41,6 +41,26 @@ export function dayLabel(ms: number, now: number): string {
   return dateLabel(ms, now);
 }
 
+/** The day inside a sentence: "today", "yesterday", "Thursday", "Jan 4". */
+export function dayInSentence(ms: number, now: number): string {
+  const day = dayLabel(ms, now);
+  return day === 'Today' || day === 'Yesterday' ? day.toLowerCase() : day;
+}
+
+/**
+ * When a hazard was seen, and when it was posted if that was a later day: a crack from Thursday's
+ * skate written up on Saturday says both.
+ */
+export function hazardWhen(
+  { firstReportedAt, createdAt }: { firstReportedAt: number; createdAt: number },
+  now: number,
+): string {
+  const seen = dayInSentence(firstReportedAt, now);
+  return daysBetween(firstReportedAt, createdAt) > 0
+    ? `Seen ${seen}, posted ${dayInSentence(createdAt, now)}`
+    : `Reported ${seen}`;
+}
+
 /**
  * The short form a row's corner carries: "just now", "25 min", "3 h", "Thu", "Jan 4".
  *

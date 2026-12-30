@@ -7,14 +7,18 @@
  * a day is live when it overlaps that interval, which is what `dayIsLive` asks; the property test
  * holds the drawn rows to the predicate at every `now` and zone.
  *
- * Picking a day keeps the end time's clock and moves its date (`endOnDay`), clamped into the window,
- * so "Thursday, about when I got off" is one click; the ladder's chips move with it (`ladderOnDay`).
+ * Picking a day keeps the end time's clock and moves its date (`endOnDay`), and the start's with it
+ * (`startWithEnd`), so "Thursday, about when I got off" is one click; the ladder's chips move with it
+ * (`ladderOnDay`). The oldest day is only partly inside the week, so it offers the times on it that
+ * are, and `earliestEndOn` says from when.
  */
 
 import {
   type EndTimeChip,
   FRESHNESS_WINDOW_MS,
+  floorToLocalHalfHour,
   freshnessRefusal,
+  instantForClockAtOrBefore,
   WHEN_CHIP_COUNT,
   zonedInstantOnDayOf,
   zonedMinuteOfDay,
@@ -53,11 +57,15 @@ function weekday(ms: number, timeZone: string): number {
   return new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
 }
 
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
 /** Is any end time on `[startMs, endMs)` inside the D199 window at `now`? */
 export function dayIsLive(startMs: number, endMs: number, nowMs: number): boolean {
   if (startMs > nowMs) return false;
-  // The day's latest instant that is not in the future — the one most likely to pass.
-  const latest = Math.min(endMs - 1, nowMs);
+  // The day's latest time that is not in the future, the one most likely to pass. Its last minute and
+  // not its last instant: an end time is a whole minute, so past 11:59 there is none left to give.
+  const latest = Math.min(endMs - MINUTE_MS, nowMs);
   return freshnessRefusal(latest, nowMs) === null;
 }
 
@@ -108,24 +116,54 @@ function dayDelta(fromMs: number, toMs: number, timeZone: string): number {
   );
 }
 
-const MINUTE_MS = 60_000;
+const HALF_HOUR_MS = 30 * MINUTE_MS;
 
 /**
- * Clamp an instant into the window an end time can post with (D199), on the row's minute grain:
- * the window's raw edges carry `now`'s seconds, and an end that kept them would sit exactly on
- * the freshness edge — "too_old" by the time the Post lands. The old edge rounds up (still
- * inside), the new edge down (never in the future), so a clamped end is a whole minute that
- * still posts.
+ * How far inside the week a time the sheet fills in or offers stays. One on the very edge would be too
+ * old by the time the rest was filled in; one the author gives is theirs, up to the last minute.
  */
-export function clampToWindow(ms: number, nowMs: number): number {
-  const oldEdge = Math.ceil((nowMs - FRESHNESS_WINDOW_MS) / MINUTE_MS) * MINUTE_MS;
-  const newEdge = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
-  return Math.min(Math.max(ms, oldEdge), newEdge);
+export const EDGE_GRACE_MS = 15 * MINUTE_MS;
+
+/** The last whole minute of the day starting at `dayStartMs`. */
+const lastMinuteOf = (dayStartMs: number, timeZone: string) =>
+  zonedInstantOnDayOf(dayStartMs, 0, timeZone, 1) - MINUTE_MS;
+
+/** `now`'s whole minute: the latest an end time can be, and never carrying `now`'s seconds. */
+export const latestEnd = (nowMs: number): number => Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
+
+/**
+ * The earliest whole minute on a day that can still post, when the week runs out part way through it;
+ * `null` on every other day.
+ */
+export function earliestEndOn(dayStartMs: number, nowMs: number, timeZone: string): number | null {
+  const edge = Math.ceil((nowMs - FRESHNESS_WINDOW_MS) / MINUTE_MS) * MINUTE_MS;
+  return edge > dayStartMs && edge <= lastMinuteOf(dayStartMs, timeZone) ? edge : null;
 }
 
 /**
- * The end time moved to `dayStartMs`'s date at the same local clock reading, clamped into the
- * window — so picking yesterday keeps "11:30 AM" and picking today never lands after now.
+ * The first times to offer on the day the week runs out on, earliest first: its half hours from a
+ * little inside the edge (`EDGE_GRACE_MS`), or, late in the evening with no half hour left, the one
+ * minute there is.
+ */
+function firstTimesOn(
+  dayStartMs: number,
+  edgeMs: number,
+  timeZone: string,
+  count: number,
+): number[] {
+  const last = lastMinuteOf(dayStartMs, timeZone);
+  const from = Math.min(edgeMs + EDGE_GRACE_MS, last);
+  let at = floorToLocalHalfHour(from, timeZone);
+  if (at < from) at += HALF_HOUR_MS;
+  const times: number[] = [];
+  for (; at <= last && times.length < count; at += HALF_HOUR_MS) times.push(at);
+  return times.length > 0 ? times : [from];
+}
+
+/**
+ * The end time moved to `dayStartMs`'s date at the same local clock reading — so picking yesterday
+ * keeps "11:30 AM". Picking today never lands after now, and on the oldest day a reading the week has
+ * already passed gives way to the first one offered there.
  */
 export function endOnDay(
   endMs: number,
@@ -133,13 +171,43 @@ export function endOnDay(
   nowMs: number,
   timeZone: string,
 ): number {
-  const minute = zonedMinuteOfDay(endMs, timeZone);
-  return clampToWindow(zonedInstantOnDayOf(dayStartMs, minute, timeZone), nowMs);
+  const moved = zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(endMs, timeZone), timeZone);
+  const edge = earliestEndOn(dayStartMs, nowMs, timeZone);
+  if (edge !== null && moved < edge + EDGE_GRACE_MS)
+    return firstTimesOn(dayStartMs, edge, timeZone, 1)[0] as number;
+  return Math.min(moved, latestEnd(nowMs));
 }
 
 /**
- * The ladder's chips moved to another day: the same clock readings on that date, keeping only those
- * still inside the window. On the open day it is the ladder itself.
+ * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
+ * along: the same clock reading, last night's for a skate that ran past midnight. Where the end could
+ * not keep its own reading (the oldest day, or today before that time), the skate keeps its length
+ * instead. An end moved within its day leaves the start where the author put it.
+ */
+export function startWithEnd(
+  startMs: number,
+  fromEndMs: number | undefined,
+  toEndMs: number,
+  timeZone: string,
+): number {
+  const before = (fromEndMs ?? toEndMs) - startMs;
+  const aSkate = before > 0 && before < DAY_MS;
+  if (fromEndMs === undefined) {
+    if (aSkate || dayStartOf(startMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+  } else {
+    if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+    const keptClock = zonedMinuteOfDay(fromEndMs, timeZone) === zonedMinuteOfDay(toEndMs, timeZone);
+    if (!keptClock && aSkate) return toEndMs - before;
+  }
+  // Strictly before: a skate of no minutes is none.
+  const clock = zonedMinuteOfDay(startMs, timeZone);
+  return instantForClockAtOrBefore(toEndMs - MINUTE_MS, clock, timeZone);
+}
+
+/**
+ * The ladder's chips moved to another day: the same clock readings on that date. On the open day it is
+ * the ladder itself; on the oldest day, where the week has passed some of those readings, it is as
+ * many of the first half hours still inside it, so there is always one to tap.
  */
 export function ladderOnDay(
   chips: readonly EndTimeChip[],
@@ -150,11 +218,15 @@ export function ladderOnDay(
   const first = chips[0];
   if (first === undefined) return [];
   if (dayDelta(first.ms, dayStartMs, timeZone) === 0) return [...chips];
-  return chips
-    .map((chip) => ({
-      ms: zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(chip.ms, timeZone), timeZone),
-      precision: 'half_hour' as const,
-      pinned: false,
-    }))
-    .filter((chip) => chip.ms <= nowMs && freshnessRefusal(chip.ms, nowMs) === null);
+  const moved = chips.map((chip) =>
+    zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(chip.ms, timeZone), timeZone),
+  );
+  const edge = earliestEndOn(dayStartMs, nowMs, timeZone);
+  const times =
+    edge !== null && moved.some((ms) => ms < edge + EDGE_GRACE_MS)
+      ? firstTimesOn(dayStartMs, edge, timeZone, chips.length).reverse()
+      : moved;
+  return times
+    .filter((ms) => ms <= nowMs && freshnessRefusal(ms, nowMs) === null)
+    .map((ms) => ({ ms, precision: 'half_hour' as const, pinned: false }));
 }

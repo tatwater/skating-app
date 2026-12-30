@@ -24,6 +24,7 @@ import {
 import { RatingsRowView } from './RatingsRow';
 import { ReportPanelView } from './ReportPanelView';
 import { StoryRouter } from './storyRouter';
+import { TakeBackHazardView } from './TakeBackHazard';
 import { WeatherSinceView } from './WeatherSince';
 
 /**
@@ -118,6 +119,42 @@ export const Hazard: Story = {
       );
       const badge = within(card).getByText('Recently reported');
       await expect(getComputedStyle(badge).borderRadius).toBe('0px');
+    }
+  },
+};
+
+/**
+ * The author's own, written up two days after it was seen: its line says both days, and the way to
+ * take it back stands where "Nothing here — never was" would be.
+ */
+export const HazardYours: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="80rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={thumbs(0)}>
+          <HazardPanelView
+            data={{
+              ...HAZARD_LEAD,
+              byline:
+                'Seen Thursday, posted today by Sarah Berman · nobody else has confirmed it yet',
+            }}
+            onVerdict={() => {}}
+            takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
+          />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      const verdicts = within(card).getByRole('group', { name: 'Seen this recently?' });
+      await expect(within(verdicts).getAllByRole('button')).toHaveLength(3);
+      await expect(within(card).queryByRole('button', { name: /never was/ })).toBeNull();
+      await expect(
+        within(card).getByRole('button', { name: 'Take this hazard back' }),
+      ).toBeVisible();
     }
   },
 };

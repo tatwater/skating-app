@@ -49,6 +49,7 @@ import {
   IDEMPOTENCY_KEY_MAX_CHARS,
   isMinor,
   RETRACT_REFUSALS,
+  resolvePutInName,
   seasonEndMs,
   seasonOf,
   tooLongMessage,
@@ -81,6 +82,8 @@ import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseC
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
+import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
+import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
 import { syncWithdrawal } from './lib/withdrawals';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
@@ -221,7 +224,12 @@ export const create = mutation({
         )
         .first();
       if (!link) throw new ConvexError('This parking area is not associated with any water body');
-      waterBodyId = link.waterBodyId;
+      // One from a report is filed against the report's lake when the lot serves it: the first lake is
+      // often another one, and refusing over that lost what the skater found at a shared lot.
+      waterBodyId =
+        report && (await lotServesBody(ctx, args.parkingAreaId, report.waterBodyId))
+          ? report.waterBodyId
+          : link.waterBodyId;
     }
 
     if (report && report.waterBodyId !== waterBodyId) {
@@ -1014,6 +1022,67 @@ export const listForBody = query({
     return loadLiveAlertsForBody(ctx, waterBodyId);
   },
 });
+
+/** What one report's author found getting on: `accessAlerts.forReport`. */
+export interface ReportAccessView {
+  /** Each launch or lot, in the order it was filed, with what was found there. */
+  places: { name: string; reasons: string[] }[];
+  /** The author's own lines, each once: one line goes with every condition of a report. */
+  notes: string[];
+}
+
+/** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
+const MAX_ALERTS_PER_REPORT = 32;
+
+/**
+ * What a report says about getting on the ice there: the conditions its author picked for the launch
+ * or the lot (D197). They live on as alerts, voted on and expired under Getting there; here they are
+ * part of what one person saw on one day, so an expired one, or one since cleared, still reads. A
+ * retracted one was withdrawn and doesn't.
+ *
+ * Kept from everyone but the author and staff when the report withholds its put-in: a lot's name says
+ * where it is as plainly as the pin does. `null` when there is nothing to say, or nothing to say it of.
+ */
+export const forReport = query({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<ReportAccessView | null> => {
+    if (await signedOut(ctx)) return null;
+    const report = await getViewableReport(ctx, reportId);
+    if (report === null) return null;
+    if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
+      return null;
+    const alerts = (
+      await ctx.db
+        .query('accessAlerts')
+        .withIndex('by_report', (q) => q.eq('reportId', reportId))
+        .take(MAX_ALERTS_PER_REPORT)
+    ).filter((alert) => alert.status !== 'retracted');
+    if (alerts.length === 0) return null;
+    const places = new Map<string, { name: string; reasons: string[] }>();
+    for (const alert of alerts) {
+      const id = alert.parkingAreaId ?? alert.putInId ?? '';
+      const place = places.get(id) ?? { name: await alertPlaceName(ctx, alert), reasons: [] };
+      if (!place.reasons.includes(alert.reason)) place.reasons.push(alert.reason);
+      places.set(id, place);
+    }
+    return {
+      places: [...places.values()],
+      notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
+    };
+  },
+});
+
+/** The launch or lot by name, or by what it is when it has none or a moderator has hidden it. */
+async function alertPlaceName(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<string> {
+  if (alert.parkingAreaId !== undefined) {
+    const lot = await ctx.db.get(alert.parkingAreaId);
+    return (lot?.status === 'visible' && lot.name?.trim()) || 'The parking lot';
+  }
+  const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
+  if (putIn?.status !== 'visible') return 'The launch';
+  const body = await ctx.db.get(putIn.waterBodyId);
+  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint) ?? 'The launch';
+}
 
 /**
  * How many of one person's alerts `myAlertIdsForBody` reads per live status — far past anyone's.

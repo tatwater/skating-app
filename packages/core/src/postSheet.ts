@@ -39,6 +39,7 @@ import {
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
+  reportErrorWords,
   validateReportInput,
 } from './report';
 import { formCreateRefusal } from './reportForm';
@@ -457,7 +458,7 @@ export interface ReportRefusal {
 }
 
 /**
- * Why this sheet cannot post yet, per Report: the validator's errors, then the create-only rules
+ * Why this sheet cannot post yet, per Report: the validator's errors in plain words, then the create-only rules
  * (D189's set, D199's window) in the words `posts.create` would refuse with. Empty ⇒ may post.
  * Never asked on an edit (D189 amendment) — the edit door validates only.
  */
@@ -492,7 +493,7 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         reportId: r.id,
         bodyName,
         gaps: [],
-        message: validation.errors.map((e) => `${e.field}: ${e.message}`).join('; '),
+        message: reportErrorWords(validation.errors),
       });
       continue;
     }

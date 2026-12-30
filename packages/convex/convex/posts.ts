@@ -23,6 +23,7 @@ import {
   isBrowsableSeason,
   isMinor,
   type PostCardData,
+  reportErrorWords,
   SIGHTINGS,
   seasonEndMs,
   seasonOf,
@@ -157,6 +158,8 @@ export const fileSightingPins = mutation({
   args: {
     waterBodyId: v.id('waterBodies'),
     idempotencyKey: v.string(),
+    /** When they got off the ice, which dates the pins; an app that predates it sends none. */
+    skateEndTime: v.optional(v.number()),
     observedFrom: reportContent.observedFrom,
     sightings: v.array(chipInput(SIGHTINGS)),
     coveredBy: v.optional(v.array(v.id('hazards'))),
@@ -168,7 +171,9 @@ export const fileSightingPins = mutation({
     const result = validateReportInput(
       {
         waterBodyId: args.waterBodyId,
-        skateEndTime: now,
+        // Refused in the future and never for its age: what they saw goes on the map, dated and faded, even
+        // where the Post it came with is a day too late.
+        skateEndTime: args.skateEndTime ?? now,
         ...(args.observedFrom !== undefined ? { observedFrom: args.observedFrom } : {}),
         sightings: args.sightings,
       },
@@ -177,6 +182,7 @@ export const fileSightingPins = mutation({
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
+        message: reportErrorWords(result.errors),
         errors: result.errors.map((e) => `${e.field}: ${e.message}`),
       });
     }
@@ -230,6 +236,7 @@ export const fileSightingPins = mutation({
       drawn,
       authorId: profile._id,
       now,
+      ...(args.skateEndTime !== undefined ? { seenAt: args.skateEndTime } : {}),
       budget: HAZARD_MAX_PER_REPORT - coveredBy.length - filedBefore,
       // The lake is held: it wakes once, and its card is recomputed once, below.
       inPost: true,

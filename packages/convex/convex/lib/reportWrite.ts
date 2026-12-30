@@ -43,6 +43,7 @@ import {
   putInOnShore,
   REPORT_MAX_CHIPS_PER_FIELD,
   type ReportInput,
+  reportErrorWords,
   reportPhotosRefusal,
   reportsAgree,
   SIGHTINGS,
@@ -232,6 +233,7 @@ export async function assertPutInOfBody(
   if (putIn?.status !== 'visible' || putIn.waterBodyId !== waterBodyId) {
     throw new ConvexError({
       code: 'invalid_report',
+      message: 'The launch you picked isn’t listed for this lake any more. Pick another one.',
       errors: ['putInId: is not a put-in of this water body'],
     });
   }
@@ -267,6 +269,7 @@ export function assertLocatedSubAreas(
   if (unknown.length > 0) {
     throw new ConvexError({
       code: 'invalid_report',
+      message: 'A bay you picked isn’t listed for this lake any more. Pick where it was again.',
       errors: unknown.map((id) => `where.subAreaId: ${id} is not a bay of this water body`),
     });
   }
@@ -525,6 +528,7 @@ export async function createReportRow(
   if (!result.ok) {
     throw new ConvexError({
       code: 'invalid_report',
+      message: reportErrorWords(result.errors),
       errors: result.errors.map((e) => `${e.field}: ${e.message}`),
     });
   }
@@ -678,6 +682,8 @@ export async function createReportRow(
       {
         ...hazard,
         waterBodyId: body._id,
+        // Seen that day, whenever the Report is written.
+        seenAt: n.skateEndTime,
         ...(marked !== undefined && wentThroughAt !== undefined ? { wentThroughAt } : {}),
       },
       profile._id,
@@ -719,6 +725,7 @@ export async function createReportRow(
           authorId: profile._id,
           reportId,
           now,
+          seenAt: n.skateEndTime,
           budget: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0) - attachHazardIds.length,
           inPost: true,
           // A pin this Report's sighting already has — filed on its own when an earlier send failed

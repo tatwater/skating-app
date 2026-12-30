@@ -991,7 +991,7 @@ export function HazardCapture() {
               {banding
                 ? `about ${shoreHalfWidth} m out from shore — warns to ${shoreHalfWidth + HAZARD_DEFAULT_BUFFER_M[hazardDraftType]} m`
                 : hazardDraft.geometryKind === 'point_radius'
-                  ? `about ${hazardDraft.radiusMeters} m across`
+                  ? `about ${hazardDraft.radiusMeters * 2} m across`
                   : hazardDraft.geometryKind === 'line'
                     ? `about ${hazardDraft.bufferMeters} m either side`
                     : `about ${hazardDraft.bufferMeters} m of give around the edge`}

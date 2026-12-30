@@ -71,6 +71,7 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'bounties.ts#listForBody': 'gated',
   'bounties.ts#listOpen': 'gated',
   'accidents.ts#strip': 'gated',
+  'accessAlerts.ts#forReport': 'gated',
 
   'hazards.ts#get': unnamedHazard,
   'hazards.ts#listClusterMembers': unnamedHazard,

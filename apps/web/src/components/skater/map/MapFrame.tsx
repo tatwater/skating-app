@@ -58,7 +58,8 @@ export function MapFrame({ children }: { children: ReactNode }) {
           data-slot="map-frame-map"
           {...(cover > 0 ? { style: { '--map-cover': `${cover}px` } as CSSProperties } : {})}
           className={cn(
-            'relative h-full min-h-0 min-w-0',
+            // No pinch that begins over the map is the page's: magnified, it can't be pinched back.
+            'relative h-full min-h-0 min-w-0 touch-none',
             cover > 0 ? COVERED_FOOT_ROOM : MAP_FOOT_ROOM,
             // Phone (row 9): the map fills the page area under the view; hidden when not shown.
             shown ? 'max-md:absolute max-md:inset-0' : 'max-md:hidden',

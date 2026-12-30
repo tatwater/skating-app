@@ -123,6 +123,7 @@ export const REPORT_ACCIDENT: ReportPanelData = {
   conditions: REPORT_PAT.conditions.map((row) =>
     row.label === 'Put in at' ? { ...row, value: 'Example Pond landing' } : row,
   ),
+  access: null,
   siblings: [],
 } as ReportPanelData;
 

@@ -1,8 +1,18 @@
-import { bundledHazardIds, toggleBundleOptOut } from '@skating/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { bundledHazardIds, openPostSheet, toggleBundleOptOut } from '@skating/core';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
-import { type BundleCandidate, HazardBundlePromptView } from './HazardBundlePrompt';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setSheet } from '@/lib/sheetStore';
+import { convexReact, fakes } from './skater/testMocks';
+
+vi.mock('convex/react', () => convexReact);
+
+import {
+  type BundleCandidate,
+  HazardBundlePrompt,
+  HazardBundlePromptView,
+} from './HazardBundlePrompt';
+import { carryHazard } from './skater/sheet/StackedHazard';
 
 const CANDIDATES: BundleCandidate[] = [
   { _id: 'h1', type: 'open_water', firstReportedAt: 1 },
@@ -72,5 +82,32 @@ describe('HazardBundlePromptView', () => {
       <HazardBundlePromptView candidates={[]} selectedIds={[]} onToggle={() => {}} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('HazardBundlePrompt', () => {
+  afterEach(() => act(() => setSheet(null)));
+
+  // A hazard drawn from the report is dated by it, so the server lists it with the rest.
+  it('leaves out one drawn from this report, which already carries it', () => {
+    let id = 0;
+    const post = openPostSheet('body', { waterBodyId: 'mascoma' }, Date.now(), () => `id${id++}`);
+    setSheet(post);
+    fakes.queries.set('hazards:listBundleCandidates', CANDIDATES);
+    const onCandidates = vi.fn();
+    render(
+      <HazardBundlePrompt
+        waterBodyId="mascoma"
+        skateEndTime={1_000}
+        selectedIds={['h1', 'h2']}
+        onToggle={() => {}}
+        onCandidates={onCandidates}
+      />,
+    );
+    expect(onCandidates).toHaveBeenLastCalledWith(['h1', 'h2']);
+    act(() => carryHazard(post.reports[0]?.id ?? '', 'h1'));
+    expect(onCandidates).toHaveBeenLastCalledWith(['h2']);
+    expect(screen.getByText('You flagged 1 hazard here')).toBeInTheDocument();
+    expect(screen.queryByText('Open water / lead')).toBeNull();
   });
 });

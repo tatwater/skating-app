@@ -13,9 +13,10 @@ import {
   ParkingRow,
   PutInCard,
 } from './access/AccessViews';
-import { ACCESS_NOW, MASCOMA_ACCESS } from './access/accessFixtures';
+import { ACCESS_NOW, ICY_CHURCH_LOT, MASCOMA_ACCESS } from './access/accessFixtures';
 import {
   derivedPutIns,
+  lotAlerts,
   lotDirections,
   lotLine,
   otherParking,
@@ -295,6 +296,21 @@ function AccessBody({ container, mode }: { container: HTMLElement | null; mode: 
               key={lot.id}
               name={lot.name ?? 'Parking lot'}
               line={lotLine(lot)}
+              // What a skater reported at a lot with no launch has its row and nowhere else.
+              alerts={lotAlerts(
+                { ...MASCOMA_ACCESS, alerts: [ICY_CHURCH_LOT] },
+                lot,
+                ACCESS_NOW,
+              ).map((alert) => (
+                <AccessAlertBox
+                  key={alert.id}
+                  alert={alert}
+                  busy={false}
+                  error={null}
+                  onVote={() => {}}
+                  onRetract={null}
+                />
+              ))}
               directions={lotDirections(lot, 'web')}
               onDirections={opened}
               container={container}

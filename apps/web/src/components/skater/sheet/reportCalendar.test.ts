@@ -11,12 +11,15 @@ import { BOARD_NOW_NH } from '@/test/boardNow';
 import {
   calendarCaption,
   calendarDays,
-  clampToWindow,
   dayIsLive,
   dayStartOf,
+  EDGE_GRACE_MS,
+  earliestEndOn,
   endOnDay,
   ladderOnDay,
+  latestEnd,
   offeredEndChips,
+  startWithEnd,
 } from './reportCalendar';
 
 const ZONES = [
@@ -29,6 +32,7 @@ const ZONES = [
   'America/Phoenix',
 ];
 const HOUR = 3600_000;
+const MINUTE = 60_000;
 // Saturday 16 January 2027, 11:52 AM in New Hampshire — the boards' "today".
 const BOARD_NOW = BOARD_NOW_NH;
 const NH = 'America/New_York';
@@ -86,7 +90,7 @@ function expectWholeDays(now: number, zone: string) {
   expect(now).toBeGreaterThanOrEqual((days[today] as { startMs: number }).startMs);
   expect(now).toBeLessThan((days[today] as { endMs: number }).endMs);
   for (const day of days) {
-    expect(day.live).toBe(day.startMs <= now && day.endMs - 1 >= now - FRESHNESS_WINDOW_MS);
+    expect(day.live).toBe(day.startMs <= now && day.endMs - MINUTE >= now - FRESHNESS_WINDOW_MS);
   }
 }
 
@@ -134,13 +138,14 @@ describe('calendarDays — the server rule, at every now (D199)', () => {
         fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { minLength: 8, maxLength: 8 }),
         (now, zone, fractions) => {
           for (const day of calendarDays(now, zone)) {
-            // The accepted end times are one interval: [now − 7 days, now].
-            const overlaps = day.startMs <= now && day.endMs - 1 >= now - FRESHNESS_WINDOW_MS;
+            // The accepted end times are one interval, [now − 7 days, now], in whole minutes.
+            const overlaps = day.startMs <= now && day.endMs - MINUTE >= now - FRESHNESS_WINDOW_MS;
             expect(day.live).toBe(overlaps);
+            const minutes = (day.endMs - day.startMs) / MINUTE;
             const samples = [
               day.startMs,
-              day.endMs - 1,
-              ...fractions.map((f) => day.startMs + Math.floor(f * (day.endMs - day.startMs - 1))),
+              day.endMs - MINUTE,
+              ...fractions.map((f) => day.startMs + Math.floor(f * (minutes - 1)) * MINUTE),
             ].filter((ms) => ms <= now);
             const anyAccepted = samples.some((ms) => freshnessRefusal(ms, now) === null);
             // A sample the server accepts is on a live day, always.
@@ -162,28 +167,20 @@ describe('moving the end time to another day', () => {
     expect(dayIsLive(BOARD_NOW + HOUR, BOARD_NOW + 2 * HOUR, BOARD_NOW)).toBe(false);
   });
 
-  it('keeps the clock and moves the date, inside the window', () => {
+  it('keeps the clock and moves the date', () => {
     const end = Date.UTC(2027, 0, 16, 16, 30); // 11:30 AM
     const thursday = dayStartOf(Date.UTC(2027, 0, 14, 15), NH);
     expect(endOnDay(end, thursday, BOARD_NOW, NH)).toBe(Date.UTC(2027, 0, 14, 16, 30));
-    // A week ago Saturday, at 11:30 AM, is before the window opens (11:52): clamped to its edge.
-    const lastSaturday = dayStartOf(Date.UTC(2027, 0, 9, 15), NH);
-    expect(endOnDay(end, lastSaturday, BOARD_NOW, NH)).toBe(BOARD_NOW - FRESHNESS_WINDOW_MS);
-    expect(clampToWindow(BOARD_NOW + HOUR, BOARD_NOW)).toBe(BOARD_NOW);
   });
 
-  it('clamps on the minute grain when now carries seconds — a clamped end stays off them', () => {
-    const now = BOARD_NOW + 31_000; // 11:52:31 — the window's raw edges would carry the :31
-    // Below the window: up to the next whole minute inside it, so it still posts.
-    const early = clampToWindow(BOARD_NOW - 8 * 24 * HOUR, now);
-    expect(early).toBe(now - FRESHNESS_WINDOW_MS + 29_000);
-    expect(early % 60_000).toBe(0);
-    expect(freshnessRefusal(early, now)).toBeNull();
-    // In the future: down to now's whole minute, never past it.
-    expect(clampToWindow(now + HOUR, now)).toBe(BOARD_NOW);
+  it('never lands after now, nor on now’s seconds', () => {
+    const now = BOARD_NOW + 31_000;
+    const eveningBefore = Date.UTC(2027, 0, 15, 23); // 6 PM Friday
+    expect(endOnDay(eveningBefore, dayStartOf(now, NH), now, NH)).toBe(BOARD_NOW);
+    expect(latestEnd(now)).toBe(BOARD_NOW);
   });
 
-  it('moves the ladder with it, dropping what falls out of the window', () => {
+  it('moves the ladder with it, and always has a time to offer on the oldest day', () => {
     const row = endTimeRow({ openedAtMs: BOARD_NOW, nowMs: BOARD_NOW, timeZone: NH, sun: null });
     const today = dayStartOf(BOARD_NOW, NH);
     expect(ladderOnDay(row.chips, today, BOARD_NOW, NH)).toEqual(row.chips);
@@ -193,8 +190,12 @@ describe('moving the end time to another day', () => {
     expect(moved.every((c) => !c.pinned && c.precision === 'half_hour')).toBe(true);
     expect(moved[1]?.ms).toBe((row.chips[1]?.ms ?? 0) - 2 * 24 * HOUR);
     const lastSaturday = dayStartOf(Date.UTC(2027, 0, 9, 15), NH);
-    expect(ladderOnDay(row.chips, lastSaturday, BOARD_NOW, NH)).toEqual([
-      expect.objectContaining({ ms: BOARD_NOW - 7 * 24 * HOUR }),
+    // Open since 11:52: the first half hours with some room to finish the report in.
+    const oldest = ladderOnDay(row.chips.slice(0, 3), lastSaturday, BOARD_NOW, NH);
+    expect(oldest.map((c) => c.ms)).toEqual([
+      Date.UTC(2027, 0, 9, 18, 30),
+      Date.UTC(2027, 0, 9, 18),
+      Date.UTC(2027, 0, 9, 17, 30),
     ]);
     expect(ladderOnDay([], today, BOARD_NOW, NH)).toEqual([]);
   });
@@ -212,6 +213,149 @@ describe('moving the end time to another day', () => {
             expect(chip.ms).toBeLessThanOrEqual(now);
             expect(freshnessRefusal(chip.ms, now)).toBeNull();
           }
+        },
+      ),
+    );
+  });
+});
+
+describe('the oldest day, only part of it inside the week (D199)', () => {
+  const nowArb = fc
+    .integer({ min: Date.UTC(2025, 0, 1), max: Date.UTC(2029, 0, 1) })
+    // Both edges of a day get their share: the last minutes and the first.
+    .chain((ms) =>
+      fc.constantFrom(...ZONES).chain((zone) => {
+        const midnight = dayStartOf(ms, zone);
+        return fc
+          .oneof(
+            fc.constant(ms),
+            fc.integer({ min: -20 * MINUTE, max: 20 * MINUTE }).map((d) => midnight + d),
+          )
+          .map((now) => ({ now, zone }));
+      }),
+    );
+
+  it.each([
+    // The same instant is 11:52 AM in New Hampshire and 8:52 AM in California.
+    [NH, Date.UTC(2027, 0, 9, 16, 52)],
+    ['America/Los_Angeles', Date.UTC(2027, 0, 9, 16, 52)],
+  ])('in %s starts at the minute it is now', (zone, earliest) => {
+    const day = dayStartOf(earliest, zone);
+    expect(earliestEndOn(day, BOARD_NOW, zone)).toBe(earliest);
+    expect(freshnessRefusal(earliest, BOARD_NOW)).toBeNull();
+    expect(freshnessRefusal(earliest - MINUTE, BOARD_NOW)).toBe('too_old');
+    // 7 AM had gone by in both; the first half hour with some room is taken instead.
+    const sevenAm = dayStartOf(BOARD_NOW, zone) + 7 * HOUR;
+    expect(endOnDay(sevenAm, day, BOARD_NOW, zone)).toBe(earliest + 38 * MINUTE);
+    // 5 PM had not, and is kept.
+    expect(
+      endOnDay(dayStartOf(BOARD_NOW - 24 * HOUR, zone) + 17 * HOUR, day, BOARD_NOW, zone),
+    ).toBe(day + 17 * HOUR);
+  });
+
+  it.each([NH, 'America/Los_Angeles', 'Asia/Kolkata'])(
+    'in %s is there until its last minute has gone, and then isn’t',
+    (zone) => {
+      const midnight = dayStartOf(BOARD_NOW, zone);
+      const lastWeek = (now: number) =>
+        calendarDays(now, zone).find((d) => d.startMs === midnight - 8 * 24 * HOUR);
+      expect(lastWeek(midnight - MINUTE)?.live).toBe(true);
+      expect(lastWeek(midnight - MINUTE + 1)?.live).toBe(false);
+      expect(lastWeek(midnight)?.live).toBe(false);
+      // With one minute of it left, that minute is what is offered.
+      const day = midnight - 8 * 24 * HOUR;
+      expect(endOnDay(midnight - 5 * HOUR, day, midnight - MINUTE, zone)).toBe(
+        midnight - 7 * 24 * HOUR - MINUTE,
+      );
+    },
+  );
+
+  it('offers a time that posts on every day the calendar offers, whatever the zone', () => {
+    fc.assert(
+      fc.property(nowArb, fc.boolean(), fc.nat({ max: 1439 }), ({ now, zone }, coarse, minute) => {
+        const row = endTimeRow({ openedAtMs: now, nowMs: now, timeZone: zone, sun: null });
+        const chips = offeredEndChips(row.chips, coarse);
+        for (const day of calendarDays(now, zone)) {
+          if (!day.live) continue;
+          const end = endOnDay(day.startMs + minute * MINUTE, day.startMs, now, zone);
+          expect(freshnessRefusal(end, now)).toBeNull();
+          expect(end).toBeLessThanOrEqual(now);
+          expect(dayStartOf(end, zone)).toBe(day.startMs);
+          const ladder = ladderOnDay(chips, day.startMs, now, zone);
+          if (!day.today && day.startMs !== dayStartOf(chips[0]?.ms ?? now, zone))
+            expect(ladder.length).toBeGreaterThan(0);
+          const edge = earliestEndOn(day.startMs, now, zone);
+          for (const chip of day.today ? [] : ladder) {
+            expect(freshnessRefusal(chip.ms, now)).toBeNull();
+            expect(dayStartOf(chip.ms, zone)).toBe(day.startMs);
+            if (edge !== null)
+              expect(chip.ms).toBeGreaterThanOrEqual(
+                Math.min(edge + EDGE_GRACE_MS, day.endMs - MINUTE),
+              );
+          }
+        }
+      }),
+    );
+  });
+});
+
+describe('startWithEnd — the start goes with the day', () => {
+  const at = (day: number, hour: number, minute = 0) => Date.UTC(2027, 0, day, hour + 5, minute);
+
+  it('keeps both clock times when the end moves to another day', () => {
+    expect(startWithEnd(at(16, 10), at(16, 12), at(14, 12), NH)).toBe(at(14, 10));
+    expect(startWithEnd(at(14, 10), at(14, 12), at(16, 12), NH)).toBe(at(16, 10));
+  });
+
+  it('keeps a skate past midnight on the night before', () => {
+    expect(startWithEnd(at(15, 23), at(16, 1), at(13, 1), NH)).toBe(at(12, 23));
+  });
+
+  it('keeps the length when the end could not keep its own time', () => {
+    expect(startWithEnd(at(16, 9), at(16, 11), at(9, 12, 30), NH)).toBe(at(9, 10, 30));
+  });
+
+  it('leaves the start alone when the end moves within its day', () => {
+    expect(startWithEnd(at(16, 10), at(16, 12), at(16, 11), NH)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 10), at(16, 12), at(16, 9), NH)).toBe(at(16, 10));
+  });
+
+  it('puts right a start already left on another day', () => {
+    // The end was moved without it before: a skate of 50 hours.
+    expect(startWithEnd(at(14, 10), at(16, 12), at(15, 12), NH)).toBe(at(15, 10));
+    // An end chosen afresh, with the start still on the day before last.
+    expect(startWithEnd(at(14, 10), undefined, at(16, 12), NH)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 10), undefined, at(16, 12), NH)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 23), undefined, at(17, 1), NH)).toBe(at(16, 23));
+  });
+
+  it('is always before the end, and keeps the clocks or the length, in every zone', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(2025, 0, 1), max: Date.UTC(2029, 0, 1) }),
+        fc.constantFrom(...ZONES),
+        fc.integer({ min: 0, max: 7 }),
+        fc.integer({ min: 0, max: 1439 }),
+        fc.integer({ min: 1, max: 12 * 60 }),
+        (now, zone, back, minute, length) => {
+          const live = calendarDays(now, zone).filter((d) => d.live);
+          const from = endOnDay(
+            dayStartOf(now, zone) + minute * MINUTE,
+            dayStartOf(now, zone),
+            now,
+            zone,
+          );
+          const start = from - length * MINUTE;
+          const day = live[Math.min(back, live.length - 1)] as { startMs: number };
+          const to = endOnDay(from, day.startMs, now, zone);
+          const moved = startWithEnd(start, from, to, zone);
+          if (day.startMs === dayStartOf(from, zone)) {
+            expect(moved).toBe(start);
+            return;
+          }
+          expect(moved).toBeLessThan(to);
+          // To the hour a clock change can put between them.
+          expect(Math.abs(to - moved - length * MINUTE)).toBeLessThanOrEqual(HOUR);
         },
       ),
     );
