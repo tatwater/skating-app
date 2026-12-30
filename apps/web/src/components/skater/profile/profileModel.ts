@@ -95,10 +95,10 @@ export interface BountyDetail {
   expiresAt: number;
   fulfilledAt?: number;
   /**
-   * The name of the skater whose report you accepted. Not `fulfillingReports[0]`: that list is every
+   * The skater whose report you accepted. Not `fulfillingReports[0]`: that list is every
    * candidate, in the order they came in.
    */
-  fulfilledBy?: string;
+  fulfilledBy?: { displayName: string; profileImageUrl?: string };
   waterBody: { name: string } | null;
   subArea: { name: string } | null;
   fulfillingReports: {
@@ -127,7 +127,7 @@ export interface PastBountyCard {
   place: string;
   status: string;
   /** The person who answered it (fulfilled), or what became of it. */
-  answeredBy?: string;
+  answeredBy?: { name: string; imageUrl?: string | undefined };
   note?: string;
 }
 
@@ -179,7 +179,9 @@ export function bountyCards(
           status: b.fulfilledAt
             ? `Fulfilled · ${shortDay(b.fulfilledAt, now, timeZone)}`
             : 'Fulfilled',
-          ...(by ? { answeredBy: by } : { note: 'A report answered it' }),
+          ...(by
+            ? { answeredBy: { name: by.displayName, imageUrl: by.profileImageUrl } }
+            : { note: 'A report answered it' }),
         };
       }
       if (b.status === 'expired') {

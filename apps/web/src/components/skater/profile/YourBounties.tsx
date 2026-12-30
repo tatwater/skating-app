@@ -97,9 +97,14 @@ export function YourBounties({
                   </div>
                   {b.answeredBy ? (
                     <div className="ph-no-capture flex items-center gap-(--space-2) text-assist text-fg2">
-                      <Avatar name={b.answeredBy} size="sm" aria-hidden="true" />
+                      <Avatar
+                        name={b.answeredBy.name}
+                        src={b.answeredBy.imageUrl}
+                        size="sm"
+                        aria-hidden="true"
+                      />
                       <span>
-                        Answered by <span className="text-fg">{b.answeredBy}</span>
+                        Answered by <span className="text-fg">{b.answeredBy.name}</span>
                       </span>
                     </div>
                   ) : (

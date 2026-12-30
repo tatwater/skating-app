@@ -87,7 +87,7 @@ describe('bountyCards', () => {
       createdAt: NOW - 20 * DAY,
       expiresAt: NOW - 18 * DAY,
       fulfilledAt: new Date(2026, 11, 28).getTime(),
-      fulfilledBy: 'Pat Lacasse',
+      fulfilledBy: { displayName: 'Pat Lacasse', profileImageUrl: 'https://img/p.jpg' },
       waterBody: { name: 'Crystal Lake' },
       // Ana came in first; the requester accepted Pat's report.
       fulfillingReports: [
@@ -158,7 +158,7 @@ describe('bountyCards', () => {
         id: 'b-done',
         place: 'Crystal Lake',
         status: 'Fulfilled · Dec 28',
-        answeredBy: 'Pat Lacasse',
+        answeredBy: { name: 'Pat Lacasse', imageUrl: 'https://img/p.jpg' },
       },
       {
         id: 'b-gone',
