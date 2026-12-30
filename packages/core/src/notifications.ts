@@ -273,6 +273,8 @@ export interface NotificationContentRef {
  */
 export interface NotificationActors {
   names: string[];
+  /** The first-named person's photo, for the row's face; absent when they have none. */
+  imageUrl?: string;
   count: number;
 }
 

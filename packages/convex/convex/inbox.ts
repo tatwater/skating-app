@@ -159,6 +159,7 @@ export type PersonRefView = {
   deleted: boolean;
   /** A moderator or admin (*· staff*, as 2.1's drawer says). */
   isStaff: boolean;
+  profileImageUrl?: string;
 };
 
 /** A person with their standing at a glance — a flagger's byline, an asker, a drawer. */

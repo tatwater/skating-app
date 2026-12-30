@@ -310,6 +310,7 @@ export function FlagBodyView({
                 <PersonLockup
                   size="md"
                   name={item.author.person.displayName}
+                  src={item.author.person.profileImageUrl}
                   {...(item.author.person.username !== '' && {
                     handle: item.author.person.username,
                   })}

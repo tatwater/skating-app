@@ -253,6 +253,11 @@ describe('people and provenance', () => {
     });
     // No real name on record: the handle stands in, never a blank.
     expect(personFrom({ ...KATE, displayName: '  ' }).name).toBe('kdonovan');
+    // Their photo, when they have one.
+    expect(personFrom(KATE).src).toBeUndefined();
+    expect(personFrom({ ...KATE, profileImageUrl: 'https://img.test/kate' }).src).toBe(
+      'https://img.test/kate',
+    );
   });
 
   it('says who added a landmark: the moderator who placed it, else what its source was', () => {

@@ -209,6 +209,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
     candidates: detail.fulfillingReports.map((r) => ({
       reportId: r._id,
       authorName: r.authorName,
+      authorImageUrl: r.author.profileImageUrl,
       when: whenLabel(r.skateEndTime, now).replace(' · ', ' '),
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
       accidentLabel: accidentMarkOf(r),

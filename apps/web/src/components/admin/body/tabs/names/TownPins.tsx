@@ -31,7 +31,7 @@ export interface PinView {
   state: string | null;
   openWater: boolean;
   pinnedAt: number | null;
-  pinnedBy: { displayName: string } | null;
+  pinnedBy: { displayName: string; profileImageUrl?: string } | null;
 }
 
 /** A town the picker offers (`bodyPins.townsNear`, `bodyPins.findTowns`). */
@@ -175,7 +175,12 @@ export function PinnedTowns({
                 Pinned
                 {pin.pinnedBy !== null && (
                   <span className="inline-flex items-center gap-(--space-1) text-fg2">
-                    <Avatar name={pin.pinnedBy.displayName} size="sm" aria-hidden="true" />
+                    <Avatar
+                      name={pin.pinnedBy.displayName}
+                      src={pin.pinnedBy.profileImageUrl}
+                      size="sm"
+                      aria-hidden="true"
+                    />
                     {pin.pinnedBy.displayName}
                   </span>
                 )}

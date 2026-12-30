@@ -19,6 +19,10 @@ Dev has real people on it. Whatever your card says, never:
   as a proposed place name);
 - change the account's settings or profile.
 
+The browser holds to one more by itself: it never leaves the app. A step that would open Google Photos,
+another sign-in or an email answers with an `error` saying where it tried to go, and that it was refused.
+Don't try again: that way is closed here. `look`, go on in the app, and note it if the person needed it.
+
 You post only your own report and your own hazards. A hazard is public the moment it is posted.
 
 If the server at `http://localhost:4310` stops answering, stop and say so. Don't start one.
@@ -34,6 +38,13 @@ id itself. A shared wrapper once sent one tester's taps to another's browser.
 - "Today" on a card is the day you run it. Other days count back from that.
 - Decide each step from the screenshot. A first-time user never uses `snapshot` or `targets`. A regular
   may, after three failed tries at one thing, and says so in the notes.
+- Looking is a step of its own, so taps chained in one command go blind: they all aim from the same old
+  picture. One went into an outside sign-in and another into Discard. **Look before every tap that could
+  post, discard or leave.**
+- Two steps land about 3 s apart. If the app waits a moment for a second press to confirm, use
+  `doubletap`, with `--gap` for a slower hand, and give its `pressesApartMs` in any finding about it.
+- In `open`, put quotes around the address: `open '/water/x?tab=reports'`. `close-tab` goes back to the app
+  from a tab it opened.
 - Places are remembered by landmarks. Put things about where the person would; fuss over the exact spot
   only as much as they would.
 - The card's "things that happen along the way" happen. Do them when they would occur to the person.

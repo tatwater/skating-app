@@ -94,7 +94,11 @@ export type HistoryControls<Row> = HistoryPages<Row> & {
    * The staff the Who row offers, and whether the machine has acted; `capped` when the read stopped
    * before everyone who has (the row says so).
    */
-  who: { people: readonly { id: string; name: string }[]; machine: boolean; capped?: boolean };
+  who: {
+    people: readonly { id: string; name: string; src?: string | null }[];
+    machine: boolean;
+    capped?: boolean;
+  };
   /** The panel is open: the page may read who has acted only then. */
   panelOpen: boolean;
   setPanelOpen: (open: boolean) => void;

@@ -64,6 +64,8 @@ export type ChainLink = {
   key: string;
   head: string;
   person: string | null;
+  /** Their photo. */
+  personSrc?: string | undefined;
   sub: string | null;
   quote: string | null;
   now: boolean;
@@ -123,6 +125,7 @@ export function chainOf(item: FeatureItem, timeZone?: string): ChainLink[] {
       key: 'drawn',
       head: W.drawnByHand,
       person: item.source.by?.displayName ?? null,
+      personSrc: item.source.by?.profileImageUrl,
       sub: day(item.createdAt),
       quote: null,
       now: false,
@@ -133,6 +136,7 @@ export function chainOf(item: FeatureItem, timeZone?: string): ChainLink[] {
       key: 'promoted',
       head: W.promotedOn(day(item.promoted.at)),
       person: item.promoted.by?.displayName ?? null,
+      personSrc: item.promoted.by?.profileImageUrl,
       sub: null,
       quote: item.promoted.reason,
       now: false,
@@ -160,6 +164,7 @@ export function chainOf(item: FeatureItem, timeZone?: string): ChainLink[] {
       key: 'demoted',
       head: W.demotedOn(day(item.demoted.at)),
       person: item.demoted.by?.displayName ?? null,
+      personSrc: item.demoted.by?.profileImageUrl,
       sub: W.offTheMap,
       quote: item.demoted.reason,
       now: true,

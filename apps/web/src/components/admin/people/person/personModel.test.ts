@@ -215,7 +215,7 @@ describe('the status note', () => {
       badge: 'Suspended · 1 day left',
       tone: 'warn',
       reason: 'Second unsafe report in a week; cooling off',
-      by: { name: 'Matt', via: null },
+      by: { name: 'Matt', src: null, via: null },
       when: 'Suspended Sat 10 Oct 19:48',
       lifts: 'Lifts on its own Thu 15 Oct 19:48',
     });
@@ -278,7 +278,7 @@ describe('the status note', () => {
       },
       NOW,
     );
-    expect(scripted.by).toEqual({ name: 'Teagan', via: 'seed-x' });
+    expect(scripted.by).toEqual({ name: 'Teagan', src: null, via: 'seed-x' });
     const rowless = statusNoteWords(
       {
         ...base,
@@ -287,7 +287,7 @@ describe('the status note', () => {
       },
       NOW,
     );
-    expect(rowless.by).toEqual({ name: 'Name still being prepared', via: null });
+    expect(rowless.by).toEqual({ name: 'Name still being prepared', src: null, via: null });
   });
 });
 

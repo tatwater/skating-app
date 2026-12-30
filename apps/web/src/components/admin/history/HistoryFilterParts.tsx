@@ -28,6 +28,8 @@ import {
 export interface WhoChoice {
   id: string;
   name: string;
+  /** Their photo; the initials show without one. */
+  src?: string | null;
 }
 
 /** The quiet button at History's head: lit while a filter is on or the panel is open. */
@@ -203,7 +205,7 @@ export function HistoryFilterPanel({
           </Choice>
           {staff.map((w) => (
             <Choice key={w.id} on={filter.who === w.id} onPress={() => set({ who: w.id })}>
-              <Avatar name={w.name} size="sm" aria-hidden="true" />
+              <Avatar name={w.name} src={w.src ?? undefined} size="sm" aria-hidden="true" />
               {firstName(w.name)}
             </Choice>
           ))}

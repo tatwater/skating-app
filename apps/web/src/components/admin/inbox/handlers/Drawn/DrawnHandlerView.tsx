@@ -184,6 +184,7 @@ export function DrawnBody({
                       <PersonLockup
                         size="md"
                         name={drawer.displayName}
+                        src={drawer.profileImageUrl}
                         {...(drawer.username !== '' ? { handle: drawer.username } : {})}
                       />
                     ),

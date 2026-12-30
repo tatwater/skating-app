@@ -325,6 +325,7 @@ function MergeRow({
             >
               <Avatar
                 name={state.by.name}
+                src={state.by.profileImageUrl}
                 size="sm"
                 aria-hidden="true"
                 className={cn('self-center', personNameClass)}

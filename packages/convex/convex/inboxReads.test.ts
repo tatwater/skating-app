@@ -551,6 +551,18 @@ describe('inbox.item', () => {
     expect(item.target.report.notes).toBe('Black ice, held fine');
     expect(item.flags.map((f) => f.filer?.displayName)).toEqual(['mod Test-Person']);
     expect(item.author?.person.displayName).toBe('s Test-Person');
+    // Both come with their photo.
+    await t.run(async (ctx) => {
+      for (const p of await ctx.db.query('profiles').collect()) {
+        await ctx.db.patch(p._id, { profileImageUrl: `https://img.test/${p._id}` });
+      }
+    });
+    const pictured = (await mod.as.query(api.inbox.item, { ref: item.itemId })).item;
+    if (pictured?.kind !== 'flag') throw new Error('expected the same flag');
+    expect(pictured.flags[0]?.filer?.profileImageUrl).toBe(`https://img.test/${mod.id}`);
+    expect(pictured.author?.person.profileImageUrl).toBe(
+      `https://img.test/${pictured.author?.person.userId}`,
+    );
     expect(item.can).toMatchObject({
       dismiss: 'You filed this, so another staff member decides it.',
     });

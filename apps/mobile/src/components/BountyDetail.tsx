@@ -79,6 +79,7 @@ export function BountyDetail({ bountyId }: { bountyId: string }) {
       <XStack gap="2" alignItems="center">
         <TrustAvatar
           displayName={detail.requester.displayName}
+          imageUrl={detail.requester.profileImageUrl}
           trustClass={detail.requester.trustClass}
           size={28}
         />
@@ -142,6 +143,7 @@ export function BountyDetail({ bountyId }: { bountyId: string }) {
                 <XStack gap="2" alignItems="center">
                   <TrustAvatar
                     displayName={report.authorName}
+                    imageUrl={report.author.profileImageUrl}
                     trustClass={report.authorTrustClass}
                     size={20}
                   />
