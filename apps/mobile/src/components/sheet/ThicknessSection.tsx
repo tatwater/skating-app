@@ -345,14 +345,14 @@ function ReadingEditor({
             beside
             placeholder="at least"
             value={draft.min}
-            onChange={(min) => edit({ min })}
+            onChange={(min) => edit({ min, value: '' })}
           />
           <Text color="foregroundMuted">–</Text>
           <InchesInput
             beside
             placeholder="at most"
             value={draft.max}
-            onChange={(max) => edit({ max })}
+            onChange={(max) => edit({ max, value: '' })}
           />
         </XStack>
       ) : mode === 'poke' ? (

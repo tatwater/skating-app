@@ -293,6 +293,11 @@ describe('a reading being typed', () => {
     expect(range).toMatchObject({ mode: 'range', min: '3', max: '4' });
     expect(readingFromDraft(range)).toEqual(readingFromDraft(typed));
     expect(draftInMode(range, 'single').value).toBe('3–4');
+    // One number is neither end of a range, and is still there to go back to.
+    const number = { ...typed, value: '4' };
+    const opened = draftInMode(number, 'range');
+    expect(opened).toMatchObject({ min: '', max: '' });
+    expect(readingFromDraft(draftInMode(opened, 'single'))).toEqual(readingFromDraft(number));
     // A spot has no box to take anything from.
     expect(draftInMode(draftInMode(range, 'spot'), 'range')).toMatchObject({ min: '3', max: '4' });
   });

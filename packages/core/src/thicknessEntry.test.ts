@@ -351,7 +351,8 @@ describe('thicknessTyped', () => {
 
 describe('carryThicknessBoxes', () => {
   const one = (value: string) => carryThicknessBoxes({ value, min: '7', max: '8' }, 'one');
-  const two = (min: string, max: string) => carryThicknessBoxes({ value: '9', min, max }, 'two');
+  const two = (min: string, max: string, value = '9') =>
+    carryThicknessBoxes({ value, min, max }, 'two');
 
   it('takes what is typed along, and leaves nothing behind that was replaced or cleared', () => {
     expect(one('3-4')).toMatchObject({ min: '3', max: '4' });
@@ -361,7 +362,15 @@ describe('carryThicknessBoxes', () => {
     expect(two('3', '4').value).toBe('3–4');
     expect(two('3 1/2', '').value).toBe('3.5+');
     expect(two('', '6').value).toBe('0–6');
-    expect(two('', ' ').value).toBe('');
+    expect(two('', ' ', '').value).toBe('');
+  });
+
+  it('keeps one number to go back to while the two boxes are empty', () => {
+    for (const value of ['4', '3 1/2', '9 cm']) {
+      const range = one(value);
+      expect(range).toEqual({ value, min: '', max: '' });
+      expect(carryThicknessBoxes(range, 'two').value).toBe(value);
+    }
   });
 
   it('takes text it can’t read along as text, never as half a range nobody typed', () => {

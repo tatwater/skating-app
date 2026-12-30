@@ -189,6 +189,9 @@ export interface ThicknessBoxes {
  * The boxes once their author goes from one way of entering it to the other, so what they typed goes
  * along and nothing they had replaced or cleared comes back. Text that can't be read goes as it was
  * typed, still to be put right: read as blank, it would leave half a range nobody typed.
+ *
+ * One number is neither end of a range, so it waits in `value` while the two boxes are empty and is there
+ * to go back to. Typing in either box replaces it: the caller drops `value` then.
  */
 export function carryThicknessBoxes(
   { value, min, max }: ThicknessBoxes,
@@ -206,7 +209,7 @@ export function carryThicknessBoxes(
     return { value: typed.join('–'), min, max };
   }
   const [low, high] = [min, max].map(readThicknessEntry);
-  if (low?.kind !== 'read' && high?.kind !== 'read') return { value: '', min, max };
+  if (low?.kind !== 'read' && high?.kind !== 'read') return { value, min, max };
   // *At most* alone is a range from zero.
   const both = {
     minCm: low?.kind === 'read' ? low.cm : 0,

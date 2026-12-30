@@ -613,6 +613,21 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     expect(screen.getByLabelText('At most, in inches')).toHaveValue('');
   });
 
+  it('has a number to go back to when A range was opened and left empty, and not once it was used', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    click('A number');
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('4');
+    near(p.readings()[0]?.valueCm, 4);
+    click('A range');
+    type('At least, in inches', '3');
+    type('At least, in inches', '');
+    click('A number');
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('');
+  });
+
   it('asks for one number in each of a range’s boxes', () => {
     const p = renderPanel();
     click('+ A measurement');

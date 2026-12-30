@@ -514,6 +514,7 @@ function ReadingEditor({
             label="At least, in inches"
             value={min}
             onChange={(next) => {
+              setValue('');
               setMin(next);
               build({ min: next });
             }}
@@ -524,6 +525,7 @@ function ReadingEditor({
             label="At most, in inches"
             value={max}
             onChange={(next) => {
+              setValue('');
               setMax(next);
               build({ max: next });
             }}
