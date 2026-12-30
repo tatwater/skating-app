@@ -41,7 +41,7 @@
  * Tier-B cell share rows and tie; the tie is reported as one place, the first by name.
  */
 
-import { cmToInches, cToF } from './units';
+import { formatTemperature, shownSnow, type Units } from './units';
 import { dayMsToLocalDate, monthDayLabel } from './weatherDay';
 
 const DAY_MS = 86_400_000;
@@ -92,8 +92,6 @@ export type SpreadLine =
       kind: 'lows';
       /** True when every bay's low fell inside {@link SPREAD_LOW_SIMILAR_C}. */
       similar: boolean;
-      minF: number;
-      maxF: number;
       coldest: SpreadExtreme;
       mildest: SpreadExtreme;
       parts: SpreadPart[];
@@ -102,8 +100,6 @@ export type SpreadLine =
   | {
       kind: 'snow';
       similar: boolean;
-      minIn: number;
-      maxIn: number;
       least: SpreadExtreme;
       most: SpreadExtreme;
       parts: SpreadPart[];
@@ -160,7 +156,10 @@ export interface BayRankingInput {
  * therefore tie and list adjacently. A list with fewer than two bays that have the figure is
  * withheld — one bay is not a ranking.
  */
-export function buildBayRankings(inputs: readonly BayRankingInput[]): BayRankings {
+export function buildBayRankings(
+  inputs: readonly BayRankingInput[],
+  units: Units = 'us',
+): BayRankings {
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   const cold = inputs
     .filter((b): b is BayRankingInput & { chainNights: number } => b.chainNights !== null)
@@ -189,15 +188,12 @@ export function buildBayRankings(inputs: readonly BayRankingInput[]): BayRanking
             bays: snow.map((b) => ({
               subAreaId: b.subAreaId,
               name: b.name,
-              value: formatIn(roundIn(b.snowCm)),
+              value: snowWords(b.snowCm, units),
             })),
           }
         : null,
   };
 }
-
-const roundF = (c: number) => Math.round(cToF(c));
-const roundIn = (cm: number) => Math.round(cmToInches(cm) * 10) / 10;
 
 /** The bay's low over the window: the coldest night it saw, falling back to the coldest day. */
 function bayLowC(days: readonly SpreadBayDay[]): number | null {
@@ -229,7 +225,10 @@ function pickExtreme<T extends { name: string; value: number }>(
   return best;
 }
 
-const formatIn = (v: number) => (v === 0 ? 'none' : `${v} in`);
+function snowWords(cm: number, units: Units): string {
+  const shown = shownSnow(cm, units);
+  return shown === 0 ? 'none' : `${shown} ${units === 'metric' ? 'cm' : 'in'}`;
+}
 
 /**
  * Name the shared window honestly.
@@ -264,7 +263,10 @@ function describeWindow(sharedDays: ReadonlySet<number>, bays: readonly SpreadBa
  * Build the spread, or `null` when there is nothing honest to say: fewer than two bays with data,
  * or fewer than {@link SPREAD_MIN_DAYS} days they all share.
  */
-export function buildSubAreaSpread(inputs: readonly SpreadBayInput[]): SubAreaSpread | null {
+export function buildSubAreaSpread(
+  inputs: readonly SpreadBayInput[],
+  units: Units = 'us',
+): SubAreaSpread | null {
   const withData = inputs.filter((b) => b.days.length > 0);
   if (withData.length < 2) return null;
 
@@ -294,18 +296,15 @@ export function buildSubAreaSpread(inputs: readonly SpreadBayInput[]): SubAreaSp
     const coldest = pickExtreme(lows, (a, b) => a < b);
     const mildest = pickExtreme(lows, (a, b) => a > b);
     const similar = mildest.value - coldest.value < SPREAD_LOW_SIMILAR_C;
-    const minF = roundF(coldest.value);
-    const maxF = roundF(mildest.value);
+    const range = `${formatTemperature(coldest.value, units)} to ${formatTemperature(mildest.value, units)}`;
     const coldestAt = { subAreaId: coldest.subAreaId, name: coldest.name };
     const mildestAt = { subAreaId: mildest.subAreaId, name: mildest.name };
     const parts: SpreadPart[] = similar
-      ? [`Lows within a few degrees across the bays (${minF}°F to ${maxF}°F)`]
-      : [`Lows ${minF}°F to ${maxF}°F — coldest at `, coldestAt, ', mildest at ', mildestAt];
+      ? [`Lows within a few degrees across the bays (${range})`]
+      : [`Lows ${range} — coldest at `, coldestAt, ', mildest at ', mildestAt];
     lines.push({
       kind: 'lows',
       similar,
-      minF,
-      maxF,
       coldest: coldestAt,
       mildest: mildestAt,
       parts,
@@ -322,20 +321,17 @@ export function buildSubAreaSpread(inputs: readonly SpreadBayInput[]): SubAreaSp
     const least = pickExtreme(snows, (a, b) => a < b);
     const most = pickExtreme(snows, (a, b) => a > b);
     const similar = most.value - least.value < SPREAD_SNOW_SIMILAR_CM;
-    const minIn = roundIn(least.value);
-    const maxIn = roundIn(most.value);
+    const [low, high] = [snowWords(least.value, units), snowWords(most.value, units)];
     const leastAt = { subAreaId: least.subAreaId, name: least.name };
     const mostAt = { subAreaId: most.subAreaId, name: most.name };
     const parts: SpreadPart[] = similar
-      ? maxIn === 0
+      ? shownSnow(most.value, units) === 0
         ? [`No snow at any bay in ${window}`]
-        : [`Snow in ${window} about the same everywhere (${formatIn(minIn)} to ${formatIn(maxIn)})`]
-      : [`Snow in ${window}: ${formatIn(minIn)} at `, leastAt, `, ${formatIn(maxIn)} at `, mostAt];
+        : [`Snow in ${window} about the same everywhere (${low} to ${high})`]
+      : [`Snow in ${window}: ${low} at `, leastAt, `, ${high} at `, mostAt];
     lines.push({
       kind: 'snow',
       similar,
-      minIn,
-      maxIn,
       least: leastAt,
       most: mostAt,
       parts,

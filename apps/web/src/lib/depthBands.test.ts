@@ -72,5 +72,8 @@ describe('bandRangeLabel', () => {
     expect(bandRangeLabel({ bandIndex: 0, minDepthFt: 0, maxDepthFt: 10 })).toBe('0–10 ft');
     expect(bandRangeLabel({ bandIndex: 4, minDepthFt: 30, maxDepthFt: 50 })).toBe('30–50 ft');
     expect(bandRangeLabel({ bandIndex: 6, minDepthFt: 70 })).toBe('70+ ft');
+    expect(bandRangeLabel({ bandIndex: 4, minDepthFt: 30, maxDepthFt: 50 }, 'metric')).toBe(
+      '9.1–15 m',
+    );
   });
 });

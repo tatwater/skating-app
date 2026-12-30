@@ -1,7 +1,7 @@
 /**
  * Pure presentation helpers for rendering a report (Phase 02a §4, D22–D25). Turns the metric,
- * enum-coded report the server stores into the **imperial**, human-readable strings the UI shows
- * (D25) — kept framework-free in `@skating/core` so **both** the web and mobile apps draw from one
+ * enum-coded report the server stores into the human-readable strings the UI shows, in the reader's
+ * units (D25, D558) — kept framework-free in `@skating/core` so **both** the web and mobile apps draw from one
  * source (D7/D40) and the formatting is unit-testable without a DOM.
  *
  * The community ice/surface vocabulary (D23) is coded as `snake_case` enums in `./types`;
@@ -10,6 +10,7 @@
  */
 
 import { SNOW_DUSTING_CM, type Snow } from './reportFields';
+import { formatThickness, type ThicknessAsTyped } from './thicknessShown';
 import type {
   ConditionSource,
   ObservedFrom,
@@ -20,13 +21,7 @@ import type {
   Suitability,
   ThicknessMethod,
 } from './types';
-import {
-  cmToInches,
-  formatTemperatureF,
-  formatThicknessInches,
-  formatWindMph,
-  roundTo,
-} from './units';
+import { formatSnow, formatTemperature, formatWind, type Units } from './units';
 
 /** `snake_case` enum token → sentence-case label ("orange_peel" → "Orange peel"). */
 export function humanizeEnum(token: string): string {
@@ -51,41 +46,32 @@ export interface ThicknessReading {
   valueCm?: number;
   minCm?: number;
   maxCm?: number;
+  /** The figure as its author typed it, for whoever reads in that unit (`asTypedOf`). */
+  asTyped?: ThicknessAsTyped;
   method: ThicknessMethod;
   pokeCount?: number;
   supportable?: boolean;
   note?: string;
 }
 
-/** The cm part of a reading in inches — `4″`, `2–4″`, or `4″+` for a lower bound; `null` when there is none. */
-export function formatThicknessCm(reading: ThicknessReading, decimals: number): string | null {
-  if (reading.valueCm !== undefined) return formatThicknessInches(reading.valueCm, decimals);
-  if (reading.minCm !== undefined) {
-    // A range shares one ″ glyph ("2–4″"), so it formats the endpoints inline rather than via
-    // formatThicknessInches (which would double the glyph).
-    const min = roundTo(cmToInches(reading.minCm), decimals);
-    if (reading.maxCm === undefined) return `${min}″+`;
-    const max = roundTo(cmToInches(reading.maxCm), decimals);
-    return `${min}–${max}″`;
-  }
-  return null;
-}
-
 /**
- * Format a thickness reading in inches with its measurement method, e.g. `4″ (measured)`,
+ * Format a thickness reading in the reader's units with its measurement method, e.g. `4″ (measured)`,
  * `2–4″ (estimated)`, `4″+ (estimated)` for a lower bound, or `5 pokes, 3–4″ (poke test)` — a poke
- * reading leads with its count, because the count is the reading and the inches are the skater's
+ * reading leads with its count, because the count is the reading and the figure is the skater's
  * guess beside it (D195). *Held* / *didn't hold* is appended as what happened to the skater, never our
  * word for the ice (D3), and stands alone for a spot marked with no figure (D502). Returns `null` for a reading that carries nothing (the core validator forbids that,
  * but the display layer never assumes clean input).
  */
-export function formatThicknessReading(reading: ThicknessReading, decimals = 2): string | null {
-  const cm = formatThicknessCm(reading, decimals);
+export function formatThicknessReading(
+  reading: ThicknessReading,
+  units: Units = 'us',
+): string | null {
+  const figure = formatThickness(reading, units);
   const parts: string[] = [];
   if (reading.method === 'poke' && reading.pokeCount !== undefined) {
     parts.push(`${reading.pokeCount} ${reading.pokeCount === 1 ? 'poke' : 'pokes'}`);
   }
-  if (cm !== null) parts.push(cm);
+  if (figure !== null) parts.push(figure);
   if (parts.length === 0) {
     if (reading.supportable === undefined) return null;
     const word = reading.supportable ? 'Held' : 'Didn’t hold';
@@ -97,18 +83,13 @@ export function formatThicknessReading(reading: ThicknessReading, decimals = 2):
   return `${parts.join(', ')}${method}${held}`;
 }
 
-/** Snow cover depth in inches, e.g. `1.5″` — same imperial format as an ice-thickness value. */
-export function formatSnowCoverInches(cm: number, decimals = 1): string {
-  return formatThicknessInches(cm, decimals);
-}
-
 /**
  * Snow in a line (D194): the coverage, how much it got in the way, the drifts when there were any,
  * a depth when one was given, a plowed path when there is one. The sheet's own summary and the
  * detail's snow row both read from this so they cannot say it two ways. `null` when the object
  * carries nothing a reader can use.
  */
-export function describeSnow(snow: Snow): string | null {
+export function describeSnow(snow: Snow, units: Units = 'us'): string | null {
   const parts = [
     snow.coverage && humanizeEnum(snow.coverage),
     snow.impediment && humanizeEnum(snow.impediment).toLowerCase(),
@@ -118,7 +99,7 @@ export function describeSnow(snow: Snow): string | null {
     snow.depthCm !== undefined &&
       (snow.depthCm > 0 && snow.depthCm <= SNOW_DUSTING_CM
         ? 'a dusting'
-        : formatSnowCoverInches(snow.depthCm)),
+        : formatSnow(snow.depthCm, units)),
     snow.plowedPath && 'plowed path',
   ].filter((x): x is string => typeof x === 'string' && x.length > 0);
   return parts.length > 0 ? parts.join(' · ') : null;
@@ -191,17 +172,20 @@ export interface ReportConditions {
 }
 
 /**
- * Conditions → a list of `{ label, value }` rows for the detail panel, imperial + humanized,
+ * Conditions → a list of `{ label, value }` rows for the detail panel, in the reader's units and humanized,
  * skipping any field the reporter left blank. Wind direction (already a compass label like `NW`)
  * rides alongside the speed when present.
  */
-export function formatConditions(conditions: ReportConditions): { label: string; value: string }[] {
+export function formatConditions(
+  conditions: ReportConditions,
+  units: Units = 'us',
+): { label: string; value: string }[] {
   const rows: { label: string; value: string }[] = [];
   if (conditions.airTempC !== undefined) {
-    rows.push({ label: 'Air temp', value: formatTemperatureF(conditions.airTempC) });
+    rows.push({ label: 'Air temp', value: formatTemperature(conditions.airTempC, units) });
   }
   if (conditions.windSpeedKph !== undefined) {
-    const speed = formatWindMph(conditions.windSpeedKph);
+    const speed = formatWind(conditions.windSpeedKph, units);
     rows.push({
       label: 'Wind',
       value: conditions.windDir ? `${speed} ${conditions.windDir}` : speed,
@@ -215,8 +199,8 @@ export function formatConditions(conditions: ReportConditions): { label: string;
 }
 
 /** The same rows as the parts of one line: "28°F", "wind 9 mph NW", "overcast". */
-export function conditionsWords(conditions: ReportConditions): string[] {
-  return formatConditions(conditions).map((row) =>
+export function conditionsWords(conditions: ReportConditions, units: Units = 'us'): string[] {
+  return formatConditions(conditions, units).map((row) =>
     row.label === 'Air temp'
       ? row.value
       : row.label === 'Wind'

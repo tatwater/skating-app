@@ -36,6 +36,7 @@ import { accidentStory } from '../lib/accidentView';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
+import { useUnits } from '../lib/unitsStore';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { AccidentMark, AccidentStorySection, useAccidentTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
@@ -56,6 +57,7 @@ import { WeatherStrip } from './WeatherStrip';
  * shared `@skating/core` formatters.
  */
 export function ReportDetail({ reportId }: { reportId: string }) {
+  const units = useUnits();
   const router = useRouter();
   const report = useQuery(
     api.reports.get,
@@ -156,16 +158,19 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const contextLine = thinIceContextLine(thinIceContextOf(report), {
     gearSaid: report.accident !== undefined,
   });
-  const snow = report.snow ? describeSnow(report.snow) : null;
+  const snow = report.snow ? describeSnow(report.snow, units) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = [
     ...new Set(sightingsOf(report).map((s) => describeSighting(s, report.bayNames))),
   ];
   const conditions = report.conditions
-    ? formatConditions({
-        ...report.conditions,
-        source: report.conditions.source ?? 'user',
-      } as ReportConditions)
+    ? formatConditions(
+        {
+          ...report.conditions,
+          source: report.conditions.source ?? 'user',
+        } as ReportConditions,
+        units,
+      )
     : [];
 
   return (
@@ -298,7 +303,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         <Section label="Thickness">
           <YStack gap="0-5">
             {readings.map((reading, i) => {
-              const formatted = thicknessReadingLine(reading, report.bayNames);
+              const formatted = thicknessReadingLine(reading, report.bayNames, units);
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
                 <Text key={i} color="foreground">

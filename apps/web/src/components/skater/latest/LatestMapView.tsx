@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTemperatureLow } from '@fortawesome/sharp-light-svg-icons';
 import type { FeedFilters } from '@skating/core';
 import { useMemo } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { Button } from '../../kit/button';
@@ -41,7 +42,7 @@ export function LatestMapView({
         </div>
       )}
       <MapBanner
-        line={mapBannerLine(filters, asOfDayMs)}
+        line={mapBannerLine(filters, asOfDayMs, useUnits())}
         weatherOn={filters.weather !== undefined}
         onBack={onBack}
         onClearWeather={onClearWeather}

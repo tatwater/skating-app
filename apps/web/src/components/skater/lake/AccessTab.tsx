@@ -3,12 +3,12 @@ import type { Id } from '@skating/convex/dataModel';
 import { type AccessAlertReason, MAX_ACCESS_PHOTOS } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Skeleton } from '@/components/kit/skeleton';
 import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
+import { useUnits } from '@/lib/units';
 import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import {
@@ -75,9 +75,10 @@ export function AccessTab({ waterBodyId, subAreaId, onReportProblem }: AccessTab
   const [shown, setShown] = useState(PUT_INS_PAGE);
 
   const platform = detectPlatform();
+  const units = useUnits();
   const cards = useMemo(
-    () => (access ? putInCards(access, platform, Date.now(), new Set(mine ?? [])) : []),
-    [access, platform, mine],
+    () => (access ? putInCards(access, platform, Date.now(), new Set(mine ?? []), units) : []),
+    [access, platform, mine, units],
   );
   const derived = useMemo(
     () => (markers ? derivedPutIns(markers, platform, Date.now()) : []),

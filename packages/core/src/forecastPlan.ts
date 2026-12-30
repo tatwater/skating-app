@@ -31,7 +31,7 @@
  */
 
 import type { ForecastHour } from './lakeForecast';
-import { cmToInches, cToF, kphToMph, mmToInches, roundTo } from './units';
+import { formatRain, formatSnow, shownWind, type Units, WIND_UNIT } from './units';
 import {
   dayMsToLocalDate,
   localDateToDayMs,
@@ -224,7 +224,7 @@ export interface ForecastEpisode {
   maxGustKph: number | null;
 }
 
-/** One hourly card. Display values are pre-rounded imperial (D25), so a client never converts. */
+/** One hourly card, in what is stored: `units.ts` says it in the reader's units (D25, D558). */
 export interface ForecastPlanHour extends ForecastHour {
   localDate: string;
   /** 0–23 on the lake's clock, read with UTC getters from the local-shifted `startMs`. */
@@ -232,13 +232,8 @@ export interface ForecastPlanHour extends ForecastHour {
   condition: ForecastCondition;
   /** For the sun/moon variant of a symbol. Shortwave when present, else a fixed dusk/dawn. */
   isNight: boolean;
-  temperatureF: number;
-  snowfallIn: number;
   /** Liquid, mm — see {@link liquidMm}; `rainMm` on the base hour is the provider's narrower field. */
   liquidMm: number;
-  rainIn: number;
-  windMph: number;
-  gustMph: number | null;
   /** True on the one card where the viewer would arrive if they left now (Phase 04 band, ≈). */
   arrival: boolean;
 }
@@ -259,8 +254,6 @@ export interface ForecastPlanDay {
   condition: ForecastCondition;
   highC: number;
   lowC: number;
-  highF: number;
-  lowF: number;
   /**
    * The coldest hour in the night that *ends* this morning — `[prev 18:00, this 09:00)`, the same
    * window `weatherDay.ts` defines for the archive, so "nights below 20 °F" means one thing on both
@@ -269,13 +262,9 @@ export interface ForecastPlanDay {
    * noise, and the card says it only when the night was colder than the calendar day.
    */
   nightLowC: number | null;
-  nightLowF: number | null;
   snowfallCm: number;
-  snowfallIn: number;
   rainMm: number;
-  rainIn: number;
   maxWindKph: number;
-  maxWindMph: number;
   maxGustKph: number | null;
   /** Hours the sun was genuinely up and out (`SUNLIT_WM2`), when shortwave is available. */
   sunlitHours: number | null;
@@ -367,12 +356,7 @@ function toPlanHour(hour: ForecastHour, arrival: boolean): ForecastPlanHour {
     localHour,
     condition: hourCondition(hour),
     isNight: isNightHour(hour, localHour),
-    temperatureF: roundTo(cToF(hour.temperatureC), 0),
-    snowfallIn: roundTo(cmToInches(hour.snowfallCm), 1),
     liquidMm: liquidMm(hour),
-    rainIn: roundTo(mmToInches(liquidMm(hour)), 2),
-    windMph: roundTo(kphToMph(hour.windSpeedKph), 0),
-    gustMph: hour.windGustKph === undefined ? null : roundTo(kphToMph(hour.windGustKph), 0),
     arrival,
   };
 }
@@ -577,30 +561,37 @@ export interface EpisodeAmounts {
   maxGustKph: number | null;
 }
 
-function amountText(kind: EpisodeKind, a: EpisodeAmounts): string {
+function amountText(kind: EpisodeKind, a: EpisodeAmounts, units: Units): string {
   switch (kind) {
     case 'snow':
-      return `${roundTo(cmToInches(a.snowfallCm), 1)}″`;
+      return formatSnow(a.snowfallCm, units);
     case 'sleet': {
       const parts: string[] = [];
       if (a.snowfallCm >= EPISODE_MIN_SNOW_CM)
-        parts.push(`${roundTo(cmToInches(a.snowfallCm), 1)}″ snow`);
-      if (a.rainMm >= EPISODE_MIN_RAIN_MM) parts.push(`${roundTo(mmToInches(a.rainMm), 2)}″ rain`);
+        parts.push(`${formatSnow(a.snowfallCm, units)} snow`);
+      if (a.rainMm >= EPISODE_MIN_RAIN_MM) parts.push(`${formatRain(a.rainMm, units)} rain`);
       return parts.join(', ');
     }
     case 'rain':
     case 'freezing-rain':
-      return a.rainMm >= EPISODE_MIN_RAIN_MM ? `${roundTo(mmToInches(a.rainMm), 2)}″` : '';
+      return a.rainMm >= EPISODE_MIN_RAIN_MM ? formatRain(a.rainMm, units) : '';
     case 'wind': {
-      const gust = a.maxGustKph === null ? null : roundTo(kphToMph(a.maxGustKph), 0);
-      const speed = roundTo(kphToMph(a.maxWindKph), 0);
-      return gust !== null && gust > speed ? `gusts ${gust} mph` : `${speed} mph`;
+      const gust = a.maxGustKph === null ? null : shownWind(a.maxGustKph, units);
+      const speed = shownWind(a.maxWindKph, units);
+      return gust !== null && gust > speed
+        ? `gusts ${gust} ${WIND_UNIT[units]}`
+        : `${speed} ${WIND_UNIT[units]}`;
     }
   }
 }
 
-function sentence(kind: EpisodeKind, when: string, amounts: EpisodeAmounts): string {
-  const amount = amountText(kind, amounts);
+function sentence(
+  kind: EpisodeKind,
+  when: string,
+  amounts: EpisodeAmounts,
+  units: Units = 'us',
+): string {
+  const amount = amountText(kind, amounts, units);
   return amount ? `${EPISODE_NOUN[kind]} ${when} · ${amount}` : `${EPISODE_NOUN[kind]} ${when}`;
 }
 
@@ -616,10 +607,12 @@ function sentence(kind: EpisodeKind, when: string, amounts: EpisodeAmounts): str
 export interface EpisodeClockOptions {
   allDay?: boolean;
   openEnded?: boolean;
+  /** The reader's units; US when absent. */
+  units?: Units;
 }
 
 /**
- * One sentence for one episode, imperial (D25): `Snow 10 PM–4 AM Fri · 3.2″` · `Rain 1–3 PM · 0.1″`
+ * One sentence for one episode, in the reader's units: `Snow 10 PM–4 AM Fri · 3.2″` · `Rain 1–3 PM · 0.1″`
  * · `Wind 2–7 PM · gusts 38 mph` · `Snow all day` · `Snow from 10 PM` when the forecast ends before
  * the snow does.
  *
@@ -632,7 +625,7 @@ export function formatEpisode(e: ForecastEpisode, opts: EpisodeClockOptions = {}
     : opts.openEnded
       ? `from ${formatLocalHourLabel(e.startMs)}`
       : clockRange(e.startMs, e.endMs);
-  return sentence(e.kind, when, e);
+  return sentence(e.kind, when, e, opts.units);
 }
 
 /**
@@ -652,7 +645,7 @@ export function formatContinuation(
     : opts.openEnded
       ? `through ${formatLocalHourLabel(e.endMs - HOUR_MS)}`
       : `until ${formatLocalHourLabel(e.endMs)}`;
-  return sentence(e.kind, when, share);
+  return sentence(e.kind, when, share, opts.units);
 }
 
 /** The amounts of `e` that fall inside `[fromMs, toMs)`, summed over the plan's hours. */
@@ -779,10 +772,11 @@ function nightLow(all: readonly ForecastPlanHour[], dayMs: number): number | nul
 export function buildForecastPlan(
   hours: readonly ForecastHour[],
   nowLocalMs: number,
-  opts: { arrivalBandMinutes?: 30 | 60 | 90 | null; days?: number } = {},
+  opts: { arrivalBandMinutes?: 30 | 60 | 90 | null; days?: number; units?: Units } = {},
 ): ForecastPlan {
   const arrivalBandMinutes = opts.arrivalBandMinutes ?? null;
   const maxDays = opts.days ?? FORECAST_PLAN_DAYS;
+  const units = opts.units ?? 'us';
 
   // An hour still in progress is kept (its start is up to an hour behind now); one that has fully
   // elapsed is not, however fresh the cache row that carried it.
@@ -868,16 +862,10 @@ export function buildForecastPlan(
       condition: dayCondition(dayHours, touching),
       highC,
       lowC,
-      highF: roundTo(cToF(highC), 0),
-      lowF: roundTo(cToF(lowC), 0),
       nightLowC: night,
-      nightLowF: night === null ? null : roundTo(cToF(night), 0),
       snowfallCm,
-      snowfallIn: roundTo(cmToInches(snowfallCm), 1),
       rainMm,
-      rainIn: roundTo(mmToInches(rainMm), 2),
       maxWindKph,
-      maxWindMph: roundTo(kphToMph(maxWindKph), 0),
       maxGustKph,
       sunlitHours: sawShortwave ? sunlit : null,
       episodes: own,
@@ -886,12 +874,14 @@ export function buildForecastPlan(
           formatContinuation(e, episodeShare(e, dayHours, dayMs, dayEnd), {
             allDay: !partial && e.endMs >= dayEndMs,
             openEnded: e.endMs >= seriesEndMs,
+            units,
           }),
         ),
         ...own.map((e) =>
           formatEpisode(e, {
             allDay: !partial && e.startMs <= dayStartMs && e.endMs >= dayEndMs,
             openEnded: e.endMs >= seriesEndMs,
+            units,
           }),
         ),
       ],

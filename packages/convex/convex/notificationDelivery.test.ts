@@ -401,6 +401,67 @@ describe('notificationDelivery', () => {
     expect(sent.html).not.toContain('<Long Bay>');
   });
 
+  test.each([
+    ['us', 'Thin ice reported on Loon Pond: 1.5″'],
+    ['metric', 'Thin ice reported on Loon Pond: 4 cm'],
+  ] as const)('a push is in the units of the person it goes to: %s', async (units, title) => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    await me.as.mutation(api.profiles.setUnits, { units });
+    await me.as.mutation(api.pushTokens.register, {
+      token: 'ExponentPushToken[phone]',
+      platform: 'android',
+    });
+    const author = await seedUser(t, 'author');
+    const lake = await t.run(async (ctx) => {
+      const lake = await ctx.db.insert('waterBodies', {
+        name: 'Loon Pond',
+        searchText: 'Loon Pond',
+        type: 'lakePond',
+        source: 'osm',
+        dedupStatus: 'clean',
+        polygon: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0, 0],
+              [0, 1],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+        },
+        centroid: { lat: 0.5, lng: 0.5 },
+        bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+        createdAt: Date.now(),
+      } as never);
+      return lake as Id<'waterBodies'>;
+    });
+    const reportId = await author.as.mutation(api.reports.create, {
+      waterBodyId: lake,
+      skateEndTime: Date.now() - 1000,
+      iceTypes: ['black_ice'],
+      surfaceTags: ['glass'],
+      skateQuality: 'great',
+      suitability: 'experienced_only',
+      iceThickness: { readings: [{ method: 'measured', valueCm: 3.81 }] },
+    });
+    const thin = await t.run((ctx) =>
+      ctx.db.insert('notifications', {
+        userId: me.id,
+        type: 'thin_ice_report',
+        payload: { waterBodyId: lake, reportId, count: 1 },
+        createdAt: Date.now(),
+      }),
+    );
+    const calls = stubFetch([
+      { match: /exp\.host.*push\/send/, body: () => ({ data: [{ status: 'ok', id: 't1' }] }) },
+    ]);
+    await t.action(internal.notificationDelivery.deliverBatch, { notificationIds: [thin] });
+    const sent = calls.find((c) => /push\/send/.test(c.url))?.body as { title: string }[];
+    expect(sent.map((message) => message.title)).toEqual([title]);
+  });
+
   test('channel switches and a dead unsubscribe path: off means nothing goes out', async () => {
     const t = harness();
     const me = await seedUser(t, 'me', {

@@ -4,6 +4,7 @@ import {
   hourAt,
   ownConditions,
   type SunTimes,
+  WIND_SPOKEN,
   type WindowHour,
   weatherCells,
   weatherRunSummary,
@@ -11,6 +12,7 @@ import {
 import { useState } from 'react';
 import { ScrollView } from 'react-native';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
+import { useUnits } from '../../lib/unitsStore';
 import { GLYPH_ICON } from '../weatherGlyphs';
 import { SheetHint, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
@@ -42,8 +44,9 @@ export function WeatherCards({
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
   const theme = useTheme();
   const [correcting, setCorrecting] = useState(false);
-  const cells = weatherCells(windowHours, timeZone, sun);
-  const summary = weatherRunSummary(cells);
+  const units = useUnits();
+  const cells = weatherCells(windowHours, timeZone, sun, units);
+  const summary = weatherRunSummary(cells, units);
   const own = ownConditions(report.sheet);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
   if (endMs === undefined || hours === null) return null;
@@ -71,9 +74,9 @@ export function WeatherCards({
               borderWidth={1}
               borderRightWidth={i === cells.length - 1 ? 1 : 0}
               borderColor="border"
-              accessibilityLabel={`${cell.label}, ${cell.conditionLabel}, ${cell.temperatureF} degrees${
-                cell.windMph !== undefined
-                  ? `, wind ${cell.windFrom ?? ''} ${cell.windMph} miles per hour`
+              accessibilityLabel={`${cell.label}, ${cell.conditionLabel}, ${cell.temperature} degrees${
+                cell.wind !== undefined
+                  ? `, wind ${cell.windFrom ?? ''} ${cell.wind} ${WIND_SPOKEN[units]}`
                   : ''
               }${cell.amount ? `, ${cell.amount}` : ''}`}
             >
@@ -86,13 +89,13 @@ export function WeatherCards({
                 size={15}
               />
               <Text color="foreground" fontSize={14}>
-                {cell.temperatureF}°
+                {cell.temperature}°
               </Text>
               <Text color="foregroundMuted" fontSize={10} height={12}>
                 {cell.amount ?? ''}
               </Text>
               <Text color="foregroundMuted" fontSize={10}>
-                {cell.windMph !== undefined ? `${cell.windFrom ?? ''} ${cell.windMph}` : ''}
+                {cell.wind !== undefined ? `${cell.windFrom ?? ''} ${cell.wind}` : ''}
               </Text>
             </YStack>
           ))}
@@ -127,6 +130,7 @@ export function WeatherCards({
       </XStack>
       {correcting ? (
         <WeatherCorrection
+          key={units}
           initial={
             own ?? (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
           }

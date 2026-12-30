@@ -2,7 +2,7 @@
  * The "weather-since" strip copy + display gates (Phase 10 / §3 / D19). **Plain-text, verdict-free**
  * (founder call 2026-07-22): it states what the weather *did*, never what the ice *is* (D3) — no
  * "safe/unsafe," no arrows, no color-coded verdict. The degree-hour integrals the decay model uses stay
- * model-internal; the strip shows only the human subset, in **imperial** (D25).
+ * model-internal; the strip shows only the human subset, in the reader's units (D25, D558).
  *
  * Two surfaces, two window rules (both feed off `summarizeWeatherSince`):
  *   - **report strip:** window = since the skate; shown only once it's `>~6h` old (a fresh report has no
@@ -12,12 +12,12 @@
  */
 
 import {
-  cmToInches,
-  formatTemperatureF,
-  formatWindMph,
+  formatRain,
+  formatSnow,
+  formatTemperature,
+  formatWind,
   kphToMph,
-  mmToInches,
-  roundTo,
+  type Units,
 } from './units';
 import type { WeatherSinceSummary } from './weather';
 
@@ -38,14 +38,17 @@ const PRECIP_MENTION_CM = 0.2;
 const GUST_MENTION_MPH = 15;
 
 /**
- * The plain-text weather-since line (imperial), e.g.
+ * The plain-text weather-since line in the reader's units, e.g.
  * `peak 41°F · low 22°F · 3 nights below freezing · 6h sun · 0.5″ rain · gusts to 30 mph`.
  * Returns `null` when there's nothing to say (no data). **Descriptive only** — never a verdict (D3).
  */
-export function formatWeatherSinceStrip(s: WeatherSinceSummary): string | null {
+export function formatWeatherSinceStrip(
+  s: WeatherSinceSummary,
+  units: Units = 'us',
+): string | null {
   const parts: string[] = [];
-  if (s.peakTempC !== null) parts.push(`peak ${formatTemperatureF(s.peakTempC)}`);
-  if (s.minTempC !== null) parts.push(`low ${formatTemperatureF(s.minTempC)}`);
+  if (s.peakTempC !== null) parts.push(`peak ${formatTemperature(s.peakTempC, units)}`);
+  if (s.minTempC !== null) parts.push(`low ${formatTemperature(s.minTempC, units)}`);
   if (s.nightsBelowFreezing !== null && s.nightsBelowFreezing > 0) {
     const n = s.nightsBelowFreezing;
     parts.push(`${n} ${n === 1 ? 'night' : 'nights'} below freezing`);
@@ -54,22 +57,22 @@ export function formatWeatherSinceStrip(s: WeatherSinceSummary): string | null {
   if (sunHours >= 1) parts.push(`${sunHours}h sun`);
 
   // Precipitation — prefer the rain/snow split (opposite meanings), fall back to lumped precip.
-  if (s.rainMm > PRECIP_MENTION_MM) parts.push(`${roundTo(mmToInches(s.rainMm), 2)}″ rain`);
-  if (s.snowfallCm > PRECIP_MENTION_CM) parts.push(`${roundTo(cmToInches(s.snowfallCm), 1)}″ snow`);
+  if (s.rainMm > PRECIP_MENTION_MM) parts.push(`${formatRain(s.rainMm, units)} rain`);
+  if (s.snowfallCm > PRECIP_MENTION_CM) parts.push(`${formatSnow(s.snowfallCm, units)} snow`);
   if (
     s.rainMm <= PRECIP_MENTION_MM &&
     s.snowfallCm <= PRECIP_MENTION_CM &&
     s.totalPrecipMm > PRECIP_MENTION_MM
   ) {
-    parts.push(`${roundTo(mmToInches(s.totalPrecipMm), 2)}″ precip`);
+    parts.push(`${formatRain(s.totalPrecipMm, units)} precip`);
   }
 
   // Wind — prefer the gust peak, but fall back to the sustained max so a windy stretch with no gust series
   // (Open-Meteo can return null `wind_gusts_10m`) still surfaces. Only called out once brisk enough to matter.
   if (s.maxWindGustKph !== null && kphToMph(s.maxWindGustKph) >= GUST_MENTION_MPH) {
-    parts.push(`gusts to ${formatWindMph(s.maxWindGustKph)}`);
+    parts.push(`gusts to ${formatWind(s.maxWindGustKph, units)}`);
   } else if (s.maxWindKph !== null && kphToMph(s.maxWindKph) >= GUST_MENTION_MPH) {
-    parts.push(`winds to ${formatWindMph(s.maxWindKph)}`);
+    parts.push(`winds to ${formatWind(s.maxWindKph, units)}`);
   }
 
   return parts.length > 0 ? parts.join(' · ') : null;

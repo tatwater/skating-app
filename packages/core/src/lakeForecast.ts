@@ -23,6 +23,7 @@
  * think it. We show the snow and the clock; the inference is theirs, and it is a good one.
  */
 
+import { shownTemperature, TEMPERATURE_UNIT, temperatureRange, type Units } from './units';
 import type { HourlyWeather } from './weather';
 
 /**
@@ -195,8 +196,7 @@ function clockHour(localMs: number): string {
 }
 
 /**
- * The strip's one line, in imperial (D25: store metric, display imperial — there is no metric
- * display mode in this product, and A06c-1 already had to fix this exact contradiction once).
+ * The strip's one line, in the reader's units (D25, D558).
  *
  * **Descriptive, never predictive about ice (D3).** The strongest sentence permitted here is "snow
  * starting around 3pm" — a third-party meteorological forecast, attributed. What it must never grow
@@ -205,14 +205,18 @@ function clockHour(localMs: number): string {
  *
  * Returns `null` when there is nothing to say, so the caller renders nothing at all.
  */
-export function formatForecastStrip(summary: ForecastSummary | null | undefined): string | null {
+export function formatForecastStrip(
+  summary: ForecastSummary | null | undefined,
+  units: Units = 'us',
+): string | null {
   if (forecastIsEmpty(summary) || !summary) return null;
   const parts: string[] = [];
 
   if (summary.minTemperatureC !== undefined && summary.maxTemperatureC !== undefined) {
-    const lo = Math.round(summary.minTemperatureC * 1.8 + 32);
-    const hi = Math.round(summary.maxTemperatureC * 1.8 + 32);
-    parts.push(lo === hi ? `Around ${lo}°F` : `${lo}–${hi}°F`);
+    const lo = shownTemperature(summary.minTemperatureC, units);
+    const hi = shownTemperature(summary.maxTemperatureC, units);
+    const said = temperatureRange(lo, hi, TEMPERATURE_UNIT[units]);
+    parts.push(lo === hi ? `Around ${said}` : said);
   }
 
   if (summary.precipStartsMs !== undefined) {

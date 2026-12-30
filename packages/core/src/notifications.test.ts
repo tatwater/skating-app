@@ -11,6 +11,8 @@ import {
   NOTIFICATION_PREF_ORDER,
   NOTIFICATION_TYPES,
   type NotificationView,
+  notificationPrefLabel,
+  notificationPrefSubline,
   timezoneToSync,
 } from './notifications';
 
@@ -233,6 +235,35 @@ describe('describeNotification', () => {
         title: '3 thin ice reports on Lake Morey',
         detail: 'Thin ice: 1.5″',
       });
+    });
+
+    it('is in the units of whoever reads it', () => {
+      const cm = {
+        ...thin,
+        figure: { method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '4' } },
+      } as const;
+      expect(describeNotification({ ...thinRow, thinIce: cm }, { units: 'metric' }).title).toBe(
+        'Thin ice reported on Lake Morey: 4 cm',
+      );
+      expect(describeNotification({ ...thinRow, thinIce: cm }).title).toBe(
+        'Thin ice reported on Lake Morey: 1.5″',
+      );
+      expect(
+        describeNotification({ ...thinRow, count: 2, thinIce: cm }, { units: 'metric' }).detail,
+      ).toBe('Thin ice: 4 cm');
+      expect(notificationPrefLabel('thinIceReport', 'metric')).toBe(
+        'I’m experienced on thin ice. Tell me about reports of 5 cm or less',
+      );
+      expect(notificationPrefLabel('thinIceReport', 'us')).toBe(
+        NOTIFICATION_PREF_LABELS.thinIceReport,
+      );
+      expect(notificationPrefLabel('favoriteReport', 'metric')).toBe(
+        NOTIFICATION_PREF_LABELS.favoriteReport,
+      );
+      expect(notificationPrefSubline('thinIceReport', 'metric')).toMatch(/^When nothing over 5 cm/);
+      expect(notificationPrefSubline('thinIceReport')).toMatch(/^When nothing over 2″/);
+      expect(notificationPrefSubline('accidentReport')).toMatch(/doesn’t mean/);
+      expect(notificationPrefSubline('reportRated')).toBeUndefined();
     });
 
     it('a favorite’s notice is marked, and any other is as it was', () => {

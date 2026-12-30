@@ -1,11 +1,12 @@
-import { DEPTH_BAND_EDGES_FT } from '@skating/core';
+import { DEPTH_BAND_EDGES_FT, HEIGHT_UNIT, type Units } from '@skating/core';
 import type { ComponentProps } from 'react';
-import { bandRangeLabel, type LegendBand } from '@/lib/depthBands';
+import { bandRangeLabel, edgeFigure, type LegendBand } from '@/lib/depthBands';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 /**
  * The depth legend (mock `chrome.js` `depthLegend`): the seven bands' swatches, each with its contour
- * color as an inset rim, over their lower edges in ft — the unit sits with the last figure
+ * color as an inset rim, over their lower edges — the unit sits with the last figure
  * (Review 3). A depth band is data about the water, never a reading of the ice (D3, D82): the
  * legend says "Depth" and the numbers, and nothing else.
  *
@@ -34,17 +35,16 @@ interface Swatch {
 }
 
 /** The ramp itself: the seven bands over their nominal lower edges (what the lines are colored by). */
-const RAMP: readonly Swatch[] = DEPTH_BAND_EDGES_FT.map((edge, band) => ({
-  band,
-  figure: String(edge),
-}));
-const RAMP_LABEL = `Depth bands from ${DEPTH_BAND_EDGES_FT[0]} to ${DEPTH_BAND_EDGES_FT.at(-1)} feet and deeper`;
+const ramp = (units: Units): Swatch[] =>
+  DEPTH_BAND_EDGES_FT.map((edge, band) => ({ band, figure: edgeFigure(edge, units) }));
+const rampLabel = (units: Units) =>
+  `Depth bands from 0 to ${edgeFigure(DEPTH_BAND_EDGES_FT.at(-1) as number, units)} ${units === 'metric' ? 'meters' : 'feet'} and deeper`;
 
-function lakeSwatches(bands: readonly LegendBand[]): Swatch[] {
+function lakeSwatches(bands: readonly LegendBand[], units: Units): Swatch[] {
   return bands.map((b) => ({
     band: Math.min(Math.max(b.bandIndex, 0), BAND_CLASS.length - 1),
-    figure: b.maxDepthFt === undefined ? `${b.minDepthFt}+` : String(b.minDepthFt),
-    title: bandRangeLabel(b),
+    figure: `${edgeFigure(b.minDepthFt, units)}${b.maxDepthFt === undefined ? '+' : ''}`,
+    title: bandRangeLabel(b, units),
   }));
 }
 
@@ -53,10 +53,13 @@ function DepthLegend({
   className,
   ...props
 }: Omit<ComponentProps<'div'>, 'children'> & { bands?: readonly LegendBand[] }) {
-  const swatches = bands.length > 0 ? lakeSwatches(bands) : RAMP;
+  const units = useUnits();
+  const swatches = bands.length > 0 ? lakeSwatches(bands, units) : ramp(units);
   const last = swatches.length - 1;
   const label =
-    bands.length > 0 ? `Depth bands: ${bands.map(bandRangeLabel).join(', ')}` : RAMP_LABEL;
+    bands.length > 0
+      ? `Depth bands: ${bands.map((b) => bandRangeLabel(b, units)).join(', ')}`
+      : rampLabel(units);
   return (
     <div
       role="img"
@@ -88,7 +91,7 @@ function DepthLegend({
         {swatches.map((s, i) => (
           <span key={s.band} className={i === last ? 'w-auto' : 'w-[26px]'}>
             {s.figure}
-            {i === last && <span className="ml-[3px] text-fg3">ft</span>}
+            {i === last && <span className="ml-[3px] text-fg3">{HEIGHT_UNIT[units]}</span>}
           </span>
         ))}
       </div>

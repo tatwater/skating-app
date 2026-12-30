@@ -4,14 +4,18 @@ import {
   buildPastWeatherPanel,
   type ColdChain,
   dayMsToLocalDate,
+  formatSnow,
   type PanelDay,
   shortDayLabel,
+  shownSnow,
+  shownTemperature,
   type TimelineDayInput,
   timelineDaysFromArchive,
 } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { Paragraph, Text, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { Section } from './detailUi';
 import { useLimitToast } from './Toast';
 import { WeatherTimeline } from './WeatherTimeline';
@@ -146,6 +150,7 @@ export function PastWeatherPanel({
     };
   }, [getDays, waterBodyId, subAreaId, pending, days, limitToast]);
 
+  const units = useUnits();
   const panel = useMemo(
     // ⚠ The lake's today, from the server — never `Date.now()` here. Today's row arrives holding 24
     // hours with the un-elapsed ones forecast, so without this the headline states tonight's
@@ -156,8 +161,9 @@ export function PastWeatherPanel({
         coarse: state.coarse,
         todayLocalDayMs: state.todayLocalDayMs,
         ...(state.chain ? { chain: state.chain } : {}),
+        units,
       }),
-    [state.days, state.coarse, state.todayLocalDayMs, state.chain],
+    [state.days, state.coarse, state.todayLocalDayMs, state.chain, units],
   );
 
   // Nothing held yet — a first open, or a new lake. A bay switch keeps the previous reading up.
@@ -214,14 +220,14 @@ export function PastWeatherPanel({
                   {shortDayLabel(row.localDate)}
                 </Text>
                 <Text color="foreground" fontSize={12}>
-                  {row.highF === null ? '—' : `${row.highF}°`}
+                  {row.highC === null ? '—' : `${shownTemperature(row.highC, units)}°`}
                 </Text>
                 <Text color="foregroundMuted" fontSize={12}>
-                  {row.lowF === null ? '—' : `${row.lowF}°`}
+                  {row.lowC === null ? '—' : `${shownTemperature(row.lowC, units)}°`}
                 </Text>
-                {row.snowfallIn !== null && row.snowfallIn >= 0.1 ? (
+                {row.snowfallCm !== null && shownSnow(row.snowfallCm, units) > 0 ? (
                   <Text color="foregroundMuted" fontSize={10}>
-                    {row.snowfallIn}″
+                    {formatSnow(row.snowfallCm, units)}
                   </Text>
                 ) : null}
               </YStack>

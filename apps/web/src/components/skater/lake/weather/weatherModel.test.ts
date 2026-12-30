@@ -178,32 +178,44 @@ describe('the forecast cards', () => {
   if (!first) throw new Error('expected hours');
 
   it('names one amount per hour, snow first', () => {
-    expect(hourAmount({ ...first, snowfallIn: 0.4, rainIn: 0.2 })).toEqual({
+    expect(hourAmount({ ...first, snowfallCm: 1.02, liquidMm: 5 }, 'us')).toEqual({
       text: '0.4″',
       snow: true,
     });
-    expect(hourAmount({ ...first, snowfallIn: 0, rainIn: 0.02 })).toEqual({
+    expect(hourAmount({ ...first, snowfallCm: 0, liquidMm: 0.5 }, 'us')).toEqual({
       text: '0.02″',
       snow: false,
     });
-    expect(hourAmount({ ...first, snowfallIn: 0.05, rainIn: 0.005 })).toBeNull();
+    expect(hourAmount({ ...first, snowfallCm: 0.05, liquidMm: 0.1 }, 'us')).toBeNull();
+    expect(hourAmount({ ...first, snowfallCm: 3.2, liquidMm: 0 }, 'metric')).toEqual({
+      text: '3 cm',
+      snow: true,
+    });
   });
 
   it('says where the wind comes from, and how hard', () => {
-    expect(hourWind({ ...first, windDirectionDeg: 315, windMph: 9 })).toBe('NW 9');
+    expect(hourWind({ ...first, windDirectionDeg: 315, windSpeedKph: 14.5 }, 'us')).toBe('NW 9');
+    expect(hourWind({ ...first, windDirectionDeg: 315, windSpeedKph: 14.5 }, 'metric')).toBe(
+      'NW 15',
+    );
     const { windDirectionDeg: _, ...noDir } = first;
-    expect(hourWind({ ...noDir, windMph: 4 })).toBe('4');
+    expect(hourWind({ ...noDir, windSpeedKph: 6.4 }, 'us')).toBe('4');
   });
 
   it("totals a day's snow, rain and wind", () => {
     const day = plan.days[0];
     if (!day) throw new Error('expected a day');
-    expect(dayTotals({ ...day, snowfallIn: 3, rainIn: 0.1, maxWindMph: 12 })).toEqual([
+    expect(dayTotals({ ...day, snowfallCm: 7.62, rainMm: 2.54, maxWindKph: 19.3 }, 'us')).toEqual([
       '3″ snow',
       '0.1″ rain',
       'wind 12 mph',
     ]);
-    expect(dayTotals({ ...day, snowfallIn: 0, rainIn: 0, maxWindMph: 5 })).toEqual(['wind 5 mph']);
+    expect(
+      dayTotals({ ...day, snowfallCm: 7.62, rainMm: 2.54, maxWindKph: 19.3 }, 'metric'),
+    ).toEqual(['8 cm snow', '3 mm rain', 'wind 19 km/h']);
+    expect(dayTotals({ ...day, snowfallCm: 0, rainMm: 0, maxWindKph: 8 }, 'us')).toEqual([
+      'wind 5 mph',
+    ]);
     expect(dayShortName({ ...day, dateLabel: 'Sat 16' })).toBe('Sat');
   });
 

@@ -16,10 +16,10 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useState } from 'react';
-
 import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Textarea } from '@/components/kit/textarea';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { limitToasted } from '../../../lib/limitToast';
 import { WindExposure } from '../../WindExposure';
@@ -283,8 +283,9 @@ export function AboutTab({
   // A limit's refusal is a toast too (B07-2), beside the form's own "Could not send that".
   const flag = limitToasted(useMutation(api.contentFlags.flag));
 
-  const depth = describeLakeDepth(body);
-  const shape = shapeRows(body);
+  const units = useUnits();
+  const depth = describeLakeDepth(body, units);
+  const shape = shapeRows(body, units);
   const hasRose = (body.windRose?.length ?? 0) > 0;
 
   return (

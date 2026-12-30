@@ -83,6 +83,7 @@ export function AccountSection({
   onManageConnections,
   changeEmail,
   socialSignIns = [],
+  units,
   signInMethods,
   nameChangeable = true,
 }: {
@@ -101,6 +102,8 @@ export function AccountSection({
   changeEmail?: ReactNode;
   /** The social sign-ins linked to the account, by name ("Google", "Apple"). */
   socialSignIns?: readonly string[];
+  /** The Units block (D558). */
+  units?: ReactNode;
   /** The blocks for the other ways in (Passkeys, Phone number) and Other devices, after the email's. */
   signInMethods?: ReactNode;
   /** The name is one staff change on request (core's `hasLivingName`), so the row says where to ask. */
@@ -167,6 +170,7 @@ export function AccountSection({
         </Rows>
       </Block>
       {changeEmail}
+      {units}
       {signInMethods}
     </>
   );

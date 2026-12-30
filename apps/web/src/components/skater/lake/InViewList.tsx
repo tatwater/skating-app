@@ -1,11 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type MapRow, type OutlineLookup, silhouetteRings } from '@skating/core';
+import { type MapRow, type OutlineLookup, silhouetteRings, type Units } from '@skating/core';
 import { useRouter } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { type MouseEvent as ReactMouseEvent, useMemo } from 'react';
 
 import { Skeleton, SkeletonText } from '@/components/kit/skeleton';
+import { useUnits } from '@/lib/units';
 import { orderViewportLakes } from '@/lib/viewportLakes';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -134,6 +135,7 @@ export function buildInViewModel(
   cards: readonly { waterBodyId: string; skateEndTime: number }[] | undefined,
   now: number,
   outlineOf: OutlineLookup,
+  units: Units = 'us',
 ): InViewModel {
   if (rows === null) return { rows: null, hiddenCount: 0 };
   const ordered = orderViewportLakes(rows, favoriteIds);
@@ -143,7 +145,7 @@ export function buildInViewModel(
       return {
         id: row.id,
         name: row.name,
-        sub: inViewSubLine(row),
+        sub: inViewSubLine(row, units),
         href: `/water/${row.id}`,
         favorite: row.isFavorite,
         inactive,
@@ -177,14 +179,15 @@ export function InViewList() {
     () => (bodies === null ? [] : orderViewportLakes(bodies, favoriteIds).rows.map((r) => r.id)),
     [bodies, favoriteIds],
   );
+  const units = useUnits();
   const cards = useQuery(
     api.reports.recentCardsForBodies,
     useSignedInArgs(ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip'),
   );
   const model = useMemo(
     // Unknown is never "none" (B07-2): no "No recent reports" until the read answers.
-    () => buildInViewModel(bodies, favoriteIds, cards, Date.now(), outlineOf),
-    [bodies, favoriteIds, cards, outlineOf],
+    () => buildInViewModel(bodies, favoriteIds, cards, Date.now(), outlineOf, units),
+    [bodies, favoriteIds, cards, outlineOf, units],
   );
   return (
     <InViewListView

@@ -28,6 +28,8 @@ import {
   storableAvatarUrl,
   TRAVEL_BASE_MAX_MS,
   type TrustClass,
+  UNITS,
+  unitsOf,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -487,6 +489,21 @@ export const setShowPutInDefault = mutation({
   handler: async (ctx, { showPutIn }) => {
     const profile = await requireContributor(ctx);
     await ctx.db.patch(profile._id, { showPutInDefault: showPutIn });
+    return profile._id;
+  },
+});
+
+/**
+ * The units they see and type in, everywhere in the app (D558). Nothing stored is converted: every
+ * number is metric, and this only says how it's told. `requireProfile`, as the opt-out below: somebody
+ * leaving still reads the app until they've left.
+ */
+export const setUnits = mutation({
+  args: { units: literals(UNITS) },
+  handler: async (ctx, { units }) => {
+    const profile = await requireProfile(ctx);
+    if (unitsOf(profile) === units) return profile._id;
+    await ctx.db.patch(profile._id, { units });
     return profile._id;
   },
 });

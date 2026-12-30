@@ -1,7 +1,8 @@
 import type { SilhouetteData } from '@skating/core';
 import {
   INACTIVE_BADGE,
-  sqMetersToAcres,
+  lakeAreaWords,
+  type Units,
   waterBodyClassLabel,
   waterBodyDisplayName,
 } from '@skating/core';
@@ -94,12 +95,15 @@ function plural(n: number, one: string, many: string): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 }
 
-/** "1,143 acres" — whole acres, as the lake header rounds them; a pond under one reads "1 acre". */
-export function acresLabel(surfaceAreaSqM: number | undefined): string | undefined {
+/** "1,143 acres", or "463 hectares", rounded as the lake header rounds it. */
+export function areaLabel(
+  surfaceAreaSqM: number | undefined,
+  units: Units = 'us',
+): string | undefined {
   if (surfaceAreaSqM === undefined || !Number.isFinite(surfaceAreaSqM) || surfaceAreaSqM <= 0) {
     return undefined;
   }
-  return plural(Math.max(1, Math.round(sqMetersToAcres(surfaceAreaSqM))), 'acre', 'acres');
+  return lakeAreaWords(surfaceAreaSqM, units);
 }
 
 /** A sub-line with an extra fact on the end: "Reservoir · NH · 1,143 acres". */
@@ -189,6 +193,7 @@ export function rowFromWaterHit(
   cards: readonly RecentCard[],
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): SearchRow {
   const name = waterBodyDisplayName(hit.name);
   if (hit.kind === 'subArea') {
@@ -212,7 +217,10 @@ export function rowFromWaterHit(
     key: `water_body:${hit._id}`,
     kind: 'water_body',
     name,
-    sub: withFact(waterSubLine(hit.type, hit.states, hit.inactive), acresLabel(hit.surfaceAreaSqM)),
+    sub: withFact(
+      waterSubLine(hit.type, hit.states, hit.inactive),
+      areaLabel(hit.surfaceAreaSqM, units),
+    ),
     ...(meta ? { meta } : {}),
     ...(silhouette ? { silhouette } : {}),
     href: hrefForPick(pick) as string,
@@ -269,11 +277,12 @@ export function buildResultGroups(
   cards: readonly RecentCard[],
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): SearchGroup[] {
   const skaterRoom = Math.min(skaters.length, SKATER_SHARE);
   const waterShown = water.slice(0, MAX_SEARCH_ROWS - skaterRoom);
   const skatersShown = skaters.slice(0, MAX_SEARCH_ROWS - waterShown.length);
-  const rows = waterShown.map((h) => rowFromWaterHit(h, cards, now, timeZone));
+  const rows = waterShown.map((h) => rowFromWaterHit(h, cards, now, timeZone, units));
   const groups: SearchGroup[] = [
     { id: 'lakes', label: 'Lakes', items: rows.filter((r) => r.kind === 'water_body') },
     { id: 'bays', label: 'Bays', items: rows.filter((r) => r.kind === 'sub_area') },

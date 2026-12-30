@@ -8,6 +8,7 @@ import {
   latestFeedSections,
   type PostCardData,
   thresholdLabel,
+  type Units,
   type WeatherDiscoveryFilter,
   waterBodyDisplayName,
 } from '@skating/core';
@@ -172,7 +173,11 @@ export function patchFilters<K extends keyof FeedFilters>(
  * reading's date. Only the map's own view of the row (D166: weather and drive time; quality and ice
  * describe reports, not places). Weather words only: a match is never a word about the ice (D3).
  */
-export function mapBannerLine(filters: FeedFilters, asOfDayMs: number | null): string {
+export function mapBannerLine(
+  filters: FeedFilters,
+  asOfDayMs: number | null,
+  units: Units = 'us',
+): string {
   const weather = filters.weather;
   const within = filters.radiusMinutes !== undefined ? `within ${filters.radiusMinutes} min` : null;
   if (weather === undefined) {
@@ -180,7 +185,7 @@ export function mapBannerLine(filters: FeedFilters, asOfDayMs: number | null): s
   }
   const nights = `${weather.minNights}+ ${weather.minNights === 1 ? 'night' : 'nights'}`;
   const parts = [
-    `${nights} below ${thresholdLabel(weather.thresholdF)}${weather.noSnowSince ? ', no snow since' : ''}`,
+    `${nights} below ${thresholdLabel(weather.thresholdF, units)}${weather.noSnowSince ? ', no snow since' : ''}`,
     within,
     asOfDayMs !== null ? asOfLabel(asOfDayMs) : null,
   ].filter((part): part is string => part !== null);

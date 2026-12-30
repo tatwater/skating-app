@@ -3,22 +3,23 @@ import { faMap, faPen } from '@fortawesome/sharp-light-svg-icons';
 import {
   asOfLabel,
   COLD_CHAIN_THRESHOLDS_F,
-  cmToInches,
   DRIVE_TIME_BANDS,
   type DriveTimeBand,
   type FeedFilters,
   type IceType,
-  inchesToCm,
   isColdChainThresholdF,
-  roundTo,
   type SkateQuality,
   type SurfaceTag,
+  THICKNESS_BOX_UNIT,
+  thicknessFloorCmOf,
+  thicknessFloorShown,
   thresholdLabel,
+  type Units,
   withoutWeatherFilter,
 } from '@skating/core';
 import { type ReactNode, useId } from 'react';
-
 import { activeFilterCount } from '@/lib/feedFilters';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 import { Button } from '../../kit/button';
@@ -101,10 +102,8 @@ export function FilterColumn({
   const set = <K extends keyof FeedFilters>(key: K, value: FeedFilters[K] | undefined) =>
     onChange(patchFilters(filters, key, value));
 
-  const thickness =
-    filters.thicknessFloorCm !== undefined
-      ? roundTo(cmToInches(filters.thicknessFloorCm), 1)
-      : null;
+  const units = useUnits();
+  const thickness = thicknessFloorShown(filters.thicknessFloorCm, units);
   const ideal = [...(filters.iceTypes ?? []), ...(filters.surfaceTags ?? [])];
 
   return (
@@ -215,22 +214,15 @@ export function FilterColumn({
 
       <NumberField
         label="Thickness at least"
-        unit="in"
+        unit={THICKNESS_BOX_UNIT[units].short}
         min={0}
-        max={60}
-        step={0.5}
+        max={units === 'metric' ? 150 : 60}
+        step={units === 'metric' ? 1 : 0.5}
         placeholder="—"
         value={thickness}
         data-attr="latest-filter-thickness"
         // On commit (blur, Enter, a step key), not per keystroke: every change is a saved write.
-        onValueCommitted={(inches) =>
-          set(
-            'thicknessFloorCm',
-            inches !== null && Number.isFinite(inches) && inches > 0
-              ? roundTo(inchesToCm(inches), 2)
-              : undefined,
-          )
-        }
+        onValueCommitted={(typed) => set('thicknessFloorCm', thicknessFloorCmOf(typed, units))}
       />
 
       <Field label="Ideal ice" group>
@@ -344,6 +336,7 @@ function WeatherFields({
   onShowOnMap: () => void;
 }) {
   const id = useId();
+  const units = useUnits();
   const on = filters.weather;
   const threshold = (
     <Select
@@ -361,13 +354,15 @@ function WeatherFields({
       }}
     >
       <SelectTrigger id={`${id}-t`} data-attr="latest-filter-weather">
-        <SelectValue>{weatherLabel(on !== undefined ? String(on.thresholdF) : ANY)}</SelectValue>
+        <SelectValue>
+          {weatherLabel(on !== undefined ? String(on.thresholdF) : ANY, units)}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ANY}>Any weather</SelectItem>
         {COLD_CHAIN_THRESHOLDS_F.map((t) => (
           <SelectItem key={t} value={String(t)}>
-            {weatherLabel(String(t))}
+            {weatherLabel(String(t), units)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -470,9 +465,11 @@ function WeatherFields({
   );
 }
 
-function weatherLabel(value: string): string {
+function weatherLabel(value: string, units: Units): string {
   const t = Number(value);
-  return value === ANY || !isColdChainThresholdF(t) ? 'Any weather' : `Below ${thresholdLabel(t)}`;
+  return value === ANY || !isColdChainThresholdF(t)
+    ? 'Any weather'
+    : `Below ${thresholdLabel(t, units)}`;
 }
 
 function nightsLabel(n: number): string {

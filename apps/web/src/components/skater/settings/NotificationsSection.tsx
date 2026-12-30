@@ -8,13 +8,14 @@ import {
   type DriveTimeZones,
   NOTIFICATION_EMAIL_ELIGIBLE,
   NOTIFICATION_PREF_KEY_FOR,
-  NOTIFICATION_PREF_LABELS,
-  NOTIFICATION_PREF_SUBLINES,
   type NotificationChannel,
   type NotificationPrefKey,
   type NotificationType,
+  notificationPrefLabel,
+  notificationPrefSubline,
 } from '@skating/core';
 import { useId } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { Section } from '../../kit/section-slug';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../kit/select';
@@ -74,9 +75,8 @@ export function radiusPatch(
   return { greatRadiusMinutes: minutes };
 }
 
-/** A toggle's sub-line: core's, shared with the phone, and this page's own web-only notes. */
+/** This page's own sub-lines, over core's (shared with the phone). */
 const NOTES: Partial<Record<NotificationPrefKey, string>> = {
-  ...NOTIFICATION_PREF_SUBLINES,
   activityDetected: 'From the mobile app',
 };
 
@@ -110,6 +110,7 @@ export interface NotificationsSectionProps {
  */
 export function NotificationsSection(props: NotificationsSectionProps) {
   const { prefs } = props;
+  const units = useUnits();
   return (
     <>
       <PaneHead title="Notifications">
@@ -121,12 +122,12 @@ export function NotificationsSection(props: NotificationsSectionProps) {
             {group.keys.map((key) => (
               <ToggleRow
                 key={key}
-                label={NOTIFICATION_PREF_LABELS[key]}
+                label={notificationPrefLabel(key, units)}
                 checked={prefs[key]}
                 onCheckedChange={(on) => props.onPrefChange(key, on)}
                 dataAttr={`settings-notify-${key}`}
                 badge={emailEligible(key) ? <EmailMark /> : undefined}
-                explainer={NOTES[key]}
+                explainer={NOTES[key] ?? notificationPrefSubline(key, units)}
                 extra={
                   key === 'accidentReport' && prefs[key] && props.hasHome ? (
                     <span

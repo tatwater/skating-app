@@ -4,6 +4,7 @@ import {
   type ThinIce,
   TRUST_CLASS_LABELS,
   type TrustClass,
+  type Units,
   yearIfOld,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
@@ -142,6 +143,7 @@ export function bountyCards(
   details: readonly BountyDetail[],
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): { open: OpenBountyCard[]; past: PastBountyCard[] } {
   const sorted = [...details].sort((a, b) => b.createdAt - a.createdAt);
   const place = (b: BountyDetail) => b.subArea?.name ?? b.waterBody?.name ?? UNLISTED;
@@ -160,7 +162,7 @@ export function bountyCards(
           dayKicker(r.skateEndTime, now, timeZone),
           accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
-          thinIceMark(r.thinIce),
+          thinIceMark(r.thinIce, units),
         ]
           .filter(Boolean)
           .join(' · '),

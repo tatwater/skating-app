@@ -14,6 +14,7 @@
 
 import { type Accident, accidentRevisionLine } from './accident';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
+import { thicknessTypedUnit } from './thicknessShown';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
 import { describeWhere } from './where';
 
@@ -100,7 +101,8 @@ export function describeRevisionValue(
   if (field === 'iceThickness') {
     const block = value as { readings?: readonly ThicknessReading[]; scope?: string };
     const readings = (block.readings ?? [])
-      .map((r) => formatThicknessReading(r))
+      // Each in the unit it was typed in: 8 cm corrected to 8.4 is a change that inches would round away.
+      .map((r) => formatThicknessReading(r, thicknessTypedUnit(r) === 'cm' ? 'metric' : 'us'))
       .filter((line): line is string => line !== null);
     if (readings.length === 0) return null;
     const scope = block.scope === undefined ? '' : ` — ${block.scope.replace(/_/g, ' ')}`;

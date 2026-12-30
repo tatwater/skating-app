@@ -6,9 +6,9 @@ import { isLeaving, SKATE_QUALITY_LABELS, waterBodyDisplayName } from '@skating/
 import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
-
 import { accidentMarkOf } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -89,6 +89,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const navigate = useNavigate();
   const detail = useQuery(api.bounties.getDetail, useSignedInArgs({ bountyId: bid }));
   const me = useQuery(api.profiles.current, {});
+  const units = useUnits();
   const bodyId = detail?.waterBody?._id;
   const askedSubAreaId = detail?.subArea?._id;
   const loading = usePanelLoadingSpec();
@@ -213,7 +214,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       when: whenLabel(r.skateEndTime, now).replace(' · ', ' '),
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
       accidentLabel: accidentMarkOf(r),
-      thinIceLabel: thinIceMark(r.thinIce),
+      thinIceLabel: thinIceMark(r.thinIce, units),
       isOwn: r.isOwn,
     })),
   };
