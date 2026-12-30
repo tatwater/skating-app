@@ -904,6 +904,75 @@ describe('the public pages', () => {
     expect(stage()).toBeNull();
   });
 
+  describe('pressing for another page before the session has loaded', () => {
+    const pressed = (from: string, to: string) => {
+      mocks.auth = { isLoaded: false, isSignedIn: false };
+      mocks.pathname = from;
+      const view = render(gate());
+      const before = stage();
+      // The address has moved; the router still draws the page being left.
+      mocks.pathname = to;
+      mocks.drawn = from;
+      view.rerender(gate());
+      return { ...view, before };
+    };
+    const cookies = (cookie: string) => {
+      // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads document.cookie
+      document.cookie = cookie;
+    };
+
+    it.each([
+      ['/', '/privacy', 'home'],
+      ['/', '/support', 'home'],
+      ['/about', '/support', 'reading'],
+      ['/terms', '/privacy', 'reading'],
+      ['/sign-in', '/privacy', 'auth'],
+    ])(
+      'keeps a likely visitor’s ground from %s to %s, never the app’s own shell',
+      (from, to, state) => {
+        const { rerender, before } = pressed(from, to);
+        expect(before).not.toBeNull();
+        expect(stage()).toBe(before);
+        expect(stage()).toHaveAttribute('data-state', state);
+        // What the route draws there is the app's loading shell: nobody on the stage is shown it.
+        expect(screen.queryByText(/route/)).toBeNull();
+        expect(screen.getByTestId('first-load-hold')).toBeInTheDocument();
+        mocks.drawn = null;
+        rerender(gate());
+        expect(stage()).toBe(before);
+        expect(stage()).toContainElement(screen.getByText('route loading'));
+      },
+    );
+
+    it.each([
+      ['/privacy', '/'],
+      ['/privacy', '/terms'],
+      ['/support', '/about'],
+      ['/delete-account', '/sign-in'],
+    ])('keeps the words of %s until %s is ready', (from, to) => {
+      const { before } = pressed(from, to);
+      expect(stage()).toBe(before);
+      expect(stage()).toHaveAttribute('data-state', 'reading');
+      expect(stage()).toContainElement(screen.getByText('route loading'));
+      expect(screen.queryByTestId('first-load-hold')).toBeNull();
+    });
+
+    it.each([
+      ['the zone it settled in last', bootCookieString('app'), 'boot /'],
+      ['Clerk’s own cookie', '__client_uat=1765000000; path=/', 'splash'],
+    ])('holds someone likely signed in as before, told by %s', (_, cookie, hold) => {
+      cookies(cookie);
+      const { unmount } = pressed('/privacy', '/');
+      expect(screen.getByText(hold)).toBeInTheDocument();
+      expect(stage()).toBeNull();
+      unmount();
+      mocks.drawn = null;
+      pressed('/', '/privacy');
+      expect(screen.getByText('route loading')).toBeInTheDocument();
+      expect(stage()).toBeNull();
+    });
+  });
+
   it('leaves a 404 to its own page', () => {
     mocks.pathname = '/support';
     mocks.notFound = true;

@@ -313,6 +313,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
       </SignedOutStage>
     </EntryRouteContext>
   );
+  // A likely visitor while the session loads: the stage, by the page being drawn and not the one
+  // they've pressed for. An open page keeps its words until the next is ready; any other is the
+  // ground their page is about to stand on. Not once Clerk says they're signed in (a sign-in just
+  // finished on this very page), and the offline screen still takes over when the socket never opens.
+  if (route === 'loading' && !isSignedIn && !leaving && likelyVisitor && stageStateAt(page)) {
+    return onStage(route, page)
+      ? onTheStage(children)
+      : onTheStage(undefined, <FirstLoadHold>{null}</FirstLoadHold>);
+  }
   // The open pages (the privacy notice, support, deleting an account) read the same for anyone, so
   // nothing about the session draws over them: not the hold while it loads (the server renders them
   // whole, and only their header's way in arrives once Clerk has answered), and not a refused
@@ -320,12 +329,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
   if ((route === 'loading' || route === 'signInFailed') && !leaving && OPEN_PATHS.has(pathname)) {
     if (onStage(route, page)) return onTheStage(children);
     return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
-  }
-  // A likely visitor's hold: the ground their page is about to stand on. Not once Clerk says they're
-  // signed in (a sign-in just finished on this very page), and the offline screen still takes over
-  // when the socket never opens.
-  if (route === 'loading' && !isSignedIn && !leaving && likelyVisitor && stageStateAt(page)) {
-    return onTheStage(undefined, <FirstLoadHold>{null}</FirstLoadHold>);
   }
   if (route === 'loading' || target || leaving) {
     // Only the skater shell has a boot shape; the console — old pages and new — keeps its own hold
