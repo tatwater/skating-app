@@ -1331,11 +1331,22 @@ describe('reports.get (single, moderation-checked)', () => {
     const { id } = await seedBody(t);
     const asAuthor = await seedUser(t, 'clerk_author');
     const launch = { lat: 0.9, lng: 0 }; // on the shore, far from the anchor
+    const putInId = await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: id,
+        coord: launch,
+        name: 'Town ramp',
+        source: 'osm',
+        status: 'visible',
+        createdAt: SKATE_TIME,
+      }),
+    );
     const reportId = await asAuthor.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
       point: launch,
+      putInId,
       showPutIn: false,
     });
     const asOther = await seedUser(t, 'clerk_other');
@@ -1360,6 +1371,13 @@ describe('reports.get (single, moderation-checked)', () => {
     // The author and a moderator see the real point.
     expect((await asAuthor.query(api.reports.get, { reportId }))?.point).toEqual(launch);
     expect((await asMod.query(api.reports.get, { reportId }))?.point).toEqual(launch);
+    // The launch's id would name the spot as well as the point does, so it goes with it.
+    expect(served).not.toHaveProperty('putInId');
+    expect(await t.withIdentity(READER).query(api.reports.get, { reportId })).not.toHaveProperty(
+      'putInId',
+    );
+    for (const as of [asAuthor, asMod])
+      expect((await as.query(api.reports.get, { reportId }))?.putInId).toBe(putInId);
     // The row is untouched — hide a marker, never scrub a location.
     expect((await t.run((ctx) => ctx.db.get(reportId)))?.point).toEqual(launch);
 
@@ -1369,6 +1387,7 @@ describe('reports.get (single, moderation-checked)', () => {
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(listed.page.map((r) => r.point)).not.toContainEqual(launch);
+    expect(listed.page[0]).not.toHaveProperty('putInId');
     expect(listed.page).toHaveLength(1);
     const profile = await asOther.query(api.profiles.getPublicProfile, {
       username: 'clerk_author',
@@ -1384,8 +1403,12 @@ describe('reports.get (single, moderation-checked)', () => {
       waterBodyId: id,
       skateEndTime: SKATE_TIME - 60_000,
       point: launch,
+      putInId,
     });
-    expect((await asOther.query(api.reports.get, { reportId: shown }))?.point).toEqual(launch);
+    expect(await asOther.query(api.reports.get, { reportId: shown })).toMatchObject({
+      point: launch,
+      putInId,
+    });
   });
 
   test('hides a moderation-hidden report from everyone', async () => {
