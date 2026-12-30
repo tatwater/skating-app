@@ -104,9 +104,9 @@ describe('describeWeatherHour / summarizeWeatherWindow', () => {
     const s = summarizeWeatherWindow(placed, TZ);
     expect(s).toMatchObject({
       hours: 3,
-      minF: 21,
-      maxF: 27,
-      maxWindMph: 12,
+      low: 21,
+      high: 27,
+      maxWind: 12,
       windFrom: 'NW',
       snowed: true,
     });

@@ -19,6 +19,7 @@ import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
+import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
@@ -144,6 +145,7 @@ export function InstrumentPane({
       : undefined;
   }, [mine, timedTracks, report.activityId]);
 
+  const units = useUnits();
   const bay = useBayBehind(body);
   const input: InstrumentInput = useMemo(
     () => ({
@@ -170,9 +172,9 @@ export function InstrumentPane({
       ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
       // While a question has the map, only its own answer is on it.
-      ...(mode === null ? { spots: placedSpots(sheet) } : {}),
+      ...(mode === null ? { spots: placedSpots(sheet, units) } : {}),
     }),
-    [body, bay, sheet, mode, report.photos, track],
+    [body, bay, sheet, mode, report.photos, track, units],
   );
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).

@@ -7,12 +7,18 @@ import {
   type ForecastPlan,
   type ForecastPlanDay,
   type ForecastPlanHour,
+  formatSnow,
+  formatTemperature,
+  formatWind,
   planHourLabel,
   revealPlaceholder,
   type SpreadPart,
   type SubAreaSpread,
+  shownSnow,
+  shownTemperature,
   type TemperatureBand,
   type TimelineDayInput,
+  type Units,
 } from '@skating/core';
 import { weatherChartPalette } from '@skating/design';
 import {
@@ -23,7 +29,6 @@ import {
   useRef,
   useState,
 } from 'react';
-
 import { InfoTip } from '@/components/kit/info-tip';
 import { Section } from '@/components/kit/section-slug';
 import {
@@ -35,6 +40,7 @@ import {
 } from '@/components/kit/select';
 import { Skeleton } from '@/components/kit/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 import { GLYPH_ICON } from '../../../weatherGlyphs';
@@ -401,6 +407,7 @@ function scrollRow(el: HTMLElement, left: number, smooth: boolean) {
  * board (the seven days fit the sidebar, so they no longer scroll).
  */
 export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Container) {
+  const units = useUnits();
   const hoursRef = useRef<HTMLUListElement>(null);
   const cardRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(plan.days[0]?.localDate ?? '');
@@ -494,7 +501,7 @@ export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Co
           className="m-0 hidden text-assist text-fg2 [text-wrap:pretty] pointer-coarse:block"
         >
           <span className="font-medium text-fg">{dayFullName(chosen)}</span>{' '}
-          {dayDetails(chosen).join(' · ')}
+          {dayDetails(chosen, units).join(' · ')}
         </p>
       )}
     </div>
@@ -502,11 +509,11 @@ export function ForecastPlanner({ plan, container }: { plan: ForecastPlan } & Co
 }
 
 /** What a day's tile has no room for: the tile's name, its tooltip and the line under the tiles. */
-function dayDetails(day: ForecastPlanDay): string[] {
+function dayDetails(day: ForecastPlanDay, units: Units): string[] {
   return [
     CONDITION_LABEL[day.condition],
-    ...dayTotals(day),
-    ...(day.nightLowF !== null ? [`night low ${day.nightLowF}°`] : []),
+    ...dayTotals(day, units),
+    ...(day.nightLowC !== null ? [`night low ${shownTemperature(day.nightLowC, units)}°`] : []),
     ...day.lines,
     ...(day.partial ? [day.label === 'Today' ? 'rest of today' : 'partial day'] : []),
   ];
@@ -542,12 +549,13 @@ function HourCard({
   dayLabel: string;
   ref: (el: HTMLLIElement | null) => void;
 }) {
+  const units = useUnits();
   const label = CONDITION_LABEL[hour.condition];
-  const amount = hourAmount(hour);
+  const amount = hourAmount(hour, units);
   return (
     <li
       ref={ref}
-      aria-label={`${now ? 'Now' : planHourLabel(hour)}, ${label}, ${hour.temperatureF}°F, wind ${hour.windMph} mph${
+      aria-label={`${now ? 'Now' : planHourLabel(hour)}, ${label}, ${formatTemperature(hour.temperatureC, units)}, wind ${formatWind(hour.windSpeedKph, units)}${
         amount ? `, ${amount.text} ${amount.snow ? 'snow' : 'rain'}` : ''
       }${hour.arrival ? ', about when you would arrive' : ''}`}
       data-arrival={hour.arrival || undefined}
@@ -564,7 +572,7 @@ function HourCard({
       </span>
       <Glyph hour={{ glyph: conditionGlyph(hour.condition, hour.isNight) }} label={label} />
       <span className="font-(family-name:--family-mono) text-row leading-none font-medium text-fg tabular-nums">
-        {hour.temperatureF}°
+        {shownTemperature(hour.temperatureC, units)}°
       </span>
       <span
         className={cn(
@@ -575,7 +583,7 @@ function HourCard({
         {amount?.text ?? ''}
       </span>
       <span className="font-(family-name:--family-mono) text-mono-sm leading-none text-fg3 tabular-nums">
-        {hourWind(hour)}
+        {hourWind(hour, units)}
       </span>
     </li>
   );
@@ -592,7 +600,8 @@ function DayCard({
   onSelect: () => void;
 } & Container) {
   const label = CONDITION_LABEL[day.condition];
-  const details = dayDetails(day);
+  const units = useUnits();
+  const details = dayDetails(day, units);
   return (
     <Tooltip>
       <TooltipTrigger
@@ -600,7 +609,7 @@ function DayCard({
           <button
             type="button"
             aria-pressed={selected}
-            aria-label={`${dayFullName(day).replace(' · ', ', ')}, high ${day.highF}°, low ${day.lowF}°, ${details.join(', ')}`}
+            aria-label={`${dayFullName(day).replace(' · ', ', ')}, high ${shownTemperature(day.highC, units)}°, low ${shownTemperature(day.lowC, units)}°, ${details.join(', ')}`}
             data-attr="forecast-day"
             onClick={onSelect}
             className={cn(
@@ -616,11 +625,13 @@ function DayCard({
         </span>
         <Glyph hour={{ glyph: conditionGlyph(day.condition, false) }} label={label} />
         <span className="flex flex-col items-center gap-[3px] font-(family-name:--family-mono) leading-none tabular-nums">
-          <span className="text-assist font-medium text-fg">{day.highF}°</span>
-          <span className="text-mono-sm text-fg3">{day.lowF}°</span>
+          <span className="text-assist font-medium text-fg">
+            {shownTemperature(day.highC, units)}°
+          </span>
+          <span className="text-mono-sm text-fg3">{shownTemperature(day.lowC, units)}°</span>
         </span>
         <span className="h-[1em] font-(family-name:--family-mono) text-mono-sm leading-none text-fg2">
-          {day.snowfallIn >= 0.1 ? `${day.snowfallIn}″` : ''}
+          {shownSnow(day.snowfallCm, units) > 0 ? formatSnow(day.snowfallCm, units) : ''}
         </span>
       </TooltipTrigger>
       <TooltipContent title={dayFullName(day)} {...portal(container)}>

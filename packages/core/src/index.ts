@@ -252,6 +252,7 @@ export * from './termsOpening';
 export * from './textCaps';
 export * from './textLengths';
 export * from './thicknessEntry';
+export * from './thicknessShown';
 export * from './thinIce';
 export * from './tileSurvey';
 export * from './townLabels';

@@ -1,9 +1,12 @@
 import {
   lakeAxis,
+  RANGE_BACKWARD,
+  rangeBackward,
   sectionSummary,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
+  THICKNESS_BOX_UNIT,
   THICKNESS_METHOD_LABELS,
   THICKNESS_METHODS,
   type ThicknessReadingInput,
@@ -28,6 +31,7 @@ import {
   readingFromDraft,
   saysSomething,
 } from '../../lib/thinIceSheet';
+import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
 import { HeldRow } from './HeldRow';
 import { SheetChip } from './SheetChip';
@@ -50,6 +54,7 @@ const SCOPE_LABELS: Record<ThicknessScope, string> = {
  */
 export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
+  const units = useUnits();
   const chips = sheet.fields.thickness.chips;
   const picked = pickedBand(sheet);
   const band = picked?.band ?? null;
@@ -87,7 +92,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   return (
     <SheetSection
       label="Thickness"
-      summary={sectionSummary(sheet, 'thickness', timeZone, lakeAxis(body?.silhouette))}
+      summary={sectionSummary(sheet, 'thickness', timeZone, units, lakeAxis(body?.silhouette))}
       collapsed={sheet.collapsed.thickness}
       onToggle={() =>
         dispatch({
@@ -102,7 +107,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         {THICKNESS_BANDS.map((b) => (
           <SheetChip
             key={b}
-            label={THICKNESS_BAND_LABELS[b]}
+            label={THICKNESS_BAND_LABELS[units][b]}
             tier={band === b ? 'solid' : undefined}
             onPress={() => {
               for (const action of bandActions(sheet, b)) dispatch(action);
@@ -154,6 +159,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         return (
           <ReadingCard key={chip.key}>
             <ReadingEditor
+              key={units}
               unreadId={unreadId(chip.key)}
               reading={r}
               onChange={(next) => {
@@ -182,7 +188,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       {addingKey !== null ? (
         <ReadingCard>
           <ReadingEditor
-            key={`${addingKey}:${addingAs}`}
+            key={`${addingKey}:${addingAs}:${units}`}
             unreadId={unreadId(addingKey)}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke.
             reading={
@@ -290,7 +296,7 @@ const MODE_LABELS: Record<ReadingMode, string> = {
 };
 
 /**
- * One reading, as the skater enters it: inches (a number or a range, either end optional — a lower
+ * One reading, as the skater enters it: in their own units (a number or a range, either end optional — a lower
  * bound is "at least"), the method, a poke count, or no number at all, and whether it held. Emits a
  * whole reading on every change so the chip's value is always what is on screen; a fresh editor
  * emits `null` while there is nothing in it, so a cleared number never stays behind in the report.
@@ -308,7 +314,10 @@ function ReadingEditor({
   /** The reading being added, and how it starts. */
   fresh?: ReadingMode;
 }) {
-  const [draft, setDraft] = useState<ReadingDraft>(() => openDraft(unreadId, reading, fresh));
+  const units = useUnits();
+  const [draft, setDraft] = useState<ReadingDraft>(() =>
+    openDraft(unreadId, reading, units, fresh),
+  );
   const { mode, method } = draft;
   const edit = (over: Partial<ReadingDraft>) => {
     const next = { ...draft, ...over };
@@ -333,28 +342,18 @@ function ReadingEditor({
         ))}
       </XStack>
       {mode === 'single' ? (
-        <InchesInput
-          placeholder="inches"
+        <ThicknessInput
+          placeholder={THICKNESS_BOX_UNIT[units].name}
           value={draft.value}
           onChange={(value) => edit({ value })}
           ranges
         />
       ) : mode === 'range' ? (
-        <XStack gap="2" alignItems="center">
-          <InchesInput
-            beside
-            placeholder="at least"
-            value={draft.min}
-            onChange={(min) => edit({ min, value: '' })}
-          />
-          <Text color="foregroundMuted">–</Text>
-          <InchesInput
-            beside
-            placeholder="at most"
-            value={draft.max}
-            onChange={(max) => edit({ max, value: '' })}
-          />
-        </XStack>
+        <RangeInputs
+          min={draft.min}
+          max={draft.max}
+          onChange={(ends) => edit({ ...ends, value: '' })}
+        />
       ) : mode === 'poke' ? (
         <XStack gap="2" alignItems="center">
           <Input
@@ -365,9 +364,9 @@ function ReadingEditor({
             value={draft.pokes}
             onChangeText={(pokes) => edit({ pokes })}
           />
-          <InchesInput
+          <ThicknessInput
             beside
-            placeholder="your guess, in"
+            placeholder={`your guess, ${THICKNESS_BOX_UNIT[units].short}`}
             value={draft.value}
             onChange={(value) => edit(draftGuess(value))}
             ranges
@@ -402,16 +401,65 @@ function ReadingEditor({
   );
 }
 
+/** A range's two ends, as the website has them: one that runs backward is said to, once they've left a box. */
+function RangeInputs({
+  min,
+  max,
+  onChange,
+}: {
+  min: string;
+  max: string;
+  onChange: (ends: { min: string; max: string }) => void;
+}) {
+  const units = useUnits();
+  const { short } = THICKNESS_BOX_UNIT[units];
+  const backward = rangeBackward({ min, max }, units);
+  const [left, setLeft] = useState(backward);
+  const change = (ends: { min: string; max: string }) => {
+    // Fine until this keystroke: they're typing it now.
+    if (!backward) setLeft(false);
+    onChange(ends);
+  };
+  const leave = () => setLeft(true);
+  return (
+    <YStack gap="1">
+      <XStack gap="2" alignItems="center">
+        <ThicknessInput
+          beside
+          placeholder={`at least, ${short}`}
+          value={min}
+          onChange={(next) => change({ min: next, max })}
+          onLeave={leave}
+        />
+        <Text color="foregroundMuted">–</Text>
+        <ThicknessInput
+          beside
+          placeholder={`at most, ${short}`}
+          value={max}
+          onChange={(next) => change({ min, max: next })}
+          onLeave={leave}
+        />
+      </XStack>
+      {backward && left ? (
+        <Text color="danger" fontSize={12}>
+          {RANGE_BACKWARD}
+        </Text>
+      ) : null}
+    </YStack>
+  );
+}
+
 /**
- * A box for inches. Under it, what a fraction or a range was taken to mean; and, once they've left the
- * box, that the text in it isn't a thickness.
+ * A box for a thickness, in the unit it asks for. Under it, what a fraction or a range was taken to mean;
+ * and, once they've left the box, that the text in it isn't a thickness.
  */
-function InchesInput({
+function ThicknessInput({
   placeholder,
   value,
   onChange,
   ranges = false,
   beside = false,
+  onLeave,
 }: {
   placeholder: string;
   value: string;
@@ -420,8 +468,10 @@ function InchesInput({
   ranges?: boolean;
   /** Sharing its row with another box. */
   beside?: boolean;
+  onLeave?: () => void;
 }) {
-  const { unread, says } = thicknessTyped(value, ranges);
+  const units = useUnits();
+  const { unread, says } = thicknessTyped(value, ranges, units);
   // Text it opens on was left there already.
   const [left, setLeft] = useState(unread);
   return (
@@ -432,10 +482,13 @@ function InchesInput({
         placeholder={placeholder}
         value={value}
         onChangeText={(next) => {
-          if (!thicknessTyped(next, ranges).unread) setLeft(false);
+          if (!thicknessTyped(next, ranges, units).unread) setLeft(false);
           onChange(next);
         }}
-        onBlur={() => setLeft(true)}
+        onBlur={() => {
+          setLeft(true);
+          onLeave?.();
+        }}
       />
       {says === null || (unread && !left) ? null : unread ? (
         <Text color="danger" fontSize={12}>

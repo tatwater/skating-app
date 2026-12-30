@@ -326,6 +326,8 @@ reporting. The September reason for leaving Fitbit out had no source, and Google
 (c) **Cap comment nesting at 2–3 levels** in the UI (data model allows deeper).
 **Why:** Simplest choices that fit the audience and v1 scope.
 
+**Amended by D558 (2026-12-30):** (a) is what a person sees until they pick metric. What is stored is still metric.
+
 ## D26 — Auth: Clerk
 **Decided.** Use **Clerk** for auth (not Convex Auth), across Expo + web, wired to
 Convex.
@@ -15654,3 +15656,80 @@ on, the website to about 100 m, and the privacy notice named only the phone's. O
   don't drop out.
 
 **Related:** D12, D20, D535, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
+
+## D558 — A person picks the units they see and type in (B03; amends D25)
+
+**Decided (2026-12-30, founder):** one setting, *Units*, on the web and the phone: "Inches, miles, °F" or
+"Centimeters, kilometers, °C".
+
+- **It covers every number a skater reads and every box they type one in**, and a push in the units of whoever gets
+  it. US until they pick, and for anyone signed out.
+- **What is stored stays metric** (D25). Every rule about ice reads what is stored, never a number on a screen, so
+  nobody's warning, audience or alert depends on their units or anyone else's.
+- **It is a field on our own `profiles` row**, not a Clerk claim. A claim is a copy of something Clerk owns. This is
+  ours, and the server reads it for somebody else's push.
+- **The phone keeps a copy**, so a lake opened with no signal is still in their units.
+
+**Why:** someone who measured in centimeters had to convert before they could type it, and convert back to read it.
+
+**Related:** D3, D25, D502, D559, D560, D561, D562, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D559 — A thickness is shown as it was typed to whoever reads in that unit (B03; extends D195, D525)
+
+**Decided (2026-12-30, founder):** 3 1/4 stays 3 1/4, 8 cm stays 8 cm, and a range the same, for its author and for
+everyone reading in the unit it was typed in.
+
+- **The text and its unit are kept beside the centimeters** (`asTyped`), since 8.255 cm doesn't say it was a fraction.
+- **The centimeters are the reading.** A text that says another number is dropped when the report is saved, and again
+  when it's shown.
+- **A reading from before this is inches**, unless its number can only be centimeters: a whole hundredth of one that is
+  no size in inches. Nothing is rewritten.
+- **A box opened on a reading typed in the other unit shows it as it was typed**, unit and all, and never a conversion
+  that would be saved back as if they had typed it.
+
+**Why:** converting there and back turned 3 1/4 into 3.25, and 8 cm into 3.15″.
+
+**Related:** D22, D195, D525, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D560 — A converted number is rounded to a step a person can picture (B03; extends D558)
+
+**Decided (2026-12-30, founder):** nobody can picture 0.15 of an inch, and quarter inches are worth having below 2.5″,
+where they can matter. **The builder's calls, for the founder to look over:** which way to round below 2.5″, and every
+other row of the table in [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+- **Thickness in inches**: under 2.5″ to the quarter inch, toward thinner; from 2.5″ to the nearest half.
+- **Thickness in centimeters**: to the nearest whole one.
+- **No rounding crosses the 2″ line of D502.** A little over it is said as "just over 2″", or "just over 5 cm".
+- **A range stays a range**, its ends in order.
+- **The direction below 2.5″ is one named setting**, `THIN_THICKNESS_ROUNDS`. The other steps are `UNIT_RULES` and
+  `THICKNESS_ROUNDING`.
+
+**Why toward thinner:** 5 cm is 1.97″, and the report warns of thin ice. To the nearest quarter it would read 2″ beside
+"under 2″".
+
+**Related:** D3, D502, D558, D559, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D561 — In centimeters the thin-ice line is said as "5 cm or less" (B03; extends D502)
+
+**Decided (2026-12-30, the builder's call):** the line is 2″, which is 5.08 cm. The rule doesn't move.
+
+- **A sentence that says "under 2″" says "5 cm or less"** in centimeters. "Under 5 cm" would be untrue of someone who
+  typed 5, whose report does warn.
+- **The long text says "5 cm"** where it says 2″, and "a couple of centimeters" where it says an inch.
+- **The quick ranges store the same edges in either unit**, and are labeled *Under 5 cm*, *5–8 cm*, *8–10 cm*,
+  *10–15 cm* and *15+ cm*.
+
+**Why:** a warning whose own number is wrong by a hair is one people learn to argue with.
+
+**Related:** D3, D502, D539, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D562 — Emails and the staff console stay in US units (B03; extends D460, D558)
+
+**Decided (2026-12-30, founder for the group email and the console; the builder's call for a person's own email):**
+
+- **The group email is in US units for everyone.** One message goes to a whole group.
+- **So is a person's own notification email**, and the setting's own words say so. A push is in their units.
+- **The staff console is as it was**, except that a correction in a report's history shows each reading in the unit it
+  was typed in, where inches could round the change away.
+
+**Related:** D460, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.21.

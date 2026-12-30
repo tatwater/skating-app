@@ -13,15 +13,20 @@ import {
   effectiveChannelPrefs,
   isLeaving,
   NOTIFICATION_PREF_DEFAULTS,
-  NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
-  NOTIFICATION_PREF_SUBLINES,
   type NotificationPrefKey,
+  notificationPrefLabel,
+  notificationPrefSubline,
   ONBOARDING_COPY,
   resolveShowPutInDefault,
   SHOW_PUT_IN_HEADING,
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_SETTING_EXPLAINER,
+  UNITS,
+  UNITS_LABELS,
+  UNITS_SETTING,
+  type Units,
+  unitsOf,
 } from '@skating/core';
 import { THEME_PREFERENCES, type ThemePreference } from '@skating/design';
 import { useMutation, useQuery } from 'convex/react';
@@ -48,6 +53,7 @@ import {
 } from '../../src/lib/pushRegistration';
 import { tapTargetSlop } from '../../src/lib/tapTarget';
 import { THEME_PREFERENCE_LABELS } from '../../src/lib/themePreference';
+import { keepUnits, useUnits } from '../../src/lib/unitsStore';
 import { useLocateRead } from '../../src/lib/useLocateRead';
 import { useSignOut } from '../../src/lib/useSignOut';
 import { WATCH_MAKER_IDS } from '../../src/lib/watchSkates';
@@ -136,6 +142,7 @@ export default function YouScreen() {
 
           <Separator borderColor="border" />
           <Appearance />
+          <UnitsChoice />
 
           <Separator borderColor="border" />
           <HomeLocation />
@@ -337,6 +344,42 @@ function Appearance() {
 }
 
 /**
+ * Units (D558): one choice for everything read and typed. The phone's copy turns over at once and the
+ * profile follows (`unitsStore`); a choice the server refused goes back, with a toast. One above the
+ * other, since the words say what's in each.
+ */
+function UnitsChoice() {
+  const profile = useQuery(api.profiles.current, {});
+  const setUnits = useMutation(api.profiles.setUnits);
+  const toast = useToast();
+  const units = useUnits();
+  if (!profile) return null;
+
+  const pick = (next: Units) => {
+    keepUnits(next);
+    setUnits({ units: next }).catch((error: unknown) => {
+      keepUnits(unitsOf(profile));
+      toast(readSaveRefusal(error, UNITS_SETTING.notSaved).message);
+    });
+  };
+  return (
+    <YStack gap="2">
+      <Text color="foregroundMuted" fontSize={11} letterSpacing={1.5} textTransform="uppercase">
+        {UNITS_SETTING.label}
+      </Text>
+      {UNITS.map((option) => (
+        <SegmentButton key={option} selected={units === option} onPress={() => pick(option)}>
+          {UNITS_LABELS[option]}
+        </SegmentButton>
+      ))}
+      <Paragraph color="foregroundMuted" fontSize={11}>
+        {UNITS_SETTING.hint}
+      </Paragraph>
+    </YStack>
+  );
+}
+
+/**
  * One button in a picker: filled when it's the current value, chromeless with a hairline when it
  * isn't.
  *
@@ -383,7 +426,7 @@ function ToggleRow({
   onToggle,
 }: {
   label: string;
-  /** A quieter second line under the label (core's `NOTIFICATION_PREF_SUBLINES`). */
+  /** A quieter second line under the label (core's `notificationPrefSubline`). */
   explainer?: string;
   value: boolean;
   onToggle: (next: boolean) => void;
@@ -528,6 +571,7 @@ function AggregateTracksSetting() {
 function NotificationSettings() {
   const profile = useQuery(api.profiles.current, {});
   const setPrefs = useMutation(api.profiles.setNotificationPrefs);
+  const units = useUnits();
   if (!profile) return null;
   // A switch newer than the profile reads as its default (thin ice: off).
   const prefs = { ...NOTIFICATION_PREF_DEFAULTS, ...profile.notificationPrefs };
@@ -537,8 +581,8 @@ function NotificationSettings() {
   const toggle = (key: NotificationPrefKey) => (
     <ToggleRow
       key={key}
-      label={NOTIFICATION_PREF_LABELS[key]}
-      explainer={NOTIFICATION_PREF_SUBLINES[key]}
+      label={notificationPrefLabel(key, units)}
+      explainer={notificationPrefSubline(key, units)}
       value={prefs[key]}
       onToggle={(v) => void setPrefs({ prefs: { [key]: v } })}
     />

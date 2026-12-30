@@ -1,4 +1,9 @@
-import { NOTIFICATION_PREF_DEFAULTS } from '@skating/core';
+import {
+  NOTIFICATION_PREF_DEFAULTS,
+  type Units as ReadUnits,
+  UNITS_LABELS,
+  UNITS_SETTING,
+} from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -27,6 +32,7 @@ import { SignOutDialog, type UnsentDraft } from './SignOutGuard';
 import { SupportSection, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
 import { HIDDEN_APPLE_ADDRESS, type SignInLink } from './signInLinks';
+import { UnitsSection } from './UnitsSection';
 
 /** Row 7: Settings (7.1–7.15, 7.18, 7.19) and About (7.16, 7.17), props only. */
 const meta = {
@@ -130,6 +136,26 @@ export const Account: Story = {
     }
   },
 };
+
+/** Units: one pick for everything read and typed, saved as it's made. */
+export const Units: Story = {
+  args: {} as never,
+  render: () => <Frame section="account">{<PickUnits />}</Frame>,
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const units = within(q).getByRole('radiogroup', { name: UNITS_SETTING.label });
+      await expect(within(units).getByRole('radio', { name: UNITS_LABELS.us })).toBeChecked();
+      const metric = within(units).getByRole('radio', { name: UNITS_LABELS.metric });
+      await userEvent.click(metric);
+      await expect(metric).toBeChecked();
+    }
+  },
+};
+
+function PickUnits() {
+  const [units, setUnits] = useState<ReadUnits>('us');
+  return <UnitsSection units={units} onChange={setUnits} />;
+}
 
 /** 7.3: changing the email, at the code. */
 export const ChangeEmail: Story = {

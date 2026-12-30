@@ -51,6 +51,8 @@ import {
   SENT_EMAIL_OUTCOMES,
   type SentEmailKind,
   SKATE_INVITE_PUSH,
+  type Units,
+  unitsOf,
 } from '@skating/core';
 import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -103,6 +105,8 @@ interface Deliverable {
   view: NotificationView;
   /** The recipient's zone, so a server-composed sentence with a time in it reads in their clock. */
   timeZone: string;
+  /** And their units, for the push. The email is in US units for everyone (D562). */
+  units: Units;
   collapseKey: string;
   push: { tokenId: Id<'pushTokens'>; token: string; platform: 'ios' | 'android' }[] | null;
   email: { to: string | null; unsubscribeSecret: string | null } | null;
@@ -183,6 +187,7 @@ export const loadForDelivery = internalQuery({
           clerkUserId: profile.clerkUserId,
           view,
           timeZone: profile.timezone ?? DIGEST_TIMEZONE,
+          units: unitsOf(profile),
           collapseKey: payload?.coalesceKey ?? `${userId}:${row.type}`,
           push,
           email,
@@ -510,6 +515,7 @@ export const deliverBatch = internalAction({
       try {
         const { title, detail, target } = describeNotification(row.view, {
           timeZone: row.timeZone,
+          units: row.units,
           now,
           surface: 'push',
         });

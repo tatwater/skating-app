@@ -89,6 +89,7 @@ import {
   SUITABILITIES,
   SURFACE_TAGS,
   TEXT_LENGTH_KINDS,
+  UNITS,
   USER_ROLES,
   USER_STATUSES,
   WATER_BODY_CLASSES,
@@ -341,6 +342,12 @@ export default defineSchema({
      * rewrites history. Unset ⇒ shown, the same default the report field has. Optional ⇒ migration-free.
      */
     showPutInDefault: v.optional(v.boolean()),
+    /**
+     * The units they read and type in (D558). Ours to keep, not Clerk's: a session claim is a copy of
+     * something Clerk owns, and this is a setting of ours that the server reads for somebody else's push.
+     * Absent ⇒ US.
+     */
+    units: v.optional(literals(UNITS)),
     notificationPrefs, // every type toggleable (D16)
     /**
      * The device's IANA timezone, refreshed on app open (A08 §3). Only the 8pm digest reads it: the

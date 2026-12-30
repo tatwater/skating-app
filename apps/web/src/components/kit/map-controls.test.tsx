@@ -52,6 +52,19 @@ describe('scaleStop', () => {
       }
   });
 
+  it('is a round number of meters or of kilometers, for somebody who reads in them', () => {
+    for (const mpp of MPPS)
+      for (const max of BUDGETS) {
+        const { meters, px, unit } = scaleStop(mpp, max, 'metric');
+        expect([1, 2, 5]).toContain(
+          Number((meters / 10 ** Math.floor(Math.log10(meters))).toFixed(6)),
+        );
+        expect(unit).toBe(meters < 1000 ? 'm' : 'km');
+        if (max * mpp >= 1) expect(px).toBeLessThanOrEqual(max + 1e-9);
+      }
+    expect(scaleStop(9.6, 96, 'metric').meters).toBe(500);
+  });
+
   it('stops at a foot, and lands on the board-sized stops', () => {
     expect(scaleStop(0.0001, 96).meters).toBeCloseTo(FT, 9);
     // 96 px at ~9.6 m a pixel (the Caspian board's 500 M) is half a mile.
@@ -123,6 +136,16 @@ describe('MapScaleBar', () => {
     const box = q(tucked, '[data-slot="map-scale"]') as HTMLElement;
     expect(box).toHaveAttribute('data-dress', 'tucked');
     expect(box).toHaveAttribute('aria-label', 'Scale: 0.5 miles');
+    for (const [label, said] of [
+      ['1 mi', '1 mile'],
+      ['1 km', '1 kilometer'],
+      ['1 m', '1 meter'],
+      ['2 km', '2 kilometers'],
+      ['200 m', '200 meters'],
+    ] as const) {
+      const bar = render(<MapScaleBar metersPerPixel={9.6} format={() => label} />).container;
+      expect(q(bar, '[data-slot="map-scale"]')).toHaveAttribute('aria-label', `Scale: ${said}`);
+    }
     // No drawn bracket: the box's sides and foot are it, the run's true length plus a hairline.
     expect(tucked.querySelector('svg')).toBeNull();
     expect(box.style.width).toMatch(/px$/);

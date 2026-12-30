@@ -498,6 +498,23 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   - *How did you see it?* opens with nothing chosen.
   - The panel *From your devices* lights up while a file is held over any of it.
   - *Change lake* and *Remove* name what's on the report, "your GPS track" among it.
+- **2026-12-30 · left by** the build of B03 §8.21 — **the staff console** is in US units whatever a moderator has
+  picked for themselves. Its numbers would need the same pass the skater's pages had (D562). *Not yet planned.*
+- **2026-12-30 · left by** the same build — **a person's own notification email** is in US units, though the push about
+  the same thing is in theirs (D562). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **units picked on the phone with no signal** show there at once, and go
+  back to the profile's if the app is closed before it reconnects. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a temperature below 0°F** still can't be typed on the website from a
+  phone whose number pad has no minus. In Celsius the box opens the full keyboard; in Fahrenheit that would cost
+  everyone the number pad for a few mornings a year. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a thickness typed with a decimal comma**, *8,5*, is asked about again
+  rather than read, because it could be a range. *Not yet planned.*
+- **2026-12-30 · owed from** the same build — nobody has read a report, a forecast or the map in metric in a signed-in
+  app or on a device, or typed a temperature below zero on a phone.
+- **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling, 2026-12-29).
+  A report from the watch gains nothing and loses nothing. For someone who picks metric, the numbers on it are in their
+  units: the looked-up weather, the weather since, thicknesses and snow, the lake's size, and the map's scale. The
+  watch's own track shows no length on either app's report, and its credit is unchanged.
 
 ---
 

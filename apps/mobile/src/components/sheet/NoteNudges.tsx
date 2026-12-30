@@ -51,7 +51,7 @@ export function NoteNudges({
                 size="md"
                 variant="outlined"
                 onPress={() => {
-                  onAddFigure(addNotedFigure(nudge.inches));
+                  onAddFigure(addNotedFigure(nudge.figure));
                   toast('Added under Thickness, as an estimate.');
                 }}
               >

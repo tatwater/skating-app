@@ -3,6 +3,7 @@ import {
   type ReportSheetState,
   SIGHTING_LABELS,
   selectedValues,
+  type Units,
   type Where,
 } from '@skating/core';
 import type { InstrumentSpot } from './instrumentFeatures';
@@ -12,7 +13,7 @@ import { readingFigure } from './ThicknessPanel';
  * Every spot the report has put on the lake, with what it said there: a thickness by its figure, ice, a
  * surface or a sighting by its name. The map keeps showing one after its question is done.
  */
-export function placedSpots(sheet: ReportSheetState): InstrumentSpot[] {
+export function placedSpots(sheet: ReportSheetState, units: Units): InstrumentSpot[] {
   const at = (id: string, said: string, where: Where | undefined): InstrumentSpot[] =>
     where?.point === undefined ? [] : [{ id, said, point: where.point }];
   return [
@@ -26,7 +27,7 @@ export function placedSpots(sheet: ReportSheetState): InstrumentSpot[] {
       at(`seen:${i}`, SIGHTING_LABELS[c.type], c.where),
     ),
     ...selectedValues(sheet, 'thickness').flatMap((r, i) =>
-      at(`thickness:${i}`, readingFigure(r) ?? 'Thickness', r.where),
+      at(`thickness:${i}`, readingFigure(r, units) ?? 'Thickness', r.where),
     ),
   ];
 }

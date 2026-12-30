@@ -1152,6 +1152,40 @@ describe('profiles.setShowPutInDefault', () => {
   });
 });
 
+describe('profiles.setUnits (D558)', () => {
+  test('is kept on the person’s own row, and unset reads as US', async () => {
+    const t = convexTest(schema, modules);
+    const asAda = t.withIdentity({ subject: 'clerk_ada' });
+    await onboard(asAda, { displayName: 'Ada Lovelace', username: 'ada', dateOfBirth: ADULT_DOB });
+    const units = async () => (await asAda.query(api.profiles.current, {}))?.units;
+    // US picked by somebody who never changed it is what they had: nothing is written.
+    await asAda.mutation(api.profiles.setUnits, { units: 'us' });
+    expect(await units()).toBeUndefined();
+
+    await asAda.mutation(api.profiles.setUnits, { units: 'metric' });
+    expect(await units()).toBe('metric');
+    await asAda.mutation(api.profiles.setUnits, { units: 'us' });
+    expect(await units()).toBe('us');
+    await expect(
+      asAda.mutation(api.profiles.setUnits, { units: 'imperial' as never }),
+    ).rejects.toThrow();
+  });
+
+  test('is nobody else’s to see or set', async () => {
+    const t = convexTest(schema, modules);
+    const asAda = t.withIdentity({ subject: 'clerk_ada' });
+    const id = await onboard(asAda, {
+      displayName: 'Ada Lovelace',
+      username: 'ada',
+      dateOfBirth: ADULT_DOB,
+    });
+    await asAda.mutation(api.profiles.setUnits, { units: 'metric' });
+    await expect(t.mutation(api.profiles.setUnits, { units: 'us' })).rejects.toThrow();
+    const seen = await t.withIdentity(READER).query(api.profiles.publicByIds, { profileIds: [id] });
+    expect(JSON.stringify(seen)).not.toContain('metric');
+  });
+});
+
 describe('profiles.getPublicProfile — the history read is bounded in Reports, not only Posts (D13)', () => {
   test('stops at the Post that would take the hydrated members past the budget', async () => {
     const t = convexTest(schema, modules);

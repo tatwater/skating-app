@@ -13,9 +13,11 @@ import {
   summarizeForecast,
   type TimelineDayInput,
   timelineDaysFromArchive,
+  type Units,
 } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
+import { useUnits } from '@/lib/units';
 import { toastLimitRefusal } from '../../../../lib/limitToast';
 import { SENTENCE_DAYS, sentenceRows } from './weatherModel';
 
@@ -70,6 +72,7 @@ export function usePastWeather(
   days: number = SENTENCE_DAYS,
 ): { state: PastWeatherState; panel: PastWeatherPanel } {
   const getDays = useAction(api.weatherArchive.getWeatherDaysForBody);
+  const units = useUnits();
   const [state, setState] = useState<PastWeatherState>(emptyPast(null, true));
 
   useEffect(() => {
@@ -135,9 +138,10 @@ export function usePastWeather(
       buildPastWeatherPanel(state.days, {
         coarse: state.coarse,
         todayLocalDayMs: state.todayLocalDayMs,
+        units,
         ...(state.chain ? { chain: state.chain } : {}),
       }),
-    [state.days, state.coarse, state.todayLocalDayMs, state.chain],
+    [state.days, state.coarse, state.todayLocalDayMs, state.chain, units],
   );
   return { state, panel };
 }
@@ -159,12 +163,17 @@ export interface ForecastDerived {
  * the client's own clock is shifted the same way — never the reverse. Moved verbatim from
  * `ForecastPanel`; `now` is a parameter so a test can hold it.
  */
-export function deriveForecast(payload: ForecastPayload, nowMs: number): ForecastDerived {
+export function deriveForecast(
+  payload: ForecastPayload,
+  nowMs: number,
+  units: Units = 'us',
+): ForecastDerived {
   const nowLocalMs = nowMs + payload.utcOffsetMs;
   return {
-    line: formatForecastStrip(summarizeForecast(payload.hours, nowLocalMs)),
+    line: formatForecastStrip(summarizeForecast(payload.hours, nowLocalMs), units),
     plan: buildForecastPlan(payload.hours, nowLocalMs, {
       arrivalBandMinutes: payload.arrivalBandMinutes,
+      units,
     }),
   };
 }
@@ -175,6 +184,7 @@ export function useForecast(
   subAreaId: string | undefined,
 ): { state: ForecastState; derived: ForecastDerived | null } {
   const getForecast = useAction(api.weather.getForecastForBody);
+  const units = useUnits();
   // A forecast is a claim about a *place*: across a bay switch the previous one stays up, dimmed
   // and marked busy; across a lake switch it is dropped (a stale forecast would describe another
   // lake under this one's name).
@@ -210,8 +220,8 @@ export function useForecast(
   }, [getForecast, waterBodyId, subAreaId]);
 
   const derived = useMemo(
-    () => (state.payload ? deriveForecast(state.payload, Date.now()) : null),
-    [state.payload],
+    () => (state.payload ? deriveForecast(state.payload, Date.now(), units) : null),
+    [state.payload, units],
   );
   return { state, derived };
 }

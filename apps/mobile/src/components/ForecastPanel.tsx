@@ -13,9 +13,17 @@ import {
   type ForecastPlanHour,
   forecastPlanIsEmpty,
   formatForecastStrip,
+  formatRain,
+  formatSnow,
+  formatWind,
   planHourLabel,
   revealPlaceholder,
+  shownRain,
+  shownSnow,
+  shownTemperature,
+  shownWind,
   summarizeForecast,
+  WIND_SPOKEN,
 } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -26,6 +34,7 @@ import {
   type ScrollViewInstance,
 } from 'react-native';
 import { Paragraph, Text, useTheme, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { Section } from './detailUi';
 import { useLimitToast } from './Toast';
 import { GLYPH_ICON } from './weatherGlyphs';
@@ -90,18 +99,20 @@ export function ForecastPanel({
     };
   }, [getForecast, waterBodyId, subAreaId, pending, limitToast]);
 
+  const units = useUnits();
   const derived = useMemo(() => {
     const payload = state.payload;
     if (!payload) return null;
     // The client's clock shifted onto the hours' local clock — never the reverse.
     const nowLocalMs = Date.now() + payload.utcOffsetMs;
     return {
-      line: formatForecastStrip(summarizeForecast(payload.hours, nowLocalMs)),
+      line: formatForecastStrip(summarizeForecast(payload.hours, nowLocalMs), units),
       plan: buildForecastPlan(payload.hours, nowLocalMs, {
         arrivalBandMinutes: payload.arrivalBandMinutes,
+        units,
       }),
     };
-  }, [state.payload]);
+  }, [state.payload, units]);
 
   const empty = !derived || forecastPlanIsEmpty(derived.plan);
   if (empty && !reveal) return null;
@@ -268,8 +279,14 @@ function HourCard({
 }) {
   const label = CONDITION_LABEL[hour.condition];
   // One amount per card, snow first — the tie rule `summarizeForecast` uses.
-  const amount =
-    hour.snowfallIn >= 0.1 ? `${hour.snowfallIn}″` : hour.rainIn >= 0.01 ? `${hour.rainIn}″` : '';
+  const units = useUnits();
+  const snowed = shownSnow(hour.snowfallCm, units) > 0;
+  const amount = snowed
+    ? formatSnow(hour.snowfallCm, units)
+    : shownRain(hour.liquidMm, units) > 0
+      ? formatRain(hour.liquidMm, units)
+      : '';
+  const temperature = shownTemperature(hour.temperatureC, units);
   return (
     <YStack
       width={HOUR_CARD_WIDTH}
@@ -280,8 +297,8 @@ function HourCard({
       borderWidth={1}
       borderColor={hour.arrival ? 'borderStrong' : 'transparent'}
       backgroundColor={hour.arrival ? 'surfaceMuted' : 'transparent'}
-      accessibilityLabel={`${planHourLabel(hour)}, ${label}, ${hour.temperatureF} degrees, wind ${hour.windMph} miles per hour${
-        amount ? `, ${amount} ${hour.snowfallIn >= 0.1 ? 'snow' : 'rain'}` : ''
+      accessibilityLabel={`${planHourLabel(hour)}, ${label}, ${temperature} degrees, wind ${shownWind(hour.windSpeedKph, units)} ${WIND_SPOKEN[units]}${
+        amount ? `, ${amount} ${snowed ? 'snow' : 'rain'}` : ''
       }${hour.arrival ? ', about when you would arrive' : ''}`}
     >
       {/* A fixed slot on every card so the row does not jog at midnight. */}
@@ -297,13 +314,13 @@ function HourCard({
         size={16}
       />
       <Text color="foreground" fontSize={14}>
-        {hour.temperatureF}°
+        {temperature}°
       </Text>
       <Text color="foregroundMuted" fontSize={10} height={12}>
         {amount}
       </Text>
       <Text color="foregroundMuted" fontSize={10}>
-        {hour.windMph} mph
+        {formatWind(hour.windSpeedKph, units)}
       </Text>
     </YStack>
   );
@@ -322,9 +339,13 @@ function DayCard({
 }) {
   const label = CONDITION_LABEL[day.condition];
   const totals: string[] = [];
-  if (day.snowfallIn >= 0.1) totals.push(`${day.snowfallIn}″ snow`);
-  if (day.rainIn >= 0.01) totals.push(`${day.rainIn}″ rain`);
-  totals.push(`wind ${day.maxWindMph} mph`);
+  const units = useUnits();
+  const high = shownTemperature(day.highC, units);
+  const low = shownTemperature(day.lowC, units);
+  if (shownSnow(day.snowfallCm, units) > 0)
+    totals.push(`${formatSnow(day.snowfallCm, units)} snow`);
+  if (shownRain(day.rainMm, units) > 0) totals.push(`${formatRain(day.rainMm, units)} rain`);
+  totals.push(`wind ${formatWind(day.maxWindKph, units)}`);
   return (
     <YStack
       width={DAY_CARD_WIDTH}
@@ -338,7 +359,7 @@ function DayCard({
       onPress={onSelect}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={`${day.label}, ${day.dateLabel}: ${label}, high ${day.highF}, low ${day.lowF}`}
+      accessibilityLabel={`${day.label}, ${day.dateLabel}: ${label}, high ${high}, low ${low}`}
     >
       <XStack justifyContent="space-between" alignItems="baseline">
         <Text color="foreground" fontSize={14}>
@@ -356,14 +377,14 @@ function DayCard({
         />
         <YStack>
           <Text color="foreground" fontSize={14}>
-            {day.highF}°{' '}
+            {high}°{' '}
             <Text color="foregroundMuted" fontSize={14}>
-              / {day.lowF}°
+              / {low}°
             </Text>
           </Text>
-          {day.nightLowF !== null ? (
+          {day.nightLowC !== null ? (
             <Text color="foregroundMuted" fontSize={10}>
-              night low {day.nightLowF}°
+              night low {shownTemperature(day.nightLowC, units)}°
             </Text>
           ) : null}
         </YStack>

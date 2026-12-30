@@ -10,9 +10,9 @@ import {
   useRef,
   useState,
 } from 'react';
-
 import { Button } from '@/components/kit/button';
 import { MapHandle, type MapHandleKind, type MapHandleProps } from '@/components/kit/map-handle';
+import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
@@ -117,6 +117,7 @@ function Handles({
   edits: DrawingEdits;
 }) {
   const reach = useCoarsePointer() ? 'coarse' : 'fine';
+  const units = useUnits();
   const box = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const held = useRef<Held | null>(null);
@@ -405,7 +406,7 @@ function Handles({
       {edge && middle !== undefined ? (
         <SpotEdge
           radiusMeters={spot.radiusMeters}
-          words={sizeCopy(draft)?.value ?? ''}
+          words={sizeCopy(draft, units)?.value ?? ''}
           props={handleProps(
             { role: 'size' },
             edgeOf(projection, spotAt, spot.radiusMeters),
@@ -524,9 +525,10 @@ function HeldSize({
   px: readonly (readonly [number, number])[];
 }) {
   // By the middle of a spot, and by the point held of anything else; moved whole, nothing's resized.
+  const units = useUnits();
   const [role, index] = holding.split(':');
   const at = role === 'size' ? px[0] : px[Number(index) + (role === 'between' ? 1 : 0)];
-  const words = role === 'size' ? sizeCopy(draft)?.value : drawnSize(draft);
+  const words = role === 'size' ? sizeCopy(draft, units)?.value : drawnSize(draft, units);
   if (at === undefined || words == null) return null;
   return (
     <span

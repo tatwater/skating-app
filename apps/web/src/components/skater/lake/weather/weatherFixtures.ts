@@ -176,8 +176,6 @@ export const SPREAD: SubAreaSpread = {
     {
       kind: 'lows',
       similar: false,
-      minF: -7,
-      maxF: -4,
       coldest: { subAreaId: 'north', name: 'Mascoma North' },
       mildest: { subAreaId: 'south', name: 'Mascoma South' },
       parts: [

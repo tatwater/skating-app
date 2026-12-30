@@ -29,6 +29,7 @@ import type {
   SurfaceTag,
   ThicknessMethod,
 } from './types';
+import type { Units } from './units';
 import { describeSighting } from './where';
 
 /**
@@ -419,8 +420,12 @@ export function postCardForCachedReport(report: FeedCardData): PostCardData {
   };
 }
 
-export function buildPostCardView(data: PostCardData, now: number): PostCardView {
-  const reports = data.reports.map((r) => buildFeedCardView(r, now));
+export function buildPostCardView(
+  data: PostCardData,
+  now: number,
+  units: Units = 'us',
+): PostCardView {
+  const reports = data.reports.map((r) => buildFeedCardView(r, now, units));
   const title = data.title ?? null;
   const body = data.body ?? null;
   return {
@@ -590,7 +595,11 @@ export function groupFeedSections<T>(
  * Compose the render-ready feed card from a server item + the current time. Pure: no I/O, no
  * date-now — `now` is injected so the relative label is deterministic and stays live on the client.
  */
-export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView {
+export function buildFeedCardView(
+  data: FeedCardData,
+  now: number,
+  units: Units = 'us',
+): FeedCardView {
   const chips = [...data.iceTypes.map(humanizeEnum), ...data.surfaceTags.map(humanizeEnum)];
   const location = splitLocationLine({
     ...(data.subAreaName !== undefined ? { subAreaName: data.subAreaName } : {}),
@@ -618,7 +627,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
     isDontGo: data.suitability === 'dont_go',
-    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce) : null,
+    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce, units) : null,
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,

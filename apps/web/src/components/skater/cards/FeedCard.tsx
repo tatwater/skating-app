@@ -1,5 +1,6 @@
 import { buildPostCardView, type PostCardData } from '@skating/core';
 import { useState } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { cn } from '@/lib/utils';
 import { Avatar } from '../../kit/avatar';
@@ -53,7 +54,7 @@ export function FeedCard({
   selectedReportId,
   last = false,
 }: FeedCardProps) {
-  const view = buildPostCardView(post, now);
+  const view = buildPostCardView(post, now, useUnits());
   const [expanded, setExpanded] = useState(false);
   const sequence = post.reports.length > 1;
   const long =

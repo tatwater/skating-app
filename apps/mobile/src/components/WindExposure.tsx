@@ -2,8 +2,10 @@ import {
   areaPath,
   arrowPoints,
   COMPASS_POINTS_16,
+  formatWind,
   MIN_FETCH_CLAUSE_M,
   mostExposedSector,
+  mpsToKph,
   spokenDirection,
   WIND_ARROW_REFERENCE_MPS,
   windExposureSummary,
@@ -13,6 +15,7 @@ import {
 import { useState } from 'react';
 import Svg, { Circle, Line, Path, Polygon, Text as SvgText } from 'react-native-svg';
 import { Paragraph, Text, useTheme, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 
 /**
  * The wind-exposure section on a lake page — the native mirror of web's `WindExposure` (A07a-3).
@@ -28,7 +31,6 @@ import { Paragraph, Text, useTheme, XStack, YStack } from 'tamagui';
  */
 
 const CHART_SIZE = 208;
-const MPS_TO_MPH = 2.23694;
 
 export interface WindExposureBody {
   windRose?: number[];
@@ -45,6 +47,7 @@ export function WindExposure({
   scope?: 'body' | 'subArea';
 }) {
   const theme = useTheme();
+  const units = useUnits();
   const [showTable, setShowTable] = useState(false);
 
   const exposed = mostExposedSector(body.windRose, body.fetchProfileM)?.sector ?? null;
@@ -63,10 +66,7 @@ export function WindExposure({
     mostExposedSector: exposed,
     minFetchClauseM: MIN_FETCH_CLAUSE_M,
     spokenDirection,
-    formatMiles: (meters) => {
-      const miles = meters / 1609.344;
-      return `${miles < 10 ? miles.toFixed(1) : Math.round(miles)}`;
-    },
+    units,
   });
   const prose = summary?.sentences.join(' ') ?? '';
 
@@ -153,7 +153,7 @@ export function WindExposure({
       {/* With two encodings a key is not optional — without it the arrows read as decoration. */}
       <Text color="foregroundMuted" fontSize={11}>
         Shaded area: how often winter wind blows from each direction. Arrows: how hard it blows,
-        against a {Math.round(WIND_ARROW_REFERENCE_MPS * MPS_TO_MPH)} mph scale shared by every
+        against a {formatWind(mpsToKph(WIND_ARROW_REFERENCE_MPS), units)} scale shared by every
         lake.
         {model.emphasizedSector !== null ? ' The solid arrow marks the most exposed shore.' : ''}
       </Text>
@@ -196,7 +196,7 @@ export function WindExposure({
                   {Math.round((body.windRose?.[sector] ?? 0) * 100)}%
                 </Text>
                 <Text fontSize={11}>
-                  {typeof mps === 'number' ? `${Math.round(mps * MPS_TO_MPH)} mph` : '—'}
+                  {typeof mps === 'number' ? formatWind(mpsToKph(mps), units) : '—'}
                 </Text>
               </XStack>
             );

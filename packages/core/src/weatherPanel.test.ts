@@ -78,13 +78,13 @@ function panelOf(
 }
 
 describe('buildPastWeatherPanel — rows', () => {
-  it('converts to imperial and orders ascending', () => {
+  it('keeps what is stored, for each reader’s units, and orders ascending', () => {
     const panel = panelOf([day('2026-01-16'), day('2026-01-15')]);
     expect(panel.rows.map((r) => r.localDate)).toEqual(['2026-01-15', '2026-01-16']);
-    expect(panel.rows[0]?.highF).toBe(28); // -2°C
-    expect(panel.rows[0]?.lowF).toBe(18); // -8°C
-    expect(panel.rows[0]?.nightLowF).toBe(14); // -10°C
-    expect(panel.rows[0]?.freezeWindMph).toBe(2); // 4 kph
+    expect(panel.rows[0]?.highC).toBe(-2);
+    expect(panel.rows[0]?.lowC).toBe(-8);
+    expect(panel.rows[0]?.nightLowC).toBe(-10);
+    expect(panel.rows[0]?.freezeWindKph).toBe(4);
     expect(panel.rows[0]?.missing).toBe(false);
   });
 
@@ -92,10 +92,10 @@ describe('buildPastWeatherPanel — rows', () => {
     const panel = panelOf([day('2026-01-15'), gap('2026-01-16')]);
     const hole = panel.rows.find((r) => r.localDate === '2026-01-16');
     expect(hole?.missing).toBe(true);
-    expect(hole?.highF).toBeNull();
-    expect(hole?.snowfallIn).toBeNull();
+    expect(hole?.highC).toBeNull();
+    expect(hole?.snowfallCm).toBeNull();
     // ⚠ The distinction that matters: 0 would say "no snow fell", null says "we don't know".
-    expect(hole?.snowfallIn).not.toBe(0);
+    expect(hole?.snowfallCm).not.toBe(0);
     expect(panel.missingDays).toBe(1);
   });
 
@@ -419,7 +419,7 @@ describe('buildPastWeatherPanel — today has not finished happening', () => {
     days[6] = { ...(days[6] as NonNullable<PanelDay>), snowfallCm: 8, hoursAboveFreezing: 0 };
     const panel = panelOf(days, { todayLocalDayMs: TODAY });
     // The snow is visible on the strip...
-    expect(panel.rows.at(-1)?.snowfallIn).toBeGreaterThan(0);
+    expect(panel.rows.at(-1)?.snowfallCm).toBeGreaterThan(0);
     // ...but the headline does not report a partial total as the window's settled total.
     expect(panel.headline.some((l) => l.includes('No snow in the last 6 days'))).toBe(true);
   });

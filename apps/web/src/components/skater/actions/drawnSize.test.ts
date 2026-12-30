@@ -2,7 +2,7 @@ import { haversineMeters, type LatLng } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { aboutDistance, aboutFeet, pathMeters, widestMeters } from './drawnSize';
+import { pathMeters, widestMeters } from './drawnSize';
 
 const at = (east: number, north: number): LatLng => ({
   lat: 43.6 + north / 111_320,
@@ -44,20 +44,5 @@ describe('how big a drawing is', () => {
         expect(pathMeters(ps)).toBeGreaterThanOrEqual(haversineMeters(first, last) - 1e-6);
       }),
     );
-  });
-});
-
-describe('the words for it', () => {
-  it('feet rounded as they’re said, then miles', () => {
-    expect(aboutFeet(2)).toBe('7');
-    expect(aboutFeet(25)).toBe('80');
-    expect(aboutFeet(40)).toBe('130');
-    expect(aboutFeet(400)).toBe('1,300');
-    expect(aboutDistance(80)).toBe('260 ft');
-    expect(aboutDistance(366)).toBe('1,200 ft');
-    expect(aboutDistance(804)).toBe('2,650 ft');
-    expect(aboutDistance(1000)).toBe('0.6 miles');
-    expect(aboutDistance(1609)).toBe('1 mile');
-    expect(aboutDistance(3218)).toBe('2 miles');
   });
 });

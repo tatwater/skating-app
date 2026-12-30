@@ -9,6 +9,7 @@ import {
   thresholdLabel,
 } from '@skating/core';
 import type { ReactNode } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { Button } from '../../kit/button';
 import { ListEnd } from '../../kit/list-end';
@@ -180,6 +181,7 @@ function FeedEmpty({
   onClearSearch,
   onClearSkater,
 }: FeedColumnProps) {
+  const units = useUnits();
   const loadMore =
     canLoadMore || loadingMore ? (
       <Button data-attr="latest-load-more" loading={loadingMore} onClick={onLoadMore}>
@@ -290,7 +292,8 @@ function FeedEmpty({
               title="Recent cold weather"
               end={
                 <span className="font-(family-name:--family-mono) text-[0.75rem] text-fg2">
-                  {RECENT_COLD.minNights} nights below {thresholdLabel(RECENT_COLD.thresholdF)}
+                  {RECENT_COLD.minNights} nights below{' '}
+                  {thresholdLabel(RECENT_COLD.thresholdF, units)}
                 </span>
               }
             >

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  acresLabel,
+  areaLabel,
   bayPickId,
   buildRecentGroup,
   buildResultGroups,
@@ -206,10 +206,12 @@ describe('rows', () => {
   it('says how big a lake is, in acres', () => {
     const big = rowFromWaterHit({ ...lake('w2'), surfaceAreaSqM: 1143 * 4046.8564224 }, [], NOW);
     expect(big.sub).toMatch(/ · 1,143 acres$/);
-    expect(acresLabel(100)).toBe('1 acre');
-    expect(acresLabel(undefined)).toBeUndefined();
-    expect(acresLabel(0)).toBeUndefined();
-    expect(acresLabel(Number.NaN)).toBeUndefined();
+    expect(areaLabel(100)).toBe('1 acre');
+    expect(areaLabel(4_625_557, 'metric')).toBe('463 hectares');
+    expect(areaLabel(12_000, 'metric')).toBe('1.2 hectares');
+    expect(areaLabel(undefined)).toBeUndefined();
+    expect(areaLabel(0)).toBeUndefined();
+    expect(areaLabel(Number.NaN)).toBeUndefined();
   });
 });
 

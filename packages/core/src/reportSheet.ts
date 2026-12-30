@@ -84,7 +84,7 @@ import type {
   SurfaceTag,
   ThicknessScope,
 } from './types';
-import { cmToInches, inchesToCm } from './units';
+import { cmToInches, inchesToCm, type Units } from './units';
 import { describeLocatedChip, describeSighting, type Where } from './where';
 
 // ── Sections ────────────────────────────────────────────────────────────────────────────────────
@@ -736,7 +736,9 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
  * one that only waits out of sight (`thicknessWaiting`).
  */
 export function hasUnreadThickness(state: ReportSheetState): boolean {
-  return Object.values(state.typedThickness ?? {}).some((t) => thicknessBoxesUnread(t.mode, t));
+  return Object.values(state.typedThickness ?? {}).some((t) =>
+    thicknessBoxesUnread(t.mode, t, t.units),
+  );
 }
 
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────
@@ -757,12 +759,26 @@ export type ThicknessBand = (typeof THICKNESS_BANDS)[number];
 export const THICKNESS_BAND_HINT =
   'A range picked here goes out as an estimate. If you measured it, use “+ A measurement” instead.';
 
-export const THICKNESS_BAND_LABELS: Record<ThicknessBand, string> = {
-  under_2: 'Under 2"',
-  '2_3': '2–3"',
-  '3_4': '3–4"',
-  '4_6': '4–6"',
-  '6_plus': '6"+',
+/**
+ * The same five buttons in either units: what is stored is the band's edges in inches whichever its author
+ * reads in, so a band means one thing to everyone and to the thin-ice rule. In centimeters each edge is
+ * said to the nearest whole one, as any converted thickness is.
+ */
+export const THICKNESS_BAND_LABELS: Record<Units, Record<ThicknessBand, string>> = {
+  us: {
+    under_2: 'Under 2"',
+    '2_3': '2–3"',
+    '3_4': '3–4"',
+    '4_6': '4–6"',
+    '6_plus': '6"+',
+  },
+  metric: {
+    under_2: 'Under 5 cm',
+    '2_3': '5–8 cm',
+    '3_4': '8–10 cm',
+    '4_6': '10–15 cm',
+    '6_plus': '15+ cm',
+  },
 };
 
 const BAND_INCHES: Record<ThicknessBand, { min?: number; max?: number }> = {
@@ -1029,9 +1045,9 @@ export function sheetAudienceSet(state: ReportSheetState): boolean {
  * all four open. Thin ice holds it tighter than an accident does, so where both are true its reason is
  * the one given.
  */
-export function sheetAudienceReason(state: ReportSheetState): string | null {
+export function sheetAudienceReason(state: ReportSheetState, units: Units = 'us'): string | null {
   const [chosen] = selectedValues(state, 'suitability');
-  const thin = thinAudienceReason({ readings: selectedValues(state, 'thickness') }, chosen);
+  const thin = thinAudienceReason({ readings: selectedValues(state, 'thickness') }, chosen, units);
   if (thin !== null) return thin;
   if (state.scalars.accident === undefined) return null;
   return sheetAudienceSet(state)
@@ -1208,6 +1224,7 @@ export function sectionSummary(
   state: ReportSheetState,
   section: SheetSection,
   timeZone: string,
+  units: Units = 'us',
   /** How the lake lies (`lakeAxis`), so a part is called here what its chip calls it. */
   axisDeg?: LakeAxis,
 ): string {
@@ -1258,7 +1275,7 @@ export function sectionSummary(
     }
     case 'thickness':
       return selectedValues(state, 'thickness')
-        .map((r) => thicknessReadingLine(r, undefined, axisDeg))
+        .map((r) => thicknessReadingLine(r, undefined, units, axisDeg))
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'hazards': {

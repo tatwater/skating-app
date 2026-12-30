@@ -4,22 +4,25 @@ import {
   formatDistanceMiles,
   metersToFeet,
   type Projection,
+  type Units,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
-
 import { MapDock, MapScaleBar, MapZoom } from '@/components/kit/map-controls';
 import { toast } from '@/components/kit/toast';
+import { useUnits } from '@/lib/units';
 import { DockIconButton } from '../map/MapDockControls';
 import { stepZoom } from '../map/MapOverlay';
 import { useMapProjection } from './InstrumentOverlay';
 import { type Here, useHere } from './useHere';
 
-/** A round distance as the bar writes it: feet to 500, then miles from a tenth. */
-export const scaleWords = (meters: number): string =>
-  metersToFeet(meters) < 510
+/** A round distance as the bar writes it: feet to 500, then miles from a tenth; meters, then km. */
+export const scaleWords = (meters: number, units: Units = 'us'): string => {
+  if (units === 'metric') return meters < 1000 ? `${Math.round(meters)} m` : `${meters / 1000} km`;
+  return metersToFeet(meters) < 510
     ? `${Math.round(metersToFeet(meters))} ft`
     : formatDistanceMiles(meters, meters < 1600 ? 1 : 0);
+};
 
 /** Further from the lake than this, the map stays on the lake and says so. */
 const BY_THE_LAKE_M = 2000;
@@ -46,6 +49,7 @@ export function InstrumentDock({
 }) {
   // Redrawn as the map moves, which is when any of this changes.
   const projection = useMapProjection(map);
+  const units = useUnits();
   const { here, finding, ask } = useHere({
     onFound: ({ coord }) => {
       if (map === null) return;
@@ -72,7 +76,12 @@ export function InstrumentDock({
         data-slot="instrument-dock"
         className="pointer-events-none bottom-[calc(var(--space-10)+var(--map-foot-room,0px))] z-(--z-tip) items-end"
       >
-        <MapScaleBar dress="halo" metersPerPixel={1 / projection.pxPerMeter} format={scaleWords} />
+        <MapScaleBar
+          dress="halo"
+          metersPerPixel={1 / projection.pxPerMeter}
+          units={units}
+          format={(m) => scaleWords(m, units)}
+        />
         <div className="pointer-events-auto flex flex-col gap-(--space-2)">
           <DockIconButton
             label="Your location"

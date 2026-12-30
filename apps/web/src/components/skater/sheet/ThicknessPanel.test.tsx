@@ -13,11 +13,13 @@ import {
   THICKNESS_METHOD_LABELS,
   type ThicknessReadingInput,
   thicknessBandKey,
-  UNREAD_THICKNESS,
+  type Units,
+  unreadThicknessWords,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
+import { UnitsProvider } from '@/lib/units';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import {
   ADD_SPOT,
@@ -57,11 +59,13 @@ function renderPanel({
   instrument = true,
   start = [],
   kept,
+  units = 'us',
 }: {
   instrument?: boolean;
   start?: ThicknessReadingInput[];
   /** The sheet as a draft has it, in place of a new one. */
   kept?: ReportSheetState | undefined;
+  units?: Units;
 } = {}) {
   let latest: SheetReport | undefined;
   let ctx: ReturnType<typeof useConsoleMode> | undefined;
@@ -102,16 +106,20 @@ function renderPanel({
     );
   }
   const { unmount } = render(
-    <ConsoleModeProvider instrument={instrument}>
-      <Wrapper />
-      <Probe />
-    </ConsoleModeProvider>,
+    <UnitsProvider units={units}>
+      <ConsoleModeProvider instrument={instrument}>
+        <Wrapper />
+        <Probe />
+      </ConsoleModeProvider>
+    </UnitsProvider>,
   );
   const chips = () => latest?.sheet.fields.thickness.chips ?? [];
-  const readings = () =>
+  const whole = () =>
     chips()
       .filter((c) => c.key.startsWith('reading:'))
       .map((c) => c.value as ThicknessReadingInput);
+  /** Without the words it was typed in, which `asTyped` gives. */
+  const readings = () => whole().map(({ asTyped: _, ...reading }) => reading);
   const mode = () => ctx?.mode ?? null;
   /** The where mode the instrument would read; fails the test when none is armed. */
   const whereMode = (): Extract<ConsoleMode, { kind: 'where' }> => {
@@ -122,10 +130,14 @@ function renderPanel({
   return {
     chips,
     readings,
+    asTyped: () => whole().map((r) => r.asTyped),
     /** Kept as a draft and opened again, as the browser's own storage brings it back. */
     reopen: () => {
       unmount();
-      return renderPanel({ kept: JSON.parse(JSON.stringify(latest?.sheet)) as ReportSheetState });
+      return renderPanel({
+        kept: JSON.parse(JSON.stringify(latest?.sheet)) as ReportSheetState,
+        units,
+      });
     },
     typed: () => latest?.sheet.typedThickness,
     sheet: () => latest?.sheet as ReportSheetState,
@@ -152,7 +164,7 @@ const near = (cm: number | undefined, inches: number) =>
 describe('ThicknessPanel', () => {
   it('takes a quick band, toggles it off, and asks for a scope only once there is a figure', () => {
     const p = renderPanel();
-    const first = THICKNESS_BAND_LABELS[THICKNESS_BANDS[0]];
+    const first = THICKNESS_BAND_LABELS.us[THICKNESS_BANDS[0]];
     expect(screen.queryByRole('button', { name: 'At this spot' })).toBeNull();
     click(first);
     expect(p.chips()).toHaveLength(1);
@@ -170,7 +182,7 @@ describe('ThicknessPanel', () => {
     const p = renderPanel();
     const lit = () =>
       screen.getByRole('button', { name: "Didn't check" }).getAttribute('aria-pressed') === 'true';
-    const first = THICKNESS_BAND_LABELS[THICKNESS_BANDS[0]];
+    const first = THICKNESS_BAND_LABELS.us[THICKNESS_BANDS[0]];
     click(first);
     click(first);
     // Taking a range off says nothing about whether they checked.
@@ -212,6 +224,12 @@ describe('ThicknessPanel', () => {
     expect(readingGoes({ method: 'measured', valueCm: inchesToCm(4) }, true)).toBe(
       'This goes: 4″ and the rest of what you typed.',
     );
+    // In the reader's own units, and as it was typed to whoever reads in that one.
+    expect(readingGoes({ method: 'measured', valueCm: 8 }, false, 'metric')).toBe(
+      'This goes: 8 cm.',
+    );
+    const typed = { method: 'measured', valueCm: 8.255, asTyped: { unit: 'in', low: '3 1/4' } };
+    expect(readingGoes(typed as ThicknessReadingInput, false)).toBe('This goes: 3 1/4″.');
   });
 
   it('marks a kept reading that has no number, which is where Post goes', () => {
@@ -238,11 +256,11 @@ describe('ThicknessPanel', () => {
   it('says a band goes out as an estimate, where it is picked, and never of a measurement', () => {
     const p = renderPanel();
     expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();
-    click(THICKNESS_BAND_LABELS['3_4']);
+    click(THICKNESS_BAND_LABELS.us['3_4']);
     click('Everywhere I tested');
     expect(p.chips()[0]?.value.method).toBe('estimated');
     expect(screen.getByText(THICKNESS_BAND_HINT)).toBeInTheDocument();
-    click(THICKNESS_BAND_LABELS['3_4']);
+    click(THICKNESS_BAND_LABELS.us['3_4']);
     click('+ A measurement');
     type('Thickness in inches', '3-4');
     expect(p.readings()[0]?.method).toBe('measured');
@@ -449,17 +467,17 @@ describe('ThicknessPanel', () => {
     const p = renderPanel();
     const [thin, next] = THICKNESS_BANDS;
     expect(screen.queryByRole('group', { name: 'Did it hold you?' })).toBeNull();
-    click(THICKNESS_BAND_LABELS[thin]);
+    click(THICKNESS_BAND_LABELS.us[thin]);
     expect(p.chips()[0]?.value.supportable).toBeUndefined();
     click("Didn't hold me");
     expect(p.chips()[0]?.value.supportable).toBe(false);
-    click(THICKNESS_BAND_LABELS[next]);
+    click(THICKNESS_BAND_LABELS.us[next]);
     expect(p.chips().map((c) => c.key)).toEqual([thicknessBandKey(next)]);
     expect(p.chips()[0]?.value.supportable).toBe(false);
     click("Didn't hold me");
     expect(p.chips()[0]?.value.supportable).toBeUndefined();
     // With no word given, a corrected band has none either.
-    click(THICKNESS_BAND_LABELS[thin]);
+    click(THICKNESS_BAND_LABELS.us[thin]);
     expect(p.chips()[0]?.value.supportable).toBeUndefined();
   });
 
@@ -561,7 +579,7 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     expect(screen.getByText('That’s 3.5″.')).toBeInTheDocument();
     // Settled into the list, as a draft picked up again and a report being edited both open it.
     click('+ A measurement');
-    expect(screen.getAllByLabelText('Thickness in inches')[0]).toHaveValue('3.5');
+    expect(screen.getAllByLabelText('Thickness in inches')[0]).toHaveValue('3 1/2');
     near(p.readings()[0]?.valueCm, 3.5);
   });
 
@@ -592,7 +610,35 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     click('+ A measurement');
     type('Thickness in inches', '9 cm');
     expect(p.readings()[0]?.valueCm).toBe(9);
-    expect(screen.getByText('That’s 3.54″.')).toBeInTheDocument();
+    expect(p.asTyped()).toEqual([{ unit: 'cm', low: '9' }]);
+    // Said back as everyone reading in inches will see it.
+    expect(screen.getByText('That’s 3.5″.')).toBeInTheDocument();
+  });
+
+  it('asks in centimeters and reads what is typed as centimeters, for somebody who reads in them', () => {
+    const p = renderPanel({ units: 'metric' });
+    for (const band of THICKNESS_BANDS)
+      expect(
+        screen.getByRole('button', { name: THICKNESS_BAND_LABELS.metric[band] }),
+      ).toBeInTheDocument();
+    click('+ A measurement');
+    expect(screen.queryByLabelText('Thickness in inches')).toBeNull();
+    type('Thickness in centimeters', '8');
+    expect(p.readings()).toEqual([{ method: 'measured', valueCm: 8 }]);
+    expect(p.asTyped()).toEqual([{ unit: 'cm', low: '8' }]);
+    click('A range');
+    type('At least, in centimeters', '4.5');
+    type('At most, in centimeters', '6');
+    expect(p.readings()).toEqual([{ method: 'measured', minCm: 4.5, maxCm: 6 }]);
+    expect(p.asTyped()).toEqual([{ unit: 'cm', low: '4.5', high: '6' }]);
+  });
+
+  it('lights the same quick range whichever units it was tapped in', () => {
+    const p = renderPanel({ units: 'metric' });
+    click(THICKNESS_BAND_LABELS.metric.under_2);
+    const inUs = renderPanel();
+    click(THICKNESS_BAND_LABELS.us.under_2);
+    expect(p.chips()[0]?.value).toEqual(inUs.chips()[0]?.value);
   });
 
   it('never leaves half a fraction stored, and speaks up only once they leave the box', () => {
@@ -602,12 +648,12 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     near(p.readings()[0]?.valueCm, 3);
     type('Thickness in inches', '3 1/');
     expect(p.readings()).toEqual([]);
-    expect(screen.queryByText(new RegExp(UNREAD_THICKNESS))).toBeNull();
+    expect(screen.queryByText(/^We couldn’t read that/)).toBeNull();
     fireEvent.blur(screen.getByLabelText('Thickness in inches'));
-    expect(screen.getByRole('status')).toHaveTextContent(UNREAD_THICKNESS);
+    expect(screen.getByRole('status')).toHaveTextContent(unreadThicknessWords(true));
     expect(screen.getByLabelText('Thickness in inches')).toBeInvalid();
     type('Thickness in inches', '3 1/2');
-    expect(screen.queryByText(new RegExp(UNREAD_THICKNESS))).toBeNull();
+    expect(screen.queryByText(/^We couldn’t read that/)).toBeNull();
     near(p.readings()[0]?.valueCm, 3.5);
   });
 
@@ -686,16 +732,16 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     click('+ A measurement');
     type('Thickness in inches', '3 1/2 - 4');
     click('A range');
-    expect(screen.getByLabelText('At least, in inches')).toHaveValue('3.5');
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('3 1/2');
     expect(screen.getByLabelText('At most, in inches')).toHaveValue('4');
     type('At most, in inches', '5');
     click('A number');
-    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('3.5–5');
+    expect(screen.getByLabelText('Thickness in inches')).toHaveValue('3 1/2–5');
     near(p.readings()[0]?.maxCm, 5);
     click('A range');
     type('At most, in inches', '');
     click('Pokes');
-    expect(screen.getByLabelText('Your guess, in inches')).toHaveValue('3.5+');
+    expect(screen.getByLabelText('Your guess, in inches')).toHaveValue('3 1/2+');
     type('Pokes to go through', '4');
     expect(p.readings()).toEqual([{ method: 'poke', pokeCount: 4, minCm: inchesToCm(3.5) }]);
     type('Your guess, in inches', '');
@@ -865,7 +911,7 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
       const again = p.reopen();
       expect(box()).toHaveValue(text);
       expect(box()).toBeInvalid();
-      expect(screen.getByRole('status')).toHaveTextContent(UNREAD_THICKNESS);
+      expect(screen.getByRole('status')).toHaveTextContent(unreadThicknessWords(true));
       expect(again.readings()).toEqual([]);
       expect(screen.getByRole('button', { name: "Didn't check" })).toHaveAttribute(
         'aria-pressed',

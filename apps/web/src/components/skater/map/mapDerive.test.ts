@@ -454,6 +454,13 @@ describe('walkLabel', () => {
     expect(walkLabel(0)).toBeUndefined();
   });
 
+  it('or in meters, and tenths of a kilometer from one', () => {
+    expect(walkLabel(483, 'metric')).toBe('480 m on foot');
+    expect(walkLabel(1609.344, 'metric')).toBe('1.6 km on foot');
+    expect(walkLabel(996, 'metric')).toBe('1.0 km on foot');
+    expect(walkLabel(1, 'metric')).toBe('10 m on foot');
+  });
+
   it('labels the walk lines that have a length, and leaves the rest as they were', () => {
     const line = (meters?: number): GeoJSON.Feature => ({
       type: 'Feature',

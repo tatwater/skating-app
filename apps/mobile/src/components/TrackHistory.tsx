@@ -1,7 +1,7 @@
 import {
   canRemoveTrack,
   describeStravaPush,
-  formatDistanceMiles,
+  formatDistance,
   type QueuedTrack,
   referencedTrackIds,
   requestStravaPush,
@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Separator, Text, XStack, YStack } from 'tamagui';
 import { deleteTrack, getTrack, listDrafts, listTracks, saveTrack } from '../lib/draftStore';
 import { flushDrafts } from '../lib/flushService';
+import { useUnits } from '../lib/unitsStore';
 
 /**
  * Your recorded skates on this device, and what became of each one's Strava copy (Phase 08).
@@ -145,7 +146,7 @@ function TrackRow({
         </Text>
         <Text color="foregroundMuted" fontSize={12}>
           {new Date(track.startedAt).toLocaleDateString()} ·{' '}
-          {formatDistanceMiles(summary.distanceMeters)}
+          {formatDistance(summary.distanceMeters, useUnits())}
         </Text>
         {/* A recording we couldn't save says so in its own words — it has no Strava state to report,
             and "waiting to sync" would be a lie about a track that is never going to sync. */}

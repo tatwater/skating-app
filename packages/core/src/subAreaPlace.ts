@@ -10,7 +10,7 @@
  */
 
 import { type DepthDisplay, type DepthSource, describeLakeDepth } from './lakeDepth';
-import { formatAreaAcres, formatDepthFeet } from './units';
+import { formatArea, formatDepth, formatHeight, type Units } from './units';
 
 /** The bay fields the header reads — a subset of the `waterBodySubAreas` row. */
 export interface SubAreaHeaderInput {
@@ -30,7 +30,7 @@ export interface SubAreaParentInput {
 export interface SubAreaHeader {
   /** *"Part of Lake Champlain"* — the line under the bay's name. */
   partOf: string;
-  /** The bay's own area, imperial (D25). */
+  /** The bay's own area, in the reader's units (D25). */
   area: string;
   /**
    * The bay's own max depth, or `null` when none was derived — never the parent's. When the
@@ -39,11 +39,6 @@ export interface SubAreaHeader {
   depth: DepthDisplay | null;
   /** *"Elevation 95 ft — the lake's"* or `null`; inherited, and the copy says so. */
   elevation: string | null;
-}
-
-/** Feet, rounded, from meters — an elevation is read to the nearest foot on every surface. */
-function formatElevationFeet(meters: number): string {
-  return `${Math.round(meters * 3.28084).toLocaleString('en-US')} ft`;
 }
 
 /**
@@ -56,29 +51,33 @@ function formatElevationFeet(meters: number): string {
 export function describeSubAreaHeader(
   bay: SubAreaHeaderInput,
   parent: SubAreaParentInput,
+  units: Units = 'us',
 ): SubAreaHeader {
-  const base = describeLakeDepth({
-    ...(bay.maxDepthM !== undefined ? { maxDepthM: bay.maxDepthM } : {}),
-    ...(bay.maxDepthSource !== undefined ? { maxDepthSource: bay.maxDepthSource } : {}),
-  });
+  const base = describeLakeDepth(
+    {
+      ...(bay.maxDepthM !== undefined ? { maxDepthM: bay.maxDepthM } : {}),
+      ...(bay.maxDepthSource !== undefined ? { maxDepthSource: bay.maxDepthSource } : {}),
+    },
+    units,
+  );
   const depth =
     base === null
       ? null
       : bay.depthUnderstatesMax === true
         ? {
             ...base,
-            text: `max at least ${formatDepthFeet(bay.maxDepthM as number)}`,
+            text: `max at least ${formatDepth(bay.maxDepthM as number, units)}`,
             caption: `${base.caption} The deepest charted contour inside this bay; the true maximum may be deeper.`,
           }
         : base;
   return {
     partOf: `Part of ${parent.name}`,
-    area: formatAreaAcres(bay.surfaceAreaSqM),
+    area: formatArea(bay.surfaceAreaSqM, units),
     depth,
     elevation:
       parent.elevationM === undefined
         ? null
-        : `Elevation ${formatElevationFeet(parent.elevationM)} — the lake’s`,
+        : `Elevation ${formatHeight(parent.elevationM, units)} — the lake’s`,
   };
 }
 

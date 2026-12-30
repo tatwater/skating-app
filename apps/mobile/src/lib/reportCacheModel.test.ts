@@ -39,6 +39,7 @@ describe('toCachedRow / fromCachedRow', () => {
     expect(fromCachedRow(toCachedRow(older, 1))?.thinIce).toEqual({
       underTwo: true,
       throughout: true,
+      figure: { method: 'estimated', valueCm: 3.81 },
       found: '1.5″',
     });
     const newer = {

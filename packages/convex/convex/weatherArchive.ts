@@ -78,6 +78,7 @@ import {
   type SubAreaSpread,
   spansMultipleSampleCells,
   summarizeWeatherDays,
+  unitsOf,
   utcOffsetSecondsInZone,
   WEATHER_TIERS,
   type WeatherCell,
@@ -97,6 +98,7 @@ import {
   query,
 } from './_generated/server';
 import { apiCallDayMs, meterOpenMeteo, openMeteoCallWeight } from './lib/apiMeter';
+import { getCurrentProfile } from './lib/auth';
 import { liveSubAreaOf } from './lib/bodies';
 import { chainStepSafely, openChainBranch, openChainRun } from './lib/chainRun';
 import { WEATHER_DAY_SOURCES } from './lib/enums';
@@ -3908,7 +3910,9 @@ export const getSubAreaSpread = query({
     let cellsWithData = 0;
     for (const days of byCell.values()) if (days.length > 0) cellsWithData += 1;
     if (cellsWithData < 2) return null;
-    const spread = buildSubAreaSpread(inputs);
+    // The sentences are built here, so they are in the reader's own units (D558).
+    const units = unitsOf(await getCurrentProfile(ctx));
+    const spread = buildSubAreaSpread(inputs, units);
     if (!spread) return null;
 
     // The sorted bay lists (Workstream 5, call 9), off the discovery digest: one small read per
@@ -3937,6 +3941,7 @@ export const getSubAreaSpread = query({
                 .reduce((sum, d) => sum + (typeof d.snowfallCm === 'number' ? d.snowfallCm : 0), 0)
             : null,
       })),
+      units,
     );
     return spread;
   },

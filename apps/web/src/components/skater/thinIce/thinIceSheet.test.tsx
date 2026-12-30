@@ -66,6 +66,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+const FIGURE = { valueCm: inchesToCm(1.5), asTyped: { unit: 'in', low: '1.5' } } as const;
+
 describe('who it is for, with nothing over 2″', () => {
   it('rests on Experienced only, with the other two unavailable and the reason said', () => {
     const s = open([reading(1.5)]);
@@ -278,7 +280,7 @@ describe('the nudges under the note', () => {
     const s = open();
     write('About 1.5" by the ramp');
     rest();
-    expect(screen.getByText(thinFigureNudge(1.5))).toBeInTheDocument();
+    expect(screen.getByText(thinFigureNudge(FIGURE))).toBeInTheDocument();
     click(NUDGE_ADD);
     const [chip] = s.sheet().fields.thickness.chips;
     expect(chip?.key).toBe(NOTED_READING_KEY);
@@ -301,11 +303,11 @@ describe('the nudges under the note', () => {
     open([reading(3)]);
     write('About 1.5" by the ramp');
     rest();
-    expect(screen.queryByText(thinFigureNudge(1.5))).toBeNull();
+    expect(screen.queryByText(thinFigureNudge(FIGURE))).toBeNull();
     click('Remove');
     click('Remove reading');
-    expect(screen.getByText(thinFigureNudge(1.5))).toBeInTheDocument();
+    expect(screen.getByText(thinFigureNudge(FIGURE))).toBeInTheDocument();
     click(NUDGE_DISMISS.figure);
-    expect(screen.queryByText(thinFigureNudge(1.5))).toBeNull();
+    expect(screen.queryByText(thinFigureNudge(FIGURE))).toBeNull();
   });
 });

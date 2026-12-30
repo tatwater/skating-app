@@ -5,13 +5,14 @@ import {
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
   THIN_ICE_MORE,
-  THIN_ICE_NOT_ALL_CLEAR,
-  THIN_ICE_POINTS,
   THIN_ICE_TITLE,
   type ThinIce,
   thinIceLead,
+  thinIceNotAllClear,
+  thinIcePoints,
 } from '@skating/core';
 import { useRef } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { Button } from '../../kit/button';
 import {
@@ -44,13 +45,14 @@ export function ThinIceBanner({
   /** A story's frame for the dialog; the page otherwise. */
   container?: HTMLElement | null;
 }) {
+  const units = useUnits();
   const bodyRef = useRef<HTMLDivElement>(null);
   return (
     <Dialog>
       <WarningLine
         data-attr="thin-ice-banner"
         {...(className !== undefined ? { className } : {})}
-        lead={thinIceLead(thin)}
+        lead={thinIceLead(thin, units)}
         action={
           <DialogTrigger data-attr="thin-ice-more" render={<WarningLineAction />}>
             {THIN_ICE_MORE}
@@ -74,7 +76,7 @@ export function ThinIceBanner({
           tabIndex={0}
           className="gap-(--space-4) outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--fg3)]"
         >
-          {THIN_ICE_POINTS.map((point) => (
+          {thinIcePoints(units).map((point) => (
             <section key={point.heading} className="flex flex-col gap-(--space-0_5)">
               <h3 className="m-0 text-row leading-body font-semibold text-fg">{point.heading}</h3>
               <p className="m-0 [text-wrap:pretty]">{point.body}</p>
@@ -86,7 +88,7 @@ export function ThinIceBanner({
           >
             {THIN_ICE_IF_SOMEONE_GOES_IN}
           </p>
-          <p className="m-0 [text-wrap:pretty]">{THIN_ICE_NOT_ALL_CLEAR}</p>
+          <p className="m-0 [text-wrap:pretty]">{thinIceNotAllClear(units)}</p>
           <section className="flex flex-col gap-(--space-1_5) border-0 border-t border-solid border-line pt-(--space-4)">
             <h3 className="m-0 text-kick leading-none font-medium tracking-head text-fg3 uppercase">
               {THIN_ICE_LINKS_HEAD}
