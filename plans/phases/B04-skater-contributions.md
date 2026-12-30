@@ -444,6 +444,20 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **a posted hazard can't be redrawn**. The editor changes a drawing until
   it's posted; after that its author can only take it back and mark it again. §3.1's *Move* could open the same
   editor. *Not yet planned.*
+- **2026-12-30 · found by** the build of B03 §8.19 — **the phone's report sheet** doesn't ask *Is that the one you mean?*
+  of an *Open water* or *Thin ice* answer that lies on somebody's hazard, so each goes up as a hazard of its own (D548).
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's map** has no number mark: hazards in one place still lie on
+  top of each other (D549). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's hazard page** doesn't say when a hazard was last seen, or that
+  it was the same skater, and its *Edit* draws a put-in in mid-lake for a report that gave none, as the web's did.
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **an answer about somebody else's hazard given in a report** (*Still there*,
+  or *Yes, that one*) is on neither the posted report nor its *Edit*, so it can't be checked or taken back there; the
+  hazard's own page has it. The answer knows its report (`fromReport`), so it is a read and a row. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **hazards near each other that nobody has said are one** count apart (D548),
+  so two skaters' unanswered marks of one lead stay two soft alerts. Offering the pair to a moderator, or asking the
+  second skater again on the hazard's page, would join them. *Not yet planned.*
 
 ---
 

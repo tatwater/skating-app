@@ -1456,6 +1456,40 @@ you're standing) and D536 (short stretches of shore, and crossings). Beside thos
 another, a second finger down in the middle of a drag, a long stretch of shore dragged by its end (each step works
 the band out again), and *Your location* on the ice.
 
+### 8.19 Which hazard is which: what the first round left
+
+A check of §8.15 in a browser, on a laptop and at a phone's size, on 2026-12-30. No schema change. One new query
+(`sightingMatches.toAskAbout`), one new optional argument on posting and editing a report (`sameAs`), and one new
+field on what a hazard reads as (`seenAgainByReporter`), so the server goes out before the web.
+
+| | Found | Now |
+| --- | --- | --- |
+| **A report's "still open"** | freshened somebody else's hazard 850 m off, unasked, and had no mark of its own | asks *Is that the one you mean?*; unanswered, it is its own hazard (D548) |
+| **Marks close together** | 34 px apart at any zoom: up to 780 m off, on land | within 15 m of the hazard, or one mark with a number (D549) |
+| **Areas over each other** | only the top one could be opened | a press asks which (D549) |
+| ***Did you see any of these?*** | no place and no *See on map* on a laptop | both, on every size |
+| **Leaving an edit** | "The report stays as it was" after a hazard had gone up or come down | says those stay, where there was one |
+| **Who sees a hazard** | in a tip on a label, after it was up | over the form's *Post*, and on the page in the report's list |
+| **The list and the page** | "last seen today" on one, "by the same skater" only on the other | one sentence (`hazardSentence`), on the map's list too |
+| **When did you see it?** | a time later today was read back as fine while *Post* went gray | the report's rule: up to 15 minutes ahead as typed, later is said to be so |
+
+Smaller: the time has a field under *Earlier today* and *Yesterday*, where the line asks for it; choosing a place
+in *Where was it still open?* no longer moves *Done*; a spot low on a phone's map stays in it as the map
+shrinks; and an edit draws a put-in only where its author placed one.
+
+**What the build found.**
+- Two rules joined hazards by nearness, not one: the grouping every reader shares, and a merge as a pin was posted.
+  Fixing the first alone would have left the second folding two skaters' pins with no word from either.
+- The put-in in mid-lake was the lake's middle, stored for a report that gave no point and read back into *Edit* as
+  the author's. The server already knew the difference (`pointPlaced`).
+- The page worked out *by the same skater* from the answers it reads. The list reads none, so the server says it. It
+  reads answers only for a hazard seen again that nobody else has confirmed.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at the number mark with a finger:
+one press, two quick ones, and a pinch that begins on it.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
