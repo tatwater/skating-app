@@ -10,6 +10,15 @@ export interface AccessFound {
   found: string;
 }
 
+/**
+ * The lot they parked at, when they said nothing of how it was. Just that they parked there: a lot
+ * with nothing said of it isn't one with nothing wrong (D3).
+ */
+export function parkedLine(view: Pick<ReportAccess, 'parkedAt'>): string | null {
+  if (view.parkedAt === undefined) return null;
+  return `Parked at ${view.parkedAt.name ?? 'one of the lake’s lots'}`;
+}
+
 /** A report's conditions in words, by place (`accessAlerts.forReport`). */
 export function accessFound(view: Pick<ReportAccess, 'places'>): AccessFound[] {
   return view.places.map(({ name, reasons }) => ({

@@ -88,6 +88,7 @@ import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
 import { countLimit, takeLimit } from './limits';
 import { isListed } from './listing';
+import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
 import { refreshPostSearchText } from './postSync';
@@ -156,6 +157,9 @@ export const reportContent = {
   // A string at the wire, like core's `ReportInput`, so both clients pass the input through as it
   // is; `assertPutInOfBody` normalizes it and refuses anything that is not this body's launch.
   putInId: v.optional(v.string()),
+  // The lot they parked at. On an edit, absent leaves the stored one (an older app doesn't know it is
+  // there) and `null` takes it off. One the lake doesn't list is left off, never refused (`lotOfBody`).
+  parkingAreaId: v.optional(v.union(v.string(), v.null())),
   photoIds: v.optional(v.array(v.id('photos'))),
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
   // marker (keeps the coarse `place` label). Default (undefined) shows it.
@@ -184,6 +188,7 @@ export function toReportInput(
     notes?: string;
     point?: { lat: number; lng: number };
     putInId?: string;
+    parkingAreaId?: string | null;
   },
   waterBodyId: string,
 ): ReportInput {
@@ -208,6 +213,7 @@ export function toReportInput(
     notes: args.notes,
     point: args.point,
     putInId: args.putInId,
+    parkingAreaId: args.parkingAreaId,
   };
 }
 
@@ -589,6 +595,8 @@ export async function createReportRow(
   // body centroid) against the `adminAreas` boundaries — so the feed reads `{town/county, state}`
   // directly with no per-read geocode. Absent when the point is outside the imported region.
   const putInId = await assertPutInOfBody(ctx, n.putInId, body._id);
+  const parkingAreaId =
+    n.parkingAreaId === undefined ? undefined : await lotOfBody(ctx, n.parkingAreaId, body._id);
   const placed = placedPutIn(n.point, putInId, body);
   const point = placed ?? body.centroid;
   const place = await resolvePlaceForCoord(ctx, point);
@@ -637,6 +645,7 @@ export async function createReportRow(
     ...(args.activityId !== undefined ? { activityId: args.activityId } : {}),
     postId,
     ...(putInId !== undefined ? { putInId } : {}),
+    ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
     ...(n.skateEndPrecision !== undefined ? { skateEndPrecision: n.skateEndPrecision } : {}),
     ...(n.observedFrom !== undefined ? { observedFrom: n.observedFrom } : {}),
     ...(n.sightings !== undefined ? { sightings: n.sightings } : {}),

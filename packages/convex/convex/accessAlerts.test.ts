@@ -1388,6 +1388,40 @@ describe('what a report found at its lot (D197)', () => {
     expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
   });
 
+  test('says they parked at a lot they said nothing else of, and no more than that', async () => {
+    const { t, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot();
+    const read = () => reader.as.query(api.accessAlerts.forReport, { reportId });
+    await t.run((ctx) => ctx.db.patch(reportId, { parkingAreaId }));
+    expect(await read()).toEqual({ places: [], notes: [], parkedAt: { name: 'Church lot' } });
+    // Beside what they found at the launch, and not twice once the lot has something of its own.
+    await file('plank_needed', putInId);
+    expect(await read()).toMatchObject({
+      places: [{ reasons: ['plank_needed'] }],
+      parkedAt: { name: 'Church lot' },
+    });
+    const icy = await file('icy_lot');
+    expect((await read())?.places).toHaveLength(2);
+    expect(await read()).not.toHaveProperty('parkedAt');
+    // Taken back, the condition goes and where they parked doesn't.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(icy, { status: 'retracted' });
+      await ctx.db.patch(parkingAreaId, { name: ' ' });
+    });
+    expect((await read())?.parkedAt).toEqual({ name: null });
+  });
+
+  test('a lot since hidden or taken away, or kept back with the put-in, isn’t said', async () => {
+    const { t, author, parkingAreaId, reportId, reader } = await atSharedLot({ showPutIn: false });
+    const as = (who: typeof reader) => who.as.query(api.accessAlerts.forReport, { reportId });
+    await t.run((ctx) => ctx.db.patch(reportId, { parkingAreaId }));
+    expect(await as(reader)).toBeNull();
+    expect((await as(author))?.parkedAt).toEqual({ name: 'Church lot' });
+    await t.run((ctx) => ctx.db.patch(parkingAreaId, { status: 'hidden' }));
+    expect(await as(author)).toBeNull();
+    await t.run((ctx) => ctx.db.delete(parkingAreaId));
+    expect(await as(author)).toBeNull();
+  });
+
   test('a report that keeps its put-in back keeps its lot back too, except from its author and staff', async () => {
     const { t, author, reportId, file, reader } = await atSharedLot({ showPutIn: false });
     await file('icy_lot');

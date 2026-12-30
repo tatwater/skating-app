@@ -924,6 +924,36 @@ describe('the access and weather scalars serialize (A10-3)', () => {
   });
 });
 
+describe('the lot they parked at', () => {
+  it('travels with no condition ticked, and says so in the folded section', () => {
+    const s = run([{ type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' }]);
+    expect(toReportInput(s).parkingAreaId).toBe('lot-1');
+    expect(sectionFilled(s, 'access')).toBe(true);
+    expect(sectionSummary(s, 'access', TZ)).toBe('Parking chosen');
+  });
+
+  it('is said to be taken off once it is un-chosen, and never mentioned when it wasn’t asked', () => {
+    const seeded = sheetFromReport({ skateEndTime: OPENED, parkingAreaId: 'lot-1' }, OPENED);
+    expect(toReportInput(seeded).parkingAreaId).toBe('lot-1');
+    const off = sheetReducer(seeded, {
+      type: 'setScalar',
+      key: 'parkingAreaId',
+      value: undefined,
+    });
+    expect(toReportInput(off).parkingAreaId).toBeNull();
+    expect(toReportInput(run([]))).not.toHaveProperty('parkingAreaId');
+    const parked = (parkingAreaId: string | null) => {
+      const result = validateReportInput(
+        { waterBodyId: 'wb1', skateEndTime: OPENED, parkingAreaId },
+        { now: OPENED },
+      );
+      return result.ok ? result.normalized.parkingAreaId : 'refused';
+    };
+    expect(parked('lot-1')).toBe('lot-1');
+    expect(parked(null)).toBeUndefined();
+  });
+});
+
 describe('more than one place for a located chip (Greptile P2 on #82)', () => {
   it('a second place is a second chip of the type; deselecting the type takes every place', () => {
     let s = emptySheet(OPENED, 'wb1');

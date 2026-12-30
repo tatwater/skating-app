@@ -386,6 +386,18 @@ describe('ReportPanel', () => {
     );
     expect(screen.getByText('Spikes help from the road down.')).toBeInTheDocument();
     unmount();
+    // A lot they said nothing of: where they parked, and nothing that reads as "it was clear".
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { name: 'Church lot' },
+    });
+    const parked = renderPanel();
+    await screen.findByText('Parked at Church lot');
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      /^Parked at Church lot$/,
+    );
+    parked.unmount();
     fakes.queries.set('accessAlerts:forReport', null);
     renderPanel();
     await screen.findByText('Black ice to the islands');

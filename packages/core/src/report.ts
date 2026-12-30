@@ -145,6 +145,12 @@ export interface ReportInput {
    */
   putInId?: string;
   /**
+   * The lot the skater parked at, with or without a condition said of it. The server keeps it only
+   * while the lake lists that lot. On an edit, absent leaves what is stored alone and `null` takes it
+   * off, as for `accident`.
+   */
+  parkingAreaId?: string | null;
+  /**
    * The per-report put-in opt-out (Phase 04 decision #7): `false` keeps the precise put-in off the map
    * and, for a report published from a track, clips the path's ends (D58). Omitted means shown — the
    * stored field is optional with that default, so the form only sends the opt-out. See
@@ -198,6 +204,7 @@ export interface NormalizedReport {
   notes?: string;
   point?: LatLng;
   putInId?: string;
+  parkingAreaId?: string;
 }
 
 /**
@@ -886,6 +893,7 @@ export function validateReportInput(
   if (notes) normalized.notes = notes;
   if (input.point !== undefined) normalized.point = input.point;
   if (input.putInId !== undefined) normalized.putInId = input.putInId;
+  if (input.parkingAreaId) normalized.parkingAreaId = input.parkingAreaId;
 
   return { ok: true, normalized };
 }

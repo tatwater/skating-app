@@ -222,6 +222,7 @@ import type * as lib_ledgerWrites from "../lib/ledgerWrites.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_listCas from "../lib/listCas.js";
 import type * as lib_listing from "../lib/listing.js";
+import type * as lib_lots from "../lib/lots.js";
 import type * as lib_machineryGate from "../lib/machineryGate.js";
 import type * as lib_mapRows from "../lib/mapRows.js";
 import type * as lib_mentionReads from "../lib/mentionReads.js";
@@ -630,6 +631,7 @@ declare const fullApi: ApiFromModules<{
   "lib/limits": typeof lib_limits;
   "lib/listCas": typeof lib_listCas;
   "lib/listing": typeof lib_listing;
+  "lib/lots": typeof lib_lots;
   "lib/machineryGate": typeof lib_machineryGate;
   "lib/mapRows": typeof lib_mapRows;
   "lib/mentionReads": typeof lib_mentionReads;

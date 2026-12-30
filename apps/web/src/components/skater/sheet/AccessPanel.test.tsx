@@ -286,6 +286,17 @@ describe('the conditions (§7.2 / D197)', () => {
     expect(get().sheet.fields.accessConditions.chips).toEqual([]);
   });
 
+  it('say nothing in Edit of a lot with none: its chip says it', () => {
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [],
+      notes: [],
+      parkedAt: { name: 'Town lot' },
+    });
+    renderPanel({ editing: true });
+    expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
+    expect(screen.queryByText(/editing the report leaves them/)).toBeNull();
+  });
+
   it('are not asked for on a new report', () => {
     renderPanel();
     expect(fakes.calls).toEqual([]);

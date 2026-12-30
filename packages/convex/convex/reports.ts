@@ -68,6 +68,7 @@ import {
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
+import { lotOfBody } from './lib/lots';
 import {
   assertOwnedPhotos,
   photoVisible,
@@ -715,6 +716,13 @@ export const update = mutation({
     // the location label with it. `place` is cleared to undefined when the new point resolves nowhere.
     const body = await ctx.db.get(existing.waterBodyId);
     const putInId = await assertPutInOfBody(ctx, n.putInId, existing.waterBodyId);
+    // The lot it already names stays as it is, one a moderator has hidden since included.
+    const parkingAreaId =
+      args.parkingAreaId === undefined || args.parkingAreaId === existing.parkingAreaId
+        ? existing.parkingAreaId
+        : n.parkingAreaId === undefined
+          ? undefined
+          : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
     // The sheet re-sends the point it was seeded with, the lake's default included, so a point is
     // newly placed only when it moved; a placed one stays placed.
     const moved =
@@ -770,6 +778,7 @@ export const update = mutation({
       // Last-write-wins like the pin it names: the sheet re-sends the put-in it shows, and clearing
       // the put-in is an edit like any other.
       putInId,
+      parkingAreaId,
       skateEndTime: n.skateEndTime,
       skateStartTime: n.skateStartTime,
       place,

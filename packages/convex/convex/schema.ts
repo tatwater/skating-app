@@ -3544,6 +3544,12 @@ export default defineSchema({
      */
     putInId: v.optional(v.id('putIns')),
     /**
+     * The lot the skater parked at, whether or not they said what they found there. It says where and
+     * nothing of how it was. Kept back with the put-in (`showPutIn`), and never indexed: a lot can be
+     * taken away under it, and reads as none.
+     */
+    parkingAreaId: v.optional(v.id('parkingAreas')),
+    /**
      * How exact `skateEndTime` is (A10 / D192): `gps` from a track, `minute` from the sheet's
      * pinned open-time chip, `half_hour` from the ladder or the picker. Absent on every pre-A10 row
      * and on a client that predates the sheet — the reader treats absent as "unstated".

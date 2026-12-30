@@ -840,6 +840,93 @@ describe('reports.putInId — the known put-in the pin snapped to (A10 §7.1 / D
   });
 });
 
+describe('reports.parkingAreaId — the lot they parked at, whatever they said of it', () => {
+  async function atALot(served: 'its lake' | 'another too' | 'another only' = 'its lake') {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const other = await seedBody(t, 'osm/2');
+    const lotOn = (bodies: Id<'waterBodies'>[], status: 'visible' | 'hidden' = 'visible') =>
+      t.run(async (ctx) => {
+        const lot = await ctx.db.insert('parkingAreas', {
+          coord: { lat: 0.9, lng: 0.5 },
+          name: 'Church lot',
+          amenities: [],
+          source: 'osm' as const,
+          status,
+          createdAt: Date.now(),
+        });
+        for (const waterBodyId of bodies)
+          await ctx.db.insert('parkingAreaBodies', {
+            parkingAreaId: lot,
+            waterBodyId,
+            inferred: false,
+            createdAt: Date.now(),
+          });
+        return lot;
+      });
+    const lot = await lotOn(
+      served === 'its lake' ? [id] : served === 'another too' ? [other.id, id] : [other.id],
+    );
+    const asUser = await seedUser(t, 'clerk_a');
+    const words = { ...OBSERVED, skateEndTime: Date.now() - 60_000 };
+    const create = (parkingAreaId: string | null) =>
+      asUser.mutation(api.reports.create, { ...words, waterBodyId: id, parkingAreaId });
+    const update = (reportId: Id<'reports'>, content: { parkingAreaId?: string | null } = {}) =>
+      asUser.mutation(api.reports.update, { ...words, reportId, ...content });
+    const stored = async (reportId: Id<'reports'>) =>
+      (await t.run((ctx) => ctx.db.get(reportId)))?.parkingAreaId;
+    return { t, id, lot, lotOn, create, update, stored };
+  }
+
+  test('is kept with nothing said of it, on a lot that serves several lakes too', async () => {
+    for (const served of ['its lake', 'another too'] as const) {
+      const { create, stored, lot } = await atALot(served);
+      expect(await stored(await create(lot))).toBe(lot);
+    }
+  });
+
+  test('costs the report nothing when the lake doesn’t list the lot, or there is none', async () => {
+    const { t, id, create, stored, lotOn } = await atALot();
+    const gone = await lotOn([id]);
+    await t.run((ctx) => ctx.db.delete(gone));
+    const elsewhere = await atALot('another only');
+    expect(await elsewhere.stored(await elsewhere.create(elsewhere.lot))).toBeUndefined();
+    for (const sent of [await lotOn([id], 'hidden'), gone, 'not-a-lot', null])
+      expect(await stored(await create(sent))).toBeUndefined();
+  });
+
+  test('an edit changes it or takes it off, and one that doesn’t mention it leaves it', async () => {
+    const { t, id, create, update, stored, lot, lotOn } = await atALot();
+    const second = await lotOn([id]);
+    const reportId = await create(lot);
+    await update(reportId);
+    expect(await stored(reportId)).toBe(lot);
+    await update(reportId, { parkingAreaId: second });
+    expect(await stored(reportId)).toBe(second);
+    // A lot a moderator has hidden since is still where they parked.
+    await t.run((ctx) => ctx.db.patch(second, { status: 'hidden' }));
+    await update(reportId, { parkingAreaId: second });
+    expect(await stored(reportId)).toBe(second);
+    await update(reportId, { parkingAreaId: null });
+    expect(await stored(reportId)).toBeUndefined();
+    // And what it was is in the history a moderator reads.
+    const before = await t.run((ctx) => ctx.db.query('contentRevisions').collect());
+    expect(before.map((r) => r.snapshot.parkingAreaId)).toEqual([lot, lot, second, second]);
+  });
+
+  test('is kept back with the put-in, from everyone but the author and staff', async () => {
+    const { t, create, lot } = await atALot();
+    const reportId = await create(lot);
+    const seenBy = (as: Pick<typeof t, 'query'>) => as.query(api.reports.get, { reportId });
+    const reader = await seedUser(t, 'clerk_reader');
+    const author = t.withIdentity({ subject: 'clerk_a' });
+    expect((await seenBy(reader))?.parkingAreaId).toBe(lot);
+    await t.run((ctx) => ctx.db.patch(reportId, { showPutIn: false }));
+    expect(await seenBy(reader)).not.toHaveProperty('parkingAreaId');
+    expect((await seenBy(author))?.parkingAreaId).toBe(lot);
+  });
+});
+
 describe('reports.listByWaterBody (all public, D13)', () => {
   test('sorts by skate time desc and excludes moderation-hidden reports', async () => {
     const t = convexTestWithGeo();

@@ -229,7 +229,8 @@ export interface ReportSheetState {
     notes: string;
     point?: LatLng;
     putInId?: string;
-    /** The lot the skater parked at (A06d), when they chose one — a target for lot-shaped conditions (D197). */
+    /** The lot the skater parked at (A06d), when they chose one: kept on the report, and a target for
+     *  lot-shaped conditions (D197). */
     parkingAreaId?: string;
     /** The one-line access note that rides the condition alerts (D197). */
     accessNote?: string;
@@ -732,6 +733,7 @@ export interface SheetSeed {
   notes?: string;
   point?: LatLng;
   putInId?: string;
+  parkingAreaId?: string | null;
   showPutIn?: boolean;
   photoIds?: readonly string[];
   /** The hazards the report already carries (drawn or bundled) — an edit never re-offers them. */
@@ -809,6 +811,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(seed.accident ? { accident: seed.accident } : {}),
     ...(seed.point !== undefined ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
+    ...(seed.parkingAreaId ? { parkingAreaId: seed.parkingAreaId } : {}),
     ...(seed.conditions !== undefined ? { conditions: seed.conditions } : {}),
   };
   const touchedScalars: ReportSheetState['touchedScalars'] = {};
@@ -946,6 +949,12 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(notes ? { notes } : {}),
     ...(s.point !== undefined ? { point: s.point } : {}),
     ...(s.putInId !== undefined ? { putInId: s.putInId } : {}),
+    // Un-chosen on purpose is said out loud, as the accident is above.
+    ...(s.parkingAreaId !== undefined
+      ? { parkingAreaId: s.parkingAreaId }
+      : state.touchedScalars.parkingAreaId
+        ? { parkingAreaId: null }
+        : {}),
     // Only the opt-out travels — the stored field is optional-defaults-to-shown.
     ...(s.showPutIn === false ? { showPutIn: false } : {}),
     ...(s.conditions !== undefined && conditionsHasValue(s.conditions)
@@ -1022,7 +1031,12 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     case 'hazards':
       return s.hazardIds.length > 0 || Object.keys(s.passedVerdicts).length > 0;
     case 'access':
-      return anySelected || s.putInId !== undefined || s.point !== undefined;
+      return (
+        anySelected ||
+        s.putInId !== undefined ||
+        s.point !== undefined ||
+        s.parkingAreaId !== undefined
+      );
     case 'photos':
       return s.photoIds.length > 0;
     case 'writing':
@@ -1110,6 +1124,7 @@ export function sectionSummary(
     case 'access':
       return [
         s.putInId !== undefined && 'Put-in chosen',
+        s.parkingAreaId !== undefined && 'Parking chosen',
         ...selectedValues(state, 'accessConditions').map(humanizeEnum),
       ]
         .filter(Boolean)
