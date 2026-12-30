@@ -505,7 +505,7 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
             onClick={() => onChoose(type)}
           >
             {HAZARD_TYPE_LABELS[type]}
-            <small className="text-assist text-fg3">A place you got across — not a danger</small>
+            <small className="text-assist text-fg3">Where you got across, not a warning</small>
           </button>
         ))}
       </div>

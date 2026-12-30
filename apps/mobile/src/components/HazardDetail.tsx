@@ -57,7 +57,7 @@ import { WeatherStrip } from './WeatherStrip';
  *
  * Every word describing hazard *state* comes from `@skating/core`'s copy helpers rather than being
  * written here, so the "never assert ice is safe" rule is enforced by one tested module — including
- * the per-type relabeling that turns the three verdicts into *still crossable / dicey now / ridge
+ * the per-type relabeling that turns the three verdicts into *I got across here / dicey now / ridge
  * closed* for a `ridge_crossing`.
  */
 
@@ -398,7 +398,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
             }
           }}
         >
-          <Section label={passage ? 'Is it still crossable?' : 'Is it still there?'}>
+          <Section label={passage ? 'Been through here?' : 'Is it still there?'}>
             <YStack gap="2">
               {VERDICTS.map((verdict) => {
                 const destructive = verdict === 'fully_healed';

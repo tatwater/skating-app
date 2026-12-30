@@ -819,7 +819,7 @@ export const RidgeCrossingVotes: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'flag-app')).toHaveTextContent('vote “No crossing here”');
     await expect(slots(canvasElement, 'hazard-verdict').map((r) => r.textContent)).toEqual([
-      '1Still crossable',
+      '1I got across here',
       '2Crossing looks dicey now',
       '3Ridge closed / healed',
       '4No crossing here',

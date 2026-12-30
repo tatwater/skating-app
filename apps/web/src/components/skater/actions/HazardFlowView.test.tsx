@@ -52,7 +52,7 @@ describe('the type picker (3.1)', () => {
     expect(p.onChooseType).toHaveBeenCalledWith('drain_hole');
     fireEvent.click(screen.getByRole('button', { name: /Ridge crossing/ }));
     expect(p.onChooseType).toHaveBeenCalledWith('ridge_crossing');
-    expect(screen.getByText('A place you got across — not a danger')).toBeInTheDocument();
+    expect(screen.getByText('Where you got across, not a warning')).toBeInTheDocument();
     const post = screen.getByRole('button', { name: 'Post hazard' });
     fireEvent.click(post);
     expect(p.onPost).not.toHaveBeenCalled();

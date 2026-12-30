@@ -68,7 +68,7 @@ export function stalenessCaveat(type: HazardType): string {
     case 'thawed_rotten':
       return 'Cold since then does not fix this. A thawed sheet grows a hard skin overnight and gives way as it warms.';
     case 'ridge_crossing':
-      return 'Crossings change hour to hour — this may no longer be passable.';
+      return 'Crossings change hour to hour. Someone got across when this was seen, which says nothing about now.';
     case 'wet_crack':
       return 'Working cracks reopen and close daily; may be wider or refrozen.';
     case 'drilled_hole':
@@ -87,12 +87,15 @@ export function stalenessCaveat(type: HazardType): string {
   }
 }
 
-/** The three-tier confirm control's button labels, relabeled for the passage marker (research §4). */
+/**
+ * The three-tier confirm control's button labels, relabeled for the passage marker (research §4). Its first
+ * is what the person did, never what the ridge lets anyone do (D3).
+ */
 export function verdictLabel(verdict: HazardVerdict, type: HazardType): string {
   if (isPassageMarker(type)) {
     switch (verdict) {
       case 'still_there':
-        return 'Still crossable';
+        return 'I got across here';
       case 'healing_unsafe':
         return 'Crossing looks dicey now';
       case 'fully_healed':
@@ -129,7 +132,7 @@ export function verdictHelp(verdict: HazardVerdict, type: HazardType): string {
   if (isPassageMarker(type)) {
     switch (verdict) {
       case 'still_there':
-        return 'You got across here. Ridges change hour to hour — check it yourself before you rely on it.';
+        return 'Only if you crossed at this spot yourself. It says that you did and when. Ridges change hour to hour, so it never says anyone still can.';
       case 'healing_unsafe':
         return 'The crossing has gotten worse. The marker stays up, now flagged as dicey.';
       case 'fully_healed':
