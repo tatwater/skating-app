@@ -1,0 +1,212 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  DAY,
+  edit,
+  harness,
+  NOW,
+  type Person,
+  pinArgs,
+  post,
+  reportOf,
+  seedLake,
+  seedPerson,
+  type T,
+} from '../test/accidentFixtures';
+import { api } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+
+/**
+ * **The pin an answer puts on the map** (*Still open*, right there): it stands for the lead the author
+ * drew when there is one, and it goes when the answer does, unless it has become somebody else's warning
+ * too.
+ */
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const PLAIN = { accident: undefined, observedFrom: 'on_ice' as const };
+/** *Still open*, tapped `east` meters from the middle of the lake. */
+const openAt = (east: number) => ({
+  type: 'open' as const,
+  where: { point: { coord: { lng: 0.5 + east / 111_320, lat: 0.5 }, radiusMeters: 75 } },
+});
+const lead = (over = {}, east = 0) => pinArgs({ type: 'open_water', ...over }, east);
+
+async function world() {
+  const t = harness();
+  const lake = await seedLake(t);
+  return { t, lake, author: await seedPerson(t, 'Pat'), reader: await seedPerson(t, 'reader') };
+}
+const onMap = async (reader: Person, lake: Id<'waterBodies'>) =>
+  (await reader.as.query(api.hazards.listForBody, { waterBodyId: lake })).map((h) => h._id);
+/** A report whose one answer is *Still open* there, and the pin it put up. */
+async function answered(t: T, author: Person, lake: Id<'waterBodies'>, over = {}) {
+  const reportId = await post(author, lake, { ...PLAIN, sightings: [openAt(0)], ...over });
+  const [id] = (await reportOf(t, reportId)).hazardIdsCreated;
+  if (id === undefined) throw new Error('the answer put up no pin');
+  return { reportId, id };
+}
+
+describe('an answer about a lead the author drew', () => {
+  test('is that lead: one hazard on the map, posted with it or already up', async () => {
+    const { t, lake, author, reader } = await world();
+    const drawn = await post(author, lake, {
+      ...PLAIN,
+      hazards: [lead()],
+      sightings: [openAt(20)],
+    });
+    expect((await reportOf(t, drawn)).hazardIdsCreated).toEqual(await onMap(reader, lake));
+    expect(await onMap(reader, lake)).toHaveLength(1);
+
+    const other = await seedLake(t, 'Second Pond');
+    const id = await author.as.mutation(api.hazards.create, {
+      waterBodyId: other,
+      ...lead({ drawnInReport: 'r2' }),
+    } as never);
+    await post(author, other, {
+      ...PLAIN,
+      idempotencyKey: 'r2',
+      attachHazardIds: [id],
+      sightings: [openAt(-20)],
+    });
+    expect(await onMap(reader, other)).toEqual([id]);
+  });
+
+  test('farther off, or of another kind, is a hazard of its own', async () => {
+    const { lake, author, reader } = await world();
+    await post(author, lake, { ...PLAIN, hazards: [lead()], sightings: [openAt(120)] });
+    expect(await onMap(reader, lake)).toHaveLength(2);
+    await post(author, lake, { ...PLAIN, hazards: [pinArgs({}, 900)], sightings: [openAt(900)] });
+    expect(await onMap(reader, lake)).toHaveLength(4);
+  });
+
+  test('added in an edit, it’s the one drawn in the report, though that was folded into someone else’s', async () => {
+    const { lake, author, reader } = await world();
+    const theirs = await reader.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...lead({ seenAt: NOW - DAY }),
+    } as never);
+    const reportId = await post(author, lake, { ...PLAIN, hazards: [lead({}, 5)] });
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(10)] });
+    expect(await onMap(reader, lake)).toEqual([theirs]);
+  });
+
+  test('one they took back, or that others cleared, stands in for nothing', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, { ...PLAIN, hazards: [lead()] });
+    const [id] = (await reportOf(t, reportId)).hazardIdsCreated as [Id<'hazards'>];
+    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: id });
+    // The report no longer has it, so nothing counts it.
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([]);
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(0)] });
+    const [fresh, ...rest] = await onMap(reader, lake);
+    expect(rest).toEqual([]);
+    expect(fresh).not.toBe(id);
+
+    await t.run((ctx) => ctx.db.patch(fresh as Id<'hazards'>, { status: 'archived' }));
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(0), openAt(10)] });
+    expect(await onMap(reader, lake)).toHaveLength(1);
+  });
+});
+
+describe('an answer taken off in an edit', () => {
+  test('takes its pin off the map, and the report no longer has it', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake);
+    await edit(author, reportId, { ...PLAIN, sightings: [] });
+    expect(await onMap(reader, lake)).toEqual([]);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([]);
+    const audits = await t.run((ctx) => ctx.db.query('moderationActions').collect());
+    expect(audits).toMatchObject([{ action: 'author_delete', targetId: id }]);
+    // Gone as if never posted, not healed.
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+      status: 'active',
+      moderationStatus: 'removed',
+      authorDeletedAt: expect.any(Number),
+    });
+  });
+
+  test('changed, it moves the warning: the old spot comes down and the new one goes up', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake);
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(500)] });
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(1);
+    expect(up).not.toContain(id);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual(up);
+  });
+
+  test('kept, it keeps its pin, whatever else the edit says', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake);
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(0)], skateEndTime: NOW - DAY });
+    expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('kept, it keeps its pin though the map calls the spot something else now', async () => {
+    const { t, lake, author, reader } = await world();
+    const called = (name: string) => {
+      const { type, where } = openAt(0);
+      return { type, where: { point: { ...where.point, name } } };
+    };
+    const { reportId, id } = await answered(t, author, lake, {
+      sightings: [called('near Apple Island')],
+    });
+    await edit(author, reportId, { ...PLAIN, sightings: [called('near Pear Island')] });
+    expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('leaves a warning at a spot another answer still names', async () => {
+    const { t, author, reader } = await world();
+    const lake = await seedLake(t, 'Round Pond', { interiorPoint: { lat: 0.5, lng: 0.5 } });
+    const middle = { type: 'open' as const, where: { sector: 'middle' as const } };
+    const { reportId } = await answered(t, author, lake, { sightings: [middle] });
+    await edit(author, reportId, { ...PLAIN, sightings: [middle, openAt(0)] });
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(0)] });
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(1);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual(up);
+  });
+
+  test('stays up once somebody else has said it’s there, and the report still has it', async () => {
+    const { t, lake, author, reader } = await world();
+    const { reportId, id } = await answered(t, author, lake);
+    await reader.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId: id,
+      verdict: 'still_there',
+      via: 'app_open_nearby',
+    });
+    await edit(author, reportId, { ...PLAIN, sightings: [] });
+    expect(await onMap(reader, lake)).toEqual([id]);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([id]);
+  });
+
+  test('never touches one they drew, one a moderator hid, or anyone else’s it was folded into', async () => {
+    const { t, lake, author, reader } = await world();
+    const theirs = await reader.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...lead({ radiusMeters: 75, seenAt: NOW - DAY }),
+    } as never);
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      hazards: [lead({}, 900)],
+      sightings: [openAt(5), openAt(2_000)],
+    });
+    const pins = await t.run((ctx) => ctx.db.query('hazards').collect());
+    const hidden = pins.find((h) => h.bbox.minLng > 0.5 + 1_800 / 111_320);
+    if (!hidden) throw new Error('no second answer pin');
+    await t.run((ctx) => ctx.db.patch(hidden._id, { moderationStatus: 'hidden' }));
+    await edit(author, reportId, { ...PLAIN, sightings: [] });
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(2);
+    expect(up).toContain(theirs);
+    expect(await t.run((ctx) => ctx.db.get(hidden._id))).toMatchObject({
+      moderationStatus: 'hidden',
+    });
+  });
+});

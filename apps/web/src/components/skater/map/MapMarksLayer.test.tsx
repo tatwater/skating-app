@@ -164,6 +164,76 @@ describe('MapMarksLayer', () => {
     expect(onOpenHazard).toHaveBeenCalledWith('h1');
   });
 
+  it('draws two hazards on one spot side by side, each to be opened', () => {
+    const { map } = fakeMap();
+    const onOpenHazard = vi.fn();
+    render(
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[
+          hazard({ id: 'water' }),
+          hazard({ id: 'thin', hazardType: 'thin_ice', spot: 'water' }),
+        ]}
+        onOpenHazard={onOpenHazard}
+      />,
+    );
+    const water = screen.getByRole('button', { name: 'Hazard: Open water / lead' });
+    const thin = screen.getByRole('button', { name: 'Hazard: Thin ice' });
+    expect(water.style.transform).toBe('translate(483px, 483px)');
+    expect(thin.style.transform).toBe('translate(517px, 483px)');
+    fireEvent.click(thin);
+    expect(onOpenHazard).toHaveBeenCalledWith('thin');
+  });
+
+  it('never moves one mark onto another, and leaves each where it was drawn once there’s room', () => {
+    const { map } = fakeMap();
+    const at = (hazards: Parameters<typeof MapMarksLayer>[0]['hazards']) => {
+      const { unmount } = render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={hazards}
+          onOpenHazard={vi.fn()}
+        />,
+      );
+      const x = (name: RegExp) =>
+        Number(/\d+/.exec(screen.getByRole('button', { name }).style.transform)?.[0]);
+      const found = [x(/Open water/), x(/Thin ice/), x(/Pressure ridge/)].map((left) => left + 17);
+      unmount();
+      return found;
+    };
+    const three = (thinLng: number, ridgeLng: number) => [
+      hazard({ id: 'a', lng: 5 }),
+      hazard({ id: 'b', lng: thinLng, hazardType: 'thin_ice', spot: 'a' }),
+      hazard({ id: 'c', lng: ridgeLng, hazardType: 'pressure_ridge', spot: 'a' }),
+    ];
+    // Thirty-four px apart, as a mark is wide: moved the same way, the second would land on the first.
+    expect(at(three(4.66, 5.34))).toEqual([500, 466, 534]);
+    // West of the first by less than a mark, it goes past it, and the third past both.
+    expect(at(three(4.9, 5.1))).toEqual([500, 534, 568]);
+  });
+
+  it('marks a group as the open one when any report in it is open', () => {
+    const { map } = fakeMap();
+    const drawn = (selectedHazardId: string) => (
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[hazard({ id: 'first', memberIds: ['first', 'second'] })]}
+        selectedHazardId={selectedHazardId}
+        onOpenHazard={vi.fn()}
+      />
+    );
+    const { rerender } = render(drawn('second'));
+    expect(screen.getByRole('button')).toHaveAttribute('aria-current', 'true');
+    rerender(drawn('another'));
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-current');
+  });
+
   it('names a hazard type it doesn’t know plainly', () => {
     const { map } = fakeMap();
     render(
@@ -659,6 +729,41 @@ describe('MapMarksLayer', () => {
       now.mockReturnValue(2200);
       fireEvent.click(pin('b'), at(500, 1));
       expect(onOpenHazard).toHaveBeenLastCalledWith('b');
+    });
+
+    it('is still a double where only the mark moved, back to its place as the map zoomed in', () => {
+      const { map } = fakeMap();
+      const onOpenHazard = vi.fn();
+      // Zooming about `b`'s own point, which so stays where it is in the window.
+      let scale = 100;
+      map.project = ([lng, lat]) => ({ x: 510 + (lng - 5.1) * scale, y: lat * 100 });
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[
+            hazard({ id: 'a' }),
+            hazard({ id: 'b', lng: 5.1, spot: 'a' }),
+            hazard({ id: 'c', lng: 5.16 }),
+          ]}
+          onOpenHazard={onOpenHazard}
+        />,
+      );
+      const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+      onTestFinished(() => now.mockRestore());
+      // Moved along past `a`, it stands at 534.
+      expect(pin('b').style.transform).toBe('translate(517px, 483px)');
+      fireEvent.click(pin('b'), at(534));
+      scale = 400;
+      act(() => map.pan(0));
+      // With room now, it's on its own point, and `c` is where it was.
+      expect(pin('b').style.transform).toBe('translate(493px, 483px)');
+      expect(pin('c').style.transform).toBe('translate(517px, 483px)');
+      now.mockReturnValue(1700);
+      fireEvent.click(pin('c'), at(534));
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('b');
     });
 
     it('is a press of its own that late where nothing moved', () => {

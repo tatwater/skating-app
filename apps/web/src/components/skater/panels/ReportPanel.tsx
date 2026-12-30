@@ -51,6 +51,7 @@ import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
+import { reportHazardLine } from './reportHazards';
 import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
@@ -99,6 +100,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const track = useQuery(api.gpsActivities.getForReport, useSignedInArgs(found));
   // What they found at the launch or the lot. Drawn when it arrives: until then it isn't known.
   const access = useQuery(api.accessAlerts.forReport, useSignedInArgs(found));
+  const hazards = useQuery(api.hazards.listForReport, useSignedInArgs(found));
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const blockedIds = useQuery(api.blocks.blockedUserIds, me ? {} : 'skip');
@@ -275,6 +277,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
+    hazards: (hazards ?? []).map((hazard) => reportHazardLine(hazard, now)),
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
     thinIce: thinIceOf(report.iceThickness),

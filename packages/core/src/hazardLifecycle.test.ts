@@ -283,13 +283,10 @@ describe('deriveHazardLifecycle', () => {
     fc.assert(
       fc.property(fc.array(arbVote, { maxLength: 8 }), arbVote, (votes, extra) => {
         const { lastConfirmedAt } = deriveHazardLifecycle(votes, opts);
-        const sightings = votes.flatMap((v) =>
-          saysStillPresent(v.verdict)
-            ? [v.at]
-            : v.stillThereAt === undefined
-              ? []
-              : [v.stillThereAt],
-        );
+        const sightings = votes.flatMap((v) => [
+          ...(saysStillPresent(v.verdict) ? [v.at] : []),
+          ...(v.stillThereAt === undefined ? [] : [v.stillThereAt]),
+        ]);
         expect(lastConfirmedAt).toBe(Math.max(CREATED, ...sightings));
         expect(deriveHazardLifecycle([...votes].reverse(), opts).lastConfirmedAt).toBe(
           lastConfirmedAt,
@@ -309,6 +306,12 @@ describe('deriveHazardLifecycle', () => {
     const changed = { ...vote('a', 'fully_healed', T0), stillThereAt: T0 - 5 * HOUR };
     const state = deriveHazardLifecycle([changed], opts);
     expect(state).toMatchObject({ lastConfirmedAt: T0 - 5 * HOUR, confirmCount: 0, goneCount: 1 });
+  });
+
+  it('keeps it too when the answer they give now is about an earlier day than that', () => {
+    const redated = { ...vote('a', 'still_there', T0 - 9 * HOUR), stillThereAt: T0 - 5 * HOUR };
+    const state = deriveHazardLifecycle([redated], opts);
+    expect(state).toMatchObject({ lastConfirmedAt: T0 - 5 * HOUR, confirmCount: 1, goneCount: 0 });
   });
 
   it('takes lastConfirmedAt as the max over all sightings and creation, never backward', () => {

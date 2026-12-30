@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ALSO_A_KNOWN_FEATURE,
@@ -8,6 +9,7 @@ import {
   confirmRequestPrompt,
   consensusSummary,
   duplicateNudge,
+  evidenceClause,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
   FUTURE_HAZARD_MESSAGE,
@@ -18,6 +20,7 @@ import {
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
+  ownAnswerLine,
   relativeWhen,
   STALE_HAZARD_MESSAGE,
   stalenessCaveat,
@@ -363,6 +366,31 @@ describe('relativeWhen', () => {
  * know which of the two people is right, and the one standing on the ice knows more about this moment
  * than the map does.
  */
+describe('ownAnswerLine', () => {
+  const line = (over = {}) => ({ day: 'today', isAuthor: false, more: 1, ...over });
+
+  it('says an answer that it’s gone was heard, and that the marker stays till others agree', () => {
+    expect(ownAnswerLine('fully_healed', 'open_water', line())).toBe(
+      'You answered “Fully healed” today. It stays on the map until another skater says the same.',
+    );
+    expect(
+      ownAnswerLine('never_existed', 'open_water', line({ day: 'Thursday', more: 2 })),
+    ).toMatch(/ on Thursday\. It stays on the map until 2 other skaters say the same\.$/);
+    expect(ownAnswerLine('fully_healed', 'thin_ice', line({ isAuthor: true, more: 2 }))).toContain(
+      'yours isn’t counted. It stays on the map until 2 other skaters',
+    );
+  });
+
+  it('says no more than the answer when it’s still there', () => {
+    expect(ownAnswerLine('still_there', 'open_water', line({ day: 'Jan 4' }))).toBe(
+      'You answered “Still here” on Jan 4.',
+    );
+    expect(ownAnswerLine('healing_unsafe', 'ridge_crossing', line())).toBe(
+      'You answered “Crossing looks dicey now” today.',
+    );
+  });
+});
+
 describe('duplicateNudge', () => {
   it('names the type and when it was reported, so the skater can judge it', () => {
     const line = duplicateNudge('pressure_ridge', { reportedAgo: '2 days ago' });
@@ -425,8 +453,58 @@ describe('the nudge’s articles', () => {
   });
 });
 
+describe('evidenceClause', () => {
+  it('is nothing for one person’s report, so the page says nobody else has', () => {
+    expect(evidenceClause([], { confirmCount: 0 })).toBeNull();
+    expect(
+      evidenceClause([], { confirmCount: 0, clusterReporterCount: 1, clusterConfirmCount: 0 }),
+    ).toBeNull();
+  });
+
+  it('counts who marked it and who only confirmed it apart', () => {
+    expect(evidenceClause(['Sam K.'], { confirmCount: 1 })).toBe('confirmed by Sam K.');
+    const two = { confirmCount: 1, clusterReporterCount: 2 };
+    expect(evidenceClause([], { ...two, clusterConfirmCount: 1 })).toBe('marked by 2 skaters');
+    const three = { ...two, clusterConfirmCount: 3 };
+    expect(evidenceClause(['Sam K.'], three, ['Alex R.', 'Pat B.'])).toBe(
+      'marked by 2 skaters · confirmed by Sam K. and 1 other',
+    );
+  });
+
+  it('never names someone who marked it as confirming it, nor anyone when that can’t be told', () => {
+    const h = { confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
+    const counted = 'marked by 2 skaters · confirmed by 1 skater';
+    expect(evidenceClause(['Alex R.'], h, ['Alex R.', 'Pat B.'])).toBe(counted);
+    expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Alex R.', 'Pat B.'])).toBe(
+      'marked by 2 skaters · confirmed by Sam K.',
+    );
+    expect(evidenceClause(['Alex R.'], h)).toBe(counted);
+    expect(evidenceClause(['Alex R.'], h, [undefined, 'Pat B.'])).toBe(counted);
+    expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Jo', 'Pat B.'])).toBe(counted);
+  });
+
+  it('never says more people than there are, or none where there are some', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 0, max: 6 }),
+        (marked, answered) => {
+          const line = evidenceClause([], {
+            confirmCount: 0,
+            clusterReporterCount: marked,
+            clusterConfirmCount: marked - 1 + answered,
+          });
+          const said = [...(line ?? '').matchAll(/(\d+) skater/g)].map((m) => Number(m[1]));
+          expect(said.reduce((sum, n) => sum + n, 0)).toBe((marked > 1 ? marked : 0) + answered);
+          expect(line === null).toBe(marked === 1 && answered === 0);
+        },
+      ),
+    );
+  });
+});
+
 describe('consensusSummary', () => {
-  it('counts people, and says the outline below is the same claim', () => {
+  it('counts people, and says the outline is the same claim', () => {
     const line = consensusSummary(3, 4);
     expect(line).toMatch(/^3 skaters have /);
     expect(line).toMatch(/one area/i);

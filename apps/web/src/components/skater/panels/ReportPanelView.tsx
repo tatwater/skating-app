@@ -14,6 +14,8 @@ import { DeviceCredit } from '../credit/DeviceCredit';
 import { ThinIceBanner } from '../thinIce/ThinIceBanner';
 import { type CardPhoto, CardPhotos } from './CardPhotos';
 import { CardHead, CardRule, CardSection } from './InsetCard';
+import { panelTriggerProps } from './panelNavigation';
+import type { ReportHazardLine } from './reportHazards';
 
 /**
  * The open report (boards 2.4/2.5), props only: who, when and where; their claims; the thin-ice
@@ -44,6 +46,8 @@ export interface ReportPanelData {
   /** The post's words (A10 / D186): the author's, over the data. */
   postTitle?: string;
   postBody?: string;
+  /** The hazards it filed. None says nothing about the ice, so nothing is said (D3). */
+  hazards: readonly ReportHazardLine[];
   iceTypes: readonly string[];
   surfaceTags: readonly string[];
   /** "5″ (measured), north end", one line per reading. */
@@ -140,6 +144,29 @@ export function ReportPanelView({
         </div>
       )}
       <div className="flex flex-col gap-(--space-4_5)">
+        {data.hazards.length > 0 && (
+          <CardSection label="Hazards">
+            <ul
+              data-slot="report-hazards"
+              className="m-0 flex list-none flex-col gap-(--space-2) p-0"
+            >
+              {data.hazards.map((hazard) => (
+                <li key={hazard.id} className="flex flex-col gap-(--space-0_5)">
+                  <Link
+                    to="/hazard/$id"
+                    params={{ id: hazard.id }}
+                    data-attr="report-hazard-link"
+                    {...panelTriggerProps('hazard', hazard.id)}
+                    className="self-start text-row text-fg1 underline decoration-line2 underline-offset-[3px] hover:decoration-fg2"
+                  >
+                    {hazard.label}
+                  </Link>
+                  <span className="text-assist text-fg2 [text-wrap:pretty]">{hazard.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </CardSection>
+        )}
         {data.iceTypes.length > 0 && (
           <CardSection label="Ice types">
             <Chips values={data.iceTypes} />

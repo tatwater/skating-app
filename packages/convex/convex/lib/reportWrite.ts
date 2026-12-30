@@ -97,7 +97,7 @@ import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
 import { seedSideOf } from './seedPeople';
-import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
+import { deriveSightingHazards, pinsDrawnIn } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
 import {
@@ -467,48 +467,6 @@ async function drawnHere(
 }
 
 /**
- * Attach the author's own pins to a Report already posted: a spot put on the map from the sheet while
- * editing it (D503) belongs to it like one posted with it. Held to what a create holds its own to: the
- * author's own pins on this lake, visible and on no other Report, any other left as it is; the permission
- * to post hazards; and the same cap, which counts the ones the Report has. An id already on it changes
- * nothing. Answers the pins it took.
- */
-export async function attachHazardsOnEdit(
-  ctx: MutationCtx,
-  profile: Doc<'profiles'>,
-  report: Pick<
-    Doc<'reports'>,
-    '_id' | 'authorId' | 'waterBodyId' | 'hazardIdsCreated' | 'idempotencyKey'
-  >,
-  ids: readonly Id<'hazards'>[],
-): Promise<Id<'hazards'>[]> {
-  // Bounded before any id is read, as a create's list is (B07).
-  if (ids.length > HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD)
-    throw new ConvexError('Too many hazards for one report');
-  const has = new Set(report.hazardIdsCreated);
-  const sent = [...new Set(ids)];
-  const fresh: Id<'hazards'>[] = [];
-  for (const id of sent) {
-    if (!has.has(id) && (await ctx.db.get(id))?.originReportId !== report._id) fresh.push(id);
-  }
-  if (fresh.length > 0) {
-    assertCanPostHazards(profile);
-    if (has.size + fresh.length > HAZARD_MAX_PER_REPORT)
-      throw new ConvexError('Too many hazards for one report');
-  }
-  const attached = await attachHazardsToReport(
-    ctx,
-    fresh,
-    report._id,
-    profile._id,
-    report.waterBodyId,
-  );
-  // All of them: a pin dropped just now can have been folded into one the Report already has.
-  await claimFolded(ctx, sent, report);
-  return attached;
-}
-
-/**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
  * server-stamp `reportTime`; insert as a `native` / `activity`, `visible` report; file its hazards,
@@ -748,17 +706,13 @@ export async function createReportRow(
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
-  const bundled = await Promise.all(bundledHazardIds.map((id) => ctx.db.get(id)));
   const derivedHazardIds =
     profile.canPostHazards === false
       ? []
       : await deriveSightingHazards(ctx, {
           body,
           sightings: n.sightings ?? [],
-          drawn: [
-            ...(args.hazards ?? []).map(drawnHazardOf),
-            ...bundled.flatMap((h) => (h ? [drawnHazardOf(h)] : [])),
-          ],
+          drawn: await pinsDrawnIn(ctx, { _id: reportId, authorId: profile._id }),
           authorId: profile._id,
           reportId,
           now,

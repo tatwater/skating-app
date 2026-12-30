@@ -1203,7 +1203,7 @@ export function sectionSummary(
       const answered = Object.values(s.passedVerdicts).filter((v) => v !== 'didnt_look').length;
       const parts = [
         s.hazardIds.length > 0 && `${s.hazardIds.length} marked`,
-        answered > 0 && `${answered} confirmed`,
+        answered > 0 && `${answered} answered`,
       ].filter(Boolean);
       return parts.join(' · ');
     }

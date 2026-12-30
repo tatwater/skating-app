@@ -8,14 +8,17 @@ import {
   polygonDistanceMeters,
 } from './geometry';
 import {
+  areToldApart,
   bboxExtentMeters,
   type ClusterableHazard,
+  clusterDuplicates,
   clusterHazards,
   DUPLICATE_MATCH_METERS,
   DUPLICATE_MAX_CLUSTER_SPREAD_M,
   hazardFamilyFor,
   RECURRENCE_FAMILIES,
   RECURRENCE_MATCH_METERS,
+  saidToDiffer,
 } from './hazardCluster';
 import { hazardFootprint } from './hazardGeometry';
 import { HAZARD_TYPES, type HazardType } from './types';
@@ -328,4 +331,124 @@ describe('clusterHazards', () => {
       { numRuns: 60 },
     );
   }, 20_000);
+});
+
+describe('which hazards are told apart', () => {
+  const by = (id: string, over: Partial<ClusterableHazard> = {}): ClusterableHazard => ({
+    ...circle(id, 'thin_ice', 0),
+    createdByUserId: `author of ${id}`,
+    createdAt: 1,
+    ...over,
+  });
+
+  it('is nobody’s two pins of one kind until somebody says so', () => {
+    expect(saidToDiffer(by('a'), by('b'))).toBe(false);
+    expect(areToldApart(by('a'), by('b'))).toBe(false);
+  });
+
+  it('is two kinds, one person’s two pins, and a pair a moderator parted', () => {
+    expect(areToldApart(by('a'), by('b', { type: 'open_water' }))).toBe(true);
+    expect(
+      areToldApart(by('a', { createdByUserId: 'me' }), by('b', { createdByUserId: 'me' })),
+    ).toBe(true);
+    expect(areToldApart(by('a', { noMergeWith: ['b'] }), by('b'))).toBe(true);
+    expect(areToldApart(by('a'), by('b', { noMergeWith: ['a'] }))).toBe(true);
+  });
+
+  it('holds “mine’s a different one” against the pin named and every pin already up', () => {
+    const mine = by('mine', { dismissedDuplicateOf: 'shown', createdAt: 10 });
+    expect(saidToDiffer(mine, by('shown', { createdAt: undefined }))).toBe(true);
+    expect(saidToDiffer(by('up already', { createdAt: 10 }), mine)).toBe(true);
+    expect(saidToDiffer(mine, by('posted since', { createdAt: 11 }))).toBe(false);
+    expect(saidToDiffer(mine, by('of no known time', { createdAt: undefined }))).toBe(false);
+  });
+
+  it('doesn’t ask the kind of a pin already folded into another', () => {
+    const folded = by('folded', { type: 'open_water', mergedIntoHazardId: 'a' });
+    expect(areToldApart(by('a'), folded)).toBe(false);
+  });
+});
+
+describe('clusterDuplicates', () => {
+  const by = (id: string, metersEast: number, over: Partial<ClusterableHazard> = {}) => ({
+    ...circle(id, 'thin_ice', metersEast),
+    createdByUserId: `author of ${id}`,
+    createdAt: 1,
+    ...over,
+  });
+
+  it('groups two people’s reports of one thing', () => {
+    expect(idsOf(clusterDuplicates([by('a', 0), by('b', 10)]))).toEqual([['a', 'b']]);
+  });
+
+  it('gives a second kind a cluster of its own, however close', () => {
+    expect(
+      idsOf(clusterDuplicates([by('a', 0), by('b', 0, { type: 'open_water' })])).sort(),
+    ).toEqual([['a'], ['b']]);
+  });
+
+  it('never lets a third pin bring together two that are told apart', () => {
+    // `b` touches both, and `c`'s author said theirs isn't `a`.
+    const groups = clusterDuplicates([
+      by('a', 0),
+      by('b', 20, { createdAt: 20 }),
+      by('c', 40, { dismissedDuplicateOf: 'a', createdAt: 10 }),
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups.some((g) => g.members.map((m) => m.id).join() === 'a,b,c')).toBe(false);
+  });
+
+  it('keeps a folded pin with the one it was folded into, wherever they lie', () => {
+    const groups = clusterDuplicates([
+      by('kept', 0, { createdByUserId: 'me' }),
+      by('folded', 300, { createdByUserId: 'me', mergedIntoHazardId: 'kept' }),
+    ]);
+    expect(idsOf(groups)).toEqual([['folded', 'kept']]);
+  });
+
+  it('leaves a folded pin alone when the one it was folded into isn’t here', () => {
+    expect(idsOf(clusterDuplicates([by('folded', 0, { mergedIntoHazardId: 'gone' })]))).toEqual([
+      ['folded'],
+    ]);
+  });
+
+  it('never holds two pins that are told apart, whatever the order', () => {
+    const arbitrary = fc.uniqueArray(
+      fc.record({
+        id: fc.constantFrom('a', 'b', 'c', 'd', 'e', 'f', 'g'),
+        east: fc.integer({ min: 0, max: 120 }),
+        type: fc.constantFrom<HazardType>('thin_ice', 'open_water', 'pressure_ridge'),
+        author: fc.constantFrom('ann', 'bea', 'cal', 'dev'),
+        createdAt: fc.integer({ min: 1, max: 5 }),
+        dismissed: fc.option(fc.constantFrom('a', 'b', 'c'), { nil: undefined }),
+      }),
+      { selector: (h) => h.id, maxLength: 7 },
+    );
+    fc.assert(
+      fc.property(
+        arbitrary.chain((rows) => {
+          const pins = rows.map((r) =>
+            by(r.id, r.east, {
+              type: r.type,
+              createdByUserId: r.author,
+              createdAt: r.createdAt,
+              ...(r.dismissed !== undefined ? { dismissedDuplicateOf: r.dismissed } : {}),
+            }),
+          );
+          return fc.tuple(fc.constant(pins), fc.shuffledSubarray(pins, { minLength: pins.length }));
+        }),
+        ([pins, shuffled]) => {
+          const groups = clusterDuplicates(pins);
+          for (const { members } of groups) {
+            for (const [i, one] of members.entries()) {
+              for (const other of members.slice(i + 1))
+                expect(areToldApart(one, other)).toBe(false);
+            }
+          }
+          expect(groups.flatMap((g) => g.members)).toHaveLength(pins.length);
+          expect(idsOf(clusterDuplicates(shuffled))).toEqual(idsOf(groups));
+        },
+      ),
+    );
+  });
 });

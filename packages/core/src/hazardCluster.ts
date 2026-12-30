@@ -176,6 +176,16 @@ export interface ClusterableHazard {
   bbox?: BBox;
   /** The season clock (D63) and the deterministic sort's primary key. */
   firstReportedAt: number;
+  // ── What people have said about which pins are which, read by `areToldApart`. ──
+  createdByUserId?: string;
+  /** When it went on the map, whatever day it was seen: what was already up when it was posted. */
+  createdAt?: number;
+  /** The pin its author was shown and said theirs wasn't (D80, layer 1). */
+  dismissedDuplicateOf?: string;
+  /** Pins a moderator has separated from this one. */
+  noMergeWith?: readonly string[];
+  /** The pin this one was folded into: one hazard with it, whatever else is said of the two. */
+  mergedIntoHazardId?: string;
 }
 
 /** One group of hazards judged to be the same thing. A singleton is the overwhelmingly common case. */
@@ -192,6 +202,68 @@ export interface ClusterHazardsOptions {
   maxSpreadMeters: number;
   /** Which families participate — `DUPLICATE_FAMILIES` or `RECURRENCE_FAMILIES`. Defaults to all. */
   families?: readonly HazardFamily[];
+  /**
+   * Two hazards that never share a cluster, however close. Asked of every pair the cluster would
+   * hold, not only the two that touch, so a third pin between them can't bring them together.
+   */
+  apart?: (a: ClusterableHazard, b: ClusterableHazard) => boolean;
+}
+
+/**
+ * **Did this pin's author say it's none of the ones already on the map?** They were shown the nearest
+ * and answered that theirs is a different hazard, with the rest in front of them on the same map. So the
+ * answer holds against every pin that was up when theirs went up, and not against one posted since,
+ * whose author may well mean this very hazard.
+ */
+function saidDifferentFrom(mine: ClusterableHazard, other: ClusterableHazard): boolean {
+  if (mine.dismissedDuplicateOf === undefined) return false;
+  if (mine.dismissedDuplicateOf === other.id) return true;
+  if (mine.createdAt === undefined || other.createdAt === undefined) return false;
+  return other.createdAt <= mine.createdAt;
+}
+
+/** Has a person said these two are different hazards: either author, or a moderator who parted them? */
+export function saidToDiffer(a: ClusterableHazard, b: ClusterableHazard): boolean {
+  return (
+    saidDifferentFrom(a, b) ||
+    saidDifferentFrom(b, a) ||
+    a.noMergeWith?.includes(b.id) === true ||
+    b.noMergeWith?.includes(a.id) === true
+  );
+}
+
+/**
+ * **Two hazards that each keep a mark and a name, however close they are.** A group draws as one mark
+ * that says one kind and opens one page, so it may only hold pins that are the same thing:
+ *
+ * - **Different kinds are different hazards.** A drain hole at the edge of open water is a second
+ *   danger, and one mark that said *Open water* hid it.
+ * - **A person said so** (`saidToDiffer`).
+ * - **One person's two are two.** They had the first in front of them when they drew the second. Nothing
+ *   is lost by it: grouping pools what different people saw, and nobody vouches for themselves.
+ *
+ * The kind of a pin folded into another isn't asked: it draws no mark, and goes by the other's name.
+ */
+export function areToldApart(a: ClusterableHazard, b: ClusterableHazard): boolean {
+  if (saidToDiffer(a, b)) return true;
+  if (a.createdByUserId !== undefined && a.createdByUserId === b.createdByUserId) return true;
+  const folded = a.mergedIntoHazardId !== undefined || b.mergedIntoHazardId !== undefined;
+  return !folded && a.type !== b.type;
+}
+
+/**
+ * **This winter's duplicates, as every reader of the map groups them**: pins of one kind, by different
+ * people, close enough to be one thing, that nobody has said are two. The one rule behind the map's
+ * outlines, the lake's list, a hazard's page and the alerts.
+ */
+export function clusterDuplicates<T extends ClusterableHazard>(
+  members: readonly T[],
+): HazardCluster<T>[] {
+  return clusterHazards(members, {
+    matchMeters: DUPLICATE_MATCH_METERS,
+    maxSpreadMeters: DUPLICATE_MAX_CLUSTER_SPREAD_M,
+    apart: areToldApart,
+  });
 }
 
 /**
@@ -209,7 +281,7 @@ export interface ClusterHazardsOptions {
  */
 export function clusterHazards<T extends ClusterableHazard>(
   members: readonly T[],
-  { matchMeters, maxSpreadMeters, families = DUPLICATE_FAMILIES }: ClusterHazardsOptions,
+  { matchMeters, maxSpreadMeters, families = DUPLICATE_FAMILIES, apart }: ClusterHazardsOptions,
 ): HazardCluster<T>[] {
   const allowed = new Set(families);
   const byFamily = new Map<HazardFamily, T[]>();
@@ -226,7 +298,7 @@ export function clusterHazards<T extends ClusterableHazard>(
   for (const family of families) {
     const bucket = byFamily.get(family);
     if (!bucket) continue;
-    for (const group of clusterOneFamily(bucket, matchMeters, maxSpreadMeters)) {
+    for (const group of clusterOneFamily(bucket, matchMeters, maxSpreadMeters, apart)) {
       clusters.push({ family, members: group });
     }
   }
@@ -246,6 +318,7 @@ function clusterOneFamily<T extends ClusterableHazard>(
   bucket: readonly T[],
   matchMeters: number,
   maxSpreadMeters: number,
+  apart: ClusterHazardsOptions['apart'],
 ): T[][] {
   const sorted = [...bucket].sort(canonicalOrder);
   const n = sorted.length;
@@ -273,6 +346,32 @@ function clusterOneFamily<T extends ClusterableHazard>(
    * drew, not the biggest thing merging has produced so far.
    */
   const anchor = boxes.map((box) => (box ? bboxExtentMeters(box) : { northSouth: 0, eastWest: 0 }));
+  /** Who is in each root's cluster, for the pairs that must never share one. */
+  const inside = sorted.map((member) => [member]);
+  const join = (rootI: number, rootJ: number, merged: BBox, widest: BBoxExtent) => {
+    parent[rootJ] = rootI;
+    clusterBox[rootI] = merged;
+    anchor[rootI] = widest;
+    (inside[rootI] as T[]).push(...(inside[rootJ] as T[]));
+  };
+
+  // A folded pin and the one it was folded into are one hazard already, by a decision this doesn't
+  // reopen: joined first, with no distance or guard asked, so what either's people said is said of both.
+  if (apart !== undefined) {
+    const indexOf = new Map(sorted.map((member, i) => [member.id, i]));
+    for (let i = 0; i < n; i++) {
+      const j = indexOf.get(sorted[i]?.mergedIntoHazardId ?? '');
+      if (j === undefined || !boxes[i] || !boxes[j]) continue;
+      const [rootI, rootJ] = [find(j), find(i)];
+      if (rootI === rootJ) continue;
+      join(
+        rootI,
+        rootJ,
+        unionBBox(clusterBox[rootI] as BBox, clusterBox[rootJ] as BBox),
+        widerOf(anchor[rootI] as BBoxExtent, anchor[rootJ] as BBoxExtent),
+      );
+    }
+  }
 
   for (let i = 0; i < n; i++) {
     const boxI = boxes[i];
@@ -288,14 +387,11 @@ function clusterOneFamily<T extends ClusterableHazard>(
       // The prefilter: two footprints can only be within the tolerance if their boxes are, and this is
       // four comparisons on numbers already stored on the row where the exact test is an `O(n·m)` scan.
       if (!bboxIntersects(expandBBox(boxI, matchMeters), boxJ)) continue;
+      if (apart?.(sorted[i] as T, sorted[j] as T)) continue;
       if (polygonDistanceMeters(footI, footJ) > matchMeters) continue;
+      if (apart && inside[rootI]?.some((a) => inside[rootJ]?.some((b) => apart(a, b)))) continue;
       const merged = unionBBox(clusterBox[rootI] as BBox, clusterBox[rootJ] as BBox);
-      const anchorI = anchor[rootI] as BBoxExtent;
-      const anchorJ = anchor[rootJ] as BBoxExtent;
-      const widest: BBoxExtent = {
-        northSouth: Math.max(anchorI.northSouth, anchorJ.northSouth),
-        eastWest: Math.max(anchorI.eastWest, anchorJ.eastWest),
-      };
+      const widest = widerOf(anchor[rootI] as BBoxExtent, anchor[rootJ] as BBoxExtent);
       const mergedExtent = bboxExtentMeters(merged);
       if (
         mergedExtent.northSouth > widest.northSouth + maxSpreadMeters ||
@@ -303,9 +399,7 @@ function clusterOneFamily<T extends ClusterableHazard>(
       ) {
         continue;
       }
-      parent[rootJ] = rootI;
-      clusterBox[rootI] = merged;
-      anchor[rootI] = widest;
+      join(rootI, rootJ, merged, widest);
     }
   }
 
@@ -363,6 +457,14 @@ function unionBBox(a: BBox, b: BBox): BBox {
     minLng: Math.min(a.minLng, b.minLng),
     maxLat: Math.max(a.maxLat, b.maxLat),
     maxLng: Math.max(a.maxLng, b.maxLng),
+  };
+}
+
+/** The larger extent on each axis: what the biggest single member of a cluster spans. */
+function widerOf(a: BBoxExtent, b: BBoxExtent): BBoxExtent {
+  return {
+    northSouth: Math.max(a.northSouth, b.northSouth),
+    eastWest: Math.max(a.eastWest, b.eastWest),
   };
 }
 

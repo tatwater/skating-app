@@ -38,6 +38,8 @@ export interface HazardSheetFrameProps {
   seenAt?: number;
   /** The report it's drawn in (`HazardFlow`'s `drawnInReport`), when stacked on one. */
   drawnInReport?: string;
+  /** *Confirm that one* is the report's to say (`HazardFlow`'s `onStillThere`), when stacked on one. */
+  onStillThere?: (hazardId: string) => void;
 }
 
 /**
@@ -74,6 +76,7 @@ export function HazardSheetFrame({
   seedPhotos,
   seenAt,
   drawnInReport,
+  onStillThere,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
   const phone = useSheetPhone();
@@ -203,6 +206,7 @@ export function HazardSheetFrame({
             {...(onDone !== undefined ? { onDone } : {})}
             {...(seenAt !== undefined ? { seenAt } : {})}
             {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+            {...(onStillThere !== undefined ? { onStillThere } : {})}
           />
         </HazardSheetChrome>
       </DialogContent>

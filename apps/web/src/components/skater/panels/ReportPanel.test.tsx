@@ -141,6 +141,42 @@ describe('ReportPanel', () => {
     expect(fakes.capture).toHaveBeenCalledWith('report_viewed', { source: 'deep_link' });
   });
 
+  it('names the hazards it filed, each the way to its own page, and says nothing with none', async () => {
+    seed();
+    const { unmount } = renderPanel();
+    await screen.findByText('Ice types');
+    expect(document.querySelector('[data-slot="report-hazards"]')).toBeNull();
+    expect(screen.queryByText('Hazards')).toBeNull();
+    unmount();
+    const row = {
+      type: 'pressure_ridge',
+      placeLine: 'The Narrows',
+      firstReportedAt: Date.now(),
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+      mayTakeBack: true,
+    };
+    fakes.queries.set('hazards:listForReport', [
+      { ...row, id: 'h1' },
+      { ...row, id: 'h2', type: 'open_water', retired: true },
+    ]);
+    renderPanel();
+    const list = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>('[data-slot="report-hazards"]');
+      if (found === null) throw new Error('no hazards listed');
+      return found;
+    });
+    expect(within(list).getByRole('link', { name: 'Pressure ridge' })).toHaveAttribute(
+      'href',
+      '/hazard/h1',
+    );
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+      'Pressure ridgeThe Narrows · Reported today',
+      'Open water / leadThe Narrows · Reported today · Retired',
+    ]);
+  });
+
   it('keeps the lake it opened over on the map while the report loads, and lets go when there’s none', () => {
     const held = {
       focus: { bodyId: 'w1' },
@@ -656,6 +692,7 @@ describe('ReportPanelView', () => {
     await screen.findByRole('dialog');
     const labels = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(labels).toEqual([
+      'Hazards',
       'Ice types',
       'Surface',
       'Thickness',

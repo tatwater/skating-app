@@ -4058,6 +4058,11 @@ export default defineSchema({
      * looked up by, so it has no index (`lib/reportPins`).
      */
     drawnInReport: v.optional(v.string()),
+    /**
+     * The answer this pin was made from (`sightingKey`): *Still open*, south end. Taking that answer off
+     * the report takes the pin with it. Absent on one a person drew. Compared, never looked up by.
+     */
+    fromSighting: v.optional(v.string()),
     // When someone went through the ice here (D503). The pin warns in full from the start; the story is
     // the report's, read through `originReportId`.
     wentThroughAt: v.optional(v.number()),
@@ -4218,12 +4223,25 @@ export default defineSchema({
     via: literals(HAZARD_CONFIRM_VIA), // trigger (D12)
     createdAt: v.number(),
     /**
-     * When this person last said it was there, kept once their answer becomes "it's gone". The row is
-     * patched in place, so without it their earlier sighting would drop off the hazard's clock and one
-     * changed answer would fade the warning faster.
+     * When this person said it was there before the answer the row holds now: kept once that becomes
+     * "it's gone", and under one a report gave, whose day can still change. The row is patched in place,
+     * so without it their earlier sighting would drop off the hazard's clock and one changed answer
+     * would fade the warning faster.
      */
     stillThereAt: v.optional(v.number()),
+    /**
+     * The report this answer was given in, by its id, or its key when it went ahead of the report: the
+     * answer is dated by that report's day, and an edit that moves the day moves it. Absent on one given
+     * anywhere else. The sender's word, so read only together with who sent it.
+     */
+    fromReport: v.optional(v.string()),
+    /**
+     * When an answer from a report was sent, by the server's clock. `createdAt` is the day they say they
+     * saw it, and an edit can move that: never past this, since they had seen it by then.
+     */
+    answeredAt: v.optional(v.number()),
   })
+    .index('by_from_report_and_user', ['fromReport', 'userId'])
     .index('by_hazard', ['hazardId'])
     // One confirmation per user per hazard per window — re-confirming updates rather than stacking.
     .index('by_hazard_and_user', ['hazardId', 'userId'])

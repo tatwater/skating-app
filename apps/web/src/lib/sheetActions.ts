@@ -174,6 +174,7 @@ export async function postSheetOnWeb(
   // Three tries, as the phone's quick ones: the tab has no queue to keep a Post trying after that
   // (§10.3), even one whose open water or thin ice still isn't up — so it stops, and says so.
   let votesFiled = false;
+  let votesLost = 0;
   let at = now;
   while (
     !result.ok &&
@@ -182,16 +183,20 @@ export async function postSheetOnWeb(
   ) {
     if (!votesFiled) {
       votesFiled = true;
-      await fileConfirmations(convex, post);
+      votesLost = await fileConfirmations(convex, post);
     }
     await serverRetryPause(Math.max(0, result.retryAt - at));
     at = result.retryAt;
     result = await flushPost(result.draft, effects, at);
   }
   if (result.ok) {
-    if (!votesFiled) await fileConfirmations(convex, post);
+    if (!votesFiled) votesLost = await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];
-    const notice = [result.notice, spotLeftOff ? ACCIDENT_WEB_WORDS.pinLeftOff : undefined]
+    const notice = [
+      result.notice,
+      spotLeftOff ? ACCIDENT_WEB_WORDS.pinLeftOff : undefined,
+      votesLost > 0 ? ANSWERS_LOST_WORDS : undefined,
+    ]
       .filter((words) => words !== undefined)
       .join(' ');
     return reportId !== undefined
@@ -219,6 +224,10 @@ export async function postSheetOnWeb(
 /** How long a server failure waits before this tab tries again (B07). */
 const serverRetryPause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Said once the Report is up, when an answer it gave about somebody's hazard isn't. */
+export const ANSWERS_LOST_WORDS =
+  'An answer about a hazard didn’t go through. You can give it again from the hazard’s own page.';
+
 /**
  * The tick-through's answers (§6.2 / §6 (d)) as confirmation votes — `via: 'report_flow'`, observed
  * at the end time — filed at Post, never before. *Didn't look* files nothing, so silence is never a
@@ -228,12 +237,14 @@ const serverRetryPause = (ms: number) => new Promise<void>((resolve) => setTimeo
  * **Best effort, after the Post has landed — or once a limit holds it** (B07-2: nothing holds a
  * hazard back). One vote row per user per hazard server-side, so a re-post of a resumed draft
  * refreshes rather than double-counts. A vote that fails must not turn a Post that succeeded into a
- * refusal — the Report is up, and the author has nothing to retry.
+ * refusal — the Report is up. Returns how many failed, for the author to hear of (`ANSWERS_LOST_WORDS`).
  */
 async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Promise<number> {
-  let filed = 0;
+  let lost = 0;
   for (const report of post.reports) {
     const [end] = selectedValues(report.sheet, 'endTime');
+    // By the id of one that's up, else the key it posts under: its day dates these, now and if it's edited.
+    const fromReport = post.mode.kind === 'edit' ? post.mode.reportId : report.idempotencyKey;
     for (const [hazardId, verdict] of Object.entries(report.sheet.scalars.passedVerdicts)) {
       const v = confirmableVerdict(verdict);
       if (v === null) continue;
@@ -243,14 +254,15 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
           verdict: v,
           via: 'report_flow',
           ...(end !== undefined ? { observedAt: end.ms } : {}),
+          ...(fromReport !== undefined ? { fromReport } : {}),
         });
-        filed++;
       } catch {
-        // The hazard was merged away, archived, or the connection dropped. The Report stands.
+        // The hazard was taken down, or the connection dropped. The Report stands.
+        lost++;
       }
     }
   }
-  return filed;
+  return lost;
 }
 
 function webEffects(
@@ -397,6 +409,8 @@ export async function saveSheetEditOnWeb(
   post: PostSheet,
   /** The spots this edit put on the map (D503), for the Report to take with the hazards drawn from it. */
   spots: readonly string[] = [],
+  /** What to tell them once it's saved: an answer about a hazard that didn't go with it. */
+  onNotice: (words: string) => void = () => {},
 ): Promise<string> {
   if (post.mode.kind !== 'edit') throw new Error('Not an edit');
   const reportId = post.mode.reportId as Id<'reports'>;
@@ -482,7 +496,7 @@ export async function saveSheetEditOnWeb(
     for (const photoId of stale) {
       void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
     }
-    await fileConfirmations(convex, post);
+    if ((await fileConfirmations(convex, post)) > 0) onNotice(ANSWERS_LOST_WORDS);
     return reportId;
   } catch (error) {
     // A limit's refusal goes up as it came, for the sheet to toast in its own words (D268).

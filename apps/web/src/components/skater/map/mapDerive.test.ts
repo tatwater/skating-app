@@ -252,6 +252,51 @@ describe('hazardMarksFrom', () => {
     expect(marks[0]?.lng).toBeLessThanOrEqual(-71.99);
   });
 
+  it('says which marks share a spot, and carries who a grouped mark stands for', () => {
+    const at = (id: string, lng: number, over: object = {}) => ({
+      type: 'Feature' as const,
+      geometry: square(lng, 43),
+      properties: { hazardId: id, hazardType: 'open_water', ...over },
+    });
+    const marks = hazardMarksFrom({
+      type: 'FeatureCollection',
+      features: [
+        at('a', -72, { memberIds: ['a', 'x'] }),
+        at('b', -72),
+        at('elsewhere', -71),
+        // Eight meters on: still the same spot to anyone looking at a map of a lake.
+        at('c', -71.9999),
+        at('beside elsewhere', -71),
+      ],
+    });
+    expect(marks.map((m) => [m.id, m.spot])).toEqual([
+      ['a', undefined],
+      ['b', 'a'],
+      ['elsewhere', undefined],
+      ['c', 'a'],
+      ['beside elsewhere', 'elsewhere'],
+    ]);
+    expect(marks[0]?.memberIds).toEqual(['a', 'x']);
+    expect(marks[1]).not.toHaveProperty('memberIds');
+  });
+
+  it('makes one spot of two that a mark between them reaches', () => {
+    // Fourteen meters apart in a row: the ends are 28 from one another, and drawn before the middle.
+    const step = 14 / (111_320 * Math.cos((43 * Math.PI) / 180));
+    const spots = (lngs: number[]) =>
+      hazardMarksFrom({
+        type: 'FeatureCollection',
+        features: lngs.map((lng, i) => ({
+          type: 'Feature' as const,
+          geometry: square(lng, 43),
+          properties: { hazardId: `h${i}`, hazardType: 'open_water' },
+        })),
+      }).map((m) => m.spot);
+    expect(spots([-72 - step, -72 + step, -72])).toEqual([undefined, 'h0', 'h0']);
+    expect(spots([-72, -72 - step, -72 + step])).toEqual([undefined, 'h0', 'h0']);
+    expect(spots([-72 - step, -72 + step])).toEqual([undefined, undefined]);
+  });
+
   it('boxes a mark with its halo and brackets', () => {
     expect(markObstacle(100, 50)).toEqual({ left: 84, top: 34, right: 116, bottom: 66 });
   });

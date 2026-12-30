@@ -486,7 +486,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           if (pin === null) leftOff = true;
           else pins.push(pin);
         }
-        const reportId = await saveSheetEditOnWeb(convex, post, pins);
+        const reportId = await saveSheetEditOnWeb(convex, post, pins, (title) => toast({ title }));
         if (leftOff) toast({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
         capture('report_updated');
         exits.onDone(reportId);

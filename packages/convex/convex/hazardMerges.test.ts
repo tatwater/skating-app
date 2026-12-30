@@ -104,22 +104,14 @@ function createArgs(waterBodyId: Id<'waterBodies'>, overrides = {}) {
 }
 
 /** Two skaters' pins drawn nearly on top of each other: the second folds into the first. */
-async function seedMerge(
-  t: T,
-  waterBodyId: Id<'waterBodies'>,
-  at = 0,
-  types: [string, string] = ['open_water', 'open_water'],
-) {
+async function seedMerge(t: T, waterBodyId: Id<'waterBodies'>, at = 0) {
   const alex = await seedUser(t, `alex${at}`);
   const sam = await seedUser(t, `sam${at}`);
   const kept = await alex.as.mutation(
     api.hazards.create,
-    createArgs(waterBodyId, { geometry: eastOf(at), type: types[0] }),
+    createArgs(waterBodyId, { geometry: eastOf(at) }),
   );
-  await sam.as.mutation(
-    api.hazards.create,
-    createArgs(waterBodyId, { geometry: eastOf(at + 5), type: types[1] }),
-  );
+  await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(at + 5) }));
   const folded = await t.run(async (ctx) => {
     const all = await ctx.db.query('hazards').collect();
     return all.find((h) => h.mergedIntoHazardId === kept)?._id as Id<'hazards'>;
@@ -148,7 +140,9 @@ describe('hazardMerges.listPage', () => {
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const lake = await seedBody(t, 'Mascoma Lake');
-    const { kept, folded, actionId } = await seedMerge(t, lake, 0, ['thin_ice', 'open_water']);
+    const { kept, folded, actionId } = await seedMerge(t, lake);
+    // A pair folded before kinds were kept apart: each row still says the kind its skater chose.
+    await t.run((ctx) => ctx.db.patch(folded, { type: 'thin_ice' }));
 
     const got = await page(mod.as);
     expect(got.isDone).toBe(true);
@@ -156,9 +150,8 @@ describe('hazardMerges.listPage', () => {
     const row = got.rows[0];
     expect(row?.actionId).toBe(actionId);
     expect(row?.lake).toEqual({ id: lake, name: 'Mascoma Lake' });
-    // Pins fold by family: each keeps the type its skater chose.
-    expect(row?.kept).toMatchObject({ hazardId: kept, type: 'thin_ice', confirms: 0 });
-    expect(row?.folded).toMatchObject({ hazardId: folded, type: 'open_water' });
+    expect(row?.kept).toMatchObject({ hazardId: kept, type: 'open_water', confirms: 0 });
+    expect(row?.folded).toMatchObject({ hazardId: folded, type: 'thin_ice' });
     expect(row?.kept?.by).toMatchObject({ name: 'alex0', handle: 'alex0', deleted: false });
     expect(row?.overlap).toBeGreaterThanOrEqual(AUTOMERGE_MIN_FOOTPRINT_IOU);
     expect(row?.state).toEqual({ kind: 'merged' });

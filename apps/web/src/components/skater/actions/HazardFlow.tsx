@@ -7,10 +7,13 @@ import {
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
+  hazardTypeLabel,
   type LatLng,
   photosLeftOutWords,
-  relativeWhen,
+  runtimeTimeZone,
   SERVER_TROUBLE_WORDS,
+  seenAtToSend,
+  seenRefusal,
   serverFailureIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -19,10 +22,12 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
+import { dayInSentence } from '../panels/panelTime';
 import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
@@ -34,6 +39,7 @@ import {
   chooseDrawKind,
   chooseType,
   clearType,
+  dropNudge,
   flipShore,
   hasWork,
   isCrossingTooOld,
@@ -47,6 +53,8 @@ import {
 } from './hazardFlowModel';
 import { photoIdOf, uploadHazardPhotos, usePhotoPreviews } from './hazardPhotos';
 import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazardMap';
+
+import { WhenSeen } from './WhenSeen';
 
 /** How a flow ended, for a host that carries on from it (the report sheet, 5.10.1). */
 export interface HazardFlowResult {
@@ -82,9 +90,14 @@ export interface HazardFlowProps {
   onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
   /**
    * When the hazard was seen, for one drawn while writing a report: the report's own end time. The
-   * hazard is dated and fades from then. Absent, it was seen now.
+   * hazard is dated and fades from then. One of its own is asked about instead (`WhenSeen`).
    */
   seenAt?: number;
+  /**
+   * *Confirm that one*, in a report: the report's to say, since only it knows what day that was. It goes
+   * with the report's other answers, dated by it. Absent, it's sent as it's given.
+   */
+  onStillThere?: (hazardId: string) => void;
   /** The report it's drawn in, as `hazards.create` names it: that report dates it from then on. */
   drawnInReport?: string;
   /** A portal container for the tooltips (the host sheet's, or a story's themed quad). */
@@ -148,8 +161,9 @@ export function HazardFlow({
   instrument,
   onClose,
   onDone,
-  seenAt,
+  seenAt: reportSeenAt,
   drawnInReport,
+  onStillThere,
   container,
 }: HazardFlowProps) {
   const { capture } = useAnalytics();
@@ -166,6 +180,8 @@ export function HazardFlow({
   const deletePhoto = useMutation(api.photos.remove);
   const removeBlob = useMutation(api.photos.removeBlob);
   const [error, setError] = useState<string | null>(null);
+  // Draws a form left open again each minute, so what it says of the time stays true.
+  useMinuteNow();
   const [submitting, setSubmitting] = useState(false);
   const [nudge, setNudge] = useState<NudgeView | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -191,8 +207,15 @@ export function HazardFlow({
   const apply = (change: (current: HazardDraft) => HazardDraft) => {
     const current = useHazardDraftStore.getState().draft;
     // A send that fails once the skater is on another lake has nothing to change there.
-    if (current?.waterBodyId === waterBodyId)
-      useHazardDraftStore.getState().setDraft(change(current));
+    if (current?.waterBodyId !== waterBodyId) return;
+    const next = change(current);
+    // The nudge was asked about the place as it stood: moved or drawn over, it's asked again at Post.
+    // So is one answered *a different one* whose send failed: that was said of the old place.
+    const moved = next.shape !== current.shape;
+    const asked = current.nearbyHazardId !== null || current.dismissedDuplicateOf !== null;
+    useHazardDraftStore
+      .getState()
+      .setDraft(moved && asked ? dropNudge({ ...next, dismissedDuplicateOf: null }) : next);
   };
 
   // Every way out runs once, whichever got there first.
@@ -266,8 +289,19 @@ export function HazardFlow({
     ) : null;
   }
 
+  const now = Date.now();
+  // One in a report goes by the report's day, asked there.
+  const asksWhen = !stacked && reportSeenAt === undefined;
+  const unanswered = seenAtToSend(undefined, draft.startedAt, now);
+  /** Asked again as it's sent: a form can be left open for hours with nothing drawing it again. */
+  const seenAsOf = (at: number) =>
+    asksWhen ? seenAtToSend(draft.seen, draft.startedAt, at) : reportSeenAt;
+  const seenAt = seenAsOf(now);
+  const seenRefused = asksWhen ? seenRefusal(seenAt, now) : null;
+
   const file = async (current: HazardDraft, shape: HazardShape, dismissed: string | null) => {
     const type = current.hazardType as HazardType;
+    const seenAt = seenAsOf(Date.now());
     setSubmitting(true);
     setError(null);
     try {
@@ -297,6 +331,7 @@ export function HazardFlow({
         geometry_kind: shape.geometryKind,
         photo_count: photoIds.length,
       });
+      toast({ title: `On the map: ${hazardTypeLabel(type).toLowerCase()}.` });
       // Photos a limit left off: the hazard went without them, and the person hears so (D3, D268).
       if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
       finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
@@ -351,8 +386,12 @@ export function HazardFlow({
       apply((d) => ({ ...d, nearbyHazardId: candidate.hazard.id, step: 'confirm' }));
       setNudge({
         text: duplicateNudge(candidate.hazard.type, {
-          reportedAgo: relativeWhen(candidate.hazard.firstReportedAt, Date.now()),
+          reportedAgo: dayInSentence(candidate.hazard.firstReportedAt, Date.now()),
         }),
+        onBack: () => {
+          setNudge(null);
+          apply(dropNudge);
+        },
       });
       return;
     }
@@ -363,6 +402,14 @@ export function HazardFlow({
     const hazardId = draft.nearbyHazardId;
     const confirmingDraftId = draft.draftId;
     if (hazardId === null) return;
+    const seenAt = seenAsOf(Date.now());
+    if (onStillThere !== undefined) {
+      onStillThere(hazardId);
+      capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });
+      toast({ title: 'Thanks. Your report will say it’s still there.' });
+      finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -373,10 +420,11 @@ export function HazardFlow({
         ...(seenAt !== undefined ? { observedAt: seenAt } : {}),
       });
       capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });
+      toast({ title: 'Thanks. That’s noted on the one already there.' });
       finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
     } catch (e) {
       setNudge(null);
-      apply((d) => ({ ...d, nearbyHazardId: null, step: stepOf({ ...d, nearbyHazardId: null }) }));
+      apply(dropNudge);
       if (refusedInToast(e)) return;
       setError(messageOf(e, 'Couldn’t confirm that one. File yours instead if you prefer.'));
     } finally {
@@ -411,7 +459,25 @@ export function HazardFlow({
       <HazardFlowView
         draft={draft}
         offLake={isOffLake(draft, polygon)}
-        crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
+        crossingTooOld={isCrossingTooOld(draft, seenAt, now)}
+        seenRefused={seenRefused}
+        {...(!asksWhen
+          ? {}
+          : {
+              when: (
+                <WhenSeen
+                  answer={draft.seen}
+                  unanswered={unanswered}
+                  now={now}
+                  timeZone={runtimeTimeZone()}
+                  dim={draft.placing}
+                  {...(container !== undefined ? { container } : {})}
+                  onAnswer={(seen) =>
+                    apply(({ seen: _was, ...d }) => (seen === undefined ? d : { ...d, seen }))
+                  }
+                />
+              ),
+            })}
         photos={photos}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,
