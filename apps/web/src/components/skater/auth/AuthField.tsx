@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
 import { Field, FieldError, FieldLabel } from '../../kit/input';
+import { type AuthFieldProps, useAuthLook } from './authLook';
 
 /**
  * The kit's input tone on row 8's boards: a field that wants fixing is **amber, not red** ("the rule
@@ -19,18 +19,10 @@ export const NEED_GROUP =
  * to its description through Base UI's `Field`, and `after` is whatever the message offers (a taken
  * username's alternatives).
  */
-export function AuthField({
-  label,
-  need,
-  after,
-  children,
-}: {
-  label: string;
-  /** What's wrong, in the person's terms. Absent while the field is fine. */
-  need?: string | null | undefined;
-  after?: ReactNode;
-  children: ReactNode;
-}) {
+export function AuthField(props: AuthFieldProps) {
+  const look = useAuthLook();
+  if (look) return <look.Field {...props} />;
+  const { label, need, after, children } = props;
   return (
     <Field invalid={need != null}>
       <FieldLabel>{label}</FieldLabel>

@@ -1,5 +1,6 @@
 import { OTPField } from '@base-ui/react/otp-field';
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { useAuthLook } from './authLook';
 
 /** Clerk's email codes are six digits. */
 export const CODE_LENGTH = 6;
@@ -41,6 +42,7 @@ export function CodeInput({
   submitWhenFull?: boolean;
   refused?: string | null;
 }) {
+  const look = useAuthLook();
   const root = useRef<HTMLDivElement>(null);
   useImperativeHandle(rootRef, () => root.current as HTMLDivElement, []);
   // The code to send once it has been drawn (the form reads it from there), and a new code's first
@@ -86,7 +88,7 @@ export function CodeInput({
       }}
       disabled={disabled}
       data-slot="code-input"
-      className="flex gap-[0.625rem]"
+      className={look?.classes.slots ?? 'flex gap-[0.625rem]'}
     >
       {SLOTS.map((slot) => (
         <OTPField.Input
@@ -110,7 +112,10 @@ export function CodeInput({
                 },
               }
             : {})}
-          className="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]"
+          className={
+            look?.classes.slot ??
+            'h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]'
+          }
         />
       ))}
     </OTPField.Root>
