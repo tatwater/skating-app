@@ -23,6 +23,7 @@
 
 import {
   type BountyNear,
+  type FeedAuthor,
   HAZARD_LIFECYCLE_PHASES,
   type HazardLifecyclePhase,
   type NotificationActors,
@@ -381,7 +382,10 @@ async function wentThroughFor(
   return {};
 }
 
-/** Names for the sentence, blocked actors removed. `null` when nobody is left to attribute it to. */
+/**
+ * Names for the sentence and the first one's photo, blocked actors removed. `null` when nobody is
+ * left to attribute it to.
+ */
 async function actorsFor(
   load: Loader,
   actorIds: readonly string[],
@@ -392,12 +396,16 @@ async function actorsFor(
   // An old row with no actor list at all (pre-A08 shape) still describes something that happened;
   // "Someone" is the honest attribution rather than dropping it.
   if (actorIds.length > 0 && kept.length === 0) return null;
-  const names: string[] = [];
+  const people: FeedAuthor[] = [];
   for (const id of kept.slice(0, 2)) {
-    const profile = await load.get('profiles', id);
-    names.push(publicAuthor(profile, now).displayName);
+    people.push(publicAuthor(await load.get('profiles', id), now));
   }
-  return { names, count: kept.length };
+  const imageUrl = people[0]?.profileImageUrl;
+  return {
+    names: people.map((p) => p.displayName),
+    ...(imageUrl !== undefined ? { imageUrl } : {}),
+    count: kept.length,
+  };
 }
 
 async function resolveOne(

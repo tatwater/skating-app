@@ -208,7 +208,7 @@ export type StatusNoteWords = {
   /** The reason on file, or *Not recorded yet*. */
   reason: string | null;
   /** Who set it: their name (first name, staff by first name), *System*, or not recorded. */
-  by: { name: string; via: string | null } | 'system' | null;
+  by: { name: string; src: string | null; via: string | null } | 'system' | null;
   /** "Suspended Sat 10 Oct 19:48", or `null` when no row says when. */
   when: string | null;
   /** "Lifts on its own Thu 15 Oct 19:48", on its own line; `null` for a ban or an open end. */
@@ -236,7 +236,11 @@ export function statusNoteWords(
       ? note.at === null
         ? null
         : 'system'
-      : { name: named === null ? WORDS.nameNotReady : firstName(named), via: note.via };
+      : {
+          name: named === null ? WORDS.nameNotReady : firstName(named),
+          src: note.by.profileImageUrl,
+          via: note.via,
+        };
   const verb = suspended ? 'Suspended' : 'Banned';
   return {
     badge,

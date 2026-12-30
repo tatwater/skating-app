@@ -104,6 +104,7 @@ export interface BountyDetail {
   fulfillingReports: {
     _id: string;
     authorName: string;
+    author?: { profileImageUrl?: string };
     skateEndTime: number;
     skateQuality?: SkateQuality;
     /** The thin-ice warning, as a card carries it (D502). */
@@ -118,7 +119,7 @@ export interface OpenBountyCard {
   place: string;
   posted: string;
   meta: string;
-  candidates: { id: string; name: string; line: string }[];
+  candidates: { id: string; name: string; imageUrl?: string | undefined; line: string }[];
 }
 
 export interface PastBountyCard {
@@ -154,6 +155,7 @@ export function bountyCards(
       candidates: b.fulfillingReports.map((r) => ({
         id: r._id,
         name: r.authorName,
+        imageUrl: r.author?.profileImageUrl,
         line: [
           dayKicker(r.skateEndTime, now, timeZone),
           accidentMarkOf(r),

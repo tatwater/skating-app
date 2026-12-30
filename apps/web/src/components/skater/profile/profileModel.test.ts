@@ -134,6 +134,23 @@ describe('bountyCards', () => {
     });
   });
 
+  it('carries each candidate’s photo, when they have one', () => {
+    const report = { _id: 'r1', authorName: 'Ana Morales', skateEndTime: NOW };
+    const { open } = bountyCards(
+      [
+        {
+          ...(rows[1] as BountyDetail),
+          fulfillingReports: [
+            { ...report, author: { profileImageUrl: 'https://img/a.jpg' } },
+            { ...report, author: {} },
+          ],
+        },
+      ],
+      NOW,
+    );
+    expect(open[0]?.candidates.map((c) => c.imageUrl)).toEqual(['https://img/a.jpg', undefined]);
+  });
+
   it('says how each past one ended', () => {
     const { past } = bountyCards(rows, NOW);
     expect(past).toEqual([

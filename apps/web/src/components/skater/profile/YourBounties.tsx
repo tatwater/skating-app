@@ -53,7 +53,7 @@ export function YourBounties({
               <ul className="ph-no-capture m-0 flex list-none flex-col gap-(--space-2) border-0 border-line border-t border-solid p-0 pt-(--space-2_5)">
                 {b.candidates.map((c) => (
                   <li key={c.id} className="flex items-center gap-(--space-2) text-assist text-fg2">
-                    <Avatar name={c.name} size="sm" aria-hidden="true" />
+                    <Avatar name={c.name} src={c.imageUrl} size="sm" aria-hidden="true" />
                     <span>
                       <span className="text-fg">{c.name}</span>
                       {c.line && ` · ${c.line}`}
