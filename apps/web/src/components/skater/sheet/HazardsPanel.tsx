@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
+import { SheetHazards } from './SheetHazards';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
@@ -41,8 +42,8 @@ const VERDICT_LABELS: Record<PassedVerdict, string> = {
 const NO_TRACK_LIST_MAX = 8;
 
 /**
- * *Hazards* (A10 §6), the console's half. Three things, top to bottom: *mark one here*, the
- * author's own hazards to bundle (D55, pre-checked), and the tick-through — **you skated past
+ * *Hazards* (A10 §6), the console's half. Top to bottom: the ones this report has put on the map
+ * (`SheetHazards`), *mark one here*, the author's own hazards to bundle (D55, pre-checked), and the tick-through — **you skated past
  * these** when the Report is linked to a track, else **did you see any of these?** over the body's
  * active hazards nearest the chosen put-in. Each answer is one of D52's three verdicts or *didn't
  * look*, and silence is never a vote: only an answer files a confirmation, at Post.
@@ -142,8 +143,7 @@ export function HazardsPanel({
     [setReport],
   );
 
-  const found = useUnfinishedHazard(body?.waterBodyId);
-  const unfinished = editing ? null : found;
+  const unfinished = useUnfinishedHazard(body?.waterBodyId);
 
   const summaryBase = sectionSummary(sheet, 'hazards', timeZone);
   const summary = [summaryBase, bundle.length > 0 ? `${bundle.length} of yours` : '']
@@ -161,7 +161,8 @@ export function HazardsPanel({
       gap={gaps.has('hazards')}
       unfinished={unfinished !== null ? 'One not posted yet' : undefined}
     >
-      {body && !editing ? (
+      <SheetHazards report={report} editing={editing} setReport={setReport} />
+      {body ? (
         // One element with the note or without it: the form opened from the button is the button's,
         // and the note comes up behind it with the first thing they fill in.
         <div
@@ -175,7 +176,8 @@ export function HazardsPanel({
           {unfinished !== null ? (
             <p className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
               <strong className="font-semibold">{unfinished.label}</strong>: you started this one
-              and haven’t posted it. It won’t go up with this report.
+              and haven’t posted it.{' '}
+              {editing ? 'Saving won’t post it.' : 'It won’t go up with this report.'}
             </p>
           ) : null}
           <ReportHazardButton

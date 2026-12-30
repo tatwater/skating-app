@@ -457,10 +457,8 @@ describe('taking back your own hazard', () => {
     return question;
   };
   const remove = async () => {
-    // Red on the first press, gone on the second, as every delete is.
-    const action = screen.getByRole('button', { name: 'Remove hazard' });
-    await userEvent.click(action);
-    await userEvent.click(action);
+    // The question was the second thought: one press on it is the answer.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove hazard' }));
   };
 
   it('is offered to its author alone, in place of the verdict that did nothing for them', async () => {

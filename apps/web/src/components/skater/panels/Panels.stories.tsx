@@ -209,7 +209,7 @@ export const FullyHealedConfirm: Story = {
 export const Report: Story = {
   args: {} as never,
   render: () => (
-    <SkaterPair height="122rem">
+    <SkaterPair height="126rem">
       {() => (
         <Frame backTo="Mascoma Lake" label="Report" foot={thumbs(6)}>
           <ReportPanelView
@@ -281,6 +281,10 @@ export const Report: Story = {
       await expect(
         within(card).getByText('3', { selector: '[data-slot="section-slug"] *' }),
       ).toBeVisible();
+      await expect(within(card).getByRole('link', { name: 'Pressure ridge' })).toHaveAttribute(
+        'href',
+        '/hazard/h1',
+      );
       // A list's last row has no rule under it.
       const readings = card.querySelectorAll('li.border-dotted');
       await expect(getComputedStyle(must(readings[readings.length - 1])).borderBottomWidth).toBe(

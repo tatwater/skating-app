@@ -51,7 +51,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { resolvePlaceForCoord } from './adminAreas';
-import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { attachHazardsOnEdit, HAZARD_MAX_PER_REPORT } from './hazards';
 import { noteAccident, noteTurnedGrave } from './lib/accidentAlerts';
 import { promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
 import { getCurrentProfile, hasCapability, requireContributor, requireProfile } from './lib/auth';
@@ -82,7 +82,6 @@ import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/rep
 import {
   assertLocatedSubAreas,
   assertPutInOfBody,
-  attachHazardsOnEdit,
   createPost,
   editPostWords,
   inlineReportArgs,

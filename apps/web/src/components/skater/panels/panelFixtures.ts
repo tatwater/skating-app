@@ -73,6 +73,13 @@ export const REPORT_PAT: ReportPanelData = {
   postTitle: 'Black ice to the islands',
   postBody:
     'Black ice from the launch to the islands, a skim of new snow past them. Drilled 5″ off the beach and 4″ near the islands. Wind picked up from the northwest around 11.',
+  hazards: [
+    {
+      id: 'h1',
+      label: 'Pressure ridge',
+      detail: 'The Narrows, by Shaker Bridge · Reported today',
+    },
+  ],
   iceTypes: ['Black ice', 'Snow ice'],
   surfaceTags: ['Smooth', 'Snow covered'],
   thickness: ['5″ (measured), near the beach', '4″ (measured), near the islands'],
@@ -117,6 +124,7 @@ export const REPORT_THIN: ReportPanelData = {
   postTitle: 'First black ice of the year',
   postBody:
     'Smooth, clear and singing the whole time. We kept to the shallow end and turned back where it got thinner by the inlet.',
+  hazards: [],
   iceTypes: ['Black ice'],
   surfaceTags: ['Glass'],
   thickness: [

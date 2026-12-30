@@ -1,7 +1,15 @@
-import { emptySheet, NO_KNOWN_HAZARDS, type SheetReport, sheetReducer } from '@skating/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+  emptySheet,
+  NO_KNOWN_HAZARDS,
+  openPostSheet,
+  type SheetReport,
+  sheetReducer,
+} from '@skating/core';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ConvexError } from 'convex/values';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetSheetStoreForTests, setSheet } from '@/lib/sheetStore';
 import {
   EMPTY_HAZARD_DRAFT,
   type HazardDraft,
@@ -14,6 +22,11 @@ import type { SheetBody, SheetHazard } from './useSheetBody';
 vi.mock('convex/react', () => convexReact);
 vi.mock('@/components/HazardBundlePrompt', () => ({
   HazardBundlePrompt: () => <p>bundle prompt</p>,
+}));
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (load) => ({
+  ...(await load<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
 }));
 vi.mock('./sheetSlots', () => ({
   useSheetContainer: () => null,
@@ -58,7 +71,7 @@ function bodyWith(hazards: SheetHazard[]): SheetBody {
 
 function renderPanel(
   body: SheetBody | null,
-  opts: { editing?: boolean; instrument?: boolean } = {},
+  opts: { editing?: boolean; instrument?: boolean; hazardIds?: string[] } = {},
 ) {
   let latest: SheetReport | undefined;
   let mode: ConsoleMode | null = null;
@@ -72,7 +85,10 @@ function renderPanel(
       return {
         id: 'r1',
         idempotencyKey: 'k1',
-        sheet: { ...sheet, scalars: { ...sheet.scalars, putInId: 'put-1' } },
+        sheet: {
+          ...sheet,
+          scalars: { ...sheet.scalars, putInId: 'put-1', hazardIds: opts.hazardIds ?? [] },
+        },
         photos: [],
         keptPhotoIds: [],
         bundleCandidateIds: [],
@@ -98,11 +114,17 @@ function renderPanel(
       <ModeProbe />
     </ConsoleModeProvider>,
   );
-  return { verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {}, mode: () => mode };
+  return {
+    verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {},
+    hazardIds: () => latest?.sheet.scalars.hazardIds,
+    mode: () => mode,
+  };
 }
 
 beforeEach(() => {
   resetFakes();
+  resetSheetStoreForTests();
+  toasts.toast.mockClear();
   fakes.queries.set('profiles:current', { _id: 'me' });
   useHazardDraftStore.setState({ draft: null, aside: {} });
 });
@@ -163,6 +185,93 @@ describe('a hazard begun and never posted', () => {
   });
 });
 
+describe('the hazards it has put on the map', () => {
+  const row = (id: string, over: object = {}) => ({
+    id,
+    type: 'open_water',
+    placeLine: 'North Cove',
+    firstReportedAt: Date.now(),
+    createdAt: Date.now(),
+    retired: false,
+    expired: false,
+    mayTakeBack: true,
+    ...over,
+  });
+  const rows = () =>
+    [...document.querySelectorAll('[data-slot="sheet-hazards"] li')].map((li) => li.textContent);
+
+  it('a new report lists what it drew, and asks nothing with none', () => {
+    fakes.queries.set('hazards:listOwn', (args: unknown) =>
+      (args as { hazardIds: string[] }).hazardIds.map((id) => row(id)),
+    );
+    renderPanel(bodyWith([]));
+    expect(rows()).toEqual([]);
+    expect(fakes.calls.some((call) => call.name === 'hazards:listOwn')).toBe(false);
+    cleanup();
+    renderPanel(bodyWith([]), { hazardIds: ['h7'] });
+    expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todayTake it back']);
+    expect(screen.getByText('On the map already')).toBeInTheDocument();
+  });
+
+  it('takes one back on one press, and the report lets go of it', async () => {
+    fakes.queries.set('hazards:listOwn', [row('h7'), row('h8', { type: 'thin_ice' })]);
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove hazard/ }));
+    await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
+    expect(fakes.mutations.get('hazardWithdrawal:withdraw')).toHaveBeenCalledWith({
+      hazardId: 'h7',
+    });
+    expect(toasts.toast).toHaveBeenCalledWith({ title: 'Your hazard is off the map.' });
+  });
+
+  it('refused, it stays on the report, and the reason is a toast', async () => {
+    fakes.queries.set('hazards:listOwn', [row('h7')]);
+    fakes.mutations.set(
+      'hazardWithdrawal:withdraw',
+      vi.fn().mockRejectedValue(new ConvexError('Another skater has reported this.')),
+    );
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Remove hazard/ }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Another skater has reported this.' }),
+      ),
+    );
+    expect(p.hazardIds()).toEqual(['h7']);
+  });
+
+  it('an edit lists the report’s own, with no way to take back one that isn’t yours alone', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    fakes.queries.set('hazards:listForReport', [
+      row('h1', { mayTakeBack: false }),
+      row('h2', { type: 'thin_ice', retired: true }),
+      row('h3', { type: 'ridge_crossing', expired: true }),
+    ]);
+    renderPanel(bodyWith([]), { editing: true });
+    expect(fakes.calls).toContainEqual({
+      name: 'hazards:listForReport',
+      args: { reportId: 'rep-1' },
+    });
+    expect(screen.getByText('In this report')).toBeInTheDocument();
+    expect(rows()).toEqual([
+      'Open water / leadNorth Cove · Reported today',
+      'Thin iceNorth Cove · Reported today · RetiredTake it back',
+      expect.stringMatching(/ · Aged off the mapTake it back$/),
+    ]);
+  });
+
+  it('an edit says one begun won’t go up with Save', () => {
+    useHazardDraftStore.setState({ draft: begun('wb1') });
+    renderPanel(bodyWith([]), { editing: true });
+    expect(document.querySelector('[data-slot="unfinished-hazard"]')).toHaveTextContent(
+      'Saving won’t post it.',
+    );
+  });
+});
+
 describe('HazardsPanel', () => {
   it('says what an empty list means and does not mean — never an all-clear (D3)', () => {
     renderPanel(bodyWith([]));
@@ -200,11 +309,12 @@ describe('HazardsPanel', () => {
     expect(screen.getByRole('button', { name: 'Crossed here' })).toBeInTheDocument();
   });
 
-  it('waits for the viewer before offering anything, and an edit drops the hand-offs', () => {
+  it('waits for the viewer before offering anything, and an edit can add one but bundles none', () => {
     fakes.queries.set('profiles:current', undefined);
     renderPanel(bodyWith([hazard('h1', 'thin_ice', 43.901)]), { editing: true });
     expect(screen.queryByText('Did you see any of these?')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Mark one here' })).toBeNull();
+    expect(screen.queryByText('bundle prompt')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Mark one here' })).toBeInTheDocument();
   });
 
   // The map beside the sheet says which is which on a laptop; a phone has the words and the map.

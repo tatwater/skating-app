@@ -20,6 +20,7 @@ import {
   bboxIntersects,
   bundleWindow,
   type ConsensusVote,
+  CROSSING_PAST_MESSAGE,
   clipFootprintToBody,
   clusterConsensus,
   clusterDuplicates,
@@ -46,6 +47,7 @@ import {
   isValidHazardShape,
   nearestLandmarkWithin,
   promotionTargetFor,
+  REPORT_MAX_CHIPS_PER_FIELD,
   rankPromotionCandidates,
   resolveSeason,
   type Season,
@@ -89,7 +91,8 @@ import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
 import { assertOwnedPhotos, shownPhotoIds } from './lib/photoAccess';
-import { loadBlockedAuthorIds } from './lib/reportVisibility';
+import { claimFolded, PINS_READ } from './lib/reportPins';
+import { getViewableReport, loadBlockedAuthorIds } from './lib/reportVisibility';
 import { takeCappedResult } from './lib/scan';
 import { signedOut } from './lib/signedIn';
 import { activateOnEvidence } from './lib/standing';
@@ -327,6 +330,23 @@ export async function insertHazard(
 }
 
 /**
+ * The report a hazard is being added to, when it's the caller's own, on the map and on the lake it was
+ * drawn on. `null` for one still being written (its key is no report's id), and for the spot someone went
+ * through, which is the accident section's to add when the edit is saved (D503).
+ */
+async function reportDrawnOn(
+  ctx: MutationCtx,
+  args: { drawnInReport?: string; wentThroughAt?: number; waterBodyId: Id<'waterBodies'> },
+  authorId: Id<'profiles'>,
+): Promise<Doc<'reports'> | null> {
+  if (args.drawnInReport === undefined || args.wentThroughAt !== undefined) return null;
+  const id = ctx.db.normalizeId('reports', args.drawnInReport);
+  const report = id === null ? null : await ctx.db.get(id);
+  if (report?.authorId !== authorId || report.moderationStatus !== 'visible') return null;
+  return report.waterBodyId === (await resolveSurvivor(ctx, args.waterBodyId))?._id ? report : null;
+}
+
+/**
  * Flag a hazard standalone (the on-ice quick-flag path, D51).
  *
  * Minors are read-only (D41), same as reports: a hazard is public safety content, so we don't let a
@@ -367,14 +387,34 @@ export const create = mutation({
     }
     // Granular posting permission (D57): a moderator can restrict hazard posting alone (finer than a ban).
     assertCanPostHazards(profile);
-    assertSeenAt(args.seenAt, now);
     if (args.drawnInReport !== undefined) assertKeyLength(args.drawnInReport);
-    const hazardId = await insertHazard(ctx, args, profile._id, now);
+    // Drawn while editing a report that's up: seen when that report says its author was there, which an
+    // older report is allowed to say, so that isn't held to a new hazard's week.
+    const report = await reportDrawnOn(ctx, args, profile._id);
+    const seenAt = report?.skateEndTime ?? args.seenAt;
+    if (report === null) assertSeenAt(seenAt, now);
+    else if (isPassageExpired(args.type, report.skateEndTime, now))
+      throw new ConvexError(CROSSING_PAST_MESSAGE);
+    const hazardId = await insertHazard(
+      ctx,
+      { ...args, ...(seenAt !== undefined ? { seenAt } : {}) },
+      profile._id,
+      now,
+    );
     // Auto-merge runs here, in the same mutation (D80, layer 4). Any later and there is a window in
     // which the map shows two pins for one ridge, which is the state it exists to remove. Returns the
     // **survivor**, so a client that navigates to what it just created lands on the live pin rather
     // than on a tombstone.
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
+    // It's up from here on, so it's the report's from here on: left to the edit's Save, an edit walked
+    // away from would leave a hazard on the map that no report owns up to.
+    if (report !== null) {
+      const attached = await attachHazardsOnEdit(ctx, profile, report, [survivorId]);
+      if (attached.length > 0)
+        await ctx.db.patch(report._id, {
+          hazardIdsCreated: [...new Set([...report.hazardIdsCreated, ...attached])],
+        });
+    }
     // The map card learns about the new pin (A06c §5). Two things about *which* card:
     //
     // **After the auto-merge, not before** — a hazard just folded into an existing one must not make
@@ -942,6 +982,26 @@ export function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Do
 }
 
 /**
+ * The place line, from data that already exists: the bay stamp and the live landmarks. The footprint's
+ * box center stands for the pin: for a line or an area it is the middle of what was drawn, which is what
+ * "by" should be measured from.
+ */
+function placeLineOf(
+  hazard: Doc<'hazards'>,
+  landmarks: Awaited<ReturnType<typeof liveLandmarksForBody>>,
+): string | undefined {
+  const center = {
+    lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
+    lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
+  };
+  const landmark = nearestLandmarkWithin(center, landmarks);
+  return hazardPlaceLine({
+    ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
+    ...(landmark ? { landmarkName: landmark.name } : {}),
+  });
+}
+
+/**
  * A single hazard for its detail drawer. `null` when missing or moderator-hidden.
  *
  * **Resolved through the merge chain** (D80): a permalink to a pin that has since been folded into
@@ -990,21 +1050,7 @@ export const get = query({
       if (feature?.active) view.promotedFeatureType = feature.type;
     }
 
-    // The place line, from data that already exists — the bay stamp and the live landmarks. The
-    // footprint's box center stands for the pin: for a line or an area it is the middle of what was
-    // drawn, which is what "by" should be measured from.
-    const center = {
-      lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
-      lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
-    };
-    const landmark = nearestLandmarkWithin(
-      center,
-      await liveLandmarksForBody(ctx, hazard.waterBodyId),
-    );
-    const placeLine = hazardPlaceLine({
-      ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
-      ...(landmark ? { landmarkName: landmark.name } : {}),
-    });
+    const placeLine = placeLineOf(hazard, await liveLandmarksForBody(ctx, hazard.waterBodyId));
     if (placeLine !== undefined) view.placeLine = placeLine;
 
     // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
@@ -1021,6 +1067,117 @@ export const get = query({
       if (author) view.reporterName = author.displayName;
     }
     return view;
+  },
+});
+
+/** One of a report's hazards, as its page and its sheet list them. */
+export interface ReportHazard {
+  /** The pin the map draws for it: its own, or the one it was folded into. */
+  id: Id<'hazards'>;
+  type: Doc<'hazards'>['type'];
+  placeLine?: string;
+  /** When this report's own author saw it, whatever pin draws it now, and when it was posted. */
+  firstReportedAt: number;
+  createdAt: number;
+  /** Skaters agreed it's gone, or it's a crossing past its window: off the map either way. */
+  retired: boolean;
+  expired: boolean;
+  /**
+   * The viewer posted it, so a take-back can be asked for. Whether one is allowed is still `withdraw`'s to
+   * say. Never the spot where someone went through: that goes with the report's section.
+   */
+  mayTakeBack: boolean;
+}
+
+/** `pins` as a list for a reader: what each is now, once each, and none a moderator or its author took down. */
+async function reportHazards(
+  ctx: QueryCtx,
+  pins: readonly Doc<'hazards'>[],
+  viewerId: Id<'profiles'> | undefined,
+): Promise<ReportHazard[]> {
+  const now = Date.now();
+  const landmarks = new Map<Id<'waterBodies'>, Awaited<ReturnType<typeof liveLandmarksForBody>>>();
+  const listed = new Map<Id<'hazards'>, ReportHazard>();
+  for (const pin of [...pins].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (!isUserVisibleHazard(pin)) continue;
+    const live = await resolveHazardSurvivor(ctx, pin._id);
+    if (!isUserVisibleHazard(live) || listed.has(live._id)) continue;
+    let near = landmarks.get(live.waterBodyId);
+    if (near === undefined) {
+      near = await liveLandmarksForBody(ctx, live.waterBodyId);
+      landmarks.set(live.waterBodyId, near);
+    }
+    const placeLine = placeLineOf(live, near);
+    listed.set(live._id, {
+      id: live._id,
+      type: live.type,
+      ...(placeLine !== undefined ? { placeLine } : {}),
+      firstReportedAt: pin.firstReportedAt,
+      createdAt: pin.createdAt,
+      retired: live.status === 'archived',
+      expired: isPassageExpired(live.type, live.lastConfirmedAt, now),
+      mayTakeBack:
+        viewerId !== undefined &&
+        live.createdByUserId === viewerId &&
+        live.wentThroughAt === undefined &&
+        pin.wentThroughAt === undefined,
+    });
+  }
+  return [...listed.values()];
+}
+
+/**
+ * The hazards a report filed, for whoever can read the report. An empty list says only that it filed none
+ * (D3). Takes a string, as `reports.get` does.
+ */
+export const listForReport = query({
+  args: { reportId: v.string() },
+  handler: async (ctx, args): Promise<ReportHazard[]> => {
+    if (await signedOut(ctx)) return [];
+    const reportId = ctx.db.normalizeId('reports', args.reportId);
+    const report = reportId === null ? null : await getViewableReport(ctx, reportId);
+    if (report === null) return [];
+    const pins = new Map<Id<'hazards'>, Doc<'hazards'>>();
+    const mine = await ctx.db
+      .query('hazards')
+      .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
+      .take(PINS_READ);
+    for (const pin of mine) pins.set(pin._id, pin);
+    for (const id of report.hazardIdsCreated.slice(0, PINS_READ)) {
+      const pin = pins.has(id) ? null : await ctx.db.get(id);
+      if (pin !== null) pins.set(pin._id, pin);
+    }
+    return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id);
+  },
+});
+
+/**
+ * What the caller put on the map among `hazardIds`: the hazards of a report still being written. The ids
+ * come from a draft kept in the browser, so one that isn't a hazard, or that they had no part in, is left
+ * out.
+ */
+export const listOwn = query({
+  args: { hazardIds: v.array(v.string()) },
+  handler: async (ctx, args): Promise<ReportHazard[]> => {
+    const profile = await getCurrentProfile(ctx);
+    if (profile === null) return [];
+    const pins: Doc<'hazards'>[] = [];
+    for (const sent of new Set(args.hazardIds.slice(0, HAZARD_MAX_PER_REPORT))) {
+      const id = ctx.db.normalizeId('hazards', sent);
+      const pin = id === null ? null : await ctx.db.get(id);
+      if (pin === null) continue;
+      if (pin.createdByUserId === profile._id) {
+        pins.push(pin);
+        continue;
+      }
+      // Posted on top of someone else's, it was folded into that one, which is the id the draft was given.
+      const folded = await ctx.db
+        .query('hazards')
+        .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', pin._id))
+        .take(PINS_READ);
+      pins.push(...folded.filter((each) => each.createdByUserId === profile._id));
+    }
+    return reportHazards(ctx, pins, profile._id);
   },
 });
 
@@ -1336,6 +1493,48 @@ export async function attachHazardsToReport(
     await ctx.db.patch(hazardId, { originReportId: reportId });
     attached.push(hazardId);
   }
+  return attached;
+}
+
+/**
+ * Attach the author's own pins to a Report already posted: a spot put on the map from the sheet while
+ * editing it (D503) belongs to it like one posted with it. Held to what a create holds its own to: the
+ * author's own pins on this lake, visible and on no other Report, any other left as it is; the permission
+ * to post hazards; and the same cap, which counts the ones the Report has. An id already on it changes
+ * nothing. Answers the pins it took.
+ */
+export async function attachHazardsOnEdit(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  report: Pick<
+    Doc<'reports'>,
+    '_id' | 'authorId' | 'waterBodyId' | 'hazardIdsCreated' | 'idempotencyKey'
+  >,
+  ids: readonly Id<'hazards'>[],
+): Promise<Id<'hazards'>[]> {
+  // Bounded before any id is read, as a create's list is (B07).
+  if (ids.length > HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD)
+    throw new ConvexError('Too many hazards for one report');
+  const has = new Set(report.hazardIdsCreated);
+  const sent = [...new Set(ids)];
+  const fresh: Id<'hazards'>[] = [];
+  for (const id of sent) {
+    if (!has.has(id) && (await ctx.db.get(id))?.originReportId !== report._id) fresh.push(id);
+  }
+  if (fresh.length > 0) {
+    assertCanPostHazards(profile);
+    if (has.size + fresh.length > HAZARD_MAX_PER_REPORT)
+      throw new ConvexError('Too many hazards for one report');
+  }
+  const attached = await attachHazardsToReport(
+    ctx,
+    fresh,
+    report._id,
+    profile._id,
+    report.waterBodyId,
+  );
+  // All of them: a pin dropped just now can have been folded into one the Report already has.
+  await claimFolded(ctx, sent, report);
   return attached;
 }
 
