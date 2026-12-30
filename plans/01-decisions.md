@@ -15148,3 +15148,27 @@ among four lakes of one name was a guess.
 the lake and keeps the answers is planned next (founder, 2026-12-29).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D518 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
+
+**Decided 2026-12-29 (founder).** The home page, the way in and the reading pages stand on one picture of
+the hills around Mascoma Lake. Going to a reading page moves the camera across it: to the right on a wide
+screen, down on a phone.
+
+**Why:** the placeholder home page said what Gli is without showing any of it. One picture that stays put
+makes six pages read as one place, and a phone has no room beside the land for a column of text, so there
+the camera moves the way the page scrolls.
+
+**What it holds to:**
+
+- *Always dark*, whatever the theme setting: the picture has no daylight version.
+- *Its styles can't reach a signed-in page*, skater or staff. They live in one CSS module, and a part the
+  stage shares with the app keeps the app's look unless the stage asks.
+- *A signed-in reader of a public page* (the privacy notice, say) sees the public page, with the map a
+  press away.
+- *One lake at launch.* Rotating lakes, only among those with depth contours, live details, and a flyover
+  come after.
+
+**Cost:** about 530 KB of picture on a large screen and 390 KB on a phone, fetched by visitors only.
+
+**Related:** D3, D34, D238, B07 §7.1, [`features/signed-out-pages.md`](./features/signed-out-pages.md).
