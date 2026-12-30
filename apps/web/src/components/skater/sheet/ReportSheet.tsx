@@ -64,6 +64,7 @@ import {
   useSheetResend,
 } from '@/lib/sheetStore';
 import { useConnection } from '@/lib/useConnection';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
@@ -212,8 +213,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   /** What the last *Post* or photo came to, beside what `refusals` says; over once `overWhen` is. */
   const [message, setMessage] = useState<FootMessage | null>(null);
-  // Said of the sheet as it was: once what it asked for is there, it isn't said anymore. The server's
-  // words can't be checked from here, so the author's next change ends those.
+  const minute = useMinuteNow();
+  // Said of the sheet as it was: once what it asked for is there, or a time that hadn't come has, it
+  // isn't said anymore. The server's words can't be checked from here, so the author's next change ends
+  // those.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
   useEffect(() => {
     setRefusals((said) =>
       said.length === 0 ? said : stillRefused(said, postRefusals(post, Date.now())),
@@ -226,7 +230,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           : getAuthorEdits() !== said.overWhen.editsPass;
       return over ? null : said;
     });
-  }, [post]);
+  }, [post, minute]);
   const footMessage =
     message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
   const [saving, setSaving] = useState(false);
@@ -646,9 +650,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                   className={cn(waitingForLake && 'opacity-30')}
                   {...(waitingForLake ? { 'aria-hidden': true } : {})}
                 >
-                  {/* Keyed by the Report: the panels hold their own affordance state. */}
+                  {/* Keyed by the Report as it's sent: the panels hold their own affordance state, a place
+                      chosen for a number not typed yet included, and a Report that has let go of its lake
+                      has a new key (`withoutTrack`). */}
                   <ReportPanels
-                    key={active.id}
+                    key={`${active.id}:${active.idempotencyKey}`}
                     report={active}
                     body={body}
                     gaps={gapsFor(refusals, active.id)}

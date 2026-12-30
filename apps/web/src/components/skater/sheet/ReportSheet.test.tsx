@@ -5,6 +5,7 @@ import {
   type AccidentInput,
   CROSSING_PAST_MESSAGE,
   dayStartOf,
+  FUTURE_REPORT_MESSAGE,
   limitRefusal,
   movePhotoToReport,
   openPostSheet,
@@ -219,7 +220,7 @@ function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
  * An end time chosen by hand: the desk's When row no longer preselects the pinned minute
  * (founder, 2026-11-07), so a Post that must go out whole says its end here.
  */
-function withEnd(post: PostSheet): PostSheet {
+function withEnd(post: PostSheet, ms = Date.now() - 60_000): PostSheet {
   return {
     ...post,
     reports: post.reports.map((r) => ({
@@ -228,7 +229,7 @@ function withEnd(post: PostSheet): PostSheet {
         type: 'select',
         field: 'endTime',
         key: 'chosen',
-        value: { ms: Date.now() - 60_000, precision: 'minute' },
+        value: { ms, precision: 'minute' },
       }),
     })),
   };
@@ -1268,6 +1269,26 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
   });
 
+  it('stops saying a time hasn’t come once it has, with nothing touched', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const post = withEnd(withLake(openSheet()), Date.now() + 15.5 * 60_000);
+    const answered = (sheet: SheetReport['sheet']) =>
+      sheetReducer(sheetReducer(sheet, { type: 'selectThicknessBand', band: '3_4' }), {
+        type: 'select',
+        field: 'suitability',
+        key: 'experienced_only',
+        value: 'experienced_only',
+      });
+    setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, sheet: answered(r.sheet) })) });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText(FUTURE_REPORT_MESSAGE)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.queryByText(FUTURE_REPORT_MESSAGE)).toBeNull();
+    expect(screen.queryByText('Needed')).toBeNull();
+  });
+
   describe('Remove track, on a report with a file’s track', () => {
     const withFile = (post: PostSheet) =>
       seedFromFile(
@@ -1319,6 +1340,33 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
       await waitFor(() =>
         expect(document.activeElement).toHaveAttribute('data-attr', 'which-lake-search'),
       );
+    });
+
+    it('lets go of a place waiting for a number, so it can’t land on the next lake', async () => {
+      setSheet(withFile(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID())));
+      render(<Connected />);
+      const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+      const type = (value: string) =>
+        fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+      press('+ A measurement');
+      press('Choose on the lake');
+      press('North end');
+      // The card's own, or the map's: either ends it.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0] as HTMLElement);
+      type('4 or so');
+      expect(Object.values(getSheet()?.reports[0]?.sheet.typedThickness ?? {})).toEqual([
+        expect.objectContaining({ value: '4 or so', where: { sector: 'N' } }),
+      ]);
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Remove track' }));
+      await waitFor(() => expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBeUndefined());
+      act(() => updateSheet((p) => withLake(p)));
+      // Their words are still in the box, and the place isn't.
+      expect(screen.getByLabelText('Thickness in inches')).toHaveValue('4 or so');
+      type('4');
+      const [reading] = getSheet()?.reports[0]?.sheet.fields.thickness.chips ?? [];
+      expect(reading?.value.valueCm).toBeCloseTo(10.16);
+      expect(reading?.value.where).toBeUndefined();
     });
 
     it('isn’t offered for a skate from a watch', () => {
