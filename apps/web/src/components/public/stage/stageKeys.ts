@@ -5,7 +5,19 @@ const OPEN =
 /** A toast is a dialog by role too, but it lies beside the page and asks nothing of it. */
 const TOAST = '[data-slot="toast"]';
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+/** What Space presses. The other keys do nothing on one, so they still scroll the page. */
 const PRESSABLE = 'a, button, summary, [role="button"]';
+/** What moves by the arrows itself: a list, tabs, a slider, a button whose menu they open. */
+const ARROWED = [
+  ...['menu', 'menubar', 'listbox', 'tablist', 'radiogroup', 'tree', 'grid', 'toolbar'],
+  ...['slider', 'spinbutton', 'combobox', 'scrollbar'],
+]
+  .map((role) => `[role="${role}"]`)
+  .concat(
+    ['menu', 'true', 'listbox', 'tree', 'grid'].map((kind) => `[aria-haspopup="${kind}"]`),
+    'audio, video',
+  )
+  .join(', ');
 
 /** Something is open over the page, and its keys are its own to answer. */
 const openOver = () => [...document.querySelectorAll(OPEN)].some((el) => !el.closest(TOAST));
@@ -68,7 +80,8 @@ export function useStageKeys({
       }
       const scroller = scrollers.map((ref) => ref.current).find(scrolls);
       // Focus already inside it: the browser's own scrolling, and better than ours.
-      if (!scroller || scroller.contains(target) || target.closest(PRESSABLE)) return;
+      if (!scroller || scroller.contains(target) || target.closest(ARROWED)) return;
+      if (event.key === ' ' && target.closest(PRESSABLE)) return;
       const step = scrollStep(event.key, event.shiftKey, scroller.clientHeight);
       if (step === null) return;
       event.preventDefault();

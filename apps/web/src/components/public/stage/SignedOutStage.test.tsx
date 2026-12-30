@@ -482,6 +482,58 @@ describe('the scrolling keys', () => {
     expect(column.scrollTop).toBe(0);
   });
 
+  it('still scroll the page with focus on a link or a button, which only Space presses', () => {
+    render(at('/privacy'));
+    const column = document.querySelector<HTMLElement>('[data-scroll-restoration-id$=":column"]');
+    if (!column) throw new Error('no column');
+    tall(column);
+    const foot = within(screen.getByRole('contentinfo'));
+    for (const on of [
+      screen.getByRole('link', { name: STAGE.home }),
+      foot.getByRole('link', { name: STAGE.privacy }),
+      foot.getByRole('button', { name: CREDITS.title }),
+    ]) {
+      column.scrollTop = 0;
+      on.focus();
+      expect(fireEvent.keyDown(on, { key: 'PageDown' })).toBe(false);
+      expect(column.scrollTop).toBe(700);
+      fireEvent.keyDown(on, { key: 'ArrowDown' });
+      expect(column.scrollTop).toBe(740);
+      fireEvent.keyDown(on, { key: 'Home' });
+      expect(column.scrollTop).toBe(0);
+      expect(fireEvent.keyDown(on, { key: ' ' })).toBe(true);
+      expect(column.scrollTop).toBe(0);
+    }
+  });
+
+  it.each([
+    [
+      'a tab',
+      <div key="t" role="tablist">
+        <button type="button">Uses arrows</button>
+      </div>,
+    ],
+    [
+      'a menu’s button',
+      <button key="m" type="button" aria-haspopup="menu">
+        Uses arrows
+      </button>,
+    ],
+  ])('are left to %s, which moves by them itself', (_, control) => {
+    render(
+      <>
+        {control}
+        {at('/privacy')}
+      </>,
+    );
+    const column = document.querySelector<HTMLElement>('[data-scroll-restoration-id$=":column"]');
+    if (!column) throw new Error('no column');
+    tall(column);
+    const on = screen.getByRole('button', { name: 'Uses arrows' });
+    for (const key of ['ArrowDown', 'End']) expect(fireEvent.keyDown(on, { key })).toBe(true);
+    expect(column.scrollTop).toBe(0);
+  });
+
   it('are the browser’s own inside the page, and with nothing to scroll', () => {
     render(at('/privacy'));
     expect(fireEvent.keyDown(document.body, { key: 'PageDown' })).toBe(true);
