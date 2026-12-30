@@ -3,6 +3,7 @@ import {
   describeWhere,
   landmarksForSheet,
   MAX_LANDMARK_NAME_LENGTH,
+  offeredSectors,
   pressLandmarkChip,
   type Sector,
   searchLandmarks,
@@ -10,7 +11,7 @@ import {
   type Where,
   type WhereExtent,
 } from '@skating/core';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Input } from '@/components/kit/input';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SubLabel } from './SheetPanel';
@@ -39,6 +40,13 @@ export const SECTOR_LABELS: Record<Sector, string> = {
   mouth: 'Mouth of the bay',
 };
 
+const LAKE_SECTORS: readonly Sector[] = [...COMPASS_SECTORS, 'middle', 'near_shore'];
+
+/** The parts of a lake its shape gives a meaning to; all of them until the outline is known. */
+export function partsToOffer(body: Pick<SheetBody, 'silhouette'> | null): readonly Sector[] {
+  return body?.silhouette ? offeredSectors(body.silhouette) : LAKE_SECTORS;
+}
+
 /** A coarse click's radius (D193 / A05b): "about here", not a survey. */
 export const POINT_RADIUS_M = 75;
 
@@ -49,6 +57,18 @@ export function patchWhere(where: Where | undefined, patch: Partial<Where>): Whe
     if (next[key] === undefined) delete next[key];
   }
   return Object.keys(next).length === 0 ? undefined : next;
+}
+
+/**
+ * A part of the lake asked for by name. It takes the place of a tapped spot, one that took a nearby
+ * landmark's name among them; only a landmark asked for by name itself stays beside it.
+ */
+export function patchPart(where: Where | undefined, sector: Sector | undefined): Where | undefined {
+  const spot = where?.point !== undefined && where.point.byName !== true;
+  return patchWhere(where, {
+    sector,
+    ...(spot && sector !== undefined ? { point: undefined } : {}),
+  });
 }
 
 /**
@@ -85,9 +105,11 @@ export function WherePicker({
   const set = (patch: Partial<Where>) => onChange(patchWhere(where, patch));
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
   const inBay = where?.subAreaId !== undefined;
+  const offered = useMemo(() => partsToOffer(body), [body]);
   const sectors: readonly Sector[] = inBay
     ? [...COMPASS_SECTORS, 'middle', 'near_shore', 'head', 'mouth']
-    : [...COMPASS_SECTORS, 'middle', 'near_shore'];
+    : // One this lake wouldn't be offered stays while it's the answer: a draft may say it.
+      LAKE_SECTORS.filter((s) => offered.includes(s) || s === where?.sector);
   const words = where ? describeWhere(where, bayNames) : '';
   // The body's landmarks (D202): the most prominent as chips, scoped to the chosen bay; the rest
   // behind a search. A landmark is a point with its name — choosing one is choosing that point.
@@ -154,7 +176,9 @@ export function WherePicker({
             compact
             label={SECTOR_LABELS[sector]}
             {...(where?.sector === sector ? { tier: 'solid' as const } : {})}
-            onClick={() => set({ sector: where?.sector === sector ? undefined : sector })}
+            onClick={() =>
+              onChange(patchPart(where, where?.sector === sector ? undefined : sector))
+            }
           />
         ))}
       </div>

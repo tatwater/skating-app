@@ -34,7 +34,8 @@ import {
   hazardFootprint,
   storableShape,
 } from './hazardGeometry';
-import { type PartitionSector, sectorFrame, sectorPolygon } from './sectorGeometry';
+import type { PartitionSector } from './lakeParts';
+import { sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
 

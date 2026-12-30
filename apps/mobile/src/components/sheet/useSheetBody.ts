@@ -121,7 +121,6 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         ? {
             ...silhouetteRings(polygon),
             origin: frame.origin,
-            middleRadiusM: frame.middleRadiusM,
           }
         : null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);

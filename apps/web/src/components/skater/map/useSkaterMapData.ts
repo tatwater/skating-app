@@ -14,18 +14,20 @@ import {
   trackMarks,
   tracksCreditLine,
   viewerDriveTime,
+  waterOutsideBay,
   weatherDimmedBodyIds,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { bodyFeaturesToFeatureCollection, hazardsToFeatureCollection } from '@/lib/hazardMap';
 import { useMapTiles } from '@/lib/mapTileSubscriptions';
 import { useOutlines } from '@/lib/outlineCache';
-import { mapRowsToFeatureCollection, subAreasToFeatureCollection } from '@/lib/waterMap';
+import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
+  bayFeatures,
   bountyCountsByBody,
   buildLakeLabels,
   hazardMarksFrom,
@@ -37,7 +39,7 @@ import {
   withWalkLabels,
 } from './mapDerive';
 import { EMPTY_FEATURES } from './mapLayers';
-import type { MapSpec } from './mapSpec';
+import { askedBay, type MapSpec } from './mapSpec';
 
 /**
  * Every read the map makes, and what it derives from them. **Every read is skipped while the pane
@@ -147,10 +149,6 @@ export function useSkaterMapData({
     visible && query && !offscreen && query.zoom >= SUB_AREA_MIN_RENDER_ZOOM ? query : 'skip';
   const subAreasNow = useQuery(api.subAreas.listInViewport, subAreaArgs);
   const subAreas = useRetained(subAreasNow, subAreaArgs === 'skip');
-  const subAreaFeatures = useMemo(
-    () => (subAreas ? withBayAngles(subAreasToFeatureCollection(subAreas)) : EMPTY_FEATURES),
-    [subAreas],
-  );
 
   // The focused lake.
   const focusArgs = visible && focusId ? { waterBodyId: focusId } : 'skip';
@@ -164,6 +162,7 @@ export function useSkaterMapData({
     focusAnswer === undefined && last?.available && last.body._id === focusId ? last : focusAnswer;
   // A merged body reads as its survivor; a removed one reads as unavailable, and frames nothing.
   const focusBody = focusRead?.available ? focusRead.body : undefined;
+  const focusBodyId = focusBody?._id;
   // The id is the link's own and may be mistyped, which only `get` answers with `null`: the rest wait
   // for the lake, or the server refuses the call and the page crashes. Until then the viewport's
   // hazards stand in for the lake's own (`mergeHazards`), so none is missing for the wait (D3).
@@ -172,6 +171,23 @@ export function useSkaterMapData({
   const landmarks = useQuery(api.landmarks.listForBody, foundArgs);
   const hazards = useQuery(api.hazards.listForBody, foundArgs);
   const bodyFeatures = useQuery(api.bodyFeatures.listForBody, foundArgs);
+  // The bay a view is about, from its lake's own list: the viewport's leaves out what's too small to
+  // draw at this zoom, and the open bay is drawn and named at every zoom. `null` once it's known there
+  // is none by that id; `undefined` until then.
+  const bayId = askedBay(spec);
+  const lakeBays = useQuery(api.subAreas.listForBody, bayId === null ? 'skip' : foundArgs);
+  const bayOnLake = useCallback(
+    (id: string | undefined) =>
+      id === undefined
+        ? null
+        : lakeBays && (lakeBays.find((b) => b._id === id && !b.removed) ?? null),
+    [lakeBays],
+  );
+  const chosenBay = bayOnLake(spec.focus?.subAreaId) ?? null;
+  const subAreaFeatures = useMemo(
+    () => withBayAngles(bayFeatures(subAreas ?? [], chosenBay, focusBodyId ?? '')),
+    [subAreas, chosenBay, focusBodyId],
+  );
   const tracks = useQuery(
     api.gpsActivities.listTracksForBody,
     spec.layers.tracks ? foundArgs : 'skip',
@@ -184,7 +200,6 @@ export function useSkaterMapData({
     viewportArgs === 'skip' ? 'skip' : { viewport: viewportArgs.viewport },
   );
   const viewportHazards = useRetained(viewportHazardsNow, viewportArgs === 'skip');
-  const focusBodyId = focusBody?._id;
   const hazardFeatures = useMemo(() => {
     const focusIds = new Set<string>([focusId, focusBodyId].filter((id) => id != null));
     const rows = mergeHazards(focusId ? hazards : undefined, viewportHazards?.hazards, focusIds);
@@ -240,6 +255,20 @@ export function useSkaterMapData({
     }
     return null;
   }, [focusId, water, focusPolygon]);
+  // The rest of the open bay's lake, which recedes. Cut from the lake's own outline, once a bay.
+  const bayScrim = useMemo<GeoJSON.FeatureCollection>(() => {
+    const bay = chosenBay?.polygon;
+    const rest =
+      focusWater && (bay?.type === 'Polygon' || bay?.type === 'MultiPolygon')
+        ? waterOutsideBay(focusWater, bay)
+        : null;
+    return rest
+      ? {
+          type: 'FeatureCollection',
+          features: [{ type: 'Feature', geometry: rest, properties: {} }],
+        }
+      : EMPTY_FEATURES;
+  }, [chosenBay, focusWater]);
   const trackFeatures = useMemo<GeoJSON.FeatureCollection>(
     () => trackMarks(focusId ? (tracks?.tracks ?? []) : [], trackClock, { water: focusWater }),
     [focusId, tracks, trackClock, focusWater],
@@ -306,7 +335,9 @@ export function useSkaterMapData({
     offscreen,
     water,
     subAreaFeatures,
+    bayScrim,
     focusBody,
+    bayOnLake,
     hazardFeatures,
     hazardMarks,
     approachFeatures,

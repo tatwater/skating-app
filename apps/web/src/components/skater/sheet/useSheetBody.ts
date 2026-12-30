@@ -1,8 +1,10 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  type BBox,
   type FeedCardData,
   type HazardType,
+  hazardsToFeatureCollection,
   type LakePlace,
   type LatLng,
   lakePlace,
@@ -16,11 +18,13 @@ import {
   sunTimes,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import type { MultiPolygon, Polygon } from 'geojson';
-import { useEffect, useMemo } from 'react';
+import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
+import { useEffect, useMemo, useRef } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
+import type { MappableSubArea } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { type PlaceNames, placeNames } from './instrumentFeatures';
 import { isLake, type LakeRead, useLakeReads } from './useLakeReads';
 
 /** A known launch or lot, as the picker and the map want it. */
@@ -48,12 +52,16 @@ export interface SheetBody {
   /** The outline for the map, with the wedge apex — `null` until the polygon is known. */
   silhouette: SilhouetteData | null;
   frame: SectorFrame | null;
-  bays: { id: string; name: string }[];
+  bays: { id: string; name: string; bbox?: BBox }[];
   /** The body's named landmarks (D202) — the picker's chips, and what a tap near one is named. */
   landmarks: SheetLandmark[];
+  /** Its places' names as the map writes them, the bays' too. */
+  places?: PlaceNames;
   putIns: SheetAccessPoint[];
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
+  /** What those hazards cover, as the lake's page draws it. */
+  hazardShapes?: FeatureCollection;
   /** The body's recent cards — the peer lines' input (§4.4). */
   recentCards: FeedCardData[];
   /** Civil sunrise/sunset at the body for `atMs`, for the end-time row's daylight gate (D192). */
@@ -63,6 +71,14 @@ export interface SheetBody {
 }
 
 const NO_LAKE: string[] = [];
+
+/** The value it was, for as long as what it says is the same: a query answers with new objects. */
+function useSame<T>(value: T): T {
+  const held = useRef(value);
+  if (held.current !== value && JSON.stringify(held.current) !== JSON.stringify(value))
+    held.current = value;
+  return held.current;
+}
 
 /**
  * Everything one Report panel needs of its body: the outline, the bays, the landmarks, the launches
@@ -106,17 +122,50 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const result = useMemo<SheetBody | null>(() => {
-    if (waterBodyId === undefined) return null;
-    const body =
-      bodyResult && !(bodyResult instanceof Error) && bodyResult.available ? bodyResult.body : null;
-    const polygon = (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ?? null;
-    const interior = (body?.interiorPoint ?? undefined) as LatLng | undefined;
+  const places = useMemo(
+    () =>
+      placeNames(
+        (bays ?? [])
+          .filter((b) => !b.removed)
+          .map((b) => ({
+            _id: b._id,
+            waterBodyId: waterBodyId ?? '',
+            name: b.name,
+            polygon: b.polygon as unknown as MappableSubArea['polygon'],
+            centroid: b.centroid,
+          })),
+        landmarkRows ?? [],
+        access?.putIns ?? [],
+      ),
+    [waterBodyId, bays, landmarkRows, access],
+  );
+  const hazardShapes = useMemo(
+    () => hazardsToFeatureCollection((hazardRows ?? []).filter((h) => h.status === 'active')),
+    [hazardRows],
+  );
+  const body =
+    bodyResult && !(bodyResult instanceof Error) && bodyResult.available ? bodyResult.body : null;
+  // The lake's shape by itself, so a report landing or a hazard going up isn't a new lake to frame:
+  // the map would jump back from wherever it had been moved to.
+  const shape = useSame(
+    useMemo(
+      () => ({
+        polygon: (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ?? null,
+        interior: (body?.interiorPoint ?? undefined) as LatLng | undefined,
+      }),
+      [body],
+    ),
+  );
+  const { frame, silhouette } = useMemo(() => {
+    const { polygon, interior } = shape;
     const frame = polygon ? sectorFrame(polygon, interior) : null;
     const silhouette: SilhouetteData | null =
-      polygon && frame
-        ? { ...silhouetteRings(polygon), origin: frame.origin, middleRadiusM: frame.middleRadiusM }
-        : null;
+      polygon && frame ? { ...silhouetteRings(polygon), origin: frame.origin } : null;
+    return { frame, silhouette };
+  }, [shape]);
+  const { polygon } = shape;
+  const result = useMemo<SheetBody | null>(() => {
+    if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
@@ -146,8 +195,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       polygon,
       silhouette,
       frame,
-      bays: (bays ?? []).filter((b) => !b.removed).map((b) => ({ id: b._id, name: b.name })),
+      bays: (bays ?? [])
+        .filter((b) => !b.removed)
+        .map((b) => ({ id: b._id, name: b.name, bbox: b.bbox })),
       landmarks: landmarkRows ?? [],
+      places,
       putIns: (access?.putIns ?? []).map((p) => ({
         id: p.id,
         coord: p.coord,
@@ -161,13 +213,28 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         kind: 'parking' as const,
       })),
       hazards,
+      hazardShapes,
       recentCards: recent ?? [],
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
     };
-  }, [waterBodyId, bodyResult, towns, bays, landmarkRows, access, hazardRows, recent, timeZone]);
+  }, [
+    waterBodyId,
+    body,
+    polygon,
+    frame,
+    silhouette,
+    towns,
+    bays,
+    landmarkRows,
+    access,
+    hazardRows,
+    recent,
+    timeZone,
+    places,
+    hazardShapes,
+  ]);
   // The outline, for the photo pool's location rules (A10-7): recorded the moment it lands.
-  const polygon = result?.polygon ?? null;
   useEffect(() => {
     if (waterBodyId !== undefined && polygon !== null) recordBodyOutline(waterBodyId, polygon);
   }, [waterBodyId, polygon]);

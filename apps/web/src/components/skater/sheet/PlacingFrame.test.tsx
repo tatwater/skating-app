@@ -231,6 +231,26 @@ describe('PlacingFrame', () => {
     });
   });
 
+  it('a whole part of the lake is asked for by name, takes the spot’s place, and is taken back', () => {
+    const onChange = vi.fn();
+    open({ kind: 'where', label: 'Black ice', where: undefined, onChange });
+    expect(screen.queryByRole('group', { name: 'Which part of the lake' })).toBeNull();
+    tap(SPOT);
+    expect(screen.getByRole('status')).toHaveTextContent('Spot picked');
+    press('A part of the lake');
+    expect(screen.getByRole('button', { name: 'A part of the lake' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    press('South end');
+    expect(screen.getByRole('status')).toHaveTextContent('South end');
+    press('South end');
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing picked yet');
+    press('West side');
+    press('Done');
+    expect(onChange).toHaveBeenCalledWith({ sector: 'W' });
+  });
+
   it('looking at a hazard asks nothing: no foot, only Close', () => {
     const { onClose } = open({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
     expect(screen.getByText('Where it was reported.')).toBeInTheDocument();

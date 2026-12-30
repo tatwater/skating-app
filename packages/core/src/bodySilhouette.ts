@@ -19,7 +19,14 @@
  */
 
 import { type BBox, haversineMeters, type LatLng, polygonBBox, simplifyPath } from './geometry';
-import { COMPASS_SECTORS, type Sector } from './types';
+import {
+  type LakeParts,
+  lakePartsOfRings,
+  offeredParts,
+  PARTITION_SECTORS,
+  type PartitionSector,
+} from './lakeParts';
+import type { Sector } from './types';
 import type { Where } from './where';
 
 /** A `[lng, lat]` pair, the GeoJSON order — what the outline arrives in and what the SVG consumes. */
@@ -30,10 +37,8 @@ export interface SilhouetteData {
   /** The outline's rings after simplification — outer rings and the islands big enough to survive. */
   rings: LngLat[][];
   bbox: BBox;
-  /** The wedge apex — the body's interior point, never the shoreline `centroid`. */
+  /** A point well inside the water, never the shoreline `centroid`: where the compass ring centers. */
   origin: LatLng;
-  /** The radius of the `middle` sector in meters, when a highlight needs it. */
-  middleRadiusM?: number;
   /** Where the author got on — only when the viewer may see it (Phase 04 #7). */
   putIn?: LatLng;
   /** The recorded skate, simplified, its ends trimmed when the put-in is withheld (D58). */
@@ -196,41 +201,36 @@ export function ringsToPath(rings: readonly LngLat[][], projection: Projection):
   return rings.map((ring) => ringToPath(ring, projection)).join(' ');
 }
 
-/** The bearing range of a compass sector, degrees clockwise from north — `N` is `[-22.5, 22.5)`. */
-function sectorBearings(sector: (typeof COMPASS_SECTORS)[number]): [number, number] {
-  const step = 360 / COMPASS_SECTORS.length;
-  const center = COMPASS_SECTORS.indexOf(sector) * step;
-  return [center - step / 2, center + step / 2];
+/** Each outline's parts, worked out once: a map redraws its highlight on every frame of a drag. */
+const partsByRings = new WeakMap<LngLat[][], LakeParts | null>();
+
+function partsOf(rings: LngLat[][]): LakeParts | null {
+  const known = partsByRings.get(rings);
+  if (known !== undefined) return known;
+  const parts = lakePartsOfRings(rings);
+  partsByRings.set(rings, parts);
+  return parts;
 }
 
 /**
- * The highlight for a sector, as an SVG path in the projection: a fan from the origin for a compass
- * sector (long enough to cross the whole silhouette — the caller clips it to the outline), a disc
- * for `middle`, `null` for the ones a still image cannot say alone (`near_shore` is a stroke — see
- * `NEAR_SHORE_STROKE_PX`; `head` / `mouth` need the bay, which draws as its ring instead).
+ * The highlight for a sector, as an SVG path in the projection: the part the word names on this lake
+ * (`lakeParts`), before the caller clips it to the outline. `null` for the ones a still image cannot
+ * say alone (`near_shore` is a stroke — see `NEAR_SHORE_STROKE_PX`; `head` / `mouth` need the bay,
+ * which draws as its ring instead).
  */
 export function sectorHighlightPath(
-  data: Pick<SilhouetteData, 'origin' | 'middleRadiusM'>,
+  data: Pick<SilhouetteData, 'rings'>,
   sector: Sector,
   projection: Projection,
 ): string | null {
-  const [ox, oy] = projection.toXY([data.origin.lng, data.origin.lat]);
-  if (sector === 'middle') {
-    const r =
-      data.middleRadiusM !== undefined
-        ? Math.max(3, data.middleRadiusM * projection.pxPerMeter)
-        : Math.min(projection.width, projection.height) * 0.2;
-    return `M ${(ox - r).toFixed(1)} ${oy.toFixed(1)} a ${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(2 * r).toFixed(1)} 0 a ${r.toFixed(1)} ${r.toFixed(1)} 0 1 0 ${(-2 * r).toFixed(1)} 0 Z`;
-  }
-  if (!(COMPASS_SECTORS as readonly string[]).includes(sector)) return null;
-  const [from, to] = sectorBearings(sector as (typeof COMPASS_SECTORS)[number]);
-  const reach = Math.hypot(projection.width, projection.height) * 2;
-  const point = (bearing: number): string => {
-    const rad = (bearing * Math.PI) / 180;
-    return `${(ox + reach * Math.sin(rad)).toFixed(1)} ${(oy - reach * Math.cos(rad)).toFixed(1)}`;
-  };
-  // Three rays so the fan's far edge is never a chord inside the lake.
-  return `M ${ox.toFixed(1)} ${oy.toFixed(1)} L ${point(from)} L ${point((from + to) / 2)} L ${point(to)} Z`;
+  if (!(PARTITION_SECTORS as readonly string[]).includes(sector)) return null;
+  const shape = partsOf(data.rings)?.shapes[sector as PartitionSector];
+  return shape ? ringToPath(shape.coordinates[0] as LngLat[], projection) : null;
+}
+
+/** The words worth offering for this lake, near the shore among them (D532). */
+export function offeredSectors(data: Pick<SilhouetteData, 'rings'>): Sector[] {
+  return [...offeredParts(data.rings), 'near_shore'];
 }
 
 /** The stroke width, in px, that draws `near_shore` as a band inside the outline. */

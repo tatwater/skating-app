@@ -1,0 +1,316 @@
+import area from '@turf/area';
+import { feature, featureCollection } from '@turf/helpers';
+import intersect from '@turf/intersect';
+import fc from 'fast-check';
+import type { MultiPolygon, Polygon, Position } from 'geojson';
+import { describe, expect, it } from 'vitest';
+import { silhouetteRings } from './bodySilhouette';
+import outlines from './fixtures/outlines.json';
+import { type LatLng, pointInPolygon } from './geometry';
+import {
+  biggestPieceShare,
+  lakeParts,
+  lakePartsOfRings,
+  offeredParts,
+  PARTITION_SECTORS,
+  type PartitionSector,
+} from './lakeParts';
+import { sectorAt, sectorFrame, sectorPolygon } from './sectorGeometry';
+import { COMPASS_SECTORS } from './types';
+
+const LAT = 44.2;
+const LNG = -72.3;
+const COS = Math.cos((LAT * Math.PI) / 180);
+
+/** Kilometers east and north of a fixed point, as `[lng, lat]`. */
+const at = (x: number, y: number): Position => [LNG + x / 111.32 / COS, LAT + y / 111.32];
+const lake = (...points: [number, number][]): Polygon => {
+  const ring = points.map(([x, y]) => at(x, y));
+  return { type: 'Polygon', coordinates: [[...ring, ring[0] as Position]] };
+};
+const ringsOf = (geom: Polygon | MultiPolygon): Position[][] =>
+  geom.type === 'Polygon' ? geom.coordinates : geom.coordinates.flat(1);
+const pointsOf = (geom: Polygon | MultiPolygon): Position[] => ringsOf(geom).flat(1);
+
+/** The lake's farthest point along a compass word. */
+function farthest(geom: Polygon | MultiPolygon, sector: (typeof COMPASS_SECTORS)[number]) {
+  const rad = (COMPASS_SECTORS.indexOf(sector) * Math.PI) / 4;
+  const along = ([lng, lat]: Position) =>
+    (lng as number) * COS * Math.sin(rad) + (lat as number) * Math.cos(rad);
+  const best = pointsOf(geom).reduce((a, b) => (along(b) > along(a) ? b : a));
+  return { lng: best[0] as number, lat: best[1] as number };
+}
+
+/** Is a shore point in a shape, given the hair a shoreline point is out by? */
+const holds = (shape: Polygon | MultiPolygon, { lat, lng }: LatLng) =>
+  [0, 1e-7, -1e-7].some((dy) =>
+    [0, 1e-7, -1e-7].some((dx) => pointInPolygon({ lat: lat + dy, lng: lng + dx }, shape)),
+  );
+
+const LONG_NS = lake([0, 0], [1, 0], [1, 8], [0, 8]);
+const HORSESHOE = lake([0, 0], [6, 0], [6, 8], [4, 8], [4, 2], [2, 2], [2, 8], [0, 8]);
+/** Two basins, one to the north and one to the south, joined by a narrow stretch. */
+const TWO_BASINS = lake(
+  [0, 0],
+  [3, 0],
+  [3, 2],
+  [1.6, 2],
+  [1.6, 5],
+  [3, 5],
+  [3, 8],
+  [0, 8],
+  [0, 5],
+  [1.4, 5],
+  [1.4, 2],
+  [0, 2],
+);
+
+/** A lake along a bending line of uneven width, turned any way, perhaps with an island in it. */
+const bentLake = fc
+  .record({
+    turn: fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+    bend: fc.double({ min: -2.4, max: 2.4, noNaN: true }),
+    length: fc.double({ min: 1, max: 30, noNaN: true }),
+    widths: fc.array(fc.double({ min: 0.03, max: 0.14, noNaN: true }), {
+      minLength: 9,
+      maxLength: 9,
+    }),
+    island: fc.boolean(),
+  })
+  .map(({ turn, bend, length, widths, island }): Polygon => {
+    const spine: [number, number, number][] = [];
+    let x = 0;
+    let y = 0;
+    for (let i = 0; i < 9; i++) {
+      const heading = turn + (bend * i) / 8;
+      spine.push([x, y, heading]);
+      x += (length / 8) * Math.sin(heading);
+      y += (length / 8) * Math.cos(heading);
+    }
+    const bank = (side: 1 | -1) =>
+      spine.map(([sx, sy, h], i) => {
+        const w = (widths[i] as number) * length * side;
+        return at(sx + w * Math.cos(h), sy - w * Math.sin(h));
+      });
+    const ring = [...bank(-1), ...bank(1).reverse()];
+    const rings = [[...ring, ring[0] as Position]];
+    if (island) {
+      const [ix, iy] = spine[4] as [number, number, number];
+      const r = (widths[4] as number) * length * 0.4;
+      const hole = [
+        [ix - r, iy],
+        [ix, iy + r],
+        [ix + r, iy],
+        [ix, iy - r],
+      ].map(([px, py]) => at(px as number, py as number));
+      rings.push([...hole, hole[0] as Position]);
+    }
+    return { type: 'Polygon', coordinates: rings };
+  });
+
+/** A star-shaped lake, lobes and points every way. */
+const lobedLake = fc
+  .array(fc.double({ min: 0.3, max: 3, noNaN: true }), { minLength: 5, maxLength: 16 })
+  .map((radii): Polygon => {
+    const ring = radii.map((r, i) => {
+      const a = (2 * Math.PI * i) / radii.length;
+      return at(r * Math.sin(a), r * Math.cos(a));
+    });
+    return { type: 'Polygon', coordinates: [[...ring, ring[0] as Position]] };
+  });
+
+const realLake = fc.constantFrom(
+  ...Object.values(outlines as Record<string, { polygon: unknown }>).map(
+    (o) => o.polygon as Polygon | MultiPolygon,
+  ),
+);
+const twoPonds = fc.tuple(lobedLake, lobedLake).map(
+  ([a, b]): MultiPolygon => ({
+    type: 'MultiPolygon',
+    coordinates: [
+      a.coordinates,
+      b.coordinates.map((ring) =>
+        ring.map(([lng, lat]) => [(lng as number) + 0.12, lat as number]),
+      ),
+    ],
+  }),
+);
+const anyLake = fc.oneof(bentLake, lobedLake, twoPonds, realLake);
+
+const areaOf = (geom: Polygon | MultiPolygon | null) => (geom ? area(feature(geom)) : 0);
+
+describe('the parts of a lake', () => {
+  it('an end or a side reaches the lake’s farthest point that way, whatever its shape (property)', () => {
+    fc.assert(
+      fc.property(anyLake, (geom) => {
+        const parts = lakeParts(geom);
+        if (!parts) throw new Error('a lake with water has parts');
+        for (const sector of COMPASS_SECTORS) {
+          // A corner of a long lake is its end's share of its side, not its own direction's tip.
+          const bearing = COMPASS_SECTORS.indexOf(sector) * 45;
+          if (parts.axisDeg !== null && parts.axisDeg % 90 === 0 && bearing % 90 !== 0) continue;
+          expect(holds(parts.shapes[sector], farthest(geom, sector)), sector).toBe(true);
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('every word marks some water, all of it on the lake (property)', () => {
+    fc.assert(
+      fc.property(anyLake, (geom) => {
+        const frame = sectorFrame(geom);
+        if (!frame) return;
+        for (const sector of PARTITION_SECTORS) {
+          const part = sectorPolygon(frame, geom, sector);
+          expect(areaOf(part), sector).toBeGreaterThan(0);
+          const onLake = part && intersect(featureCollection([feature(part), feature(geom)]));
+          expect(areaOf(onLake?.geometry ?? null) / areaOf(part)).toBeGreaterThan(0.999);
+        }
+      }),
+      { numRuns: 40 },
+    );
+  }, 60_000);
+
+  it('opposite words never share water (property)', () => {
+    fc.assert(
+      fc.property(anyLake, (geom) => {
+        const parts = lakeParts(geom);
+        if (!parts) return;
+        const pairs: [PartitionSector, PartitionSector][] = [
+          ['N', 'S'],
+          ['E', 'W'],
+          ['NE', 'SW'],
+          ['NW', 'SE'],
+        ];
+        for (const [a, b] of pairs) {
+          const shared = intersect(
+            featureCollection([feature(parts.shapes[a]), feature(parts.shapes[b])]),
+          );
+          expect(areaOf(shared?.geometry ?? null), `${a} and ${b}`).toBeLessThan(
+            1e-4 * areaOf(parts.shapes[a]),
+          );
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  it('a long lake’s ends are its last thirds, its sides its halves', () => {
+    const frame = sectorFrame(LONG_NS);
+    if (!frame) throw new Error('a rectangle has a frame');
+    expect(frame.parts.axisDeg).toBe(0);
+    const share = (s: PartitionSector) =>
+      areaOf(sectorPolygon(frame, LONG_NS, s)) / areaOf(LONG_NS);
+    expect(share('N')).toBeCloseTo(1 / 3, 2);
+    expect(share('S')).toBeCloseTo(1 / 3, 2);
+    expect(share('W')).toBeCloseTo(1 / 2, 2);
+    expect(share('NW')).toBeCloseTo(1 / 6, 2);
+    expect(share('middle')).toBeGreaterThan(0.25);
+  });
+
+  it('reads the axis of a lake that lies east–west, or corner to corner', () => {
+    expect(lakeParts(lake([0, 0], [8, 0], [8, 1], [0, 1]))?.axisDeg).toBe(90);
+    expect(lakeParts(lake([0, 0], [1, 0], [6, 5], [5, 5]))?.axisDeg).toBe(45);
+    expect(lakeParts(lake([5, 0], [6, 0], [1, 5], [0, 5]))?.axisDeg).toBe(135);
+    expect(lakeParts(lake([0, 0], [4, 0], [4, 4], [0, 4]))?.axisDeg).toBeNull();
+  });
+
+  it('gives a card’s simplified rings the parts the full outline gave', () => {
+    for (const { polygon } of Object.values(
+      outlines as unknown as Record<string, { polygon: MultiPolygon }>,
+    )) {
+      const full = lakeParts(polygon);
+      const small = lakePartsOfRings(silhouetteRings(polygon).rings);
+      expect(small?.axisDeg).toBe(full?.axisDeg);
+      const a = full?.shapes.S as Polygon;
+      const b = small?.shapes.S as Polygon;
+      const shared = intersect(featureCollection([feature(a), feature(b)]));
+      expect(areaOf(shared?.geometry ?? null) / areaOf(a)).toBeGreaterThan(0.95);
+    }
+  });
+
+  it('has nothing to say about rings that hold no water', () => {
+    expect(lakePartsOfRings([])).toBeNull();
+    expect(lakePartsOfRings([[at(0, 0), at(1, 1)]])).toBeNull();
+    expect(lakePartsOfRings([[at(0, 0), at(0, 0), at(0, 0)]])).toBeNull();
+    expect(lakePartsOfRings([[at(0, 0), at(1, 0), at(2, 0)]])).toBeNull();
+    expect(offeredParts([])).toEqual([]);
+  });
+
+  it('splits specks of water between the stations at the middle of their reach', () => {
+    const speck = (x: number, y: number) =>
+      lake([x, y], [x + 0.2, y], [x + 0.2, y + 0.01], [x, y + 0.01]).coordinates;
+    const parts = lakePartsOfRings([...speck(0, 0.5), ...speck(0, 100)]);
+    // Either there's water on a line and every word has a shape, or none and there are no words.
+    if (parts) expect(Object.keys(parts.shapes)).toHaveLength(9);
+    else expect(offeredParts([...speck(0, 0.5), ...speck(0, 100)])).toEqual([]);
+  });
+});
+
+describe('the words worth offering', () => {
+  it('offers all nine on every real lake', () => {
+    for (const { polygon } of Object.values(
+      outlines as unknown as Record<string, { polygon: MultiPolygon }>,
+    )) {
+      expect(offeredParts(silhouetteRings(polygon).rings)).toEqual([...PARTITION_SECTORS]);
+    }
+  });
+
+  it('a horseshoe has no one north end, and no middle', () => {
+    const offered = offeredParts(HORSESHOE.coordinates);
+    expect(offered).not.toContain('N');
+    expect(offered).not.toContain('middle');
+    expect(offered).toEqual(expect.arrayContaining(['S', 'E', 'W', 'NE', 'NW']));
+  });
+
+  it('two basins joined by a narrow stretch keep their north, their south and their middle', () => {
+    expect(offeredParts(TWO_BASINS.coordinates)).toEqual(
+      expect.arrayContaining(['N', 'S', 'middle']),
+    );
+  });
+
+  it('only offers a word whose water is mostly in one place (property)', () => {
+    fc.assert(
+      fc.property(anyLake, (geom) => {
+        const rings = ringsOf(geom);
+        const parts = lakePartsOfRings(rings);
+        if (!parts) return;
+        for (const sector of offeredParts(rings)) {
+          expect(biggestPieceShare(rings, parts.shapes[sector])).toBeGreaterThanOrEqual(0.6);
+        }
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  it('a part that misses the water altogether has no piece to offer', () => {
+    expect(
+      biggestPieceShare(LONG_NS.coordinates, lake([20, 20], [21, 20], [21, 21], [20, 21])),
+    ).toBe(0);
+    expect(biggestPieceShare(LONG_NS.coordinates, lake([20, 0], [21, 0], [21, 1], [20, 1]))).toBe(
+      0,
+    );
+  });
+});
+
+describe('the word for a point', () => {
+  it('names the end a point is at on a bent lake, not its bearing from the center', () => {
+    // An L: the east arm's tip is far to the southeast of the middle, and it is the east end.
+    const bent = lake([0, 0], [8, 0], [8, 1.5], [1.5, 1.5], [1.5, 7], [0, 7]);
+    const frame = sectorFrame(bent);
+    if (!frame) throw new Error('an L has a frame');
+    const [lng, lat] = at(0.7, 6.8) as [number, number];
+    expect(['N', 'NW']).toContain(sectorAt(frame, { lat, lng }));
+    const { center } = frame.parts.middle;
+    expect(sectorAt(frame, center)).toBe('middle');
+  });
+
+  it('falls back to the bearing for a point in no part', () => {
+    const square = lake([0, 0], [4, 0], [4, 4], [0, 4]);
+    const frame = sectorFrame(square);
+    if (!frame) throw new Error('a square has a frame');
+    const [lng, lat] = at(2, 40) as [number, number];
+    expect(sectorAt(frame, { lat, lng })).toBe('N');
+  });
+});

@@ -3,6 +3,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import {
   lineToPath,
+  offeredSectors,
   reportWhereSummary,
   ringsToPath,
   ringToPath,
@@ -117,18 +118,28 @@ describe('silhouetteProjection — an equirectangular fit', () => {
 });
 
 describe('sectorHighlightPath', () => {
-  const origin = { lat: 44.005, lng: -72.995 };
-  const p = silhouetteProjection(silhouetteRings(SQUARE).bbox, 64, 64);
-  it('a compass sector is a fan from the origin that reaches past the frame', () => {
-    const fan = sectorHighlightPath({ origin }, 'N', p);
-    expect(fan).toMatch(/^M 32\.0 32\.0 L /);
-    const ys = [...(fan ?? '').matchAll(/L [\d.-]+ ([\d.-]+)/g)].map((m) => Number(m[1]));
-    expect(Math.min(...ys)).toBeLessThan(0); // north of the frame
+  const { rings, bbox } = silhouetteRings(SQUARE);
+  const p = silhouetteProjection(bbox, 64, 64);
+  const ys = (d: string | null) =>
+    [...(d ?? '').matchAll(/[ML] [\d.-]+ ([\d.-]+)/g)].map((m) => Number(m[1]));
+
+  it('an end is the last third that way, past the shore so the clip decides its edge', () => {
+    const north = ys(sectorHighlightPath({ rings }, 'N', p));
+    expect(Math.min(...north)).toBeLessThan(4); // the frame's margin: north of the shore
+    expect(Math.max(...north)).toBeCloseTo(4 + (64 - 8) / 3, 0);
   });
-  it('middle is a disc sized from the radius, near shore and the bay sectors are not paths', () => {
-    expect(sectorHighlightPath({ origin, middleRadiusM: 200 }, 'middle', p)).toMatch(/^M .* a /);
-    expect(sectorHighlightPath({ origin }, 'near_shore', p)).toBeNull();
-    expect(sectorHighlightPath({ origin }, 'head', p)).toBeNull();
+
+  it('the middle is a circle; near shore and the bay sectors are not paths', () => {
+    expect(ys(sectorHighlightPath({ rings }, 'middle', p)).length).toBeGreaterThan(40);
+    expect(sectorHighlightPath({ rings }, 'near_shore', p)).toBeNull();
+    expect(sectorHighlightPath({ rings }, 'head', p)).toBeNull();
+    expect(sectorHighlightPath({ rings: [] }, 'N', p)).toBeNull();
+  });
+
+  it('offers every word on a plain square, near shore last', () => {
+    expect(offeredSectors({ rings })).toEqual([
+      ...['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'middle', 'near_shore'],
+    ]);
   });
 });
 

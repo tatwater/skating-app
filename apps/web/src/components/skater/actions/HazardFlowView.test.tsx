@@ -6,7 +6,6 @@ import { EMPTY_HAZARD_DRAFT, type HazardDraft } from '@/stores/hazardDraftStore'
 
 import { SHEET_PHONE_QUERY } from '../sheet/sheetLayout';
 import { HazardFlowView, type HazardFlowViewProps, POST_SETTLE_MS } from './HazardFlowView';
-import { ringCorners } from './useHazardMap';
 
 vi.mock('../../photoPipeline', () => ({
   processPhoto: vi.fn(async (file: File) => ({ full: file, thumb: file })),
@@ -28,7 +27,10 @@ function props(draft: Partial<HazardDraft> = {}): HazardFlowViewProps {
     onClearType: noop,
     onChooseDrawKind: noop,
     onStopPlacing: noop,
+    undoable: true,
+    redoable: false,
     onUndo: noop,
+    onRedo: noop,
     onFlipShore: noop,
     onResize: noop,
     onNoteChange: noop,
@@ -212,13 +214,25 @@ describe('on a phone (B10)', () => {
     phone();
     const p = { ...props(tracing), onUndo: vi.fn(), onStopPlacing: vi.fn() };
     render(<HazardFlowView {...p} />);
-    fireEvent.click(foot().getByRole('button', { name: 'Undo point' }));
+    fireEvent.click(foot().getByRole('button', { name: 'Undo' }));
     fireEvent.click(foot().getByRole('button', { name: 'Done' }));
     expect(p.onUndo).toHaveBeenCalledOnce();
     expect(p.onStopPlacing).toHaveBeenCalledOnce();
     // One of each on the screen, and no Cancel or Post that can't be pressed.
     expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /^Post/ })).toBeNull();
+  });
+
+  it('keeps a way back and forward once it’s drawn, and none before there is one', () => {
+    phone();
+    const p = { ...props({ ...tracing, placing: false, shape: LINE }), onRedo: vi.fn() };
+    const { rerender } = render(<HazardFlowView {...p} redoable />);
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(p.onRedo).toHaveBeenCalledOnce();
+    expect(foot().getByRole('button', { name: 'Post pressure ridge' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    rerender(<HazardFlowView {...p} undoable={false} />);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
   describe('when Post takes Done’s place', () => {
@@ -312,23 +326,6 @@ describe('on a phone (B10)', () => {
 });
 
 describe('the pieces under it', () => {
-  it('a ring with nothing in it has no corners; an open ring keeps them all', () => {
-    expect(ringCorners(null)).toBeNull();
-    expect(ringCorners({ type: 'Polygon', coordinates: [[[0, 0]]] })).toBeNull();
-    expect(
-      ringCorners({
-        type: 'Polygon',
-        coordinates: [
-          [
-            [0, 0],
-            [1, 0],
-            [1, 1],
-          ],
-        ],
-      }),
-    ).toHaveLength(3);
-  });
-
   it('a failed photo upload deletes the rows already made, then fails', async () => {
     const deletePhoto = vi.fn().mockResolvedValue(null);
     const createPhoto = vi.fn().mockResolvedValueOnce('p1').mockRejectedValueOnce(new Error('x'));

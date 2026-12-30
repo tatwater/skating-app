@@ -29,7 +29,7 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../kit/tooltip';
-import { PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
+import { bodyFit, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
 import { INK_PRIMARY } from '../styles';
 import { thinIceMark } from '../thinIce/thinIceWords';
@@ -119,9 +119,13 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const bodyBbox = body?.available ? body.body.bbox : undefined;
   const spec = useMemo(() => {
     if (bodyId === undefined) return detail === undefined ? loading : PANEL_LOADING_SPEC;
+    // Beside a column, opening the card never moves the camera: what it opened over stays framed. A
+    // link has nothing open, and frames the bay asked about.
     // `null` holds the camera until the box is in, or it would fly there twice.
     const fit = !phone
-      ? undefined
+      ? behind?.bodyId === bodyId
+        ? bodyFit(bodyId, behind.subAreaId)
+        : undefined
       : body === undefined
         ? null
         : cardFit(`bounty:${bountyId}`, bodyBbox);
@@ -129,7 +133,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       ...(subAreaId !== undefined ? { subAreaId } : {}),
       ...(fit !== undefined ? { fit } : {}),
     });
-  }, [loading, detail, bodyId, subAreaId, phone, bountyId, body, bodyBbox]);
+  }, [loading, detail, bodyId, subAreaId, behind, phone, bountyId, body, bodyBbox]);
   useMapSpec(spec);
   usePanelViewed('bounty_viewed', bountyId);
   const loaded = detail !== undefined;

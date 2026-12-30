@@ -6,10 +6,16 @@
  * answers "this lake, this day".
  */
 
-import type { BBox, LatLng } from '@skating/core';
+import {
+  type BBox,
+  type LabelableLandmark,
+  type LatLng,
+  landmarkLabelFeatures,
+} from '@skating/core';
 import type { FeatureCollection, LineString, MultiPolygon, Polygon } from 'geojson';
+import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
 import type { MapKeyKind } from '../../kit/map-key';
-import { HAZARD_KEY_KIND, type HazardTone } from '../map/mapDerive';
+import { HAZARD_KEY_KIND, type HazardTone, withBayAngles } from '../map/mapDerive';
 
 export interface InstrumentPin {
   id: string;
@@ -31,14 +37,39 @@ export interface InstrumentInput {
   pins: readonly InstrumentPin[];
   chosenPinId?: string;
   hazards: readonly InstrumentHazard[];
+  /** What each of them covers, as its lake's page draws it: under its mark. */
+  hazardShapes?: FeatureCollection;
   photos: readonly { id: string; coord: LatLng }[];
   /** `[lng, lat]` pairs of the linked track. */
   track?: readonly (readonly number[])[];
   /** A point the author set by hand (no put-in chosen). */
   point?: LatLng;
+  /** The lake's own places, by name: the same names its page's map has. */
+  places?: PlaceNames;
+  /** The part of it to open on, when it's opened from a bay's page: the lake's bounds otherwise. */
+  frame?: BBox;
+}
+
+/** The names on a lake, as label points: its landmarks, and its bays with the way each one runs. */
+export interface PlaceNames {
+  landmarks: FeatureCollection;
+  bays: FeatureCollection;
 }
 
 export const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+/** A lake's names, from what its page's map is given (`useSkaterMapData`): each point, no outlines. */
+export function placeNames(
+  bays: readonly MappableSubArea[],
+  landmarks: readonly LabelableLandmark[],
+  putIns: readonly { coord: LatLng; name?: string }[],
+): PlaceNames {
+  const drawn = withBayAngles(subAreasToFeatureCollection(bays));
+  return {
+    landmarks: landmarkLabelFeatures(landmarks, putIns),
+    bays: { ...drawn, features: drawn.features.filter((f) => f.properties?.label === true) },
+  };
+}
 
 export function lakeFeatures(polygon: Polygon | MultiPolygon | null): FeatureCollection {
   if (polygon === null) return EMPTY;

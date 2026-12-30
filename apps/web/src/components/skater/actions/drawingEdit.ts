@@ -1,0 +1,264 @@
+import { type LatLng, shorePointNear, spotOnWater } from '@skating/core';
+
+import type { HazardDraft } from '@/stores/hazardDraftStore';
+
+import {
+  type BodyPolygon,
+  deriveShore,
+  drawnPoints,
+  isClosedArea,
+  isFull,
+  settle,
+  shapeOf,
+  undoPlacement,
+} from './hazardFlowModel';
+
+/**
+ * Changing a hazard after it's drawn, pure: every handle the map offers (`DrawingEditor`), what moving
+ * one does, and the steps back and forward again. A mouse, a finger and the arrow keys all come
+ * through here, so a drawing can't be changed by one of them in a way the others can't undo.
+ *
+ * Nothing here makes a hazard smaller than it was marked: a point goes where it's put, and what falls
+ * on land is trimmed from what's shown, not from the drawing (D3, D508).
+ */
+
+/** Something on the map to take hold of. */
+export type Handle =
+  /** A point of a line, a corner of an area, an end of a stretch of shore, or a spot's middle. */
+  | { role: 'point'; index: number }
+  /** The middle of a side: taking hold of it makes a new point there, after point `index`. */
+  | { role: 'between'; index: number }
+  /** The drawing as a whole. */
+  | { role: 'whole' }
+  /** A spot's edge, which sets how far across it is. */
+  | { role: 'size' };
+
+/** The smallest and largest a spot can be pulled to, meters out from its middle: its own steps' ends. */
+export const SPOT_RADIUS_RANGE_M = { min: 5, max: 400 } as const;
+
+const middleOf = (a: LatLng, b: LatLng): LatLng => ({
+  lat: (a.lat + b.lat) / 2,
+  lng: (a.lng + b.lng) / 2,
+});
+
+/** The sides a point can be added to: `[index, where its handle stands]`. None on a spot or a shore. */
+export function sidesOf(draft: HazardDraft): { index: number; at: LatLng }[] {
+  if (draft.drawKind !== 'line' && draft.drawKind !== 'area') return [];
+  if (isFull(draft)) return [];
+  const points = drawnPoints(draft);
+  return points.flatMap((from, index) => {
+    const to = points[index + 1] ?? (isClosedArea(draft) ? points[0] : undefined);
+    return to === undefined ? [] : [{ index, at: middleOf(from, to) }];
+  });
+}
+
+/**
+ * Points moved together, each as far on the ground as `from` is to `to`: a degree of longitude is
+ * shorter further north, so carrying the degrees over would squeeze a shape as it went.
+ */
+export function carried(points: readonly LatLng[], from: LatLng, to: LatLng): LatLng[] {
+  const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
+  const stretch = cos(from.lat) / cos(to.lat);
+  return points.map((p) => ({
+    lat: to.lat + (p.lat - from.lat),
+    lng: to.lng + (p.lng - from.lng) * stretch,
+  }));
+}
+
+function withPoints(draft: HazardDraft, points: LatLng[]): HazardDraft {
+  const { shape } = draft;
+  if (shape === null) return draft;
+  if (shape.geometryKind === 'point_radius') {
+    return settle({ ...draft, shape: { ...shape, coord: points[0] ?? null } });
+  }
+  return settle({ ...draft, shape: { ...shape, vertices: points } });
+}
+
+/** The stretch of shore between two ends, each stood on the shore nearest it. */
+function withEnds(draft: HazardDraft, ends: LatLng[], polygon: BodyPolygon | null): HazardDraft {
+  if (draft.shore === null) return draft;
+  const taps = ends.map((end) => (polygon && shorePointNear(polygon, end)) || end);
+  return deriveShore({ ...draft, shore: { ...draft.shore, taps, refusal: null } }, polygon);
+}
+
+/**
+ * The drawing with one handle moved from `from` to `to`, or `null` where it can't go: a spot wholly
+ * off its lake, or a stretch of shore let go of too far from any.
+ */
+export function moveHandle(
+  draft: HazardDraft,
+  handle: Handle,
+  to: LatLng,
+  polygon: BodyPolygon | null,
+  from: LatLng = to,
+): HazardDraft | null {
+  const { shape } = draft;
+  const points = drawnPoints(draft);
+  if (shape === null) return null;
+  if (handle.role === 'size') return null;
+  if (handle.role === 'between') {
+    const added = [...points];
+    added.splice(handle.index + 1, 0, to);
+    return withPoints(draft, added);
+  }
+  const moved =
+    handle.role === 'whole'
+      ? carried(points, from, to)
+      : points.map((p, i) => (i === handle.index ? to : p));
+  if (draft.drawKind === 'shore') {
+    const next = withEnds(draft, moved, polygon);
+    return next.shore?.refusal === 'tap_off_shore' ? null : next;
+  }
+  if (shape.geometryKind === 'point_radius') {
+    const at = polygon ? spotOnWater(moved[0] as LatLng, shape.radiusMeters, polygon) : moved[0];
+    return at ? withPoints(draft, [at]) : null;
+  }
+  return withPoints(draft, moved);
+}
+
+/**
+ * The drawing while a handle is still held: where the pointer has it, on the lake or not, and nothing
+ * worked out that a large lake would make slow. Letting go settles it ({@link moveHandle}).
+ */
+export function previewHandle(
+  draft: HazardDraft,
+  handle: Handle,
+  to: LatLng,
+  from: LatLng,
+): HazardDraft {
+  if (draft.drawKind !== 'shore' || draft.shore === null) {
+    return moveHandle(draft, handle, to, null, from) ?? draft;
+  }
+  const ends = drawnPoints(draft);
+  const taps =
+    handle.role === 'whole'
+      ? carried(ends, from, to)
+      : ends.map((p, i) => (handle.role === 'point' && i === handle.index ? to : p));
+  return { ...draft, shore: { ...draft.shore, taps } };
+}
+
+/** A spot pulled to a size, meters from its middle to its edge. */
+export function resizeSpot(draft: HazardDraft, radiusMeters: number): HazardDraft {
+  if (draft.shape?.geometryKind !== 'point_radius') return draft;
+  const { min, max } = SPOT_RADIUS_RANGE_M;
+  const radius = Math.min(max, Math.max(min, radiusMeters));
+  return settle({ ...draft, shape: { ...draft.shape, radiusMeters: radius } });
+}
+
+/**
+ * A line or an area without one of its points. Left with too few to be one, it goes back to being
+ * drawn, so the next tap adds to it.
+ */
+export function removePoint(draft: HazardDraft, index: number): HazardDraft {
+  if (draft.drawKind !== 'line' && draft.drawKind !== 'area') return draft;
+  const points = drawnPoints(draft);
+  if (points[index] === undefined) return draft;
+  const left = points.filter((_, i) => i !== index);
+  if (draft.drawKind === 'line') {
+    return { ...withPoints(draft, left), placing: draft.placing || left.length < 2 };
+  }
+  const open = draft.ringOpen === true || left.length < 3;
+  return { ...withPoints({ ...draft, ringOpen: open }, left), placing: draft.placing || open };
+}
+
+/** Is there an area here to close: three corners down, and its last side not drawn? */
+export function canClose(draft: HazardDraft): boolean {
+  return draft.drawKind === 'area' && draft.ringOpen === true && drawnPoints(draft).length >= 3;
+}
+
+/** The area's last side, drawn on purpose: its first corner pressed, or Done. */
+export function closeArea(draft: HazardDraft): HazardDraft {
+  return canClose(draft) ? { ...settle({ ...draft, ringOpen: false }), placing: false } : draft;
+}
+
+// ── Steps back and forward ────────────────────────────────────────────────────────────────────
+
+/** What a step back puts back: the drawing alone, never the words, the photos or the type. */
+type Drawing = Pick<HazardDraft, 'drawKind' | 'shape' | 'shore'> & { ringOpen: boolean };
+
+export interface DrawingHistory {
+  past: readonly Drawing[];
+  future: readonly Drawing[];
+}
+
+export const NO_HISTORY: DrawingHistory = { past: [], future: [] };
+
+/** More steps than anyone takes back, and few enough to hold. */
+const MAX_STEPS = 100;
+
+const drawingOf = ({ drawKind, shape, shore, ringOpen }: HazardDraft): Drawing => ({
+  drawKind,
+  shape,
+  shore,
+  ringOpen: ringOpen === true,
+});
+
+/** Did this change what's drawn, rather than only whether the map is listening? */
+export function drewSomething(before: HazardDraft, after: HazardDraft): boolean {
+  return (
+    before.shape !== after.shape ||
+    before.shore !== after.shore ||
+    before.drawKind !== after.drawKind ||
+    (before.ringOpen === true) !== (after.ringOpen === true)
+  );
+}
+
+/** One more step to take back. What had been taken back is gone: this is a new way on. */
+export function remember(history: DrawingHistory, before: HazardDraft): DrawingHistory {
+  return { past: [...history.past, drawingOf(before)].slice(-MAX_STEPS), future: [] };
+}
+
+/**
+ * Whether the map listens once a step is taken: for whatever the drawing still needs, and for more of
+ * a line that was being traced. Never for a drawing that's finished, whose next tap would redo it.
+ */
+function listening(draft: HazardDraft, was: boolean): boolean {
+  if (draft.drawKind === 'shore') return drawnPoints(draft).length < 2;
+  if (draft.drawKind === 'area') return !isClosedArea(draft);
+  if (draft.drawKind === 'line') return was || drawnPoints(draft).length < 2;
+  return shapeOf(draft) === null;
+}
+
+function put(draft: HazardDraft, drawing: Drawing): HazardDraft {
+  const next = settle({ ...draft, ...drawing });
+  return { ...next, placing: listening(next, draft.placing) };
+}
+
+/** Is there a step to take back? */
+export function canUndo(history: DrawingHistory, draft: HazardDraft): boolean {
+  if (history.past.length > 0) return true;
+  const going = draft.drawKind === 'line' || (draft.drawKind === 'area' && draft.ringOpen === true);
+  return draft.placing && going && drawnPoints(draft).length > 0;
+}
+
+/** Is there one to put back? */
+export const canRedo = (history: DrawingHistory): boolean => history.future.length > 0;
+
+/**
+ * One step back. A drawing come back to after a reload has no steps to take, so the last point goes:
+ * it's still the last thing that was done to it.
+ */
+export function undo(
+  history: DrawingHistory,
+  draft: HazardDraft,
+): { history: DrawingHistory; draft: HazardDraft } {
+  if (!canUndo(history, draft)) return { history, draft };
+  const before = history.past.at(-1) ?? drawingOf(undoPlacement(draft));
+  return {
+    history: { past: history.past.slice(0, -1), future: [...history.future, drawingOf(draft)] },
+    draft: put(draft, before),
+  };
+}
+
+/** The last step taken back, put back. */
+export function redo(
+  history: DrawingHistory,
+  draft: HazardDraft,
+): { history: DrawingHistory; draft: HazardDraft } {
+  const after = history.future.at(-1);
+  if (after === undefined) return { history, draft };
+  return {
+    history: { past: [...history.past, drawingOf(draft)], future: history.future.slice(0, -1) },
+    draft: put(draft, after),
+  };
+}

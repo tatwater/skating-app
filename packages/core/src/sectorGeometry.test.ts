@@ -3,12 +3,12 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import outlines from './fixtures/outlines.json';
 import { type LatLng, pointInPolygon, polygonBBox } from './geometry';
+import { PARTITION_SECTORS } from './lakeParts';
 import {
   compassSectorFor,
   isNearShore,
-  MIDDLE_RADIUS_FRACTION,
+  NEAR_SHORE_FRACTION,
   NEAR_SHORE_MAX_METERS,
-  PARTITION_SECTORS,
   pointInSectorPolygon,
   type SectorFrame,
   sectorAt,
@@ -21,7 +21,7 @@ import { COMPASS_SECTORS } from './types';
 /**
  * Six real outlines from the dev corpus (2026-09-21): Willoughby (long and narrow, a shoreline
  * `centroid`), Morey, Dunmore (islands), Shelburne Pond (lobed), Waterbury Reservoir (dendritic —
- * the hard case for a wedge partition) and Curtis Ponds (tiny, an island). Stored as the ETL wrote
+ * the hard case) and Curtis Ponds (tiny, an island). Stored as the ETL wrote
  * them: simplified MultiPolygons with the row's `interiorPoint`.
  */
 type Fixture = {
@@ -87,12 +87,12 @@ describe('sectorFrame', () => {
     expect(fromCentroid?.origin).toEqual(sectorFrame(willoughby.polygon)?.origin);
   });
 
-  it('sizes the middle and the band off the shortest ray, capping the band', () => {
+  it('sizes the band off the shortest ray, capping it', () => {
     for (const body of BODIES) {
       const frame = frameFor(body);
       const shortest = Math.min(...frame.raysM.filter((r) => r > 0));
-      expect(frame.middleRadiusM).toBeCloseTo(shortest * MIDDLE_RADIUS_FRACTION, 6);
       expect(frame.nearShoreM).toBeLessThanOrEqual(NEAR_SHORE_MAX_METERS);
+      expect(frame.nearShoreM).toBeLessThanOrEqual(shortest * NEAR_SHORE_FRACTION + 1e-9);
       expect(frame.nearShoreM).toBeGreaterThan(0);
     }
   });
@@ -102,7 +102,7 @@ describe('sectorFrame', () => {
   });
 });
 
-describe('the partition, over real outlines', () => {
+describe('the parts, over real outlines', () => {
   for (const body of BODIES) {
     describe(body.name, () => {
       const frame = frameFor(body);
@@ -111,9 +111,10 @@ describe('the partition, over real outlines', () => {
       it('every sector is non-empty and its witness is inside the water', () => {
         for (const sector of PARTITION_SECTORS) {
           expect(polygons[sector], sector).not.toBeNull();
-          const witness = sectorWitness(frame, sector);
+          const witness = sectorWitness(frame, body.polygon, sector);
+          if (!witness) throw new Error(`${sector}: no water`);
           expect(pointInPolygon(witness, body.polygon), `${sector} witness on water`).toBe(true);
-          expect(sectorAt(frame, witness), `${sector} witness classified`).toBe(sector);
+          expect(pointInSectorPolygon(polygons, sector, witness), `${sector} holds it`).toBe(true);
         }
       });
 
@@ -141,36 +142,30 @@ describe('the partition, over real outlines', () => {
         }
       });
 
-      it('classifies every interior point into exactly one sector, and the highlight agrees (property)', () => {
+      it('gives every point on the water a word, one whose part holds it when any does (property)', () => {
         fc.assert(
           fc.property(interiorPoints(body.polygon), (point) => {
             const sector = sectorAt(frame, point);
             expect(PARTITION_SECTORS).toContain(sector);
-            // The polygon the sheet would highlight contains the point — unless the point sits on
-            // a wedge boundary, where the clipper's rounding may put it a hair over the line.
-            const inOwn = pointInSectorPolygon(polygons, sector, point);
-            const inOthers = PARTITION_SECTORS.filter(
-              (s) => s !== sector && pointInSectorPolygon(polygons, s, point),
+            // In its own part, unless no compass part holds it or it sits on a clipped edge.
+            const others = PARTITION_SECTORS.filter((s) =>
+              pointInSectorPolygon(polygons, s, point),
             );
-            if (!inOwn) {
-              // A boundary case: it must then be in an adjacent polygon, never in none.
-              expect(inOthers.length, `${sector} point in no polygon`).toBeGreaterThan(0);
+            const compass = others.filter((s) => s !== 'middle');
+            if (compass.length > 0 && sector !== 'middle') {
+              expect(compass.length === 1 || compass.includes(sector)).toBe(true);
             }
           }),
           { numRuns: 150 },
         );
       });
 
-      it('near shore is a band that overlaps the wedges rather than replacing them', () => {
+      it('near shore is a band that overlaps the parts rather than replacing them', () => {
         // The origin is the farthest point from any bank the frame knows about: never near shore.
         expect(isNearShore(frame, body.polygon, frame.origin)).toBe(false);
-        // A point a meter inside the shoreline along the first ray is near shore, and still has a
-        // compass sector.
-        const shoreward = sectorWitness(frame, 'N');
-        expect(sectorAt(frame, shoreward)).toBe('N');
         fc.assert(
           fc.property(interiorPoints(body.polygon), (point) => {
-            // Whatever the band says, the point has a partition sector — the two are independent.
+            // Whatever the band says, the point has a word — the two are independent.
             expect(PARTITION_SECTORS).toContain(sectorAt(frame, point));
             return true;
           }),

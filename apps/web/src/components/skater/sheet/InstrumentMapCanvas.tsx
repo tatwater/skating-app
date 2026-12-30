@@ -1,18 +1,20 @@
 import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
   leaveControls,
   MapOverlay,
   onFormsMark,
   onOpenMap,
 } from '@/components/skater/map/MapOverlay';
+import { hazardLayers, placeNameLayers } from '@/components/skater/map/mapLayers';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import { DEMO_PMTILES_URL, INITIAL_CENTER, INITIAL_ZOOM, MAP_FLAVORS } from '@/lib/waterMap';
+import { InstrumentDock } from './InstrumentDock';
 import {
   EMPTY,
   type InstrumentInput,
@@ -23,7 +25,10 @@ import {
 
 export const INSTRUMENT_SOURCES = {
   lake: 'instrument-lake',
+  hazards: 'instrument-hazards',
   track: 'instrument-track',
+  landmarks: 'instrument-landmarks',
+  bays: 'instrument-bays',
 } as const;
 
 /** Room around the lake, px: the key runs along the foot (30 px of it). */
@@ -45,19 +50,31 @@ export default function InstrumentMapCanvas({
   input,
   onPick,
   onMap,
+  aim = false,
   children,
 }: {
   input: InstrumentInput;
   onPick?: (coord: LatLng) => void;
   /** The live map once it has loaded, and `null` when it goes — for what draws over it (K). */
   onMap?: (map: maplibregl.Map | null) => void;
+  /** The map wants a spot, so Enter on it answers with its middle, which a cross marks. */
+  aim?: boolean;
   /** Drawn inside the map (`MapOverlay`), so a drag, a wheel or a pinch that begins on it is the map's. */
   children?: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   const flavor = resolvedTheme === 'light' ? MAP_FLAVORS.light : MAP_FLAVORS.dark;
   const palette = useMemo(() => mapPalette(flavor), [flavor]);
-  const bounds = lakeBounds(input.polygon);
+  const lakeBox = lakeBounds(input.polygon);
+  const bounds: typeof lakeBox =
+    input.frame && lakeBox
+      ? [
+          [input.frame.minLng, input.frame.minLat],
+          [input.frame.maxLng, input.frame.maxLat],
+        ]
+      : lakeBox;
+  // Whose hand the camera is in: a frame that lands late (a slow bay) never takes the map from under it.
+  const moved = useRef(false);
   // The latest pick handler, without re-binding the map's click on every render.
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
@@ -70,11 +87,13 @@ export default function InstrumentMapCanvas({
     flavor,
     initialCenter: INITIAL_CENTER,
     initialZoom: INITIAL_ZOOM,
-    fitBounds: bounds,
+    // The lake's, never its bay's: a change here builds the map again.
+    fitBounds: lakeBox,
     navigationControl: false,
     onLoad: (map) => {
-      map.addSource(INSTRUMENT_SOURCES.lake, { type: 'geojson', data: EMPTY });
-      map.addSource(INSTRUMENT_SOURCES.track, { type: 'geojson', data: EMPTY });
+      for (const id of Object.values(INSTRUMENT_SOURCES)) {
+        map.addSource(id, { type: 'geojson', data: EMPTY });
+      }
       map.addLayer({
         id: 'instrument-lake-fill',
         type: 'fill',
@@ -87,16 +106,30 @@ export default function InstrumentMapCanvas({
         source: INSTRUMENT_SOURCES.lake,
         paint: { 'line-color': palette.selected, 'line-width': 1.4 },
       });
+      for (const layer of hazardLayers(palette, INSTRUMENT_SOURCES.hazards, 'instrument-')) {
+        map.addLayer(layer);
+      }
       map.addLayer({
         id: 'instrument-track',
         type: 'line',
         source: INSTRUMENT_SOURCES.track,
         paint: { 'line-color': palette.track, 'line-width': 2, 'line-dasharray': [2, 2] },
       });
+      // The names its page's map has, so a cove is called the same thing where it's marked.
+      const names = placeNameLayers(palette, {
+        landmarks: { id: 'instrument-landmark-label', source: INSTRUMENT_SOURCES.landmarks },
+        bays: { id: 'instrument-bay-label', source: INSTRUMENT_SOURCES.bays },
+      });
+      for (const layer of names) map.addLayer(layer);
       leaveControls(map, () => true);
+      map.on('movestart', (e) => {
+        if (e.originalEvent) moved.current = true;
+      });
       map.on('click', (e: maplibregl.MapMouseEvent) => {
         // A press on what lies over the map is no answer to *where*, unless it's a mark on the lake.
         if (!onOpenMap(map, e.originalEvent) && !onFormsMark(e.originalEvent)) return;
+        // The second half of a double click is the first one again: one spot, not two on top of each other.
+        if (e.originalEvent.detail > 1) return;
         onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
       });
     },
@@ -104,6 +137,7 @@ export default function InstrumentMapCanvas({
 
   const lake = useMemo(() => lakeFeatures(input.polygon), [input.polygon]);
   const track = useMemo(() => trackFeatures(input.track), [input.track]);
+  const { hazardShapes, places } = input;
   const boundsKey = JSON.stringify(bounds);
 
   useEffect(() => {
@@ -113,25 +147,104 @@ export default function InstrumentMapCanvas({
       (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data as never);
     set(INSTRUMENT_SOURCES.lake, lake);
     set(INSTRUMENT_SOURCES.track, track);
-  }, [liveMap, lake, track]);
+    set(INSTRUMENT_SOURCES.hazards, hazardShapes ?? EMPTY);
+    set(INSTRUMENT_SOURCES.landmarks, places?.landmarks ?? EMPTY);
+    set(INSTRUMENT_SOURCES.bays, places?.bays ?? EMPTY);
+  }, [liveMap, lake, track, hazardShapes, places]);
 
   useEffect(() => {
     onMapRef.current?.(liveMap());
     return () => onMapRef.current?.(null);
   }, [liveMap]);
 
-  // A lake picked after the map loaded: frame it.
+  // A lake picked after the map loaded: frame it. Its bay, landing after it, only where nobody has
+  // moved the map since.
+  const lakeKey = JSON.stringify(lakeBox);
+  const framedLake = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: bounds compare by their serialized key.
   useEffect(() => {
     const map = liveMap();
     if (map === null || bounds === null) return;
+    if (framedLake.current === lakeKey && moved.current) return;
+    framedLake.current = lakeKey;
+    moved.current = false;
     map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
-  }, [liveMap, boundsKey]);
+  }, [liveMap, boundsKey, lakeKey]);
 
   return (
     <>
       <div ref={containerRef} data-slot="instrument-canvas" className={MAP_CONTAINER_CLASS} />
-      <MapOverlay map={liveMap()}>{children}</MapOverlay>
+      <MapOverlay map={liveMap()}>
+        {aim ? (
+          <Aim map={liveMap()} onMark={(at) => onPickRef.current?.({ lat: at.lat, lng: at.lng })} />
+        ) : null}
+        <InstrumentDock
+          map={liveMap()}
+          polygon={input.polygon}
+          onMoved={() => {
+            moved.current = true;
+          }}
+        />
+        {children}
+      </MapOverlay>
     </>
+  );
+}
+
+/**
+ * Placing without a pointer: with the keyboard on the map its arrows move it, a cross marks its middle,
+ * and Enter puts the spot there. Drawn only while the map has the keyboard, since a mouse has its own
+ * cursor and a finger its own spot.
+ */
+function Aim({
+  map,
+  onMark,
+}: {
+  map: maplibregl.Map | null;
+  onMark: (at: maplibregl.LngLat) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const mark = useRef(onMark);
+  mark.current = onMark;
+  useEffect(() => {
+    if (map === null) return;
+    const canvas = map.getCanvas();
+    const sync = () => setShown(canvas.matches(':focus-visible'));
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) return;
+      e.preventDefault();
+      mark.current(map.getCenter());
+    };
+    sync();
+    canvas.addEventListener('focus', sync);
+    canvas.addEventListener('blur', sync);
+    canvas.addEventListener('keydown', onKey);
+    return () => {
+      canvas.removeEventListener('focus', sync);
+      canvas.removeEventListener('blur', sync);
+      canvas.removeEventListener('keydown', onKey);
+    };
+  }, [map]);
+  if (!shown) return null;
+  return (
+    <div
+      data-slot="map-aim"
+      className="pointer-events-none absolute inset-0 z-(--z-map-control) grid place-items-center"
+    >
+      <svg aria-hidden="true" width={28} height={28} viewBox="-14 -14 28 28" className="fill-none">
+        <path
+          d="M0 -13V-4M0 4V13M-13 0H-4M4 0H13"
+          className="stroke-(--map-ground)"
+          strokeWidth={5}
+        />
+        <path d="M0 -13V-4M0 4V13M-13 0H-4M4 0H13" className="stroke-fg" strokeWidth={2} />
+      </svg>
+      <span
+        role="status"
+        className="absolute top-[calc(50%+1.5rem)] rounded-control bg-map-plate px-(--space-2) py-(--space-1) text-assist text-fg inset-ring inset-ring-line2"
+      >
+        Arrow keys move the map. Enter marks the cross.
+      </span>
+    </div>
   );
 }

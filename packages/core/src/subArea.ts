@@ -160,6 +160,61 @@ export function clipSubAreaToParent(
   };
 }
 
+/**
+ * A lake's water outside one of its bays: what a map shades to show which bay is meant. The bays
+ * don't cover a whole lake, so shading the *other* bays leaves the open water looking chosen with this
+ * one, or, where only one other bay is mapped, makes that one look like the one that is.
+ *
+ * It's the lake met with a frame around it that has the bay cut out, which the clipper already in use
+ * can do. `null` when it can't, or nothing is left: a map with the wrong part shaded is worse than one
+ * with nothing shaded.
+ */
+export function waterOutsideBay(
+  lake: Polygon | MultiPolygon,
+  bay: Polygon | MultiPolygon,
+): Polygon | MultiPolygon | null {
+  const outers = bay.type === 'Polygon' ? [bay.coordinates[0]] : bay.coordinates.map((p) => p[0]);
+  const holes = outers.filter((ring) => ring !== undefined);
+  const points = [
+    ...(lake.type === 'Polygon' ? lake.coordinates : lake.coordinates.flat()),
+    ...holes,
+  ];
+  let [west, south, east, north] = [180, 90, -180, -90];
+  for (const ring of points) {
+    for (const [lng, lat] of ring as [number, number][]) {
+      west = Math.min(west, lng);
+      south = Math.min(south, lat);
+      east = Math.max(east, lng);
+      north = Math.max(north, lat);
+    }
+  }
+  const [w, s, e, n] = [west - 1, south - 1, east + 1, north + 1];
+  const frame: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [w, s],
+        [e, s],
+        [e, n],
+        [w, n],
+        [w, s],
+      ],
+      ...holes,
+    ],
+  };
+  try {
+    const rest = intersect(
+      featureCollection([
+        truncate(feature(lake), { precision: 9 }),
+        truncate(feature(frame), { precision: 9 }),
+      ]),
+    );
+    return rest?.geometry ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The user-facing half of a refusal, so the editor and the server message agree (one string set). */
 export const SUB_AREA_CLIP_MESSAGES: Record<SubAreaClipRejection, string> = {
   degenerate: 'That shape has no area — draw a closed outline with at least three corners.',

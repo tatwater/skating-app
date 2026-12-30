@@ -14,12 +14,7 @@ import { MapModeBar } from '@/components/kit/map-controls';
 import { must, phoneScreen, settled } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { HazardFlowView } from '../actions/HazardFlowView';
-import {
-  applyAreaCorners,
-  chooseDrawKind,
-  chooseType,
-  startDraft,
-} from '../actions/hazardFlowModel';
+import { applyMapClick, chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
 import { AnotherReport } from './AnotherReport';
 import type { ConsoleMode } from './ConsoleMode';
 import { DayCalendar } from './DayCalendar';
@@ -664,15 +659,18 @@ export const DrawingAHazardOnItsSide: Story = {
         onClose={fn()}
         map={
           <MapModeBar mode="Drawing an area" step="3 corners" className={PHONE_MODE_BAR}>
-            Tap the next corner, or Done
+            Tap the next corner, or the first one to close it
           </MapModeBar>
         }
       >
         <HazardFlowView
-          draft={applyAreaCorners(
+          draft={[SOMEWHERE, { ...SOMEWHERE, lat: 43.63 }].reduce(
+            (d, corner) => applyMapClick(d, corner, null),
             chooseDrawKind(chooseType(startDraft('b0', true), 'thin_ice'), 'area'),
-            [SOMEWHERE, { ...SOMEWHERE, lat: 43.63 }],
           )}
+          undoable
+          redoable={false}
+          onRedo={fn()}
           photos={[]}
           lostPhotos={0}
           nudge={null}

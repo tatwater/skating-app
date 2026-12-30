@@ -7,7 +7,7 @@ import { expect, fn, waitFor, within } from 'storybook/test';
 import { MapModeBar, MapPane, MapZoom } from '@/components/kit/map-controls';
 import { MapKey } from '@/components/kit/map-key';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
-import { fingerPath, must, phoneScreen, realFinger, realKeyboard } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
@@ -200,38 +200,6 @@ async function mouseDrag(el: Element, by: number) {
   el.dispatchEvent(new MouseEvent('mouseup', at(by, 0)));
   // The browser's click after it, on what's still under the pointer.
   el.dispatchEvent(new MouseEvent('click', { ...at(by, 0), detail: 1 }));
-}
-
-/** Two fingers, one on each element, drawn apart; `Input` sends one finger only in these tests. */
-async function pinch(one: Element, two: Element) {
-  const targets = [one, two];
-  const from = targets.map(middle);
-  const side = (from[0]?.x ?? 0) <= (from[1]?.x ?? 0) ? -1 : 1;
-  const touches = (out: number, count = 2) =>
-    targets.slice(0, count).map((target, i) => {
-      const { x = 0, y = 0 } = from[i] ?? {};
-      const dir = i === 0 ? side : -side;
-      // Two fingers on one mark don't land on one point.
-      return new Touch({ identifier: i, target, clientX: x + dir * (8 + out), clientY: y });
-    });
-  const send = (type: string, target: Element, now: Touch[], changed = now) =>
-    target.dispatchEvent(
-      new TouchEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        touches: now,
-        targetTouches: now.filter((t) => t.target === target),
-        changedTouches: changed,
-      }),
-    );
-  send('touchstart', one, touches(0, 1));
-  send('touchstart', two, touches(0));
-  for (let i = 1; i <= 6; i++) {
-    send('touchmove', one, touches(i * 10));
-    await wait(20);
-  }
-  send('touchend', two, touches(60, 1), touches(60).slice(1));
-  send('touchend', one, [], touches(60, 1));
 }
 
 /** Past MapLibre's half second for a second tap, so one press isn't counted with the next. */
@@ -575,10 +543,14 @@ export const TapsInTheForms: Story = {
     await wait(TAP_APART);
     const map = must(live);
     const zoom = map.getZoom();
+    // Once the map has taken the phone's size, and the ring with it: on a busy machine that's not yet.
+    const arc = await waitFor(() => {
+      const south = must(canvasElement.querySelector('[data-sector="S"]'));
+      const at = foot(south);
+      expect(document.elementFromPoint(at.x, at.y)).toBe(south);
+      return at;
+    });
     const launch = middle(must(canvasElement.querySelector('[data-pin="launch"]')));
-    const south = must(canvasElement.querySelector('[data-sector="S"]'));
-    const arc = foot(south);
-    await expect(document.elementFromPoint(arc.x, arc.y)).toBe(south);
     // A finger's drag that begins on the drawing bar, the ring or a mark moves the map, and answers nothing.
     for (const spy of [pickSector, pressMap]) spy.mockClear();
     const center = map.getCenter();
@@ -598,6 +570,38 @@ export const TapsInTheForms: Story = {
       for (let n = 0; n < 2; n++) await realFinger()([at]);
       await wait(TAP_APART);
     }
+    await expect(map.getZoom()).toBe(zoom);
+  },
+};
+
+/** The whole ring stays in sight when the screen changes size under it, until the map is moved by hand. */
+export const TheRingOnAScreenThatChanges: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    const ringIsWithin = (width: number, height: number) => {
+      const arcs = [...canvasElement.querySelectorAll('[data-sector]')];
+      expect(arcs.length).toBeGreaterThan(0);
+      const boxes = arcs.map((arc) => arc.getBoundingClientRect());
+      expect(Math.min(...boxes.flatMap((b) => [b.left, b.top]))).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
+      expect(Math.max(...boxes.map((b) => b.bottom))).toBeLessThanOrEqual(height);
+    };
+    for (const [width, height] of [
+      [1000, 900],
+      [390, 844],
+      [844, 390],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => ringIsWithin(width, height), { timeout: 10_000 });
+    }
+    // Moved by hand, it's where they put it.
+    const map = must(live);
+    map.jumpTo({ zoom: map.getZoom() + 1 });
+    const zoom = map.getZoom();
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(map.getContainer().clientWidth).toBe(390));
+    await wait(100);
     await expect(map.getZoom()).toBe(zoom);
   },
 };

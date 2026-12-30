@@ -1416,6 +1416,46 @@ that it's gone is told they were heard, and that the marker stays until another 
 **Not tried:** any of it in a signed-in app or on a phone. The new pieces were looked at in Storybook. On a real map,
 look at two marks a few meters apart, zoomed out and in.
 
+### 8.16 The map tools: drawing, placing and changing what's drawn
+
+The founder, on how a pro marks several readings and hazards in a row: "Let's make the map-editing tools super
+robust and high-quality!" One PR on the web, over the usability session §8.12 came from. No schema change.
+
+| | Before | Now |
+| --- | --- | --- |
+| **Spot** | tap to place, *Move on map* to place again, size in steps | also drag it, and pull its edge for any size from 5 to 400 m |
+| **Line** | add at the end, take back the last point while tracing | drag, add between or take out any point; move the whole line |
+| **Area** | drag and add corners once closed; take back a corner only while open | the same as a line, open or closed; closes only when told to |
+| **Shore** | two taps, then start over to change either | drag either end; the first end shows where it landed |
+| **Undo** | while tracing only | one change at a time, before and after it's finished; *Redo* |
+| **Keyboard** | none | place, move, add, take out, size, undo |
+
+**What each tool does now** is D532 (the parts of a lake), D533 (a tap is a spot), D534 (the editor), D535 (where
+you're standing) and D536 (short stretches of shore, and crossings). Beside those:
+
+- **Size in words.** "About 1,200 ft long, through 5 points." Feet to half a mile, then miles, and a scale bar.
+- **Names.** The maps a report, a hazard and a photo are placed on write the coves, bays and islands the lake's page
+  writes (`placeNameLayers`), and the form says which bay a drawing is wholly in.
+- **A bay's own page marks, names and frames the bay.** The shading was every *other* mapped bay, so with one
+  other mapped, that one looked chosen. It is now the lake's water less the bay (`waterOutsideBay` in core). A card
+  opened over a lake still never moves the camera.
+
+**What the build found.**
+- An area closing by itself was the engine's own rule, 40 px about the first corner *and the last*. That, and a drag
+  that couldn't start while the map was listening, is why the form has an editor of its own.
+- Corner handles overlap at a finger's size, so what a press meant goes by where it landed, not by whose handle was
+  on top.
+- `useMapCanvas` builds another map when the box it opens on changes, so a bay is framed after the lake's map is up.
+- The end of a stretch of shore was a half-width out past where it was marked, on both ends.
+- Joined with §8.14 and §8.15: a step back or a corner moved takes down *Is that the one you mean?* like any other
+  change to the drawing, and a handle is the map's to wheel and pinch, and never to zoom with two taps (D517).
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at dragging a corner beside
+another, a second finger down in the middle of a drag, a long stretch of shore dragged by its end (each step works
+the band out again), and *Your location* on the ice.
+
 ### 8.17 What the report says, kept true and kept whole
 
 The usability sessions' findings about what goes into a report and what it says once it's posted, built overnight on
@@ -1439,7 +1479,8 @@ Nothing has to run after it ships.
 - **Finding a lake**, in every search box: its name with its town or state, or its town alone. A state alone lists
   nothing. Matches on the name come first. The sheet's list shows six, then up to twenty when asked.
 - **The lake they're standing at** is offered before anything is typed, only where the browser already allows their
-  location. It never asks, nothing is picked for them, and the position isn't kept.
+  location. It never asks, nothing is picked for them, and the position isn't kept. Unlike the dot on a map (D535),
+  it leaves the browser: rounded to about 11 m, to look up which lake that is.
 - **After sunset**, the end times on offer cover the day: the last half hour of light, late morning, one between, and
   on a phone "now" as well. A phone then shows four times where the rule was three (founder, 2026-11-07): one must be
   the morning, and "now" can't go without taking the guess away for good.
@@ -1462,7 +1503,8 @@ Nothing has to run after it ships.
 now shows, in its own words.
 
 **Not tried:** any of it in a signed-in app or on a device. The note about a moved track and the accident, in the sheet
-and on a report, were looked at in Storybook; the rest has only its tests. On a real phone, look at the row of end times in the evening, and at the lake offered at the lake.
+and on a report, were looked at in Storybook; the rest has only its tests. On a real phone, look at the row of end
+times in the evening, and at the lake offered at the lake.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

@@ -1,24 +1,29 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  type CrossableHazard,
+  crossedName,
   duplicateNudge,
   findDuplicateCandidate,
-  HAZARD_OFF_WATER_WORDS,
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
   hazardTypeLabel,
   type LatLng,
+  onCrossable,
   photosLeftOutWords,
   runtimeTimeZone,
   SERVER_TROUBLE_WORDS,
+  type SeenAnswer,
   seenAtToSend,
   seenRefusal,
   serverFailureIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
-import { useEffect, useRef, useState } from 'react';
+import type { Geometry } from 'geojson';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
@@ -28,17 +33,17 @@ import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { dayInSentence } from '../panels/panelTime';
-import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
+import type { DrawingEdits } from './DrawingEditor';
+import { drewSomething } from './drawingEdit';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
-  applyAreaCorners,
-  applyAreaRing,
-  applyMapClick,
   type BodyPolygon,
+  bayOf,
   chooseDrawKind,
   chooseType,
   clearType,
+  drawnPoints,
   dropNudge,
   flipShore,
   hasWork,
@@ -49,17 +54,22 @@ import {
   startDraft,
   stepOf,
   stopPlacing,
-  undoPlacement,
 } from './hazardFlowModel';
 import { photoIdOf, uploadHazardPhotos, usePhotoPreviews } from './hazardPhotos';
+import { useDrawing } from './useDrawing';
 import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazardMap';
-
 import { WhenSeen } from './WhenSeen';
 
 /** How a flow ended, for a host that carries on from it (the report sheet, 5.10.1). */
 export interface HazardFlowResult {
   outcome: 'filed' | 'confirmed';
   hazardId: string;
+  /** What was filed. */
+  type?: HazardType;
+  /** When it went up as seen; absent, that was as it was posted. */
+  seenAt?: number;
+  /** Their own answer to when, for one that wasn't in a report. */
+  seen?: SeenAnswer;
 }
 
 export interface HazardFlowProps {
@@ -128,6 +138,34 @@ function polygonOf(geometry: unknown): BodyPolygon | null {
   return type === 'Polygon' || type === 'MultiPolygon' ? (geometry as BodyPolygon) : null;
 }
 
+/** A crossing this near a ridge's line is on it: the rounding of one put there, and no more. */
+const ON_IT_M = 2;
+
+/** The ridges and cracks that are up on this lake, as what a crossing can be on. */
+function crossables(
+  rows: FunctionReturnType<typeof api.hazards.listForBody> | undefined,
+): CrossableHazard[] {
+  return (rows ?? [])
+    .filter((h) => h.status === 'active')
+    .map((h) => ({
+      id: h._id,
+      type: h.type,
+      shape: {
+        geometryKind: h.geometryKind,
+        geometry: h.geometry as Geometry,
+        ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
+      },
+    }));
+}
+
+/** The bays there are to name, largest first, as they're listed. */
+function namedBays(rows: FunctionReturnType<typeof api.subAreas.listForBody> | undefined) {
+  return (rows ?? []).flatMap((row) => {
+    const polygon = row.removed ? null : polygonOf(row.polygon);
+    return polygon === null ? [] : [{ name: row.name, polygon }];
+  });
+}
+
 /**
  * Esc is Back's answer from the keyboard: the drawing goes down first and is kept, and the next Esc
  * is the form's. In the capture phase, or the page's Esc or the sheet's would take the hazard with
@@ -148,6 +186,30 @@ function usePutDownOnEscape(drawing: boolean, putDown: () => void): void {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [drawing]);
+}
+
+/** Is the person typing? Then Ctrl+Z is about their words, and the field's own. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('input, textarea, [contenteditable]') !== null;
+
+/** Ctrl+Z and Ctrl+Shift+Z (⌘ on a Mac, and Ctrl+Y): a step back and forward in the drawing. */
+function useUndoKeys(on: boolean, steps: { undo: () => void; redo: () => void }): void {
+  const latest = useRef(steps);
+  latest.current = steps;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+      const key = event.key.toLowerCase();
+      if ((key !== 'z' && key !== 'y') || isTyping(event.target)) return;
+      if (useChromeStore.getState().overlay !== null) return;
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) latest.current.redo();
+      else latest.current.undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [on]);
 }
 
 /**
@@ -173,6 +235,7 @@ export function HazardFlow({
   const body = useQuery(api.waterBodies.get, { waterBodyId: bodyId });
   const polygon = body?.available ? polygonOf(body.body.polygon) : null;
   const liveHazards = useQuery(api.hazards.listForBody, { waterBodyId: bodyId });
+  const subAreas = useQuery(api.subAreas.listForBody, { waterBodyId: bodyId });
   const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
@@ -209,14 +272,41 @@ export function HazardFlow({
     // A send that fails once the skater is on another lake has nothing to change there.
     if (current?.waterBodyId !== waterBodyId) return;
     const next = change(current);
-    // The nudge was asked about the place as it stood: moved or drawn over, it's asked again at Post.
-    // So is one answered *a different one* whose send failed: that was said of the old place.
-    const moved = next.shape !== current.shape;
+    // The nudge was asked about the drawing as it stood: moved, drawn over or stepped back, it's asked
+    // again at Post, or its answers would post the new drawing as the word on the old. So is one answered
+    // *a different one* whose send failed: that was said of the old place.
     const asked = current.nearbyHazardId !== null || current.dismissedDuplicateOf !== null;
     useHazardDraftStore
       .getState()
-      .setDraft(moved && asked ? dropNudge({ ...next, dismissedDuplicateOf: null }) : next);
+      .setDraft(
+        asked && drewSomething(current, next)
+          ? dropNudge({ ...next, dismissedDuplicateOf: null })
+          : next,
+      );
   };
+
+  const drawing = useDrawing({ draft, apply, polygon, locked: submitting });
+  const { draw } = drawing;
+  // Neither is worked out again for every step of a drag: a big lake's outline is thousands of points.
+  const offLake = useMemo(() => draft !== null && isOffLake(draft, polygon), [draft, polygon]);
+  const named = useMemo(() => namedBays(subAreas), [subAreas]);
+  const bay = useMemo(
+    () => (draft === null ? null : bayOf(draft, named, polygon)),
+    [draft, named, polygon],
+  );
+  // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
+  const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
+  const crossedAt = (at: LatLng, reachMeters: number) =>
+    crossing ? onCrossable(at, crossables(liveHazards), reachMeters) : null;
+  const place = (coord: LatLng, reachMeters = 0) =>
+    drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
+  // A tap on a handle is a tap on the map under it, and goes on the ridge as one does.
+  const latestPlace = useRef(place);
+  latestPlace.current = place;
+  const edits = useMemo<DrawingEdits>(
+    () => ({ ...drawing.edits, tap: (...args) => latestPlace.current(...args) }),
+    [drawing.edits],
+  );
 
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
@@ -254,23 +344,14 @@ export function HazardFlow({
   const map = useHazardMap({
     bodyId: waterBodyId,
     ...(subAreaId !== undefined ? { subAreaId } : {}),
-    draft: ready ? draft : null,
+    draft: ready ? drawing.shown : null,
     ...(instrument !== undefined ? { instrument } : {}),
-    outline: polygon,
-    onCapture: (coord: LatLng) => {
-      let taken = true;
-      apply((d) => {
-        const next = applyMapClick(d, coord, polygon);
-        taken = next !== d || !d.placing;
-        return next;
-      });
-      // A spot off the lake isn't taken: the map goes on listening for one that's on it.
-      if (taken) forgetRefusedSpot();
-      else sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
-    },
-    onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
-    onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
-    onExit: () => apply(stopPlacing),
+    // A handle still held is drawn untrimmed: cutting it to a large lake's shore takes longer than a
+    // pointer takes to move again.
+    outline: drawing.held ? null : polygon,
+    edits,
+    onCapture: place,
+    onExit: () => draw(stopPlacing),
     onLeave: leave,
   });
 
@@ -278,10 +359,17 @@ export function HazardFlow({
   // on top, and the hazard under it isn't what the press was about. What's drawn stays.
   useBackToClose({
     open: ready && draft.placing,
-    onClose: () => apply(stopPlacing),
+    onClose: () => draw(stopPlacing),
     enabled: true,
   });
-  usePutDownOnEscape(ready && draft.placing && !discarding, () => apply(stopPlacing));
+  // A point still held is what Esc puts back first (`DrawingEditor`).
+  usePutDownOnEscape(ready && draft.placing && !discarding && !drawing.held, () =>
+    draw(stopPlacing),
+  );
+  useUndoKeys(ready && !discarding, {
+    undo: () => drawing.undoable && drawing.undo(),
+    redo: () => drawing.redoable && drawing.redo(),
+  });
 
   if (!ready) {
     return instrument === undefined ? (
@@ -334,7 +422,16 @@ export function HazardFlow({
       toast({ title: `On the map: ${hazardTypeLabel(type).toLowerCase()}.` });
       // Photos a limit left off: the hazard went without them, and the person hears so (D3, D268).
       if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
-      finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
+      finish(
+        {
+          outcome: 'filed',
+          hazardId: String(hazardId),
+          type,
+          ...(seenAt !== undefined ? { seenAt } : {}),
+          ...(asksWhen && current.seen !== undefined ? { seen: current.seen } : {}),
+        },
+        current.draftId,
+      );
     } catch (e) {
       // The draft stays as it is.
       if (refusedInToast(e)) return;
@@ -451,6 +548,9 @@ export function HazardFlow({
     leave();
   };
 
+  const marked = drawing.shown === null ? undefined : drawnPoints(drawing.shown)[0];
+  const on = marked === undefined ? null : crossedAt(marked, ON_IT_M);
+  const crossed = on === null ? null : crossedName(on.type);
   const lostPhotos = restored && photoFiles.length === 0 ? draft.photoCount : 0;
 
   return (
@@ -458,7 +558,9 @@ export function HazardFlow({
       {instrument === undefined && <RegionFlowSpec spec={map.spec} handlers={map.handlers} />}
       <HazardFlowView
         draft={draft}
-        offLake={isOffLake(draft, polygon)}
+        offLake={offLake}
+        bay={bay}
+        crossed={crossed}
         crossingTooOld={isCrossingTooOld(draft, seenAt, now)}
         seenRefused={seenRefused}
         {...(!asksWhen
@@ -486,13 +588,21 @@ export function HazardFlow({
         error={error}
         submitting={submitting}
         {...(container !== undefined ? { container } : {})}
-        onChooseType={(type) => apply((d) => chooseType(d, type))}
+        undoable={drawing.undoable}
+        redoable={drawing.redoable}
+        onChooseType={(type) => {
+          // The steps back are the drawing's as this type: a ridge never steps back into the shape of a
+          // shoreline.
+          drawing.forget();
+          apply((d) => chooseType(d, type));
+        }}
         onClearType={() => apply(clearType)}
-        onChooseDrawKind={(kind) => apply((d) => chooseDrawKind(d, kind))}
-        onStopPlacing={() => apply(stopPlacing)}
-        onUndo={() => (draft.drawKind === 'area' ? map.undoCorner() : apply(undoPlacement))}
-        onFlipShore={() => apply((d) => flipShore(d, polygon))}
-        onResize={(direction) => apply((d) => resize(d, direction, polygon))}
+        onChooseDrawKind={(kind) => draw((d) => chooseDrawKind(d, kind))}
+        onStopPlacing={() => draw(stopPlacing)}
+        onUndo={drawing.undo}
+        onRedo={drawing.redo}
+        onFlipShore={() => draw((d) => flipShore(d, polygon))}
+        onResize={(direction) => draw((d) => resize(d, direction, polygon))}
         onNoteChange={(note) => apply((d) => ({ ...d, note }))}
         onAddPhotos={(files) => store.setPhotoFiles([...photoFiles, ...files])}
         onRemovePhoto={(id) => store.setPhotoFiles(photoFiles.filter((f) => photoIdOf(f) !== id))}

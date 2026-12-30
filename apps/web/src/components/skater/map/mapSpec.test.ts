@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   applyMapSpecOps,
+  askedBay,
   DOCK_CONTROLS,
   defineMapSpec,
   diffMapSpec,
@@ -35,7 +36,10 @@ const record = <K extends string>(keys: readonly K[]): fc.Arbitrary<Record<K, bo
 
 const fitArb: fc.Arbitrary<MapFit | null> = fc.oneof(
   fc.constant(null),
-  fc.record({ kind: fc.constant('body' as const), bodyId: id }),
+  fc.record(
+    { kind: fc.constant('body' as const), bodyId: id, subAreaId: id },
+    { requiredKeys: ['kind', 'bodyId'] },
+  ),
   fc.record({
     kind: fc.constant('bounds' as const),
     key: id,
@@ -155,18 +159,42 @@ describe('diffMapSpec / applyMapSpecOps', () => {
     });
   });
 
-  it('frames a bay inside its lake under the lake’s own fit key', () => {
+  it('frames a bay under a key of its own, the same from its page and from a card over it', () => {
     const bay = panelMapSpec('m', { subAreaId: 's' });
     expect(bay.focus).toEqual({ bodyId: 'm', subAreaId: 's' });
     expect(panelMapSpec('m').focus).toEqual({ bodyId: 'm' });
     expect(panelMapSpec('m', { hazardId: 'h' }).focus).toEqual({ bodyId: 'm', hazardId: 'h' });
-    // From the bay's own lake page the card changes nothing; from the bare lake, only the focus.
-    expect(diffMapSpec(lakeMapSpec('m', 's'), bay).some((op) => op.kind === 'focus')).toBe(false);
+    // From the bay's own page the card moves nothing.
+    const moved = diffMapSpec(lakeMapSpec('m', 's'), bay).map((op) => op.kind);
+    expect(moved).not.toContain('focus');
+    expect(moved).not.toContain('fit');
+    // Going to the bay from its lake frames it, and going back frames the lake.
+    const fit = { kind: 'body', bodyId: 'm', subAreaId: 's' };
+    expect(diffMapSpec(lakeMapSpec('m'), lakeMapSpec('m', 's'))).toContainEqual({
+      kind: 'fit',
+      fit,
+    });
+    expect(diffMapSpec(lakeMapSpec('m', 's'), lakeMapSpec('m'))).toContainEqual({
+      kind: 'fit',
+      fit: { kind: 'body', bodyId: 'm' },
+    });
     expect(diffMapSpec(lakeMapSpec('m'), bay)).toContainEqual({
       kind: 'focus',
       focus: { bodyId: 'm', subAreaId: 's' },
     });
-    expect(diffMapSpec(lakeMapSpec('m'), bay).some((op) => op.kind === 'fit')).toBe(false);
+  });
+
+  it('asks for a bay’s frame before it’s known to be one, without shading for it', () => {
+    const asked = lakeMapSpec('m', undefined, null, 's');
+    expect(asked.focus).toEqual({ bodyId: 'm' });
+    expect(asked.fit).toEqual({ kind: 'body', bodyId: 'm', subAreaId: 's' });
+    expect(askedBay(asked)).toBe('s');
+    expect(askedBay(lakeMapSpec('m', 's'))).toBe('s');
+    expect(askedBay(lakeMapSpec('m'))).toBeNull();
+    expect(askedBay(exploreMapSpec())).toBeNull();
+    // Once the bays are in, the camera isn't asked again.
+    const kinds = diffMapSpec(asked, lakeMapSpec('m', 's')).map((op) => op.kind);
+    expect(kinds).toEqual(['focus']);
   });
 
   it('compares overlays by key, not by identity', () => {
