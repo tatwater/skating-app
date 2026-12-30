@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
+  conditionsSourceLine,
   describeLocatedChip,
   describeSighting,
   describeSnow,
@@ -333,6 +334,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 <Text color="foreground">{row.value}</Text>
               </XStack>
             ))}
+            <Text color="foregroundMuted" fontSize={12}>
+              {conditionsSourceLine(report.conditions?.source)}
+            </Text>
           </YStack>
         </Section>
       ) : null}

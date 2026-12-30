@@ -1,4 +1,4 @@
-import type { FeedCardData, PostCardData } from '@skating/core';
+import { conditionsSourceLine, type FeedCardData, type PostCardData } from '@skating/core';
 
 import { BOARD_NOON } from '@/test/boardNow';
 import type { BountyPanelData } from './BountyPanelView';
@@ -90,8 +90,8 @@ export const REPORT_PAT: ReportPanelData = {
     { label: 'Air temp', value: '12 → 18°F' },
     { label: 'Wind', value: 'NW 4 to 9 mph' },
     { label: 'Sky', value: 'Clear' },
-    { label: 'Put in at', value: 'Mascoma Lake Boat Launch' },
   ],
+  conditionsSource: conditionsSourceLine('openmeteo'),
   access: {
     found: [{ place: 'Boat launch lot', found: 'Icy lot · Snowed in' }],
     notes: ['The far end by the kiosk was the only part dug out.'],

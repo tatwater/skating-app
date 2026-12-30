@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  conditionsSourceLine,
+  conditionsWords,
   describeSnow,
   formatConditions,
   formatDurationLabel,
@@ -125,6 +127,24 @@ describe('formatConditions', () => {
 
   it('returns an empty list when nothing was recorded', () => {
     expect(formatConditions({ source: 'user' })).toEqual([]);
+  });
+
+  it('says the same in one line', () => {
+    expect(
+      conditionsWords({
+        airTempC: 0,
+        windSpeedKph: 16.09344,
+        windDir: 'NW',
+        sky: 'partly_cloudy',
+        source: 'user',
+      }),
+    ).toEqual(['32°F', 'wind 10 mph NW', 'partly cloudy']);
+  });
+
+  it('says whose it is, and a row from before the source was kept is the skater’s', () => {
+    expect(conditionsSourceLine('openmeteo')).toMatch(/^Looked up/);
+    expect(conditionsSourceLine('user')).toBe('Given by the skater.');
+    expect(conditionsSourceLine(undefined)).toBe('Given by the skater.');
   });
 });
 

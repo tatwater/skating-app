@@ -1049,6 +1049,16 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   };
 }
 
+/** The weather the author gave themselves, or `undefined`: a looked-up block an edit opened with isn't. */
+export function ownConditions(state: ReportSheetState): ReportConditionsInput | undefined {
+  const { conditions } = state.scalars;
+  return conditions !== undefined &&
+    conditions.source !== 'openmeteo' &&
+    conditionsHasValue(conditions)
+    ? conditions
+    : undefined;
+}
+
 function conditionsHasValue(c: ReportConditionsInput): boolean {
   return (
     c.airTempC !== undefined ||

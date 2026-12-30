@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
   ACCIDENT_MARK,
+  conditionsSourceLine,
   describeLocatedChip,
   describeSighting,
   describeSnow,
@@ -288,6 +289,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     thinIceContext: thinIceContextLine(report.thinIceContext),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
+    conditionsSource: conditionsSourceLine(report.conditions?.source),
     access: access
       ? { found: accessFound(access), notes: access.notes, parked: parkedLine(access) }
       : null,

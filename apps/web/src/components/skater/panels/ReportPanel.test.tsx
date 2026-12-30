@@ -702,6 +702,8 @@ describe('ReportPanelView', () => {
       'Also in this post',
       'Photos',
     ]);
+    // Nobody takes a looked-up number for the skater's own.
+    expect(screen.getByText(/^Looked up for that hour/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open photo' })).toBeInTheDocument();
     expect(screen.getByText(/At least one skater was looking forward to it/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Pat Lacasse' })).toHaveAttribute(

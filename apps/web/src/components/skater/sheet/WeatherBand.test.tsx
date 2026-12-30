@@ -1,7 +1,12 @@
-import { emptySheet, type SheetReport, type WindowHour } from '@skating/core';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { WeatherBand } from './WeatherBand';
+import {
+  emptySheet,
+  type ReportConditionsInput,
+  type SheetReport,
+  type WindowHour,
+} from '@skating/core';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { PhoneWeather, WeatherBand } from './WeatherBand';
 
 const TZ = 'America/New_York';
 const local = (h: number) => Date.UTC(2026, 0, 10, h + 5);
@@ -90,5 +95,83 @@ describe('WeatherBand', () => {
       />,
     );
     expect(screen.getByText(/No archived weather/)).toBeInTheDocument();
+  });
+
+  describe('weather the author gave', () => {
+    const withWeather = (conditions: ReportConditionsInput): SheetReport => ({
+      ...report,
+      sheet: { ...report.sheet, scalars: { ...report.sheet.scalars, conditions } },
+    });
+    const mine = withWeather({ airTempC: -2, windSpeedKph: 8, windDir: 'W', source: 'user' });
+    const draw = (r: SheetReport, hours: WindowHour[] | null, dispatch = vi.fn()) => {
+      render(
+        <WeatherBand
+          hours={hours}
+          windowHours={hours ?? []}
+          endMs={local(15)}
+          timeZone={TZ}
+          sun={sun}
+          fractionOf={() => 0}
+          report={r}
+          dispatch={dispatch}
+        />,
+      );
+      return dispatch;
+    };
+
+    it('is the line, in place of the looked-up one, and says so', () => {
+      draw(mine, [hour(15)]);
+      expect(screen.getByText('What you gave')).toBeInTheDocument();
+      expect(screen.getByText('28°F')).toBeInTheDocument();
+      expect(screen.getByText('wind 5 mph W')).toBeInTheDocument();
+      expect(screen.queryByText('While you were out')).toBeNull();
+    });
+
+    it('goes back to the looked-up weather in one press', () => {
+      const dispatch = draw(mine, [hour(15)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Use the looked-up weather' }));
+      expect(dispatch).toHaveBeenCalledWith({
+        type: 'setScalar',
+        key: 'conditions',
+        value: undefined,
+      });
+    });
+
+    it('is still there with no archive to stand beside', () => {
+      draw(mine, null);
+      expect(screen.getByText('What you gave')).toBeInTheDocument();
+      expect(screen.queryByText(/Reading the archive/)).toBeNull();
+    });
+
+    it('is not the looked-up block an edit opened with, and a correction starts from the day as it is', () => {
+      draw(withWeather({ airTempC: 13, windSpeedKph: 24, source: 'openmeteo' }), [hour(15)]);
+      expect(screen.getByText('While you were out')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use the looked-up weather' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /Correct it/ }));
+      // The hour's −7 °C, never the 13 °C the edit opened with.
+      expect(screen.getByLabelText('Air °F')).toHaveValue('19');
+    });
+
+    it('is on a phone’s one line too, archive or none, time or none', () => {
+      const phone = (r: SheetReport, hours: WindowHour[] | null, endMs: number | undefined) => (
+        <PhoneWeather
+          hours={hours}
+          windowHours={hours ?? []}
+          endMs={endMs}
+          timeZone={TZ}
+          sun={sun}
+          report={r}
+          dispatch={() => {}}
+        />
+      );
+      const { rerender, container } = render(phone(report, null, undefined));
+      expect(container).toBeEmptyDOMElement();
+      rerender(phone(report, [], local(15)));
+      expect(screen.getByText(/No archived weather/)).toBeInTheDocument();
+      rerender(phone(report, [hour(15)], local(15)));
+      expect(screen.getByText('While you were out')).toBeInTheDocument();
+      rerender(phone(mine, [], undefined));
+      expect(screen.getByText('What you gave')).toBeInTheDocument();
+    });
   });
 });

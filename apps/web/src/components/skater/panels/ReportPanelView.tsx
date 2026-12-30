@@ -58,6 +58,8 @@ export interface ReportPanelData {
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
+  /** Whose weather that is: looked up, or the skater's. */
+  conditionsSource?: string;
   /** What they found at the launch or the lot, and where they parked; `null` with neither. */
   access: { found: AccessFound[]; notes: string[]; parked?: string | null } | null;
   /** The author's own, with where they got on held back: it's drawn for them, so it says who isn't shown it. */
@@ -218,6 +220,11 @@ export function ReportPanelView({
                 </div>
               ))}
             </dl>
+            {data.conditionsSource !== undefined && (
+              <p data-slot="conditions-source" className="m-0 text-assist text-fg2">
+                {data.conditionsSource}
+              </p>
+            )}
           </CardSection>
         )}
         {(data.access !== null || data.accessKeptBack) && (

@@ -211,6 +211,24 @@ export function formatConditions(conditions: ReportConditions): { label: string;
   return rows;
 }
 
+/** The same rows as the parts of one line: "28°F", "wind 9 mph NW", "overcast". */
+export function conditionsWords(conditions: ReportConditions): string[] {
+  return formatConditions(conditions).map((row) =>
+    row.label === 'Air temp'
+      ? row.value
+      : row.label === 'Wind'
+        ? `wind ${row.value}`
+        : row.value.toLowerCase(),
+  );
+}
+
+/** Whose weather that is, under the rows: nobody should take a looked-up number for the skater's own. */
+export function conditionsSourceLine(source: ConditionSource | undefined): string {
+  return source === 'openmeteo'
+    ? 'Looked up for that hour. The skater didn’t measure it.'
+    : 'Given by the skater.';
+}
+
 /**
  * Skate-end time (the primary sort key everywhere, D28; Phase 05 rename) as a readable local
  * timestamp, e.g. `Jan 5, 2026, 2:30 PM`. `timeZone` is injectable so the format is testable

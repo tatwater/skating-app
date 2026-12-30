@@ -1586,6 +1586,125 @@ describe('reports.update (author-only LWW, D25)', () => {
     expect((await t.run((ctx) => ctx.db.get(reportId)))?.editedAt).toBeGreaterThan(0);
   });
 
+  describe('looked-up weather follows the report’s day', () => {
+    const DAY = 24 * 3_600_000;
+    const HOUR = 3_600_000;
+    const LOOKED_UP = {
+      airTempC: 12.8,
+      windSpeedKph: 24,
+      windDir: 'SE',
+      sky: 'precip' as const,
+      precip: 'rain' as const,
+      source: 'openmeteo' as const,
+    };
+
+    /** The archive as Open-Meteo answers it: every hour of two days, each day its own temperature. */
+    const archive = () =>
+      vi.fn(async () => {
+        const from = Math.floor((SKATE_TIME - 3 * DAY) / HOUR) * 3600;
+        const time = Array.from({ length: 24 * 4 }, (_, i) => from + i * 3600);
+        const same = (n: number) => time.map(() => n);
+        return new Response(
+          JSON.stringify({
+            hourly: {
+              time,
+              temperature_2m: time.map((s) => (s * 1000 < SKATE_TIME - DAY / 2 ? 2 : -8)),
+              wind_speed_10m: same(10),
+              wind_direction_10m: same(270),
+              cloud_cover: same(0),
+              rain: same(0),
+              snowfall: same(0),
+            },
+          }),
+          { status: 200 },
+        );
+      });
+
+    async function posted(t: ReturnType<typeof convexTest>, conditions: object | undefined) {
+      const seeded = await seedReport(t);
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      await t.run((ctx) => ctx.db.patch(seeded.reportId, { conditions } as never));
+      const read = async () => (await t.run((ctx) => ctx.db.get(seeded.reportId)))?.conditions;
+      const lookups = () =>
+        t.run(async (ctx) =>
+          (await ctx.db.system.query('_scheduled_functions').collect()).filter(
+            (f) => f.name.includes('autofillConditions') && f.state.kind === 'pending',
+          ),
+        );
+      return { ...seeded, read, lookups };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: Date.now() });
+      vi.stubGlobal('fetch', archive());
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    test('a report moved to another day drops the old day’s weather and gets the new day’s', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read } = await posted(t, LOOKED_UP);
+      // As the sheet sends it: the block it opened with, untouched.
+      await asAuthor.mutation(api.reports.update, {
+        reportId,
+        skateEndTime: SKATE_TIME - DAY,
+        conditions: LOOKED_UP,
+      });
+      expect(await read()).toBeUndefined();
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      expect(await read()).toMatchObject({ airTempC: 2, windDir: 'W', source: 'openmeteo' });
+    });
+
+    test('an edit that stays in the same hour, or touches something else, looks nothing up', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read, lookups } = await posted(t, LOOKED_UP);
+      await asAuthor.mutation(api.reports.update, {
+        reportId,
+        skateEndTime: SKATE_TIME,
+        notes: 'fixed a typo',
+        conditions: LOOKED_UP,
+      });
+      expect(await read()).toEqual(LOOKED_UP);
+      expect(await lookups()).toEqual([]);
+    });
+
+    test('weather the author gave stays theirs on the new day', async () => {
+      const t = convexTestWithGeo();
+      const mine = { airTempC: -3, source: 'user' as const };
+      const { asAuthor, reportId, read, lookups } = await posted(t, mine);
+      await asAuthor.mutation(api.reports.update, {
+        reportId,
+        skateEndTime: SKATE_TIME - DAY,
+        conditions: mine,
+      });
+      expect(await read()).toEqual(mine);
+      expect(await lookups()).toEqual([]);
+    });
+
+    test('correcting the weather and the day in one edit keeps the correction', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read } = await posted(t, LOOKED_UP);
+      const mine = { airTempC: -3, source: 'user' as const };
+      await asAuthor.mutation(api.reports.update, {
+        reportId,
+        skateEndTime: SKATE_TIME - DAY,
+        conditions: mine,
+      });
+      expect(await read()).toEqual(mine);
+    });
+
+    test('taking your own back asks for the looked-up weather again', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read } = await posted(t, { airTempC: -3, source: 'user' });
+      await asAuthor.mutation(api.reports.update, { reportId, skateEndTime: SKATE_TIME });
+      expect(await read()).toBeUndefined();
+      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+      expect(await read()).toMatchObject({ airTempC: -8, source: 'openmeteo' });
+    });
+  });
+
   describe('conditions provenance survives an unrelated edit', () => {
     /** Post a report, then let the autofill stamp the weather `openmeteo`, as it does in production. */
     async function seedWithObservedWeather(t: ReturnType<typeof convexTest>) {

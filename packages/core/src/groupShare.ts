@@ -25,8 +25,8 @@ import { haversineMeters } from './geometry';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
 import {
+  conditionsWords,
   describeSnow,
-  formatConditions,
   humanizeEnum,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -390,13 +390,7 @@ export function groupShareFacts(
     if (snow !== null) push({ label: 'Snow', value: snow });
   }
   if (words.conditions) {
-    const weather = formatConditions(words.conditions).map((r) =>
-      r.label === 'Air temp'
-        ? r.value
-        : r.label === 'Wind'
-          ? `wind ${r.value}`
-          : r.value.toLowerCase(),
-    );
+    const weather = conditionsWords(words.conditions);
     if (weather.length > 0) push({ label: 'Weather', value: weather.join(', ') });
   }
   if (words.hazardTypes && words.hazardTypes.length > 0) {

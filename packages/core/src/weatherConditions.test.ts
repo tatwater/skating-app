@@ -1,8 +1,10 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   cloudCoverToSky,
   conditionsFromHour,
   precipTypeFrom,
+  weatherHourOf,
   windDirToCompass,
 } from './weatherConditions';
 
@@ -17,6 +19,24 @@ describe('windDirToCompass', () => {
     expect(windDirToCompass(315)).toBe('NW');
     expect(windDirToCompass(-45)).toBe('NW'); // wraps
     expect(windDirToCompass(200)).toBe('S'); // rounds to nearest
+  });
+});
+
+describe('weatherHourOf', () => {
+  const HOUR = 3_600_000;
+
+  it('is the archived hour nearest an instant, the earlier of two as near (as the lookup picks)', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1e6, max: 3e9 }), (seconds) => {
+        const ms = seconds * 1000;
+        const first = Math.floor(ms / HOUR) - 1;
+        let best = first;
+        for (let h = first; h <= first + 3; h++) {
+          if (Math.abs(h * HOUR - ms) < Math.abs(best * HOUR - ms)) best = h;
+        }
+        expect(weatherHourOf(ms)).toBe(best);
+      }),
+    );
   });
 });
 

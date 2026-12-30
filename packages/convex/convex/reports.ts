@@ -43,6 +43,7 @@ import {
   toLocatedChip,
   validateAccident,
   validateReportInput,
+  weatherHourOf,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, type ObjectType, v } from 'convex/values';
@@ -777,6 +778,7 @@ export const update = mutation({
       now,
     );
 
+    const weather = editedWeather(existing, n);
     await ctx.db.patch(args.reportId, {
       point,
       pointPlaced: pointPlaced ? true : undefined,
@@ -803,7 +805,7 @@ export const update = mutation({
       accident:
         n.accident === undefined ? undefined : accidentToStore(n.accident, existing.accident, now),
       snow: n.snow,
-      conditions: mergeEditedConditions(existing.conditions, n.conditions),
+      conditions: weather.conditions,
       notes: n.notes,
       // Last-write-wins like every other content field, not "keep unless sent": the form only ever
       // sends the opt-out (`buildReportInput` omits `showPutIn` when shown), so preserving the stored
@@ -816,6 +818,11 @@ export const update = mutation({
       editedAt: now,
       updatedAt: now,
     });
+    if (weather.lookUp) {
+      await ctx.scheduler.runAfter(0, internal.conditions.autofillConditions, {
+        reportId: args.reportId,
+      });
+    }
     // A spot the edit newly names that no map has is proposed like one posted with the Report —
     // on a lake still on the map, never one removed or merged away since (D202). "Newly" is by place,
     // a name *and* a spot: moving "Long Point" to the other Long Point names a new place (#84).
@@ -962,6 +969,24 @@ function keptAccident(stored: Accident, skateEndTime: number): AccidentInput {
   const whole = { ...rest, at };
   validateAccident(whole, skateEndTime, errors);
   return errors.some((e) => e.field === 'accident.at') ? rest : whole;
+}
+
+/**
+ * An edit's weather, and whether to look it up. Looked-up weather belongs to its hour, so a report moved
+ * to another one loses it at once and is given the new hour's (`conditions.autofillConditions`): in
+ * between, and when nothing can be looked up, it says nothing rather than the wrong day's. What the author
+ * gave is theirs, and stays wherever the report goes. Taking theirs back asks for the looked-up one again.
+ */
+function editedWeather(
+  existing: Pick<Doc<'reports'>, 'conditions' | 'skateEndTime'>,
+  next: { conditions?: Doc<'reports'>['conditions']; skateEndTime: number },
+): { conditions: Doc<'reports'>['conditions']; lookUp: boolean } {
+  const conditions = mergeEditedConditions(existing.conditions, next.conditions);
+  const moved = weatherHourOf(next.skateEndTime) !== weatherHourOf(existing.skateEndTime);
+  if (conditions === undefined)
+    return { conditions, lookUp: moved || existing.conditions?.source === 'user' };
+  if (moved && conditions.source === 'openmeteo') return { conditions: undefined, lookUp: true };
+  return { conditions, lookUp: false };
 }
 
 /**
