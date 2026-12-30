@@ -1,18 +1,15 @@
 import {
-  type ChipField,
   type DraftPhoto,
   type FileTrack,
   type Mint,
   type PostSheet,
   type ReportSheetState,
-  type SheetFieldKey,
   type SheetReport,
   updateReport,
-  type Where,
   withoutTrackPlacement,
 } from '@skating/core';
-import { withSpot } from '@/lib/accidentSpot';
-import { lakeIsTracks, unplaced } from './sheetModel';
+import { withoutLake } from './offItsLake';
+import { lakeIsTracks } from './sheetModel';
 
 /**
  * **Taking a file's track off its Report** (*Remove track*): the wrong file on a Post's only Report
@@ -66,74 +63,4 @@ function withoutTrackTimes(
       : {}),
     ...(startMs !== undefined && skateStartTime === startMs ? { scalars, touchedScalars } : {}),
   };
-}
-
-const LOCATED: ReadonlySet<SheetFieldKey> = new Set(['sightings', 'iceTypes', 'surfaceTags']);
-
-/**
- * The Report with no lake, and nothing on it that was a place or an answer of the last one's. Its key
- * is new: a hazard drawn from it is on the last lake's map under the old one, and stays there.
- */
-function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
-  const {
-    bodyName: _name,
-    coord: _coord,
-    savedHazardRefs: _refs,
-    sentPins: _pins,
-    sentPinIds: _pinIds,
-    ...rest
-  } = withSpot(report, undefined);
-  const { waterBodyId: _id, ...sheet } = report.sheet;
-  const {
-    point: _point,
-    putInId: _putIn,
-    parkingAreaId: _lot,
-    accessNote: _note,
-    sameAs: _same,
-    ...scalars
-  } = sheet.scalars;
-  const fields = Object.fromEntries(
-    Object.entries(sheet.fields).map(([key, field]) => [
-      key,
-      key === 'accessConditions'
-        ? { ...field, chips: [], touched: false }
-        : withoutPlaces(key as SheetFieldKey, field as ChipField<unknown>),
-    ]),
-  ) as unknown as ReportSheetState['fields'];
-  const typed = Object.entries(sheet.typedThickness ?? {}).map(([key, { where: _, ...t }]) => [
-    key,
-    t,
-  ]);
-  return {
-    ...rest,
-    idempotencyKey,
-    bundleCandidateIds: [],
-    unbundledHazardIds: [],
-    photos: unplaced(report.photos),
-    sheet: {
-      ...sheet,
-      fields,
-      scalars: { ...scalars, hazardIds: [], passedVerdicts: {} },
-      ...(typed.length > 0 ? { typedThickness: Object.fromEntries(typed) } : {}),
-    },
-  };
-}
-
-/**
- * The field's answers without where they were, one chip to a type: *black ice*, said of two places, is
- * one answer once neither is a place here. Other skaters' suggestions were about the lake too.
- */
-function withoutPlaces(key: SheetFieldKey, field: ChipField<unknown>): ChipField<unknown> {
-  const seen = new Set<string>();
-  const chips = field.chips.flatMap((chip) => {
-    if (chip.tier === 'ghost' && chip.source === 'peer') return [];
-    if (key !== 'thickness' && !LOCATED.has(key)) return [chip];
-    const { where: _where, ...value } = chip.value as { type?: string; where?: Where };
-    if (chip.tier !== 'ghost' && value.type !== undefined) {
-      if (seen.has(value.type)) return [];
-      seen.add(value.type);
-    }
-    return [{ ...chip, value }];
-  });
-  return { ...field, chips };
 }

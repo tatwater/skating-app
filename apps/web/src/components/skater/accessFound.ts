@@ -19,6 +19,21 @@ export function parkedLine(view: Pick<ReportAccess, 'parkedAt'>): string | null 
   return `Parked at ${view.parkedAt.name ?? 'one of the lake’s lots'}`;
 }
 
+/** The launch they got on at, by its name. */
+export function gotOnLine(view: Pick<ReportAccess, 'gotOnAt'>): string | null {
+  if (view.gotOnAt === undefined) return null;
+  return `Got on at ${view.gotOnAt.name ?? 'one of the lake’s launches'}`;
+}
+
+/** Said to staff when the skater keeps this off their report. The author has their own words for it (`ACCESS_KEPT_BACK`). */
+export function hiddenAccessLine(
+  view: Pick<ReportAccess, 'hidden'>,
+  isOwn: boolean,
+): string | null {
+  if (view.hidden !== true || isOwn) return null;
+  return 'The skater keeps this off their report. Only staff see it.';
+}
+
 /** A report's conditions in words, by place (`accessAlerts.forReport`). */
 export function accessFound(view: Pick<ReportAccess, 'places'>): AccessFound[] {
   return view.places.map(({ name, reasons }) => ({

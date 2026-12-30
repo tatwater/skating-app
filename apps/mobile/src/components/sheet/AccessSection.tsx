@@ -1,11 +1,13 @@
 import {
   ACCESS_CONDITION_REASONS,
+  ACCESS_LINE_MAX_CHARS,
   ACCESS_REASON_LABELS,
   type AccessConditionReason,
   type LatLng,
   PUT_IN_OFF_SHORE_WORDS,
   putInOnShore,
   putInsByDistance,
+  roomLeft,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
   sectionSummary,
@@ -121,6 +123,7 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
   };
 
   const conditions = selectedValues(sheet, 'accessConditions');
+  const room = roomLeft(sheet.scalars.accessNote, ACCESS_LINE_MAX_CHARS);
   const target = putInId !== undefined || parkingAreaId !== undefined;
   const chosenName =
     putInId !== undefined
@@ -232,8 +235,8 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           // as provenance); an edit has no such step, so offering them here would take a plank the
           // author tapped and quietly file nothing. The alerts already filed stand on their own.
           <SheetHint>
-            Conditions at the launch are filed when a report posts; this edit leaves what was filed
-            as it is.
+            Conditions at the launch are filed when a report posts. They move with the report’s day,
+            and the rest stays as it is.
           </SheetHint>
         ) : target ? (
           <>
@@ -268,9 +271,9 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
                 onChangeText={(text) =>
                   dispatch({ type: 'setScalar', key: 'accessNote', value: text })
                 }
-                maxLength={160}
               />
             ) : null}
+            {conditions.length > 0 && room !== null ? <SheetHint>{room.words}</SheetHint> : null}
           </>
         ) : (
           <SheetHint>Pick your put-in or lot to say what you found there.</SheetHint>

@@ -183,6 +183,12 @@ describe('a reading being typed', () => {
       valueCm: cm(3),
     });
     expect(readingFromDraft({ ...empty, method: 'poke', value: '3' }).method).toBe('estimated');
+    // Somebody else's stays theirs, with a figure or without.
+    expect(readingFromDraft({ ...empty, method: 'told', value: '3' }).method).toBe('told');
+    expect(readingFromDraft({ ...empty, method: 'told', mode: 'spot', held: false })).toEqual({
+      method: 'told',
+      supportable: false,
+    });
   });
 
   it('may be only held or didn’t hold, in any mode, and is one the server takes', () => {

@@ -1,7 +1,8 @@
 import type { api } from '@skating/convex/api';
-import { hazardTypeLabel } from '@skating/core';
+import { hazardTypeLabel, type LatLng, seasonOf } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
+import type { AccidentStorySpot } from '../accident/AccidentStory';
 import { hazardWhen } from './panelTime';
 
 /** One of a report's hazards, as the server lists it. */
@@ -14,6 +15,31 @@ export interface ReportHazardLine {
   label: string;
   /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today". */
   detail: string;
+}
+
+/** Where someone went through, of a report's hazards (D542). */
+export interface ReportSpot {
+  /** What *What happened* says of it. */
+  story: AccidentStorySpot;
+  coord: LatLng;
+  /** The lake's map draws it now, so it can be the one picked out there. One that has gone can't: with
+   *  nothing to pick out, every other hazard would step back for it. */
+  drawn: boolean;
+}
+
+/** The spot a report gave for the accident, or `null`: which says nothing of where it was. */
+export function accidentSpotOf(
+  hazards: readonly ReportHazard[] | undefined,
+  now: number,
+): ReportSpot | null {
+  const spot = hazards?.find((h) => h.wentThrough !== undefined);
+  if (spot?.wentThrough === undefined) return null;
+  const { placeLine, coord } = spot.wentThrough;
+  return {
+    story: { hazardId: spot.id, ...(placeLine !== undefined ? { place: placeLine } : {}) },
+    coord,
+    drawn: !spot.retired && !spot.expired && seasonOf(spot.firstReportedAt) === seasonOf(now),
+  };
 }
 
 /**

@@ -15,6 +15,7 @@
  */
 
 import { possessive } from './profile';
+import { gearWords, THIN_ICE_GEAR_ROW, type ThinIceGear } from './thinIce';
 import type { HazardType } from './types';
 import { dayKeyIn, yearIfOld } from './zonedTime';
 
@@ -462,8 +463,15 @@ export interface AccidentRow {
   note?: string;
 }
 
-/** What the author said, on a report and in the email, with no blank for what they didn't. Never how anyone is. */
-export function accidentRows(accident: Omit<Accident, 'outcome' | 'outcomeShown'>): AccidentRow[] {
+/**
+ * What the author said, on a report and in the email, with no blank for what they didn't. Never how anyone is.
+ * `gear` is the report's own (`thinIceContext`), and only the report's page passes it: the email says what it
+ * always has.
+ */
+export function accidentRows(
+  accident: Omit<Accident, 'outcome' | 'outcomeShown'>,
+  gear?: readonly ThinIceGear[],
+): AccidentRow[] {
   const sentence = (words: string[]) => {
     const line = words.join(', ');
     return line.charAt(0).toUpperCase() + line.slice(1);
@@ -484,19 +492,26 @@ export function accidentRows(accident: Omit<Accident, 'outcome' | 'outcomeShown'
       (accident.whyWeak ?? []).map((r) => ACCIDENT_REASON_WORDS[r]),
       accident.whyNote,
     ),
+    ...row(
+      THIN_ICE_GEAR_ROW,
+      [gearWords(gear)].filter((words) => words !== null),
+    ),
     ...row('Getting out', exitWords(accident.gotOut ?? []), accident.gotOutNote),
     ...row('Who helped', [], accident.rescue?.text),
   ];
 }
 
 /** The section as the report itself shows it: {@link accidentRows}, after how everyone is where that's shown. */
-export function accidentStoryRows(accident: Accident): AccidentRow[] {
+export function accidentStoryRows(
+  accident: Accident,
+  gear?: readonly ThinIceGear[],
+): AccidentRow[] {
   const { outcome } = accidentForReaders(accident);
   return [
     ...(outcome !== undefined
       ? [{ label: ACCIDENT_OUTCOME_ROW, value: ACCIDENT_OUTCOME_WORDS[outcome] }]
       : []),
-    ...accidentRows(accident),
+    ...accidentRows(accident, gear),
   ];
 }
 

@@ -57,6 +57,10 @@ export const ACCIDENT: Accident = {
   gotOutNote: 'Ice claws got them half out, then we threw a rope from about 20 feet back.',
 };
 
+/** What they had with them, and where it was. */
+export const ACCIDENT_GEAR = ['ice_claws', 'throw_rope'] as const;
+export const ACCIDENT_SPOT = { hazardId: 'h-accident', place: 'Off the landing, by Example Brook' };
+
 export const RESCUE = {
   text: 'Example Fire Department came out and warmed everyone up. Thank you.',
   updatedAt: BOARD_NOW - 3 * HOUR,
@@ -116,6 +120,8 @@ export const REPORT_ACCIDENT: ReportPanelData = {
     authorName: 'Pat Example',
     timeZone: ZONE,
     now: BOARD_NOW,
+    gear: ACCIDENT_GEAR,
+    spot: ACCIDENT_SPOT,
   }),
   // Everything else is the report it always was: its words, readings, weather and photos (REPORT_PAT).
   postBody:

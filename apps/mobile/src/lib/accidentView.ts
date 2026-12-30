@@ -13,12 +13,14 @@ import {
   accidentWhen,
   firstName,
   rescueAddedLine,
+  type ThinIceContext,
 } from '@skating/core';
 
 /** A report as it carries the section; one from before there was one carries nothing. */
 interface MaybeAccident {
   skateEndTime: number;
   accident?: Accident;
+  thinIceContext?: ThinIceContext;
 }
 
 export interface AccidentStory {
@@ -54,7 +56,7 @@ export function accidentStory(
   return {
     lead: `${lead.charAt(0).toUpperCase()}${lead.slice(1)}`,
     when: `${when.charAt(0).toUpperCase()}${when.slice(1)}`,
-    rows: accidentStoryRows(accident),
+    rows: accidentStoryRows(accident, report.thinIceContext?.gear),
     ...(accident.rescue !== undefined
       ? { rescueLine: rescueAddedLine(accident.rescue.updatedAt, args.timeZone, args.now) }
       : {}),

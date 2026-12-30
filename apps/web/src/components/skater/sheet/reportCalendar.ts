@@ -15,6 +15,7 @@
 
 import {
   type EndTimeChip,
+  type EndTimeRow,
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
   freshnessRefusal,
@@ -29,12 +30,17 @@ import {
  * only under a finger — nobody brings their laptop to the lake, so on a desk "now" is not when
  * anyone got off — and at most `WHEN_CHIP_COUNT`, so the row never wraps. One list for the chip
  * row and the ruler's tappable ticks, so the two never disagree about what the ladder is.
+ *
+ * In the evening they are times across the day, all three of them (`overTheDay`), after the pinned minute
+ * where there is one: "now" is seldom the answer by then, and mustn't take the morning's place.
  */
 export function offeredEndChips(
-  chips: readonly EndTimeChip[],
+  { chips, overTheDay }: Pick<EndTimeRow, 'chips' | 'overTheDay'>,
   coarsePointer: boolean,
 ): EndTimeChip[] {
-  return chips.filter((c) => coarsePointer || !c.pinned).slice(0, WHEN_CHIP_COUNT);
+  const pinned = chips.filter((c) => c.pinned && coarsePointer);
+  if (overTheDay !== undefined) return [...pinned, ...overTheDay];
+  return [...pinned, ...chips.filter((c) => !c.pinned)].slice(0, WHEN_CHIP_COUNT);
 }
 
 export interface CalendarDay {

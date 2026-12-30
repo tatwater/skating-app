@@ -163,6 +163,8 @@ describe('hasMeasuredThickness', () => {
       false,
     );
     expect(hasMeasuredThickness({ iceThickness: { readings: [] } })).toBe(false);
+    // Somebody else's number is not this skater's measuring.
+    expect(hasMeasuredThickness({ iceThickness: { readings: [{ method: 'told' }] } })).toBe(false);
     expect(hasMeasuredThickness({})).toBe(false);
   });
 });

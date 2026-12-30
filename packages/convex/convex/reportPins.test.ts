@@ -559,9 +559,13 @@ describe('the spot where someone went through', () => {
         hazards: [marked],
       });
       const sends = async () => ({
-        // All but the one that takes the notice down again, which follows the time and tells nobody.
+        // All but the ones that follow the time and tell nobody: the notice taken down again, and the
+        // weather looked up for the new hour.
         jobs: (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect()))
-          .filter((job) => job.name !== 'accidents:endNotice')
+          .filter(
+            (job) =>
+              job.name !== 'accidents:endNotice' && job.name !== 'conditions:autofillConditions',
+          )
           .map((job) => [job.name, job.scheduledTime]),
         rows: await rowsOf(t),
         bell: await t.run((ctx) => ctx.db.query('notifications').collect()),

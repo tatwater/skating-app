@@ -18,6 +18,9 @@ import {
   reportEndMs,
   type SheetReport,
   sheetReducer,
+  THIN_ICE_GEAR,
+  THIN_ICE_GEAR_LABELS,
+  THIN_ICE_QUESTIONS,
 } from '@skating/core';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -31,7 +34,13 @@ import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { addAccident } from '@/lib/sheetDoors';
 import { cn } from '@/lib/utils';
 import { AnswerRow } from './AnswerRow';
-import { accidentInstant, movedWithEnd, patchAccident, togglePick } from './accidentModel';
+import {
+  accidentInstant,
+  movedWithEnd,
+  patchAccident,
+  patchThinIceContext,
+  togglePick,
+} from './accidentModel';
 import { bringTo } from './firstGap';
 import { SheetChip } from './SheetChip';
 import { SheetHint, StatusSquare, SubLabel } from './SheetPanel';
@@ -145,6 +154,8 @@ function AccidentSection({
   const who = useRef<HTMLDivElement>(null);
   const set = (patch: Parameters<typeof patchAccident>[1]) =>
     dispatch({ type: 'setScalar', key: 'accident', value: patchAccident(accident, patch) });
+
+  const outThere = report.sheet.scalars.thinIceContext;
 
   // To the section they just added, and to what a refused *Post* needs.
   useEffect(() => {
@@ -263,6 +274,21 @@ function AccidentSection({
             onChange={(whyNote) => set({ whyNote })}
           />
         </div>
+
+        {/* What the next person learns most from, and the same answer *Thickness* asks for under 2″. */}
+        <AnswerRow
+          question={THIN_ICE_QUESTIONS.gear}
+          options={THIN_ICE_GEAR}
+          labels={THIN_ICE_GEAR_LABELS}
+          chosen={(g) => outThere?.gear?.includes(g) === true}
+          onPick={(g) =>
+            dispatch({
+              type: 'setScalar',
+              key: 'thinIceContext',
+              value: patchThinIceContext(outThere, { gear: togglePick(outThere?.gear, g) }),
+            })
+          }
+        />
 
         <div className="flex flex-col gap-(--space-2)">
           <AnswerRow

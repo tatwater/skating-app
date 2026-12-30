@@ -1003,6 +1003,12 @@ export function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Do
   return hazard !== null && hazard.moderationStatus === 'visible';
 }
 
+/** The middle of what was drawn. */
+const centerOf = ({ bbox }: Pick<Doc<'hazards'>, 'bbox'>) => ({
+  lat: (bbox.minLat + bbox.maxLat) / 2,
+  lng: (bbox.minLng + bbox.maxLng) / 2,
+});
+
 /**
  * The place line, from data that already exists: the bay stamp and the live landmarks. The footprint's
  * box center stands for the pin: for a line or an area it is the middle of what was drawn, which is what
@@ -1012,11 +1018,7 @@ function placeLineOf(
   hazard: Doc<'hazards'>,
   landmarks: Awaited<ReturnType<typeof liveLandmarksForBody>>,
 ): string | undefined {
-  const center = {
-    lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
-    lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
-  };
-  const landmark = nearestLandmarkWithin(center, landmarks);
+  const landmark = nearestLandmarkWithin(centerOf(hazard), landmarks);
   return hazardPlaceLine({
     ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
     ...(landmark ? { landmarkName: landmark.name } : {}),
@@ -1112,6 +1114,11 @@ export interface ReportHazard {
    * say. Never the spot where someone went through: that goes with the report's section.
    */
   mayTakeBack: boolean;
+  /**
+   * This is where the report says someone went through (D542): the author's own spot, in words and as a
+   * point, wherever the pin that draws it now sits.
+   */
+  wentThrough?: { placeLine?: string; coord: { lat: number; lng: number } };
 }
 
 /** `pins` as a list for a reader: what each is now, once each, and none a moderator or its author took down. */
@@ -1134,14 +1141,26 @@ async function reportHazards(
   for (const pin of order) {
     if (!isUserVisibleHazard(pin)) continue;
     const live = await resolveHazardSurvivor(ctx, pin._id);
-    if (!isUserVisibleHazard(live) || listed.has(live._id)) continue;
+    if (!isUserVisibleHazard(live)) continue;
+    const marked = its(pin) && pin.wentThroughAt !== undefined;
+    const already = listed.get(live._id);
+    if (already !== undefined && !(marked && already.wentThrough === undefined)) continue;
     let near = landmarks.get(live.waterBodyId);
     if (near === undefined) {
       near = await liveLandmarksForBody(ctx, live.waterBodyId);
       landmarks.set(live.waterBodyId, near);
     }
+    const spotLine = marked ? placeLineOf(pin, near) : undefined;
+    const wentThrough = marked
+      ? { ...(spotLine !== undefined ? { placeLine: spotLine } : {}), coord: centerOf(pin) }
+      : undefined;
+    if (already !== undefined) {
+      if (wentThrough !== undefined) already.wentThrough = wentThrough;
+      continue;
+    }
     const placeLine = placeLineOf(live, near);
     listed.set(live._id, {
+      ...(wentThrough !== undefined ? { wentThrough } : {}),
       id: live._id,
       type: live.type,
       ...(placeLine !== undefined ? { placeLine } : {}),

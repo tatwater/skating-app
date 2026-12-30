@@ -29,7 +29,7 @@
  * its own is still on the map; the report simply doesn't claim it.
  */
 
-import { type AccessAlertTarget, isAccessCondition } from './accessAlert';
+import { type AccessAlertTarget, accessConditionTarget, isAccessCondition } from './accessAlert';
 import type { LatLng } from './geometry';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
@@ -541,25 +541,26 @@ export interface AccessConditionFiling {
   observedAt?: number;
 }
 
-const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);
-
 export function accessConditionFilings(sheet: ReportSheetState): AccessConditionFiling[] {
   const { putInId, parkingAreaId } = sheet.scalars;
-  if (putInId === undefined && parkingAreaId === undefined) return [];
   const note = sheet.scalars.accessNote?.trim() || undefined;
   const [end] = selectedValues(sheet, 'endTime');
   return selectedValues(sheet, 'accessConditions')
     .filter((reason) => isAccessCondition(reason))
-    .map((reason) => {
-      const toLot =
-        parkingAreaId !== undefined && (putInId === undefined || LOT_SHAPED_REASONS.has(reason));
-      return {
-        targetType: toLot ? ('parking_area' as const) : ('put_in' as const),
-        ...(toLot ? { parkingAreaId: parkingAreaId as string } : { putInId: putInId as string }),
-        reason,
-        ...(note !== undefined ? { note } : {}),
-        ...(end !== undefined ? { observedAt: end.ms } : {}),
-      };
+    .flatMap((reason) => {
+      const target = accessConditionTarget(reason, {
+        ...(putInId !== undefined ? { putInId } : {}),
+        ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
+      });
+      if (target === null) return [];
+      return [
+        {
+          ...target,
+          reason,
+          ...(note !== undefined ? { note } : {}),
+          ...(end !== undefined ? { observedAt: end.ms } : {}),
+        },
+      ];
     });
 }
 

@@ -332,7 +332,11 @@ describe('a coord lookup over the geo index', () => {
           .byId,
       ),
     );
-    expect(warn.mock.calls.some(([m]) => String(m).includes('stopped early'))).toBe(true);
+    const said = warn.mock.calls.map(([m]) => String(m)).filter((m) => m.includes('stopped early'));
+    expect(said).toHaveLength(1);
+    // Never the point, which may be where somebody is standing.
+    expect(said[0]).not.toContain(String(ORIGIN.lat));
+    expect(said[0]).not.toMatch(/-?\d+\.\d/);
     warn.mockRestore();
   }, 60_000);
 

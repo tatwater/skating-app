@@ -43,6 +43,7 @@ import {
   toLocatedChip,
   validateAccident,
   validateReportInput,
+  weatherHourOf,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, type ObjectType, v } from 'convex/values';
@@ -67,6 +68,7 @@ import {
 import { followAnswers } from './lib/hazardVotes';
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
+import { tryTakeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
 import { lotOfBody } from './lib/lots';
 import {
@@ -77,6 +79,7 @@ import {
 } from './lib/photoAccess';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
+import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
@@ -660,6 +663,8 @@ export const update = mutation({
     post: v.optional(postWordsArgs),
     /** The author's own pins to add to it, dropped while editing (D503). Absent leaves its pins alone. */
     attachHazardIds: v.optional(v.array(v.id('hazards'))),
+    /** What they found at the launch and lot, all of it. Absent leaves what was filed alone (D538). */
+    access: v.optional(reportAccessArgs),
   },
   handler: async (ctx, args) => {
     const profile = await requireContributor(ctx);
@@ -777,6 +782,7 @@ export const update = mutation({
       now,
     );
 
+    const weather = editedWeather(existing, n);
     await ctx.db.patch(args.reportId, {
       point,
       pointPlaced: pointPlaced ? true : undefined,
@@ -803,7 +809,7 @@ export const update = mutation({
       accident:
         n.accident === undefined ? undefined : accidentToStore(n.accident, existing.accident, now),
       snow: n.snow,
-      conditions: mergeEditedConditions(existing.conditions, n.conditions),
+      conditions: weather.conditions,
       notes: n.notes,
       // Last-write-wins like every other content field, not "keep unless sent": the form only ever
       // sends the opt-out (`buildReportInput` omits `showPutIn` when shown), so preserving the stored
@@ -816,6 +822,13 @@ export const update = mutation({
       editedAt: now,
       updatedAt: now,
     });
+    // Counted with the weather they look up themselves. Past a day's worth the edit is still saved, and
+    // the report says nothing of the weather, as when it can't be looked up.
+    if (weather.lookUp && (await tryTakeLimit(ctx, profile, 'weatherMiss')) === null) {
+      await ctx.scheduler.runAfter(0, internal.conditions.autofillConditions, {
+        reportId: args.reportId,
+      });
+    }
     // A spot the edit newly names that no map has is proposed like one posted with the Report —
     // on a lake still on the map, never one removed or merged away since (D202). "Newly" is by place,
     // a name *and* a spot: moving "Long Point" to the other Long Point names a new place (#84).
@@ -895,9 +908,13 @@ export const update = mutation({
 
     // The pins it made say when it says, and the mark goes with the section (D503).
     const edited = await ctx.db.get(args.reportId);
-    if (edited) await followReport(ctx, edited, existing, now);
-    // So do its answers about hazards that aren't its own.
-    if (edited) await followAnswers(ctx, edited, existing, now);
+    if (edited) {
+      await followReport(ctx, edited, existing, now);
+      // So do its answers about hazards that aren't its own.
+      await followAnswers(ctx, edited, existing, now);
+      // And what it found at the launch, by the same day, on the launch and lot it names now.
+      await followReportAccess(ctx, profile, edited, existing, args.access, now);
+    }
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {
@@ -963,6 +980,30 @@ function keptAccident(stored: Accident, skateEndTime: number): AccidentInput {
   const whole = { ...rest, at };
   validateAccident(whole, skateEndTime, errors);
   return errors.some((e) => e.field === 'accident.at') ? rest : whole;
+}
+
+/**
+ * An edit's weather, and whether to look it up. Looked-up weather belongs to its hour, so a report moved
+ * to another one loses it at once and is given the new hour's (`conditions.autofillConditions`): in
+ * between, and when nothing can be looked up, it says nothing rather than the wrong day's. What the author
+ * gave is theirs, and stays wherever the report goes. Taking theirs back asks for the looked-up one again.
+ *
+ * An edit that sends none has none of its author's: the sheet opened before the lookup landed, or they
+ * went back to the looked-up weather. That never takes off what was looked up for this very hour.
+ */
+function editedWeather(
+  existing: Pick<Doc<'reports'>, 'conditions' | 'skateEndTime'>,
+  next: { conditions?: Doc<'reports'>['conditions']; skateEndTime: number },
+): { conditions: Doc<'reports'>['conditions']; lookUp: boolean } {
+  const conditions = mergeEditedConditions(existing.conditions, next.conditions);
+  const moved = weatherHourOf(next.skateEndTime) !== weatherHourOf(existing.skateEndTime);
+  if (conditions === undefined) {
+    const lookedUp = existing.conditions?.source === 'openmeteo';
+    if (lookedUp && !moved) return { conditions: existing.conditions, lookUp: false };
+    return { conditions, lookUp: moved || existing.conditions !== undefined };
+  }
+  if (moved && conditions.source === 'openmeteo') return { conditions: undefined, lookUp: true };
+  return { conditions, lookUp: false };
 }
 
 /**

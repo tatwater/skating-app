@@ -17,8 +17,10 @@
  */
 
 import type { MultiPolygon, Polygon } from 'geojson';
+import { type AccessConditionReason, isAccessCondition } from './accessAlert';
 import {
   type AccessPhotoTarget,
+  accessConditionFilings,
   createPostDraft,
   createReportDraft,
   type DraftPhoto,
@@ -50,6 +52,7 @@ import {
   type ReportSheetState,
   reviveSheetState,
   SHEET_SECTIONS,
+  type SheetSection,
   type SheetSeed,
   sectionFilled,
   selectedValues,
@@ -66,6 +69,7 @@ import {
   placeOnReportLake,
   takenOffTheMap,
 } from './trackPlacement';
+import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
 
 /** One Report on the sheet: its chips (core) and what rides beside them on this device. */
 export interface SheetReport {
@@ -131,7 +135,41 @@ export type SheetMode =
       postId?: string;
       /** What the Report held when opened: a list or note past a cap may stay, not grow (B07). */
       held?: CapsHeld;
+      /**
+       * What the Report said of its launch and lot when opened, as `filedAccess` says it. *Save changes*
+       * sends what it says now only when that is something else. Absent when it couldn't be read, or on an
+       * edit kept from before it was: then what was filed is left alone, and the sheet says so.
+       */
+      access?: string;
     };
+
+/**
+ * What a Report's sheet says was found getting on, as one string to compare: each condition, what it is
+ * about, and the line.
+ */
+export function filedAccess(sheet: ReportSheetState): string {
+  return JSON.stringify(
+    accessConditionFilings(sheet)
+      .map(({ observedAt: _when, ...filing }) => filing)
+      .sort((a, b) => (a.reason < b.reason ? -1 : 1)),
+  );
+}
+
+/** What an edit found getting on, when it isn't what the Report said already; else `undefined`. */
+export function editedAccess(
+  post: PostSheet,
+): { conditions: AccessConditionReason[]; note?: string } | undefined {
+  const [report] = post.reports;
+  if (post.mode.kind !== 'edit' || post.mode.access === undefined || report === undefined)
+    return undefined;
+  if (filedAccess(report.sheet) === post.mode.access) return undefined;
+  const filings = accessConditionFilings(report.sheet);
+  const note = filings[0]?.note;
+  return {
+    conditions: filings.map(({ reason }) => reason).filter(isAccessCondition),
+    ...(note !== undefined ? { note } : {}),
+  };
+}
 
 /** Which door opened the sheet — only the layout reads it (the tab focuses the prose). */
 /** `share`: photos shared to Gli from another app (A10-8 §8.7). */
@@ -330,6 +368,7 @@ export function postSheetForEdit(
       reportId: report.reportId,
       ...(post ? { postId: post.postId } : {}),
       held: capsHeldBy(report),
+      ...(report.access !== undefined ? { access: filedAccess(sheet) } : {}),
     },
     door: 'edit',
     openedAtMs,
@@ -492,7 +531,12 @@ export interface ReportRefusal {
   gaps: MinimumSetTerm[];
   /** The sentence, in the server's words. */
   message: string;
+  /** Where the thing to put right is, when nothing is missing. */
+  section?: SheetSection;
 }
+
+/** What *Post* says while the line for the next skater is past its limit. */
+export const ACCESS_LINE_TOO_LONG = `The line for the next skater is too long. Shorten it to ${ACCESS_LINE_MAX_CHARS} characters, under Access.`;
 
 /**
  * Why this sheet cannot post yet, per Report: the validator's errors in plain words, then the create-only rules
@@ -537,6 +581,17 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
         message: reportErrorWords(validation.errors),
+      });
+      continue;
+    }
+    const [filing] = accessConditionFilings(r.sheet);
+    if (filing?.note !== undefined && filing.note.length > ACCESS_LINE_MAX_CHARS) {
+      out.push({
+        reportId: r.id,
+        bodyName,
+        gaps: [],
+        section: 'access',
+        message: ACCESS_LINE_TOO_LONG,
       });
       continue;
     }

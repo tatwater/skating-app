@@ -9,6 +9,7 @@ import {
   hasExtracted,
   hazardAnswers,
   nextPlaceKey,
+  ownConditions,
   type PassedVerdict,
   type ReportSheetState,
   reviveSheetState,
@@ -33,6 +34,19 @@ function run(actions: SheetAction[], start = emptySheet(OPENED, 'wb1')): ReportS
 }
 
 const evidence = { start: 0, end: 5, text: 'black' };
+
+describe('ownConditions', () => {
+  const given = (conditions: unknown) =>
+    ownConditions(run([{ type: 'setScalar', key: 'conditions', value: conditions }]));
+
+  it('is what the author gave, and never a looked-up block or a blank one', () => {
+    expect(ownConditions(run([]))).toBeUndefined();
+    expect(given({ airTempC: -5, source: 'openmeteo' })).toBeUndefined();
+    expect(given({ source: 'user' })).toBeUndefined();
+    expect(given({ airTempC: -5, source: 'user' })).toEqual({ airTempC: -5, source: 'user' });
+    expect(given({ sky: 'clear' })).toEqual({ sky: 'clear' });
+  });
+});
 
 describe('emptySheet', () => {
   it('has every field, observedFrom defaulted to on the ice, and no section collapsed', () => {

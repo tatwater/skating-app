@@ -138,6 +138,7 @@ import {
 } from './GpxImport';
 import { HazardSheetFrame } from './HazardSheetFrame';
 import { useInstrumentHeld } from './instrumentLease';
+import { MovedNotes } from './MovedNotes';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
@@ -871,6 +872,13 @@ describe('a GPX file answered after the author has moved on', () => {
       { activityId: 'act_1', sheet: { waterBodyId: 'crystal' } },
     ]);
     expect(reportsNow()[0]?.activityId).toBeUndefined();
+    // Said on the draft too, once they're back on it, and undone from there.
+    render(<MovedNotes post={getSheet() as PostSheet} activeId={id} onActivate={vi.fn()} />);
+    expect(screen.getByText(OWN)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Put it on report/ }));
+    expect(reportsNow()).toMatchObject([
+      { id, activityId: 'act_1', bodyName: 'Crystal Lake', sheet: { waterBodyId: 'crystal' } },
+    ]);
   });
 
   it('says it wasn’t saved when the browser won’t store it under an edit', async () => {
@@ -2094,9 +2102,9 @@ describe('PhotoSorter', () => {
       ['now'],
     ]);
     expect(h.convexQuery).not.toHaveBeenCalled();
-    // One visit's photos: no line.
+    // Another Post has none of it, and one visit's photos have no line.
     act(() => setSheet(lakeSheet()));
-    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('status')).toBeNull();
     act(() => addSheetPhotos([photo('one', NOW)], { mascoma: POLY }));
     expect(screen.queryByRole('status')).toBeNull();
   });

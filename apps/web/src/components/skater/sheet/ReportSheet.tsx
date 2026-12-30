@@ -101,6 +101,7 @@ import {
   refusalMessage,
   removeLake,
   savedState,
+  sectionsToOpen,
   setReportBody,
   stillRefused,
   withoutNoLake,
@@ -235,8 +236,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
-  // Taking the lake off the only Report goes back to *Quick start*: a change, and asked as one. Kept
-  // as it was asked, so the words hold still while the question closes.
+  // Taking the lake off the only Report goes back to *Quick start* with the answers: a change, and asked
+  // as one. Kept as it was asked, so the words hold still while the question closes.
   const [changing, setChanging] = useState(false);
   const [removalSays, setRemovalSays] = useState('');
   const askRemove = (report: SheetReport) => {
@@ -451,7 +452,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
       for (const r of post.reports) {
-        const gaps = gapsFor(found, r.id);
+        const gaps = sectionsToOpen(found, r.id);
         updateSheet((p) =>
           updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
         );
@@ -552,14 +553,14 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
   /**
-   * *Change lake*, on the one lake. A report nobody has touched, with no skate on it, has no answers to
+   * *Change lake*, on the one lake. A report nobody has touched, with no skate on it, has nothing to
    * lose (it was opened from the lake's page), so it goes straight to *Quick start*, and is still untouched there.
    */
   const changeLake = (report: SheetReport) => {
     if (post.dirty || report.activityId !== undefined || reportPinsOut(report, attempt))
       return askRemove(report);
     updateSheet((p) => ({
-      ...removeLake(p, report.id, Date.now(), () => crypto.randomUUID()),
+      ...removeLake(p, report.id, () => crypto.randomUUID()),
       dirty: false,
     }));
     // The button pressed is gone with the strip: on to the search, which is what comes next.
@@ -639,7 +640,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           >
             <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
               <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
-              <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
+              <div inert={posting || sent} className="empty:hidden">
+                <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
+              </div>
               <div
                 inert={posting || sent}
                 className={cn('flex flex-col gap-(--space-5_5)', (posting || sent) && 'opacity-50')}
@@ -665,6 +668,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
                     editing={editing}
+                    accessKept={post.mode.kind === 'edit' && post.mode.access === undefined}
                     photoEnd={endFromPhotos(post, active, {
                       now: Date.now(),
                       dayOf: (ms) => dayKey(ms, dayZone),
@@ -750,7 +754,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                 const id = removing?.id;
                 setRemoving(null);
                 if (id !== undefined)
-                  updateSheet((p) => removeLake(p, id, Date.now(), () => crypto.randomUUID()));
+                  updateSheet((p) => removeLake(p, id, () => crypto.randomUUID()));
               }}
             >
               {changing ? 'Change lake' : 'Remove'}

@@ -277,7 +277,7 @@ describe('the oldest day, only part of it inside the week (D199)', () => {
     fc.assert(
       fc.property(nowArb, fc.boolean(), ({ now, zone }, coarse) => {
         const row = endTimeRow({ openedAtMs: now, nowMs: now, timeZone: zone, sun: null });
-        const chips = offeredEndChips(row.chips, coarse);
+        const chips = offeredEndChips(row, coarse);
         for (const day of calendarDays(now, zone)) {
           if (!day.live) continue;
           const ladder = ladderOnDay(chips, day.startMs, now, zone);
@@ -352,14 +352,14 @@ describe('offeredEndChips — the row the web draws (founder, 2026-11-07)', () =
   const row = endTimeRow({ openedAtMs: BOARD_NOW, nowMs: BOARD_NOW, timeZone: NH, sun: null });
 
   it('under a finger: the pinned minute, then half hours, capped at the count', () => {
-    const offered = offeredEndChips(row.chips, true);
+    const offered = offeredEndChips(row, true);
     expect(offered).toHaveLength(WHEN_CHIP_COUNT);
     expect(offered[0]?.pinned).toBe(true);
     expect(offered.slice(1).every((c) => !c.pinned)).toBe(true);
   });
 
   it('on a desk: no "now" — the pinned minute is not when anyone got off', () => {
-    const offered = offeredEndChips(row.chips, false);
+    const offered = offeredEndChips(row, false);
     expect(offered).toHaveLength(WHEN_CHIP_COUNT);
     expect(offered.every((c) => !c.pinned)).toBe(true);
     expect(offered.map((c) => c.ms)).toEqual(
@@ -370,6 +370,28 @@ describe('offeredEndChips — the row the web draws (founder, 2026-11-07)', () =
     );
   });
 
+  it('in the evening: the day’s own times, and a finger’s "now" beside them, not in the place of one', () => {
+    // 8 PM in January, on a lake where the sun set at 4:36.
+    const openedAt = Date.UTC(2027, 0, 17, 1);
+    const sun = {
+      sunriseMs: Date.UTC(2027, 0, 16, 12, 17),
+      sunsetMs: Date.UTC(2027, 0, 16, 21, 36),
+    };
+    const evening = endTimeRow({ openedAtMs: openedAt, nowMs: openedAt, timeZone: NH, sun });
+    const clocks = (coarse: boolean) =>
+      offeredEndChips(evening, coarse).map((c) => zonedMinuteOfDay(c.ms, NH) / 60);
+    expect(clocks(false)).toEqual([16.5, 13.5, 10.5]);
+    expect(clocks(true)).toEqual([20, 16.5, 13.5, 10.5]);
+    // The same three on another day they pick.
+    const yesterday = dayStartOf(openedAt, NH) - 24 * HOUR;
+    expect(
+      ladderOnDay(offeredEndChips(evening, false), yesterday, openedAt, NH).map((c) => [
+        dayStartOf(c.ms, NH),
+        zonedMinuteOfDay(c.ms, NH) / 60,
+      ]),
+    ).toEqual([16.5, 13.5, 10.5].map((h) => [yesterday, h]));
+  });
+
   it('never offers more than the count, from whatever the ladder holds (property)', () => {
     fc.assert(
       fc.property(
@@ -377,13 +399,8 @@ describe('offeredEndChips — the row the web draws (founder, 2026-11-07)', () =
         fc.constantFrom(...ZONES),
         fc.boolean(),
         (now, zone, coarse) => {
-          const chips = endTimeRow({
-            openedAtMs: now,
-            nowMs: now,
-            timeZone: zone,
-            sun: null,
-          }).chips;
-          const offered = offeredEndChips(chips, coarse);
+          const row = endTimeRow({ openedAtMs: now, nowMs: now, timeZone: zone, sun: null });
+          const offered = offeredEndChips(row, coarse);
           expect(offered.length).toBeLessThanOrEqual(WHEN_CHIP_COUNT);
           if (!coarse) expect(offered.every((c) => !c.pinned)).toBe(true);
         },

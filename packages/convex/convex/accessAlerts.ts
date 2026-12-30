@@ -40,6 +40,7 @@ import {
   ACCESS_ALERT_TTL_MS,
   type AccessAlertKind,
   type AccessAlertVote,
+  type AccessConditionReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
   accessAlertKindOf,
@@ -47,6 +48,7 @@ import {
   currentSeason,
   deriveAccessAlertLifecycle,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  isAccessCondition,
   isMinor,
   RETRACT_REFUSALS,
   resolvePutInName,
@@ -64,6 +66,7 @@ import {
   query,
 } from './_generated/server';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_LOT_LINKS_SCANNED } from './lib/accessLimits';
+import { applyRetraction } from './lib/alertRetraction';
 import { writeAudit } from './lib/audit';
 import {
   getCurrentProfile,
@@ -83,6 +86,7 @@ import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
+import { accessNoteOf, alertsOfReport } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -508,30 +512,6 @@ export const retract = mutation({
     await applyRetraction(ctx, alert, profile._id, Date.now());
   },
 });
-
-/**
- * The retraction itself, the author's or a moderator's: the row moved to `retracted` by whom and when,
- * its erasure clock and its place on the author's Deleted list re-derived from the row as written.
- */
-async function applyRetraction(
-  ctx: MutationCtx,
-  alert: Doc<'accessAlerts'>,
-  byUserId: Id<'profiles'>,
-  now: number,
-): Promise<void> {
-  const retracted = {
-    status: 'retracted' as const,
-    retractedByUserId: byUserId,
-    retractedAt: now,
-    expiresAt: undefined,
-  };
-  await ctx.db.patch(alert._id, retracted);
-  // Only an author's own retraction is a withdrawal with a clock (`lib/eraseClock`) — read off the
-  // row as just written, without reading it again.
-  await refreshClockOf(ctx, new ReadBudget(), 'accessAlert', { ...alert, ...retracted }, now);
-  // The author's own retraction is on their record's Deleted list; a moderator's never is.
-  await syncWithdrawal(ctx, 'accessAlert', alert._id, { ...alert, ...retracted });
-}
 
 /** What a moderator's retraction replaced, so its undo puts the alert back exactly (B01-5). */
 export interface AlertRetractionPrev {
@@ -1015,17 +995,18 @@ export interface ReportAccessView {
   places: { name: string; reasons: string[] }[];
   /** The author's own lines, each once: one line goes with every condition of a report. */
   notes: string[];
+  /** The launch they got on at, by name. */
+  gotOnAt?: { name: string | null };
   /** The lot they parked at, where `places` doesn't name it. Only that they parked there: they said
    *  nothing of what it was like. `null` for one with no name. */
   parkedAt?: { name: string | null };
+  /** They keep all of this to themselves, so whoever is reading it is them or staff. */
+  hidden?: true;
 }
 
-/** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
-const MAX_ALERTS_PER_REPORT = 32;
-
 /**
- * What a report says about getting on the ice there: the conditions its author picked for the launch
- * or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
+ * What a report says about getting on the ice there: the launch they got on at, the conditions its author
+ * picked for it or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
  * part of what one person saw on one day, so an expired one, or one since cleared, still reads. A
  * retracted one was withdrawn and doesn't.
  *
@@ -1040,19 +1021,16 @@ export const forReport = query({
     if (report === null) return null;
     if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
       return null;
-    const alerts = (
-      await ctx.db
-        .query('accessAlerts')
-        .withIndex('by_report', (q) => q.eq('reportId', reportId))
-        .take(MAX_ALERTS_PER_REPORT)
-    ).filter((alert) => alert.status !== 'retracted');
+    const alerts = await alertsOfReport(ctx, reportId);
     const lot =
       report.parkingAreaId === undefined ||
       alerts.some((alert) => alert.parkingAreaId === report.parkingAreaId)
         ? null
         : await ctx.db.get(report.parkingAreaId);
     const parked = lot?.status === 'visible';
-    if (alerts.length === 0 && !parked) return null;
+    const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
+    const gotOn = launch?.status === 'visible';
+    if (alerts.length === 0 && !parked && !gotOn) return null;
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
@@ -1063,7 +1041,32 @@ export const forReport = query({
     return {
       places: [...places.values()],
       notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
+      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch)) ?? null } } : {}),
       ...(parked ? { parkedAt: { name: lot.name?.trim() || null } } : {}),
+      ...(report.showPutIn === false ? { hidden: true as const } : {}),
+    };
+  },
+});
+
+/**
+ * What a report's author picked for its launch and lot, for them to edit: the conditions, and their line.
+ * Theirs alone; anyone else gets `null`, as for a report that isn't there.
+ */
+export const forReportEdit = query({
+  args: { reportId: v.id('reports') },
+  handler: async (
+    ctx,
+    { reportId },
+  ): Promise<{ conditions: AccessConditionReason[]; note?: string } | null> => {
+    if (await signedOut(ctx)) return null;
+    const report = await getViewableReport(ctx, reportId);
+    const viewer = await getCurrentProfile(ctx);
+    if (report === null || viewer?._id !== report.authorId) return null;
+    const alerts = await alertsOfReport(ctx, reportId);
+    const note = accessNoteOf(alerts);
+    return {
+      conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessCondition))],
+      ...(note !== undefined ? { note } : {}),
     };
   },
 });
@@ -1076,8 +1079,13 @@ async function alertPlaceName(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promis
   }
   const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
   if (putIn?.status !== 'visible') return 'The launch';
+  return (await launchName(ctx, putIn)) ?? 'The launch';
+}
+
+/** What a launch is called: its own name, or the side of its lake it's on. */
+async function launchName(ctx: QueryCtx, putIn: Doc<'putIns'>): Promise<string | undefined> {
   const body = await ctx.db.get(putIn.waterBodyId);
-  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint) ?? 'The launch';
+  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint);
 }
 
 /**

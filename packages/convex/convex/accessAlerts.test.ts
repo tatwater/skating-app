@@ -6,11 +6,12 @@
  * sweep that structurally cannot see it.
  */
 
-import { ACCESS_ALERT_TTL_MS, seasonEndMs, seasonOf } from '@skating/core';
+import { ACCESS_ALERT_STATUSES, ACCESS_ALERT_TTL_MS, seasonEndMs, seasonOf } from '@skating/core';
+import type { FunctionArgs } from 'convex/server';
 import { convexTest } from 'convex-test';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { ALERT_ALREADY_PINNED, ALERT_NOT_PINNED } from './accessAlerts';
 import { OWN_CONTENT_REFUSAL } from './lib/ownContent';
 import schema from './schema';
@@ -1410,6 +1411,53 @@ describe('what a report found at its lot (D197)', () => {
     expect((await read())?.parkedAt).toEqual({ name: null });
   });
 
+  test('names the launch they got on at, whatever else they said of it', async () => {
+    const { t, putInId, reportId, file, reader } = await atSharedLot();
+    const read = () => reader.as.query(api.accessAlerts.forReport, { reportId });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { putInId });
+      await ctx.db.patch(putInId, { name: 'State launch' });
+    });
+    expect(await read()).toEqual({ places: [], notes: [], gotOnAt: { name: 'State launch' } });
+    await file('plank_needed', putInId);
+    expect(await read()).toMatchObject({
+      places: [{ name: 'State launch', reasons: ['plank_needed'] }],
+      gotOnAt: { name: 'State launch' },
+    });
+    // With no name, and no middle of the lake to say which side it's on, it's still a launch.
+    await t.run((ctx) => ctx.db.patch(putInId, { name: undefined }));
+    expect((await read())?.gotOnAt).toEqual({ name: null });
+    // One a moderator has hidden since isn't named.
+    await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
+    expect(await read()).not.toHaveProperty('gotOnAt');
+  });
+
+  test('a launch kept off the report reaches its author and staff, and nobody else by name or id', async () => {
+    const { t, author, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot({
+      showPutIn: false,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { putInId, parkingAreaId });
+      await ctx.db.patch(putInId, { name: 'Secret launch' });
+    });
+    await file('plank_needed', putInId);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    for (const who of [author, mod])
+      expect(await who.as.query(api.accessAlerts.forReport, { reportId })).toMatchObject({
+        gotOnAt: { name: 'Secret launch' },
+        hidden: true,
+      });
+    for (const who of [reader.as, t] as (typeof reader.as)[]) {
+      const seen = JSON.stringify([
+        await who.query(api.reports.get, { reportId }),
+        await who.query(api.accessAlerts.forReport, { reportId }),
+        await who.query(api.accessAlerts.forReportEdit, { reportId }),
+      ]);
+      for (const kept of [putInId, parkingAreaId, 'Secret launch', 'Church lot'])
+        expect(seen).not.toContain(kept);
+    }
+  });
+
   test('a lot since hidden or taken away, or kept back with the put-in, isn’t said', async () => {
     const { t, author, parkingAreaId, reportId, reader } = await atSharedLot({ showPutIn: false });
     const as = (who: typeof reader) => who.as.query(api.accessAlerts.forReport, { reportId });
@@ -1429,5 +1477,312 @@ describe('what a report found at its lot (D197)', () => {
     expect(await reader.as.query(api.accessAlerts.forReport, { reportId })).toBeNull();
     for (const who of [author, mod])
       expect(await who.as.query(api.accessAlerts.forReport, { reportId })).not.toBeNull();
+  });
+
+  describe('when its author edits the report (D538)', () => {
+    // Mid-January, so no day here runs past the season's end.
+    const NOW = Date.UTC(2026, 0, 15, 17);
+    beforeEach(() => {
+      vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** The report above with a launch and lot, and a way to save an edit of it. */
+    async function editable(over: Parameters<typeof atSharedLot>[0] = {}) {
+      const base = await atSharedLot(over);
+      const { t, author, reportId, putInId, parkingAreaId } = base;
+      await t.run((ctx) => ctx.db.patch(reportId, { putInId, parkingAreaId }));
+      const edit = (
+        change: Partial<FunctionArgs<typeof api.reports.update>> = {},
+        who: typeof author = author,
+      ) =>
+        who.as.mutation(api.reports.update, {
+          reportId,
+          skateEndTime: NOW - 3_600_000,
+          iceTypes: ['black_ice'],
+          surfaceTags: [],
+          skateQuality: 'good',
+          putInId,
+          ...change,
+        });
+      const rows = () => t.run((ctx) => ctx.db.query('accessAlerts').collect());
+      const seeded = () => author.as.query(api.accessAlerts.forReportEdit, { reportId });
+      return { ...base, edit, rows, seeded };
+    }
+
+    test('a corrected day moves what they found with it, clock and all', async () => {
+      const { t, putInId, file, edit } = await editable();
+      const plank = await file('plank_needed', putInId);
+      const icy = await file('icy_lot');
+      const day = NOW - 3 * DAY_MS;
+      await edit({ skateEndTime: day });
+      for (const id of [plank, icy]) {
+        expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+          createdAt: day,
+          season: seasonOf(day),
+          expiresAt: day + ACCESS_ALERT_TTL_MS,
+          status: 'active',
+          note: 'Park by the hall',
+        });
+      }
+      // An edit that leaves the day alone writes nothing to them.
+      await t.run((ctx) => ctx.db.patch(plank, { createdAt: NOW - 5 }));
+      await edit({ skateEndTime: day, notes: 'Only the words.' });
+      expect((await t.run((ctx) => ctx.db.get(plank)))?.createdAt).toBe(NOW - 5);
+    });
+
+    test('someone who confirmed it since still holds it, and one who said it’s over still closed it', async () => {
+      const { t, putInId, file, edit, reader } = await editable();
+      const plank = await file('plank_needed', putInId);
+      const icy = await file('icy_lot');
+      await reader.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: plank,
+        verdict: 'still_blocked',
+      });
+      await t.run((ctx) => ctx.db.patch(icy, { status: 'resolved', expiresAt: 7 }));
+      const day = NOW - 40 * DAY_MS;
+      await edit({ skateEndTime: day });
+      const held = await t.run((ctx) => ctx.db.get(plank));
+      expect(held).toMatchObject({ createdAt: day, status: 'active' });
+      // Its clock runs from their word, not from the day the report now says.
+      expect(held?.lastConfirmedAt).toBeGreaterThanOrEqual(NOW);
+      expect(held?.expiresAt).toBe((held?.lastConfirmedAt ?? 0) + ACCESS_ALERT_TTL_MS);
+      expect(await t.run((ctx) => ctx.db.get(icy))).toMatchObject({
+        createdAt: day,
+        status: 'resolved',
+        expiresAt: 7,
+      });
+    });
+
+    test('moved past what somebody said of it, it runs from the later day, and keeps their word', async () => {
+      const { t, reader, putInId, file, edit } = await editable();
+      const id = await file('plank_needed', putInId);
+      await edit({ skateEndTime: NOW - 20 * DAY_MS });
+      await reader.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: id,
+        verdict: 'still_blocked',
+        observedAt: NOW - 15 * DAY_MS,
+      });
+      await edit({ skateEndTime: NOW - DAY_MS });
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+        status: 'active',
+        confirmCount: 1,
+        expiresAt: NOW - DAY_MS + ACCESS_ALERT_TTL_MS,
+      });
+    });
+
+    test('one a mistaken day had run out comes back with the right one, and the other way about', async () => {
+      const { t, putInId, file, edit } = await editable();
+      const id = await file('plank_needed', putInId);
+      await edit({ skateEndTime: NOW - 45 * DAY_MS });
+      expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe('expired');
+      await edit({ skateEndTime: NOW - DAY_MS });
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+        status: 'active',
+        expiresAt: NOW - DAY_MS + ACCESS_ALERT_TTL_MS,
+      });
+    });
+
+    test('what they change is changed: taken off, added, and the line put right', async () => {
+      const { t, putInId, parkingAreaId, waterBodyId, file, edit, rows, seeded, reader } =
+        await editable();
+      const plank = await file('plank_needed', putInId);
+      const icy = await file('icy_lot');
+      expect(await seeded()).toEqual({
+        conditions: ['plank_needed', 'icy_lot'],
+        note: 'Park by the hall',
+      });
+      const day = NOW - DAY_MS;
+      await edit({
+        skateEndTime: day,
+        access: { conditions: ['icy_lot', 'mud_at_launch'], note: ' Park on the road ' },
+      });
+      expect(await t.run((ctx) => ctx.db.get(plank))).toMatchObject({
+        status: 'retracted',
+        retractedAt: expect.any(Number),
+      });
+      expect(await t.run((ctx) => ctx.db.get(icy))).toMatchObject({
+        status: 'active',
+        note: 'Park on the road',
+        createdAt: day,
+      });
+      const mud = (await rows()).find((row) => row.reason === 'mud_at_launch');
+      expect(mud).toMatchObject({
+        targetType: 'put_in',
+        putInId,
+        waterBodyId,
+        kind: 'condition',
+        note: 'Park on the road',
+        createdAt: day,
+        expiresAt: day + ACCESS_ALERT_TTL_MS,
+        status: 'active',
+      });
+      expect(await seeded()).toEqual({
+        conditions: ['icy_lot', 'mud_at_launch'],
+        note: 'Park on the road',
+      });
+      // The same edit saved again files nothing twice.
+      await edit({
+        skateEndTime: day,
+        access: { conditions: ['icy_lot', 'mud_at_launch'], note: 'Park on the road' },
+      });
+      expect(await rows()).toHaveLength(3);
+      // With no launch or lot left to say it of, all of it goes.
+      await edit({
+        skateEndTime: day,
+        putInId: undefined,
+        parkingAreaId: null,
+        access: { conditions: [] },
+      });
+      expect((await rows()).every((row) => row.status === 'retracted')).toBe(true);
+      expect(await seeded()).toEqual({ conditions: [] });
+      expect(parkingAreaId).toBeDefined();
+      expect(
+        await reader.as.query(api.accessAlerts.forReportEdit, { reportId: mud?.reportId as never }),
+      ).toBeNull();
+    });
+
+    test('what was taken back, however often, never pushes out what stands', async () => {
+      const { t, putInId, file, edit, rows, seeded } = await editable();
+      const gone = await file('plank_needed', putInId);
+      await t.run(async (ctx) => {
+        const { _id, _creationTime, ...row } = (await ctx.db.get(gone)) as Doc<'accessAlerts'>;
+        await ctx.db.patch(_id, { status: 'retracted' });
+        for (let i = 0; i < 40; i++)
+          await ctx.db.insert('accessAlerts', { ...row, status: 'retracted' });
+      });
+      const access = { conditions: ['mud_at_launch' as const] };
+      await edit({ access });
+      expect(await seeded()).toEqual(access);
+      await edit({ access });
+      expect((await rows()).filter((r) => r.status !== 'retracted')).toHaveLength(1);
+      // The index skips them by order, so every other status has to sort before theirs.
+      expect(ACCESS_ALERT_STATUSES.filter((s) => s >= 'retracted')).toEqual(['retracted']);
+    });
+
+    test('a different launch takes what was found to it', async () => {
+      const { t, waterBodyId, putInId, file, edit, rows } = await editable();
+      const first = await file('plank_needed', putInId);
+      const second = await seedPutIn(t, waterBodyId);
+      await edit({
+        putInId: second,
+        access: { conditions: ['plank_needed'], note: 'Park by the hall' },
+      });
+      expect((await t.run((ctx) => ctx.db.get(first)))?.status).toBe('retracted');
+      expect((await rows()).at(-1)).toMatchObject({ putInId: second, status: 'active' });
+    });
+
+    test('one a moderator pinned keeps its words, and comes off the report without being taken down', async () => {
+      const { t, putInId, file, edit, seeded, reader } = await editable();
+      const mod = await seedUser(t, 'mod', 'moderator');
+      const plank = await file('plank_needed', putInId);
+      const icy = await file('icy_lot');
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: plank,
+        official: true,
+        reason: 'Seen',
+      });
+      await edit({
+        access: { conditions: ['plank_needed', 'icy_lot'], note: 'Something else' },
+        skateEndTime: NOW - DAY_MS,
+      });
+      expect(await t.run((ctx) => ctx.db.get(plank))).toMatchObject({
+        status: 'official',
+        note: 'Park by the hall',
+        createdAt: NOW - DAY_MS,
+      });
+      expect((await t.run((ctx) => ctx.db.get(icy)))?.note).toBe('Something else');
+      // Edit opens on the words they can change, and saving them back changes nobody's.
+      expect(await seeded()).toEqual({
+        conditions: ['plank_needed', 'icy_lot'],
+        note: 'Something else',
+      });
+      await edit({
+        access: { conditions: ['icy_lot', 'walk_in'], note: 'Something else' },
+        skateEndTime: NOW - DAY_MS,
+      });
+      expect((await t.run((ctx) => ctx.db.get(icy)))?.note).toBe('Something else');
+
+      // Pinned once and let go since is still a claim someone stood behind.
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: icy,
+        official: true,
+        reason: 'Seen',
+      });
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: icy,
+        official: false,
+        reason: 'Done',
+      });
+      await edit({ skateEndTime: NOW - DAY_MS, access: { conditions: [] } });
+      const kept = await Promise.all([plank, icy].map((id) => t.run((ctx) => ctx.db.get(id))));
+      expect(kept.map((row) => row?.status)).not.toContain('retracted');
+      expect(kept.every((row) => row !== null && row.reportId === undefined)).toBe(true);
+      expect(await seeded()).toEqual({ conditions: [] });
+      const live = await reader.as.query(api.accessAlerts.listForBody, {
+        waterBodyId: (kept[0] as NonNullable<(typeof kept)[0]>).waterBodyId,
+      });
+      expect(live.map((row) => row.id)).toContain(plank);
+    });
+
+    test('one that is over leaves the report and stays as it ended', async () => {
+      const { t, putInId, file, edit } = await editable();
+      const id = await file('plank_needed', putInId);
+      await t.run((ctx) => ctx.db.patch(id, { status: 'resolved' }));
+      await edit({ access: { conditions: [] } });
+      const row = await t.run((ctx) => ctx.db.get(id));
+      expect(row?.status).toBe('resolved');
+      expect(row?.reportId).toBeUndefined();
+    });
+
+    test('a flagged line isn’t rewritten under the flag: it’s taken back whole and filed again', async () => {
+      const { t, putInId, file, edit, rows, reader } = await editable();
+      const id = await file('plank_needed', putInId);
+      await reader.as.mutation(api.contentFlags.flag, {
+        targetType: 'accessAlert',
+        targetId: id,
+        reason: 'spam',
+      });
+      await edit({ access: { conditions: ['plank_needed'], note: 'Kinder words' } });
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+        status: 'retracted',
+        note: 'Park by the hall',
+      });
+      expect((await rows()).at(-1)).toMatchObject({ note: 'Kinder words', status: 'active' });
+    });
+
+    test('a blocker filed with the report is never the sheet’s to take off', async () => {
+      const { t, author, putInId, reportId, edit, seeded } = await editable();
+      const gate = await author.as.mutation(api.accessAlerts.create, {
+        ...ALERT,
+        putInId,
+        reportId,
+      });
+      expect(await seeded()).toEqual({ conditions: [] });
+      await edit({ skateEndTime: NOW - DAY_MS, access: { conditions: ['walk_in'] } });
+      expect(await t.run((ctx) => ctx.db.get(gate))).toMatchObject({
+        status: 'active',
+        createdAt: NOW - DAY_MS,
+      });
+    });
+
+    test('refuses a line past the limit, a place since hidden, and someone under 18, whole', async () => {
+      const { t, author, parkingAreaId, reportId, edit, rows } = await editable();
+      await expect(
+        edit({ access: { conditions: ['icy_lot'], note: 'x'.repeat(501) } }),
+      ).rejects.toThrow('The line for the next skater is 501 characters');
+      await t.run((ctx) => ctx.db.patch(parkingAreaId, { status: 'hidden' }));
+      await expect(edit({ access: { conditions: ['icy_lot'] } })).rejects.toThrow(
+        'The parking lot you picked isn’t listed for this lake any more',
+      );
+      await t.run((ctx) => ctx.db.patch(author.id, { dateOfBirth: NOW - 17 * 365 * DAY_MS }));
+      await expect(edit({ access: { conditions: ['plank_needed'] } })).rejects.toThrow(
+        'Users under 18',
+      );
+      expect(await rows()).toEqual([]);
+      expect((await t.run((ctx) => ctx.db.get(reportId)))?.iceTypes).toEqual([]);
+    });
   });
 });

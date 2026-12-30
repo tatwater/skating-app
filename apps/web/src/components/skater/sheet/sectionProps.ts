@@ -22,6 +22,8 @@ export interface SectionProps {
   gaps: ReadonlySet<SheetSection>;
   /** Is this an edit of a published Report? A few affordances differ (no bundle, kept photos). */
   editing: boolean;
+  /** An edit that doesn't know what was filed at the launch, so it leaves that alone (`SheetMode.access`). */
+  accessKept?: boolean;
   timeZone: string;
   /** What this Report's photos say of when it ended (`endFromPhotos`). */
   photoEnd?: number | null | undefined;

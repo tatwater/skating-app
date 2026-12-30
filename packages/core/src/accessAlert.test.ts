@@ -116,6 +116,16 @@ describe('deriveAccessAlertLifecycle', () => {
     expect(out.confirmCount).toBe(1);
   });
 
+  test('a confirmation from before the author saw it counts, and doesn’t shorten the clock', () => {
+    const out = deriveAccessAlertLifecycle(
+      alert(),
+      [vote('a', 'still_blocked', JAN - 10 * 24 * 60 * 60 * 1000)],
+      SEASON_END,
+    );
+    expect(out.confirmCount).toBe(1);
+    expect(out.expiresAt).toBe(accessAlertExpiryFor(JAN, SEASON_END));
+  });
+
   test('a long closure stays up all winter on rolling confirmations', () => {
     const day = 24 * 60 * 60 * 1000;
     let row = alert();

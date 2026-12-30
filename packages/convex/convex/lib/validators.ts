@@ -231,7 +231,7 @@ export const thicknessReading = v.object({
   valueCm: v.optional(v.number()), // a single reading, OR
   minCm: v.optional(v.number()), // a range — `maxCm` absent ⇒ a lower bound (D195)
   maxCm: v.optional(v.number()),
-  method: literals(THICKNESS_METHODS), // estimated = lower-trust; poke = the count is the reading
+  method: literals(THICKNESS_METHODS), // estimated = lower-trust; poke = the count is the reading; told = somebody else's
   pokeCount: v.optional(v.number()), // `poke` only — person- and pole-relative, never cm
   supportable: v.optional(v.boolean()), // the skater's word, never ours (D3)
   where: v.optional(where),

@@ -349,6 +349,19 @@ describe('validateReportInput — A10 thickness (D195)', () => {
     ).toContain('iceThickness.readings[0].pokeCount');
   });
 
+  it('takes a figure somebody told them, or only whether it held, and refuses neither or a count', () => {
+    const told = (more: object) =>
+      validateReportInput(
+        base({ iceThickness: { readings: [{ method: 'told', ...more } as never] } }),
+        CTX,
+      ).ok;
+    expect(told({ valueCm: 10 })).toBe(true);
+    expect(told({ minCm: 7 })).toBe(true);
+    expect(told({ supportable: false })).toBe(true);
+    expect(told({})).toBe(false);
+    expect(told({ valueCm: 10, pokeCount: 2 })).toBe(false);
+  });
+
   it('keeps supportable as the skater said it and rejects a non-boolean', () => {
     const result = validateReportInput(
       base({

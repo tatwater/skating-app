@@ -12,7 +12,8 @@
  * daylight for the body — between sunrise and a margin past sunset — because after dark the honest
  * default is "sometime before it got dark", not "just now". After dark the pinned minute stays
  * offered (a full-moon skate ends at 9 pm and the skater should be able to say so) but nothing is
- * preselected, and the ladder starts at sunset rather than at the open time.
+ * preselected, and the ladder starts at sunset rather than at the open time. By then most skates ended
+ * hours ago and at any hour, so the row also comes as three times across the day (`overTheDay`).
  *
  * **The freshness window (D199).** A Report's end time may be at most seven days before now and never
  * in the future beyond the clock-skew tolerance. The picker cannot offer an older date, and the same
@@ -52,6 +53,12 @@ export interface EndTimeChip {
 
 export interface EndTimeRow {
   chips: EndTimeChip[];
+  /**
+   * Opened once the sun had set: the day's own times instead of its last three hours, latest first — the
+   * last half hour of light, late morning, and one between. A morning skate written up in the evening is
+   * then a tap like any other. Absent at any other hour.
+   */
+  overTheDay?: EndTimeChip[];
   /** Index into `chips` of the preselected chip, or `undefined` when nothing is (after dark). */
   preselected?: number;
   /** The date picker's bounds — the D199 window, closed at `now` (the validator adds the skew tolerance). */
@@ -99,6 +106,20 @@ export function openedInDaylight(openedAtMs: number, sun: SunTimes | null): bool
   return openedAtMs >= sun.sunriseMs && openedAtMs <= sun.sunsetMs + DUSK_MARGIN_MS;
 }
 
+/** How long before the middle of its daylight a day's late morning is: about 10:30 in January. */
+const LATE_MORNING_MS = 60 * MINUTE_MS;
+
+/** The day's own times (`EndTimeRow.overTheDay`), each on a local half hour, latest first. */
+function timesOverTheDay(sun: SunTimes, timeZone: string): number[] {
+  const dusk = floorToLocalHalfHour(sun.sunsetMs, timeZone);
+  const morning = floorToLocalHalfHour(
+    (sun.sunriseMs + sun.sunsetMs) / 2 - LATE_MORNING_MS,
+    timeZone,
+  );
+  const between = floorToLocalHalfHour((dusk + morning) / 2, timeZone);
+  return [dusk, between, morning];
+}
+
 /**
  * Build the row. Chips are strictly decreasing in time, every ladder chip sits on a local half-hour
  * boundary, and nothing falls outside the D199 window or after `now`.
@@ -132,8 +153,16 @@ export function endTimeRow(input: EndTimeRowInput): EndTimeRow {
     chips.push({ ms, precision: 'half_hour', pinned: false });
   }
 
+  const evening = sun !== null && !daylight && openedAtMs > sun.sunsetMs;
+  const overTheDay = evening
+    ? timesOverTheDay(sun, timeZone)
+        .filter((ms) => ms >= pickerMinMs)
+        .map((ms): EndTimeChip => ({ ms, precision: 'half_hour', pinned: false }))
+    : [];
+
   return {
     chips,
+    ...(overTheDay.length > 0 ? { overTheDay } : {}),
     ...(daylight ? { preselected: 0 } : {}),
     pickerMinMs,
     pickerMaxMs,

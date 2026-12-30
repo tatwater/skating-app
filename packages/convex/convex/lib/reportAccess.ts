@@ -1,0 +1,231 @@
+/**
+ * **What a report says of its launch and lot, kept in step with the report** (D197, D538). The conditions
+ * its author picks go up as access alerts naming the report. They are part of what one person saw on one
+ * day: when the author corrects the day they carry the new one, and when the author corrects what they
+ * found, so do they.
+ */
+
+import {
+  ACCESS_ALERT_NOTE_MAX_CHARS,
+  type AccessAlertVote,
+  type AccessConditionReason,
+  accessAlertExpiryFor,
+  accessConditionTarget,
+  deriveAccessAlertLifecycle,
+  isAccessCondition,
+  isMinor,
+  seasonEndMs,
+  seasonOf,
+  tooLongMessage,
+} from '@skating/core';
+import { ConvexError, v } from 'convex/values';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { applyRetraction } from './alertRetraction';
+import { ACCESS_CONDITION_REASONS } from './enums';
+import { hasOpenFlag } from './openFlags';
+import { literals } from './validators';
+
+/** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
+export const MAX_ALERTS_PER_REPORT = 32;
+
+/** What an edit says they found getting on: all of it, or none. Absent leaves what is there alone. */
+export const reportAccessArgs = v.object({
+  conditions: v.array(literals(ACCESS_CONDITION_REASONS)),
+  note: v.optional(v.string()),
+});
+
+/**
+ * A report's own alerts still standing for something: everything but what was taken back. The index skips
+ * those, and doesn't count them: a report edited often leaves many, and they mustn't push out what stands.
+ * Every other status sorts before `retracted` (`accessAlerts.test.ts` holds it to that).
+ */
+export async function alertsOfReport(
+  ctx: QueryCtx,
+  reportId: Id<'reports'>,
+): Promise<Doc<'accessAlerts'>[]> {
+  const standing = await ctx.db
+    .query('accessAlerts')
+    .withIndex('by_report', (q) => q.eq('reportId', reportId).lt('status', 'retracted'))
+    .take(MAX_ALERTS_PER_REPORT);
+  // In the order they were filed, whatever has become of each.
+  return standing.sort((a, b) => a._creationTime - b._creationTime);
+}
+
+/**
+ * The author's one line, as Edit opens on it. It goes with every condition, but one a moderator pinned
+ * keeps the words it was pinned with, so the line is read off the others while there are any.
+ */
+export function accessNoteOf(alerts: readonly Doc<'accessAlerts'>[]): string | undefined {
+  const conditions = alerts.filter((alert) => isAccessCondition(alert.reason));
+  const theirs = conditions.filter((alert) => alert.status !== 'official');
+  return (theirs.length > 0 ? theirs : conditions).find((alert) => alert.note)?.note;
+}
+
+const seenOn = (report: Pick<Doc<'reports'>, 'skateEndTime'>, now: number) =>
+  Math.min(report.skateEndTime, now);
+
+/**
+ * The report's day was corrected: what it found at the launch was found on that day too. Each alert's own
+ * date moves, and its clock is worked out again from that and from what people have said since, so a
+ * confirmation newer than the report still holds. One that had only run out comes back if the new day
+ * leaves it time. One the community or its author closed stays closed, and a moderator's pin has no clock.
+ */
+async function followDay(
+  ctx: MutationCtx,
+  alert: Doc<'accessAlerts'>,
+  at: number,
+  now: number,
+): Promise<void> {
+  if (alert.createdAt === at) return;
+  const season = seasonOf(at);
+  const moved = { createdAt: at, season };
+  if (alert.status !== 'active' && alert.status !== 'expired') {
+    await ctx.db.patch(alert._id, moved);
+    return;
+  }
+  const votes = await ctx.db
+    .query('accessAlertVotes')
+    .withIndex('by_alert', (q) => q.eq('accessAlertId', alert._id))
+    .collect();
+  const next = deriveAccessAlertLifecycle(
+    { ...alert, createdAt: at, status: 'active' },
+    votes.map(
+      ({ userId, verdict, observedAt }): AccessAlertVote => ({ userId, verdict, observedAt }),
+    ),
+    seasonEndMs(season),
+  );
+  const { status, expiresAt } = next;
+  if (status === 'active' && expiresAt !== undefined && expiresAt <= now)
+    await ctx.db.patch(alert._id, { ...moved, status: 'expired', expiresAt });
+  else await ctx.db.patch(alert._id, { ...moved, status, expiresAt });
+}
+
+/** How far back an alert's history is read for a pin, before it is treated as having one. */
+const PIN_HISTORY_READ = 50;
+
+/** Did a moderator ever stand behind it? One whose history is too long to read counts as if they had. */
+async function everPinned(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
+  if (alert.status === 'official') return true;
+  const history = await ctx.db
+    .query('moderationActions')
+    .withIndex('by_target', (q) => q.eq('targetType', 'accessAlert').eq('targetId', alert._id))
+    .take(PIN_HISTORY_READ);
+  // An undone pin was "I didn't mean to", as on the lake's page (`accessAlerts.retract`).
+  const undone = new Set(history.flatMap((row) => row.undoesActionId ?? []));
+  return (
+    history.length === PIN_HISTORY_READ ||
+    history.some((row) => row.action === 'pin_access_alert' && !undone.has(row._id))
+  );
+}
+
+/**
+ * Taken off the report by its author. A claim still going is taken back, as they could from the lake's
+ * page (D248). One a moderator has stood behind, or that is over, is everyone's record by now: it stays as
+ * it is and only the report stops saying it.
+ */
+async function takeOff(ctx: MutationCtx, alert: Doc<'accessAlerts'>, now: number): Promise<void> {
+  if (alert.status === 'active' && !(await everPinned(ctx, alert)))
+    await applyRetraction(ctx, alert, alert.createdByUserId, now);
+  else await ctx.db.patch(alert._id, { reportId: undefined });
+}
+
+const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' | 'reason'>) =>
+  `${alert.parkingAreaId ?? alert.putInId}:${alert.reason}`;
+
+/**
+ * After a report is edited from `was`: what it found at the launch says what the report now says. `access`
+ * is all of it as the author left it, or absent from a sheet that didn't ask, and then only the day moves.
+ *
+ * What is no longer said is taken off, what is newly said goes up dated by the report, and a line that was
+ * changed is changed. One left as Edit opened on it changes nobody's words. Two lines are never rewritten: one a moderator pinned, since those are the words they
+ * stood behind, and one someone has flagged, which is taken back whole and filed again, so what was flagged
+ * is still there to be read. Nobody is told of any of it.
+ */
+export async function followReportAccess(
+  ctx: MutationCtx,
+  profile: Doc<'profiles'>,
+  report: Doc<'reports'>,
+  was: Doc<'reports'>,
+  access: { conditions: AccessConditionReason[]; note?: string } | undefined,
+  now: number,
+): Promise<void> {
+  if (access === undefined && report.skateEndTime === was.skateEndTime) return;
+  const at = seenOn(report, now);
+  const standing = await alertsOfReport(ctx, report._id);
+  if (access === undefined) {
+    for (const alert of standing) await followDay(ctx, alert, at, now);
+    return;
+  }
+
+  const note = access.note?.trim() || undefined;
+  const tooLong = tooLongMessage('The line for the next skater', note, ACCESS_ALERT_NOTE_MAX_CHARS);
+  if (tooLong !== null) throw new ConvexError(tooLong);
+
+  const sameNote = note === accessNoteOf(standing);
+  const wanted = new Map(
+    access.conditions.flatMap((reason) => {
+      const target = accessConditionTarget(reason, report);
+      return target === null ? [] : [[targetOf({ ...idsOf(target), reason }), { target, reason }]];
+    }),
+  );
+  for (const alert of standing) {
+    const key = targetOf(alert);
+    // A blocker is never the sheet's to file, so it's never the sheet's to take off.
+    if (!isAccessCondition(alert.reason)) await followDay(ctx, alert, at, now);
+    else if (!wanted.has(key)) await takeOff(ctx, alert, now);
+    else if (sameNote || alert.note === note || alert.status === 'official') {
+      wanted.delete(key);
+      await followDay(ctx, alert, at, now);
+    } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id)) await takeOff(ctx, alert, now);
+    else {
+      wanted.delete(key);
+      await ctx.db.patch(alert._id, { note });
+      await followDay(ctx, alert, at, now);
+    }
+  }
+  if (wanted.size === 0) return;
+  if (isMinor(profile.dateOfBirth, now))
+    throw new ConvexError('Users under 18 cannot post access alerts');
+  const season = seasonOf(at);
+  for (const { target, reason } of wanted.values()) {
+    await assertStillThere(ctx, idsOf(target));
+    await ctx.db.insert('accessAlerts', {
+      targetType: target.targetType,
+      ...idsOf(target),
+      waterBodyId: report.waterBodyId,
+      reason,
+      kind: 'condition',
+      note,
+      createdByUserId: profile._id,
+      reportId: report._id,
+      createdAt: at,
+      season,
+      expiresAt: accessAlertExpiryFor(at, seasonEndMs(season)),
+      status: 'active',
+      confirmCount: 0,
+      denyCount: 0,
+    });
+  }
+}
+
+/** The one place a condition is about, as the row holds it. Its id came off the report's own row. */
+function idsOf(target: NonNullable<ReturnType<typeof accessConditionTarget>>) {
+  return target.targetType === 'put_in'
+    ? { putInId: target.putInId as Id<'putIns'> }
+    : { parkingAreaId: target.parkingAreaId as Id<'parkingAreas'> };
+}
+
+/** A report keeps a lot that has since been hidden, but nothing new goes up about one nobody can see. */
+async function assertStillThere(ctx: MutationCtx, ids: ReturnType<typeof idsOf>): Promise<void> {
+  const place = await ctx.db.get(
+    (ids.putInId ?? ids.parkingAreaId) as Id<'putIns' | 'parkingAreas'>,
+  );
+  if (place?.status !== 'visible') {
+    throw new ConvexError({
+      code: 'invalid_report',
+      message: `The ${ids.putInId === undefined ? 'parking lot' : 'launch'} you picked isn’t listed for this lake any more. Pick another one.`,
+      errors: ['access: names a place that is not listed'],
+    });
+  }
+}
