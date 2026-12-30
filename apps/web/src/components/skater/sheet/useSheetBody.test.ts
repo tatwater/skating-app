@@ -143,6 +143,25 @@ describe('useSheetBody', () => {
     expect(lakeZones()).toEqual({ mascoma: 'America/New_York' });
   });
 
+  it('a hazard going up, or the lake read again, isn’t a new outline to frame', () => {
+    answerAll();
+    const { result, rerender } = renderHook(() => useSheetBody('mascoma'));
+    const before = result.current;
+    fakes.queries.set('hazards:listForBody', []);
+    fakes.queries.set('waterBodies:get', structuredClone(fakes.queries.get('waterBodies:get')));
+    rerender();
+    expect(result.current?.hazards).toEqual([]);
+    expect(result.current?.silhouette).toBe(before?.silhouette);
+    expect(result.current?.polygon).toBe(before?.polygon);
+    const wider = structuredClone(fakes.queries.get('waterBodies:get')) as {
+      body: { polygon: { coordinates: number[][][] } };
+    };
+    for (const p of wider.body.polygon.coordinates[0] ?? []) p[1] = (p[1] as number) + 0.01;
+    fakes.queries.set('waterBodies:get', wider);
+    rerender();
+    expect(result.current?.silhouette).not.toBe(before?.silhouette);
+  });
+
   it('asks only for the lake until the server knows it, and holds an empty one for an id it refuses', () => {
     answerAll();
     for (const answer of [new Error('ArgumentValidationError'), null, undefined]) {

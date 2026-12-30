@@ -19,7 +19,7 @@ import {
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
 import type { MappableSubArea } from '@/lib/waterMap';
@@ -71,6 +71,14 @@ export interface SheetBody {
 }
 
 const NO_LAKE: string[] = [];
+
+/** The value it was, for as long as what it says is the same: a query answers with new objects. */
+function useSame<T>(value: T): T {
+  const held = useRef(value);
+  if (held.current !== value && JSON.stringify(held.current) !== JSON.stringify(value))
+    held.current = value;
+  return held.current;
+}
 
 /**
  * Everything one Report panel needs of its body: the outline, the bays, the landmarks, the launches
@@ -135,15 +143,29 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     () => hazardsToFeatureCollection((hazardRows ?? []).filter((h) => h.status === 'active')),
     [hazardRows],
   );
-  const result = useMemo<SheetBody | null>(() => {
-    if (waterBodyId === undefined) return null;
-    const body =
-      bodyResult && !(bodyResult instanceof Error) && bodyResult.available ? bodyResult.body : null;
-    const polygon = (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ?? null;
-    const interior = (body?.interiorPoint ?? undefined) as LatLng | undefined;
+  const body =
+    bodyResult && !(bodyResult instanceof Error) && bodyResult.available ? bodyResult.body : null;
+  // The lake's shape by itself, so a report landing or a hazard going up isn't a new lake to frame:
+  // the map would jump back from wherever it had been moved to.
+  const shape = useSame(
+    useMemo(
+      () => ({
+        polygon: (body?.polygon as unknown as Polygon | MultiPolygon | undefined) ?? null,
+        interior: (body?.interiorPoint ?? undefined) as LatLng | undefined,
+      }),
+      [body],
+    ),
+  );
+  const { frame, silhouette } = useMemo(() => {
+    const { polygon, interior } = shape;
     const frame = polygon ? sectorFrame(polygon, interior) : null;
     const silhouette: SilhouetteData | null =
       polygon && frame ? { ...silhouetteRings(polygon), origin: frame.origin } : null;
+    return { frame, silhouette };
+  }, [shape]);
+  const { polygon } = shape;
+  const result = useMemo<SheetBody | null>(() => {
+    if (waterBodyId === undefined) return null;
     const anchor = frame?.origin ?? (body?.centroid as LatLng | undefined);
     const hazards: SheetHazard[] = (hazardRows ?? [])
       .filter((h) => h.status === 'active')
@@ -198,7 +220,10 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     };
   }, [
     waterBodyId,
-    bodyResult,
+    body,
+    polygon,
+    frame,
+    silhouette,
     towns,
     bays,
     landmarkRows,
@@ -210,7 +235,6 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     hazardShapes,
   ]);
   // The outline, for the photo pool's location rules (A10-7): recorded the moment it lands.
-  const polygon = result?.polygon ?? null;
   useEffect(() => {
     if (waterBodyId !== undefined && polygon !== null) recordBodyOutline(waterBodyId, polygon);
   }, [waterBodyId, polygon]);
