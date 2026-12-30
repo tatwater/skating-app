@@ -140,7 +140,7 @@ export function answersGiven({ sheet }: SheetReport): string[] {
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
   return only([
     ['how it was', has('quality', 'suitability')],
-    ['how you saw it', selectedChips(sheet, 'observedFrom').some((c) => c.defaulted !== true)],
+    ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
     ['what you saw but didn’t skate', has('sightings')],
     [
       'when you were out',

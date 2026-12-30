@@ -130,7 +130,7 @@ export interface SheetChip<V> {
   confidence?: number;
   evidence?: EvidenceSpan;
   /**
-   * A solid chip the *sheet* set rather than the author (`observedFrom: on_ice`, D191). Serializes
+   * A solid chip the *sheet* set rather than the author (the pinned end time, D192). Serializes
    * like any solid chip, but an extraction in the same untouched field may step it down to a ghost —
    * a default is what stands until someone says otherwise, and the author's prose counts.
    */
@@ -285,7 +285,7 @@ function emptyField<V>(multi: boolean): ChipField<V> {
   return { chips: [], multi, touched: false };
 }
 
-/** A fresh sheet on a body (door one), or with no body yet (door two). `observedFrom` defaults to on the ice, untouched. */
+/** A fresh sheet on a body (door one), or with no body yet (door two). Nothing on it is answered (D555). */
 export function emptySheet(
   openedAtMs: number,
   waterBodyId?: string,
@@ -295,9 +295,6 @@ export function emptySheet(
   for (const key of Object.keys(FIELD_SECTION) as SheetFieldKey[]) {
     (fields as Record<SheetFieldKey, ChipField<unknown>>)[key] = emptyField(MULTI_FIELDS.has(key));
   }
-  // D191: on the ice is the default, and it is a *default* — solid so it serializes, untouched so
-  // an extraction that reads "from the shore" may still move it.
-  fields.observedFrom.chips = [{ key: 'on_ice', value: 'on_ice', tier: 'solid', defaulted: true }];
   return {
     ...(waterBodyId !== undefined ? { waterBodyId } : {}),
     openedAtMs,
@@ -340,8 +337,9 @@ export function withoutPinnedEnd(sheet: ReportSheetState): ReportSheetState {
  * `state.fields[key].chips`, so a field the stored state lacks would throw rather than read as
  * empty; each missing field starts empty here. D210 renamed the single-select `sighting` to the
  * located `sightings` list: its chip is lifted into the list, so the author's choice survives the
- * update rather than vanishing (or failing the flush). The same object back when nothing needed
- * doing.
+ * update rather than vanishing (or failing the flush). An *On ice* the sheet once filled in for
+ * them goes, since nobody said it (`withoutFilledInVantage`). The same object back when nothing
+ * needed doing.
  */
 export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const stored = state.fields as unknown as Record<string, ChipField<unknown> | undefined>;
@@ -349,7 +347,7 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
   const missing = (Object.keys(FIELD_SECTION) as SheetFieldKey[]).filter(
     (key) => stored[key] === undefined,
   );
-  if (legacy === undefined && missing.length === 0) return state;
+  if (legacy === undefined && missing.length === 0) return withoutFilledInVantage(state);
   const { sighting: _lifted, ...rest } = stored;
   const fields: Record<string, ChipField<unknown> | undefined> = { ...rest };
   for (const key of missing) fields[key] = emptyField(MULTI_FIELDS.has(key));
@@ -360,7 +358,31 @@ export function reviveSheetState(state: ReportSheetState): ReportSheetState {
       chips: legacy.chips.map((chip) => ({ ...chip, value: { type: chip.value } })),
     };
   }
-  return { ...state, fields: fields as unknown as SheetFields };
+  return withoutFilledInVantage({ ...state, fields: fields as unknown as SheetFields });
+}
+
+/**
+ * *On ice* taken off a sheet an earlier build filled it in on: unanswered is unanswered (D555). Kept,
+ * as the author's own, once they said what they saw but didn't skate: that was only ever asked of
+ * someone on the ice, and without it their answer would be refused.
+ */
+function withoutFilledInVantage(state: ReportSheetState): ReportSheetState {
+  const { observedFrom } = state.fields;
+  if (!observedFrom.chips.some((chip) => chip.defaulted === true)) return state;
+  const onIce = selectedValues(state, 'sightings').length > 0;
+  return {
+    ...state,
+    fields: {
+      ...state.fields,
+      observedFrom: {
+        ...observedFrom,
+        touched: onIce || observedFrom.touched,
+        chips: onIce
+          ? observedFrom.chips.map(({ defaulted: _filledIn, ...chip }) => chip)
+          : observedFrom.chips.filter((chip) => chip.defaulted !== true),
+      },
+    },
+  };
 }
 
 // ── Actions ─────────────────────────────────────────────────────────────────────────────────────
@@ -378,7 +400,7 @@ export type SheetAction =
   /**
    * The author taps a chip: a ghost or extracted chip becomes solid; a new value is added solid; a
    * value with an existing key replaces it. `defaulted` is the *sheet* selecting on the author's
-   * behalf (the pinned end-time preselect, D192, the way `observedFrom: on_ice` is set at open):
+   * behalf (the pinned end-time preselect, D192):
    * the chip is solid but `defaulted`, and the field is not `touched` — a default stands until
    * someone says otherwise, and the author's prose counts (D191).
    */
@@ -1145,12 +1167,6 @@ export function sectionFilled(state: ReportSheetState, section: SheetSection): b
     .filter((k) => FIELD_SECTION[k] === section)
     .some((k) => selectedValues(state, k).length > 0);
   switch (section) {
-    case 'observedFrom':
-      // The default is a default, not a fill — but a tap or an extraction that moved it is one.
-      return (
-        selectedChips(state, 'observedFrom').some((c) => c.defaulted !== true) ||
-        selectedValues(state, 'sightings').length > 0
-      );
     case 'snow':
       return anySelected || s.snowDepthCm !== undefined || s.plowedPath !== undefined;
     case 'howWasIt':

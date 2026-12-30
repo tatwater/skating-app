@@ -225,7 +225,7 @@ export type ThicknessScope = (typeof THICKNESS_SCOPES)[number];
 
 /**
  * How the author saw the ice (A10 / D191) — provenance the reader sees, never a report *kind*.
- * `on_ice` is the default; `shore` is the corpus's 15% drive-by / scouting reports; `secondhand`
+ * Nothing is filled in for them: unanswered is unstated (D555). `shore` is the corpus's 15% drive-by / scouting reports; `secondhand`
  * is the 9% relayed from someone else, shown so a relayed thickness never reads as the poster's own.
  */
 export const OBSERVED_FROM = ['on_ice', 'shore', 'secondhand'] as const;

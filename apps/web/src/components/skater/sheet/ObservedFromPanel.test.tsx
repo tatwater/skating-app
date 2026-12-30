@@ -57,9 +57,37 @@ const post = (report: SheetReport) =>
     { now: NOW },
   );
 
+const onTheIce: SheetAction = {
+  type: 'select',
+  field: 'observedFrom',
+  key: 'on_ice',
+  value: 'on_ice',
+};
+
+describe('How did you see it?', () => {
+  it('is unanswered until someone answers it, posts that way, and can be unanswered again', () => {
+    const get = renderPanel();
+    const onIce = screen.getByRole('button', { name: 'On the ice' });
+    expect(onIce).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('What did you see but not skate?')).not.toBeInTheDocument();
+    const unanswered = post(get());
+    expect(unanswered.ok && unanswered.normalized).not.toHaveProperty('observedFrom');
+
+    fireEvent.click(onIce);
+    expect(onIce).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('What did you see but not skate?')).toBeInTheDocument();
+    const answered = post(get());
+    expect(answered.ok && answered.normalized.observedFrom).toBe('on_ice');
+
+    fireEvent.click(onIce);
+    const again = post(get());
+    expect(again.ok && again.normalized).not.toHaveProperty('observedFrom');
+  });
+});
+
 describe('What did you see? — located sightings (D210)', () => {
   it('from the ice: asks for the part not skated, opens the where at once, and posts once it has one', () => {
-    const get = renderPanel();
+    const get = renderPanel([onTheIce]);
     expect(screen.getByText('What did you see but not skate?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     // The one chip tap that opens the where question: from the ice a sighting needs a place.
@@ -79,7 +107,7 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 
   it('the last sighting gone closes the where, so a later one from shore is not asked', () => {
-    renderPanel();
+    renderPanel([onTheIce]);
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
@@ -89,7 +117,7 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 
   it('a second place for the same sighting, and the pin it makes said aloud (Greptile P1/P2 on #82)', () => {
-    const get = renderPanel();
+    const get = renderPanel([onTheIce]);
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     fireEvent.click(screen.getByRole('button', { name: 'South end' }));
     expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();

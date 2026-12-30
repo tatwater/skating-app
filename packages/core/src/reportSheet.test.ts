@@ -46,13 +46,13 @@ describe('ownConditions', () => {
 });
 
 describe('emptySheet', () => {
-  it('has every field, observedFrom defaulted to on the ice, and no section collapsed', () => {
+  it('has every field, none of them answered, and no section collapsed', () => {
     const s = emptySheet(OPENED, 'wb1');
     expect(Object.keys(s.fields).sort()).toEqual(Object.keys(FIELD_SECTION).sort());
-    expect(selectedValues(s, 'observedFrom')).toEqual(['on_ice']);
-    expect(s.fields.observedFrom.touched).toBe(false);
+    expect(Object.values(s.fields).flatMap((f) => f.chips as unknown[])).toEqual([]);
+    expect(toReportInput(s)).not.toHaveProperty('observedFrom');
     expect(Object.values(s.collapsed).every((c) => c === false)).toBe(true);
-    expect(sectionFilled(s, 'observedFrom')).toBe(false); // a default is not a fill
+    expect(sectionFilled(s, 'observedFrom')).toBe(false);
     expect(emptySheet(OPENED).waterBodyId).toBeUndefined();
   });
 });
@@ -105,6 +105,52 @@ describe('reviveSheetState (a sheet an earlier build stored)', () => {
     const revived = reviveSheetState(both);
     expect(selectedValues(revived, 'sightings')).toEqual([{ type: 'skim' }]);
     expect('sighting' in revived.fields).toBe(false);
+  });
+
+  /** A sheet from a build that filled *On ice* in at open, untouched. */
+  function filledIn(actions: SheetAction[] = [], state = run([])): ReportSheetState {
+    const onIce = { key: 'on_ice', value: 'on_ice' as const, tier: 'solid' as const };
+    return actions.reduce(sheetReducer, {
+      ...state,
+      fields: {
+        ...state.fields,
+        observedFrom: { ...state.fields.observedFrom, chips: [{ ...onIce, defaulted: true }] },
+      },
+    });
+  }
+
+  it('takes off the “On ice” an earlier build filled in for them, and posts it unanswered', () => {
+    const revived = reviveSheetState(filledIn());
+    expect(revived.fields.observedFrom).toEqual({ chips: [], multi: false, touched: false });
+    expect(toReportInput(revived)).not.toHaveProperty('observedFrom');
+    // The oldest drafts too, whose other fields it brings up to date on the way.
+    const older = reviveSheetState(filledIn([], storedBeforeD210()));
+    expect(selectedValues(older, 'observedFrom')).toEqual([]);
+  });
+
+  it('keeps it once they said what they saw but didn’t skate: only someone on the ice was asked', () => {
+    const where = { sector: 'S' as const };
+    const revived = reviveSheetState(
+      filledIn([
+        { type: 'select', field: 'sightings', key: 'open', value: { type: 'open', where } },
+      ]),
+    );
+    expect(revived.fields.observedFrom).toEqual({
+      chips: [{ key: 'on_ice', value: 'on_ice', tier: 'solid' }],
+      multi: false,
+      touched: true,
+    });
+    expect(toReportInput(revived)).toMatchObject({
+      observedFrom: 'on_ice',
+      sightings: [{ type: 'open', where }],
+    });
+  });
+
+  it('leaves an answer they gave alone', () => {
+    const said = filledIn([
+      { type: 'select', field: 'observedFrom', key: 'on_ice', value: 'on_ice' },
+    ]);
+    expect(reviveSheetState(said)).toBe(said);
   });
 });
 
@@ -297,7 +343,7 @@ describe('applyExtraction (D188, D196)', () => {
     expect(s.fields.quality.chips.find((c) => c.key === 'great')?.tier).toBe('ghost');
   });
 
-  it('the untouched observedFrom default yields to an extraction that read "from the shore"', () => {
+  it('an extraction that read "from the shore" answers how it was seen', () => {
     const s = run([
       {
         type: 'applyExtraction',
@@ -308,10 +354,9 @@ describe('applyExtraction (D188, D196)', () => {
     ]);
     expect(selectedValues(s, 'observedFrom')).toEqual(['shore']);
     expect(s.fields.observedFrom.chips.map((c) => [c.key, c.tier])).toEqual([
-      ['on_ice', 'ghost'],
       ['shore', 'extracted'],
     ]);
-    // The section is filled by the extraction, untouched though it is — the default alone is not.
+    // The section is filled by the extraction, untouched though it is.
     expect(sectionFilled(s, 'observedFrom')).toBe(true);
     expect(sectionSummary(s, 'observedFrom', TZ)).toBe('Shore');
     expect(sectionFilled(emptySheet(OPENED, 'wb1'), 'observedFrom')).toBe(false);
@@ -489,7 +534,6 @@ describe('toReportInput / sheetGaps (D189)', () => {
       waterBodyId: 'wb1',
       skateEndTime: OPENED,
       skateEndPrecision: 'minute',
-      observedFrom: 'on_ice',
       iceTypes: [],
       surfaceTags: [{ type: 'glass' }],
       skateQuality: 'great',
@@ -946,9 +990,9 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
     expect(validateReportInput(out, { now: OPENED }).ok).toBe(true);
   });
 
-  it('a bare report seeds a sheet that reads as unfilled, with the default vantage', () => {
+  it('a bare report seeds a sheet that reads as unfilled, and never gains a vantage by being opened', () => {
     const s = sheetFromReport({ skateEndTime: OPENED }, OPENED);
-    expect(selectedValues(s, 'observedFrom')).toEqual(['on_ice']);
+    expect(selectedValues(s, 'observedFrom')).toEqual([]);
     expect(sectionFilled(s, 'observedFrom')).toBe(false);
     expect(selectedValues(s, 'endTime')).toEqual([{ ms: OPENED, precision: 'half_hour' }]);
     expect(toReportInput(s).conditions).toBeUndefined();
