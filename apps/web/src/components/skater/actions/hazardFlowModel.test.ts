@@ -12,7 +12,6 @@ import { describe, expect, it } from 'vitest';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
-  aboutFeet,
   adjustLine,
   applyMapClick,
   chooseDrawKind,
@@ -155,7 +154,9 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(isOffLake(d, POLY)).toBe(true);
     expect(isOffLake(d, null)).toBe(false);
     expect(shapeOnLake(d, POLY)).toBeNull();
-    expect(whereLine(d, 'tap', true)).toBe('Traced with 2 points.');
+    expect(whereLine(d, 'tap', true)).toMatch(
+      /^About [\d,.]+ (ft|miles?) long, through 2 points\.$/,
+    );
     expect(whereLine(stopPlacing(d), 'tap', true)).toMatch(/off the lake/);
     expect(postBlocker(d, true)).toMatch(/off the lake/);
     // On to the water, it's a hazard on the lake.
@@ -172,11 +173,11 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(postBlocker(d)).toBe('Place it on the map first');
     d = applyMapClick(d, at(43.629, -72.149), POLY);
     d = applyMapClick(d, at(43.6298, -72.146), POLY);
-    expect(whereLine(d)).toBe('Traced with 3 points.');
+    expect(whereLine(d)).toMatch(/^About [\d,.]+ (ft|miles?) long, through 3 points\.$/);
     expect(mapModeFor(d)?.step).toBe('3 points');
     expect(d.placing).toBe(true);
     d = undoPlacement(d);
-    expect(whereLine(d)).toBe('Traced with 2 points.');
+    expect(whereLine(d)).toMatch(/^About [\d,.]+ (ft|miles?) long, through 2 points\.$/);
     expect(replaceLabel(d)).toBeNull();
     d = stopPlacing(d);
     expect(mapModeFor(d)).toBeNull();
@@ -194,7 +195,9 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     const beside = at(43.6134, -72.1325);
     d = tapped(d, [first, at(43.6128, -72.1285), at(43.6097, -72.1293), beside]);
     d = tapped(d, [at(43.61348, -72.13248)]);
-    expect(whereLine(d)).toBe('Drawn with 5 corners.');
+    expect(whereLine(d)).toMatch(
+      /^About [\d,.]+ (ft|miles?) across at its widest, with 5 corners\.$/,
+    );
     expect(mapModeFor(d)).toMatchObject({
       line: 'Click the next corner, or the first one to close it',
       step: '5 corners',
@@ -283,12 +286,6 @@ describe('size copy, in feet (3.7)', () => {
     const bigger = resize(spot, 1, POLY);
     expect(bigger.shape).not.toEqual(spot.shape);
     expect(resize(base, 1, POLY)).toBe(base);
-  });
-
-  it('rounds feet the way an estimate is said', () => {
-    expect(aboutFeet(2)).toBe('7');
-    expect(aboutFeet(25)).toBe('80');
-    expect(aboutFeet(1000)).toBe('3,280');
   });
 });
 

@@ -10,7 +10,6 @@ import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
-import { MapZoom } from '@/components/kit/map-controls';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
@@ -295,9 +294,6 @@ export function PlacingFrameView({
                 marks={input}
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
               />
-              <div className="absolute top-(--space-3) right-(--space-3) z-(--z-map-control)">
-                <MapZoom onZoomIn={() => glMap?.zoomIn()} onZoomOut={() => glMap?.zoomOut()} />
-              </div>
             </InstrumentMap>
           ) : (
             <p className="m-0 p-(--space-4) text-assist text-fg3">Drawing the lake…</p>

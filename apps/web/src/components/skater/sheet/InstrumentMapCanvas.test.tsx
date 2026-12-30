@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Polygon } from 'geojson';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InstrumentMapCanvas, { INSTRUMENT_SOURCES } from './InstrumentMapCanvas';
@@ -21,6 +21,16 @@ class FakeMap {
   getCanvasContainer = () => this.inside;
   getContainer = () => this.inside;
   getCenter = () => ({ lat: 43.66, lng: -72.16 });
+  zoom = 13;
+  getZoom = () => this.zoom;
+  getMaxZoom = () => 20;
+  getMinZoom = () => 3;
+  zoomIn = vi.fn();
+  zoomOut = vi.fn();
+  /** A hundred-thousandth of a degree to the px: 0.8 m or so. */
+  project = ([lng, lat]: [number, number]) => ({ x: (lng + 72.2) * 1e5, y: (43.7 - lat) * 1e5 });
+  unproject = ([x, y]: [number, number]) => ({ lng: x / 1e5 - 72.2, lat: 43.7 - y / 1e5 });
+  off() {}
   addSource(id: string, spec: { data: unknown }) {
     this.sources.set(id, spec.data);
   }
@@ -150,6 +160,24 @@ describe('the instrument’s map', () => {
     );
     expect(h.map?.inside).toHaveTextContent('Map key');
     expect(h.map?.handlers.has('touchstart')).toBe(true);
+  });
+
+  const dock = () => within((h.map as FakeMap).inside);
+  it('says how far a stretch of it is, and zooms', () => {
+    render(<InstrumentMapCanvas input={input} />);
+    expect(dock().getByRole('img', { name: 'Scale: 200 feet' })).toHaveTextContent('200 ft');
+    fireEvent.click(dock().getByRole('button', { name: 'Zoom in' }));
+    expect(h.map?.zoomIn).toHaveBeenCalledOnce();
+    fireEvent.click(dock().getByRole('button', { name: 'Zoom out' }));
+    expect(h.map?.zoomOut).toHaveBeenCalledOnce();
+  });
+
+  it('has no closer to go at its closest', () => {
+    h.map = new FakeMap();
+    h.map.zoom = 20;
+    render(<InstrumentMapCanvas input={input} />);
+    expect(dock().getByRole('button', { name: 'Zoom in' })).toBeDisabled();
+    expect(dock().getByRole('button', { name: 'Zoom out' })).toBeEnabled();
   });
 
   it('waits for the map before drawing', () => {

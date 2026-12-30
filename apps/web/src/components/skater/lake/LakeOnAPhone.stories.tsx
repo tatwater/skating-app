@@ -470,7 +470,9 @@ export const HazardForm: Story = {
     await expect(getComputedStyle(foot()).backgroundColor).not.toMatch(/, 0\)$|transparent/);
     await tap(() => body.getByRole('button', { name: 'The map' }));
     await tap(() => body.getByRole('button', { name: 'The map' }));
-    await expect(slot('hazard-where')).toHaveTextContent('Traced with 2 points.');
+    await expect(slot('hazard-where')).toHaveTextContent(
+      /^About [\d,]+ ft long, through 2 points\.$/,
+    );
     await tap(() => within(foot()).getByRole('button', { name: 'Undo' }));
     await expect(slot('hazard-where')).toHaveTextContent('1 point');
     await tap(() => body.getByRole('button', { name: 'The map' }));

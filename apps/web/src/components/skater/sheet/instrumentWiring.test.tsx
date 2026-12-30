@@ -23,6 +23,13 @@ vi.mock('@/lib/mapCanvas', () => ({
         addLayer: () => {},
         getSource: () => ({ setData: () => {} }),
         on: () => {},
+        off: () => {},
+        project: ([x, y]: [number, number]) => ({ x, y }),
+        unproject: ([lng, lat]: [number, number]) => ({ lng, lat }),
+        getCenter: () => ({ lng: 0, lat: 0 }),
+        getZoom: () => 12,
+        getMaxZoom: () => 20,
+        getMinZoom: () => 3,
         fitBounds: () => {},
       };
       options.onLoad(h.map);

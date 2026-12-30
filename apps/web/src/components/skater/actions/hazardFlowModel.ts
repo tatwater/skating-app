@@ -15,7 +15,6 @@ import {
   hazardTypeLabel,
   isPassageExpired,
   type LatLng,
-  metersToFeet,
   offersShoreBand,
   resizeDraft as resizeShapeDraft,
   retypeDraft,
@@ -37,6 +36,7 @@ import type {
 import { EMPTY_HAZARD_DRAFT } from '@/stores/hazardDraftStore';
 
 import type { MapMode } from '../map/mapSpec';
+import { aboutDistance, aboutFeet, pathMeters, widestMeters } from './drawnSize';
 
 /**
  * The hazard flow's rules (boards 3.1–3.8), pure — so the order of the screen, what a click on the
@@ -399,16 +399,21 @@ export function resize(draft: HazardDraft, direction: 1 | -1, polygon: BodyPolyg
 
 // ── Copy ──────────────────────────────────────────────────────────────────────────────────────
 
-/** Feet, rounded the way an eyeball estimate is said out loud (US units everywhere). */
-export function aboutFeet(meters: number): string {
-  const feet = metersToFeet(meters);
-  const rounded = feet < 20 ? Math.round(feet) : Math.round(feet / 5) * 5;
-  return rounded.toLocaleString('en-US');
-}
-
 /** The shore toggle's words: what the click *does* next (3.6, the founder's call). */
 export function shoreToggleLabel(shore: ShorePick): string {
   return shore.theOtherWay ? 'Shortest distance' : 'Long way around';
+}
+
+/** How big what's drawn is ("1,200 ft long", "300 ft across at its widest"); `null` with too little. */
+export function drawnSize(draft: HazardDraft): string | null {
+  const points = drawnPoints(draft);
+  if (draft.drawKind === 'line' && points.length >= 2) {
+    return `${aboutDistance(pathMeters(points))} long`;
+  }
+  if (draft.drawKind === 'area' && points.length >= 3) {
+    return `${aboutDistance(widestMeters(points))} across at its widest`;
+  }
+  return null;
 }
 
 /** "Where is it?" — what's placed so far, as a description rather than a field. */
@@ -420,7 +425,7 @@ export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = 
   if (draft.drawKind === 'shore' && draft.shore) {
     const { taps, arcLengthMeters } = draft.shore;
     if (arcLengthMeters !== null) {
-      return `Following about ${aboutFeet(arcLengthMeters)} ft of shoreline.`;
+      return `Following about ${aboutDistance(arcLengthMeters)} of shoreline.`;
     }
     if (taps.length === 1) return `Now ${press} the other end.`;
     // A finger can't hover the chip for this, so it's said here, while there is a stretch to pick.
@@ -431,12 +436,12 @@ export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = 
   if (shape.geometryKind === 'line') {
     return n === 1
       ? 'Traced with 1 point — a line needs at least two.'
-      : `Traced with ${n} points.`;
+      : `About ${drawnSize(draft)}, through ${n} points.`;
   }
   if (shape.geometryKind === 'polygon') {
     return n < 3
       ? `Drawn with ${n} ${n === 1 ? 'corner' : 'corners'} — an area needs at least three.`
-      : `Drawn with ${n} corners.`;
+      : `About ${drawnSize(draft)}, with ${n} corners.`;
   }
   return 'Placed on the map.';
 }

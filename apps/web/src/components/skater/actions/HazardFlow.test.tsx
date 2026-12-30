@@ -425,10 +425,10 @@ describe('the other ways to draw', () => {
     capture(43.628, -72.153);
     capture(43.629, -72.149);
     capture(43.6298, -72.146);
-    expect(screen.getByText('Traced with 3 points.')).toBeInTheDocument();
+    expect(screen.getByText(/^About [\d,]+ ft long, through 3 points\.$/)).toBeInTheDocument();
     expect(flowSpec()?.mode?.step).toBe('3 points');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(screen.getByText('Traced with 2 points.')).toBeInTheDocument();
+    expect(screen.getByText(/^About [\d,]+ ft long, through 2 points\.$/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(flowSpec()?.mode).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Keep tracing' }));
@@ -443,7 +443,9 @@ describe('the other ways to draw', () => {
     for (const [lng, lat] of CORNERS) capture(lat, lng);
     // A fourth right beside the first is a corner too: nothing closes an area but closing it.
     capture(43.6336, -72.1524);
-    expect(screen.getByText('Drawn with 4 corners.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/^About [\d,]+ ft across at its widest, with 4 corners\.$/),
+    ).toBeInTheDocument();
     expect(flowSpec()?.mode?.step).toBe('4 corners');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(flowSpec()?.interactions.click).toBe('none');
@@ -451,9 +453,13 @@ describe('the other ways to draw', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(flowSpec()?.interactions.click).toBe('capture');
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/^About [\d,]+ ft across at its widest, with 3 corners\.$/),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
-    expect(screen.getByText('Drawn with 4 corners.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/^About [\d,]+ ft across at its widest, with 4 corners\.$/),
+    ).toBeInTheDocument();
   });
 
   it('Ctrl+Z steps back in the drawing, and leaves a note’s own to the note', async () => {
@@ -586,7 +592,9 @@ describe('the other ways to draw', () => {
       await waitFor(() =>
         expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false }),
       );
-      expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+      expect(
+        screen.getByText(/^About [\d,]+ ft across at its widest, with 3 corners\.$/),
+      ).toBeInTheDocument();
       expect(window.location.search).toBe('?act=hazard');
       // A step back opens it again, and that's the map listening again.
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
@@ -640,7 +648,7 @@ describe('the other ways to draw', () => {
     expect(flowSpec()?.mode?.mode).toBe('Along the shore');
     capture(43.62, -72.16);
     capture(43.62, -72.14);
-    expect(screen.getByText(/^Following about [\d,]+ ft of shoreline\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Following about [\d,.]+ (ft|miles?) of shoreline\.$/)).toBeInTheDocument();
     const toggle = screen.getByRole('button', { name: 'Long way around' });
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Shortest distance' })).toBeInTheDocument();

@@ -19,7 +19,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import { canClose, type Handle, SPOT_RADIUS_RANGE_M, sidesOf } from './drawingEdit';
-import { drawnPoints, isClosedArea, sizeCopy } from './hazardFlowModel';
+import { drawnPoints, drawnSize, isClosedArea, sizeCopy } from './hazardFlowModel';
 
 /**
  * The handles over a hazard being drawn: every point of it, the middle of each side, the whole of it,
@@ -513,8 +513,11 @@ function HeldSize({
   holding: string;
   px: readonly (readonly [number, number])[];
 }) {
-  const at = px[0];
-  if (holding !== 'size' || at === undefined) return null;
+  // By the middle of a spot, and by the point held of anything else; moved whole, nothing's resized.
+  const [role, index] = holding.split(':');
+  const at = role === 'size' ? px[0] : px[Number(index) + (role === 'between' ? 1 : 0)];
+  const words = role === 'size' ? sizeCopy(draft)?.value : drawnSize(draft);
+  if (at === undefined || words == null) return null;
   return (
     <span
       data-slot="drawing-held-size"
@@ -522,7 +525,7 @@ function HeldSize({
       className="pointer-events-none absolute top-0 left-0 rounded-control bg-map-plate px-(--space-2) py-(--space-1) text-assist whitespace-nowrap text-fg inset-ring inset-ring-line2"
       style={{ transform: `translate(${at[0]}px, ${at[1] - 22}px) translate(-50%, -100%)` }}
     >
-      {sizeCopy(draft)?.value}
+      {role === 'size' ? words : `about ${words}`}
     </span>
   );
 }

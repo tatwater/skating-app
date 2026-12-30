@@ -236,10 +236,10 @@ export const HazardTracingALine: Story = {
     pair((_mode, c) => <HazardStory initial={DRAFTS.line as HazardDraft} container={c} />),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByText('Traced with 3 points.')).toBeVisible();
+    await expect(q.getByText(/^About [\d,]+ ft long, through 3 points\.$/)).toBeVisible();
     q.getByRole('button', { name: 'Undo' }).focus();
     await userEvent.keyboard('{Enter}');
-    await expect(q.getByText('Traced with 2 points.')).toBeVisible();
+    await expect(q.getByText(/^About [\d,]+ ft long, through 2 points\.$/)).toBeVisible();
     q.getByRole('button', { name: 'Done' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(q.getByRole('button', { name: 'Keep tracing' })).toBeVisible();
@@ -255,7 +255,9 @@ export const HazardDrawingAnArea: Story = {
     pair((_mode, c) => <HazardStory initial={DRAFTS.area as HazardDraft} container={c} />),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByText('Drawn with 4 corners.')).toBeVisible();
+    await expect(
+      q.getByText(/^About [\d,]+ ft across at its widest, with 4 corners\.$/),
+    ).toBeVisible();
     q.getByRole('button', { name: 'Done' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(q.getByText(/^Drag a corner to move it/)).toBeVisible();
@@ -277,7 +279,7 @@ export const HazardAlongTheShore: Story = {
     )),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByText(/Following about [\d,]+ ft of shoreline\./)).toBeVisible();
+    await expect(q.getByText(/Following about [\d,.]+ (ft|miles?) of shoreline\./)).toBeVisible();
     const toggle = q.getByRole('button', { name: 'Long way around' });
     toggle.focus();
     await userEvent.keyboard('{Enter}');

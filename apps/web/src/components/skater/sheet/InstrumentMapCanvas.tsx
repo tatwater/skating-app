@@ -8,6 +8,7 @@ import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '@/lib/mapCanvas';
 import { DEMO_PMTILES_URL, INITIAL_CENTER, INITIAL_ZOOM, MAP_FLAVORS } from '@/lib/waterMap';
+import { InstrumentDock } from './InstrumentDock';
 import {
   EMPTY,
   type InstrumentInput,
@@ -135,6 +136,7 @@ export default function InstrumentMapCanvas({
         {aim ? (
           <Aim map={liveMap()} onMark={(at) => onPickRef.current?.({ lat: at.lat, lng: at.lng })} />
         ) : null}
+        <InstrumentDock map={liveMap()} />
         {children}
       </MapOverlay>
     </>
