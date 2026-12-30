@@ -86,6 +86,12 @@ export interface SheetReport {
    * the lake is where the track is, not a choice.
    */
   trackBodyId?: string;
+  /**
+   * The track came from a file the author added here, so they can take it off again, and this is what
+   * it filled in. Absent for a skate from a watch or the phone (the activity *is* the skate), and on a
+   * sheet stored before this was kept.
+   */
+  fileTrack?: FileTrack;
   /** D55: the candidates the prompt offered and the author's opt-outs — stored as opt-outs so a hazard that syncs in later is still included. */
   bundleCandidateIds: string[];
   unbundledHazardIds: string[];
@@ -97,6 +103,14 @@ export interface SheetReport {
    */
   sentPins?: SentPin[];
   sentPinIds?: string[];
+}
+
+/** What a file's track answered on the Report, so taking it off takes only that. */
+export interface FileTrack {
+  /** The lake was the track's: the Report had none. */
+  lake?: true;
+  /** The start it set. One the author has moved since is theirs. */
+  startMs?: number;
 }
 
 export type SheetMode =
@@ -407,6 +421,13 @@ export function toPostDraft(
 ): PostDraft {
   const reports: ReportDraft[] = post.reports.map((r) => {
     const prior = existing?.reports.find((p) => p.id === r.id);
+    // The activity a flush resolved for the recording this Report still describes. The sheet's own
+    // comes first: a track taken off since a failed Post isn't brought back by the attempt.
+    const activityId =
+      r.activityId ??
+      (r.trackDraftId !== undefined && prior?.trackDraftId === r.trackDraftId
+        ? prior.activityId
+        : undefined);
     // The prompt's candidates come from the server; before they load a reopened draft keeps the refs it
     // saved rather than saving none.
     const bundled =
@@ -426,18 +447,16 @@ export function toPostDraft(
       ...(r.coord !== undefined ? { coord: r.coord } : {}),
       photos: r.photos,
       ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
-      ...(prior?.activityId !== undefined
-        ? { activityId: prior.activityId }
-        : r.activityId !== undefined
-          ? { activityId: r.activityId }
-          : {}),
+      ...(activityId !== undefined ? { activityId } : {}),
       hazardRefs: [...bundled, ...drawn.map(hazardRefFor)],
     });
     // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
     // the next send attaches those its sightings still have and pins nothing a second time. What is
     // stored wins over what the sheet opened with: a flush may have sent more since.
-    const sentPins = prior?.sentPins ?? r.sentPins;
-    const sentPinIds = prior?.sentPinIds ?? r.sentPinIds;
+    // Only for the Report as it was sent: one given a new key has left its lake, and they're on that.
+    const sent = prior?.idempotencyKey === r.idempotencyKey ? prior : undefined;
+    const sentPins = sent?.sentPins ?? r.sentPins;
+    const sentPinIds = sent?.sentPinIds ?? r.sentPinIds;
     return {
       ...report,
       ...(sentPins !== undefined ? { sentPins } : {}),

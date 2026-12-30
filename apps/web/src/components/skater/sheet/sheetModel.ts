@@ -119,7 +119,7 @@ export function meterLabel(answered: number): string {
  * marked as the app's doing (`unplacedByTheApp`), so a return to the lake it was on can place it
  * again; one the author had taken off stays off.
  */
-function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
+export function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
   return photos.map(unplacedByTheApp);
 }
 

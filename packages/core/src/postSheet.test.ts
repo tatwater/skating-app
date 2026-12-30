@@ -240,6 +240,21 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
     expect(queued.reports[0]?.hazardRefs).toEqual([{ localId: 'q1' }]);
   });
 
+  it('takes from a failed attempt only what is still this Report’s: not a track taken off, nor pins of a lake it left', () => {
+    const post = openPostSheet('body', { waterBodyId: 'wb1', activityId: 'act-1' }, NOW, mint);
+    const attempt = toPostDraft(post, 'pending', NOW);
+    const failed = {
+      ...attempt,
+      reports: attempt.reports.map((r) => ({ ...r, sentPinIds: ['pin'] })),
+    };
+    const { activityId: _off, ...rest } = post.reports[0] as SheetReport;
+    const again = (r: SheetReport) =>
+      toPostDraft({ ...post, reports: [r] }, 'pending', NOW, failed).reports[0];
+    expect(again(rest)).toMatchObject({ sentPinIds: ['pin'] });
+    expect(again(rest)?.activityId).toBeUndefined();
+    expect(again({ ...rest, idempotencyKey: 'another-lake' })?.sentPinIds).toBeUndefined();
+  });
+
   it('takes the hazards drawn from it, beside the ones it was asked about, each once', () => {
     let post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
     const id = post.reports[0]?.id as string;

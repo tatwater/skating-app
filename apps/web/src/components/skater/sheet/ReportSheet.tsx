@@ -77,6 +77,7 @@ import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey } from './photoSort';
+import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
 import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
@@ -698,7 +699,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             </p>
             {removing !== null && reportPinsOut(removing, attempt) ? (
               <p className="m-0 mt-2 text-row text-fg1">
-                {`What you’ve already put on the map at ${removing.bodyName ?? 'this lake'} stays there, under your name. You can take a hazard back from its own page.`}
+                {pinsStayWords(removing.bodyName ?? 'this lake')}
               </p>
             ) : null}
           </AlertDialogBody>

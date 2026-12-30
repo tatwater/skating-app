@@ -6,6 +6,7 @@ import {
   CROSSING_PAST_MESSAGE,
   limitRefusal,
   movePhotoToReport,
+  openPostSheet,
   type PostDraft,
   type PostSheet,
   reportEndMs,
@@ -46,8 +47,9 @@ import {
 } from '@/stores/hazardDraftStore';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { addDifferentLake } from './AnotherReport';
+import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
-import { LAKE_IS_TRACKS } from './LakePlaceLine';
+import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
@@ -1206,6 +1208,66 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
     fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+  });
+
+  describe('Remove track, on a report with a file’s track', () => {
+    const withFile = (post: PostSheet) =>
+      seedFromFile(
+        post,
+        post.reports[0]?.id as string,
+        'a1',
+        { startTime: Date.now() - 7_200_000, endTime: Date.now() - 3_600_000 },
+        { waterBodyId: 'b1', name: 'Mascoma Lake' },
+      );
+    const ask = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove track' }));
+      return screen.getByRole('alertdialog', { name: 'Remove this track?' });
+    };
+
+    it('asks, and then the lake they picked can be changed, with their answers on it', async () => {
+      setSheet(withFile(withLake(openSheet())));
+      render(<Connected />);
+      expect(screen.getByText(LAKE_IS_FILE_TRACKS)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Change lake' })).toBeNull();
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Keep it' }));
+      expect(getSheet()?.reports[0]?.activityId).toBe('a1');
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Remove track' }));
+      await waitFor(() => expect(getSheet()?.reports[0]?.activityId).toBeUndefined());
+      expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
+      expect(screen.queryByText(LAKE_IS_FILE_TRACKS)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove track' })).toBeNull();
+    });
+
+    it('goes back to Which lake? when the track picked the lake, and says what stays on its map', async () => {
+      h.phone = true;
+      const post = withFile(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID()));
+      setSheet({
+        ...post,
+        reports: post.reports.map((r) => ({
+          ...r,
+          sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, hazardIds: ['h1'], notes: 'Cold' } },
+        })),
+      });
+      render(<Connected />);
+      const asked = ask();
+      expect(asked).toHaveTextContent(
+        /It also picked Mascoma Lake, so you’ll choose the lake again/,
+      );
+      expect(asked).toHaveTextContent(/already put on the map at Mascoma Lake stays there/);
+      fireEvent.click(within(asked).getByRole('button', { name: 'Remove track' }));
+      expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+      expect(getSheet()?.reports[0]?.sheet.scalars.notes).toBe('Cold');
+      await waitFor(() =>
+        expect(document.activeElement).toHaveAttribute('data-attr', 'which-lake-search'),
+      );
+    });
+
+    it('isn’t offered for a skate from a watch', () => {
+      setSheet(onTracksLake());
+      render(<Connected />);
+      expect(screen.queryByRole('button', { name: 'Remove track' })).toBeNull();
+    });
   });
 
   it('the only report keeps the lake its track is on; one of several can still be taken off', async () => {

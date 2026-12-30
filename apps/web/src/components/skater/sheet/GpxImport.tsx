@@ -54,6 +54,32 @@ export function ingestMessage(error: unknown): string {
 }
 
 /**
+ * A file's track on its Report (`seedFromTrack`), with a note of what it filled in there, so *Remove
+ * track* takes that off and nothing else (`withoutTrack`).
+ */
+export function seedFromFile(
+  post: PostSheet,
+  reportId: string,
+  activityId: string,
+  plan: { startTime: number; endTime: number },
+  lake: { waterBodyId: string; name: string } | null,
+): PostSheet {
+  const was = post.reports.find((r) => r.id === reportId);
+  return updateReport(seedFromTrack(post, reportId, activityId, plan, lake), reportId, (r) => {
+    const start = r.sheet.scalars.skateStartTime;
+    return {
+      ...r,
+      fileTrack: {
+        ...(was?.sheet.waterBodyId !== r.sheet.waterBodyId ? { lake: true } : {}),
+        ...(start !== undefined && was?.sheet.scalars.skateStartTime === undefined
+          ? { startMs: start }
+          : {}),
+      },
+    };
+  });
+}
+
+/**
  * The track lands on the Report: the activity linked, and the lake, the day and the times seeded
  * where the sheet is blank — never over what the author already answered. The times are the
  * track's own (`gps`), so the ruler draws them exactly; the lake is the one the server resolved.
@@ -285,7 +311,7 @@ export function GpxImport({
           onPost: (p) => isOnPost(p, track.skate),
         });
         if (typeof on === 'string') return post;
-        return seedFromTrack(on.post, on.reportId, track.activityId, plan, track.lake);
+        return seedFromFile(on.post, on.reportId, track.activityId, plan, track.lake);
       });
       // Assigned in the update, which TypeScript can't see.
       const placed = on as ReturnType<typeof reportForTrack>;
