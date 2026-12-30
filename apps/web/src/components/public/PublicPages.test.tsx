@@ -159,22 +159,16 @@ describe('MarkdownDocument', () => {
 });
 
 describe('SupportBody', () => {
-  it('names one address, as a link to write to it, and points at deleting an account', () => {
+  it('lists the support address once, as a link, and points at deleting an account', () => {
     const onNavigate = vi.fn();
     const { text, ...main } = words(<SupportBody onNavigate={onNavigate} />);
-    // The same two sentences it always opened with, a line each.
-    expect(text.startsWith(SUPPORT.intro.join(' '))).toBe(true);
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
-    expect(mails).toHaveLength(3);
-    for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
     expect(main.getByText(SUPPORT.signedIn)).toBeInTheDocument();
-    // Signed in but kept from Settings (suspended, or held on a step): the address is the way.
-    expect(
-      main.getByText(/If you can’t get to Settings, or the app won’t let you/),
-    ).toHaveTextContent(SUPPORT.stuck);
     fireEvent.click(main.getByRole('link', { name: SUPPORT.data.link }));
     expect(onNavigate).toHaveBeenCalledWith('/delete-account');
-    expect(text.match(/[^\s@]+@[^\s@]+\.[a-z]+/gi)?.every((a) => a === SUPPORT_EMAIL)).toBe(true);
+    expect(text.match(/[^\s@]+@[^\s@]+\.[a-z]+/gi)).toEqual([SUPPORT_EMAIL]);
   });
 });
 

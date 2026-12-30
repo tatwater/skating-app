@@ -12,6 +12,7 @@ import {
   sheetReducer,
   sheetThinIce,
   thicknessBandKey,
+  thicknessBandOf,
   thicknessBandReading,
   toReportInput,
 } from './reportSheet';
@@ -25,11 +26,13 @@ import {
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_POINTS,
   THIN_ICE_QUESTIONS,
+  type ThinIce,
   thicknessReadingLine,
   thicknessTestedLine,
   thinAudienceReason,
   thinFigureIn,
   thinFigureNudge,
+  thinIceContextFor,
   thinIceContextLine,
   thinIceLead,
   thinIceMark,
@@ -314,6 +317,42 @@ describe('the validator', () => {
   });
 });
 
+describe('thinIceContextFor', () => {
+  const all = { reach: 'near_shore', gear: ['ice_claws'], company: 'alone' } as const;
+  const context = { ...all, gear: [...all.gear] };
+
+  it('keeps everything with a thin reading, and only the gear where someone went through', () => {
+    expect(thinIceContextFor(context, { thin: true, accident: false })).toBe(context);
+    expect(thinIceContextFor(context, { thin: true, accident: true })).toBe(context);
+    expect(thinIceContextFor(context, { thin: false, accident: true })).toEqual({
+      gear: ['ice_claws'],
+    });
+    expect(thinIceContextFor(context, { thin: false, accident: false })).toBeUndefined();
+    for (const nothing of [undefined, { reach: 'near_shore' as const }, { gear: [] }])
+      expect(thinIceContextFor(nothing, { thin: false, accident: true })).toBeUndefined();
+  });
+
+  it('is one rule on the way out of the sheet and in at the server', () => {
+    const accident = { who: ['me' as const] };
+    const s = sheetReducer(
+      sheetReducer(emptySheet(NOW, 'b1'), {
+        type: 'setScalar',
+        key: 'thinIceContext',
+        value: context,
+      }),
+      { type: 'setScalar', key: 'accident', value: accident },
+    );
+    expect(toReportInput(s).thinIceContext).toEqual({ gear: ['ice_claws'] });
+    expect(
+      normalized({ thinIceContext: context, accident, iceThickness: { readings: [inches(4)] } })
+        .thinIceContext,
+    ).toEqual({ gear: ['ice_claws'] });
+    // The section taken off again leaves nothing that asked for it.
+    const off = sheetReducer(s, { type: 'setScalar', key: 'accident', value: undefined });
+    expect(toReportInput(off)).not.toHaveProperty('thinIceContext');
+  });
+});
+
 describe('the sheet', () => {
   const thin = () =>
     sheetReducer(emptySheet(NOW, 'b1'), { type: 'selectThicknessBand', band: 'under_2' });
@@ -398,6 +437,10 @@ describe('the author’s answers, as readers see them', () => {
     ).toBe('Stayed near shore · on their own · had ice claws, throw rope');
     expect(thinIceContextLine({ company: 'with_others' })).toBe('With others');
     expect(thinIceContextLine({ gear: [] })).toBeNull();
+    expect(
+      thinIceContextLine({ reach: 'stepped_on', gear: ['flotation'] }, { gearSaid: true }),
+    ).toBe('Stepped on it');
+    expect(thinIceContextLine({ gear: ['flotation'] }, { gearSaid: true })).toBeNull();
     expect(thinIceContextLine(undefined)).toBeNull();
   });
 });
@@ -424,6 +467,13 @@ describe('thicknessTestedLine', () => {
       '2 readings',
     );
     expect(thicknessTestedLine({ readings: [{}] })).toBe('1 reading');
+    // They didn't test the one somebody told them of.
+    expect(
+      thicknessTestedLine({
+        readings: [{ method: 'measured' }, { method: 'told' }],
+        scope: 'everywhere_tested',
+      }),
+    ).toBe('2 readings');
     expect(thicknessTestedLine(undefined)).toBeNull();
   });
 });
@@ -573,5 +623,65 @@ describe('thicknessReadingLine', () => {
       '4″ (measured)',
     );
     expect(thicknessReadingLine({ method: 'measured', where: { sector: 'N' } })).toBeNull();
+  });
+});
+
+describe('a figure somebody else gave them (D539)', () => {
+  const told = (over: Partial<ThicknessReadingInput>): ThicknessReadingInput => ({
+    method: 'told',
+    ...over,
+  });
+
+  const thinOf = (...readings: ThicknessReadingInput[]) => thinIceOf({ readings }) as ThinIce;
+
+  it('warns of thin ice as any other does, and says whose it was', () => {
+    const thin = thinOf(told({ valueCm: inchesToCm(1.5) }));
+    expect(thin).toEqual({ ...thinOf(inches(1.5)), found: '1.5″ (told by someone else)' });
+    expect(thinIceLead(thin)).toBe('Thin ice reported: 1.5″ (told by someone else).');
+    expect(thinIceMark(thin)).toBe('Thin ice: 1.5″, secondhand');
+    const gaveWay = thinOf(told({ supportable: false }));
+    expect(gaveWay.found).toBe('a spot that didn’t hold (told by someone else)');
+    expect(thinIceMark(gaveWay)).toBe('Thin ice: didn’t hold, secondhand');
+  });
+
+  it('gives way to the author’s own, of two that say the same', () => {
+    const theirs = told({ valueCm: inchesToCm(1.5) });
+    for (const readings of [
+      [theirs, inches(1.5)],
+      [inches(1.5), theirs],
+    ])
+      expect(thinOf(...readings).found).toBe('1.5″');
+    const mine: ThicknessReadingInput = { method: 'estimated', supportable: false };
+    for (const readings of [
+      [told({ supportable: false }), mine],
+      [mine, told({ supportable: false })],
+    ])
+      expect(thinOf(...readings).found).toBe('a spot that didn’t hold');
+  });
+
+  it('is what they were told, not what they found, where it sets who the report is for', () => {
+    const theirs = told({ valueCm: inchesToCm(1) });
+    expect(thinAudienceReason({ readings: [theirs] }, undefined)).toMatch(
+      /^The thinnest you were told of was under 2″, so/,
+    );
+    expect(thinAudienceReason({ readings: [theirs, inches(1.5)] }, undefined)).toMatch(
+      /^The thinnest you found was under 2″, so/,
+    );
+  });
+
+  it('is never the quick row’s band, so an edit keeps whose it was', () => {
+    const range3to4 = { minCm: inchesToCm(3), maxCm: inchesToCm(4) };
+    expect(thicknessBandOf({ method: 'estimated', ...range3to4 })).toBe('3_4');
+    expect(thicknessBandOf(told(range3to4))).toBeNull();
+    const reading = told(range3to4);
+    const sheet = sheetFromReport(
+      {
+        waterBodyId: 'wb1',
+        skateEndTime: 1,
+        iceThickness: { readings: [reading] },
+      },
+      1,
+    );
+    expect(toReportInput(sheet).iceThickness?.readings).toEqual([reading]);
   });
 });

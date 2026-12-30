@@ -31,6 +31,9 @@ export const ACCIDENT_WEB_WORDS = {
   rescueFailed: 'That didn’t save. Try again.',
   /** After the question on a lake's page: the way into the report sheet's section. */
   report: 'Report it',
+  /** Where they went through, on the report: its label, and the way to it on the lake's map. */
+  where: 'Where',
+  seeSpot: 'See the spot on the map',
   /** The strip. */
   hide: 'Hide',
 } as const;

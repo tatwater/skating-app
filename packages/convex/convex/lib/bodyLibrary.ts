@@ -51,6 +51,7 @@ import {
   seasonRecordSpan,
   sizeOption,
   storedDepthSource,
+  typedStateNames,
   unknownLastKeys,
   waterBodyClassLabel,
 } from '@skating/core';
@@ -60,6 +61,7 @@ import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import type { ModerationAction, ModerationTargetType } from './audit';
+import { geoFactsOf, placesOf, townNamesOf } from './bodyGeo';
 import { syncBodyNameKeys } from './bodyNameKeys';
 import { hasContourCoverage } from './contourCoverage';
 import { OPEN_FLAG_STATUSES } from './openFlags';
@@ -288,6 +290,19 @@ export function bodyLibrarySearchText(body: BodySearchFields): string {
   return librarySearchText(body.name, aliasesOf(body), idsOf(body));
 }
 
+/**
+ * What a lake is found by when where it is was typed too ("Pleasant Lake NH", "New London"): its
+ * names, its towns, and its states by code and in full. No ids: nobody types a place with one.
+ */
+export function bodyPlaceText(
+  name: string,
+  aliases: readonly string[],
+  towns: readonly string[],
+  states: readonly string[],
+): string {
+  return [name, ...aliases, ...towns, ...typedStateNames(states)].join(' ');
+}
+
 /** Awaiting enrichment: activated, and an enrichment pass hasn't given it elevation, wind or depth. */
 export function awaitingEnrichment(body: Doc<'waterBodies'>): boolean {
   if (body.activatedAt === undefined) return false;
@@ -335,6 +350,7 @@ export async function libraryFieldsFor(
   const areaKeys = unknownLastKeys(area);
   const size = sizeOption(area);
   const depthSource = storedDepthSource(body);
+  const towns = townNamesOf(placesOf(await geoFactsOf(ctx, body._id))) ?? [];
   return {
     waterBodyId: body._id,
     lane: laneOf(standing),
@@ -343,6 +359,8 @@ export async function libraryFieldsFor(
     nameKey: nameSortKey(body.name),
     aliases,
     searchText: bodyLibrarySearchText(body),
+    towns,
+    placeText: bodyPlaceText(body.name, aliases, towns, states),
     bodyClass: body.type,
     classKey: waterBodyClassLabel(body.type).toLocaleLowerCase('en-US'),
     states,

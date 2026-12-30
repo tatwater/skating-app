@@ -1,4 +1,5 @@
 import {
+  ACCESS_LINE_MAX_CHARS,
   emptySheet,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
@@ -66,7 +67,13 @@ const pointed = () => screen.getByTestId('pointed').textContent;
 
 /** Drive the real reducer, so the panel is asserted against the rules and not against a spy. */
 function renderPanel(
-  opts: { editing?: boolean; instrument?: boolean; body?: SheetBody; point?: typeof LAUNCH } = {},
+  opts: {
+    editing?: boolean;
+    accessKept?: boolean;
+    instrument?: boolean;
+    body?: SheetBody;
+    point?: typeof LAUNCH;
+  } = {},
 ) {
   const dispatched: SheetAction[] = [];
   let latest: SheetReport | undefined;
@@ -98,6 +105,7 @@ function renderPanel(
         setReport={(update) => setReport(update)}
         gaps={new Set()}
         editing={opts.editing ?? false}
+        accessKept={opts.accessKept ?? false}
         timeZone="America/New_York"
       />
     );
@@ -262,20 +270,57 @@ describe('the conditions (§7.2 / D197)', () => {
     expect(screen.getByLabelText(/what you found at the launch/i)).toBeInTheDocument();
   });
 
-  /**
-   * The chips file their alerts as part of a *create* (the flush's step 7). An edit has no such
-   * step, so offering them on the edit door would take a plank the author clicked and file nothing.
-   */
-  it('are shown on the edit door as they were filed, to read and not to change', () => {
+  it('the line keeps every word, says what room is left, and says when it’s past it', () => {
+    const { get } = renderPanel();
+    openPutIn();
+    fireEvent.click(screen.getByRole('button', { name: 'State launch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Plank needed' }));
+    const line = screen.getByLabelText(/what you found at the launch/i);
+    fireEvent.change(line, { target: { value: 'By the ramp' } });
+    expect(line).toHaveAccessibleDescription('');
+    fireEvent.change(line, { target: { value: 'x'.repeat(ACCESS_LINE_MAX_CHARS - 5) } });
+    expect(line).toHaveAccessibleDescription('5 characters left');
+    expect(line).toBeValid();
+    // Pasted: two lines are one, and none of it is gone.
+    const pasted = `${'x'.repeat(ACCESS_LINE_MAX_CHARS)}\n and more`;
+    fireEvent.change(line, { target: { value: pasted } });
+    expect(line).toHaveValue(`${'x'.repeat(ACCESS_LINE_MAX_CHARS)} and more`);
+    expect(get().sheet.scalars.accessNote).toHaveLength(ACCESS_LINE_MAX_CHARS + 9);
+    expect(line).toBeInvalid();
+    expect(line).toHaveAccessibleDescription(/^9 characters too long\. It’s all still here/);
+    fireEvent.change(line, { target: { value: 'By the ramp' } });
+    expect(line).toBeValid();
+  });
+
+  it('are changed on the edit door like anything else, which says where else that shows', () => {
+    const { get } = renderPanel({ editing: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Icy lot' }));
+    fireEvent.change(screen.getByLabelText(/what you found at the launch/i), {
+      target: { value: 'Spikes help.' },
+    });
+    expect(screen.getByText(/changes on the lake’s page too/)).toBeInTheDocument();
+    expect(get().sheet.fields.accessConditions.chips[0]?.value).toBe('icy_lot');
+    expect(get().sheet.scalars.accessNote).toBe('Spikes help.');
+    // Nothing is asked of the server: what was filed came with the edit.
+    expect(fakes.calls).toEqual([]);
+    // With no lot or launch left there's nothing to keep it on, and that is said before the save.
+    fireEvent.click(screen.getByRole('button', { name: 'Town lot' }));
+    expect(screen.getByText(/saving takes icy lot off this report/)).toBeInTheDocument();
+  });
+
+  /** An edit that couldn't read what was filed can't change it either: it shows it instead. */
+  it('are shown as they were filed on an edit that doesn’t know them, to read and not to change', () => {
     fakes.queries.set('accessAlerts:forReport', {
       places: [{ name: 'Town lot', reasons: ['icy_lot'] }],
       notes: ['Spikes help.'],
     });
-    const { get } = renderPanel({ editing: true });
+    const { get } = renderPanel({ editing: true, accessKept: true });
     expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
       'Town lot: Icy lotSpikes help.',
     );
-    expect(screen.getByText(/editing the report leaves them as they are/)).toBeInTheDocument();
+    expect(screen.getByText(/They move with the report’s day/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Plank needed' })).not.toBeInTheDocument();
     expect(fakes.calls).toContainEqual({
       name: 'accessAlerts:forReport',
       args: { reportId: 'r1' },
@@ -292,20 +337,14 @@ describe('the conditions (§7.2 / D197)', () => {
       notes: [],
       parkedAt: { name: 'Town lot' },
     });
-    renderPanel({ editing: true });
+    renderPanel({ editing: true, accessKept: true });
     expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
-    expect(screen.queryByText(/editing the report leaves them/)).toBeNull();
+    expect(screen.queryByText(/They move with the report’s day/)).toBeNull();
   });
 
   it('are not asked for on a new report', () => {
     renderPanel();
     expect(fakes.calls).toEqual([]);
-  });
-
-  it('are not offered on the edit door', () => {
-    renderPanel({ editing: true });
-    expect(screen.queryByRole('button', { name: 'Plank needed' })).not.toBeInTheDocument();
-    expect(screen.getByText('What did you find there?')).toBeInTheDocument();
   });
 });
 

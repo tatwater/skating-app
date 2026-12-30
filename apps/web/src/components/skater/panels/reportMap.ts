@@ -1,3 +1,4 @@
+import type { LatLng } from '@skating/core';
 import type { MapOverlay } from '../map/mapSpec';
 
 /**
@@ -47,6 +48,24 @@ export function photosOverlay(
         geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
         properties: { photoId: photo.photoId, n },
       })),
+    },
+  };
+}
+
+/** Where someone went through, as something to frame with the track and the photos. Its mark is the hazard's own. */
+export function spotOverlay(reportId: string, coord: LatLng | undefined): MapOverlay | null {
+  if (coord === undefined) return null;
+  return {
+    key: `spot:${reportId}`,
+    data: {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
+          properties: {},
+        },
+      ],
     },
   };
 }

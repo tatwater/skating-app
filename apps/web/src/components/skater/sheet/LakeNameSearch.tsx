@@ -1,18 +1,28 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
+import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
+import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import { type LakePlace, lakePlace } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { Button } from '@/components/kit/button';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
 import { SearchSpinner } from '@/components/kit/search-parts';
+import { toast } from '@/components/kit/toast';
 import { mediaQueryStore } from '@/lib/mediaQuery';
 import { cn } from '@/lib/utils';
+import { useLakeHere } from './useLakeHere';
 
 export const NAME_SEARCH_DEBOUNCE_MS = 200;
 const MAX_ROWS = 6;
-/** The height of `MAX_ROWS` rows, one line each, held while there's something to look for. */
-const RESULTS_HEIGHT = 'min-h-[15.75rem]';
+/** Every one the search will give, once the first few weren't it: most common names have fewer. */
+const ALL_ROWS = 20;
+/** The height of `MAX_ROWS` rows, one line each, and *Show more*, held while there's something to look for. */
+const RESULTS_HEIGHT = 'min-h-[17.875rem]';
+
+/** The rows for the lake they're at. */
+const HERE_ROW =
+  'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none hover:bg-lift-08 focus-visible:shadow-focus';
 
 const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
 
@@ -29,12 +39,20 @@ export interface PickedLake {
  *
  * What it finds is in the flow, under the field. From the second letter it holds the height of a full
  * list, so the card grows once and then stays put while the author types, however many match; and it
- * brings itself into view then, since on a laptop it opens at the foot of the page.
+ * brings itself into view then, since on a laptop it opens at the foot of the page. Past the first
+ * six, *Show more* (or the down arrow, off the end) gives the rest.
+ *
+ * Before anything is typed it offers to look up the lake they're at. Only that press reads where they
+ * are (`useLakeHere`), and the lake it finds is a row under it, to be picked like any other.
  */
 export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(0);
+  const [all, setAll] = useState(false);
+  const here = useLakeHere((words) =>
+    toast({ title: words, description: 'Search for it by name instead.', tone: 'bad' }),
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -55,6 +73,15 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Refused, the row goes; the keyboard that was on it is back in the field.
+  const offered = useRef(false);
+  useEffect(() => {
+    if (offered.current && !here.offered && document.activeElement === document.body) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    offered.current = here.offered;
+  }, [here.offered]);
+
   const open = term.length >= 2;
   useEffect(() => {
     if (!open) return;
@@ -64,11 +91,20 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
       behavior: reducedMotion.getSnapshot() ? 'auto' : 'smooth',
     });
   }, [open]);
-  const hits = useQuery(
+  // One past the first rows says whether there are more, and the wider read waits to be asked for.
+  const few = useQuery(
     api.waterBodies.searchByName,
-    open ? { query: term, limit: MAX_ROWS, towns: true } : 'skip',
+    open ? { query: term, limit: MAX_ROWS + 1, towns: true } : 'skip',
   );
-  const rows = (hits ?? []).slice(0, MAX_ROWS);
+  const many = useQuery(
+    api.waterBodies.searchByName,
+    open && all ? { query: term, limit: ALL_ROWS, towns: true } : 'skip',
+  );
+  const first = (few ?? []).slice(0, MAX_ROWS);
+  // The rest go under the ones already up, which hold still while they're being read.
+  const up = new Set(first.map((hit) => hit._id));
+  const rows = [...first, ...(many ?? []).filter((hit) => !up.has(hit._id))].slice(0, ALL_ROWS);
+  const more = !all && (few?.length ?? 0) > MAX_ROWS;
   // Until the search catches up with the field, the rows up are for what was typed before: they stay
   // to be read and pressed, and the keyboard, which may be ahead of the eye, picks none of them.
   const typing = text.trim() !== term;
@@ -97,17 +133,20 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
           aria-controls={listId}
           aria-label="Find a lake by name"
           data-attr="which-lake-search"
-          placeholder="Search by lake name…"
+          placeholder="Search by lake or town…"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
             setActive(0);
+            setAll(false);
+            here.forget();
           }}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
             e.preventDefault();
             if (typing) return;
             if (e.key === 'ArrowDown') {
+              if (more && active === rows.length - 1) setAll(true);
               setActive((a) => Math.min(a + 1, Math.max(rows.length - 1, 0)));
             } else if (e.key === 'ArrowUp') {
               setActive((a) => Math.max(a - 1, 0));
@@ -118,7 +157,9 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
         />
         <SearchSpinner
           patient
-          loading={text.trim().length >= 2 && (typing || hits === undefined)}
+          loading={
+            text.trim().length >= 2 && (typing || few === undefined || (all && many === undefined))
+          }
           className="text-row"
         />
         <InputGroupKbd>/</InputGroupKbd>
@@ -155,11 +196,69 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                 </li>
               ))}
             </ul>
-          ) : hits !== undefined && !typing ? (
+          ) : few !== undefined && !typing ? (
             <p className="m-0 py-(--space-2_5) text-assist text-fg3">
               No lake by that name. Try another spelling, or drop a photo from the water.
             </p>
           ) : null}
+          {more && !typing ? (
+            <Button
+              size="sm"
+              data-attr="which-lake-more"
+              className="mt-(--space-1)"
+              onClick={() => {
+                setAll(true);
+                // The button goes as the rows come: the keyboard is back where it picks them.
+                inputRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              Show more lakes
+            </Button>
+          ) : null}
+          {rows.length === ALL_ROWS && !typing ? (
+            <p className="m-0 px-(--space-2) py-(--space-2_5) text-assist text-fg3">
+              Not here? Add its town or state, like “Long Pond Greensboro”.
+            </p>
+          ) : null}
+        </div>
+      ) : here.offered && text.trim() === '' ? (
+        <div data-slot="lake-here" className="mt-(--space-2)">
+          <button
+            type="button"
+            data-attr="which-lake-here"
+            aria-disabled={here.finding || undefined}
+            onClick={here.find}
+            className={HERE_ROW}
+          >
+            <FontAwesomeIcon
+              icon={here.finding ? faSpinnerThird : faLocationDot}
+              fixedWidth
+              className={cn(
+                'shrink-0 self-center text-fg2',
+                here.finding && 'motion-safe:animate-spin',
+              )}
+            />
+            {here.finding ? 'Finding the lake you’re at…' : 'Use the lake I’m at'}
+          </button>
+          <div aria-live="polite">
+            {here.found ? (
+              <button
+                type="button"
+                data-attr="which-lake-here-found"
+                onClick={() => {
+                  if (here.found) onPick(here.found);
+                }}
+                className={HERE_ROW}
+              >
+                <span className="min-w-0 truncate font-medium">{here.found.name}</span>
+                <span className="flex-none text-assist text-fg3">Right by you</span>
+              </button>
+            ) : here.found === null ? (
+              <p className="m-0 px-(--space-2) py-(--space-2_5) text-assist text-fg3">
+                We couldn’t find a lake where you are. Search by name instead.
+              </p>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

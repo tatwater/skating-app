@@ -42,6 +42,22 @@ import { WatchSkatesLinkView } from './WatchSkates';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
 
+/** A browser that would have to ask, and says yes: its answer, not this machine's. */
+function browserLocation() {
+  const stand = (name: 'geolocation' | 'permissions', value: unknown) =>
+    Object.defineProperty(navigator, name, { configurable: true, value });
+  stand('permissions', { query: async () => ({ state: 'prompt' }) });
+  stand('geolocation', {
+    getCurrentPosition: (ok: PositionCallback) =>
+      ok({ coords: { latitude: 43.65, longitude: -72.15 } } as GeolocationPosition),
+  });
+  // The browser's own are its prototype's, under these.
+  return () => {
+    Reflect.deleteProperty(navigator, 'permissions');
+    Reflect.deleteProperty(navigator, 'geolocation');
+  };
+}
+
 /**
  * The New report sheet's parts (row 5): Which lake? (5.2/5.3), a question folded and open (5.1),
  * the section meter refused (5.23), the day's calendar (5.6/5.7), and Leave without posting (5.31).
@@ -51,6 +67,7 @@ const meta = {
   title: 'Skater/New report',
   globals: { surface: 'skater', mode: 'light' },
   parameters: { layout: 'fullscreen' },
+  beforeEach: () => browserLocation(),
 } satisfies Meta;
 
 export default meta;
@@ -117,6 +134,10 @@ const LAKES_CLIENT = {
   }),
 } as unknown as ConvexReactClient;
 
+/** The search with a lake where they are, and with none. */
+const hereClient = (lake: { waterBodyId: string; name: string } | null) =>
+  ({ ...LAKES_CLIENT, query: async () => lake }) as unknown as ConvexReactClient;
+
 /** The search itself, on made-up lakes. */
 function Search() {
   return (
@@ -163,14 +184,14 @@ export const WhichLake: Story = {
     const { paddingTop, paddingBottom } = getComputedStyle(pane);
     const room = pane.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
     await expect(grid.getBoundingClientRect().height).toBeCloseTo(
-      Math.min((room * 2) / 3, room - 240),
+      Math.min((room * 2) / 3, room - 288),
       0,
     );
     const search = q.getByRole('region', { name: 'From a search' });
     await expect(within(search).getByText('Find any lake we track by name')).toBeVisible();
     await expect(
       within(search).getByRole('searchbox', { name: 'Find a lake by name' }),
-    ).toHaveAttribute('placeholder', 'Search by lake name…');
+    ).toHaveAttribute('placeholder', 'Search by lake or town…');
     const [under, over] = [search.getBoundingClientRect(), grid.getBoundingClientRect()];
     await expect([under.left, under.right]).toEqual([over.left, over.right]);
     await expect(under.top).toBeGreaterThan(over.bottom);
@@ -326,6 +347,40 @@ export const WhichLakeSearching: Story = {
       await waitFor(() => expect(height(card)).toBe(resting));
       await userEvent.type(field, 'mass');
       await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(4));
+    }
+  },
+};
+
+/**
+ * *Use the lake I'm at*, under the field before anything is typed. Pressed, it looks once and offers
+ * the lake as a row to pick, or says there's none.
+ */
+export const WhichLakeHere: Story = {
+  render: () => (
+    <SkaterPair height="21rem">
+      {() => (
+        <div className="flex flex-col gap-(--space-6) p-(--space-6)">
+          {[{ waterBodyId: 'Mascoma Lake', name: 'Mascoma Lake' }, null].map((lake) => (
+            <ConvexProvider key={lake?.name ?? 'none'} client={hereClient(lake)}>
+              <LakeNameSearch onPick={fn()} />
+            </ConvexProvider>
+          ))}
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const rows = await within(quad).findAllByRole('button', { name: 'Use the lake I’m at' });
+      await expect(rows).toHaveLength(2);
+      await expect(within(quad).queryByText('Mascoma Lake')).toBeNull();
+      for (const row of rows) await userEvent.click(row);
+      await expect(
+        await within(quad).findByRole('button', { name: /Mascoma Lake Right by you/ }),
+      ).toBeVisible();
+      await expect(
+        await within(quad).findByText(/We couldn’t find a lake where you are/),
+      ).toBeVisible();
     }
   },
 };

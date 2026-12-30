@@ -223,9 +223,9 @@ async function scenario(ops: readonly Op[]): Promise<void> {
         const target = reports[op.pick % reports.length];
         if (target === undefined) break;
         for (const p of target.photos) orphaned.add(p.id);
-        updateSheet((p) => removeLake(p, target.id, Date.now(), mint));
+        updateSheet((p) => removeLake(p, target.id, mint));
         if (reports.length === 1) {
-          // The only Report starts over on *Which lake?*, keeping its photos, unplaced.
+          // The only Report is back on *Which lake?* with its photos, unplaced.
           for (const p of target.photos) orphaned.delete(p.id);
           expect(current().reports[0]?.photos.map((p) => [p.id, p.placeOnMap])).toEqual(
             target.photos.map((p) => [p.id, false]),
@@ -356,7 +356,7 @@ describe('removing what the author added', () => {
     sortPool(memory);
     const opened = current().reports.find((r) => r.bodyName === 'Crystal Lake');
     expect(opened).toBeDefined();
-    updateSheet((p) => removeLake(p, opened?.id ?? '', Date.now(), mint));
+    updateSheet((p) => removeLake(p, opened?.id ?? '', mint));
     expect(photosToSort(memory, current())).toEqual([]);
     expect(current().reports.some((r) => r.bodyName === 'Crystal Lake')).toBe(false);
   });

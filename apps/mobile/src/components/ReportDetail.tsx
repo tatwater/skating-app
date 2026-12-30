@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_COMMENT_NOTE,
+  conditionsSourceLine,
   describeLocatedChip,
   describeSighting,
   describeSnow,
@@ -152,7 +153,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   // This report's own readings only: a Post over several lakes warns on the one that was thin.
   const thinIce = thinIceOf(report.iceThickness);
   const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
-  const contextLine = thinIceContextLine(thinIceContextOf(report));
+  const contextLine = thinIceContextLine(thinIceContextOf(report), {
+    gearSaid: report.accident !== undefined,
+  });
   const snow = report.snow ? describeSnow(report.snow) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = [
@@ -333,6 +336,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 <Text color="foreground">{row.value}</Text>
               </XStack>
             ))}
+            <Text color="foregroundMuted" fontSize={12}>
+              {conditionsSourceLine(report.conditions?.source)}
+            </Text>
           </YStack>
         </Section>
       ) : null}

@@ -1,4 +1,6 @@
 import {
+  ACCESS_LINE_MAX_CHARS,
+  ACCESS_LINE_TOO_LONG,
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   ACCIDENT_WAIT,
@@ -15,6 +17,7 @@ import {
   type SheetReport,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
+  updateReport,
   WATCH_WORDS,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -466,7 +469,8 @@ describe('on a phone (9.8, 9.9)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     // It says what goes before anything does.
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
-    expect(asked).toHaveTextContent(/The answers for Mascoma Lake go: how it was, the ice, when/);
+    expect(asked).toHaveTextContent(/Your answers come with you/);
+    expect(asked).toHaveTextContent(/Nothing you’ve said is about a place on Mascoma Lake/);
     expect(asked).not.toHaveTextContent(/on the map/);
     expect(within(asked).getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
     expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
@@ -729,6 +733,49 @@ describe('posting (5.23–5.27)', () => {
         (c) => (c.value as { valueCm: number }).valueCm,
       ),
     ).toEqual([3.5 * 2.54]);
+  });
+
+  it('holds a Post over a line that’s too long, opens Access on it, and sends it once it fits', async () => {
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    const post = withEnd(withLake(openSheet()));
+    const [first] = post.reports as [SheetReport];
+    const sheet = [
+      { type: 'select' as const, field: 'quality' as const, key: 'good', value: 'good' },
+      {
+        type: 'select' as const,
+        field: 'iceTypes' as const,
+        key: 'black_ice',
+        value: { type: 'black_ice' },
+      },
+      { type: 'setScalar' as const, key: 'putInId' as const, value: 'pi-1' },
+      {
+        type: 'select' as const,
+        field: 'accessConditions' as const,
+        key: 'plank_needed',
+        value: 'plank_needed',
+      },
+      {
+        type: 'setScalar' as const,
+        key: 'accessNote' as const,
+        value: 'x'.repeat(ACCESS_LINE_MAX_CHARS + 3),
+      },
+    ].reduce(sheetReducer, first.sheet);
+    setSheet({ ...post, reports: [{ ...first, sheet }] });
+    render(<Connected />);
+    const access = screen.getByRole('button', { name: /^Access/ });
+    expect(access).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(ACCESS_LINE_TOO_LONG);
+    expect(access).toHaveAttribute('aria-expanded', 'true');
+    const line = screen.getByLabelText(/what you found at the launch/i);
+    expect(line).toHaveFocus();
+    // It isn't something missing.
+    expect(screen.queryByText('Needed')).toBeNull();
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.change(line, { target: { value: 'By the ramp' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
   });
 
   it('holds a Post over a thickness on another tab too, after a reload, and goes there', async () => {
@@ -1259,14 +1306,34 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(sheetPhotoPreview(photo.id)).toBeNull();
   });
 
-  it('removing the only lake asks, then starts over on Which lake?', async () => {
-    setSheet(withLake(openSheet()));
+  it('changing the only lake asks, then keeps the answers for the next one', async () => {
+    const post = withLake(openSheet());
+    setSheet(
+      updateReport(post, post.reports[0]?.id as string, (r) => ({
+        ...r,
+        sheet: sheetReducer(
+          sheetReducer(r.sheet, { type: 'select', field: 'quality', key: 'good', value: 'good' }),
+          {
+            type: 'select',
+            field: 'thickness',
+            key: 'r1',
+            value: { method: 'drilled', valueCm: 10, where: { sector: 'N' } },
+          },
+        ),
+      })),
+    );
     render(<Connected />);
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
+    expect(asked).toHaveTextContent(/keeps its number and loses the spot/);
     fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+    const { fields } = getSheet()?.reports[0]?.sheet ?? {};
+    expect(fields?.quality.chips).toHaveLength(1);
+    expect(fields?.thickness.chips.map((c) => c.value)).toEqual([
+      { method: 'drilled', valueCm: 10 },
+    ]);
   });
 
   it('stops saying a time hasn’t come once it has, with nothing touched', async () => {

@@ -6,10 +6,11 @@ import {
   accidentWhen,
   firstName,
   rescueAddedLine,
+  type ThinIceGear,
 } from '@skating/core';
 
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
-import type { AccidentStoryData } from './AccidentStory';
+import type { AccidentStoryData, AccidentStorySpot } from './AccidentStory';
 
 /**
  * The section in words, on the lake's own clock. How everyone is comes off here as well as at the server,
@@ -23,6 +24,10 @@ export function accidentStory(
     authorName: string | null;
     timeZone: string;
     now: number;
+    /** What they had with them (`thinIceContext`), as far as they said. */
+    gear?: readonly ThinIceGear[] | undefined;
+    /** The spot they put on the map, once it's known. */
+    spot?: AccidentStorySpot | null;
   },
 ): AccidentStoryData {
   const shown = accidentForReaders(accident);
@@ -41,7 +46,8 @@ export function accidentStory(
       report.timeZone,
       report.now,
     ),
-    rows: accidentStoryRows(shown),
+    spot: report.spot ?? null,
+    rows: accidentStoryRows(shown, report.gear),
     rescueLine:
       shown.rescue !== undefined
         ? rescueAddedLine(shown.rescue.updatedAt, report.timeZone, report.now)

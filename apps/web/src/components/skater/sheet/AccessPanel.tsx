@@ -2,20 +2,30 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCESS_CONDITION_REASONS,
+  ACCESS_LINE_MAX_CHARS,
   ACCESS_REASON_LABELS,
   type AccessConditionReason,
   type LatLng,
   putInsByDistance,
+  roomLeft,
   SHOW_PUT_IN_EXPLAINER,
   SHOW_PUT_IN_LABEL,
   sectionSummary,
   selectedValues,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { type ComponentProps, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { CheckboxRow } from '@/components/kit/checkbox';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
-import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { cn } from '@/lib/utils';
 import { AccessFoundList } from '../AccessFoundList';
@@ -57,7 +67,15 @@ const NAMED_PUT_INS = 4;
  * *Use my location* is not here and should not be: this is a desk, and a browser's fix would place
  * the put-in wherever the author is sitting. The lake is the picker on web.
  */
-export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }: SectionProps) {
+export function AccessPanel({
+  report,
+  body,
+  dispatch,
+  gaps,
+  editing,
+  accessKept = false,
+  timeZone,
+}: SectionProps) {
   const sheet = report.sheet;
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
@@ -149,11 +167,12 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
   const named = instrument ? nearest.slice(0, NAMED_PUT_INS) : nearest;
   const elsewhereSet = putInId === undefined && point !== undefined;
 
-  // An edit files no conditions and can't change the ones filed: it shows them, or the author would
-  // take them for lost.
+  // An edit that couldn't read what was filed leaves it alone: it shows it, or the author would take
+  // it for lost.
+  const readOnly = editing && accessKept;
   const filed = useQuery(
     api.accessAlerts.forReport,
-    useSignedInArgs(editing ? { reportId: report.id as Id<'reports'> } : 'skip'),
+    useSignedInArgs(readOnly ? { reportId: report.id as Id<'reports'> } : 'skip'),
   );
   const filedFound = filed ? accessFound(filed) : [];
   const conditions = selectedValues(sheet, 'accessConditions');
@@ -282,25 +301,15 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
       ) : null}
 
       <div className="flex flex-col gap-1.5">
-        {/* The chips file alerts when a Post creates (D197, the flush's step 7, with the new Report
-          as provenance); an edit has no such step, so offering them here would take a plank the
-          author clicked and quietly file nothing. The alerts already filed stand on their own. */}
-        <SubLabel
-          {...(editing
-            ? {
-                tip: 'Conditions at the launch are filed when a report posts; an edit leaves what was filed as it is.',
-              }
-            : {})}
-        >
-          What did you find there?
-        </SubLabel>
-        {editing ? (
+        <SubLabel>What did you find there?</SubLabel>
+        {readOnly ? (
           filed &&
           filedFound.length > 0 && (
             <>
               <AccessFoundList found={filedFound} notes={filed.notes} />
               <SheetHint>
-                These went up when you posted, and editing the report leaves them as they are.
+                These went up when you posted. They move with the report’s day, and the rest stays
+                as it is.
               </SheetHint>
             </>
           )
@@ -331,20 +340,21 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
               })}
             </div>
             {conditions.length > 0 ? (
-              <Input
-                className={TOUCH_FIELD}
-                placeholder="One line for the next skater — where the plank is, where to park"
-                aria-label="A line about what you found at the launch"
+              <NextSkaterLine
                 value={sheet.scalars.accessNote ?? ''}
-                maxLength={160}
-                onChange={(e) =>
-                  dispatch({ type: 'setScalar', key: 'accessNote', value: e.target.value })
-                }
+                onChange={(value) => dispatch({ type: 'setScalar', key: 'accessNote', value })}
               />
+            ) : null}
+            {editing ? (
+              <SheetHint>What you change here changes on the lake’s page too.</SheetHint>
             ) : null}
           </>
         ) : (
-          <SheetHint>Pick your put-in or lot to say what you found there.</SheetHint>
+          <SheetHint>
+            {editing && conditions.length > 0
+              ? `Nothing says where you got on or parked, so saving takes ${found(conditions)} off this report. Pick your put-in or lot to keep it.`
+              : 'Pick your put-in or lot to say what you found there.'}
+          </SheetHint>
         )}
       </div>
 
@@ -365,6 +375,49 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
         </div>
       )}
     </SheetPanel>
+  );
+}
+
+/** The conditions they picked, in a sentence: "icy lot and plank needed". */
+const found = (conditions: readonly AccessConditionReason[]) =>
+  new Intl.ListFormat('en-US').format(
+    conditions.map((reason) => ACCESS_REASON_LABELS[reason].toLowerCase()),
+  );
+
+/**
+ * The line that goes with what they found. Nothing typed or pasted is ever cut: the room left is said as
+ * it runs out, and past it the line stays whole, says by how much, and holds the *Post*.
+ */
+function NextSkaterLine({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  const room = roomLeft(value, ACCESS_LINE_MAX_CHARS);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Textarea
+        rows={2}
+        className={TOUCH_FIELD}
+        placeholder="One line for the next skater — where the plank is, where to park"
+        aria-label="A line about what you found at the launch"
+        aria-describedby={id}
+        value={value}
+        {...(room?.over ? { 'aria-invalid': true, 'data-too-long': '' } : {})}
+        onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))}
+      />
+      <p
+        id={id}
+        role="status"
+        className={cn(
+          'm-0 text-assist leading-body empty:hidden',
+          room?.over ? 'text-warn' : 'text-fg2',
+        )}
+      >
+        {room === null
+          ? ''
+          : room.over
+            ? `${room.words}. It’s all still here, so shorten it where you like.`
+            : room.words}
+      </p>
+    </div>
   );
 }
 

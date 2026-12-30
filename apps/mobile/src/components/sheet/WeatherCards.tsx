@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import {
   conditionsFromWindowHour,
   hourAt,
+  ownConditions,
   type SunTimes,
   type WindowHour,
   weatherCells,
@@ -43,7 +44,7 @@ export function WeatherCards({
   const [correcting, setCorrecting] = useState(false);
   const cells = weatherCells(windowHours, timeZone, sun);
   const summary = weatherRunSummary(cells);
-  const corrected = report.sheet.scalars.conditions;
+  const own = ownConditions(report.sheet);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
   if (endMs === undefined || hours === null) return null;
   if (summary === null) {
@@ -109,7 +110,7 @@ export function WeatherCards({
         <Text color="foreground" fontSize={12}>
           {summary.sky}
         </Text>
-        {corrected !== undefined && corrected.source !== 'openmeteo' ? (
+        {own !== undefined ? (
           <Text color="foregroundMuted" fontSize={11}>
             · corrected
           </Text>
@@ -127,8 +128,7 @@ export function WeatherCards({
       {correcting ? (
         <WeatherCorrection
           initial={
-            corrected ??
-            (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
+            own ?? (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
           }
           onChange={(next) => dispatch({ type: 'setScalar', key: 'conditions', value: next })}
           onDone={() => setCorrecting(false)}

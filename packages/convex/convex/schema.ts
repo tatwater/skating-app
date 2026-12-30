@@ -3590,7 +3590,7 @@ export default defineSchema({
     /**
      * How the author was out there on ice under 2″ (D502): how far they went, what they had, whether
      * anyone was with them. Every part is optional, and it is kept only while the report carries the
-     * thin-ice warning (`validateReportInput`).
+     * thin-ice warning, or, for what they had, while someone went through (D542; `validateReportInput`).
      */
     thinIceContext: v.optional(thinIceContext),
     // Someone went through the ice (D503). Its `outcome` never reaches a reader who isn't the author or staff.
@@ -6517,8 +6517,9 @@ export default defineSchema({
     .index('by_erase_at', ['eraseAt'])
     // Parked erasures (D248), read with a lower bound: the field is optional.
     .index('by_erase_parked', ['eraseParkedAt'])
-    // The alerts a Report filed, so erasing the Report clears their link (D248). `eq()` only.
-    .index('by_report', ['reportId'])
+    // The alerts a Report filed: those still standing for its page and its edit, by status (D538), and
+    // all of them for its erasure, which clears their link (D248). Always an `eq()` on the report.
+    .index('by_report', ['reportId', 'status'])
     // ── B01 server reads: what a contribution is (D253) ──
     // An alert is a contribution (unless retracted): the day and season reads range it by time.
     .index('by_created_at', ['createdAt'])
@@ -7902,6 +7903,13 @@ export default defineSchema({
     nameKey: v.string(),
     aliases: v.array(v.string()),
     searchText: v.string(),
+    /**
+     * The towns the lake lies in, as a list shows them, and `placeText`: its names, those towns and
+     * its states, so a lake is found by its name and where it is, or by its town alone. Both absent on
+     * a row from before them, which is found by its names only until its next refresh.
+     */
+    towns: v.optional(v.array(v.string())),
+    placeText: v.optional(v.string()),
     bodyClass: literals(WATER_BODY_CLASSES),
     classKey: v.string(),
     states: v.array(v.string()),
@@ -7974,7 +7982,8 @@ export default defineSchema({
     .index('by_scope_lane_reports', ['scope', 'lane', 'reports', 'nameKey'])
     .index('by_scope_lane_changed_asc', ['scope', 'lane', 'changedAsc', 'nameKey'])
     .index('by_scope_lane_changed_desc', ['scope', 'lane', 'changedDesc', 'nameKey'])
-    .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] }),
+    .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] })
+    .searchIndex('search_place', { searchField: 'placeText', filterFields: ['scope', 'lane'] }),
 
   /**
    * **Each listed body's folded name keys, by state** (B01-7c, D325 amended): one row per key a body

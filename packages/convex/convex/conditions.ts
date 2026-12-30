@@ -10,7 +10,7 @@
  * **D3:** observed weather, never a safety assertion.
  */
 
-import { conditionsFromHour, PRECIP_TYPES, SKY_CONDITIONS } from '@skating/core';
+import { conditionsFromHour, PRECIP_TYPES, SKY_CONDITIONS, weatherHourOf } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { ActionCtx } from './_generated/server';
@@ -145,6 +145,8 @@ export const getReportForConditions = internalQuery({
 export const storeReportConditions = internalMutation({
   args: {
     reportId: v.id('reports'),
+    /** The time they were looked up for. */
+    skateEndTime: v.number(),
     conditions: v.object({
       airTempC: v.number(),
       windSpeedKph: v.number(),
@@ -153,14 +155,19 @@ export const storeReportConditions = internalMutation({
       precip: literals(PRECIP_TYPES),
     }),
   },
-  handler: async (ctx, { reportId, conditions }) => {
+  handler: async (ctx, { reportId, skateEndTime, conditions }) => {
     const report = await ctx.db.get(reportId);
     if (!report || report.conditions !== undefined) return; // user (or a prior fill) already set it
+    // The report was moved while this was looked up: that edit asked for its own.
+    if (weatherHourOf(report.skateEndTime) !== weatherHourOf(skateEndTime)) return;
     await ctx.db.patch(reportId, { conditions: { ...conditions, source: 'openmeteo' } });
   },
 });
 
-/** Auto-fill a report's conditions from the weather at its skate time. Scheduled from `reports.create`. */
+/**
+ * Auto-fill a report's conditions from the weather at its skate time. Scheduled from `reports.create`,
+ * and from an edit that moves the report off the hour its looked-up weather was for.
+ */
 export const autofillConditions = internalAction({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }) => {
@@ -177,6 +184,10 @@ export const autofillConditions = internalAction({
       Date.now(),
     );
     if (!conditions) return; // fail open — leave conditions blank rather than guess
-    await ctx.runMutation(internal.conditions.storeReportConditions, { reportId, conditions });
+    await ctx.runMutation(internal.conditions.storeReportConditions, {
+      reportId,
+      skateEndTime: info.skateEndTime,
+      conditions,
+    });
   },
 });

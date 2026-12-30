@@ -6,6 +6,7 @@ import {
   isGraveOutcome,
   type PostSheet,
   type SheetReport,
+  type ThinIceContext,
 } from '@skating/core';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 
@@ -20,6 +21,21 @@ export function patchAccident(
   return Object.fromEntries(
     Object.entries({ ...accident, ...patch }).filter(([, v]) => v !== undefined),
   ) as unknown as AccidentInput;
+}
+
+/**
+ * How they were out there, with one answer given, changed, or (undefined) taken back; nothing said at all is
+ * no context. Asked under a thin reading and, for what they had with them, when someone went through: one
+ * answer, wherever it's given.
+ */
+export function patchThinIceContext(
+  context: ThinIceContext | undefined,
+  patch: { [K in keyof ThinIceContext]?: ThinIceContext[K] | undefined },
+): ThinIceContext | undefined {
+  const next = Object.fromEntries(
+    Object.entries({ ...context, ...patch }).filter(([, v]) => v !== undefined),
+  ) as ThinIceContext;
+  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 /** A pick on or off a list, the empty list being no answer at all. */

@@ -1,6 +1,8 @@
 import {
   conditionsFromWindowHour,
+  conditionsWords,
   hourAt,
+  ownConditions,
   type SunTimes,
   type WindowHour,
   weatherCells,
@@ -46,7 +48,21 @@ export function WeatherBand({
   const summary = weatherRunSummary(cells);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
   const HOUR = 3600_000;
+  const out = (
+    <WeatherOut
+      summary={summary}
+      at={at}
+      report={report}
+      dispatch={dispatch}
+      className="border-border border-t"
+      inset="px-4"
+    />
+  );
 
+  // Theirs is on the report whatever the archive has, so it's never out of sight.
+  if (summary === null && ownConditions(report.sheet) !== undefined) {
+    return <div className={cn(dim && 'sheet-dim')}>{out}</div>;
+  }
   if (endMs === undefined) {
     return (
       <div className={cn('flex h-10 items-center px-4', dim && 'sheet-dim')}>
@@ -98,14 +114,7 @@ export function WeatherBand({
           );
         })}
       </ul>
-      <WeatherOut
-        summary={summary}
-        at={at}
-        report={report}
-        dispatch={dispatch}
-        className="border-border border-t"
-        inset="px-4"
-      />
+      {out}
     </div>
   );
 }
@@ -114,6 +123,9 @@ export function WeatherBand({
  * What the weather did over the skate, in one line, and *Correct it* with the form under it: the
  * band's foot beside the sheet, and all of the band there is on a phone. It wraps where the pane is
  * narrower than the line, so the way to correct it is never off the edge.
+ *
+ * Once the author has given their own, the line is that, and says so: it stays on the report when the
+ * day changes, where the looked-up weather follows the day, and one press goes back to that.
  */
 function WeatherOut({
   summary,
@@ -123,7 +135,8 @@ function WeatherOut({
   className,
   inset,
 }: {
-  summary: NonNullable<ReturnType<typeof weatherRunSummary>>;
+  /** The archive's, or `null` when it has nothing for these hours. */
+  summary: ReturnType<typeof weatherRunSummary>;
   /** The hour they came off, which a correction starts from. */
   at: WindowHour | null;
   className?: string;
@@ -131,7 +144,10 @@ function WeatherOut({
   inset?: string;
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
   const [correcting, setCorrecting] = useState(false);
-  const corrected = report.sheet.scalars.conditions;
+  const own = ownConditions(report.sheet);
+  const line = 'text-foreground text-[11px] in-data-phone:text-mono-sm';
+  const action =
+    'text-foreground-muted hover:text-foreground hover:underline in-data-phone:min-h-9 in-data-phone:underline';
   return (
     <div data-slot="weather-out" className={className}>
       <div
@@ -140,37 +156,51 @@ function WeatherOut({
           inset,
         )}
       >
-        <span className="text-foreground-muted uppercase tracking-[0.1em]">While you were out</span>
-        <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
-          {summary.temperature}
+        <span className="text-foreground-muted uppercase tracking-[0.1em]">
+          {own === undefined ? 'While you were out' : 'What you gave'}
         </span>
-        {summary.wind ? (
-          <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
-            {summary.wind}
-          </span>
-        ) : null}
-        <span className="text-foreground text-[11px] in-data-phone:text-mono-sm">
-          {summary.sky}
-        </span>
-        {corrected !== undefined && corrected.source !== 'openmeteo' ? (
-          <span className="text-foreground-muted">· corrected</span>
+        {own !== undefined ? (
+          conditionsWords({ ...own, source: 'user' }).map((words) => (
+            <span key={words} className={line}>
+              {words}
+            </span>
+          ))
+        ) : summary !== null ? (
+          <>
+            <span className={line}>{summary.temperature}</span>
+            {summary.wind ? <span className={line}>{summary.wind}</span> : null}
+            <span className={line}>{summary.sky}</span>
+          </>
         ) : null}
         <span className="flex-1 in-data-phone:hidden" />
+        {own !== undefined ? (
+          <button
+            type="button"
+            data-attr="weather-look-up"
+            className={action}
+            onClick={() => {
+              setCorrecting(false);
+              dispatch({ type: 'setScalar', key: 'conditions', value: undefined });
+            }}
+          >
+            Use the looked-up weather
+          </button>
+        ) : null}
         <button
           type="button"
           data-attr="weather-correct"
-          className="text-foreground-muted hover:text-foreground hover:underline in-data-phone:min-h-9 in-data-phone:underline"
+          className={action}
           onClick={() => setCorrecting((c) => !c)}
         >
-          {correcting ? 'Close' : 'Not what you saw? Correct it'}
+          {correcting ? 'Close' : own === undefined ? 'Not what you saw? Correct it' : 'Change it'}
         </button>
       </div>
       {correcting ? (
         <div className={cn('border-border border-t py-3', inset)}>
           <WeatherCorrection
             initial={
-              corrected ??
-              (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
+              // Never a looked-up block an edit opened with: the report may be another day's by now.
+              own ?? (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
             }
             onChange={(next) => dispatch({ type: 'setScalar', key: 'conditions', value: next })}
             onDone={() => setCorrecting(false)}
@@ -202,8 +232,9 @@ export function PhoneWeather({
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
   const summary = weatherRunSummary(weatherCells(windowHours, timeZone, sun));
   // Until a time is set the line beside the lake already says so, and there is no hour to read.
-  if (endMs === undefined) return null;
-  if (hours === null || summary === null) {
+  const own = ownConditions(report.sheet) !== undefined;
+  if (endMs === undefined && !own) return null;
+  if ((hours === null || summary === null) && !own) {
     return (
       <p data-slot="weather-out" className="m-0 text-assist text-fg3">
         {hours === null ? READING_ARCHIVE : NO_ARCHIVE}
@@ -211,7 +242,12 @@ export function PhoneWeather({
     );
   }
   return (
-    <WeatherOut summary={summary} at={hourAt(hours, endMs)} report={report} dispatch={dispatch} />
+    <WeatherOut
+      summary={summary}
+      at={hours !== null && endMs !== undefined ? hourAt(hours, endMs) : null}
+      report={report}
+      dispatch={dispatch}
+    />
   );
 }
 

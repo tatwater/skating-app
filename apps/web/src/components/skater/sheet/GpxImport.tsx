@@ -33,6 +33,7 @@ import {
 import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { authoredEndMs } from './endGuess';
+import { sayTracksMoved } from './movedAside';
 import { hearOfSkates, isOnPost, learnSkatesOn, type OwnSkate } from './sameSkate';
 import { setReportBody } from './sheetModel';
 import type { GpxImportSlotProps } from './sheetSlots';
@@ -330,8 +331,28 @@ export function GpxImport({
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
       answered.add(run);
       endGpxRun(run);
-      if (placed.misfit === null) onImported();
-      return placed.misfit === null ? null : { misfit: placed.misfit, plan, lake: track.lake };
+      if (placed.misfit === null) {
+        onImported();
+        return null;
+      }
+      const { activityId, lake } = track;
+      const after = draft()?.reports.find((r) => r.id === placed.reportId);
+      return {
+        misfit: placed.misfit,
+        plan,
+        lake,
+        ...(after !== undefined
+          ? {
+              aside: {
+                activityId,
+                plan,
+                lake,
+                went: { before: placed.before, after },
+                seed: (post, id) => seedFromFile(post, id, activityId, plan, lake),
+              },
+            }
+          : {}),
+      };
     };
 
     const reads = runs.map(read);
@@ -366,6 +387,7 @@ export function GpxImport({
       say({
         title: runs.length === 1 ? ownReportWords(first, timeZone) : ownReportsWords(elsewhere),
       });
+      sayTracksMoved(draftId, reportId, elsewhere, timeZone);
     };
     // *Post* waits on every run, so a turn leaves none behind, however it ends.
     void inGpxTurn(reportId, () =>

@@ -176,7 +176,10 @@ const RULES: Readonly<Record<string, Rule>> = {
     exempt: 'Re-encodes the person’s own photo that was limited on upload; one per photo.',
   },
   'reports.ts#update': {
-    exempt: 'Withdraws the person’s own photos, each limited on upload; one rotation per photo.',
+    bounded:
+      'The weather an edit looks up is counted with the person’s own, and past a day’s worth the edit ' +
+      'saves without one. It withdraws their own photos, each limited on upload; one rotation per photo.',
+    by: 'tryTakeLimit',
   },
 
   // ── Console staff (every capability is staff's, D217) ────────────────────────────────────────

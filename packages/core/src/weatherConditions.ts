@@ -57,6 +57,16 @@ export interface ConditionsHour {
   snowfallCm?: number;
 }
 
+const HOUR_MS = 3_600_000;
+
+/**
+ * Which archived hour an instant's weather is read from: the nearest, and the earlier of two as near.
+ * Two instants with the same one have the same weather, so moving between them looks nothing up.
+ */
+export function weatherHourOf(atMs: number): number {
+  return Math.ceil(atMs / HOUR_MS - 0.5);
+}
+
 /** Build the observed conditions from one mapped hour of weather. */
 export function conditionsFromHour(h: ConditionsHour): ObservedConditions {
   const rainMm = h.rainMm ?? 0;

@@ -88,6 +88,7 @@ import {
   stateOfSubdivision,
   storedDepthSource,
   townName,
+  typedStateNames,
   WATER_BODY_CLASSES,
 } from '@skating/core';
 import type { WithoutSystemFields } from 'convex/server';
@@ -8545,8 +8546,9 @@ export async function listedBodiesNearCoord(
     ...opts,
   });
   if (near.truncated) {
+    // Never where: the point may be where somebody is standing (D535).
     console.warn(
-      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
+      `listedBodiesNearCoord stopped early with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
     );
   }
   const reachMeters =
@@ -8608,6 +8610,11 @@ export const searchByName = query({
   handler: (ctx, args) => searchByNameImpl(ctx, args),
 });
 
+/**
+ * As much of what's typed as a search reads: longer than any lake with its town and state. The query
+ * is public, and ranking tries every split of the words, so a pasted page would hold the server.
+ */
+const MAX_SEARCH_CHARS = 120;
 /** Merged-away hits one search resolves to their survivors at most — a read of the survivor each. */
 const SURVIVOR_READS = 8;
 /**
@@ -8640,7 +8647,8 @@ function otherNames(name: string, names: readonly string[]): string[] {
  * a removed or rejected body is found by no name.
  *
  * What fills the page, and in what order, is `rankSearchHits`' call. Documents read at most, for a
- * page of `max`: `4 * max` bodies, `ACTIVE_NAME_ROWS` library rows and the `max` bodies they name,
+ * page of `max`: `4 * max` bodies, twice `ACTIVE_NAME_ROWS` library rows (found by name, and by name
+ * and place) and the `max` bodies they name,
  * `SURVIVOR_READS`, and `4 * max` bays with a parent each; with `towns`, one more a hit.
  */
 export async function searchByNameImpl(
@@ -8653,7 +8661,7 @@ export async function searchByNameImpl(
   }: { query: string; limit?: number; bodiesOnly?: boolean; towns?: boolean },
 ): Promise<SearchHit[]> {
   {
-    const term = query.trim();
+    const term = query.trim().slice(0, MAX_SEARCH_CHARS).trim();
     if (term.length < 2) return [];
     const max = Math.min(Math.max(limit ?? 8, 1), 20);
     const raw = await ctx.db
@@ -8668,7 +8676,7 @@ export async function searchByNameImpl(
     // Collected apart and given a share of the page by `rankSearchHits`: appended after the bodies, a
     // bay was dropped whenever they filled it.
     const subAreaHits = bodiesOnly ? [] : await searchSubAreas(ctx, term, max);
-    const active = await activeBodiesNamed(ctx, term, max, raw);
+    const { bodies: active, townsOf: townsFound } = await activeBodiesNamed(ctx, term, max, raw);
 
     const results: SearchHit[] = [];
     const shown = new Map<string, SearchHit>();
@@ -8732,8 +8740,8 @@ export async function searchByNameImpl(
       shown.set(body._id, result);
     }
 
-    const page = rankSearchHits(results, subAreaHits, term, max).map((hit) =>
-      withMatchedAlias(hit, term),
+    const page = rankSearchHits(results, subAreaHits, term, max, townsFound).map((hit) =>
+      withMatchedAlias(hit, term, townsFound.get(hit.waterBodyId)),
     );
     if (!towns) return page;
     return Promise.all(
@@ -8748,21 +8756,40 @@ export async function searchByNameImpl(
  * its own search index, with the names and the area and without the outline. The row only picks: each
  * body is then read, so its standing and names are the live ones and nothing of the console's reaches
  * a skater. A row not yet refreshed, or missing, leaves the body to the index page.
+ *
+ * The rows are asked twice: by name, and by name and place together, which is what finds the one
+ * Pleasant Lake in New London, or the lakes of a town typed alone. The towns they carry go back too,
+ * since they are what the ranking reads a typed place against.
  */
 async function activeBodiesNamed(
   ctx: QueryCtx,
   term: string,
   max: number,
   held: readonly Doc<'waterBodies'>[],
-): Promise<Doc<'waterBodies'>[]> {
-  const rows = await ctx.db
-    .query('bodyLibraryRows')
-    .withSearchIndex('search_text', (s) =>
-      s.search('searchText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
-    )
-    .take(ACTIVE_NAME_ROWS);
+): Promise<{
+  bodies: Doc<'waterBodies'>[];
+  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[] | undefined>;
+}> {
+  const [named, placed] = await Promise.all([
+    ctx.db
+      .query('bodyLibraryRows')
+      .withSearchIndex('search_text', (s) =>
+        s.search('searchText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+      )
+      .take(ACTIVE_NAME_ROWS),
+    ctx.db
+      .query('bodyLibraryRows')
+      .withSearchIndex('search_place', (s) =>
+        s.search('placeText', term).eq('scope', SCOPE_ALL).eq('lane', 'active'),
+      )
+      .take(ACTIVE_NAME_ROWS),
+  ]);
+  const byName = new Set(named.map((row) => row._id));
+  const rows = [...named, ...placed.filter((row) => !byName.has(row._id))];
   const picked = rows
-    .map((row) => ({ row, tier: matchTier(row, term) }))
+    .map((row) => ({ row, tier: matchTier(row, term, row.towns) }))
+    // A row only the place index offered, that doesn't match, is in the right state and nothing more.
+    .filter(({ row, tier }) => tier !== FUZZY || byName.has(row._id))
     .sort((a, b) => a.tier - b.tier || largerFirst(a.tier, a.row.areaSqM, b.row.areaSqM))
     .slice(0, max);
   const byId = new Map(held.map((body) => [body._id, body]));
@@ -8771,7 +8798,10 @@ async function activeBodiesNamed(
     const body = byId.get(row.waterBodyId) ?? (await ctx.db.get(row.waterBodyId));
     if (body) out.push(body);
   }
-  return out;
+  return {
+    bodies: out,
+    townsOf: new Map(rows.map((r) => [r.waterBodyId, r.towns] as const)),
+  };
 }
 
 /** Of two equal name matches the larger lake leads, an unknown area last; a fuzzy one keeps the index's order. */
@@ -8792,16 +8822,24 @@ function largerFirst(tier: number, a: number | undefined, b: number | undefined)
  * - An active lake whose name matches is never crowded out by dormant ones. Dormant ponds going by
  *   exactly what was typed keep up to half of what the exact active lakes leave, because typing more
  *   can't narrow to them; every other dormant match waits for the active ones.
- * - What matches only by the index's guess takes what is left, bays up to half of it.
+ * - What matches only by the index's guess takes what is left, bays up to half of it. A lake typed
+ *   with where it is, and found there, leaves no room for guesses about lakes somewhere else. One whose
+ *   towns we can't say stays when it's a town that was typed: it may be the one meant. That is a dormant
+ *   one, since its towns aren't looked up here, or an active one whose row hasn't been given them yet.
  */
 function rankSearchHits(
   lakes: readonly SearchHit[],
   bays: readonly SearchHit[],
   term: string,
   max: number,
+  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[] | undefined>,
 ): SearchHit[] {
   const found = [...lakes, ...bays]
-    .map((hit) => ({ hit, tier: matchTier(hit, term), bay: hit.kind === 'subArea' }))
+    .map((hit) => {
+      const bay = hit.kind === 'subArea';
+      // A bay's lake may lie in towns the bay doesn't touch, so its lake's aren't read as its own.
+      return { hit, tier: matchTier(hit, term, bay ? [] : townsOf.get(hit.waterBodyId)), bay };
+    })
     .sort(
       (a, b) =>
         a.tier - b.tier ||
@@ -8810,7 +8848,14 @@ function rankSearchHits(
         (a.bay ? 0 : largerFirst(a.tier, a.hit.surfaceAreaSqM, b.hit.surfaceAreaSqM)),
     );
   const named = found.filter((f) => f.tier !== FUZZY);
-  const guessed = found.filter((f) => f.tier === FUZZY);
+  const byNameAlone = named.some((f) => f.tier <= NAMED);
+  const narrowed = !byNameAlone && named.some((f) => f.tier <= PLACED);
+  // Found with no town to go by, the place typed was a state, which every row knows.
+  const byTown = !named.some((f) => f.tier <= PLACED && matchTier(f.hit, term) === f.tier);
+  const townsUnknown = ({ hit }: (typeof found)[number]) =>
+    hit.inactive === true ||
+    (byTown && townsOf.has(hit.waterBodyId) && townsOf.get(hit.waterBodyId) === undefined);
+  const guessed = found.filter((f) => f.tier === FUZZY && (!narrowed || townsUnknown(f)));
 
   const kept = new Set<(typeof found)[number]>();
   const keep = (from: typeof found, room: number) => {
@@ -8820,7 +8865,8 @@ function rankSearchHits(
 
   const namedLakes = named.filter((f) => !f.bay);
   const activeLakes = namedLakes.filter((f) => !f.hit.inactive);
-  const exact = (f: (typeof found)[number]) => f.tier === EXACT;
+  // A whole name typed with its place is as exact as a name can be, unless a name alone matched.
+  const exact = (f: (typeof found)[number]) => f.tier === (byNameAlone ? EXACT : PLACED_EXACT);
   keep(
     named.filter((f) => f.bay),
     Math.floor(max / 2),
@@ -8845,44 +8891,110 @@ function rankSearchHits(
  * additive, so a client that doesn't read it is unchanged. A fuzzy match names none — the index
  * doesn't say which token it matched, and a guess would be a wrong label.
  */
-function withMatchedAlias(hit: SearchHit, term: string): SearchHit {
-  if (nameTier(hit.name, term) !== FUZZY) return hit;
-  const aliases = hit.aliases ?? [];
-  const match =
-    aliases.find((a) => nameTier(a, term) === EXACT) ??
-    aliases.find((a) => nameTier(a, term) !== FUZZY);
-  return match !== undefined ? { ...hit, matchedAlias: match } : hit;
+function withMatchedAlias(
+  hit: SearchHit,
+  term: string,
+  towns: readonly string[] | undefined,
+): SearchHit {
+  const tierOf = (name: string) =>
+    Math.min(nameTier(name, term), placedTier(name, term, hit.states, towns));
+  if (tierOf(hit.name) !== FUZZY) return hit;
+  const closest = (hit.aliases ?? [])
+    .map((name) => ({ name, tier: tierOf(name) }))
+    .filter((a) => a.tier !== FUZZY)
+    .sort((a, b) => a.tier - b.tier)[0];
+  return closest !== undefined ? { ...hit, matchedAlias: closest.name } : hit;
 }
 
-/** `nameTier`'s closest and loosest. */
+/**
+ * How closely what was typed matches, closest first: a name exactly; a name; a name exactly, with
+ * where the lake is; a name with where it is; the lake's town alone; the index's guess.
+ */
 const EXACT = 0;
-const FUZZY = 2;
+const NAMED = 1;
+const PLACED_EXACT = 2;
+const PLACED = 3;
+const IN_TOWN = 4;
+const FUZZY = 5;
 
 const wordsOf = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
 
 /**
- * How closely one name matches what was typed: `0` exact; `1` it holds the typed text, or a word
- * starting with each typed word in any order (*morey lake* is Lake Morey); `2` only the index's guess.
+ * How closely one name matches what was typed: `EXACT`; `NAMED`, it holds the typed text, or a word
+ * starting with each typed word in any order (*morey lake* is Lake Morey); `FUZZY`, only the index's
+ * guess.
  */
 function nameTier(name: string, term: string): number {
   const needle = term.toLowerCase();
   const own = name.toLowerCase();
   if (own === needle) return EXACT;
-  if (own.includes(needle)) return 1;
-  const typed = wordsOf(needle);
-  const words = wordsOf(own);
-  return typed.length > 0 && typed.every((t) => words.some((w) => w.startsWith(t))) ? 1 : FUZZY;
+  if (own.includes(needle)) return NAMED;
+  return startsEach(wordsOf(needle), wordsOf(own)) ? NAMED : FUZZY;
+}
+
+/** Whether there are typed words, and each starts one of `words`. */
+function startsEach(typed: readonly string[], words: readonly string[]): boolean {
+  return typed.length > 0 && typed.every((t) => words.some((w) => w.startsWith(t)));
 }
 
 /**
- * How closely a hit matches what was typed: its closest name's `nameTier`, aliases included.
+ * How closely a name *with where the lake is* matches what was typed, the place after the name or
+ * before it: "Pleasant Lake NH", "Pleasant Lake New London", "NH Pleasant Lake". A single letter is no
+ * place yet, so a name half typed ("Long P") isn't read as one.
+ */
+function placedTier(
+  name: string,
+  term: string,
+  states: readonly string[],
+  towns: readonly string[] = [],
+): number {
+  const typed = wordsOf(term.toLowerCase());
+  const places = wordsOf([...towns, ...typedStateNames(states)].join(' ').toLowerCase());
+  const own = wordsOf(name).join(' ');
+  let best = FUZZY;
+  for (let cut = 1; cut < typed.length; cut++) {
+    const front = typed.slice(0, cut);
+    const back = typed.slice(cut);
+    for (const [named, place] of [
+      [front, back],
+      [back, front],
+    ] as const) {
+      if (place.some((w) => w.length < 2) || !startsEach(place, places)) continue;
+      const tier = nameTier(own, named.join(' '));
+      if (tier !== FUZZY) best = Math.min(best, tier === EXACT ? PLACED_EXACT : PLACED);
+    }
+  }
+  return best;
+}
+
+/**
+ * How closely a hit matches what was typed: its closest name's `nameTier`, aliases included, then a
+ * name with its place, then its town.
  *
  * The search indexes are typo-tolerant, which is what makes them useful and also what makes an
  * unranked merge misleading — "Sea" fuzzily matches a dozen ponds, and without a tier those bury the
  * one row whose name *is* the query.
  */
-function matchTier(hit: Pick<SearchHit, 'name' | 'aliases'>, term: string): number {
-  return Math.min(...[hit.name, ...(hit.aliases ?? [])].map((name) => nameTier(name, term)));
+function matchTier(
+  hit: Pick<SearchHit, 'name' | 'aliases' | 'states'>,
+  term: string,
+  towns: readonly string[] = [],
+): number {
+  const names = [hit.name, ...(hit.aliases ?? [])];
+  return Math.min(
+    ...names.map((name) => nameTier(name, term)),
+    ...names.map((name) => placedTier(name, term, hit.states, towns)),
+    inTown(term, hit.states, towns) ? IN_TOWN : FUZZY,
+  );
+}
+
+/** Whether what was typed is a town of the lake's, its state after it or not ("New London, NH"). */
+function inTown(term: string, states: readonly string[], towns: readonly string[]): boolean {
+  const typed = wordsOf(term.toLowerCase());
+  const state = wordsOf(typedStateNames(states).join(' ').toLowerCase());
+  // A state alone is most of the corpus, and says nothing about which lake.
+  if (startsEach(typed, state)) return false;
+  return towns.some((town) => startsEach(typed, [...wordsOf(town.toLowerCase()), ...state]));
 }
 
 /** One row in the merged search box — a lake, or a named bay that tells you which lake it's in. */

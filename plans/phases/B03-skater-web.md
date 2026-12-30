@@ -1456,6 +1456,61 @@ you're standing) and D536 (short stretches of shore, and crossings). Beside thos
 another, a second finger down in the middle of a drag, a long stretch of shore dragged by its end (each step works
 the band out again), and *Your location* on the ice.
 
+### 8.17 What the report says, kept true and kept whole
+
+The usability sessions' findings about what goes into a report and what it says once it's posted, built overnight on
+2026-12-30 for the web and the server. D538 to D542 are the builder's calls, for the founder to look over.
+`bodyLibraryRows` has two new optional fields, `towns` and `placeText`, and a second search index, `search_place`;
+a thickness has one more method, `told`; and the access alerts' `by_report` index now carries their status.
+Nothing has to run after it ships.
+
+**The report.**
+- Looked-up weather follows the day and hour; weather the skater gave stays, and is said to be theirs (D538).
+- What was found at the launch follows the day, and can be changed in *Edit*. The line for the next skater is never
+  cut (D538).
+- The posted report leads with "Got on at State launch". When its author keeps the put-in off the report, nobody but
+  them and staff is sent it, by name or by id. Staff are told: "The skater keeps this off their report."
+- *Told by someone else* (D539).
+- Someone went through: the report says where, and asks what they had with them (D542).
+
+**The sheet.**
+- *Change lake* keeps the answers (D540). A track or photos that start their own report say so and can come back
+  (D541).
+- **Finding a lake**, in every search box: its name with its town or state, or its town alone. A state alone lists
+  nothing. Matches on the name come first. The sheet's list shows six, then up to twenty when asked.
+- ***Use the lake I'm at*** is a row under the search before anything is typed, wherever the browser can say where
+  they are and hasn't refused (founder, 2026-12-30). Nothing reads the position or sends it until that's pressed. It
+  goes once, rounded to about 100 m, to look up which lake that is: the sheet's one place where they're standing
+  leaves the browser (D535). The lake is a row to pick, not picked for them. None near says so there, and no position is a toast.
+- **After sunset**, the end times on offer cover the day: the last half hour of light, late morning, one between, and
+  on a phone "now" as well. A phone then shows four times where the rule was three (founder, 2026-11-07): one must be
+  the morning, and "now" can't go without taking the guess away for good.
+
+**What the build found.**
+- A lookup already on its way for the old hour would have landed on the new one. It is checked against the report's
+  hour when it lands.
+- "Pleasant Lake NH" searched every word against the name, so it found nothing. A town can't be matched after the
+  search, since the search reads a fixed number of rows. It has to be in the index.
+- A row has its towns from its next refresh, which reaches every lake within about a week. Until then it is found by
+  name and state, and a town typed for another lake of the same name doesn't hide it.
+- The report's own reads took its first 32 alerts and then dropped those taken back, so a report edited often would
+  have lost what still stood. The index skips them now.
+- A report corrected to a day after someone confirmed what it found ran on their older word, and could have come down
+  weeks early. The clock runs from whichever is later.
+- The lookup of which lake a point is on wrote that point in the server's log whenever its read stopped early, for a
+  person's position as for anything else. The line no longer says where.
+- The search is public and ranks by every split of what's typed, so a pasted page could have held the server. It reads
+  the first 120 characters.
+- What was found at a launch the author keeps off the report is still public under the lake's *Getting there*, with no
+  name on it, as it was before.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
+now shows, in its own words.
+
+**Not tried:** any of it in a signed-in app or on a device. The note about a moved track, the accident, in the sheet
+and on a report, and *Use the lake I'm at* were looked at in Storybook; the rest has only its tests. On a real phone,
+look at the row of end times in the evening, and press *Use the lake I'm at* at a lake.
+
 ### 8.18 A posted hazard can be moved, and a crossing goes with its ridge
 
 §8.16 left two things: a drawing couldn't be changed once it was posted, and a crossing was left standing when its
