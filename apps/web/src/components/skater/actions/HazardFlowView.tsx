@@ -92,6 +92,10 @@ export interface HazardFlowViewProps {
   offLake?: boolean;
   /** A crossing from longer ago than one stays on the map (`isCrossingTooOld`). */
   crossingTooOld?: boolean;
+  /** Why the time they saw it can't be posted (`seenRefusal`). */
+  seenRefused?: 'too_old' | 'in_future' | null;
+  /** *When did you see it?*, for a hazard of its own. One in a report goes by the report's day. */
+  when?: ReactNode;
   photos: readonly PhotoPreview[];
   /** How many photos a restored draft had that didn't come back (`0` hides the note). */
   lostPhotos: number;
@@ -139,7 +143,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   const step = stepOf(draft);
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
-  const blocker = postBlocker(draft, offLake, crossingTooOld);
+  const blocker = postBlocker(draft, offLake, crossingTooOld, props.seenRefused);
   const heldId = useId();
   const askedId = useId();
   const press = useCoarsePointer() ? 'tap' : 'click';
@@ -258,6 +262,8 @@ export function HazardFlowView(props: HazardFlowViewProps) {
           onResize={props.onResize}
         />
       )}
+
+      {draft.hazardType !== null && props.when}
 
       <Optional title="Photos" open={placed || photos.length > 0} dim={placing}>
         <PhotosBody photos={photos} onAdd={props.onAddPhotos} onRemove={props.onRemovePhoto} />
@@ -391,7 +397,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
  * One question: a small square that fills once it's answered, the title, then the body. While the
  * map is listening the Where question wears the brackets; the rest step back.
  */
-function Question({
+export function Question({
   ref,
   title,
   done,
@@ -437,6 +443,11 @@ function Question({
   );
 }
 
+/** Beside the title of a question nobody has to answer. */
+export const OPTIONAL = (
+  <span className="text-assist font-regular tracking-normal text-fg3 normal-case">Optional</span>
+);
+
 /** An optional question, folded to its title line until it's worth opening. */
 function Optional({
   title,
@@ -451,12 +462,9 @@ function Optional({
 }) {
   const [opened, setOpened] = useState(false);
   const shown = open || opened;
-  const aside = (
-    <span className="text-assist font-regular tracking-normal text-fg3 normal-case">Optional</span>
-  );
   if (shown) {
     return (
-      <Question title={title} done={false} dim={dim} aside={aside}>
+      <Question title={title} done={false} dim={dim} aside={OPTIONAL}>
         {children}
       </Question>
     );
@@ -476,7 +484,7 @@ function Optional({
     >
       <span aria-hidden="true" className="size-2 border border-solid border-fg2" />
       {title}
-      {aside}
+      {OPTIONAL}
       <FontAwesomeIcon icon={faChevronDown} aria-hidden="true" className="ms-auto h-2.5 text-fg3" />
     </button>
   );
@@ -672,15 +680,21 @@ function DrawingButtons({
 /** A "Draw it as" chip: a pressable that reads pressed while it's the way you're drawing. */
 function DrawChip({
   kind,
+  ...props
+}: ComponentProps<'button'> & { kind: HazardDrawKind; on: boolean }) {
+  return <AnswerChip data-attr={`hazard-draw-${kind}`} {...props} />;
+}
+
+/** One of a question's few answers, reading pressed while it's the answer. */
+export function AnswerChip({
   on,
   className,
   ...props
-}: ComponentProps<'button'> & { kind: HazardDrawKind; on: boolean }) {
+}: ComponentProps<'button'> & { on: boolean }) {
   return (
     <button
       type="button"
       aria-pressed={on}
-      data-attr={`hazard-draw-${kind}`}
       className={cn(
         PRESSABLE,
         TOUCH_ROW,

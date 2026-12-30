@@ -10,7 +10,10 @@ import {
   type LatLng,
   photosLeftOutWords,
   relativeWhen,
+  runtimeTimeZone,
   SERVER_TROUBLE_WORDS,
+  seenAtToSend,
+  seenRefusal,
   serverFailureIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -49,6 +52,8 @@ import {
 import { photoIdOf, uploadHazardPhotos, usePhotoPreviews } from './hazardPhotos';
 import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazardMap';
 
+import { WhenSeen } from './WhenSeen';
+
 /** How a flow ended, for a host that carries on from it (the report sheet, 5.10.1). */
 export interface HazardFlowResult {
   outcome: 'filed' | 'confirmed';
@@ -83,7 +88,7 @@ export interface HazardFlowProps {
   onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
   /**
    * When the hazard was seen, for one drawn while writing a report: the report's own end time. The
-   * hazard is dated and fades from then. Absent, it was seen now.
+   * hazard is dated and fades from then. One of its own is asked about instead (`WhenSeen`).
    */
   seenAt?: number;
   /** The report it's drawn in, as `hazards.create` names it: that report dates it from then on. */
@@ -149,7 +154,7 @@ export function HazardFlow({
   instrument,
   onClose,
   onDone,
-  seenAt,
+  seenAt: reportSeenAt,
   drawnInReport,
   container,
 }: HazardFlowProps) {
@@ -269,6 +274,13 @@ export function HazardFlow({
       <RegionFlowSpec spec={map.spec} handlers={map.handlers} />
     ) : null;
   }
+
+  const now = Date.now();
+  // One in a report goes by the report's day, asked there.
+  const asksWhen = !stacked && reportSeenAt === undefined;
+  const unanswered = seenAtToSend(undefined, draft.startedAt, now);
+  const seenAt = asksWhen ? seenAtToSend(draft.seen, draft.startedAt, now) : reportSeenAt;
+  const seenRefused = asksWhen ? seenRefusal(seenAt, now) : null;
 
   const file = async (current: HazardDraft, shape: HazardShape, dismissed: string | null) => {
     const type = current.hazardType as HazardType;
@@ -419,7 +431,25 @@ export function HazardFlow({
       <HazardFlowView
         draft={draft}
         offLake={isOffLake(draft, polygon)}
-        crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
+        crossingTooOld={isCrossingTooOld(draft, seenAt, now)}
+        seenRefused={seenRefused}
+        {...(!asksWhen
+          ? {}
+          : {
+              when: (
+                <WhenSeen
+                  answer={draft.seen}
+                  unanswered={unanswered}
+                  now={now}
+                  timeZone={runtimeTimeZone()}
+                  dim={draft.placing}
+                  {...(container !== undefined ? { container } : {})}
+                  onAnswer={(seen) =>
+                    apply(({ seen: _was, ...d }) => (seen === undefined ? d : { ...d, seen }))
+                  }
+                />
+              ),
+            })}
         photos={photos}
         lostPhotos={lostPhotos}
         // The nudge was asked about the draft's `nearbyHazardId`; whatever clears that (a new type,

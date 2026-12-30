@@ -1,3 +1,4 @@
+import { STALE_SIGHTING_MESSAGE } from '@skating/core';
 import {
   createBrowserHistory,
   createRootRoute,
@@ -878,6 +879,115 @@ describe('leaving', () => {
       hazardType: 'pressure_ridge',
     });
     expect(useHazardDraftStore.getState().photoFiles).toEqual([photo]);
+  });
+});
+
+describe('when it was seen, for one of its own', () => {
+  const HOUR = 3_600_000;
+  const draw = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+  };
+  const post = () => fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+  let create: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+  });
+  const sent = async () => {
+    create.mockClear();
+    post();
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    return create.mock.calls[0]?.[0] as { seenAt?: number };
+  };
+
+  it('left alone, the server’s own now; answered, their answer', async () => {
+    mount();
+    await draw();
+    expect(screen.getByText('Leave this and it goes up as seen just now.')).toBeInTheDocument();
+    expect(await sent()).not.toHaveProperty('seenAt');
+    cleanup();
+    mount();
+    await draw();
+    fireEvent.click(screen.getByRole('button', { name: 'Yesterday' }));
+    const { seenAt } = await sent();
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(8, 0, 0, 0);
+    expect(seenAt).toBe(yesterday.getTime());
+  });
+
+  it('a draft from hours ago goes up as seen then, never as seen now', async () => {
+    mount();
+    await draw();
+    const startedAt = Date.now() - 30 * HOUR;
+    act(() => useHazardDraftStore.getState().updateDraft({ startedAt }));
+    expect(screen.getByText(/^You started this /)).toBeInTheDocument();
+    expect((await sent()).seenAt).toBe(startedAt);
+  });
+
+  it('confirming the one already there is as of that day too', async () => {
+    const confirm = vi.fn().mockResolvedValue(null);
+    fakes.mutations.set('hazardConfirmations:confirm', confirm);
+    mount();
+    await draw();
+    fireEvent.click(screen.getByRole('button', { name: 'Yesterday' }));
+    fakes.queries.set('hazards:listForBody', [
+      {
+        _id: 'h_old',
+        type: 'thin_ice',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72.15, 43.63] },
+        radiusMeters: 25,
+        bbox: { minLat: 43.6298, maxLat: 43.6302, minLng: -72.1503, maxLng: -72.1497 },
+        firstReportedAt: Date.now() - 48 * HOUR,
+        lastConfirmedAt: Date.now() - 48 * HOUR,
+      },
+    ]);
+    // Any change draws it again with the hazard that's there now.
+    fireEvent.click(screen.getByRole('button', { name: 'Bigger' }));
+    post();
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm that one' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    const observedAt: number = confirm.mock.calls[0]?.[0].observedAt;
+    expect(new Date(observedAt).getHours()).toBe(8);
+    expect(observedAt).toBeLessThan(Date.now() - 8 * HOUR);
+  });
+
+  it('a time that can’t be is why Post is asleep, and a refusal is a toast', async () => {
+    mount();
+    await draw();
+    const seen = (at: number) =>
+      act(() => useHazardDraftStore.getState().updateDraft({ seen: { at, exact: true } }));
+    seen(Date.now() + 3 * HOUR);
+    expect(screen.getByText('That time hasn’t come yet. Check when you saw it.')).toBeVisible();
+    seen(Date.now() - 8 * 24 * HOUR);
+    expect(
+      screen.getByText('Hazards can be posted up to a week after you saw them.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
+    seen(Date.now() - 2 * HOUR);
+    toasts.toast.mockClear();
+    create.mockRejectedValue(new ConvexError(STALE_SIGHTING_MESSAGE));
+    post();
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: STALE_SIGHTING_MESSAGE }),
+      ),
+    );
+    expect(useHazardDraftStore.getState().draft?.hazardType).toBe('thin_ice');
+  });
+
+  it('in a report, it isn’t asked: the report’s day is its day', async () => {
+    mount({ stacked: true });
+    await draw();
+    expect(screen.queryByRole('heading', { name: /When did you see it/ })).toBeNull();
+    act(() =>
+      useHazardDraftStore
+        .getState()
+        .updateDraft({ startedAt: Date.now() - 30 * HOUR, seen: { at: 5, exact: true } }),
+    );
+    expect(await sent()).not.toHaveProperty('seenAt');
   });
 });
 

@@ -28,6 +28,7 @@ import {
 import { ImageryView } from './ImageryPane';
 import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
+import { WhenSeen } from './WhenSeen';
 
 /**
  * The Explore actions (row 3: boards 3.1–3.15) on the skater surface, dark and light. The panes are
@@ -318,6 +319,45 @@ export const HazardConfirmTheNearbyOne: Story = {
     await expect(
       q.getByRole('button', { name: 'It’s a different one: post open water / lead' }),
     ).toHaveFocus();
+  },
+};
+
+/** When did you see it?: three answers on one line at a small phone's width, and the day and time under. */
+export const HazardWhenSeen: Story = {
+  render: () => (
+    <SkaterPair height="14rem">
+      {(_mode, c) => (
+        <div className="w-[20.5rem] p-0">
+          <WhenSeen
+            answer={{ at: Date.now() - 2 * 86_400_000, exact: true }}
+            unanswered={undefined}
+            now={Date.now()}
+            timeZone="America/New_York"
+            container={c}
+            onAnswer={fn()}
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(darkQuad(canvasElement));
+    const chips = q
+      .getAllByRole('button')
+      .filter((each) => /Yesterday|Another time|Earlier today/.test(each.textContent ?? ''));
+    const tops = new Set(chips.map((each) => Math.round(each.getBoundingClientRect().top)));
+    await expect(tops.size).toBe(1);
+    for (const each of chips)
+      await expect(each.scrollWidth).toBeLessThanOrEqual(each.clientWidth + 1);
+    const time = q.getByLabelText('The time you saw it');
+    const day = q.getByRole('combobox', { name: 'The day you saw it' });
+    await expect(day.getBoundingClientRect().right).toBeLessThanOrEqual(
+      time.getBoundingClientRect().left,
+    );
+    await expect(q.getByRole('button', { name: 'Another time' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   },
 };
 

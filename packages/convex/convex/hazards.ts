@@ -21,12 +21,14 @@ import {
   bundleWindow,
   type ConsensusVote,
   CROSSING_PAST_MESSAGE,
+  CROSSING_TOO_OLD_MESSAGE,
   clipFootprintToBody,
   clusterConsensus,
   clusterDuplicates,
   confirmThresholdFor,
   type deriveHazardFreshness,
   FUTURE_HAZARD_MESSAGE,
+  FUTURE_SIGHTING_MESSAGE,
   freshnessRefusal,
   freshnessWithMultiplier,
   HAZARD_DEFAULT_BUFFER_M,
@@ -52,6 +54,7 @@ import {
   resolveSeason,
   type Season,
   STALE_HAZARD_MESSAGE,
+  STALE_SIGHTING_MESSAGE,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -149,8 +152,8 @@ export const hazardCreateArgs = {
    */
   capturedAt: v.optional(v.number()),
   /**
-   * When it was seen, for a hazard drawn while writing up a day on the ice: the report's own end time.
-   * Unlike `capturedAt` it is a person's answer, so one outside the report's window is refused rather
+   * When it was seen: for a hazard drawn while writing up a day on the ice, the report's own end time;
+   * for one posted on its own, what its author answered, when that wasn't just now. Unlike `capturedAt` it is a person's answer, so one outside the report's window is refused rather
    * than clamped, and fading starts from it: a crack seen on Thursday isn't fresh on Sunday because
    * that's when it was written down.
    */
@@ -204,14 +207,23 @@ export function toShape(args: {
 
 /**
  * A person's own answer to when they saw a hazard, held to the window a report's end time is
- * (`freshnessRefusal`) and refused in words. For what a client sends: a Report's own end time is held to
- * it by the Report's rules, and an edit's may be older.
+ * (`freshnessRefusal`) and refused in words: the report's, for one drawn in one, else its own. For what a
+ * client sends: a Report's own end time is held to it by the Report's rules, and an edit's may be older.
  */
-export function assertSeenAt(seenAt: number | undefined, now: number): void {
-  const refusal = seenAt === undefined ? null : freshnessRefusal(seenAt, now);
-  if (refusal !== null) {
-    throw new ConvexError(refusal === 'too_old' ? STALE_HAZARD_MESSAGE : FUTURE_HAZARD_MESSAGE);
-  }
+function assertSeenAt(
+  args: { seenAt?: number; drawnInReport?: string; type: Doc<'hazards'>['type'] },
+  now: number,
+): void {
+  if (args.seenAt === undefined) return;
+  const inReport = args.drawnInReport !== undefined;
+  const refusal = freshnessRefusal(args.seenAt, now);
+  if (refusal === 'too_old')
+    throw new ConvexError(inReport ? STALE_HAZARD_MESSAGE : STALE_SIGHTING_MESSAGE);
+  if (refusal !== null)
+    throw new ConvexError(inReport ? FUTURE_HAZARD_MESSAGE : FUTURE_SIGHTING_MESSAGE);
+  // One in a report is the report's to refuse, once it's posted with that day (`followReport`).
+  if (!inReport && isPassageExpired(args.type, args.seenAt, now))
+    throw new ConvexError(CROSSING_TOO_OLD_MESSAGE);
 }
 
 /**
@@ -392,7 +404,7 @@ export const create = mutation({
     // older report is allowed to say, so that isn't held to a new hazard's week.
     const report = await reportDrawnOn(ctx, args, profile._id);
     const seenAt = report?.skateEndTime ?? args.seenAt;
-    if (report === null) assertSeenAt(seenAt, now);
+    if (report === null) assertSeenAt(args, now);
     else if (isPassageExpired(args.type, report.skateEndTime, now))
       throw new ConvexError(CROSSING_PAST_MESSAGE);
     const hazardId = await insertHazard(

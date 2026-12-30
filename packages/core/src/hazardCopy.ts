@@ -339,6 +339,14 @@ export const STALE_HAZARD_MESSAGE =
   'Hazards can be posted up to a week after you saw them. Check when your report says you got off the ice.';
 export const FUTURE_HAZARD_MESSAGE =
   'That would date the hazard in the future. Check when your report says you got off the ice.';
+/**
+ * The same bounds for one posted on its own, where the person said when they saw it (and a crossing past
+ * its three days, which would be off the map as it went up).
+ */
+export const STALE_SIGHTING_MESSAGE = 'Hazards can be posted up to a week after you saw them.';
+export const FUTURE_SIGHTING_MESSAGE = 'You can’t have seen it later than now. Check the time.';
+export const CROSSING_TOO_OLD_MESSAGE =
+  'A crossing comes off the map after three days, so this one would be off it already.';
 /** A report's day moved to where a crossing drawn in it would be off the map (`isPassageExpired`). */
 export const CROSSING_PAST_MESSAGE =
   'Crossings come off the map after three days, and that day would put yours past it. Check when your report says you got off the ice, or take the crossing back from its own page first.';

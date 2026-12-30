@@ -1,4 +1,5 @@
 import {
+  CROSSING_TOO_OLD_MESSAGE,
   deriveShoreBand,
   draftForType,
   draftPlacementCount,
@@ -101,7 +102,13 @@ export function startDraft(
   waterBodyId: string,
   stackedInReport: boolean,
 ): HazardDraft & { waterBodyId: string } {
-  return { ...EMPTY_HAZARD_DRAFT, draftId: crypto.randomUUID(), waterBodyId, stackedInReport };
+  return {
+    ...EMPTY_HAZARD_DRAFT,
+    draftId: crypto.randomUUID(),
+    startedAt: Date.now(),
+    waterBodyId,
+    stackedInReport,
+  };
 }
 
 /** The storable shape, or `null` while the draft can't post yet: core's definition, the server's too. */
@@ -469,8 +476,7 @@ export function dropNudge(draft: HazardDraft): HazardDraft {
 }
 
 /** A crossing from a skate longer ago than a crossing stays on the map (D64) would never be seen. */
-export const CROSSING_TOO_OLD =
-  'A crossing comes off the map after three days, so this one would be off it already';
+export const CROSSING_TOO_OLD = CROSSING_TOO_OLD_MESSAGE.replace(/\.$/, '');
 
 /** Is this a crossing the map would drop as it's posted? Nothing else leaves the map with time (D64). */
 export function isCrossingTooOld(
@@ -490,8 +496,11 @@ export function postBlocker(
   draft: HazardDraft,
   offLake = false,
   crossingTooOld = false,
+  seen: 'too_old' | 'in_future' | null = null,
 ): string | null {
   if (draft.hazardType === null) return 'Pick what you saw, then place it on the map';
+  if (seen === 'in_future') return 'That time hasn’t come yet. Check when you saw it';
+  if (seen === 'too_old') return 'Hazards can be posted up to a week after you saw them';
   if (crossingTooOld) return CROSSING_TOO_OLD;
   if (isBrokenArea(draft)) return 'That doesn’t close into an area. Draw it again';
   if (shapeOf(draft) === null) return 'Place it on the map first';

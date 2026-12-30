@@ -1,12 +1,15 @@
 import {
+  CROSSING_TOO_OLD_MESSAGE,
   distanceToHazard,
   FUTURE_HAZARD_MESSAGE,
+  FUTURE_SIGHTING_MESSAGE,
   type HazardShape,
   hazardBbox,
   isValidHazardShape,
   LIMITS,
   polygonShape,
   STALE_HAZARD_MESSAGE,
+  STALE_SIGHTING_MESSAGE,
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
@@ -199,11 +202,20 @@ describe('hazards.create', () => {
     const t = harness();
     const user = await seedUser(t, 'author');
     const waterBodyId = await seedBody(t);
-    const send = (seenAt: number) =>
-      user.as.mutation(api.hazards.create, createArgs(waterBodyId, { seenAt }));
+    const HOUR = 60 * 60 * 1000;
+    const send = (ago: number, over = {}) =>
+      user.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, { seenAt: Date.now() - ago * HOUR, ...over }),
+      );
 
-    await expect(send(Date.now() - 8 * 24 * 60 * 60 * 1000)).rejects.toThrow(STALE_HAZARD_MESSAGE);
-    await expect(send(Date.now() + 2 * 60 * 60 * 1000)).rejects.toThrow(FUTURE_HAZARD_MESSAGE);
+    // On its own, in its own words; drawn in a report, in the report's.
+    await expect(send(8 * 24)).rejects.toThrow(STALE_SIGHTING_MESSAGE);
+    await expect(send(-2)).rejects.toThrow(FUTURE_SIGHTING_MESSAGE);
+    await expect(send(8 * 24, { drawnInReport: 'k' })).rejects.toThrow(STALE_HAZARD_MESSAGE);
+    await expect(send(-2, { drawnInReport: 'k' })).rejects.toThrow(FUTURE_HAZARD_MESSAGE);
+    // A crossing that would be off the map as it went up.
+    await expect(send(73, { type: 'ridge_crossing' })).rejects.toThrow(CROSSING_TOO_OLD_MESSAGE);
     expect(await t.run((ctx) => ctx.db.query('hazards').collect())).toEqual([]);
   });
 
