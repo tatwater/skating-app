@@ -235,6 +235,80 @@ describe('dragging', () => {
     expect(Number(edge.getAttribute('aria-valuenow'))).toBeCloseTo(before + 32, -1);
     expect(edge).toHaveAttribute('aria-valuetext', expect.stringMatching(/ft across$/));
   });
+
+  it('one too small for its handle to stand on its edge gets smaller as it’s pulled in', () => {
+    const small = through(chooseType(fresh, 'thin_ice'), [[300, 300]]);
+    const shape = { ...small.shape, radiusMeters: 12 } as HazardDraft['shape'];
+    render(<Host initial={{ ...small, shape }} />);
+    const edge = screen.getByRole('slider', { name: 'How big it is' });
+    const size = () => Number(edge.getAttribute('aria-valuenow'));
+    // Its handle stands 22 px out.
+    press(edge, 322, 300);
+    move(316, 300);
+    expect(size()).toBeLessThan(12);
+    move(300, 300);
+    expect(size()).toBe(5);
+    move(322, 300);
+    expect(size()).toBe(12);
+    move(342, 300);
+    expect(size()).toBeGreaterThan(24);
+    move(311, 300);
+    lift(311, 300);
+    expect(size()).toBe(6);
+  });
+});
+
+describe('two handles on top of each other', () => {
+  it('a press is for the one it’s nearest, dragged or chosen, whichever is on top', () => {
+    render(<Host initial={done(tracing([100, 100], [116, 100], [300, 300]))} />);
+    // The later of two is drawn over the earlier, and hears the press for both.
+    press(handle('Point 2 of 3'), 107, 100, { type: 'touch' });
+    move(107, 160, { type: 'touch' });
+    lift(107, 160);
+    expect(points()).toEqual([
+      [100, 160],
+      [116, 100],
+      [300, 300],
+    ]);
+    act(() => drawing.undo());
+    tap(handle('Point 2 of 3'), 106, 100);
+    expect(handle('Point 1 of 3')).toHaveAttribute('data-selected');
+    tap(handle('Point 2 of 3'), 110, 100);
+    expect(handle('Point 2 of 3')).toHaveAttribute('data-selected');
+  });
+
+  it('by the keyboard it’s the one that has the focus', () => {
+    render(<Host initial={done(tracing([100, 100], [104, 100], [300, 300]))} />);
+    fireEvent.click(handle('Point 2 of 3'), { clientX: 100, clientY: 100, detail: 0 });
+    expect(handle('Point 2 of 3')).toHaveAttribute('data-selected');
+  });
+});
+
+describe('what’s been put down stays in sight', () => {
+  const eased = vi.fn();
+  const moving = { ...MAP, easeTo: eased };
+  const show = (d: HazardDraft) => <DrawingEditor map={moving} draft={d} edits={drawing.edits} />;
+  const line = tracing([900, 300], [300, 300]);
+  beforeEach(() => eased.mockClear());
+
+  it('a line made a spot off the edge of the map brings the map to it', () => {
+    render(<Host initial={line} />);
+    const { rerender } = render(show(line));
+    expect(eased).not.toHaveBeenCalled();
+    const spot = chooseDrawKind(line, 'spot');
+    rerender(show(spot));
+    expect(eased).toHaveBeenCalledExactlyOnceWith({ center: drawnPoints(spot)[0] });
+    rerender(show({ ...spot, note: 'by the point' }));
+    expect(eased).toHaveBeenCalledOnce();
+  });
+
+  it('and the map keeps still for one that’s in it, in part or whole, or gone', () => {
+    render(<Host initial={line} />);
+    const { rerender } = render(show(line));
+    rerender(show(tracing([900, 310], [300, 300])));
+    rerender(show(chooseType(fresh, 'pressure_ridge')));
+    expect(eased).not.toHaveBeenCalled();
+  });
 });
 
 describe('a tap while the map is listening', () => {

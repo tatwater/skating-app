@@ -145,6 +145,16 @@ export function previewHandle(
   return { ...draft, shore: { ...draft.shore, taps } };
 }
 
+/**
+ * How far from its middle a spot's edge is, pulled to `pulled` by a handle that stands at `stood`. Any unit,
+ * the same for all three. On a small spot the handle stands further out than the edge, so as to be told from
+ * the middle: pulled in from there the edge goes in with it, down to nothing at the middle, and pulled out
+ * it goes out as far as the handle does.
+ */
+export function pulledEdge(edge: number, stood: number, pulled: number): number {
+  return pulled < stood ? (edge * pulled) / stood : edge + (pulled - stood);
+}
+
 /** A spot pulled to a size, meters from its middle to its edge. */
 export function resizeSpot(draft: HazardDraft, radiusMeters: number): HazardDraft {
   if (draft.shape?.geometryKind !== 'point_radius') return draft;

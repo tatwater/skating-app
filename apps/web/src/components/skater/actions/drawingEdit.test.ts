@@ -16,6 +16,7 @@ import {
   moveHandle,
   NO_HISTORY,
   previewHandle,
+  pulledEdge,
   redo,
   remember,
   removePoint,
@@ -176,6 +177,36 @@ describe('a spot’s size', () => {
     expect(resizeSpot(line, 42)).toBe(line);
     // And the steps carry on from there.
     expect(resize(resizeSpot(spot, 42), 1, LAKE).shape).toMatchObject({ radiusMeters: 50 });
+  });
+});
+
+describe('a spot’s edge, pulled by its handle', () => {
+  const px = fc.double({ min: 0, max: 500, noNaN: true });
+  const spotEdge = fc
+    .tuple(px, px)
+    .map(([a, b]) => ({ edge: Math.min(a, b), stood: Math.max(a, b, 1) }));
+
+  it('property: in is never bigger, out never smaller, and let go where it stood is the same', () => {
+    fc.assert(
+      fc.property(spotEdge, px, ({ edge, stood }, pulled) => {
+        expect(pulledEdge(edge, stood, stood)).toBeCloseTo(edge, 6);
+        const now = pulledEdge(edge, stood, pulled);
+        if (pulled <= stood) expect(now).toBeLessThanOrEqual(edge + 1e-9);
+        else expect(now).toBeGreaterThanOrEqual(edge);
+      }),
+    );
+  });
+
+  it('property: further out is never smaller, and an edge under its handle goes where it’s put', () => {
+    fc.assert(
+      fc.property(spotEdge, px, px, ({ edge, stood }, a, b) => {
+        const [near, far] = [Math.min(a, b), Math.max(a, b)];
+        expect(pulledEdge(edge, stood, near)).toBeLessThanOrEqual(
+          pulledEdge(edge, stood, far) + 1e-9,
+        );
+        expect(pulledEdge(stood, stood, a)).toBeCloseTo(a, 6);
+      }),
+    );
   });
 });
 

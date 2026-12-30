@@ -178,6 +178,12 @@ function Drawing({
           <button type="button" disabled={!drawing.undoable} onClick={drawing.undo}>
             Undo
           </button>
+          <button
+            type="button"
+            onClick={() => drawing.draw((d) => ({ ...chooseDrawKind(d, 'spot'), placing: false }))}
+          >
+            Make it a spot
+          </button>
         </div>
       </MapOverlay>
     </MapPane>
@@ -255,7 +261,7 @@ export const FingerDrags: Story = {
 
 /** A drag with the mouse, from whatever is on top there. It isn't the browser's, so there's none to capture. */
 async function mouseDrag(from: { x: number; y: number }, to: { x: number; y: number }) {
-  const el = must(document.elementFromPoint(from.x, from.y)) as HTMLElement;
+  const el = must(document.elementFromPoint(from.x, from.y)?.closest('button'));
   el.setPointerCapture = () => {};
   const send = (on: EventTarget, type: string, { x, y }: { x: number; y: number }) =>
     on.dispatchEvent(
@@ -538,5 +544,74 @@ export const ACrossingDragged: Story = {
     // The same with a mouse.
     await mouseDrag(at('The spot'), { x: ridge.x, y: ridge.y + 30 });
     await waitFor(() => expect(offTheRidge(map)).toBeLessThan(1));
+  },
+};
+
+/** A finger on the earlier of two points close together moves that one, though the other's handle is over it. */
+export const OneOfTwoClosePoints: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { at, xy, button } = await ready(canvasElement);
+    await waitFor(() => expect(button('Point 1 of 3').getBoundingClientRect().width).toBe(44));
+    const second = at('Point 2 of 3');
+    await realFinger()(fingerPath(at('Point 3 of 3'), { x: second.x + 18, y: second.y + 6 }));
+    await waitFor(() =>
+      near(xy(must(drawnPoints(draft)[2])), { x: second.x + 18, y: second.y + 6 }),
+    );
+    const third = must(drawnPoints(draft)[2]);
+    await expect(document.elementFromPoint(second.x, second.y)?.closest('button')).toBe(
+      button('Point 3 of 3'),
+    );
+    const to = { x: second.x - 10, y: second.y + 90 };
+    await realFinger()(fingerPath(second, to));
+    await waitFor(() => near(xy(must(drawnPoints(draft)[1])), to));
+    await expect(drawnPoints(draft)[2]).toEqual(third);
+  },
+};
+
+const smallSpot = along('thin_ice', RIDGE.slice(1, 2));
+const small: HazardDraft = {
+  ...smallSpot,
+  shape: { ...smallSpot.shape, radiusMeters: 20 } as HazardDraft['shape'],
+};
+const spotRadius = () => (draft.shape as { radiusMeters: number }).radiusMeters;
+
+/** A spot smaller on screen than the way out to its handle: in is smaller, by a finger and by a mouse. */
+export const ASmallSpotPulledIn: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={small} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await ready(canvasElement);
+    const size = () => middle(within(canvasElement).getByRole('slider', { name: 'How big it is' }));
+    const spot = () => middle(within(canvasElement).getByRole('button', { name: 'The spot' }));
+    await expect(size().x - spot().x).toBeGreaterThan(40);
+    const inward = { x: (size().x + spot().x) / 2, y: size().y };
+    await realFinger()(fingerPath(size(), inward));
+    await waitFor(() => expect(spotRadius()).toBeLessThan(13));
+    const smaller = spotRadius();
+    await mouseDrag(size(), { x: size().x + 40, y: size().y });
+    await waitFor(() => expect(spotRadius()).toBeGreaterThan(smaller * 2));
+    const bigger = spotRadius();
+    await mouseDrag(size(), { x: spot().x + 4, y: spot().y });
+    await waitFor(() => expect(spotRadius()).toBeLessThan(bigger / 2));
+  },
+};
+
+/** A line whose first point is off the screen, made a spot: the map goes to where the spot is. */
+export const ALineMadeASpot: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, xy, button } = await ready(canvasElement);
+    map.jumpTo({ center: [-72.1464, 43.6298], zoom: 16 });
+    const first = must(RIDGE[0]);
+    await expect(xy(first).x).toBeLessThan(0);
+    button('Make it a spot').click();
+    await waitFor(() => near(xy(first), { x: 195, y: 422 }, 12), { timeout: 5_000 });
+    await expect(button('The spot')).toBeVisible();
   },
 };

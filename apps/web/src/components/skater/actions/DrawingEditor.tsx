@@ -22,6 +22,7 @@ import {
   CROSSING_SNAP_PX,
   canClose,
   type Handle,
+  pulledEdge,
   SPOT_RADIUS_RANGE_M,
   sidesOf,
 } from './drawingEdit';
@@ -72,6 +73,9 @@ const DRAG_PX = { fine: 4, coarse: 8 } as const;
 /** How near an area's first corner a press closes it, px: on the mark, not beside it. */
 export const CLOSE_PX = { fine: 10, coarse: 16 } as const;
 
+/** What of a handle is pressed, px across (`MapHandle`). */
+const HANDLE_PX = { fine: 24, coarse: 44 } as const;
+
 /** A side shorter than this on screen has no room for a handle between its ends, px. */
 const SIDE_ROOM_PX = { fine: 44, coarse: 84 } as const;
 
@@ -97,8 +101,24 @@ interface Held {
   grabX: number;
   grabY: number;
   dragging: boolean;
-  /** For a spot's edge: its middle, which its size is measured from. */
-  about: LatLng | null;
+  /** For a spot's edge: what its size is worked out from. */
+  edge: SpotPull | null;
+}
+
+/** A spot's middle, on the ground and on the map, and how far out its edge and the handle for it are, px. */
+interface SpotPull {
+  about: LatLng;
+  middle: readonly [number, number];
+  edge: number;
+  stood: number;
+}
+
+/** A handle, where what it's of is on the ground, and where it stands on the map. */
+interface Stand {
+  handle: Handle;
+  at: LatLng;
+  xy: readonly [number, number];
+  edge: SpotPull | null;
 }
 
 const keyOf = (handle: Handle) =>
@@ -158,6 +178,8 @@ function Handles({
     setFocusNext(null);
   }, [focusNext]);
 
+  useInSight(map, projection, points, holding !== null);
+
   // A press anywhere else lets go of the chosen point.
   useEffect(() => {
     if (chosen === null) return;
@@ -181,8 +203,18 @@ function Handles({
     setHolding(null);
   };
 
-  const answer = (h: Held, e: globalThis.PointerEvent) =>
-    [h.handle, toCoord(e.clientX - h.grabX, e.clientY - h.grabY), h.about ?? h.from] as const;
+  const answer = (h: Held, e: globalThis.PointerEvent) => {
+    if (h.edge === null)
+      return [h.handle, toCoord(e.clientX - h.grabX, e.clientY - h.grabY), h.from] as const;
+    const { about, middle, edge, stood } = h.edge;
+    const frame = map.getContainer().getBoundingClientRect();
+    const pulled = Math.hypot(
+      e.clientX - h.grabX - frame.left - middle[0],
+      e.clientY - h.grabY - frame.top - middle[1],
+    );
+    const to = coordAt(projection, [middle[0] + pulledEdge(edge, stood, pulled), middle[1]]);
+    return [h.handle, to, about] as const;
+  };
   const onMove = (e: globalThis.PointerEvent) => {
     const h = held.current;
     if (h === null || h.pointerId !== e.pointerId) return;
@@ -265,13 +297,34 @@ function Handles({
     return Math.hypot(clientX - frame.left - x, clientY - frame.top - y) <= CLOSE_PX[reach];
   };
 
-  /** Everything one handle hears. `at` is where it stands on the ground, `xy` on the map. */
+  /** Every handle there is, as they're drawn. */
+  const stands: Stand[] = [];
+  /**
+   * The handle a press is for: the one whose middle is nearest it, of those it's within reach of. Two close
+   * together have one on top of the other, and the finger that covers both was put on one of them.
+   */
+  const pressed = (
+    own: Stand,
+    { clientX, clientY }: { clientX: number; clientY: number },
+  ): Stand => {
+    const frame = map.getContainer().getBoundingClientRect();
+    const [x, y] = [clientX - frame.left, clientY - frame.top];
+    const off = ({ xy }: Stand) => Math.hypot(xy[0] - x, xy[1] - y);
+    const within = ({ xy }: Stand) =>
+      Math.max(Math.abs(xy[0] - x), Math.abs(xy[1] - y)) <= HANDLE_PX[reach] / 2;
+    return stands.reduce((best, s) => (within(s) && off(s) < off(best) ? s : best), own);
+  };
+
+  /** Everything one handle hears. `at` is where what it's of is on the ground, `xy` where it stands. */
   const handleProps = (
     handle: Handle,
     at: LatLng,
-    [x, y]: readonly [number, number],
-    about: LatLng | null = null,
+    xy: readonly [number, number],
+    edge: SpotPull | null = null,
   ) => {
+    const [x, y] = xy;
+    const own: Stand = { handle, at, xy, edge };
+    stands.push(own);
     return {
       x,
       y,
@@ -281,18 +334,21 @@ function Handles({
         if (e.button !== 0 || !e.isPrimary) return;
         dragged.current = false;
         const frame = map.getContainer().getBoundingClientRect();
-        // From where the point truly is, not from where its handle was drawn or taken hold of.
-        const [trueX, trueY] = projection.toXY([at.lng, at.lat]);
+        const taken = pressed(own, e);
+        // From where the point truly is, not from where its handle was drawn or taken hold of. A spot's edge
+        // is worked out from its handle (`pulledEdge`).
+        const [trueX, trueY] =
+          taken.edge !== null ? taken.xy : projection.toXY([taken.at.lng, taken.at.lat]);
         held.current = {
-          handle,
+          handle: taken.handle,
           pointerId: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
-          from: at,
+          from: taken.at,
           grabX: e.clientX - frame.left - trueX,
           grabY: e.clientY - frame.top - trueY,
           dragging: false,
-          about,
+          edge: taken.edge,
         };
         e.currentTarget.setPointerCapture?.(e.pointerId);
       },
@@ -318,11 +374,12 @@ function Handles({
           }
           return;
         }
-        if (handle.role === 'between') {
-          edits.move(handle, at, at);
-          setSelected(handle.index + 1);
-          if (!byHand) setFocusNext(handle.index + 1);
-        } else if (handle.role === 'point' && shaped) setSelected(handle.index);
+        const meant = byHand ? pressed(own, e) : own;
+        if (meant.handle.role === 'between') {
+          edits.move(meant.handle, meant.at, meant.at);
+          setSelected(meant.handle.index + 1);
+          if (!byHand) setFocusNext(meant.handle.index + 1);
+        } else if (meant.handle.role === 'point' && shaped) setSelected(meant.handle.index);
       },
       onKeyDown: (e: KeyboardEvent<HTMLButtonElement>) => {
         const toward = NUDGES[e.key];
@@ -373,10 +430,12 @@ function Handles({
 
   const spot = kind === 'spot' && draft.shape?.geometryKind === 'point_radius' ? draft.shape : null;
   const spotAt = px[0];
-  const edge = spot !== null && spotAt !== undefined && spot.coord !== null;
+  const middle = points[0];
+  const edgePx = spot === null ? 0 : spot.radiusMeters * projection.pxPerMeter;
+  // Far enough out to be told from the middle, however small the spot is on screen.
+  const stoodPx = Math.max(edgePx, SIDE_ROOM_PX[reach] / 2);
   const whole = kind !== 'spot' && points.length >= 2 ? wholeAt(px, projection, reach) : null;
   const chosenAt = chosen === null || !shaped || draft.placing ? undefined : px[chosen];
-  const middle = points[0];
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset is for form fields; these are places on a map
@@ -416,20 +475,15 @@ function Handles({
           {...handleProps({ role: 'between', index }, at, projection.toXY([at.lng, at.lat]))}
         />
       ))}
-      {edge && middle !== undefined ? (
+      {spot !== null && spotAt !== undefined && middle !== undefined ? (
         <SpotEdge
           radiusMeters={spot.radiusMeters}
           words={sizeCopy(draft)?.value ?? ''}
           props={handleProps(
             { role: 'size' },
-            edgeOf(projection, spotAt, spot.radiusMeters),
-            // Far enough out to be told from the middle, however small the spot is on screen.
-            [
-              spotAt[0] +
-                Math.max(spot.radiusMeters * projection.pxPerMeter, SIDE_ROOM_PX[reach] / 2),
-              spotAt[1],
-            ],
-            middle,
+            coordAt(projection, [spotAt[0] + edgePx, spotAt[1]]),
+            [spotAt[0] + stoodPx, spotAt[1]],
+            { about: middle, middle: spotAt, edge: edgePx, stood: stoodPx },
           )}
         />
       ) : null}
@@ -466,17 +520,38 @@ function Handles({
   );
 }
 
+/**
+ * What's just been put down or changed stays on the map in front of them: a line made a spot is its first
+ * point, which may be off the edge. Only ever after a change with none of the drawing in sight, so a map moved
+ * away on purpose is left where it is.
+ */
+function useInSight(
+  map: OverlayMap,
+  projection: Projection,
+  points: readonly LatLng[],
+  held: boolean,
+): void {
+  const drawn = JSON.stringify(points);
+  const last = useRef(drawn);
+  const latest = useRef({ projection, points });
+  latest.current = { projection, points };
+  useEffect(() => {
+    if (held || last.current === drawn) return;
+    last.current = drawn;
+    const { projection: now, points: there } = latest.current;
+    const [to] = there;
+    const seen = there.some((p) => {
+      const [x, y] = now.toXY([p.lng, p.lat]);
+      return x >= 0 && y >= 0 && x <= now.width && y <= now.height;
+    });
+    if (to !== undefined && !seen) map.easeTo?.({ center: to });
+  }, [map, drawn, held]);
+}
+
 const coordAt = (projection: Projection, xy: readonly [number, number]): LatLng => {
   const [lng, lat] = projection.fromXY([xy[0], xy[1]]);
   return { lat, lng };
 };
-
-/** The spot's edge, due east of its middle. */
-const edgeOf = (
-  projection: Projection,
-  middle: readonly [number, number],
-  radiusMeters: number,
-): LatLng => coordAt(projection, [middle[0] + radiusMeters * projection.pxPerMeter, middle[1]]);
 
 /**
  * Where the handle for the whole drawing stands: under it, and kept inside the map while any of the
