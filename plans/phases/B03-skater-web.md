@@ -1478,9 +1478,10 @@ Nothing has to run after it ships.
   (D541).
 - **Finding a lake**, in every search box: its name with its town or state, or its town alone. A state alone lists
   nothing. Matches on the name come first. The sheet's list shows six, then up to twenty when asked.
-- **The lake they're standing at** is offered before anything is typed, only where the browser already allows their
-  location. It never asks, nothing is picked for them, and the position isn't kept. Unlike the dot on a map (D535),
-  it leaves the browser: rounded to about 11 m, to look up which lake that is.
+- ***Use the lake I'm at*** is a row under the search before anything is typed, wherever the browser can say where
+  they are and hasn't refused (founder, 2026-12-30). Nothing reads the position or sends it until that's pressed. It
+  goes once, rounded to about 100 m, to look up which lake that is: the sheet's one place where they're standing
+  leaves the browser (D535). The lake is a row to pick, not picked for them. None near says so there, and no position is a toast.
 - **After sunset**, the end times on offer cover the day: the last half hour of light, late morning, one between, and
   on a phone "now" as well. A phone then shows four times where the rule was three (founder, 2026-11-07): one must be
   the morning, and "now" can't go without taking the guess away for good.
@@ -1502,9 +1503,9 @@ Nothing has to run after it ships.
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
 now shows, in its own words.
 
-**Not tried:** any of it in a signed-in app or on a device. The note about a moved track and the accident, in the sheet
-and on a report, were looked at in Storybook; the rest has only its tests. On a real phone, look at the row of end
-times in the evening, and at the lake offered at the lake.
+**Not tried:** any of it in a signed-in app or on a device. The note about a moved track, the accident, in the sheet
+and on a report, and *Use the lake I'm at* were looked at in Storybook; the rest has only its tests. On a real phone,
+look at the row of end times in the evening, and press *Use the lake I'm at* at a lake.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
+import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
 import { type LakePlace, lakePlace } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -7,6 +8,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
 import { SearchSpinner } from '@/components/kit/search-parts';
+import { toast } from '@/components/kit/toast';
 import { mediaQueryStore } from '@/lib/mediaQuery';
 import { cn } from '@/lib/utils';
 import { useLakeHere } from './useLakeHere';
@@ -17,6 +19,10 @@ const MAX_ROWS = 6;
 const ALL_ROWS = 20;
 /** The height of `MAX_ROWS` rows, one line each, and *Show more*, held while there's something to look for. */
 const RESULTS_HEIGHT = 'min-h-[17.875rem]';
+
+/** The rows for the lake they're at. */
+const HERE_ROW =
+  'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none hover:bg-lift-08 focus-visible:shadow-focus';
 
 const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
 
@@ -36,14 +42,17 @@ export interface PickedLake {
  * brings itself into view then, since on a laptop it opens at the foot of the page. Past the first
  * six, *Show more* (or the down arrow, off the end) gives the rest.
  *
- * Before anything is typed it offers the lake they're at, where the browser already says where that is.
+ * Before anything is typed it offers to look up the lake they're at. Only that press reads where they
+ * are (`useLakeHere`), and the lake it finds is a row under it, to be picked like any other.
  */
 export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(0);
   const [all, setAll] = useState(false);
-  const here = useLakeHere();
+  const here = useLakeHere((words) =>
+    toast({ title: words, description: 'Search for it by name instead.', tone: 'bad' }),
+  );
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -63,6 +72,15 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Refused, the row goes; the keyboard that was on it is back in the field.
+  const offered = useRef(false);
+  useEffect(() => {
+    if (offered.current && !here.offered && document.activeElement === document.body) {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+    offered.current = here.offered;
+  }, [here.offered]);
 
   const open = term.length >= 2;
   useEffect(() => {
@@ -121,6 +139,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
             setText(e.target.value);
             setActive(0);
             setAll(false);
+            here.forget();
           }}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter') return;
@@ -202,17 +221,45 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
             </p>
           ) : null}
         </div>
-      ) : here !== null && text.trim() === '' ? (
-        <button
-          type="button"
-          data-attr="which-lake-here"
-          onClick={() => onPick({ waterBodyId: here.waterBodyId, name: here.name })}
-          className="mt-(--space-2) flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none hover:bg-lift-08 focus-visible:shadow-focus"
-        >
-          <FontAwesomeIcon icon={faLocationDot} className="shrink-0 text-fg2" />
-          <span className="min-w-0 truncate font-medium">{here.name}</span>
-          <span className="flex-none text-assist text-fg3">You’re here now</span>
-        </button>
+      ) : here.offered && text.trim() === '' ? (
+        <div data-slot="lake-here" className="mt-(--space-2)">
+          <button
+            type="button"
+            data-attr="which-lake-here"
+            aria-disabled={here.finding || undefined}
+            onClick={here.find}
+            className={HERE_ROW}
+          >
+            <FontAwesomeIcon
+              icon={here.finding ? faSpinnerThird : faLocationDot}
+              fixedWidth
+              className={cn(
+                'shrink-0 self-center text-fg2',
+                here.finding && 'motion-safe:animate-spin',
+              )}
+            />
+            {here.finding ? 'Finding the lake you’re at…' : 'Use the lake I’m at'}
+          </button>
+          <div aria-live="polite">
+            {here.found ? (
+              <button
+                type="button"
+                data-attr="which-lake-here-found"
+                onClick={() => {
+                  if (here.found) onPick(here.found);
+                }}
+                className={HERE_ROW}
+              >
+                <span className="min-w-0 truncate font-medium">{here.found.name}</span>
+                <span className="flex-none text-assist text-fg3">Right by you</span>
+              </button>
+            ) : here.found === null ? (
+              <p className="m-0 px-(--space-2) py-(--space-2_5) text-assist text-fg3">
+                We couldn’t find a lake where you are. Search by name instead.
+              </p>
+            ) : null}
+          </div>
+        </div>
       ) : null}
     </div>
   );

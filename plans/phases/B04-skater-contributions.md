@@ -451,10 +451,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **the phone's accident part** doesn't ask what they had with them, and its
   report doesn't link the spot. Gear given on the web is shown (D542). *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone's evening end times** are still the last hours of light, and
-  its lake search shows no lake they're standing at. Finding a lake by its town works there, since the search does it.
+  its lake search has no *Use the lake I'm at*. Finding a lake by its town works there, since the search does it.
   *Not yet planned.*
-- **2026-12-30 · found by** the same build — **the nearest lake isn't picked for a new report**, only offered, and only
-  where the browser already allows their location. *Not yet planned*: picking it would be a guess to check.
+- **2026-12-30 · found by** the same build — **the nearest lake isn't picked for a new report**, only looked up
+  when they press for it, and offered. *Not yet planned*: picking it would be a guess to check.
 - **2026-12-30 · found by** the same build — **the notes about a track or photos that moved** are forgotten by a reload,
   though the reports themselves are kept (D541). *Not yet planned.*
 - **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling, 2026-12-29).

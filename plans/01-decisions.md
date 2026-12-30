@@ -15391,6 +15391,9 @@ nothing could be undone once it was finished.
 for how far off that may be.
 
 - **Drawn and dropped.** It is never sent, stored, logged or given to analytics. Only a tap marks a place.
+- **One thing on the report sheet sends it, by the person's own press** (founder, 2026-12-30): *Use the lake I'm at*,
+  in the lake search. Nothing reads the position or sends it before that press, whatever the browser already allows.
+  It goes once, rounded to about 100 m, to look up which lake that is, and isn't stored, logged or given to analytics.
 - **Never asked for unprompted.** The dot shows by itself only where the browser already has leave; otherwise the
   browser asks when *Your location* is pressed.
 - **It follows them while the map is open**, and stops when it closes. D12 rules out tracking, which this isn't:
@@ -15400,7 +15403,7 @@ for how far off that may be.
 
 **Why:** on the ice it is the best answer to *where*, and the least anyone else needs to hold.
 
-**Related:** D12, D20, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+**Related:** D12, D20, [`phase-B03`](./phases/B03-skater-web.md) §8.16, §8.17.
 
 ## D536 — A band of shore ends where it was marked, and a crossing goes on its ridge (B03; amends A05b, D64)
 
