@@ -18,34 +18,42 @@
  * Pokes measure strength, not thickness, so a poke reading counts by its pokes even beside a guess
  * over 2″, and its words never claim an inch figure.
  *
+ * The rule reads the stored centimeters and never a number on a screen, so it is the same rule whichever
+ * units anyone reads in. Its words follow the reader's ({@link thinFound}), and the line itself is told to
+ * someone reading in centimeters as *5 cm or less*: 2″ is 5.08, so a typed 5 is under it (D561).
+ *
  * ⚠ **No warning is not an all-clear (D3).** Nothing here may say or imply that ice without it is
  * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
  */
 
 import {
-  formatThicknessCm,
   formatThicknessReading,
   THICKNESS_METHOD_LABELS,
   type ThicknessReading,
 } from './reportView';
+import {
+  asTypedOf,
+  formatThickness,
+  readFigure,
+  THIN_ICE_CM_SHOWN,
+  THIN_ICE_INCHES,
+  type ThicknessAsTyped,
+  type ThicknessFigure,
+  thicknessInches,
+} from './thicknessShown';
 import { SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
-import { cmToInches } from './units';
+import { inchesToCm, type Units } from './units';
 import { describeWhere, type Where, whereCoversBody } from './where';
 
-/** The figure at or under which a report carries the warning, in inches. */
-export const THIN_ICE_INCHES = 2;
 /** The most pokes that still read as thin. */
 export const THIN_ICE_POKES = 2;
-
-/** Rounded past any drift from the cm conversion, and finer than anything a skater types. */
-const inchesOf = (cm: number) => Math.round(cmToInches(cm) * 100) / 100;
 
 type Readings = { readings: readonly ThicknessReading[] } | undefined;
 
 /** A reading's lowest figure in inches (a value, or a range's or lower bound's floor), if it has one. */
 function lowestInches(reading: ThicknessReading): number | undefined {
   const cm = reading.valueCm ?? reading.minCm;
-  return cm === undefined || !Number.isFinite(cm) ? undefined : inchesOf(cm);
+  return cm === undefined || !Number.isFinite(cm) ? undefined : thicknessInches(cm);
 }
 
 const fewPokes = (r: ThicknessReading) =>
@@ -68,9 +76,15 @@ export interface ThinIce {
   /** Under two, and no reading was thicker ({@link isThicker}): what holds the audience and the alerts. */
   throughout: boolean;
   /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`, and whose
-   *  number it is when it isn't the author's own: `1.5″ (told by someone else)` (D539). */
+   *  number it is when it isn't the author's own: `1.5″ (told by someone else)` (D539). In inches: a
+   *  reader's own units are {@link thinFound}'s to say. */
   found: string;
+  /** The figure it was found in, where it was one, for saying it in the reader's own units. */
+  figure?: ThinFigure;
 }
+
+/** The thinnest reading, as far as its figure and whose it is go. */
+export type ThinFigure = ThicknessFigure & { method: ThicknessMethod };
 
 /** What {@link ThinIce.found} says for a spot that gave way with no figure, and its short form for a mark. */
 const GAVE_WAY = 'a spot that didn’t hold';
@@ -80,15 +94,32 @@ const TOLD = ` (${THICKNESS_METHOD_LABELS.told})`;
 const TOLD_SHORT = ', secondhand';
 
 /** How the thinnest figure reads: `1.5″`, `under 2″` for a range from zero, `at least 1″`, `1–3″`. */
-function figureWords(reading: ThicknessReading): string {
-  if (reading.valueCm === undefined && reading.minCm === 0 && reading.maxCm !== undefined) {
-    return `under ${formatThicknessCm({ method: reading.method, valueCm: reading.maxCm }, 2)}`;
+function figureWords(figure: ThinFigure, units: Units): string {
+  const { valueCm, minCm, maxCm, asTyped } = figure;
+  const one = (cm: number, text: string | undefined) =>
+    formatThickness(
+      { valueCm: cm, ...(asTyped && text ? { asTyped: { unit: asTyped.unit, low: text } } : {}) },
+      units,
+    ) as string;
+  if (valueCm === undefined && minCm === 0 && maxCm !== undefined) {
+    const top = one(maxCm, asTyped?.high);
+    // A converted top can carry a word of its own: *just over 2″*, *under 1 cm*.
+    return top.startsWith('under ') ? top : `${/^\d/.test(top) ? 'under' : 'up to'} ${top}`;
   }
-  if (reading.valueCm === undefined && reading.maxCm === undefined && reading.minCm !== undefined) {
-    return `at least ${formatThicknessCm({ method: reading.method, valueCm: reading.minCm }, 2)}`;
+  if (valueCm === undefined && maxCm === undefined && minCm !== undefined) {
+    const floor = one(minCm, asTyped?.low);
+    return `at least ${floor.startsWith('under ') ? one(0, undefined) : floor}`;
   }
-  return formatThicknessCm(reading, 2) ?? '';
+  return formatThickness(figure, units) ?? '';
 }
+
+/** A figure's words, and whose it is where that isn't the author. */
+const figureFound = (figure: ThinFigure, units: Units): string =>
+  `${figureWords(figure, units)}${figure.method === 'told' ? TOLD : ''}`;
+
+/** What was found, in the reader's units. One an older app or a cached list has is as it was written. */
+export const thinFound = ({ found, figure }: ThinIce, units: Units = 'us'): string =>
+  figure ? figureFound(figure, units) : found;
 
 /**
  * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
@@ -119,9 +150,10 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
     }
   }
   if (thinnest === undefined && pokes === undefined && gaveWay === undefined) return null;
+  const figure = thinnest && thinFigureOf(thinnest.reading);
   const found =
-    thinnest !== undefined
-      ? `${figureWords(thinnest.reading)}${thinnest.reading.method === 'told' ? TOLD : ''}`
+    figure !== undefined
+      ? figureFound(figure, 'us')
       : pokes !== undefined
         ? pokes === 0
           ? 'through without a poke'
@@ -130,7 +162,25 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
   // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
   const underTwo =
     pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);
-  return { underTwo, throughout: underTwo && !readings.some(isThicker), found };
+  return {
+    underTwo,
+    throughout: underTwo && !readings.some(isThicker),
+    found,
+    ...(figure ? { figure } : {}),
+  };
+}
+
+/** The figure alone: a note or a place would travel with every card. */
+function thinFigureOf(reading: ThicknessReading): ThinFigure {
+  const { valueCm, minCm, maxCm, method } = reading;
+  const asTyped = asTypedOf(reading);
+  return {
+    method,
+    ...(valueCm !== undefined ? { valueCm } : {}),
+    ...(minCm !== undefined ? { minCm } : {}),
+    ...(maxCm !== undefined ? { maxCm } : {}),
+    ...(asTyped ? { asTyped } : {}),
+  };
 }
 
 // ── Who it is for ───────────────────────────────────────────────────────────────────────────────
@@ -167,6 +217,12 @@ export function audienceFor(
   return wentThrough && chosen === 'beginner_friendly' ? 'not_for_beginners' : chosen;
 }
 
+/** Strictly under the line, as each reader is told it. *Under 5 cm* would be untrue of a typed 5. */
+const UNDER_THE_LINE: Record<Units, string> = {
+  us: `under ${THIN_ICE_INCHES}″`,
+  metric: `${THIN_ICE_CM_SHOWN} cm or less`,
+};
+
 /**
  * Why the row is held for these readings, in what is true of them: a range that starts under 2″ goes
  * over it, and *at least 1″* may never have been under it. `chosen` is the author's own answer; where
@@ -176,6 +232,7 @@ export function audienceFor(
 export function thinAudienceReason(
   iceThickness: Readings,
   chosen: Suitability | undefined,
+  units: Units = 'us',
 ): string | null {
   const thin = thinIceOf(iceThickness);
   if (thin === null || !thin.throughout) return null;
@@ -185,13 +242,15 @@ export function thinAudienceReason(
     (r) => !fewPokes(r) && (lowestInches(r) ?? THIN_ICE_INCHES) < THIN_ICE_INCHES,
   );
   const known = under.some((r) => r.valueCm !== undefined || r.maxCm !== undefined);
+  const words = thinFound(thin, units);
+  const line = UNDER_THE_LINE[units];
   const found = known
     ? under.every((r) => r.method === 'told')
-      ? 'The thinnest you were told of was under 2″'
-      : 'The thinnest you found was under 2″'
+      ? `The thinnest you were told of was ${line}`
+      : `The thinnest you found was ${line}`
     : under.length > 0
-      ? `${thin.found.charAt(0).toUpperCase()}${thin.found.slice(1)} could still be under 2″`
-      : `It went ${thin.found}`;
+      ? `${words.charAt(0).toUpperCase()}${words.slice(1)} could still be ${line}`
+      : `It went ${words}`;
   return chosen === 'dont_go' || chosen === 'experienced_only'
     ? `${found}, so this goes out for experienced skaters, or as Don’t go.`
     : `${found}, so we’ve set this to Experienced only. You can make it Don’t go.`;
@@ -307,8 +366,9 @@ export function thinIceContextLine(
 export function thicknessReadingLine(
   reading: ThicknessReading & { where?: Where },
   bayNames?: Readonly<Record<string, string>>,
+  units: Units = 'us',
 ): string | null {
-  const words = formatThicknessReading(reading);
+  const words = formatThicknessReading(reading, units);
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames);
   if (place) return `${words}, ${place}`;
@@ -355,7 +415,8 @@ export function thicknessTestedLine(
 // ── The words ───────────────────────────────────────────────────────────────────────────────────
 
 /** The bold start of the one-line warning. */
-export const thinIceLead = (thin: ThinIce): string => `Thin ice reported: ${thin.found}.`;
+export const thinIceLead = (thin: ThinIce, units: Units = 'us'): string =>
+  `Thin ice reported: ${thinFound(thin, units)}.`;
 /** The rest of the line. */
 export const THIN_ICE_LINE =
   'You can break through without warning, and it may keep breaking as you try to climb out.';
@@ -367,14 +428,23 @@ export const THIN_ICE_MARK = 'Thin ice';
  * The mark in full, short enough for one line of a narrow card: `Thin ice: 1.5″`, `Thin ice: didn’t
  * hold`, `Thin ice: 1.5″, secondhand`.
  */
-export const thinIceMark = (thin: ThinIce): string =>
-  `${THIN_ICE_MARK}: ${thin.found.replace(GAVE_WAY, GAVE_WAY_SHORT).replace(TOLD, TOLD_SHORT)}`;
+export const thinIceMark = (thin: ThinIce, units: Units = 'us'): string =>
+  `${THIN_ICE_MARK}: ${thinFound(thin, units).replace(GAVE_WAY, GAVE_WAY_SHORT).replace(TOLD, TOLD_SHORT)}`;
 
 export const THIN_ICE_TITLE = 'Skating on thin ice';
-export const THIN_ICE_POINTS: readonly { heading: string; body: string }[] = [
+/** What the long text says in each reader's own units. */
+const LOSES: Record<Units, string> = { us: 'an inch', metric: 'a couple of centimeters' };
+const OWN_LIMIT: Record<Units, string> = {
+  us: `${THIN_ICE_INCHES}″`,
+  metric: `${THIN_ICE_CM_SHOWN} cm`,
+};
+
+export const thinIcePoints = (
+  units: Units = 'us',
+): readonly { heading: string; body: string }[] => [
   {
     heading: 'It varies more than it looks',
-    body: 'Ice can lose an inch within a few strides, often with nothing to see, and snow hides it. One good spot says little about the next.',
+    body: `Ice can lose ${LOSES[units]} within a few strides, often with nothing to see, and snow hides it. One good spot says little about the next.`,
   },
   {
     heading: 'Getting back out may not work',
@@ -397,11 +467,14 @@ export const THIN_ICE_POINTS: readonly { heading: string; body: string }[] = [
     body: 'They may have better gear and intel, and know this lake’s currents and shallows.',
   },
 ];
+/** The same in inches, which is what every email is in. */
+export const THIN_ICE_POINTS = thinIcePoints();
 export const THIN_ICE_IF_SOMEONE_GOES_IN =
   'If someone goes in, call 911 first. Stay back, talk to them, and throw something that floats or a rope. Don’t walk out to them.';
 /** Said wherever the long text is. */
-export const THIN_ICE_NOT_ALL_CLEAR =
-  'Many experienced skaters treat 2″ as their own limit, on small ponds they know, with full gear. A report without this warning isn’t a sign the ice is thick enough either. Check it yourself, and keep checking.';
+export const thinIceNotAllClear = (units: Units = 'us'): string =>
+  `Many experienced skaters treat ${OWN_LIMIT[units]} as their own limit, on small ponds they know, with full gear. A report without this warning isn’t a sign the ice is thick enough either. Check it yourself, and keep checking.`;
+export const THIN_ICE_NOT_ALL_CLEAR = thinIceNotAllClear();
 
 /** Where to read more. Other people's guides, linked and never quoted. */
 export const THIN_ICE_LINKS: readonly { label: string; url: string }[] = [
@@ -447,18 +520,12 @@ export function promiseIn(notes: string): string | null {
 export const promiseNudge = (phrase: string): string =>
   `“${phrase}” can sound like a promise. If you can, say what you measured and where. You can post it either way.`;
 
-const FRACTIONS: Readonly<Record<string, number>> = {
-  '¼': 0.25,
-  '½': 0.5,
-  '¾': 0.75,
-  '⅛': 0.125,
-  '⅜': 0.375,
-  '⅝': 0.625,
-  '⅞': 0.875,
-};
 /** A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`. */
 const INCHES =
   /(?<![\d./-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?|(\d{0,2}(?:\.\d+)?))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
+/** The same in centimeters, which nobody writes in fractions: `4 cm`, `3.5-5 centimeters`. */
+const CENTIMETERS =
+  /(?<![\d./-])(\d{1,2}(?:\.\d+)?)(?:\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?)?\s*-?\s*(?:cms?|centimet(?:er|re)s?)\b/gi;
 /** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. Snow ice is ice. */
 const SNOW_AFTER =
   /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b(?!\s+ice\b)/i;
@@ -468,31 +535,40 @@ const SNOW_BEFORE =
 const ICE_AFTER =
   /^\s*(?:or so\s+)?(?:of\s+)?(?:(?:black|white|clear|gr[ae]y|snow|slush|new)\s+){0,2}ice\b/i;
 
+/** The first figure of what {@link INCHES} matched, as it was written. */
+function inchText(m: RegExpMatchArray): string | undefined {
+  const [, mixed, top, bottom, n, d, lead, glyph, low, plain] = m;
+  if (mixed !== undefined) return `${mixed} ${top}/${bottom}`;
+  if (n !== undefined) return `${n}/${d}`;
+  if (glyph !== undefined) return `${lead ?? ''}${glyph}`;
+  return low ?? plain;
+}
+
 /**
- * The thinnest ice figure of 2″ or less written in the notes, in inches, or `null`. For the nudge that
- * offers to add it as a reading, since the warning reads readings and not prose.
+ * The thinnest ice figure of 2″ or less written in the notes, as a reading would hold it, or `null`. For
+ * the nudge that offers to add it as one, since the warning reads readings and not prose. Written with
+ * its unit, so it means the same whichever the author reads in.
  */
-export function thinFigureIn(notes: string): number | null {
-  let thinnest: number | null = null;
-  for (const m of notes.matchAll(INCHES)) {
-    const [whole, mixed, top, bottom, n, d, lead, glyph, low, plain] = m;
-    let inches: number;
-    if (mixed !== undefined) inches = Number(mixed) + Number(top) / Number(bottom);
-    else if (n !== undefined) inches = Number(n) / Number(d);
-    else if (glyph !== undefined) inches = Number(lead || 0) + (FRACTIONS[glyph] ?? 0);
-    else if (low !== undefined) inches = Number(low);
-    else if (plain) inches = Number(plain);
-    else continue;
-    if (!Number.isFinite(inches) || inches <= 0 || inches > THIN_ICE_INCHES) continue;
-    const after = notes.slice(m.index + whole.length);
-    if (
-      !ICE_AFTER.test(after) &&
-      (SNOW_AFTER.test(after) || SNOW_BEFORE.test(notes.slice(0, m.index)))
-    )
+export function thinFigureIn(notes: string): ThicknessFigure | null {
+  const found = [
+    ...[...notes.matchAll(INCHES)].map((m) => ({ m, unit: 'in' as const, text: inchText(m) })),
+    ...[...notes.matchAll(CENTIMETERS)].map((m) => ({ m, unit: 'cm' as const, text: m[1] })),
+  ];
+  let thinnest: { valueCm: number; asTyped: ThicknessAsTyped } | null = null;
+  for (const { m, unit, text } of found) {
+    const figure = readFigure(text ?? '');
+    if (figure === null || figure.n <= 0) continue;
+    const valueCm = unit === 'in' ? inchesToCm(figure.n) : figure.n;
+    if (thicknessInches(valueCm) > THIN_ICE_INCHES) continue;
+    const at = m.index ?? 0;
+    const after = notes.slice(at + m[0].length);
+    if (!ICE_AFTER.test(after) && (SNOW_AFTER.test(after) || SNOW_BEFORE.test(notes.slice(0, at))))
       continue;
-    if (thinnest === null || inches < thinnest) thinnest = inches;
+    if (thinnest === null || valueCm < thinnest.valueCm)
+      thinnest = { valueCm, asTyped: { unit, low: figure.text } };
   }
   return thinnest;
 }
-export const thinFigureNudge = (inches: number): string =>
-  `You mention about ${Math.round(inches * 100) / 100}″. Want to add it as a thickness reading, so people see the thin-ice warning?`;
+/** Said back in the unit it was written in, whichever its author reads in: it's their own sentence. */
+export const thinFigureNudge = (figure: ThicknessFigure): string =>
+  `You mention about ${formatThickness(figure, figure.asTyped?.unit === 'cm' ? 'metric' : 'us')}. Want to add it as a thickness reading, so people see the thin-ice warning?`;

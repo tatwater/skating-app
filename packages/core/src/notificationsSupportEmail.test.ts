@@ -7,9 +7,9 @@ import {
   NOTIFICATION_PREF_KEY_FOR,
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
-  NOTIFICATION_PREF_SUBLINES,
   NOTIFICATION_PUSHES,
   NOTIFICATION_TYPES,
+  notificationPrefSubline,
   notificationPushes,
 } from './notifications';
 
@@ -24,7 +24,7 @@ describe('support_email_received', () => {
     expect(key).toBe('supportEmailReceived');
     expect(NOTIFICATION_PREF_DEFAULTS[key]).toBe(true);
     expect(NOTIFICATION_PREF_LABELS[key]).toBe('Email to support arrived');
-    expect(NOTIFICATION_PREF_SUBLINES[key]).toBe('When an email you send to support reaches us');
+    expect(notificationPrefSubline(key)).toBe('When an email you send to support reaches us');
     expect(NOTIFICATION_PREF_ORDER).toContain(key);
   });
 

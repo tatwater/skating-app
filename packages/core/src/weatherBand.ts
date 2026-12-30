@@ -17,7 +17,17 @@ import {
   wmoCondition,
 } from './forecastPlan';
 import type { SunTimes } from './solar';
-import { cmToInches, cToF, kphToMph, roundTo } from './units';
+import {
+  formatRain,
+  formatSnow,
+  shownRain,
+  shownSnow,
+  shownTemperature,
+  shownWind,
+  TEMPERATURE_UNIT,
+  type Units,
+  WIND_UNIT,
+} from './units';
 import { windDirToCompass } from './weatherConditions';
 import { precipitationKind } from './weatherTimeline';
 import type { WindowHour } from './weatherWindow';
@@ -30,8 +40,9 @@ export interface WeatherBandCell {
   glyph: ForecastGlyph;
   /** The condition as a word, for the symbol's accessible name. */
   conditionLabel: string;
-  temperatureF: number;
-  windMph?: number;
+  /** In the reader's units, rounded as it's shown. */
+  temperature: number;
+  wind?: number;
   windFrom?: string;
   /** Snow first, then rain, in inches — empty when neither clears a tenth / a hundredth. */
   amount?: string;
@@ -68,23 +79,26 @@ export function weatherCells(
   hours: readonly WindowHour[],
   timeZone: string,
   sun?: SunTimes | null,
+  units: Units = 'us',
 ): WeatherBandCell[] {
   const fmt = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric' });
   return hours.map((hour) => {
     const condition = archivedHourCondition(hour);
-    const snowIn = roundTo(cmToInches(hour.snowfallCm ?? 0), 1);
-    const rainIn = roundTo((hour.rainMm ?? 0) / 25.4, 2);
-    const amount = snowIn >= 0.1 ? `${snowIn}″` : rainIn >= 0.01 ? `${rainIn}″` : undefined;
-    const windMph =
-      hour.windSpeedKph === undefined ? undefined : roundTo(kphToMph(hour.windSpeedKph), 0);
+    const [snowCm, rainMm] = [hour.snowfallCm ?? 0, hour.rainMm ?? 0];
+    const amount =
+      shownSnow(snowCm, units) > 0
+        ? formatSnow(snowCm, units)
+        : shownRain(rainMm, units) > 0
+          ? formatRain(rainMm, units)
+          : undefined;
     return {
       startMs: hour.startMs,
       label: fmt.format(hour.startMs).toUpperCase(),
       condition,
       glyph: conditionGlyph(condition, isNight(hour.startMs, sun)),
       conditionLabel: CONDITION_LABEL[condition],
-      temperatureF: roundTo(cToF(hour.temperatureC), 0),
-      ...(windMph !== undefined ? { windMph } : {}),
+      temperature: shownTemperature(hour.temperatureC, units),
+      ...(hour.windSpeedKph !== undefined ? { wind: shownWind(hour.windSpeedKph, units) } : {}),
       ...(hour.windDirectionDeg !== undefined
         ? { windFrom: windDirToCompass(hour.windDirectionDeg) }
         : {}),
@@ -102,24 +116,27 @@ export interface WeatherRunSummary {
   sky: string;
 }
 
-/** What the weather did over the cards, first to last. `null` for no cards. */
-export function weatherRunSummary(cells: readonly WeatherBandCell[]): WeatherRunSummary | null {
+/** What the weather did over the cards, first to last, in the units they were made in. `null` for no cards. */
+export function weatherRunSummary(
+  cells: readonly WeatherBandCell[],
+  units: Units = 'us',
+): WeatherRunSummary | null {
   if (cells.length === 0) return null;
   const first = cells[0] as WeatherBandCell;
   const last = cells[cells.length - 1] as WeatherBandCell;
   const temperature =
-    first.temperatureF === last.temperatureF
-      ? `${first.temperatureF} °F`
-      : `${first.temperatureF}→${last.temperatureF} °F`;
+    first.temperature === last.temperature
+      ? `${first.temperature} ${TEMPERATURE_UNIT[units]}`
+      : `${first.temperature}→${last.temperature} ${TEMPERATURE_UNIT[units]}`;
 
-  const winds = cells.filter((c) => c.windMph !== undefined);
+  const winds = cells.filter((c) => c.wind !== undefined);
   let wind: string | undefined;
   if (winds.length > 0) {
-    const speeds = winds.map((c) => c.windMph as number);
+    const speeds = winds.map((c) => c.wind as number);
     const lo = Math.min(...speeds);
     const hi = Math.max(...speeds);
     const from = dominantFrom(winds);
-    const range = lo === hi ? `${hi} mph` : `${lo}→${hi} mph`;
+    const range = `${lo === hi ? hi : `${lo}→${hi}`} ${WIND_UNIT[units]}`;
     wind = `wind ${from ? `${from} ` : ''}${range}`;
   }
 

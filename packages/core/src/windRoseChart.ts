@@ -30,6 +30,7 @@
  */
 
 import { COMPASS_POINTS_16, type CompassPoint16 } from './lakeGeometry';
+import { formatWind, longDistance, mpsToKph, type Units } from './units';
 import { WIND_ROSE_SECTORS } from './windRose';
 
 /** Degrees per sector — 16 compass points around the circle. */
@@ -296,9 +297,6 @@ export function arrowPoints(arrow: WindRoseArrow): string {
 // The sentences beside the picture
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** m/s → mph. `STRONG_WIND_MIN_MPS` is 8.94 precisely because that is 20 mph. */
-const MPS_TO_MPH = 2.23694;
-
 /**
  * A sector is called out as blocked only below this share of winter hours.
  *
@@ -336,7 +334,8 @@ export interface WindExposureSummaryInput {
   mostExposedSector?: number | null | undefined;
   minFetchClauseM: number;
   spokenDirection: (point: CompassPoint16) => string;
-  formatMiles: (meters: number) => string;
+  /** The reader's; US when absent. */
+  units?: Units;
 }
 
 /**
@@ -352,7 +351,7 @@ export interface WindExposureSummaryInput {
  * says about it.
  */
 export function windExposureSummary(input: WindExposureSummaryInput): WindExposureSummary | null {
-  const { rose, meanWindMps, fetchProfileM, minFetchClauseM } = input;
+  const { rose, meanWindMps, fetchProfileM, minFetchClauseM, units = 'us' } = input;
   if (!Array.isArray(rose) || rose.length !== WIND_ROSE_SECTORS) return null;
   const maxFrequency = Math.max(...rose);
   if (!Number.isFinite(maxFrequency) || maxFrequency <= 0) return null;
@@ -414,14 +413,14 @@ export function windExposureSummary(input: WindExposureSummaryInput): WindExposu
   const strongestIsRare =
     strongest !== null && (rose[strongest.sector] as number) <= WIND_BLOCKED_MAX_FREQUENCY;
   if (strongest) {
-    const mph = Math.round(strongest.meanMps * MPS_TO_MPH);
+    const speed = formatWind(mpsToKph(strongest.meanMps), units);
     const from = input.spokenDirection(strongest.label);
     sentences.push(
       !strongestDiffersFromCommonest
-        ? `That is also where the hardest winds come from, averaging ${mph} mph.`
+        ? `That is also where the hardest winds come from, averaging ${speed}.`
         : strongestIsRare
-          ? `The hardest winds average ${mph} mph from ${from} — a direction the wind rarely takes.`
-          : `The hardest winds average ${mph} mph and come from ${from} — a different direction.`,
+          ? `The hardest winds average ${speed} from ${from} — a direction the wind rarely takes.`
+          : `The hardest winds average ${speed} and come from ${from} — a different direction.`,
     );
   }
   if (mostExposed) {
@@ -433,7 +432,7 @@ export function windExposureSummary(input: WindExposureSummaryInput): WindExposu
     // scrub readout says "2 mi across the lake" for the same measurement.
     sentences.push(
       `It is most exposed on ${input.spokenDirection(mostExposed.label)} shore, where ` +
-        `${input.formatMiles(mostExposed.fetchM)} miles of lake line up with the wind.`,
+        `${longDistance(mostExposed.fetchM, units)} of lake line up with the wind.`,
     );
   }
   // Skipped once the rare-but-strong sentence has been said. The blocked sector and the rare-strong

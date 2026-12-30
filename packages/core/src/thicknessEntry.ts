@@ -1,13 +1,22 @@
-import type { ThicknessReadingInput } from './report';
-import { formatThicknessCm } from './reportView';
+import {
+  asTypedOf,
+  formatThickness,
+  readFigure,
+  type ThicknessAsTyped,
+  type ThicknessFigure,
+  type ThicknessUnit,
+  thicknessTypedUnit,
+  thicknessUnitOf,
+} from './thicknessShown';
 import type { ThicknessMethod } from './types';
-import { cmToInches, inchesToCm, roundTo } from './units';
+import { cmToInches, inchesToCm, roundTo, type Units } from './units';
 
 /**
  * **What a person typed for a thickness, as a number or a range.** A tape measure is read in
  * fractions, so `3 1/2`, `3-1/2`, `3½` and `3/4` are as much a number here as `3.5` is, with or
- * without the inch mark; `9 cm` is taken as centimeters and stored as them. Several spots are told as
- * a range, `3-4` or `3 to 4`, and a floor as `4+`, `at least 4` or `4 or more`.
+ * without the inch mark. A number with no unit is in the unit the box asks for, which is the one its
+ * reader picked, and one with a unit is in that. Several spots are told as a range, `3-4` or `3 to 4`,
+ * and a floor as `4+`, `at least 4` or `4 or more`.
  *
  * It reads only what can be meant one way. Anything else is `unread` rather than guessed at, since a
  * thickness that came out different from the one typed is worse than none (D3): `11/2` is as likely a
@@ -21,69 +30,47 @@ export type ThicknessEntry =
       kind: 'read';
       cm: number;
       inches: number;
+      /** The number as it was typed, with nothing else in it. */
+      text: string;
+      unit: ThicknessUnit;
       /** Typed as the plain number it is, so there is nothing to say back. */
       plain: boolean;
     }
   /** Two ends, or the lower one alone: *at least*. */
-  | { kind: 'range'; min: ThicknessEnd; max?: ThicknessEnd }
+  | { kind: 'range'; min: ThicknessEnd; max?: ThicknessEnd; unit: ThicknessUnit }
   | { kind: 'unread' };
 
 export interface ThicknessEnd {
   cm: number;
   inches: number;
+  text: string;
 }
-
-/** Each its own number, never by Unicode's own folding: that turns `3½` into `31⁄2`. */
-const GLYPHS: Readonly<Record<string, number>> = {
-  '¼': 1 / 4,
-  '½': 1 / 2,
-  '¾': 3 / 4,
-  '⅓': 1 / 3,
-  '⅔': 2 / 3,
-  '⅛': 1 / 8,
-  '⅜': 3 / 8,
-  '⅝': 5 / 8,
-  '⅞': 7 / 8,
-};
-
-/** What a tape measure or a person divides an inch into. Not `3 1/1`, half way to `3 1/16`. */
-const DENOMINATORS = new Set([2, 3, 4, 5, 6, 8, 10, 12, 16, 32, 64]);
 
 const UNIT = /\s*(?:(in\.?|inch(?:es)?|"|″|”|'')|(cm\.?|centimet(?:er|re)s?))$/i;
-const DECIMAL = /^(?:\d{1,3}(?:\.\d*)?|\.\d+)$/;
-/** A whole number then a space, a hyphen, a plus or *and*; or no whole number at all. */
-const FRACTION = /^(?:(\d{1,3})(?:\s+and\s+|\s*\+\s*|\s+|-))?(\d{1,2})\s?[/⁄]\s?(\d{1,2})$/i;
-const GLYPH = /^(?:(\d{1,3})(?:\s+and\s+|\s*\+\s*|\s*|-))?([¼½¾⅓⅔⅛⅜⅝⅞])$/i;
-
-/** The bare number in the text, or `null` when it isn't one. */
-function figureIn(text: string): number | null {
-  if (DECIMAL.test(text)) return Number(text);
-  // Nobody writes a half as zero and a half: `0-1/2` is nothing to a half.
-  if (/^0+-/.test(text)) return null;
-  const glyph = GLYPH.exec(text);
-  if (glyph) return Number(glyph[1] ?? 0) + (GLYPHS[glyph[2] as string] as number);
-  const fraction = FRACTION.exec(text);
-  if (!fraction) return null;
-  const [top, bottom] = [Number(fraction[2]), Number(fraction[3])];
-  if (top === 0 || top >= bottom || !DENOMINATORS.has(bottom)) return null;
-  return Number(fraction[1] ?? 0) + top / bottom;
-}
-
-type Unit = 'in' | 'cm';
 
 /** A figure and the unit written after it, if one was. */
-function measureIn(text: string): { figure: number; unit?: Unit } | null {
+interface Measure {
+  figure: number;
+  text: string;
+  decimal: boolean;
+  unit?: ThicknessUnit;
+}
+function measureIn(text: string): Measure | null {
   const unit = UNIT.exec(text);
-  const figure = figureIn(unit ? text.slice(0, unit.index) : text);
-  if (figure === null) return null;
-  return unit === null ? { figure } : { figure, unit: unit[2] !== undefined ? 'cm' : 'in' };
+  const read = readFigure(unit ? text.slice(0, unit.index) : text);
+  if (read === null) return null;
+  return {
+    figure: read.n,
+    text: read.text,
+    decimal: read.decimal,
+    ...(unit === null ? {} : { unit: unit[2] !== undefined ? 'cm' : 'in' }),
+  };
 }
 
-/** A figure with no unit is inches, which is what the box asks for. */
-const endOf = (figure: number, unit: Unit = 'in'): ThicknessEnd =>
+const endOf = ({ figure, text }: Measure, unit: ThicknessUnit): ThicknessEnd =>
   unit === 'cm'
-    ? { cm: figure, inches: cmToInches(figure) }
-    : { cm: inchesToCm(figure), inches: figure };
+    ? { cm: figure, inches: cmToInches(figure), text }
+    : { cm: inchesToCm(figure), inches: figure, text };
 
 /** What stands between the two ends of a range. */
 const BETWEEN = /[-–—]|to/gi;
@@ -92,7 +79,7 @@ const BETWEEN = /[-–—]|to/gi;
  * Two ends, whichever hyphen parts them: `3-3-1/2` is three to three and a half. A mark or a unit
  * after either end is both ends', and two that differ are no range anyone meant.
  */
-function rangeIn(text: string): ThicknessEntry | null {
+function rangeIn(text: string, asked: ThicknessUnit): ThicknessEntry | null {
   const found: ThicknessEntry[] = [];
   for (const between of text.matchAll(BETWEEN)) {
     const before = text.slice(0, between.index);
@@ -103,13 +90,13 @@ function rangeIn(text: string): ThicknessEntry | null {
     if (low === null || high === null) continue;
     if (low.unit !== undefined && high.unit !== undefined && low.unit !== high.unit) continue;
     if (low.figure > high.figure) continue;
-    const unit = low.unit ?? high.unit;
-    const [min, max] = [endOf(low.figure, unit), endOf(high.figure, unit)];
+    const unit = low.unit ?? high.unit ?? asked;
+    const [min, max] = [endOf(low, unit), endOf(high, unit)];
     // From three to three is three.
     found.push(
       low.figure === high.figure
-        ? { kind: 'read', ...min, plain: false }
-        : { kind: 'range', min, max },
+        ? { kind: 'read', ...min, unit, plain: false }
+        : { kind: 'range', min, max, unit },
     );
   }
   return found.length === 1 ? (found[0] as ThicknessEntry) : null;
@@ -120,42 +107,113 @@ const AT_LEAST = /^at\s+least\s+(.+)$/i;
 const OR_MORE = /^(.+?)(?:\s*\+|\s+or\s+more)\s*([a-z."″”']*)$/i;
 
 /** A floor with nothing over it, said once: `at least 4+` is a slip. */
-function floorIn(text: string): ThicknessEntry | null {
+function floorIn(text: string, asked: ThicknessUnit): ThicknessEntry | null {
   const more = OR_MORE.exec(text);
   const said = AT_LEAST.exec(text)?.[1] ?? (more && `${more[1]} ${more[2]}`.trim());
   const measure = said ? measureIn(said) : null;
-  return measure && { kind: 'range', min: endOf(measure.figure, measure.unit) };
+  if (!measure) return null;
+  const unit = measure.unit ?? asked;
+  return { kind: 'range', min: endOf(measure, unit), unit };
 }
 
-export function readThicknessEntry(typed: string): ThicknessEntry {
+/** What was typed, in a box that asks for `units`. */
+export function readThicknessEntry(typed: string, units: Units = 'us'): ThicknessEntry {
   const text = typed.trim();
+  const asked = thicknessUnitOf(units);
   if (text === '') return { kind: 'empty' };
   // A number first: `3-1/2` is three and a half, not three to a half, and `2 + 1/2` is no floor.
   const measure = measureIn(text);
   if (measure !== null) {
+    const unit = measure.unit ?? asked;
     return {
       kind: 'read',
-      ...endOf(measure.figure, measure.unit),
-      plain: measure.unit === undefined && DECIMAL.test(text),
+      ...endOf(measure, unit),
+      unit,
+      plain: measure.unit === undefined && measure.decimal,
     };
   }
-  return floorIn(text) ?? rangeIn(text) ?? { kind: 'unread' };
+  return floorIn(text, asked) ?? rangeIn(text, asked) ?? { kind: 'unread' };
 }
 
-export const UNREAD_THICKNESS =
-  'We couldn’t read that as a thickness, so it isn’t on your report yet. Try inches, like 3.5 or 3 1/2.';
-const UNREAD_RANGE = ' For a range, put the smaller number first, like 3-4.';
+/**
+ * What the one box says, as a reading holds it: the centimeters every rule reads, and beside them the
+ * figure as it was typed, for whoever reads in that unit. `undefined` when it says no thickness.
+ */
+export function thicknessFigureOf(entry: ThicknessEntry): ThicknessFigure | undefined {
+  if (entry.kind === 'read')
+    return { valueCm: entry.cm, asTyped: { unit: entry.unit, low: entry.text } };
+  if (entry.kind !== 'range') return undefined;
+  return {
+    minCm: entry.min.cm,
+    ...(entry.max ? { maxCm: entry.max.cm } : {}),
+    asTyped: {
+      unit: entry.unit,
+      low: entry.min.text,
+      ...(entry.max ? { high: entry.max.text } : {}),
+    },
+  };
+}
+
+/**
+ * What the two boxes of a range say between them. *At most* alone is a range from zero: a top with no
+ * floor is refused as no range. Two ends in two units are kept as the centimeters they are.
+ */
+export function thicknessRangeOf(
+  { min, max }: Pick<ThicknessBoxes, 'min' | 'max'>,
+  units: Units = 'us',
+): ThicknessFigure | undefined {
+  const [low, high] = [readThicknessEntry(min, units), readThicknessEntry(max, units)];
+  const lo = low.kind === 'read' ? low : undefined;
+  const hi = high.kind === 'read' ? high : undefined;
+  const unit = (lo ?? hi)?.unit;
+  if (unit === undefined) return undefined;
+  return {
+    minCm: lo?.cm ?? 0,
+    ...(hi ? { maxCm: hi.cm } : {}),
+    ...(hi === undefined || hi.unit === unit
+      ? { asTyped: { unit, low: lo?.text ?? '0', ...(hi ? { high: hi.text } : {}) } }
+      : {}),
+  };
+}
+
+const UNREAD = 'We couldn’t read that as a thickness, so it isn’t on your report yet.';
+const UNREAD_TRY: Record<Units, { one: string; range: string }> = {
+  us: {
+    one: 'Try inches, like 3.5 or 3 1/2.',
+    range: 'For a range, put the smaller number first, like 3-4.',
+  },
+  metric: {
+    one: 'Try centimeters, like 8 or 8.5.',
+    range: 'For a range, put the smaller number first, like 8-10.',
+  },
+};
 /** A range typed into one of the two boxes that are one already. */
 export const ONE_NUMBER_EACH = 'One number in each box, please: this one isn’t on your report yet.';
 
-/** What the box took the text to mean, when that isn't the text itself. */
-function saidBack(entry: ThicknessEntry): string | null {
-  if (entry.kind === 'read') return entry.plain ? null : `That’s ${roundTo(entry.inches, 2)}″.`;
-  if (entry.kind !== 'range') return null;
-  const low = roundTo(entry.min.inches, 2);
+/** What the box says of text it can't read. */
+export const unreadThicknessWords = (ranges: boolean, units: Units = 'us'): string => {
+  const { one, range } = UNREAD_TRY[units];
+  return [UNREAD, one, ...(ranges ? [range] : [])].join(' ');
+};
+
+/** What the box took the text to mean, in its own unit, when that isn't the text itself. */
+function saidBack(entry: ThicknessEntry, units: Units): string | null {
+  if (entry.kind === 'empty' || entry.kind === 'unread') return null;
+  if (entry.kind === 'read' && entry.plain) return null;
+  const floor = entry.kind === 'range' && !entry.max ? entry.min : undefined;
+  // Typed in the other unit, it's what readers of this one will see.
+  if (entry.unit !== thicknessUnitOf(units)) {
+    const figure = floor
+      ? { valueCm: floor.cm, asTyped: { unit: entry.unit, low: floor.text } }
+      : (thicknessFigureOf(entry) as ThicknessFigure);
+    return `That’s ${floor ? 'at least ' : ''}${formatThickness(figure, units)}.`;
+  }
+  const n = (end: ThicknessEnd) => roundTo(units === 'metric' ? end.cm : end.inches, 2);
+  const mark = units === 'metric' ? ' cm' : '″';
+  if (entry.kind === 'read') return `That’s ${n(entry)}${mark}.`;
   return entry.max
-    ? `That’s ${low} to ${roundTo(entry.max.inches, 2)}″.`
-    : `That’s at least ${low}″.`;
+    ? `That’s ${n(entry.min)} to ${n(entry.max)}${mark}.`
+    : `That’s at least ${n(entry.min)}${mark}.`;
 }
 
 /**
@@ -166,24 +224,69 @@ function saidBack(entry: ThicknessEntry): string | null {
 export function thicknessTyped(
   typed: string,
   ranges: boolean,
+  units: Units = 'us',
 ): { unread: boolean; says: string | null } {
-  const entry = readThicknessEntry(typed);
+  const entry = readThicknessEntry(typed, units);
   if (entry.kind === 'range' && !ranges) return { unread: true, says: ONE_NUMBER_EACH };
-  if (entry.kind === 'unread')
-    return { unread: true, says: ranges ? `${UNREAD_THICKNESS}${UNREAD_RANGE}` : UNREAD_THICKNESS };
-  return { unread: false, says: saidBack(entry) };
+  if (entry.kind === 'unread') return { unread: true, says: unreadThicknessWords(ranges, units) };
+  return { unread: false, says: saidBack(entry, units) };
 }
 
-/** A thickness as the one box holds it: `4`, `3–4`, `4+`. {@link readThicknessEntry} takes each back. */
-export const thicknessBoxText = (
-  figure: Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'>,
-): string => (formatThicknessCm({ method: 'measured', ...figure }, 2) ?? '').replace('″', '');
+/** A figure's ends as text, and the unit after them where it isn't the box's own. */
+function boxFigure(figure: ThicknessFigure, units: Units) {
+  const unit = thicknessTypedUnit(figure);
+  const typed: ThicknessAsTyped | undefined = asTypedOf(figure);
+  const text = (cm: number) => String(roundTo(unit === 'cm' ? cm : cmToInches(cm), 2));
+  const low = figure.valueCm ?? figure.minCm;
+  return {
+    low: low === undefined ? '' : (typed?.low ?? text(low)),
+    high: figure.maxCm === undefined ? '' : (typed?.high ?? text(figure.maxCm)),
+    after: unit === thicknessUnitOf(units) ? '' : ` ${unit}`,
+  };
+}
+
+/**
+ * A thickness as the one box holds it: `4`, `3–4`, `4+`, and `8 cm` in a box that asks for inches. It's
+ * what was typed and never a conversion of it, so {@link readThicknessEntry} takes each back to the same
+ * centimeters, whichever unit it's opened in.
+ */
+export function thicknessBoxText(figure: ThicknessFigure, units: Units = 'us'): string {
+  const { low, high, after } = boxFigure(figure, units);
+  if (low === '') return '';
+  if (figure.valueCm !== undefined) return `${low}${after}`;
+  return high === '' ? `${low}+${after}` : `${low}–${high}${after}`;
+}
+
+/** A range's two ends as its two boxes hold them, as {@link thicknessBoxText} holds one. */
+export function thicknessEndTexts(
+  figure: ThicknessFigure,
+  units: Units = 'us',
+): Pick<ThicknessBoxes, 'min' | 'max'> {
+  if (figure.valueCm !== undefined) return { min: '', max: '' };
+  const { low, high, after } = boxFigure(figure, units);
+  return { min: low && `${low}${after}`, max: high && `${high}${after}` };
+}
 
 /** What the boxes hold: the one for a number or a range, and the two ends' own. */
 export interface ThicknessBoxes {
   value: string;
   min: string;
   max: string;
+}
+
+/**
+ * Boxes typed in one unit, in ones that ask for the other: a draft from before its author changed their
+ * units, or finished on a phone set the other way. A number with no unit gets the one it was typed in, so
+ * `3.5` never turns from inches into centimeters. Text that can't be read has no number to protect.
+ */
+export function thicknessBoxesIn<B extends ThicknessBoxes>(boxes: B, was: Units, now: Units): B {
+  if (was === now) return boxes;
+  const said = (box: string) => {
+    const entry = readThicknessEntry(box, was);
+    if (entry.kind === 'empty' || entry.kind === 'unread') return box;
+    return thicknessBoxText(thicknessFigureOf(entry) as ThicknessFigure, now);
+  };
+  return { ...boxes, value: said(boxes.value), min: said(boxes.min), max: said(boxes.max) };
 }
 
 /**
@@ -197,26 +300,20 @@ export interface ThicknessBoxes {
 export function carryThicknessBoxes(
   { value, min, max }: ThicknessBoxes,
   from: 'one' | 'two',
+  units: Units = 'us',
 ): ThicknessBoxes {
   if (from === 'one') {
-    const entry = readThicknessEntry(value);
+    const entry = readThicknessEntry(value, units);
     if (entry.kind === 'unread') return { value, min: value, max: '' };
     if (entry.kind !== 'range') return { value, min: '', max: '' };
-    const end = (e: ThicknessEnd | undefined) => (e ? String(roundTo(e.inches, 2)) : '');
-    return { value, min: end(entry.min), max: end(entry.max) };
+    return { value, ...thicknessEndTexts(thicknessFigureOf(entry) as ThicknessFigure, units) };
   }
-  if ([min, max].some((end) => thicknessTyped(end, false).unread)) {
+  if ([min, max].some((end) => thicknessTyped(end, false, units).unread)) {
     const typed = [min, max].map((end) => end.trim()).filter((end) => end !== '');
     return { value: typed.join('–'), min, max };
   }
-  const [low, high] = [min, max].map(readThicknessEntry);
-  if (low?.kind !== 'read' && high?.kind !== 'read') return { value, min, max };
-  // *At most* alone is a range from zero.
-  const both = {
-    minCm: low?.kind === 'read' ? low.cm : 0,
-    ...(high?.kind === 'read' ? { maxCm: high.cm } : {}),
-  };
-  return { value: thicknessBoxText(both), min, max };
+  const range = thicknessRangeOf({ min, max }, units);
+  return { value: range === undefined ? value : thicknessBoxText(range, units), min, max };
 }
 
 /** How a reading is being entered: one box, two, a poke count with a guess, or no figure at all. */
@@ -228,6 +325,8 @@ export interface TypedBoxes extends ThicknessBoxes {
   /** What the number is; while *Pokes* is open, what it was before. */
   method: ThicknessMethod;
   pokes: string;
+  /** The units the boxes asked for as they were typed in. Absent on a draft from before there was a choice: US. */
+  units?: Units;
 }
 
 const filled = (box: string) => box.trim() !== '';
@@ -247,13 +346,11 @@ export function thicknessWaiting({ mode, method, value, min, max, pokes }: Typed
 /** Said while a thickness they typed is out of sight and off the report; `null` when none is. */
 export function thicknessWaitingWords(boxes: TypedBoxes): string | null {
   if (boxes.mode !== 'spot' && boxes.mode !== 'range') return null;
-  const entry = thicknessWaiting({ ...boxes, pokes: '' }) && readThicknessEntry(boxes.value);
-  if (!entry || (entry.kind !== 'read' && entry.kind !== 'range')) return null;
   const figure =
-    entry.kind === 'read'
-      ? { valueCm: entry.cm }
-      : { minCm: entry.min.cm, ...(entry.max ? { maxCm: entry.max.cm } : {}) };
-  return `The ${formatThicknessCm({ method: 'measured', ...figure }, 2)} you typed isn’t on your report now. It’s still here if you go back.`;
+    thicknessWaiting({ ...boxes, pokes: '' }) &&
+    thicknessFigureOf(readThicknessEntry(boxes.value, boxes.units));
+  if (!figure) return null;
+  return `The ${formatThickness(figure, boxes.units)} you typed isn’t on your report now. It’s still here if you go back.`;
 }
 
 /** What the two boxes say, between them, when the range in them runs backward. */
@@ -264,8 +361,11 @@ export const RANGE_BACKWARD =
  * Do the two ends run backward, `6 1/2` to `4.5`? One of them is a slip, and there's no telling which,
  * so it's asked about rather than turned around (D3), as `4-3` is in the one box.
  */
-export function rangeBackward({ min, max }: Pick<ThicknessBoxes, 'min' | 'max'>): boolean {
-  const [low, high] = [readThicknessEntry(min), readThicknessEntry(max)];
+export function rangeBackward(
+  { min, max }: Pick<ThicknessBoxes, 'min' | 'max'>,
+  units: Units = 'us',
+): boolean {
+  const [low, high] = [readThicknessEntry(min, units), readThicknessEntry(max, units)];
   return low.kind === 'read' && high.kind === 'read' && low.cm > high.cm;
 }
 
@@ -273,11 +373,13 @@ export function rangeBackward({ min, max }: Pick<ThicknessBoxes, 'min' | 'max'>)
 export function thicknessBoxesUnread(
   mode: ThicknessMode,
   { value, min, max }: ThicknessBoxes,
+  units: Units = 'us',
 ): boolean {
   if (mode === 'spot') return false;
   if (mode === 'range')
     return (
-      rangeBackward({ min, max }) || [min, max].some((end) => thicknessTyped(end, false).unread)
+      rangeBackward({ min, max }, units) ||
+      [min, max].some((end) => thicknessTyped(end, false, units).unread)
     );
-  return thicknessTyped(value, true).unread;
+  return thicknessTyped(value, true, units).unread;
 }

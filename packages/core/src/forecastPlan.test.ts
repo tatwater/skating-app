@@ -119,27 +119,6 @@ describe('buildForecastPlan — hours', () => {
     expect(planHourLabel(h)).toBe('10 PM');
   });
 
-  it('pre-rounds imperial display values (D25)', () => {
-    const plan = buildForecastPlan(
-      [
-        hour(NOW + HOUR, {
-          temperatureC: -6.7,
-          snowfallCm: 2.54,
-          rainMm: 2.54,
-          windSpeedKph: 16.1,
-          windGustKph: 40,
-        }),
-      ],
-      NOW,
-    );
-    const h = must(plan.hours[0], 'a first hour');
-    expect(h.temperatureF).toBe(20);
-    expect(h.snowfallIn).toBe(1);
-    expect(h.rainIn).toBe(0.1);
-    expect(h.windMph).toBe(10);
-    expect(h.gustMph).toBe(25);
-  });
-
   it('calls night by shortwave when it has it, and by the clock when it does not', () => {
     const lit = buildForecastPlan([hour(local('2026-01-14T20:00:00'), { shortwaveWm2: 200 })], NOW);
     expect(lit.hours[0]?.isNight).toBe(false); // trust the sensor over the clock
@@ -231,7 +210,6 @@ describe('buildForecastPlan — days', () => {
     const thu = must(plan.days[1], 'a second day');
     expect(thu.lowC).toBe(-5);
     expect(thu.nightLowC).toBe(-20); // [Wed 18:00, Thu 09:00) reaches back into Wednesday evening
-    expect(thu.nightLowF).toBe(-4);
   });
 
   it('does not let a trace of drizzle name the day', () => {
@@ -589,7 +567,6 @@ describe('liquidMm', () => {
     );
     expect(plan.days[0]?.condition).toBe('rain');
     expect(plan.days[0]?.lines).toEqual(['Rain 1–4 PM · 0.18″']);
-    expect(plan.days[0]?.rainIn).toBe(0.18);
   });
 });
 

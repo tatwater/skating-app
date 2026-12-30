@@ -45,7 +45,17 @@ import {
   FETCH_BEARING_STEP_DEG,
 } from './lakeGeometry';
 import { type DecileBlock, isBottomDecile, isTopDecile } from './regionStats';
-import { metersToMiles, roundTo, sqMetersToAcres } from './units';
+import {
+  formatHeight,
+  HEIGHT_UNIT,
+  longDistance,
+  metersToMiles,
+  roundTo,
+  shownDepth,
+  sqMetersToAcres,
+  sqMetersToHectares,
+  type Units,
+} from './units';
 import { mostExposedSector } from './windRose';
 
 /**
@@ -101,28 +111,28 @@ export function typedStateNames(states: readonly string[]): string[] {
   });
 }
 
-/** Acres with thousands separators, whole for anything over an acre. */
-function formatAcres(sqm: number): string {
-  const acres = sqMetersToAcres(sqm);
-  if (acres < 1) return 'under an acre';
-  const rounded = roundTo(acres, acres < 10 ? 1 : 0);
-  return `${rounded.toLocaleString('en-US')} acres`;
-}
-
-/** Miles at a precision that does not out-run the measurement. */
-function formatMiles(meters: number): string {
-  const miles = metersToMiles(meters);
-  return `${roundTo(miles, miles < 10 ? 1 : 0)}`;
+/** Acres or hectares with thousands separators, whole for anything over ten. */
+function formatSize(sqm: number, units: Units): string {
+  const metric = units === 'metric';
+  const n = metric ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm);
+  if (n < 1) return metric ? 'under a hectare' : 'under an acre';
+  const rounded = roundTo(n, n < 10 ? 1 : 0);
+  return `${rounded.toLocaleString('en-US')} ${metric ? 'hectares' : 'acres'}`;
 }
 
 /**
- * Shoreline, rounded to the **nearest whole mile** (D85, founder call).
+ * Shoreline, rounded to the **nearest whole mile** (D85, founder call), or kilometer.
  *
  * Taking the softer of the two offers — *"nearest"* over *"round up"* — because rounding up
  * systematically overstates, and a skater may use this to judge how long a lap takes. Under a mile
  * renders without a decimal: no false precision on a farm pond.
  */
-export function formatShoreline(meters: number): string {
+export function formatShoreline(meters: number, units: Units = 'us'): string {
+  if (units === 'metric') {
+    const km = Math.round(meters / 1000);
+    if (meters < 1000) return 'under a kilometer of shoreline';
+    return `about ${km.toLocaleString('en-US')} ${km === 1 ? 'kilometer' : 'kilometers'} of shoreline`;
+  }
   const miles = metersToMiles(meters);
   if (miles < 1) return 'under a mile of shoreline';
   return `about ${Math.round(miles).toLocaleString('en-US')} miles of shoreline`;
@@ -165,13 +175,13 @@ export function spokenDirection(point: CompassPoint16): string {
  * least useful of the three to someone deciding where to skate. The axis still earns its place —
  * it orients the wind clause, and `longAxisM` still feeds the A06c §4.2 prominence terms and A06c §1.5's deciles.
  */
-function sizeClause(input: CaptionInput): string | null {
+function sizeClause(input: CaptionInput, units: Units): string | null {
   const parts: string[] = [];
   if (typeof input.surfaceAreaSqM === 'number' && input.surfaceAreaSqM > 0) {
-    parts.push(formatAcres(input.surfaceAreaSqM));
+    parts.push(formatSize(input.surfaceAreaSqM, units));
   }
   if (typeof input.shorelineM === 'number' && input.shorelineM > 0) {
-    parts.push(formatShoreline(input.shorelineM));
+    parts.push(formatShoreline(input.shorelineM, units));
   }
   if (parts.length === 0) return null;
   return `${parts.join(', ')}.`;
@@ -184,7 +194,7 @@ function sizeClause(input: CaptionInput): string | null {
  * sentence. "91 m maximum depth" tells a skater nothing on its own; "deep water holds heat, so
  * lakes like this freeze well after nearby shallow ponds" is the thing they came for.
  */
-function depthClause(input: CaptionInput): string | null {
+function depthClause(input: CaptionInput, units: Units): string | null {
   const max = input.maxDepthM;
   const mean = input.meanDepthM;
   const value = max ?? mean;
@@ -195,7 +205,7 @@ function depthClause(input: CaptionInput): string | null {
   // adjective rather than a trailing parenthetical, so it cannot be skimmed past.
   const estimated = source === undefined || !isMeasuredDepthSource(source);
   const qualifier = estimated ? 'estimated' : 'measured';
-  const feet = Math.round(value / 0.3048).toLocaleString('en-US');
+  const deep = `${shownDepth(value, units).toLocaleString('en-US')} ${HEIGHT_UNIT[units]}`;
   const label = max !== undefined ? 'maximum depth' : 'average depth';
 
   const block = max !== undefined ? input.basis?.maxDepthM : input.basis?.meanDepthM;
@@ -206,11 +216,11 @@ function depthClause(input: CaptionInput): string | null {
   // Caught by previewing real lakes rather than fixtures.
   let sentence: string;
   if (region && isTopDecile(value, block)) {
-    sentence = `Its ${qualifier} ${label} of ${feet} ft is among the deepest in ${region}.`;
+    sentence = `Its ${qualifier} ${label} of ${deep} is among the deepest in ${region}.`;
   } else if (region && isBottomDecile(value, block)) {
-    sentence = `Its ${qualifier} ${label} of ${feet} ft is among the shallowest in ${region}.`;
+    sentence = `Its ${qualifier} ${label} of ${deep} is among the shallowest in ${region}.`;
   } else {
-    sentence = `Its ${qualifier} ${label} is ${feet} ft.`;
+    sentence = `Its ${qualifier} ${label} is ${deep}.`;
   }
 
   // Present tense, about the class of lake, never about this winter (rule 2 / D3).
@@ -233,20 +243,20 @@ function depthClause(input: CaptionInput): string | null {
 }
 
 /** The elevation clause: height, rank, and the freeze-order tendency it implies. */
-function elevationClause(input: CaptionInput): string | null {
+function elevationClause(input: CaptionInput, units: Units): string | null {
   const value = input.elevationM;
   if (typeof value !== 'number') return null;
   const region = input.stateName;
-  const feet = Math.round(value / 0.3048).toLocaleString('en-US');
+  const up = formatHeight(value, units);
 
   // Elevation only earns a clause when it says something COMPARATIVE. On its own, "at 412 ft" is a
   // fact with no consequence, and this caption's job is consequence. The DEM is also ~20 m out on
   // some bodies (see `elevation.ts`), which a bare figure would present as precision it lacks.
   if (region && isTopDecile(value, input.basis?.elevationM)) {
-    return `At ${feet} ft it sits high for ${region}, and higher water tends to take ice before the valleys below it.`;
+    return `At ${up} it sits high for ${region}, and higher water tends to take ice before the valleys below it.`;
   }
   if (region && isBottomDecile(value, input.basis?.elevationM)) {
-    return `At ${feet} ft it sits low for ${region}, and low-lying water tends to take ice after the hills around it.`;
+    return `At ${up} it sits low for ${region}, and low-lying water tends to take ice after the hills around it.`;
   }
   return null;
 }
@@ -261,11 +271,11 @@ function elevationClause(input: CaptionInput): string | null {
  * reintroduce the exact sentence this clause was rewritten to stop saying, and it would be
  * invisible in the output. See `windRose.ts` for the measurement that settled it.
  */
-function fetchClause(input: CaptionInput): string | null {
+function fetchClause(input: CaptionInput, units: Units): string | null {
   const exposed = mostExposedSector(input.windRose, input.fetchProfileM);
   if (!exposed || exposed.fetchM < MIN_FETCH_CLAUSE_M) return null;
 
-  const run = formatMiles(exposed.fetchM);
+  const run = longDistance(exposed.fetchM, units);
   const from = spokenDirection(COMPASS_POINTS_16[exposed.sector] as CompassPoint16);
   const share = Math.round(exposed.frequency * 100);
   // The direction is meteorological — the one wind blows FROM — matching both the profile's
@@ -285,7 +295,7 @@ function fetchClause(input: CaptionInput): string | null {
     typeof input.longAxisBearingDeg === 'number'
       ? `Its long axis runs ${axisCompassLabel(input.longAxisBearingDeg)}. `
       : '';
-  return `${axis}Winter wind here comes from ${from} about ${share}% of the time, crossing roughly ${run} miles of open water.`;
+  return `${axis}Winter wind here comes from ${from} about ${share}% of the time, crossing roughly ${run} of open water.`;
 }
 
 /**
@@ -295,12 +305,12 @@ function fetchClause(input: CaptionInput): string | null {
  * not as an empty section with a heading, and above all not as hedged filler. A lake we know
  * nothing about should look like a lake we know nothing about.
  */
-export function lakeCaption(input: CaptionInput): string | null {
+export function lakeCaption(input: CaptionInput, units: Units = 'us'): string | null {
   const clauses = [
-    sizeClause(input),
-    depthClause(input),
-    elevationClause(input),
-    fetchClause(input),
+    sizeClause(input, units),
+    depthClause(input, units),
+    elevationClause(input, units),
+    fetchClause(input, units),
   ].filter((c): c is string => c !== null);
   return clauses.length > 0 ? clauses.join(' ') : null;
 }

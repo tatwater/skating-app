@@ -1,9 +1,52 @@
 /**
  * Unit conversions + display formatters.
  *
- * Per D25 we store **metric internally** and **display imperial** (US audience).
- * Keep conversions pure and lossless; formatters own the rounding + unit suffix.
+ * We store **metric internally** (D25) and show each reader the units they picked (D558): US by default,
+ * and always US in email. Keep conversions pure and lossless; formatters own the rounding + unit suffix.
  */
+
+/** The units a person reads and types in. */
+export const UNITS = ['us', 'metric'] as const;
+export type Units = (typeof UNITS)[number];
+
+/** A person's units: what they picked, or US. Signed out, and in every email, it's US. */
+export const unitsOf = (person: { units?: Units } | null | undefined): Units =>
+  person?.units ?? 'us';
+
+/** Is this a pair of units we know: for one read back from a phone's own storage. */
+export const isUnits = (value: unknown): value is Units => UNITS.includes(value as Units);
+
+/** The row in Settings, on the web and the phone. */
+export const UNITS_SETTING = {
+  label: 'Units',
+  hint: 'What you see and what you type, everywhere in the app. Emails stay in inches and miles.',
+} as const;
+export const UNITS_LABELS: Record<Units, string> = {
+  us: 'Inches, miles, °F',
+  metric: 'Centimeters, kilometers, °C',
+};
+
+/**
+ * **How finely each kind of number is said**, in the units it's read in (D560). A thickness has its own
+ * rule (`thicknessShown.ts`), since it is the one typed in both; the rest are read more than typed, and
+ * are rounded to a step a person can picture. Decimals, unless it says otherwise.
+ */
+export const UNIT_RULES = {
+  temperature: { us: 0, metric: 0 },
+  wind: { us: 0, metric: 0 },
+  /** Snow, fallen or lying: a tenth of an inch, a whole centimeter, and a tenth of one under that. */
+  snow: { us: 1, metric: 0, metricUnderOne: 1 },
+  /** Rain: a hundredth of an inch, a whole millimeter, and a tenth of one under that. */
+  rain: { us: 2, metric: 0, metricUnderOne: 1 },
+  /** Miles and kilometers. */
+  distance: { us: 1, metric: 1 },
+  /** How deep a lake is: whole feet, and a tenth of a meter in water under ten meters. */
+  depth: { us: 0, metric: 0, metricUnderTen: 1 },
+  /** Feet and meters up: an elevation, a climb. */
+  height: { us: 0, metric: 0 },
+  /** Acres and hectares. */
+  area: { us: 1, metric: 1 },
+} as const;
 
 const CM_PER_INCH = 2.54;
 const MM_PER_INCH = 25.4;
@@ -54,6 +97,10 @@ export function metersToFeet(meters: number): number {
   return meters / M_PER_FOOT;
 }
 
+export function feetToMeters(feet: number): number {
+  return feet * M_PER_FOOT;
+}
+
 export function kmToMiles(km: number): number {
   return km / KM_PER_MILE;
 }
@@ -68,6 +115,15 @@ export function sqMetersToAcres(sqm: number): number {
 
 export function sqMetersToSqFeet(sqm: number): number {
   return sqm * SQFT_PER_SQM;
+}
+
+/** m/s, as the wind archive has it, to km/h. */
+export function mpsToKph(mps: number): number {
+  return mps * 3.6;
+}
+
+export function sqMetersToHectares(sqm: number): number {
+  return sqm / 10_000;
 }
 
 // --- Helpers ---
@@ -102,7 +158,125 @@ function shift(value: number, by: number): number {
   return Number(`${mantissa}e${Number(exponent) + by}`);
 }
 
-// --- Imperial display formatters (D25) ---
+// --- The number alone, in the reader's units: for a tile that sets the unit apart, or a chart ---
+
+export const shownTemperature = (celsius: number, units: Units = 'us'): number =>
+  // Never `-0`, which prints as `0` and isn't equal to it.
+  roundTo(units === 'metric' ? celsius : cToF(celsius), UNIT_RULES.temperature[units]) + 0;
+
+export const shownWind = (kph: number, units: Units = 'us'): number =>
+  roundTo(units === 'metric' ? kph : kphToMph(kph), UNIT_RULES.wind[units]);
+
+/** A metric amount: whole, or to a tenth while that is all there is of it. */
+const wholeOrTenths = (n: number, rule: { metric: number; metricUnderOne: number }) =>
+  roundTo(n, n < 1 ? rule.metricUnderOne : rule.metric);
+
+export const shownSnow = (cm: number, units: Units = 'us'): number =>
+  units === 'metric'
+    ? wholeOrTenths(cm, UNIT_RULES.snow)
+    : roundTo(cmToInches(cm), UNIT_RULES.snow.us);
+
+export const shownRain = (mm: number, units: Units = 'us'): number =>
+  units === 'metric'
+    ? wholeOrTenths(mm, UNIT_RULES.rain)
+    : roundTo(mmToInches(mm), UNIT_RULES.rain.us);
+
+/** Miles or kilometers. */
+export const shownDistance = (
+  meters: number,
+  units: Units = 'us',
+  decimals: number = UNIT_RULES.distance[units],
+): number => roundTo(units === 'metric' ? meters / 1000 : metersToMiles(meters), decimals);
+
+export const shownDepth = (meters: number, units: Units = 'us'): number =>
+  units === 'metric'
+    ? roundTo(meters, meters < 10 ? UNIT_RULES.depth.metricUnderTen : UNIT_RULES.depth.metric)
+    : roundTo(metersToFeet(meters), UNIT_RULES.depth.us);
+
+/** An elevation or a climb, in feet or meters. */
+export const shownHeight = (meters: number, units: Units = 'us'): number =>
+  roundTo(units === 'metric' ? meters : metersToFeet(meters), UNIT_RULES.height[units]);
+
+/** Acres or hectares. */
+export const shownArea = (
+  sqm: number,
+  units: Units = 'us',
+  decimals: number = UNIT_RULES.area[units],
+): number => roundTo(units === 'metric' ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm), decimals);
+
+export const TEMPERATURE_UNIT: Record<Units, string> = { us: '°F', metric: '°C' };
+export const WIND_UNIT: Record<Units, string> = { us: 'mph', metric: 'km/h' };
+export const DISTANCE_UNIT: Record<Units, string> = { us: 'mi', metric: 'km' };
+export const HEIGHT_UNIT: Record<Units, string> = { us: 'ft', metric: 'm' };
+export const AREA_UNIT: Record<Units, string> = { us: 'ac', metric: 'ha' };
+
+// --- The number and its unit, in the reader's units ---
+
+export const formatTemperature = (celsius: number, units: Units = 'us'): string =>
+  `${shownTemperature(celsius, units)}${TEMPERATURE_UNIT[units]}`;
+
+/** A low and a high in one unit: `19–24°F`, and with *to* where a minus would be lost beside a dash. */
+export const temperatureRange = (low: number, high: number, unit: string): string =>
+  low === high ? `${low}${unit}` : `${low}${low < 0 || high < 0 ? ' to ' : '–'}${high}${unit}`;
+
+export const formatWind = (kph: number, units: Units = 'us'): string =>
+  `${shownWind(kph, units)} ${WIND_UNIT[units]}`;
+
+export const formatSnow = (cm: number, units: Units = 'us'): string =>
+  units === 'metric' ? `${shownSnow(cm, units)} cm` : `${shownSnow(cm, units)}″`;
+
+export const formatRain = (mm: number, units: Units = 'us'): string =>
+  units === 'metric' ? `${shownRain(mm, units)} mm` : `${shownRain(mm, units)}″`;
+
+export const formatDistance = (meters: number, units: Units = 'us', decimals?: number): string =>
+  `${shownDistance(meters, units, decimals)} ${DISTANCE_UNIT[units]}`;
+
+/** `91 ft`, `28 m`, `4.6 m`. */
+export const formatDepth = (meters: number, units: Units = 'us'): string =>
+  `${shownDepth(meters, units)} ${HEIGHT_UNIT[units]}`;
+
+/** `1,043 ft`, `318 m`. */
+export const formatHeight = (meters: number, units: Units = 'us'): string =>
+  `${shownHeight(meters, units).toLocaleString('en-US')} ${HEIGHT_UNIT[units]}`;
+
+/** `120.5 acres`, `48.8 hectares`. */
+export function formatArea(sqm: number, units: Units = 'us', decimals?: number): string {
+  if (units === 'us') return formatAreaAcres(sqm, decimals);
+  const n = shownArea(sqm, units, decimals);
+  return `${n.toLocaleString('en-US')} ${n === 1 ? 'hectare' : 'hectares'}`;
+}
+
+/**
+ * How far away or how long something on the ice is, as a person says one they've eyed: feet to half a
+ * mile and then miles, or meters to a kilometer and then kilometers.
+ */
+export function aboutLength(meters: number, units: Units = 'us'): string {
+  if (units === 'metric' ? Math.round(meters) < 975 : meters < HALF_MILE_M)
+    return `${aboutShort(meters, units)} ${HEIGHT_UNIT[units]}`;
+  const far = shownDistance(meters, units);
+  const one = units === 'metric' ? 'kilometer' : 'mile';
+  return `${far} ${far === 1 ? one : `${one}s`}`;
+}
+
+/** A stretch of water in a sentence: `2.5 miles`, `12 kilometers`. A tenth under ten, then whole. */
+export function longDistance(meters: number, units: Units = 'us'): string {
+  const far = shownDistance(meters, units, shownDistance(meters, units, 9) < 10 ? 1 : 0);
+  const one = units === 'metric' ? 'kilometer' : 'mile';
+  return `${far} ${far === 1 ? one : `${one}s`}`;
+}
+
+/** From here a distance is said in miles. */
+const HALF_MILE_M = 804.672;
+
+/** The feet or meters of {@link aboutLength}, without the unit: to one, to 5, then to 50. */
+export function aboutShort(meters: number, units: Units = 'us'): string {
+  const n = units === 'metric' ? meters : metersToFeet(meters);
+  const [ones, fives] = units === 'metric' ? [10, 300] : [20, 1000];
+  const to = n < ones ? 1 : n < fives ? 5 : 50;
+  return (Math.round(n / to) * to).toLocaleString('en-US');
+}
+
+// --- US display formatters, for email and the staff console (D25) ---
 
 export function formatTemperatureF(celsius: number, decimals = 0): string {
   return `${roundTo(cToF(celsius), decimals)}°F`;

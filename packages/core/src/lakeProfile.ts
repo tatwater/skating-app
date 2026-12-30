@@ -9,6 +9,7 @@
 
 import { type CaptionBasis, type CaptionInput, lakeCaption, STATE_NAMES } from './lakeCaption';
 import type { DecileBlock } from './regionStats';
+import type { Units } from './units';
 
 /** One `regionStats` row, as the `regionStats.list` query returns it. */
 export interface RegionStatsRow {
@@ -63,13 +64,14 @@ export function captionStateFor(body: CaptionBody): string | undefined {
 export function buildLakeCaption(
   body: CaptionBody | null | undefined,
   regionStats: readonly RegionStatsRow[] | undefined,
+  units: Units = 'us',
 ): string | null {
   if (!body) return null;
   const stateCode = captionStateFor(body);
   const row = stateCode ? regionStats?.find((r) => r.state === stateCode) : undefined;
   const basis: CaptionBasis | undefined = row?.metrics;
 
-  return lakeCaption({
+  const input: CaptionInput = {
     surfaceAreaSqM: body.surfaceAreaSqM,
     meanDepthM: body.meanDepthM,
     maxDepthM: body.maxDepthM,
@@ -84,5 +86,6 @@ export function buildLakeCaption(
     windRose: body.windRose,
     ...(stateCode ? { stateName: STATE_NAMES[stateCode] } : {}),
     ...(basis ? { basis } : {}),
-  });
+  };
+  return lakeCaption(input, units);
 }

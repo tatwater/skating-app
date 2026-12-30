@@ -12,7 +12,17 @@
  */
 
 import type { ReportConditionsInput } from './report';
-import { cToF, kphToMph, roundTo } from './units';
+import {
+  formatRain,
+  formatSnow,
+  roundTo,
+  shownTemperature,
+  shownWind,
+  TEMPERATURE_UNIT,
+  temperatureRange,
+  type Units,
+  WIND_UNIT,
+} from './units';
 import { precipTypeFrom, windDirToCompass } from './weatherConditions';
 import { utcOffsetSecondsAt, utcOffsetSecondsInZone } from './weatherDay';
 import { precipitationKind, type TimelineHour } from './weatherTimeline';
@@ -81,13 +91,13 @@ export function hourAt(hours: readonly WindowHour[], ms: number): WindowHour | n
 }
 
 /** "24 °F · wind NW 8 mph · snow" — one hour, in the units the skater reads. Sun is left to the window. */
-export function describeWeatherHour(hour: ArchivedHour): string {
-  const parts = [`${roundTo(cToF(hour.temperatureC), 0)} °F`];
+export function describeWeatherHour(hour: ArchivedHour, units: Units = 'us'): string {
+  const parts = [`${shownTemperature(hour.temperatureC, units)} ${TEMPERATURE_UNIT[units]}`];
   if (hour.windSpeedKph !== undefined) {
-    const mph = roundTo(kphToMph(hour.windSpeedKph), 0);
+    const wind = shownWind(hour.windSpeedKph, units);
     const dir =
       hour.windDirectionDeg === undefined ? '' : `${windDirToCompass(hour.windDirectionDeg)} `;
-    parts.push(mph === 0 ? 'calm' : `wind ${dir}${mph} mph`);
+    parts.push(wind === 0 ? 'calm' : `wind ${dir}${wind} ${WIND_UNIT[units]}`);
   }
   const precip = precipitationKind(hour);
   if (precip) parts.push(precip.label.toLowerCase());
@@ -96,10 +106,11 @@ export function describeWeatherHour(hour: ArchivedHour): string {
 
 export interface WeatherWindowSummary {
   hours: number;
-  minF: number;
-  maxF: number;
-  /** Peak wind over the window, mph, and the compass point it mostly blew from. */
-  maxWindMph?: number;
+  /** The coldest and warmest hour, and the peak wind, in the reader's units, as the sentence says them. */
+  low: number;
+  high: number;
+  maxWind?: number;
+  /** The compass point it mostly blew from. */
   windFrom?: string;
   /** Total precipitation over the window, mm, and whether any of it fell as snow. */
   precipitationMm: number;
@@ -115,15 +126,16 @@ export interface WeatherWindowSummary {
 export function summarizeWeatherWindow(
   hours: readonly WindowHour[],
   timeZone: string,
+  units: Units = 'us',
 ): WeatherWindowSummary | null {
   if (hours.length === 0) return null;
-  const tempsF = hours.map((h) => cToF(h.temperatureC));
-  const minF = roundTo(Math.min(...tempsF), 0);
-  const maxF = roundTo(Math.max(...tempsF), 0);
+  const temps = hours.map((h) => h.temperatureC);
+  const low = shownTemperature(Math.min(...temps), units);
+  const high = shownTemperature(Math.max(...temps), units);
   const winds = hours.filter((h) => h.windSpeedKph !== undefined);
-  const maxWindMph =
+  const maxWind =
     winds.length > 0
-      ? roundTo(kphToMph(Math.max(...winds.map((h) => h.windSpeedKph as number))), 0)
+      ? shownWind(Math.max(...winds.map((h) => h.windSpeedKph as number)), units)
       : undefined;
   const windFrom = dominantWindFrom(winds);
   const precipitationMm = roundTo(
@@ -141,24 +153,26 @@ export function summarizeWeatherWindow(
     hours.length === 1
       ? clockLabel(first.startMs, timeZone)
       : `${clockLabel(first.startMs, timeZone)}–${clockLabel(last.startMs + HOUR_MS, timeZone)}`;
-  const parts = [minF === maxF ? `${minF} °F` : `${minF}–${maxF} °F`];
-  if (maxWindMph !== undefined) {
+  const parts = [temperatureRange(low, high, ` ${TEMPERATURE_UNIT[units]}`)];
+  if (maxWind !== undefined) {
     parts.push(
-      maxWindMph === 0
+      maxWind === 0
         ? 'calm'
-        : `wind up to ${maxWindMph} mph${windFrom ? ` from the ${windFrom}` : ''}`,
+        : `wind up to ${maxWind} ${WIND_UNIT[units]}${windFrom ? ` from the ${windFrom}` : ''}`,
     );
   }
   if (precipitationMm > 0) {
     parts.push(
-      snowed ? `${snowLabel(hours)} of snow` : `${roundTo(precipitationMm / 25.4, 2)} in of rain`,
+      snowed
+        ? `${snowLabel(hours, units)} of snow`
+        : `${rainLabel(precipitationMm, units)} of rain`,
     );
   }
   return {
     hours: hours.length,
-    minF,
-    maxF,
-    ...(maxWindMph !== undefined ? { maxWindMph } : {}),
+    low,
+    high,
+    ...(maxWind !== undefined ? { maxWind } : {}),
     ...(windFrom !== undefined ? { windFrom } : {}),
     precipitationMm,
     snowed,
@@ -166,10 +180,14 @@ export function summarizeWeatherWindow(
   };
 }
 
-function snowLabel(hours: readonly WindowHour[]): string {
+const rainLabel = (mm: number, units: Units) =>
+  units === 'metric' ? formatRain(mm, units) : `${roundTo(mm / 25.4, 2)} in`;
+
+function snowLabel(hours: readonly WindowHour[], units: Units): string {
   const cm = hours.reduce((sum, h) => sum + (h.snowfallCm ?? 0), 0);
   const inches = roundTo(cm / 2.54, 1);
-  return inches < 0.1 ? 'a dusting' : `${inches} in`;
+  if (inches < 0.1) return 'a dusting';
+  return units === 'metric' ? formatSnow(cm, units) : `${inches} in`;
 }
 
 /** The compass point the wind mostly blew from over the window — the modal sector, ties to the first. */

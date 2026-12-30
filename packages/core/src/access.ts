@@ -21,6 +21,7 @@
 import { bearingDegrees, haversineMeters, type LatLng, simplifyPath } from './geometry';
 import { compassPointFor } from './lakeGeometry';
 import type { PostedAccess } from './postedAccess';
+import type { Units } from './units';
 
 /**
  * How you get from the car to the ice. Derived from a routed approach distance, with an operator
@@ -630,10 +631,7 @@ export function chooseAccessTarget(
  * Returns `null` when there is no walk to describe, so a caller renders nothing rather than an empty
  * clause — and specifically for `drive_up`, where the honest thing to say is nothing at all.
  */
-export function describeApproach(
-  target: AccessTarget,
-  units: 'metric' | 'imperial' = 'imperial',
-): string | null {
+export function describeApproach(target: AccessTarget, units: Units = 'us'): string | null {
   const meters = target.approachMeters;
   if (meters === undefined || target.approachKind === 'drive_up') return null;
 

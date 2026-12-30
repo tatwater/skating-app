@@ -16,6 +16,7 @@ import {
   thicknessBandReading,
   toReportInput,
 } from './reportSheet';
+import { type ThicknessFigure, thicknessInches } from './thicknessShown';
 import {
   audienceChoices,
   audienceFor,
@@ -32,11 +33,14 @@ import {
   thinAudienceReason,
   thinFigureIn,
   thinFigureNudge,
+  thinFound,
   thinIceContextFor,
   thinIceContextLine,
   thinIceLead,
   thinIceMark,
+  thinIceNotAllClear,
   thinIceOf,
+  thinIcePoints,
 } from './thinIce';
 import { SUITABILITIES } from './types';
 import { inchesToCm } from './units';
@@ -57,31 +61,35 @@ const of = (...readings: ThicknessReadingInput[]) => thinIceOf({ readings });
 
 describe('thinIceOf', () => {
   it('warns at 2″ and drops it only above', () => {
-    expect(of(inches(2))).toEqual({ underTwo: false, throughout: false, found: '2″' });
+    expect(of(inches(2))).toMatchObject({ underTwo: false, throughout: false, found: '2″' });
     expect(of(inches(2.01))).toBeNull();
     expect(of(inches(1.99))?.underTwo).toBe(true);
-    expect(of(inches(1.5))).toEqual({ underTwo: true, throughout: true, found: '1.5″' });
+    expect(of(inches(1.5))).toMatchObject({ underTwo: true, throughout: true, found: '1.5″' });
     expect(of(inches(1.75))?.found).toBe('1.75″');
   });
 
   it('reads a range and a lower bound by its floor', () => {
-    expect(of(thicknessBandReading('under_2'))).toEqual({
+    expect(of(thicknessBandReading('under_2'))).toMatchObject({
       underTwo: true,
       throughout: true,
       found: 'under 2″',
     });
-    expect(of(thicknessBandReading('2_3'))).toEqual({
+    expect(of(thicknessBandReading('2_3'))).toMatchObject({
       underTwo: false,
       throughout: false,
       found: '2–3″',
     });
     expect(of(thicknessBandReading('3_4'))).toBeNull();
-    expect(of(range(1.5, 2.5))).toEqual({ underTwo: true, throughout: true, found: '1.5–2.5″' });
-    expect(of(range(1))).toEqual({ underTwo: true, throughout: true, found: 'at least 1″' });
+    expect(of(range(1.5, 2.5))).toMatchObject({
+      underTwo: true,
+      throughout: true,
+      found: '1.5–2.5″',
+    });
+    expect(of(range(1))).toMatchObject({ underTwo: true, throughout: true, found: 'at least 1″' });
   });
 
   it('goes by the pokes, never the guess beside them', () => {
-    expect(of(pokes(2, { valueCm: inchesToCm(3) }))).toEqual({
+    expect(of(pokes(2, { valueCm: inchesToCm(3) }))).toMatchObject({
       underTwo: true,
       throughout: true,
       found: 'through in 2 pokes',
@@ -92,7 +100,7 @@ describe('thinIceOf', () => {
   });
 
   it('warns for a spot that didn’t hold, without the narrower line', () => {
-    expect(of({ method: 'estimated', supportable: false }, inches(5))).toEqual({
+    expect(of({ method: 'estimated', supportable: false }, inches(5))).toMatchObject({
       underTwo: false,
       throughout: false,
       found: 'a spot that didn’t hold',
@@ -103,13 +111,13 @@ describe('thinIceOf', () => {
   it('leads with the thinnest of several', () => {
     expect(of(inches(4), inches(1.25), inches(1.5), pokes(2))?.found).toBe('1.25″');
     // A guess beside the pokes never hides a figure someone measured.
-    expect(of(pokes(2, { valueCm: inchesToCm(1) }), inches(1.5))).toEqual({
+    expect(of(pokes(2, { valueCm: inchesToCm(1) }), inches(1.5))).toMatchObject({
       underTwo: true,
       throughout: true,
       found: '1.5″',
     });
     // Under two by its pokes alone: a guess doesn't make it so, nor undo it.
-    expect(of(pokes(1, { valueCm: inchesToCm(3) }), inches(2))).toEqual({
+    expect(of(pokes(1, { valueCm: inchesToCm(3) }), inches(2))).toMatchObject({
       underTwo: true,
       throughout: true,
       found: '2″',
@@ -525,11 +533,12 @@ describe('the nudges', () => {
     ['we did 2 in the morning', null],
     ['No numbers here', null],
   ])('reads %j as %j', (notes, want) => {
-    expect(thinFigureIn(notes)).toBe(want);
+    const figure = thinFigureIn(notes);
+    expect(figure === null ? null : thicknessInches(figure.valueCm as number)).toBe(want);
   });
   it('says so without telling anyone off', () => {
     expect(promiseNudge('good to go')).toContain('You can post it either way');
-    expect(thinFigureNudge(1.5)).toContain('1.5″');
+    expect(thinFigureNudge({ valueCm: inchesToCm(1.5) })).toContain('about 1.5″');
   });
 });
 
@@ -636,7 +645,11 @@ describe('a figure somebody else gave them (D539)', () => {
 
   it('warns of thin ice as any other does, and says whose it was', () => {
     const thin = thinOf(told({ valueCm: inchesToCm(1.5) }));
-    expect(thin).toEqual({ ...thinOf(inches(1.5)), found: '1.5″ (told by someone else)' });
+    expect(thin).toMatchObject({
+      underTwo: true,
+      throughout: true,
+      found: '1.5″ (told by someone else)',
+    });
     expect(thinIceLead(thin)).toBe('Thin ice reported: 1.5″ (told by someone else).');
     expect(thinIceMark(thin)).toBe('Thin ice: 1.5″, secondhand');
     const gaveWay = thinOf(told({ supportable: false }));
@@ -683,5 +696,77 @@ describe('a figure somebody else gave them (D539)', () => {
       1,
     );
     expect(toReportInput(sheet).iceThickness?.readings).toEqual([reading]);
+  });
+});
+
+describe('for somebody who reads in centimeters', () => {
+  const cm = (valueCm: number): ThicknessReadingInput => ({ method: 'measured', valueCm });
+  const lead = (...readings: ThicknessReadingInput[]) =>
+    thinIceLead(of(...readings) as ThinIce, 'metric');
+
+  it('says the figure in their units, from the reading and not the inches', () => {
+    expect(lead(cm(4))).toBe('Thin ice reported: 4 cm.');
+    expect(lead(inches(2))).toBe('Thin ice reported: 5 cm.');
+    expect(lead(inches(1.9))).toBe('Thin ice reported: 4 cm.');
+    expect(lead(thicknessBandReading('under_2'))).toBe('Thin ice reported: under 5 cm.');
+    expect(lead(range(1))).toBe('Thin ice reported: at least 3 cm.');
+    expect(lead({ method: 'estimated', minCm: 0.2 })).toBe('Thin ice reported: at least 0.2 cm.');
+    expect(lead({ method: 'told', valueCm: 4 })).toBe(
+      'Thin ice reported: 4 cm (told by someone else).',
+    );
+    expect(thinIceMark(of({ method: 'told', valueCm: 4 }) as ThinIce, 'metric')).toBe(
+      'Thin ice: 4 cm, secondhand',
+    );
+    expect(thinIceMark(of(cm(4)) as ThinIce)).toBe('Thin ice: 1.5″');
+    expect(lead(pokes(2))).toBe('Thin ice reported: through in 2 pokes.');
+  });
+
+  it('keeps its own words around a top or a floor that has some', () => {
+    const top = (maxCm: number) => of({ method: 'estimated', minCm: 0, maxCm }) as ThinIce;
+    expect(thinFound(top(5.2))).toBe('up to just over 2″');
+    expect(thinFound(top(0.4))).toBe('under 0.25″');
+    expect(thinFound(of({ method: 'estimated', minCm: 0.2 }) as ThinIce)).toBe('at least 0″');
+  });
+
+  it('falls back to the words a cached list was saved with', () => {
+    expect(thinFound({ underTwo: true, throughout: true, found: '1.5″' }, 'metric')).toBe('1.5″');
+  });
+
+  it('says why the audience is held, true of a typed 5 as well', () => {
+    const why = (...readings: ThicknessReadingInput[]) =>
+      thinAudienceReason({ readings }, undefined, 'metric');
+    expect(why(cm(5))).toMatch(/^The thinnest you found was 5 cm or less, so we’ve set/);
+    expect(why({ method: 'told', valueCm: 5 })).toMatch(/^The thinnest you were told of was 5 cm/);
+    expect(why(range(1))).toMatch(/^At least 3 cm could still be 5 cm or less, so/);
+    expect(why(pokes(1))).toMatch(/^It went through in 1 poke, so/);
+    expect(why(inches(2))).toBeNull();
+  });
+
+  it('has no inches in the long text, and the emails keep theirs', () => {
+    const metric = [
+      thinIceNotAllClear('metric'),
+      ...thinIcePoints('metric').flatMap((p) => [p.heading, p.body]),
+    ].join(' ');
+    expect(metric).toContain('treat 5 cm as their own limit');
+    expect(metric).toContain('a couple of centimeters');
+    expect(metric).not.toMatch(/inch|″/);
+    expect(THIN_ICE_NOT_ALL_CLEAR).toContain('treat 2″ as their own limit');
+    expect(THIN_ICE_POINTS[0]?.body).toContain('lose an inch');
+  });
+
+  it.each<[string, string | null]>([
+    ['about 4 cm by the ramp', '4 cm'],
+    ['3.5-5 centimeters, black ice', '3.5 cm'],
+    ['5 cms everywhere', '5 cm'],
+    ['5.1 cm everywhere', null],
+    ['10 cm of ice', null],
+    ['2 cm of snow', null],
+    ['4 cm in one spot, 1" in another', '1″'],
+    ['1 1/2" by the dock', '1 1/2″'],
+    ['0 cm', null],
+  ])('hears a figure in the notes in the unit it was written in: %j', (notes, said) => {
+    const figure = thinFigureIn(notes);
+    if (said === null) expect(figure).toBeNull();
+    else expect(thinFigureNudge(figure as ThicknessFigure)).toContain(`about ${said}. Want`);
   });
 });

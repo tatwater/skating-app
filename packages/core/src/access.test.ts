@@ -705,7 +705,7 @@ describe('describeApproach', () => {
           approachRouted: true,
           approachKind: 'hike_in',
         },
-        'imperial',
+        'us',
       ),
     ).toBe('Park here, then about 1.2 mi on foot, 98 ft of climb.');
   });

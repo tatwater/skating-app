@@ -19,7 +19,7 @@
  * physics, the numbers are defaults to refit. Surfaced read-only on the Phase 07-2 tuning page.
  */
 
-import { formatDepthFeet } from './units';
+import { formatDepth, type Units } from './units';
 
 /**
  * Where a stored depth came from, best first. The order **is** the precedence ladder (D68) — see
@@ -442,7 +442,7 @@ export interface LakeDepthRecord extends LakeDepths {
  *
  * A value with no source is treated as absent: provenance is what makes it displayable at all.
  */
-export function describeLakeDepth(body: LakeDepthRecord): DepthDisplay | null {
+export function describeLakeDepth(body: LakeDepthRecord, units: Units = 'us'): DepthDisplay | null {
   const parts: string[] = [];
   const sources: DepthSource[] = [];
   let hasEstimate = false;
@@ -452,7 +452,7 @@ export function describeLakeDepth(body: LakeDepthRecord): DepthDisplay | null {
       return;
     const estimated = !isMeasuredDepthSource(source);
     if (estimated) hasEstimate = true;
-    parts.push(`${label} ${estimated ? '~' : ''}${formatDepthFeet(value)}`);
+    parts.push(`${label} ${estimated ? '~' : ''}${formatDepth(value, units)}`);
     if (!sources.includes(source)) sources.push(source);
   };
   add('mean', body.meanDepthM, body.meanDepthSource);

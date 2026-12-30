@@ -27,12 +27,12 @@ describe('weatherCells', () => {
       condition: 'clear',
       glyph: 'sun',
       conditionLabel: 'Clear',
-      temperatureF: 19,
-      windMph: 8,
+      temperature: 19,
+      wind: 8,
       windFrom: 'NW',
     });
     expect(cells[0]?.amount).toBeUndefined();
-    expect(cells[1]).toMatchObject({ label: '3 PM', temperatureF: 18, windMph: 12 });
+    expect(cells[1]).toMatchObject({ label: '3 PM', temperature: 18, wind: 12 });
   });
 
   it('draws precipitation from the timeline rule, snow first, and a moon after sunset', () => {

@@ -41,15 +41,7 @@ import {
   describeColdChain,
   thresholdLabel,
 } from './coldChain';
-import {
-  cmToInches,
-  cToF,
-  formatPrecipInches,
-  formatWindMph,
-  kphToMph,
-  mmToInches,
-  roundTo,
-} from './units';
+import { formatPrecipInches, formatSnow, formatWind, roundTo, type Units } from './units';
 import {
   dominantWindSector,
   isCompleteDay,
@@ -101,21 +93,22 @@ export const RESURFACE_RAIN_MM = 2;
  */
 export const HARD_FREEZE_NIGHT_F: ColdChainThresholdF = 20;
 
+/** One day of the strip, in what is stored: each reader's client says it in their own units (D558). */
 export interface PastWeatherRow {
   dayMs: number;
   localDate: string;
   /** `null` when this day is a known gap — rendered as a hole, never as a zero. */
-  highF: number | null;
-  lowF: number | null;
+  highC: number | null;
+  lowC: number | null;
   /** Overnight low for the night that *ended* this morning. `null` when unobserved. */
-  nightLowF: number | null;
+  nightLowC: number | null;
   hoursBelowFreezing: number | null;
-  snowfallIn: number | null;
-  rainIn: number | null;
+  snowfallCm: number | null;
+  rainMm: number | null;
   hoursOfSun: number | null;
-  maxWindMph: number | null;
-  /** Mean wind while freezing, mph — the black-ice signal. `null` when nothing froze. */
-  freezeWindMph: number | null;
+  maxWindKph: number | null;
+  /** Mean wind while freezing — the black-ice signal. `null` when nothing froze. */
+  freezeWindKph: number | null;
   /** True when the day is absent from the archive rather than merely quiet. */
   missing: boolean;
   /**
@@ -152,24 +145,7 @@ export interface PastWeatherPanel {
 /** A day summary or a known hole. The panel draws both; only one of them has numbers. */
 export type PanelDay = (Partial<WeatherDaySummary> & { dayMs: number; localDate: string }) | null;
 
-// The conversions themselves live in `units.ts` (D25's one imperial-display layer); these are only
-// the null-passing wrappers the row builder needs, so a second copy of the factors can never drift
-// from the first.
-function f(celsius: number | null | undefined): number | null {
-  return typeof celsius === 'number' ? roundTo(cToF(celsius), 0) : null;
-}
-
-function inFromCm(cm: number | null | undefined): number | null {
-  return typeof cm === 'number' ? roundTo(cmToInches(cm), 1) : null;
-}
-
-function inFromMm(mm: number | null | undefined): number | null {
-  return typeof mm === 'number' ? roundTo(mmToInches(mm), 2) : null;
-}
-
-function mph(kph: number | null | undefined): number | null {
-  return typeof kph === 'number' ? roundTo(kphToMph(kph), 0) : null;
-}
+const known = (n: number | null | undefined): number | null => (typeof n === 'number' ? n : null);
 
 /** `2026-01-15` → `Thu 15` — a short label, formatted from the parts so no timezone can shift it. */
 export function shortDayLabel(localDate: string): string {
@@ -253,6 +229,8 @@ export function buildPastWeatherPanel(
      * for the rest of the winter. When absent the panel computes the chain over its own days.
      */
     chain?: ColdChain;
+    /** The units the headline is said in. */
+    units?: Units;
   },
 ): PastWeatherPanel {
   const rows: PastWeatherRow[] = [];
@@ -269,16 +247,15 @@ export function buildPastWeatherPanel(
     rows.push({
       dayMs: day.dayMs,
       localDate: day.localDate,
-      highF: f(day.maxTempC),
-      lowF: f(day.minTempC),
-      nightLowF: f(day.nightMinTempC),
-      hoursBelowFreezing:
-        typeof day.hoursBelowFreezing === 'number' ? day.hoursBelowFreezing : null,
-      snowfallIn: inFromCm(day.snowfallCm),
-      rainIn: inFromMm(day.rainMm),
+      highC: known(day.maxTempC),
+      lowC: known(day.minTempC),
+      nightLowC: known(day.nightMinTempC),
+      hoursBelowFreezing: known(day.hoursBelowFreezing),
+      snowfallCm: known(day.snowfallCm),
+      rainMm: known(day.rainMm),
       hoursOfSun: typeof day.hoursOfSun === 'number' ? roundTo(day.hoursOfSun, 1) : null,
-      maxWindMph: mph(day.maxWindKph),
-      freezeWindMph: mph(day.freezingHoursMeanWindKph),
+      maxWindKph: known(day.maxWindKph),
+      freezeWindKph: known(day.freezingHoursMeanWindKph),
       missing: !hasData,
       partial: hasData && !finished,
     });
@@ -290,7 +267,7 @@ export function buildPastWeatherPanel(
   const partialDays = rows.filter((r) => r.partial).length;
 
   return {
-    headline: buildHeadline(complete, missingDays, partialDays, options.chain),
+    headline: buildHeadline(complete, missingDays, partialDays, options.chain, options.units),
     rows,
     missingDays,
     partialDays,
@@ -342,6 +319,7 @@ function buildHeadline(
   missingDays: number,
   partialDays = 0,
   servedChain?: ColdChain,
+  units: Units = 'us',
 ): string[] {
   // ⚠ `days` is finished days only. Every "in the last N days" below counts `days.length`, so if a
   // partial row ever leaks back in here those sentences silently start describing an unfinished
@@ -365,8 +343,8 @@ function buildHeadline(
         HARD_FREEZE_NIGHT_F,
       );
     lines.push(
-      describeColdChain(chain) ??
-        `No nights below ${thresholdLabel(HARD_FREEZE_NIGHT_F)} in the last ${knownNights} night${knownNights === 1 ? '' : 's'}`,
+      describeColdChain(chain, units) ??
+        `No nights below ${thresholdLabel(HARD_FREEZE_NIGHT_F, units)} in the last ${knownNights} night${knownNights === 1 ? '' : 's'}`,
     );
   }
 
@@ -378,8 +356,8 @@ function buildHeadline(
     const mean = freezeWinds.reduce((a, b) => a + b, 0) / freezeWinds.length;
     lines.push(
       mean <= CALM_FREEZE_MAX_KPH
-        ? `Calm while freezing — averaged ${formatWindMph(mean)}`
-        : `Windy while freezing — averaged ${formatWindMph(mean)}`,
+        ? `Calm while freezing — averaged ${formatWind(mean, units)}`
+        : `Windy while freezing — averaged ${formatWind(mean, units)}`,
     );
   }
 
@@ -405,7 +383,9 @@ function buildHeadline(
     // the *most recent* snow day, so "3″ of snow since Feb 4" would assert that all three inches
     // fell after Feb 4 when most of them may have fallen a week earlier. Two true numbers, one false
     // sentence — the exact shape D3 forbids, arrived at by grammar rather than by inference.
-    lines.push(`${formatPrecipInches(snowCm * 10, 1)} of snow, last on ${since}${windNote}`);
+    const amount =
+      units === 'metric' ? formatSnow(snowCm, units) : formatPrecipInches(snowCm * 10, 1);
+    lines.push(`${amount} of snow, last on ${since}${windNote}`);
   }
 
   // 4. Rain, which is the resurfacing input and the opposite sign from snow.

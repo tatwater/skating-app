@@ -36,6 +36,7 @@ import {
   snowIsEmpty,
   toLocatedChip,
 } from './reportFields';
+import { asTypedOf, type ThicknessAsTyped } from './thicknessShown';
 import {
   audienceFor,
   THIN_ICE_COMPANIES,
@@ -84,6 +85,8 @@ export interface ThicknessReadingInput {
   minCm?: number;
   /** Absent with `minCm` present ⇒ a **lower bound** ("at least 4 inches") — D195. */
   maxCm?: number;
+  /** The figure as its author typed it (D559). Kept only while it says what the centimeters do. */
+  asTyped?: ThicknessAsTyped;
   method: ThicknessMethod;
   /** Pole-test count, `poke` readings only (D195). Person- and pole-relative; never converted to cm. */
   pokeCount?: number;
@@ -164,6 +167,7 @@ export interface NormalizedThicknessReading {
   valueCm?: number;
   minCm?: number;
   maxCm?: number;
+  asTyped?: ThicknessAsTyped;
   method: ThicknessMethod;
   pokeCount?: number;
   supportable?: boolean;
@@ -497,6 +501,9 @@ function validateReading(
     normalized.minCm = minCm;
     if (maxCm !== undefined) normalized.maxCm = maxCm;
   }
+  // Never refused: the centimeters are the reading, and a text that says another number is dropped.
+  const asTyped = asTypedOf(reading);
+  if (asTyped !== undefined) normalized.asTyped = asTyped;
   if (isPoke) normalized.pokeCount = pokeCount;
   if (reading.supportable !== undefined) normalized.supportable = reading.supportable;
   if (where !== undefined) normalized.where = where;
