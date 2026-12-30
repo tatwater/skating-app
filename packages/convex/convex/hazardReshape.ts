@@ -62,6 +62,7 @@ import {
   othersCross,
   ownCrossings,
   ridgeGone,
+  sameRidge,
   tieFor,
 } from './lib/crossingTies';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
@@ -376,10 +377,12 @@ export const reshape = mutation({
       same !== null &&
       hazard.moderationStatus === 'visible' &&
       sameDrawing(drawnShapeOf(same), drawnShapeOf(hazard));
-    // A crossing named as another ridge's has that to save, wherever it stands.
-    const sameTie =
-      args.crossesHazardId === undefined || args.crossesHazardId === hazard.crossesHazardId;
-    if (unmoved && sameTie) return unchanged;
+    // A crossing named as another ridge's has that to save, wherever it stands. The editor names the ridge
+    // on the map, and the tie may name a pin folded into it.
+    const sameTie = async () =>
+      args.crossesHazardId === undefined ||
+      (await sameRidge(ctx, args.crossesHazardId, hazard.crossesHazardId));
+    if (unmoved && (await sameTie())) return unchanged;
 
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);

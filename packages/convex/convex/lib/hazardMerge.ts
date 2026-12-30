@@ -56,6 +56,13 @@ export async function resolveHazardSurvivor(
   return hazard?.mergedIntoHazardId !== undefined ? null : hazard;
 }
 
+/** The pins folded into this one: with its own, the drawings its outline on the map is made of. */
+export const foldedPins = (ctx: QueryCtx, hazardId: Id<'hazards'>): Promise<Doc<'hazards'>[]> =>
+  ctx.db
+    .query('hazards')
+    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
+    .collect();
+
 /** The shape a hazard row was authored as — what the footprint math reads. */
 function shapeOf(hazard: Doc<'hazards'>): HazardShape {
   return {
@@ -119,10 +126,7 @@ export async function refreshMergedFootprint(
   ctx: MutationCtx,
   survivor: Doc<'hazards'>,
 ): Promise<void> {
-  const chain = await ctx.db
-    .query('hazards')
-    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', survivor._id))
-    .collect();
+  const chain = await foldedPins(ctx, survivor._id);
 
   const own = shapeOf(survivor);
   if (chain.length === 0) {

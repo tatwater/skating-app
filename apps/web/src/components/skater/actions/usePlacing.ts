@@ -30,22 +30,27 @@ function polygonOf(geometry: unknown): BodyPolygon | null {
 /** A crossing this near a ridge's line is on it: the rounding of one put there, and no more. */
 const ON_IT_M = 2;
 
-/** The ridges and cracks that are up on this lake, as what a crossing can be on. */
+/**
+ * The ridges and cracks that are up on this lake, as what a crossing can be on: each one's own drawing, and
+ * those folded into it, which the map draws as one with it.
+ */
 function crossables(
   rows: FunctionReturnType<typeof api.hazards.listForBody> | undefined,
 ): CrossableHazard[] {
   return (rows ?? [])
     .filter((h) => h.status === 'active')
-    .map((h) => ({
-      id: h._id,
-      type: h.type,
-      shape: {
-        geometryKind: h.geometryKind,
-        geometry: h.geometry as Geometry,
-        ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
-        ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
-      },
-    }));
+    .flatMap((h) =>
+      [h, ...(h.foldedDrawings ?? [])].map((drawing) => ({
+        id: h._id,
+        type: h.type,
+        shape: {
+          geometryKind: drawing.geometryKind,
+          geometry: drawing.geometry as Geometry,
+          ...(drawing.radiusMeters !== undefined ? { radiusMeters: drawing.radiusMeters } : {}),
+          ...(drawing.bufferMeters !== undefined ? { bufferMeters: drawing.bufferMeters } : {}),
+        },
+      })),
+    );
 }
 
 /**

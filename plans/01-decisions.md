@@ -15632,6 +15632,10 @@ both. The rest is the builder's, but where it says otherwise.
 
 - **`crossesHazardId` names it**, for a crossing posted on a ridge, a heave or a wet crack, or from *Did you get across
   it?* Further than 100 m from the line it is a crossing of its own, tied to nothing.
+- **A ridge folded together from several people's is all of their lines** (D80), since that is how the map draws it. A
+  crossing goes on whichever is nearest, and `crossesHazardId` names that one. They come and go as one ridge, and if a
+  moderator parts them the crossing stays with the line it is on. A pin hidden after it was folded in takes the
+  crossings on its line with it.
 - **Asked at every read, never written.** Whether its author took the ridge back, a moderator hid it, skaters said it
   has gone or its account was erased, the crossing leaves the map in that moment, whoever marked it. If the ridge
   comes back, so does the crossing, while it's within its own 72 hours.

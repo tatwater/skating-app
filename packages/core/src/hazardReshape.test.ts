@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { onCrossable } from './crossings';
+import { type CrossableHazard, onCrossable } from './crossings';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
 import type { HazardShape } from './hazardGeometry';
@@ -107,19 +107,33 @@ const line = (...points: [number, number][]): HazardShape => ({
   geometryKind: 'line',
   geometry: { type: 'LineString', coordinates: points.map(([e, n]) => pos(e, n)) },
 });
-const ridge = (shape: HazardShape) => ({ type: 'pressure_ridge' as const, shape: shape as never });
+const ridge = (shape: HazardShape, id = 'r'): CrossableHazard => ({
+  id,
+  type: 'pressure_ridge',
+  shape: shape as CrossableHazard['shape'],
+});
 
 describe('a crossing whose ridge was redrawn', () => {
   it('goes to the nearest place on it, and nowhere if it went too far off', () => {
     const moved = ridge(line([0, 60], [400, 60]));
-    const on = crossingOnto(at(200, 0), moved) as LatLng;
+    const on = crossingOnto(at(200, 0), [moved])?.at as LatLng;
     expect(haversineMeters(on, at(200, 60))).toBeLessThan(0.5);
-    expect(crossingOnto(at(200, 0), ridge(line([0, 101], [400, 101])))).toBeNull();
+    expect(crossingOnto(at(200, 0), [ridge(line([0, 101], [400, 101]))])).toBeNull();
+  });
+
+  it('of a ridge drawn as several, is on whichever it stands nearest, and the first where they’re one', () => {
+    const drawn = [ridge(line([0, 0], [1000, 0]), 'first'), ridge(line([0, 3], [1200, 3]), 'next')];
+    expect(crossingOnto(at(1190, 0), drawn)?.id).toBe('next');
+    expect(crossingOnto(at(500, 0), drawn)?.id).toBe('first');
+    expect(crossingOnto(at(500, 0), [drawn[0], { ...drawn[0], id: 'twin' }] as never)?.id).toBe(
+      'first',
+    );
+    expect(crossingOnto(at(1190, 0), drawn.slice(0, 1))).toBeNull();
   });
 
   it('never goes on something nobody crosses', () => {
     const shape = line([0, 0], [400, 0]) as never;
-    expect(crossingOnto(at(200, 0), { type: 'open_water', shape })).toBeNull();
+    expect(crossingOnto(at(200, 0), [{ id: 'w', type: 'open_water', shape }])).toBeNull();
   });
 
   it('is never put further off than reach, and always on the line', () => {
@@ -128,10 +142,10 @@ describe('a crossing whose ridge was redrawn', () => {
       fc.property(fc.array(fc.tuple(meters, meters), { minLength: 2, maxLength: 6 }), (points) => {
         const drawn = ridge(line(...points));
         const mark = at(0, 0);
-        const on = crossingOnto(mark, drawn);
-        if (on === null) return;
+        const on = crossingOnto(mark, [drawn])?.at;
+        if (on === undefined) return;
         expect(haversineMeters(mark, on)).toBeLessThanOrEqual(CROSSING_REACH_M);
-        expect(onCrossable(on, [{ id: 'r', ...drawn }], 0.5)).not.toBeNull();
+        expect(onCrossable(on, [drawn], 0.5)).not.toBeNull();
       }),
     );
   });

@@ -24,19 +24,49 @@ import {
   hoursToMs,
   isPassageMarker,
   type LatLng,
+  MERGE_CHAIN_MAX_HOPS,
   PASSAGE_EXPIRY_H,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Geometry } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
-import { type Crossing, holds } from './crossingShown';
-import { resolveHazardSurvivor } from './hazardMerge';
+import { type Crossing, holds, stands } from './crossingShown';
+import { foldedPins, resolveHazardSurvivor } from './hazardMerge';
+
+/**
+ * The ridge a crossing is on: the pin it was marked on, or the one that's been folded into since, with every
+ * pin on the way still up. `null` when it isn't on the map.
+ */
+async function ridgeUnder(ctx: QueryCtx, crossing: Crossing): Promise<Doc<'hazards'> | null> {
+  let ridge = crossing.crossesHazardId ? await ctx.db.get(crossing.crossesHazardId) : null;
+  for (
+    let hops = 0;
+    ridge?.mergedIntoHazardId !== undefined &&
+    stands(ridge, crossing) &&
+    hops < MERGE_CHAIN_MAX_HOPS;
+    hops++
+  ) {
+    ridge = await ctx.db.get(ridge.mergedIntoHazardId);
+  }
+  return holds(ridge, crossing) ? ridge : null;
+}
 
 /** Is this a crossing whose ridge isn't on the map, so that it isn't either? */
 export async function ridgeGone(ctx: QueryCtx, hazard: Crossing): Promise<boolean> {
-  if (hazard.crossesHazardId === undefined) return false;
-  return !holds(await resolveHazardSurvivor(ctx, hazard.crossesHazardId), hazard);
+  return hazard.crossesHazardId !== undefined && (await ridgeUnder(ctx, hazard)) === null;
+}
+
+/** Do these two name one ridge on the map, whichever of the pins folded into it each of them is? */
+export async function sameRidge(
+  ctx: QueryCtx,
+  a: Id<'hazards'> | undefined,
+  b: Id<'hazards'> | undefined,
+): Promise<boolean> {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const [one, other] = [await resolveHazardSurvivor(ctx, a), await resolveHazardSurvivor(ctx, b)];
+  return one !== null && one._id === other?._id;
 }
 
 /** Where a crossing stands: the middle of the ground it marks. */
@@ -58,15 +88,6 @@ export function crossingMarkOf(
   };
 }
 
-/** A ridge as a crossing is measured against it: the line its author drew. */
-export const ridgeOf = (
-  ridge: Pick<Doc<'hazards'>, 'type' | 'geometryKind'>,
-  shape: HazardShape,
-) => ({
-  type: ridge.type,
-  shape: { ...shape, geometry: shape.geometry as Geometry },
-});
-
 /** The shape a hazard's row was drawn as. */
 export function drawnShapeOf(
   hazard: Pick<Doc<'hazards'>, 'geometryKind' | 'geometry' | 'radiusMeters' | 'bufferMeters'>,
@@ -79,10 +100,18 @@ export function drawnShapeOf(
   };
 }
 
+/** One pin's own drawing, as a crossing is measured against it. */
+const crossableOf = (pin: Doc<'hazards'>) => {
+  const shape = drawnShapeOf(pin);
+  return { id: pin._id, type: pin.type, shape: { ...shape, geometry: shape.geometry as Geometry } };
+};
+
 /**
- * The ridge a crossing drawn as `shape` is tied to, given the one its author marked it on: that ridge, or
- * the one it's been folded into. Too far off to be on it, or never something anyone crosses, it's a
- * crossing of its own and tied to nothing. Refused in words when what it's on has come off the map since
+ * What a crossing drawn as `shape` is tied to, given the ridge its author marked it on. That ridge is drawn as
+ * every pin folded into it (`refreshMergedFootprint`), so it's measured against all of them, and **the tie names
+ * the pin whose own line it stands on**: they read as one ridge while they're one, and if a moderator parts them
+ * the crossing goes with the line it's on. Too far off to be on any of it, or never something anyone crosses,
+ * it's a crossing of its own and tied to nothing. Refused in words when what it's on has come off the map since
  * they looked: put up anyway, it would be the crossing left standing alone.
  */
 export async function tieFor(
@@ -92,10 +121,13 @@ export async function tieFor(
 ): Promise<Id<'hazards'> | undefined> {
   if (crossing.crossesHazardId === undefined || !isPassageMarker(crossing.type)) return undefined;
   const ridge = await resolveHazardSurvivor(ctx, crossing.crossesHazardId);
-  if (ridge !== null && crossingOnto(markOf(shape), ridgeOf(ridge, drawnShapeOf(ridge))) === null)
-    return undefined;
+  // The ridge's own drawing first, so it has the crossing where two lie over each other.
+  const pins = ridge === null ? [] : [ridge, ...(await foldedPins(ctx, ridge._id))];
+  const on = crossingOnto(markOf(shape), pins.map(crossableOf));
+  if (ridge !== null && on === null) return undefined;
   if (ridge === null || !holds(ridge, crossing)) throw new ConvexError(CROSSING_RIDGE_GONE_WORDS);
-  return ridge._id;
+  // One that was taken down itself is still in the outline, and would take the crossing down with it.
+  return pins.find((pin) => pin._id === on?.id && stands(pin, crossing))?._id ?? ridge._id;
 }
 
 /**

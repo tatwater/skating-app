@@ -279,6 +279,33 @@ describe('a crossing', () => {
     }
   });
 
+  it('goes on the far end of a ridge that somebody else’s was folded into, and names that ridge', async () => {
+    const to = (lng: number) => ({
+      geometryKind: 'line',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [-72.158, 43.63],
+          [lng, 43.63],
+        ],
+      },
+    });
+    const ridge = { ...RIDGE, ...to(-72.15), foldedDrawings: [to(-72.144)] };
+    fakes.queries.set('hazards:listForBody', [ridge]);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => state()?.onCapture({ lat: 43.6301, lng: -72.1445 }, 30));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.63, 6),
+      lng: expect.closeTo(-72.1445, 6),
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ crossesHazardId: 'h_ridge' });
+  });
+
   it('marked on a ridge that has just gone up keeps to that one, wherever it’s put', async () => {
     fakes.queries.set('hazards:listForBody', []);
     const create = vi.fn().mockResolvedValue('h_new');

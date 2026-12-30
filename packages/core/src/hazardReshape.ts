@@ -12,7 +12,7 @@
  */
 
 import type { Geometry, MultiPolygon, Polygon } from 'geojson';
-import { type CrossableHazard, crossedName, nearestOn } from './crossings';
+import { type CrossableHazard, type OnCrossable, onCrossable } from './crossings';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
 import { type HazardShape, pointRadiusShape, storableShape } from './hazardGeometry';
@@ -119,17 +119,16 @@ export const SAME_PLACE_M = 0.5;
 /** How many of an author's own crossings can follow their ridge in one save. */
 export const CROSSINGS_FOLLOWED = 25;
 
-type Crossed = Pick<CrossableHazard, 'shape'> & { type: HazardType };
-
 /**
- * Where a crossing marked here stands on this ridge, or `null` where it's too far off to be on it: the
- * nearest place on the line as it's drawn now.
+ * Which of these drawings a crossing marked here is a crossing of, and the nearest place on it; `null` where
+ * it's too far off to be on any. The one rule for it: the editor asks it of a lake's ridges, and the server of
+ * the one a crossing was marked on. A ridge others have been folded into is drawn as all of them, so it's
+ * asked with a drawing for each.
  */
-export function crossingOnto(mark: LatLng, ridge: Crossed): LatLng | null {
-  if (crossedName(ridge.type) === null) return null;
-  const at = nearestOn(mark, ridge);
-  return at !== null && haversineMeters(mark, at) <= CROSSING_REACH_M ? at : null;
-}
+export const crossingOnto = (
+  mark: LatLng,
+  drawings: readonly CrossableHazard[],
+): OnCrossable | null => onCrossable(mark, drawings, CROSSING_REACH_M);
 
 /** Where a crossing stands, and how far out it's marked. */
 export interface CrossingMark extends LatLng {
@@ -156,11 +155,13 @@ export function crossingAfter(
   outline: Polygon | MultiPolygon | null,
 ): CrossingGoes {
   const shape = storableShape(ridge.shape) ?? ridge.shape;
-  const at = crossingOnto(mark, {
+  const drawing = {
+    id: '',
     type: ridge.type,
     shape: { ...shape, geometry: shape.geometry as Geometry },
-  });
-  if (at === null) return { how: 'off', why: 'far' };
+  };
+  const at = crossingOnto(mark, [drawing])?.at;
+  if (at === undefined) return { how: 'off', why: 'far' };
   if (haversineMeters(mark, at) < SAME_PLACE_M) return { how: 'stays' };
   const spot = pointRadiusShape(at, mark.radiusMeters);
   const held = outline === null ? spot : hazardOnWater(spot, outline);

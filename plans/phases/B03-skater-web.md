@@ -1549,6 +1549,9 @@ both forms use it. Changing one that's up keeps its own draft, so it can't take 
   crossing, and says the ridge is on the map.
 - The form counted the crossings that would come off by distance alone, and the save also takes off one that would end
   up on land. Both now ask the same function.
+- Two people's marks of one ridge are drawn as one, and the longer can be the one folded in. A crossing out on its end was
+  measured against the other's line alone, found too far off, and left tied to nothing, so it stayed up when a moderator
+  took the ridge down. The editor and the server now measure against every line the ridge is drawn from.
 
 **The biggest save, on a throwaway backend (2026-12-30).** A local, anonymous Convex with the real limits, never dev. The
 lake was made to be the hardest one a save can meet: an outline of 10,755 corners with 27 islands, 14 bays, 300 other

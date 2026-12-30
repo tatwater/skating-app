@@ -476,6 +476,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · asked for by** the founder, on the same build — **other skaters aren't told that a hazard was moved**.
   "Let's do this": a line on its page such as *Moved by the person who reported it, 2 hours ago*, worded so it can't read
   as a fresh sighting (D3). *Next PR.*
+- **2026-12-30 · found by** the same build, and older than it — **a hazard folded in twice drops out of the outline**. When
+  a report seen earlier arrives late and takes in a hazard others were already folded into, the map draws only those two:
+  a ridge drawn 1,500 m long went back to 1,000 m. A merge must never shrink the ice it warns about (D80).
+  `refreshMergedFootprint` reads one step down and has to read them all, and an unmerge has to put right every ridge
+  above it. *Not yet planned.*
 - **2026-12-30 · left by** the build of B03 §8.21 — **the staff console** is in US units whatever a moderator has
   picked for themselves. Its numbers would need the same pass the skater's pages had (D562). *Not yet planned.*
 - **2026-12-30 · left by** the same build — **a person's own notification email** is in US units, though the push about

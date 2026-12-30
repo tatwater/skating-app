@@ -3,7 +3,9 @@ import {
   CROSSING_RIDGE_GONE_WORDS,
   CROSSINGS_CHANGED_WORDS,
   CROSSINGS_FOLLOWED,
+  type CrossableHazard,
   crossingAfter,
+  crossingOnto,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_VERDICTS,
   LIMITS,
@@ -725,10 +727,205 @@ describe('a crossing is its ridge’s', () => {
     const listed = await w.other.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
     expect(listed.find((h) => h._id === w.crossing)?.crossesHazardId).toBe(survivor);
     expect(await w.offer(w.crossing, w.other)).toMatchObject({ crossesHazardId: survivor });
-    const next = await w.draw(w.author, crossingArgs(w.ridge));
-    expect((await w.row(next)).crossesHazardId).toBe(survivor);
+    // The next one is tied to whichever's line it stands on.
+    const next = await w.draw(w.author, crossingArgs(survivor));
+    expect((await w.row(next)).crossesHazardId).toBe(w.ridge);
+    const nearer = await w.draw(w.author, crossingArgs(w.ridge, 3));
+    expect((await w.row(nearer)).crossesHazardId).toBe(survivor);
     await w.t.run((ctx) => ctx.db.patch(survivor, { status: 'archived' }));
     expect(await w.onMap()).toEqual([]);
+  });
+
+  describe('on a ridge drawn as two people’s', () => {
+    /** One of 1,000 m, then one of 1,200 m along it by somebody else, folded together whichever is older. */
+    async function folded(older: 'first' | 'second' = 'first') {
+      const w = await world();
+      const first = await w.draw(w.author, { type: 'pressure_ridge', ...line(0, 1000) });
+      const early = older === 'first' ? {} : { seenAt: NOW - HOUR };
+      const drawn = await w.draw(w.other, { type: 'pressure_ridge', ...line(3, 1200), ...early });
+      const second = (await w.t.run((ctx) => ctx.db.query('hazards').collect())).find(
+        (h) => h.createdByUserId === w.other.id,
+      )?._id as HazardId;
+      const [ridge, under] = older === 'first' ? [first, second] : [second, first];
+      expect(drawn).toBe(ridge);
+      expect((await w.row(under)).mergedIntoHazardId).toBe(ridge);
+      return { ...w, first, second, ridge, under };
+    }
+    /** A crossing `east` meters along them. */
+    const at = (east: number, crossesHazardId: HazardId, north = 0) => ({
+      ...crossingArgs(crossesHazardId),
+      geometry: { type: 'Point' as const, coordinates: [0.5 + east * M, 0.5 + north * M] },
+    });
+    const takeDown = (w: World, contentId: HazardId) =>
+      w.mod.as.mutation(api.moderation.setModerationStatus, {
+        targetType: 'hazard',
+        targetId: contentId,
+        status: 'removed',
+        reason: 'Not there.',
+      } as never);
+
+    test.each(['first', 'second'] as const)(
+      'a crossing past the end of one is still the ridge’s, and leaves with it (the %s is older)',
+      async (older) => {
+        const w = await folded(older);
+        const crossing = await w.draw(w.author, at(1180, w.ridge));
+        expect((await w.row(crossing)).crossesHazardId).toBe(w.second);
+        const listed = await w.other.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
+        expect(listed.find((h) => h._id === crossing)?.crossesHazardId).toBe(w.ridge);
+        expect(await w.onMap()).toEqual(expect.arrayContaining([w.ridge, crossing]));
+        await takeDown(w, w.ridge);
+        expect(await w.onMap()).toEqual([]);
+        expect(await w.author.as.query(api.hazards.get, { hazardId: crossing })).toMatchObject({
+          expired: true,
+          ridgeGone: true,
+        });
+      },
+    );
+
+    test('the lake’s list has both drawings, for the editor to put one on either', async () => {
+      const w = await folded();
+      const listed = await w.author.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
+      const under = await w.row(w.under);
+      expect(listed.map((h) => h._id)).toEqual([w.ridge]);
+      expect(listed[0]?.foldedDrawings).toEqual([
+        { geometryKind: 'line', geometry: under.geometry, bufferMeters: under.bufferMeters },
+      ]);
+      // Whose it was isn't said, and one nobody crosses doesn't carry any.
+      expect(JSON.stringify(listed)).not.toContain(w.under);
+    });
+
+    test('past the end of both it’s nobody’s ridge’s', async () => {
+      const w = await folded();
+      const crossing = await w.draw(w.author, at(1320, w.ridge));
+      expect((await w.row(crossing)).crossesHazardId).toBeUndefined();
+    });
+
+    test('one tied before its ridge was folded in goes with what it was folded into', async () => {
+      const w = await world();
+      const first = await w.draw(w.author, { type: 'pressure_ridge', ...line(0, 1000) });
+      const crossing = await w.draw(w.author, at(400, first));
+      const older = await w.draw(w.other, {
+        type: 'pressure_ridge',
+        ...line(3, 1200),
+        seenAt: NOW - HOUR,
+      });
+      expect((await w.row(first)).mergedIntoHazardId).toBe(older);
+      expect(await w.onMap()).toEqual(expect.arrayContaining([older, crossing]));
+      await takeDown(w, older);
+      expect(await w.onMap()).toEqual([]);
+    });
+
+    test('parted again, each keeps the crossings on its own line', async () => {
+      const w = await folded();
+      const onFirst = await w.draw(w.author, at(500, w.ridge));
+      const onSecond = await w.draw(w.author, at(1180, w.ridge));
+      await w.mod.as.mutation(api.hazards.unmerge, { hazardId: w.under, reason: 'Two of them.' });
+      expect(await w.onMap()).toEqual(
+        expect.arrayContaining([w.first, w.second, onFirst, onSecond]),
+      );
+      // Another skater's crossing still keeps the second one's author from taking it back.
+      await expect(
+        w.other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.second }),
+      ).rejects.toThrow(literally(HAZARD_WITHDRAW_REFUSALS.crossed));
+      await takeDown(w, w.first);
+      expect((await w.onMap()).sort()).toEqual([w.second, onSecond].sort());
+      await takeDown(w, w.second);
+      expect(await w.onMap()).toEqual([]);
+    });
+
+    test('a save sent twice is still one, by whichever name the ridge goes', async () => {
+      const w = await folded();
+      const { type: _kind, crossesHazardId: _tie, ...there } = at(1180, w.ridge);
+      const crossing = await w.draw(w.author, at(500, w.ridge));
+      const save = () => w.reshape(crossing, there, { crossesHazardId: w.ridge, basedOn: null });
+      expect(await save()).toMatchObject({ changed: true });
+      expect((await w.row(crossing)).crossesHazardId).toBe(w.second);
+      const saved = await w.row(crossing);
+      expect(await save()).toMatchObject({ changed: false });
+      expect(await w.row(crossing)).toEqual(saved);
+    });
+
+    test('the map, the page and the lake’s card agree when a pin folded in is itself hidden', async () => {
+      const w = await folded();
+      const crossing = await w.draw(w.author, at(1180, w.ridge));
+      await w.t.run((ctx) => ctx.db.patch(w.under, { moderationStatus: 'hidden' }));
+      expect(await w.onMap()).toEqual([w.ridge]);
+      expect(await w.other.as.query(api.hazards.get, { hazardId: crossing })).toMatchObject({
+        ridgeGone: true,
+      });
+      const { recomputeBodySummary } = await import('./lib/bodySummary');
+      await w.t.run((ctx) => recomputeBodySummary(ctx as never, w.lake));
+      const card = (await w.t.run((ctx) => ctx.db.get(w.lake)))?.summary?.topHazardTypes;
+      expect(card).toEqual(['pressure_ridge']);
+      // The outline still has that end, so one marked there now is the ridge's.
+      const next = await w.draw(w.author, at(1180, w.ridge));
+      expect((await w.row(next)).crossesHazardId).toBe(w.ridge);
+    });
+
+    test('whatever a moderator does, no crossing is up without a ridge drawn under it', async () => {
+      const acts = {
+        part: (w: Awaited<ReturnType<typeof folded>>) =>
+          w.mod.as.mutation(api.hazards.unmerge, { hazardId: w.under, reason: 'Two of them.' }),
+        removeRidge: (w) => takeDown(w, w.ridge),
+        removeUnder: (w) => takeDown(w, w.under),
+        joinAgain: async (w) => {
+          const { remergeHazards } = await import('./lib/hazardMerge');
+          await w.t.run(async (ctx) => {
+            const row = (await ctx.db.query('moderationActions').collect()).find(
+              (each) => each.action === 'unmerge_hazards',
+            );
+            if (row) await remergeHazards(ctx as never, row, { actorId: w.mod.id, reason: 'One.' });
+          });
+        },
+      } satisfies Record<string, (w: Awaited<ReturnType<typeof folded>>) => Promise<unknown>>;
+      const names = Object.keys(acts) as (keyof typeof acts)[];
+      await fc.assert(
+        fc.asyncProperty(
+          fc.constantFrom('first' as const, 'second' as const),
+          fc.array(
+            fc.tuple(fc.integer({ min: -90, max: 1290 }), fc.integer({ min: -30, max: 30 })),
+            {
+              minLength: 1,
+              maxLength: 4,
+            },
+          ),
+          fc.shuffledSubarray(names, { minLength: 1 }),
+          async (older, places, order) => {
+            vi.setSystemTime(NOW);
+            const w = await folded(older);
+            for (const [east, north] of places) {
+              const id = await w.draw(w.author, at(east, w.ridge, north));
+              expect((await w.row(id)).crossesHazardId).toBeDefined();
+            }
+            for (const name of order) {
+              await acts[name](w).catch((error: unknown) => {
+                if (!(error instanceof ConvexError)) throw error;
+              });
+              const listed = await w.other.as.query(api.hazards.listForBody, {
+                waterBodyId: w.lake,
+              });
+              const drawings = listed
+                .filter((h) => h.type === 'pressure_ridge')
+                .flatMap((h) =>
+                  [h, ...(h.foldedDrawings ?? [])].map(({ geometryKind, geometry }) => ({
+                    id: h._id,
+                    type: h.type,
+                    shape: { geometryKind, geometry } as CrossableHazard['shape'],
+                  })),
+                );
+              for (const crossing of listed.filter((h) => h.type === 'ridge_crossing')) {
+                const [lng, lat] = (
+                  crossing.geometry as unknown as { coordinates: [number, number] }
+                ).coordinates;
+                expect(crossingOnto({ lat, lng }, drawings)).not.toBeNull();
+                expect(listed.map((h) => h._id)).toContain(crossing.crossesHazardId);
+              }
+            }
+          },
+        ),
+        { numRuns: 25 },
+      );
+    }, 60_000);
   });
 
   const gone: [string, Partial<Doc<'hazards'>>][] = [

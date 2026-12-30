@@ -11,22 +11,26 @@ export type Crossing = Pick<
   'crossesHazardId' | 'waterBodyId' | 'firstReportedAt' | 'type'
 >;
 
-/** Is this ridge on the map a crossing would be drawn on: the same lake's, the same winter's? */
-export function holds(ridge: Doc<'hazards'> | null | undefined, crossing: Crossing): boolean {
+/** Is this pin up on the map a crossing would be drawn on (the same lake's, the same winter's), folded in or not? */
+export function stands(pin: Doc<'hazards'>, crossing: Crossing): boolean {
   return (
-    ridge != null &&
-    ridge.mergedIntoHazardId === undefined &&
-    ridge.moderationStatus === 'visible' &&
-    ridge.status === 'active' &&
-    ridge.waterBodyId === crossing.waterBodyId &&
-    isInSeason(ridge.firstReportedAt, seasonOf(crossing.firstReportedAt))
+    pin.moderationStatus === 'visible' &&
+    pin.status === 'active' &&
+    pin.waterBodyId === crossing.waterBodyId &&
+    isInSeason(pin.firstReportedAt, seasonOf(crossing.firstReportedAt))
   );
+}
+
+/** Is this ridge on the map a crossing would be drawn on, as a pin of its own? */
+export function holds(ridge: Doc<'hazards'> | null | undefined, crossing: Crossing): boolean {
+  return ridge != null && ridge.mergedIntoHazardId === undefined && stands(ridge, crossing);
 }
 
 /**
  * Of a lake's hazards already read, the ridge each crossing is on: the one it was marked on, or the one that's
  * been folded into since. `null` where it isn't up among them. A ridge that isn't in `rows` isn't drawn beside
- * its crossing, so it counts as gone.
+ * its crossing, so it counts as gone, and so does one that was itself taken down after it was folded in
+ * (`ridgeUnder` in `lib/crossingTies` is the same walk, over rows not read yet).
  */
 export function ridgeAmong(
   rows: readonly Doc<'hazards'>[],
@@ -36,13 +40,29 @@ export function ridgeAmong(
     let ridge = hazard.crossesHazardId === undefined ? undefined : byId.get(hazard.crossesHazardId);
     for (
       let hops = 0;
-      ridge?.mergedIntoHazardId !== undefined && hops < MERGE_CHAIN_MAX_HOPS;
+      ridge?.mergedIntoHazardId !== undefined &&
+      stands(ridge, hazard) &&
+      hops < MERGE_CHAIN_MAX_HOPS;
       hops++
     ) {
       ridge = byId.get(ridge.mergedIntoHazardId);
     }
     return ridge !== undefined && holds(ridge, hazard) ? ridge : null;
   };
+}
+
+/** Of a lake's hazards already read, the pins folded into each: what it's drawn as, besides its own drawing. */
+export function foldedAmong(
+  rows: readonly Doc<'hazards'>[],
+): (hazard: Doc<'hazards'>) => readonly Doc<'hazards'>[] {
+  const folded = new Map<string, Doc<'hazards'>[]>();
+  for (const row of rows) {
+    if (row.mergedIntoHazardId === undefined) continue;
+    const into = folded.get(row.mergedIntoHazardId);
+    if (into) into.push(row);
+    else folded.set(row.mergedIntoHazardId, [row]);
+  }
+  return (hazard) => folded.get(hazard._id) ?? [];
 }
 
 /** Which of a lake's hazards are crossings with no ridge up among them. */

@@ -25,6 +25,7 @@ import {
   clusterConsensus,
   clusterDuplicates,
   confirmThresholdFor,
+  crossedName,
   type deriveHazardFreshness,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
@@ -79,7 +80,7 @@ import {
 } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
-import { ridgeAmong } from './lib/crossingShown';
+import { foldedAmong, ridgeAmong } from './lib/crossingShown';
 import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
@@ -530,6 +531,11 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
    */
   ridgeGone?: true;
   /**
+   * On a ridge others were folded into, what each of them drew: with its own drawing, all that a crossing
+   * can be on. The lists only.
+   */
+  foldedDrawings?: ReturnType<typeof drawnShapeOf>[];
+  /**
    * The reporter's display name, for the drawer's "reported by <name>" line. Only the single-hazard
    * `get` resolves it (an extra profile read per hazard — not worth paying on the map's `listForBody`,
    * which never shows a name), so it's absent on the list path and **withheld when the author is
@@ -869,19 +875,25 @@ async function renderInScope(
   const visibleIds = new Set(rendered.map((h) => h._id as string));
   const marks = await shownPinMarks(ctx, season);
   // A hidden or removed photo is no skater's to learn of, its id included (B01-5e).
+  const folded = foldedAmong(season);
+  const foldedDrawings = (h: Doc<'hazards'>) => {
+    const pins = crossedName(h.type) === null ? [] : folded(h);
+    return pins.length === 0 ? {} : { foldedDrawings: pins.map(drawnShapeOf) };
+  };
   const shown = new Map<string, Id<'photos'>[]>();
   for (const h of rendered) shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
   return (
     rendered
-      .map((h) =>
-        toView(
+      .map((h) => ({
+        ...toView(
           { ...h, photoIds: shown.get(h._id) ?? [] },
           now,
           pooled.get(h._id),
           visibleIds,
           marks.get(h._id),
         ),
-      )
+        ...foldedDrawings(h),
+      }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
       // never disappears, because assuming a danger is still there is the recoverable mistake. A
       // suggested crossing is the opposite: "reported crossable" with nobody having looked in three
