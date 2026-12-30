@@ -58,12 +58,13 @@ import {
   sightingsOf,
   toLocatedChip,
 } from './reportFields';
-import { formatThicknessReading, humanizeEnum } from './reportView';
+import { humanizeEnum } from './reportView';
 import {
   audienceChoices,
   audienceFor,
   type ThinIce,
   type ThinIceContext,
+  thicknessReadingLine,
   thinIceOf,
 } from './thinIce';
 import type {
@@ -785,10 +786,11 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
   if (snow?.impediment !== undefined)
     f.snowImpediment.chips = [solid(snow.impediment, snow.impediment)];
   if (snow?.drifts !== undefined) f.snowDrifts.chips = [solid(snow.drifts, snow.drifts)];
-  // The quick row holds one band, so only the first reading that is one takes it.
+  // The quick row holds one band, so only the first reading that is one takes it. It has no place to
+  // show, so an estimate of 3 to 4 at the south end stays the reading it was entered as.
   let banded = false;
   f.thickness.chips = (seed.iceThickness?.readings ?? []).map((reading, i) => {
-    const band = banded ? null : thicknessBandOf(reading);
+    const band = banded || reading.where !== undefined ? null : thicknessBandOf(reading);
     if (band === null) return solid(`reading:${i + 1}`, reading);
     banded = true;
     return solid(thicknessBandKey(band), reading);
@@ -1094,7 +1096,7 @@ export function sectionSummary(
     }
     case 'thickness':
       return selectedValues(state, 'thickness')
-        .map((r) => formatThicknessReading(r))
+        .map((r) => thicknessReadingLine(r))
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'hazards': {

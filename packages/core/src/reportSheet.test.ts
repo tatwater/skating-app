@@ -576,7 +576,7 @@ describe('sections', () => {
         type: 'select',
         field: 'thickness',
         key: 'r1',
-        value: { method: 'measured', valueCm: 10.16 },
+        value: { method: 'measured', minCm: 7.62, maxCm: 10.16, where: { sector: 'S' } },
       },
       { type: 'setScalar', key: 'hazardIds', value: ['h1'] },
       { type: 'answerPassed', hazardId: 'h2', verdict: 'still_there' },
@@ -600,7 +600,7 @@ describe('sections', () => {
     expect(sectionSummary(s, 'snow', TZ)).toBe(
       'Snow: lanes · didnt matter · drifts avoidable · plowed path',
     );
-    expect(sectionSummary(s, 'thickness', TZ)).toBe('4″ (measured)');
+    expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
     expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 confirmed');
     expect(sectionSummary(s, 'access', TZ)).toBe('Put-in chosen · Plank needed');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
@@ -782,6 +782,18 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
     photoIds: ['ph1'],
     hazardIds: ['hz1'],
   };
+
+  it('reopens an estimated range with a place as the reading it is, not as the quick row', () => {
+    const placed = {
+      method: 'estimated' as const,
+      minCm: 7.62,
+      maxCm: 10.16,
+      where: { sector: 'S' as const },
+    };
+    const s = sheetFromReport({ ...stored, iceThickness: { readings: [placed] } }, OPENED);
+    expect(s.fields.thickness.chips.map((c) => c.key)).toEqual(['reading:1']);
+    expect(toReportInput(s).iceThickness?.readings).toEqual([placed]);
+  });
 
   it('seeds every value solid and the author’s, keeps duplicate located chips, and round-trips', () => {
     const s = sheetFromReport(stored, OPENED);

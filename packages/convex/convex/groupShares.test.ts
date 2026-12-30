@@ -861,12 +861,12 @@ describe('a report on thin ice (D502)', () => {
     expect(await thinIce()).toBe(true);
   });
 
-  test('with no thin reading, nothing about it', async () => {
+  test('with no thin reading, nothing about it, and the reading still says where it was', async () => {
     const mail = await mailed((bay) => ({
-      readings: [{ method: 'measured', valueCm: 12.7, where: { subAreaId: bay } }],
+      readings: [{ method: 'measured', minCm: 7.62, maxCm: 10.16, where: { subAreaId: bay } }],
     }));
-    expect(mail.text).toContain('5″ (measured)');
-    expect(`${mail.html}${mail.text}`).not.toMatch(/thin ice|1 reading|Loon Cove/i);
+    for (const part of [mail.html, mail.text]) expect(part).toContain('3–4″ (measured), Loon Cove');
+    expect(`${mail.html}${mail.text}`).not.toMatch(/thin ice|1 reading/i);
   });
 });
 
