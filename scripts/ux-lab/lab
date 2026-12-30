@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The lab's one command. `lab help` lists what it does; README.md says how to use it.
+set -euo pipefail
+LAB="$(cd "$(dirname "$0")" && pwd)"
+FROM="$PWD"
+case "${1:-}" in
+  start | accounts | check-accounts | make-gpx)
+    # Only these reach Clerk or Convex, and `start --control`, the lab's own page, reaches neither.
+    if [[ "$1" != start || " $* " != *' --control '* ]]; then
+      # shellcheck source=web-env.sh
+      source "$LAB/web-env.sh"
+      load_web_env || { echo "{\"error\":\"$NO_WEB_ENV\"}"; exit 1; }
+    fi
+    ;;
+esac
+cd "$LAB"
+exec node --import tsx src/cli.ts "$FROM" "${LAB_RUN:-}" "${LAB_ACCOUNT:-}" "$@"

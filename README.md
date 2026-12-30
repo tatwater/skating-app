@@ -181,6 +181,7 @@ scripts/            # hand-run data pipelines, one directory each, with their ow
   imagery/          #   Sentinel granule cutter on Fly.io → masked PMTiles on R2
   seed-destinations/#   curated shortlist → display boosts
   run-log/          #   the shared ETL run-history writer behind Machinery's Corpus and Enrichment pages
+  ux-lab/           #   not a pipeline: usability testing by agents in headless browsers, and how to run it
 plans/              # the design record: vision, decisions, data model, roadmap, phases/, features/, backlog/, research/
 docs/               # how the important systems work, and why
 ```

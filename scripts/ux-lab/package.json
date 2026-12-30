@@ -1,0 +1,25 @@
+{
+  "name": "@skating/ux-lab",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "A lab for test users in headless browsers: serves the web app against dev, signs a lab account in, and takes one user-level step at a time from the shell. Not built or deployed.",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@skating/core": "workspace:*",
+    "convex": "^1.50.0",
+    "maplibre-gl": "^6.22.0",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "exifr": "^7.1.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The lab's control page</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/maplibre/maplibre-gl.css" />
+    <style>
+      body { margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+      #frame { position: relative; height: 420px; }
+      #map { height: 100%; }
+      .pin { width: 34px; height: 34px; padding: 0; border: 2px solid #fff; color: #fff; }
+      #inside { background: #0a7d38; }
+      #beside { position: absolute; left: 250px; top: 250px; background: #b3132b; }
+      #panel { min-height: 900px; padding: 8px 12px; background: #eee; }
+      #zone { display: grid; place-items: center; height: 90px; border: 2px dashed #555; }
+      #zone.over { background: #cfe8ff; }
+      output { display: block; min-height: 1.4em; }
+    </style>
+  </head>
+  <body>
+    <div id="frame">
+      <div id="map"></div>
+      <!-- Drawn over the map but not inside it: what lands here never reaches the map's own listeners. -->
+      <button type="button" class="pin" id="beside">beside</button>
+    </div>
+    <div id="panel">
+      <output id="zoom"></output>
+      <output id="page"></output>
+      <div id="zone">Drop a file here</div>
+      <output id="dropped">Nothing dropped</output>
+    </div>
+    <script type="module">
+      import * as maplibregl from '/maplibre/maplibre-gl.mjs';
+
+      const line = (coordinates) => ({
+        type: 'Feature',
+        properties: {},
+        geometry: { type: 'LineString', coordinates },
+      });
+      const grid = [];
+      for (let i = -20; i <= 20; i++) {
+        grid.push(line([[-72 + i, 24], [-72 + i, 64]]), line([[-92, 44 + i], [-52, 44 + i]]));
+      }
+      const map = new maplibregl.Map({
+        container: 'map',
+        center: [-72, 44],
+        zoom: 6,
+        attributionControl: false,
+        style: {
+          version: 8,
+          sources: {
+            grid: { type: 'geojson', data: { type: 'FeatureCollection', features: grid } },
+          },
+          layers: [
+            { id: 'ground', type: 'background', paint: { 'background-color': '#dfeaf2' } },
+            { id: 'grid', type: 'line', source: 'grid', paint: { 'line-color': '#567' } },
+          ],
+        },
+      });
+      const inside = document.createElement('button');
+      inside.type = 'button';
+      inside.className = 'pin';
+      inside.id = 'inside';
+      inside.textContent = 'inside';
+      new maplibregl.Marker({ element: inside }).setLngLat([-73.5, 45]).addTo(map);
+      const tell = () => {
+        const { lng, lat } = map.getCenter();
+        zoom.value = `Map zoom ${map.getZoom().toFixed(2)}, middle ${lat.toFixed(2)}, ${lng.toFixed(2)}`;
+        page.value = `Page magnified ${window.visualViewport.scale.toFixed(2)}`;
+      };
+      const zoom = document.getElementById('zoom');
+      const page = document.getElementById('page');
+      map.on('move', tell);
+      window.visualViewport.addEventListener('resize', tell);
+      tell();
+      const zone = document.getElementById('zone');
+      zone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        zone.className = 'over';
+      });
+      zone.addEventListener('dragleave', () => {
+        zone.className = '';
+      });
+      zone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        zone.className = '';
+        const files = [...e.dataTransfer.files];
+        const read = await Promise.all(files.map(async (f) => (await f.arrayBuffer()).byteLength));
+        document.getElementById('dropped').value = files
+          .map((f, i) => `${f.name}, ${f.size} bytes, ${read[i]} read`)
+          .join('; ');
+      });
+    </script>
+  </body>
+</html>
