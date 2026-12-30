@@ -7,13 +7,9 @@
 import {
   type ChipTier,
   carryThicknessBoxes,
-  cmToInches,
-  inchesToCm,
   promiseIn,
   promiseNudge,
   type ReportSheetState,
-  readThicknessEntry,
-  roundTo,
   type SheetAction,
   SUITABILITIES,
   type Suitability,
@@ -23,6 +19,7 @@ import {
   sheetAudienceReason,
   sheetAudienceSet,
   type ThicknessBand,
+  type ThicknessFigure,
   type ThicknessMethod,
   type ThicknessReadingInput,
   type ThinIceCompany,
@@ -31,10 +28,14 @@ import {
   type ThinIceReach,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxesIn,
   thicknessBoxText,
+  thicknessEndTexts,
+  thicknessInBoxes,
   thicknessTyped,
   thinFigureIn,
   thinFigureNudge,
+  type Units,
 } from '@skating/core';
 
 // ── Who is it for? ────────────────────────────────────────────────────────────────────────────────
@@ -59,8 +60,8 @@ export function audienceHeld(sheet: ReportSheetState): boolean {
  * Why a choice in the row is struck through, or `null`. After an accident only *Beginner-friendly* is
  * (D503); thin ice holds it tighter, so its reason is the one given when both are true.
  */
-export function audienceReason(sheet: ReportSheetState): string | null {
-  return sheetAudienceReason(sheet);
+export function audienceReason(sheet: ReportSheetState, units: Units): string | null {
+  return sheetAudienceReason(sheet, units);
 }
 
 /** Did the readings move the author off an audience they had picked? Said where the reading is. */
@@ -121,6 +122,8 @@ export interface ReadingDraft {
   max: string;
   pokes: string;
   held?: boolean | undefined;
+  /** What the boxes ask for. */
+  units: Units;
 }
 
 export function readingModeOf(r: ThicknessReadingInput): ReadingMode {
@@ -130,19 +133,20 @@ export function readingModeOf(r: ThicknessReadingInput): ReadingMode {
   return r.supportable !== undefined ? 'spot' : 'single';
 }
 
-const inches = (cm: number | undefined) =>
-  cm === undefined ? '' : String(roundTo(cmToInches(cm), 2));
-
-export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)): ReadingDraft {
+export function readingDraftOf(
+  r: ThicknessReadingInput,
+  units: Units,
+  mode = readingModeOf(r),
+): ReadingDraft {
   return {
     mode,
     method: r.method,
     // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
-    value: mode === 'range' ? '' : thicknessBoxText(r),
-    min: inches(r.minCm),
-    max: inches(r.maxCm),
+    value: mode === 'range' ? '' : thicknessBoxText(r, units),
+    ...thicknessEndTexts(r, units),
     pokes: r.pokeCount === undefined ? '' : String(r.pokeCount),
     held: r.supportable,
+    units,
   };
 }
 
@@ -152,7 +156,8 @@ export const draftGuess = (value: string): Partial<ReadingDraft> => ({ value, me
 /** Another way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
 export function draftInMode(draft: ReadingDraft, mode: ReadingMode): ReadingDraft {
   if (draft.mode === 'spot') return { ...draft, mode };
-  return { ...draft, ...carryThicknessBoxes(draft, draft.mode === 'range' ? 'two' : 'one'), mode };
+  const boxes = carryThicknessBoxes(draft, draft.mode === 'range' ? 'two' : 'one', draft.units);
+  return { ...draft, ...boxes, mode };
 }
 
 /**
@@ -171,30 +176,24 @@ export function forgetUnread(id: string): void {
   unreadDrafts.delete(id);
 }
 /** The draft its editor opens on: the text it was left with, or the reading's own. */
-export function openDraft(id: string, r: ThicknessReadingInput, mode?: ReadingMode): ReadingDraft {
-  return unreadDrafts.get(id) ?? readingDraftOf(r, mode);
+export function openDraft(
+  id: string,
+  r: ThicknessReadingInput,
+  units: Units,
+  mode?: ReadingMode,
+): ReadingDraft {
+  const left = unreadDrafts.get(id);
+  return left
+    ? { ...thicknessBoxesIn(left, left.units, units), units }
+    : readingDraftOf(r, units, mode);
 }
 
 const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
-/** What the one box says: a number, or a range or a floor (`3-4`, `4+`). */
-function figureOf(typed: string): Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'> {
-  const entry = readThicknessEntry(typed);
-  if (entry.kind === 'read') return { valueCm: entry.cm };
-  if (entry.kind !== 'range') return {};
-  return { minCm: entry.min.cm, ...(entry.max ? { maxCm: entry.max.cm } : {}) };
-}
-
-/** One end of a range, a number of its own. */
-function endOf(typed: string): number | undefined {
-  const entry = readThicknessEntry(typed);
-  return entry.kind === 'read' ? entry.cm : undefined;
-}
-
 /** Is there text in one of the boxes on screen that isn't a thickness? */
-export function draftUnread({ mode, value, min, max }: ReadingDraft): boolean {
-  if (mode === 'range') return [min, max].some((v) => thicknessTyped(v, false).unread);
-  return mode !== 'spot' && thicknessTyped(value, true).unread;
+export function draftUnread({ mode, value, min, max, units }: ReadingDraft): boolean {
+  if (mode === 'range') return [min, max].some((v) => thicknessTyped(v, false, units).unread);
+  return mode !== 'spot' && thicknessTyped(value, true, units).unread;
 }
 
 /**
@@ -221,7 +220,8 @@ export function saysSomething(r: ThicknessReadingInput): boolean {
 }
 
 /**
- * The reading on screen, whole. `kept` is what the stored one carries that these fields don't edit.
+ * The reading on screen, whole. `kept` is the stored one: what it carries that these fields don't edit,
+ * and its own figure behind a box still holding it.
  *
  * With no figure and no count, *held* or *didn't hold* stands alone, and that is an `estimated`
  * reading whatever the method chip says (D502): a *measured* one with no number is refused at *Post*.
@@ -231,24 +231,16 @@ export function saysSomething(r: ThicknessReadingInput): boolean {
  */
 export function readingFromDraft(
   draft: ReadingDraft,
-  kept: Pick<ThicknessReadingInput, 'where' | 'coord' | 'note'> = {},
+  kept: Partial<ThicknessReadingInput> = {},
 ): ThicknessReadingInput {
   const { mode, held } = draft;
   const unread = draftUnread(draft);
-  const lo = endOf(draft.min);
-  const hi = endOf(draft.max);
   const count = num(draft.pokes);
   const figure =
     mode === 'spot' || unread
       ? {}
       : {
-          ...(mode !== 'range'
-            ? figureOf(draft.value)
-            : {
-                // *At most* alone is a range from zero: a top with no floor is refused as no range.
-                ...((lo ?? hi) !== undefined ? { minCm: lo ?? 0 } : {}),
-                ...(hi !== undefined ? { maxCm: hi } : {}),
-              }),
+          ...thicknessInBoxes(mode, draft, draft.units, kept),
           ...(mode === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
         };
   const heldAlone = Object.keys(figure).length === 0 && held !== undefined;
@@ -340,7 +332,7 @@ export function tapGear(
 export type NoteNudgeKind = 'promise' | 'figure';
 export type NoteNudge =
   | { kind: 'promise'; message: string }
-  | { kind: 'figure'; message: string; inches: number };
+  | { kind: 'figure'; message: string; figure: ThicknessFigure };
 
 /**
  * What to say by some writing: a phrase that reads as a promise, and a thin figure no reading
@@ -353,12 +345,12 @@ export function noteNudges(args: {
   dismissed: (kind: NoteNudgeKind) => boolean;
 }): NoteNudge[] {
   const nudges: NoteNudge[] = [];
-  const inchesSaid =
+  const figure =
     args.figureFor !== null && selectedValues(args.figureFor, 'thickness').length === 0
       ? thinFigureIn(args.text)
       : null;
-  if (inchesSaid !== null && !args.dismissed('figure'))
-    nudges.push({ kind: 'figure', message: thinFigureNudge(inchesSaid), inches: inchesSaid });
+  if (figure !== null && !args.dismissed('figure'))
+    nudges.push({ kind: 'figure', message: thinFigureNudge(figure), figure });
   const promise = promiseIn(args.text);
   if (promise !== null && !args.dismissed('promise'))
     nudges.push({ kind: 'promise', message: promiseNudge(promise) });
@@ -369,11 +361,11 @@ export function noteNudges(args: {
  * The figure from the notes as a reading: an estimate, since nobody said how it was taken. Its own
  * key, so it can't land on one the author has open.
  */
-export function addNotedFigure(inchesSaid: number): SheetAction {
+export function addNotedFigure(figure: ThicknessFigure): SheetAction {
   return {
     type: 'select',
     field: 'thickness',
     key: 'reading:noted',
-    value: { method: 'estimated', valueCm: inchesToCm(inchesSaid) },
+    value: { method: 'estimated', ...figure },
   };
 }

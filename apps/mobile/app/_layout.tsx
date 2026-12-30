@@ -1,7 +1,7 @@
 import { useAuth } from '@clerk/expo';
 import * as Sentry from '@sentry/react-native';
 import { api } from '@skating/convex/api';
-import { resolveEntryRoute } from '@skating/core';
+import { resolveEntryRoute, unitsOf } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { Stack } from 'expo-router';
 import { ShareIntentProvider } from 'expo-share-intent';
@@ -20,6 +20,7 @@ import {
 } from '../src/lib/entryGate';
 import { retryPendingRelease } from '../src/lib/pushRegistration';
 import { initSentry } from '../src/lib/sentry';
+import { keepUnits } from '../src/lib/unitsStore';
 import { Providers } from '../src/providers/Providers';
 
 // Crash reporting must init before anything renders (D29).
@@ -66,6 +67,12 @@ function RootNavigator() {
   useEffect(() => {
     retryPendingRelease({ release: releaseToken });
   }, [releaseToken]);
+
+  // The phone's copy of their units follows the profile, on whichever screen it arrives (D558).
+  const units = profile ? unitsOf(profile) : undefined;
+  useEffect(() => {
+    if (units !== undefined) keepUnits(units);
+  }, [units]);
 
   // Whoever signs in next starts with no hold and no "new account" memory.
   const ended = sessionEnded(isLoaded, isSignedIn);
