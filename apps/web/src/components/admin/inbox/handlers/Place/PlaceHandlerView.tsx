@@ -130,7 +130,12 @@ function Asker({ ask }: { ask: NonNullable<ReturnType<typeof primaryAsk>> }) {
   return p === null || name === null ? (
     <span className="text-fg3">{W.formerSkater}</span>
   ) : (
-    <PersonLockup size="md" name={name} {...(p.username !== '' ? { handle: p.username } : {})} />
+    <PersonLockup
+      size="md"
+      name={name}
+      src={p.profileImageUrl}
+      {...(p.username !== '' ? { handle: p.username } : {})}
+    />
   );
 }
 

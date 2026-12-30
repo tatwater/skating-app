@@ -17,6 +17,8 @@
       #zone { display: grid; place-items: center; height: 90px; border: 2px dashed #555; }
       #zone.over { background: #cfe8ff; }
       output { display: block; min-height: 1.4em; }
+      #ways { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+      #ways > * { box-sizing: border-box; height: 28px; width: 100%; font: inherit; }
     </style>
   </head>
   <body>
@@ -30,6 +32,21 @@
       <output id="page"></output>
       <div id="zone">Drop a file here</div>
       <output id="dropped">Nothing dropped</output>
+      <div id="ways">
+        <button type="button" id="taps">Taps: none</button>
+        <a id="tab" href="/tab" target="_blank">The app's tab</a>
+        <button type="button" id="where">Where am I?</button>
+        <input id="note" aria-label="A note" placeholder="A note" />
+        <!-- Each a way out of the app, all to a stand-in for somebody else's page. -->
+        <a id="new" data-out href="/outside" target="_blank">Outside, new tab</a>
+        <a id="here" data-out href="/outside">Outside, here</a>
+        <a id="away" href="/away">Outside, sent on</a>
+        <button type="button" id="popup">Outside, popup</button>
+        <button type="button" id="late">Outside, blank first</button>
+        <a id="google" href="https://accounts.google.com/" target="_blank">Google</a>
+        <a id="mail" href="mailto:nobody@example.com">Email</a>
+        <button type="button" id="frame-it">Outside, a frame</button>
+      </div>
     </div>
     <script type="module">
       import * as maplibregl from '/maplibre/maplibre-gl.mjs';
@@ -75,6 +92,47 @@
       map.on('move', tell);
       window.visualViewport.addEventListener('resize', tell);
       tell();
+      // The same server by its other name: another origin.
+      const outside = `http://localhost:${location.port}/outside`;
+      for (const a of document.querySelectorAll('[data-out]')) a.href = outside;
+      const on = (id, press) => document.getElementById(id).addEventListener('click', press);
+      on('popup', () => window.open(outside, 'out', 'popup,width=500,height=500'));
+      // As the app opens Google Photos: blank at once, and on its way when the server has answered.
+      on('late', () => {
+        const win = window.open('about:blank', 'late', 'popup,width=500,height=500');
+        setTimeout(() => {
+          if (win) win.location.href = outside;
+        }, 600);
+      });
+      on('frame-it', () => {
+        const frame = document.createElement('iframe');
+        frame.src = outside;
+        document.getElementById('panel').append(frame);
+      });
+      const note = document.getElementById('note');
+      note.addEventListener('input', () => note.setAttribute('aria-label', note.value));
+      const told = (e) => {
+        document.getElementById('where').textContent = e;
+      };
+      on('where', () =>
+        navigator.geolocation.getCurrentPosition(
+          (p) => told(`${p.coords.latitude}, ${p.coords.longitude}`),
+          (e) => told(`Refused: ${e.message}`),
+        ),
+      );
+      // By the page's own clock, what `doubletap` says of itself.
+      const taps = document.getElementById('taps');
+      let before = 0;
+      let doubles = 0;
+      const count = () => `, ${doubles} double`;
+      taps.addEventListener('pointerdown', (e) => {
+        taps.textContent = `${Math.round(e.timeStamp - before)} ms after the last${count()}`;
+        before = e.timeStamp;
+      });
+      taps.addEventListener('dblclick', () => {
+        doubles += 1;
+        taps.textContent = taps.textContent.replace(/, .*/, count());
+      });
       const zone = document.getElementById('zone');
       zone.addEventListener('dragover', (e) => {
         e.preventDefault();

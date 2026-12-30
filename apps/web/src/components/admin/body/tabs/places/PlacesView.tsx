@@ -445,6 +445,7 @@ function AskerLine({ asker }: { asker: Asker }) {
   return (
     <PersonLockup
       name={asker.name}
+      src={asker.src}
       handle={asker.handle}
       {...(asker.href !== undefined ? { href: asker.href } : {})}
     />

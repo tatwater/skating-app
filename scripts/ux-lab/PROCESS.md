@@ -98,10 +98,11 @@ once. `known.md` only at write-up, and then a section "Known items I did not hit
 that a fix was made: a primed tester stops being evidence.
 
 **Verifier:** the claims as numbered statements, each with its edges. Where to post, and to begin every
-free text with `TEST`. Only take back what you posted; only answer on hazards by test accounts. Verdict
-per claim from a fixed list (`fixed`, `partly`, `still there`, `not tested`), with the steps and shots
-for every case tried. A separate list of new problems, each marked "likely caused by the fix" or not.
-What was not tested and why.
+free text with `TEST`. The most it may post, as a hard cap: at the cap it stops and reports. A lake, or a
+corner of one, that no other run uses. For each claim, the ruling it rests on. Only take back what you
+posted; only answer on hazards by test accounts. Verdict per claim from a fixed list (`fixed`, `partly`,
+`still there`, `not tested`), with the steps and shots for every case tried. A separate list of new
+problems, each marked "likely caused by the fix" or not. What was not tested and why.
 
 **Builder:** read `CLAUDE.md` first. The base commit and the branch name. The founder's ruling in his
 own words, then what to build. The standing rules (safety invariant, refusals as toasts, relaxed copy,
@@ -140,7 +141,7 @@ not what a person on a phone would feel, and timings are never quoted as waits.
 - A hazard is public the moment it is posted. A wrong one is taken back at once and reported.
 - Never display an env file or a variable's value. The lab loads what it needs itself.
 - Testers do not use outside sign-ins ("From Google Photos"), support messages, flags, bounties, group
-  sharing or place naming.
+  sharing or place naming. The lab itself refuses the first; the rest is still the brief's to say.
 
 ## What went wrong, and the rule that came from it
 
@@ -153,6 +154,13 @@ not what a person on a phone would feel, and timings are never quoted as waits.
 | Cards were launched before the time their story ends | Run a card after its story's end time, or tell the tester how to read it |
 | A double-tap bug made a verifier publish two unlabeled hazards | Verifiers cancel instead of posting where they can, and take back at once |
 | A blind tap opened an outside sign-in page and text was typed into it | Outside sign-ins are named in the limits; leave at once, type nothing |
+| It happened again in the next session, though every brief forbade it | The lab enforces it: the browser never leaves the app, and the step that tried is refused (`README.md`, *It stays in the app*) |
+| Taps chained in one command went blind; one hit Discard | Look before every tap that could post, discard or leave |
+| Two steps about 3 s apart missed the app's 3 s window for a second press, and nobody could say how far apart a `doubletap`'s presses were | Use `doubletap` for a confirm; it says its interval, and `--gap` sets it |
+| A verifier made 11 hazards against an aim of 6 | The brief gives a hard cap, not an aim; at the cap the verifier stops and reports |
+| A verifier reported as severity 1 something that was the founder's own earlier ruling | The lead checks each "still broken" against the decisions before passing it on, and a claim cites the ruling and its edge |
+| Three verifiers shared one lake, and each other's marks changed the counts | Each verifier gets its own lake, or its own corner of one |
+| Clicks landed 40 px off after a wheel turn, and it read as the app's fault | It was the lab's browser bouncing the page; fixed. Try an odd gesture on the control page before reporting it |
 | Fixes passed every test and 4 of 13 were only partly right in the browser | Every merged PR gets a fix check before its issues are called fixed |
 | A size estimate of "about 300 lines" became 98 files | Don't estimate size before a builder has read the code; report the real number |
 | A status note said a PR was waiting when it had merged | Read the PR's state before reporting on it; run `gh pr checks` yourself |
@@ -185,5 +193,11 @@ three hours.
   numbers side by side in the register.
 - **Feed and reading.** Everything so far tests writing. The posts left on dev are there to test
   reading next: the Latest list, a lake's page, a report's own page.
+- **Put the new rules in the briefs.** Outside sign-ins are now the lab's to stop. Still the lead's: a hard
+  cap on what a verifier posts, a lake or a corner of its own for each, the ruling and its edge beside each
+  claim, and every "still broken" read against the decisions before the founder hears it. A confirm that
+  waits 3 s is tried with `doubletap`, never with two steps.
+- **Run the lab's browser tests in CI.** `test:browser` proves the fence and the hands, but only on a machine
+  with the full Chromium.
 - **Separate the register's code from its findings.** The merge step (`.runs/register-build/`) mixes the
   two, so it can't be committed and the next session can't reuse it as it is.

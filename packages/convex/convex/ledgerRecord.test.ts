@@ -683,6 +683,11 @@ describe('rates and limits', () => {
       [null, true],
     ]);
     expect(view.prices[0]?.setBy.name).toBe('holder name');
+    // With their photo.
+    await t.run((ctx) => ctx.db.patch(holder.id, { profileImageUrl: 'https://img.test/holder' }));
+    expect((await admin.as.query(api.ledger.rates, {})).prices[0]?.setBy.profileImageUrl).toBe(
+      'https://img.test/holder',
+    );
   });
 
   test('a limit carries its own period, and a free tier draws it only where typed', async () => {

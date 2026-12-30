@@ -210,6 +210,7 @@ export type PinRow = {
   winter: string;
   reported: string;
   by: string;
+  bySrc?: string | undefined;
   confirms: string;
   representative: boolean;
 };
@@ -221,6 +222,7 @@ export function pinRows(item: RecurrenceItem, timeZone?: string): PinRow[] {
     winter: winterWords(m.season),
     reported: dayMonth(m.reportedAt, timeZone),
     by: m.by?.displayName ?? W.someoneGone,
+    bySrc: m.by?.profileImageUrl,
     confirms: m.confirms.toLocaleString('en-US'),
     representative: m.representative,
   }));

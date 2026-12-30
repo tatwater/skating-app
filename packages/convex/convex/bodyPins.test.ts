@@ -190,6 +190,11 @@ describe('a body’s pins', () => {
         pinnedBy: { userId: sarah.id, username: expect.any(String), displayName: 'Sarah Lin' },
       },
     ]);
+    // Who pinned it comes with their photo.
+    await t.run((ctx) => ctx.db.patch(sarah.id, { profileImageUrl: 'https://img.test/sarah' }));
+    expect(
+      (await sarah.as.query(api.bodyPins.pins, { waterBodyId: id })).pins[0]?.pinnedBy,
+    ).toMatchObject({ profileImageUrl: 'https://img.test/sarah' });
     expect(read.pins[0]?.pinnedAt).toBeGreaterThanOrEqual(NOW);
     expect(read.states).toContain('NY');
     // The history line's names: what went in, as the facts named it at the write.

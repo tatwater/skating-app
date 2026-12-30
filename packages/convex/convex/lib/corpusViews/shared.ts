@@ -9,9 +9,10 @@
 import { SQM_PER_ACRE } from '@skating/core';
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { QueryCtx } from '../../_generated/server';
+import { photoOf } from '../authorView';
 import { geoFactsOf, placesOf, townsWithStateOf } from '../bodyGeo';
 import { openAsksFor } from '../bodyLibrary';
-import type { CorpusDecidedState } from '../corpusTaskViews';
+import type { CorpusDecidedState, CorpusPersonRef } from '../corpusTaskViews';
 
 /** Reports and landmarks an item counts at most; past it, `capped`. */
 export const ATTACHED_CAP = 50;
@@ -80,6 +81,11 @@ export function placeOf(
   return (body.states ?? []).join(', ');
 }
 
+/** A person as a row or item names them; `null` when their profile is gone. */
+export function corpusPersonOf(p: Doc<'profiles'> | null): CorpusPersonRef | null {
+  return p === null ? null : { userId: p._id, displayName: p.displayName, ...photoOf(p) };
+}
+
 /** A decided task's lock facts; `null` for a task no person decided (open or left). */
 export async function decidedOf(
   r: CorpusReader,
@@ -95,7 +101,7 @@ export async function decidedOf(
   const by = await r.profile(task.decidedByUserId);
   return {
     at: task.decidedAt ?? task.refreshedAt,
-    by: by ? { userId: by._id, displayName: by.displayName } : null,
+    by: corpusPersonOf(by),
     decision: task.decision,
     actionId: task.decisionActionId,
     byMe: task.decidedByUserId === r.viewer._id,

@@ -40,7 +40,7 @@ const RESERVED = new Set(['serve', 'gpx', 'photos', 'accounts', 'scenarios']);
 const RUN_COMMANDS = new Set(
   (
     'look tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom type key ' +
-    'files drop dialogs back reload open wait snapshot targets finish'
+    'files drop dialogs back reload open close-tab wait snapshot targets finish'
   ).split(' '),
 );
 /** And what the lab can be told with no run open. */

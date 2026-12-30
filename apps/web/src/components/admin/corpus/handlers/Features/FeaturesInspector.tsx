@@ -102,7 +102,9 @@ function Chain({ links }: { links: readonly ChainLink[] }) {
             >
               {link.head}
             </span>
-            {link.person !== null && <PersonLockup name={link.person} size="sm" />}
+            {link.person !== null && (
+              <PersonLockup name={link.person} src={link.personSrc} size="sm" />
+            )}
             {link.sub !== null && (
               <span className="text-assist leading-list text-fg3">{link.sub}</span>
             )}

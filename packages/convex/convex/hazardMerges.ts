@@ -56,6 +56,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { type PointTown, townAtPoint } from './adminAreas';
 import { requireCapability } from './lib/auth';
+import { photoOf } from './lib/authorView';
 import { drawnFootprintOf } from './lib/hazardMerge';
 import {
   CHARGED_QUERY_BUDGET,
@@ -86,6 +87,7 @@ export type MergePerson = {
   handle: string | null;
   /** Their account is deleted, or its deletion requested: the tombstone's name. */
   deleted: boolean;
+  profileImageUrl?: string;
 };
 
 /** One of the merge's two pins, as it stands now. */
@@ -270,6 +272,7 @@ export function personOf(p: Doc<'profiles'>): MergePerson {
     name: deleted ? DELETED_DISPLAY_NAME : p.displayName,
     handle: deleted || p.username === '' ? null : p.username,
     deleted,
+    ...photoOf(p),
   };
 }
 
