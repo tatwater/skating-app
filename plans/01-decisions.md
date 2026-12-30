@@ -15205,7 +15205,7 @@ one just drawn in the same report, and taking the answer off left that hazard up
 - **A hazard remembers the answer that made it** (`hazards.fromSighting`). When an edit takes that answer off, the
   hazard comes down, if its author could have taken it back by hand (D516). One that another skater has confirmed,
   or that was folded into theirs, stays.
-- **What was drawn in the sheet is listed there**, each with a take-back that asks once.
+- **What was drawn in the sheet is listed there**, each with a take-back.
 
 **Why:** two warnings for one lead make both easier to dismiss, and an author should know what of theirs is public.
 

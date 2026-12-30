@@ -64,10 +64,7 @@ export function TakeBackHazard({
   );
 }
 
-/**
- * The button and its question, Convex-free. The question is the second thought: *Remove hazard* takes one
- * press. It stays up only while it could still be sent.
- */
+/** The button and its question, Convex-free. The question stays up only while it could still be sent. */
 export function TakeBackHazardView({
   inSheet,
   onTakeBack,
@@ -101,6 +98,7 @@ export function TakeBackHazardView({
         <AlertDialogFooter>
           <AlertDialogCancel />
           <AlertDialogAction
+            destructive
             loading={busy}
             onClick={async () => {
               setBusy(true);

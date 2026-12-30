@@ -222,6 +222,12 @@ describe('the hazards it has put on the map', () => {
     mayTakeBack: true,
     ...over,
   });
+  /** Armed on the first press, sent on the second. */
+  const removeIt = async () => {
+    const remove = await screen.findByRole('button', { name: /^Remove hazard/ });
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+  };
   const ownList = (hazards: object[], takenBack: string[] = []) => ({ hazards, takenBack });
   const rows = () =>
     [...document.querySelectorAll('[data-slot="sheet-hazards"] li')].map((li) => li.textContent);
@@ -239,11 +245,11 @@ describe('the hazards it has put on the map', () => {
     expect(screen.getByText('On the map already')).toBeInTheDocument();
   });
 
-  it('takes one back on one press, and the report lets go of it', async () => {
+  it('takes one back, and the report lets go of it', async () => {
     fakes.queries.set('hazards:listOwn', ownList([row('h7'), row('h8', { type: 'thin_ice' })]));
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
     fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove hazard/ }));
+    await removeIt();
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
     expect(fakes.mutations.get('hazardWithdrawal:withdraw')).toHaveBeenCalledWith({
       hazardId: 'h7',
@@ -266,7 +272,7 @@ describe('the hazards it has put on the map', () => {
     );
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7'] });
     fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
-    fireEvent.click(await screen.findByRole('button', { name: /^Remove hazard/ }));
+    await removeIt();
     await waitFor(() =>
       expect(toasts.toast).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Another skater has reported this.' }),

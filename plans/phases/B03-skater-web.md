@@ -1361,9 +1361,8 @@ that it's gone is told they were heard, and that the marker stays until another 
 **The report.**
 - "Still open" about a lead drawn in the same report files no second one, and an answer taken off takes its hazard
   down (D529).
-- The page names its hazards. *Edit* lists them, adds one, and takes one back (D530). Taking one back asks once: it
-  had a second *are you sure* behind the first. One taken back from its own page leaves the draft too, so *Leave
-  without posting?* stopped saying it was on the map.
+- The page names its hazards. *Edit* lists them, adds one, and takes one back (D530). One taken back
+  from its own page leaves the draft too, so *Leave without posting?* stopped saying it was on the map.
 - *Confirm that one* is the report's answer, dated by the report's day and moved with it (D530).
 
 **What the build found.**
