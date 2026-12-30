@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import { type SheetReport, sheetReducer } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useSheet } from '@/lib/sheetStore';
+import { useSignedInArgs } from '@/lib/signedInArgs';
 import { type ReportHazard, reportHazardLine } from '../panels/reportHazards';
 import { TakeBackHazard } from '../panels/TakeBackHazard';
 import { SubLabel } from './SheetPanel';
@@ -24,7 +25,7 @@ export function SheetHazards({
   const drawn = report.sheet.scalars.hazardIds;
   const filed = useQuery(
     api.hazards.listForReport,
-    editing && mode?.kind === 'edit' ? { reportId: mode.reportId } : 'skip',
+    useSignedInArgs(editing && mode?.kind === 'edit' ? { reportId: mode.reportId } : 'skip'),
   );
   const own = useQuery(
     api.hazards.listOwn,

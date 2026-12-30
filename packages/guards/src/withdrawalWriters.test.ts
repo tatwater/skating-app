@@ -41,7 +41,10 @@ const WITHDRAWAL_WRITERS: Record<string, { keeps: string; why: string }> = {
     why: 'a Post’s author delete, and each member',
   },
   'comments.ts:remove': { keeps: 'self', why: 'a comment’s author delete' },
-  'hazardWithdrawal.ts:withdraw': { keeps: 'self', why: 'a hazard its author withdrew' },
+  'hazardWithdrawal.ts:withdrawHazard': {
+    keeps: 'self',
+    why: 'a hazard its author withdrew, or the pin of an answer they took off a report',
+  },
   'accessAlerts.ts:retract': {
     keeps: 'self',
     why: 'an alert retracted (the author’s is a withdrawal; a moderator’s is not)',

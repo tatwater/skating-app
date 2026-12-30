@@ -6,6 +6,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ANALYTICS_ENUMS } from '@/lib/analytics';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
+import { BOARD_NOON } from '@/test/boardNow';
+import { pinBoardClock } from '@/test/pinBoardClock';
 
 import { fakes, resetFakes } from '../testMocks';
 import {
@@ -39,7 +41,7 @@ import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 
 const DAY = 86_400_000;
-const now = Date.now();
+const now = BOARD_NOON;
 const HAZARD = {
   _id: 'h1',
   waterBodyId: 'w1',
@@ -60,6 +62,7 @@ const HAZARD = {
   bbox: { minLat: 43.6, maxLat: 43.7, minLng: -72.4, maxLng: -72.3 },
 };
 
+pinBoardClock();
 beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();

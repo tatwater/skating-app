@@ -15,6 +15,8 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { useChromeStore } from '@/stores/chromeStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
+import { BOARD_NOON } from '@/test/boardNow';
+import { pinBoardClock } from '@/test/pinBoardClock';
 
 import { activeMapHandlers, publishMapInstance } from '../map/useMapSpec';
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -94,6 +96,7 @@ const LAKE = {
 
 const initialDraftStore = useHazardDraftStore.getState();
 
+pinBoardClock();
 beforeEach(() => {
   resetFakes();
   localStorage.clear();
@@ -375,8 +378,8 @@ describe('the nearby nudge (3.8)', () => {
     geometry: { type: 'Point', coordinates: [-72.15, 43.63] },
     radiusMeters: 25,
     bbox: { minLat: 43.6298, maxLat: 43.6302, minLng: -72.1503, maxLng: -72.1497 },
-    firstReportedAt: Date.now() - 2 * 86_400_000,
-    lastConfirmedAt: Date.now() - 2 * 86_400_000,
+    firstReportedAt: BOARD_NOON - 2 * 86_400_000,
+    lastConfirmedAt: BOARD_NOON - 2 * 86_400_000,
   };
 
   async function raise() {
@@ -916,7 +919,7 @@ describe('when it was seen, for one of its own', () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: 'Yesterday' }));
     const { seenAt } = await sent();
-    const yesterday = new Date();
+    const yesterday = new Date(BOARD_NOON);
     yesterday.setDate(yesterday.getDate() - 1);
     yesterday.setHours(8, 0, 0, 0);
     expect(seenAt).toBe(yesterday.getTime());
@@ -925,7 +928,7 @@ describe('when it was seen, for one of its own', () => {
   it('a draft from hours ago goes up as seen then, never as seen now', async () => {
     mount();
     await draw();
-    const startedAt = Date.now() - 30 * HOUR;
+    const startedAt = BOARD_NOON - 30 * HOUR;
     act(() => useHazardDraftStore.getState().updateDraft({ startedAt }));
     expect(screen.getByText(/^You started this /)).toBeInTheDocument();
     expect((await sent()).seenAt).toBe(startedAt);
@@ -945,8 +948,8 @@ describe('when it was seen, for one of its own', () => {
         geometry: { type: 'Point', coordinates: [-72.15, 43.63] },
         radiusMeters: 25,
         bbox: { minLat: 43.6298, maxLat: 43.6302, minLng: -72.1503, maxLng: -72.1497 },
-        firstReportedAt: Date.now() - 48 * HOUR,
-        lastConfirmedAt: Date.now() - 48 * HOUR,
+        firstReportedAt: BOARD_NOON - 48 * HOUR,
+        lastConfirmedAt: BOARD_NOON - 48 * HOUR,
       },
     ]);
     // Any change draws it again with the hazard that's there now.
@@ -956,7 +959,7 @@ describe('when it was seen, for one of its own', () => {
     await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     const observedAt: number = confirm.mock.calls[0]?.[0].observedAt;
     expect(new Date(observedAt).getHours()).toBe(8);
-    expect(observedAt).toBeLessThan(Date.now() - 8 * HOUR);
+    expect(observedAt).toBeLessThan(BOARD_NOON - 8 * HOUR);
   });
 
   it('a time that can’t be is why Post is asleep, and a refusal is a toast', async () => {
@@ -964,14 +967,14 @@ describe('when it was seen, for one of its own', () => {
     await draw();
     const seen = (at: number) =>
       act(() => useHazardDraftStore.getState().updateDraft({ seen: { at, exact: true } }));
-    seen(Date.now() + 3 * HOUR);
+    seen(BOARD_NOON + 3 * HOUR);
     expect(screen.getByText('That time hasn’t come yet. Check when you saw it.')).toBeVisible();
-    seen(Date.now() - 8 * 24 * HOUR);
+    seen(BOARD_NOON - 8 * 24 * HOUR);
     expect(
       screen.getByText('Hazards can be posted up to a week after you saw them.'),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
-    seen(Date.now() - 2 * HOUR);
+    seen(BOARD_NOON - 2 * HOUR);
     toasts.toast.mockClear();
     create.mockRejectedValue(new ConvexError(STALE_SIGHTING_MESSAGE));
     post();
@@ -990,14 +993,14 @@ describe('when it was seen, for one of its own', () => {
     act(() =>
       useHazardDraftStore
         .getState()
-        .updateDraft({ startedAt: Date.now() - 30 * HOUR, seen: { at: 5, exact: true } }),
+        .updateDraft({ startedAt: BOARD_NOON - 30 * HOUR, seen: { at: 5, exact: true } }),
     );
     expect(await sent()).not.toHaveProperty('seenAt');
   });
 });
 
 describe('a hazard drawn while writing up an earlier day', () => {
-  const seenAt = Date.now() - 3 * 86_400_000;
+  const seenAt = BOARD_NOON - 3 * 86_400_000;
 
   it('is sent as seen when the report says, and one of its own as seen now', async () => {
     const create = vi.fn().mockResolvedValue('h_new');
@@ -1046,7 +1049,7 @@ describe('a hazard drawn while writing up an earlier day', () => {
 
 describe('a crossing from an earlier day', () => {
   const crossing = async (daysAgo: number) => {
-    mount({ seenAt: Date.now() - daysAgo * 86_400_000 });
+    mount({ seenAt: BOARD_NOON - daysAgo * 86_400_000 });
     fireEvent.click(await screen.findByRole('button', { name: /^Crossed here|[Cc]rossing/ }));
     capture(43.63, -72.15);
     return screen.getByRole('button', { name: /^Post / });

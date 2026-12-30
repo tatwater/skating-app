@@ -5,6 +5,7 @@ import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import type { HazardDraft } from '@/stores/hazardDraftStore';
+import { BOARD_NOW_NH } from '@/test/boardNow';
 
 import { must } from '../../kit/storyKit';
 import { ActionPane } from '../lake/ActionPane';
@@ -329,9 +330,9 @@ export const HazardWhenSeen: Story = {
       {(_mode, c) => (
         <div className="w-[20.5rem] p-0">
           <WhenSeen
-            answer={{ at: Date.now() - 2 * 86_400_000, exact: true }}
+            answer={{ at: BOARD_NOW_NH - 2 * 86_400_000, exact: true }}
             unanswered={undefined}
-            now={Date.now()}
+            now={BOARD_NOW_NH}
             timeZone="America/New_York"
             container={c}
             onAnswer={fn()}

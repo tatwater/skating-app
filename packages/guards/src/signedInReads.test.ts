@@ -54,6 +54,7 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'reports.ts#listByWaterBody': 'gated',
   'reports.ts#listCardsByWaterBody': 'gated',
   'reports.ts#get': 'gated',
+  'hazards.ts#listForReport': 'gated',
   'reports.ts#recentCardsForBodies': 'gated',
   'reports.ts#recommended': 'gated',
   'posts.ts#listFeed': 'gated',
@@ -198,6 +199,8 @@ describe('a gated read the clients default draws no claim (B07-2)', () => {
       'Read only once `settled`, which waits for this answer.',
     'apps/web/src/components/skater/panels/BountyPanel.tsx#open':
       'Whether the viewer already asked too: unknown offers the ask, which the server dedups.',
+    'apps/web/src/components/skater/panels/ReportPanel.tsx#hazards':
+      'The hazards it filed are left out until the read answers; no "none" is said, then or after.',
     'apps/web/src/components/skater/panels/ReportPanel.tsx#photos':
       'The photo strip is left out until the read answers; nothing said.',
     'apps/web/src/components/skater/sheet/useSheetBody.ts#recent':
