@@ -7,6 +7,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { BOARD_NOW_NH } from '@/test/boardNow';
+import { hazardSeenParts } from '../panels/panelTime';
 import {
   areaFact,
   axisLine,
@@ -183,14 +184,14 @@ describe('a hazard row', () => {
   it('says where, when and who confirmed it', () => {
     const row = hazardRowModel({ ...base, subAreaName: 'Mascoma North' }, NOW);
     expect(row.title).toBe('Open water / lead');
-    expect(row.line).toBe('Mascoma North · reported 2 days ago · confirmed by 2 skaters');
+    expect(row.line).toBe('Mascoma North · Reported Thursday · confirmed by 2 skaters');
     expect(row.caveat).toBeNull();
     expect(row.older).toBe(false);
   });
 
   it('one posted on a later day than it was seen says when it was seen', () => {
     expect(hazardRowModel({ ...base, createdAt: NOW }, NOW).line).toBe(
-      'seen 2 days ago · confirmed by 2 skaters',
+      'Seen Thursday, posted today · confirmed by 2 skaters',
     );
   });
 
@@ -209,19 +210,30 @@ describe('a hazard row', () => {
   it('counts who marked it and who confirmed it apart, as the hazard’s page does', () => {
     const pooled = { ...base, confirmCount: 0, clusterReporterCount: 2, clusterConfirmCount: 1 };
     // The other person drew their own: they marked it, and never said they'd seen this one.
-    expect(hazardRowModel(pooled, NOW).line).toBe('reported 2 days ago · marked by 2 skaters');
+    expect(hazardRowModel(pooled, NOW).line).toBe('Reported Thursday · marked by 2 skaters');
     expect(hazardRowModel({ ...pooled, clusterConfirmCount: 5 }, NOW).line).toBe(
-      'reported 2 days ago · marked by 2 skaters · confirmed by 4 skaters',
+      'Reported Thursday · marked by 2 skaters · confirmed by 4 skaters',
     );
-    expect(hazardRowModel({ ...base, confirmCount: 0 }, NOW).line).toBe('reported 2 days ago');
+    expect(hazardRowModel({ ...base, confirmCount: 0 }, NOW).line).toBe('Reported Thursday');
+  });
+
+  it('counts days by the calendar, as its page does: Monday evening isn’t yesterday on Wednesday', () => {
+    const at = new Date(2027, 0, 13, 1, 0).getTime();
+    const seen = new Date(2027, 0, 11, 15, 0).getTime();
+    const h = { ...base, confirmCount: 0, firstReportedAt: seen, createdAt: seen };
+    expect(hazardRowModel({ ...h, lastConfirmedAt: seen }, at).line).toBe('Reported Monday');
+    expect(hazardSeenParts({ ...h, lastConfirmedAt: at }, at)).toEqual({
+      when: 'Reported Monday',
+      again: 'last seen today',
+    });
   });
 
   it('says when it was last seen, once that’s a later day than it was first', () => {
     const again = { ...base, confirmCount: 0, lastConfirmedAt: NOW - 3 * HOUR };
-    expect(hazardRowModel(again, NOW).line).toBe('reported 2 days ago · last seen 3 h ago');
+    expect(hazardRowModel(again, NOW).line).toBe('Reported Thursday · last seen today');
     expect(
       hazardRowModel({ ...base, confirmCount: 0, clusterLastConfirmedAt: NOW - DAY }, NOW).line,
-    ).toBe('reported 2 days ago · last seen yesterday');
+    ).toBe('Reported Thursday · last seen yesterday');
   });
 
   it('reads age as confidence, never as an all-clear (D3)', () => {

@@ -10,7 +10,6 @@ import {
   metersToFeet,
   metersToMiles,
   NO_KNOWN_HAZARDS,
-  relativeWhen,
   roundTo,
   sqMetersToAcres,
   stalenessCaveat,
@@ -19,7 +18,7 @@ import {
   yearIfOld,
 } from '@skating/core';
 
-import { daysBetween, lastSeenDay } from '../panels/panelTime';
+import { hazardSeenParts } from '../panels/panelTime';
 
 /**
  * The lake sidebar's rules, as pure functions (B03 §1.1): what the header's facts say, what an In
@@ -245,7 +244,7 @@ export interface HazardRowInput {
 export interface HazardRowModel {
   id: string;
   title: string;
-  /** "Mascoma North · reported 3 days ago · confirmed by 2 skaters". */
+  /** "Mascoma North · Reported Wednesday · confirmed by 2 skaters". */
   line: string;
   /** How sure the report still is — confidence in the observation, never a state of the ice. */
   confidence: string;
@@ -258,20 +257,9 @@ export interface HazardRowModel {
 }
 
 export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
-  // One written up on a later day was seen then, not reported then.
-  const verb = daysBetween(h.firstReportedAt, h.createdAt) > 0 ? 'seen' : 'reported';
-  // `freshness` is counted from the last sighting, so a row that reads as recent says when that was.
-  const lastSeenAt = h.clusterLastConfirmedAt ?? h.lastConfirmedAt;
-  const again =
-    lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now) === null
-      ? null
-      : `last seen ${relativeWhen(lastSeenAt, now)}`;
-  const line = [
-    h.subAreaName,
-    `${verb} ${relativeWhen(h.firstReportedAt, now)}`,
-    again,
-    evidenceClause([], h),
-  ]
+  // The page's own words for both dates: a count of hours put one a day off its own page after midnight.
+  const { when, again } = hazardSeenParts(h, now);
+  const line = [h.subAreaName, when, again, evidenceClause([], h)]
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
     .join(' · ');
   const tags: string[] = [];

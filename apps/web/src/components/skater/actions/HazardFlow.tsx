@@ -10,7 +10,6 @@ import {
   hazardTypeLabel,
   type LatLng,
   photosLeftOutWords,
-  relativeWhen,
   runtimeTimeZone,
   SERVER_TROUBLE_WORDS,
   seenAtToSend,
@@ -27,6 +26,7 @@ import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
+import { dayInSentence } from '../panels/panelTime';
 import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
@@ -375,7 +375,7 @@ export function HazardFlow({
       apply((d) => ({ ...d, nearbyHazardId: candidate.hazard.id, step: 'confirm' }));
       setNudge({
         text: duplicateNudge(candidate.hazard.type, {
-          reportedAgo: relativeWhen(candidate.hazard.firstReportedAt, Date.now()),
+          reportedAgo: dayInSentence(candidate.hazard.firstReportedAt, Date.now()),
         }),
         onBack: () => {
           setNudge(null);

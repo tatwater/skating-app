@@ -34,7 +34,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayLabel, hazardWhen, lastSeenDay } from './panelTime';
+import { dayLabel, hazardSeenParts } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
@@ -184,21 +184,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const evidence = evidenceClause(confirmerNames, hazard);
   // The reporter's own "still here" is a later sighting and nobody's confirmation, so it says whose.
   const seenBy = (confirmations ?? []).filter((c) => saysStillPresent(c.verdict));
-  const lastSeen = lastSeenDay(
-    {
-      firstReportedAt: hazard.firstReportedAt,
-      lastSeenAt: hazard.clusterLastConfirmedAt ?? hazard.lastConfirmedAt,
-    },
-    now,
-  );
-  const again =
-    lastSeen === null
-      ? null
-      : `last seen ${lastSeen}${
-          evidence === null && seenBy.length > 0 && seenBy.every((c) => c.isAuthor)
-            ? ' by the same skater'
-            : ''
-        }`;
+  const { when, again } = hazardSeenParts(hazard, now);
+  const byTheSame = evidence === null && seenBy.length > 0 && seenBy.every((c) => c.isAuthor);
   const healing = hazard.healingState === 'healing_unsafe';
   const disputed = hazard.healingState === 'disputed';
 
@@ -263,8 +250,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             ...(reporter.deleted ? { deleted: true as const } : {}),
           },
     byline: [
-      `${hazardWhen(hazard, now)}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
-      again,
+      `${when}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
+      again !== null && byTheSame ? `${again} by the same skater` : again,
       evidence ?? 'nobody else has confirmed it yet',
     ]
       .filter((part) => part !== null)
