@@ -111,12 +111,8 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         ))}
         <SheetChip
           label="Didn't check"
-          tier={
-            band === null && precise.length === 0 && sheet.fields.thickness.touched
-              ? 'solid'
-              : undefined
-          }
-          onPress={() => dispatch({ type: 'selectThicknessBand', band: null })}
+          tier={band === null && precise.length === 0 && sheet.didntCheck ? 'solid' : undefined}
+          onPress={() => dispatch({ type: 'selectThicknessBand', band: null, didntCheck: true })}
         />
       </XStack>
       {band !== null || precise.length > 0 ? (

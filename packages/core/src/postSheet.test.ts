@@ -1566,6 +1566,23 @@ describe('what was found getting on, in an edit (D538)', () => {
     });
   });
 
+  it('a reading with no number says which section it’s in', () => {
+    const empty = {
+      type: 'select' as const,
+      field: 'thickness' as const,
+      key: 'reading:1',
+      value: { method: 'measured' },
+    };
+    expect(postRefusals(change(opened(), empty), NOW)).toEqual([
+      {
+        reportId: 'rep-1',
+        gaps: [],
+        section: 'thickness',
+        message: expect.stringMatching(/^One of your thickness readings has no number\./),
+      },
+    ]);
+  });
+
   it('a line past its limit holds the Post and the save, and says where', () => {
     const long = 'x'.repeat(ACCESS_LINE_MAX_CHARS + 1);
     const line = { type: 'setScalar' as const, key: 'accessNote' as const, value: long };

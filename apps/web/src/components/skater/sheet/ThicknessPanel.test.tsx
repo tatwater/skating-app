@@ -21,6 +21,8 @@ import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import {
   ADD_SPOT,
+  FIRST_THIS_ONE,
+  readingGoes,
   readingLabel,
   SPOT_MODE,
   SPOT_PLACE_HINT,
@@ -137,6 +139,11 @@ function renderPanel({
 }
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+/** *Remove*, and the question it asks answered. */
+const remove = (which = 0) => {
+  fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[which] as HTMLElement);
+  click('Remove reading');
+};
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const near = (cm: number | undefined, inches: number) =>
@@ -159,6 +166,63 @@ describe('ThicknessPanel', () => {
     expect(p.chips()).toHaveLength(0);
   });
 
+  it('lights Didn’t check only for somebody who pressed it, and keeps it with the draft', () => {
+    const p = renderPanel();
+    const lit = () =>
+      screen.getByRole('button', { name: "Didn't check" }).getAttribute('aria-pressed') === 'true';
+    const first = THICKNESS_BAND_LABELS[THICKNESS_BANDS[0]];
+    click(first);
+    click(first);
+    // Taking a range off says nothing about whether they checked.
+    expect(lit()).toBe(false);
+    click("Didn't check");
+    expect(lit()).toBe(true);
+    p.reopen();
+    expect(lit()).toBe(true);
+    click(first);
+    click(first);
+    expect(lit()).toBe(false);
+  });
+
+  it('asks before a reading with anything in it goes, names what goes, and lets a blank one go', () => {
+    const p = renderPanel({
+      start: [
+        { method: 'measured', valueCm: inchesToCm(4), supportable: true, where: { sector: 'N' } },
+      ],
+    });
+    click('Remove');
+    const asked = screen.getByRole('alertdialog', { name: 'Remove this reading?' });
+    expect(asked).toHaveTextContent('This goes: 4″, that it held, and where it was.');
+    click('Keep it');
+    expect(p.readings()).toHaveLength(1);
+    remove();
+    expect(p.readings()).toEqual([]);
+    click('+ A measurement');
+    click('Remove');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByLabelText('Thickness in inches')).toBeNull();
+  });
+
+  it('names what goes with a reading, each thing only where there is one', () => {
+    expect(readingGoes({ method: 'measured' }, false)).toBeNull();
+    expect(readingGoes({ method: 'measured' }, true)).toBe('This goes: what you typed.');
+    expect(readingGoes({ method: 'estimated', supportable: false }, true)).toBe(
+      'This goes: what you typed and that it didn’t hold.',
+    );
+    expect(readingGoes({ method: 'measured', valueCm: inchesToCm(4) }, true)).toBe(
+      'This goes: 4″ and the rest of what you typed.',
+    );
+  });
+
+  it('marks a kept reading that has no number, which is where Post goes', () => {
+    renderPanel({ start: [{ method: 'measured', valueCm: 10 }, { method: 'measured' }] });
+    const marked = document.querySelectorAll('[data-no-figure]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.querySelector('input')).toBe(
+      screen.getAllByLabelText('Thickness in inches')[1],
+    );
+  });
+
   it('leaves what is above the editor alone while a number comes and goes, so its buttons stay put', () => {
     const p = renderPanel();
     click('+ A measurement');
@@ -167,7 +231,7 @@ describe('ThicknessPanel', () => {
     click('A range');
     expect(p.readings()).toEqual([]);
     expect(above).toBeInTheDocument();
-    click('Remove');
+    remove();
     expect(above).not.toBeInTheDocument();
   });
 
@@ -249,8 +313,7 @@ describe('ThicknessPanel', () => {
     );
     expect(screen.getByLabelText('Where on the lake')).toBeInTheDocument();
 
-    const removes = screen.getAllByRole('button', { name: 'Remove' });
-    fireEvent.click(removes[0] as HTMLElement);
+    remove();
     expect(p.readings()).toHaveLength(1);
     click('+ A measurement');
     const blank = screen.getAllByRole('button', { name: 'Remove' }).at(-1) as HTMLElement;
@@ -318,7 +381,7 @@ describe('ThicknessPanel', () => {
     // Removing a reading with its question open closes the question and the mode.
     fireEvent.click(choose()[0] as HTMLElement);
     expect(p.whereMode().label).toBe('4″ measurement');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0] as HTMLElement);
+    remove();
     expect(p.readings()).toHaveLength(1);
     expect(screen.queryByLabelText('Where on the lake')).toBeNull();
     expect(p.mode()).toBeNull();
@@ -329,7 +392,7 @@ describe('ThicknessPanel', () => {
     click('+ A measurement');
     click('Choose on the lake');
     act(() => p.whereMode().onChange({ sector: 'E' }));
-    click('Remove');
+    remove();
     expect(p.mode()).toBeNull();
     click('+ A measurement');
     expect(screen.queryByLabelText('Where on the lake')).toBeNull();
@@ -421,7 +484,7 @@ describe('ThicknessPanel', () => {
     expect(p.readings()[0]?.supportable).toBe(false);
     click('Held me');
     expect(p.readings()[0]?.supportable).toBe(true);
-    click('Remove');
+    remove();
     expect(p.readings()).toEqual([]);
   });
 
@@ -559,7 +622,10 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     click(ADD_SPOT);
     expect(screen.getByLabelText('Thickness in inches')).toHaveValue('about 3');
     expect(screen.getByLabelText('Thickness in inches')).toHaveFocus();
+    // Why there's no second one, for as long as that's so.
+    expect(screen.getByText(FIRST_THIS_ONE)).toBeInTheDocument();
     type('Thickness in inches', '3 1/4');
+    expect(screen.queryByText(FIRST_THIS_ONE)).toBeNull();
     near(p.readings()[0]?.valueCm, 3.25);
     expect(p.readings()[0]?.where).toEqual({ sector: 'N' });
   });
@@ -928,6 +994,20 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
     expect(screen.getByLabelText('Pokes to go through')).toHaveValue('6');
   });
 
+  it('says text nobody could read is still there behind No number', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', 'abt 4');
+    click(SPOT_MODE);
+    const said = 'The “abt 4” you typed isn’t on your report now. It’s still here if you go back.';
+    expect(screen.getByText(said)).toBeInTheDocument();
+    p.reopen();
+    expect(screen.getByText(said)).toBeInTheDocument();
+    click('A number');
+    expect(screen.queryByText(said)).toBeNull();
+    expect(box()).toHaveValue('abt 4');
+  });
+
   it('takes the waiting number along when the other button reopens the editor', () => {
     const p = renderPanel();
     click('+ A measurement');
@@ -945,7 +1025,7 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
     const p = renderPanel({ start: [{ method: 'measured', valueCm: inchesToCm(4) }] });
     type('Thickness in inches', '4ish');
     expect(p.typed()).toHaveProperty('reading:1');
-    click('Remove');
+    remove();
     expect(p.typed()).toBeUndefined();
     click('+ A measurement');
     type('Thickness in inches', '4ish');

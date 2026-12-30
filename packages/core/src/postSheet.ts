@@ -583,6 +583,9 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         reportId: r.id,
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
+        ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
+          ? { section: 'thickness' as const }
+          : {}),
         message: reportErrorWords(validation.errors),
       });
       continue;

@@ -820,6 +820,27 @@ describe('the quick thickness row (D195)', () => {
     expect(s.fields.thickness.chips.map((c) => c.key)).toEqual(['reading:1', 'band:4_6']);
     expect(s.fields.thickness.touched).toBe(true);
     const cleared = sheetReducer(s, { type: 'selectThicknessBand', band: null });
+    expect(cleared.didntCheck).toBeUndefined();
+    const unchecked = sheetReducer(s, {
+      type: 'selectThicknessBand',
+      band: null,
+      didntCheck: true,
+    });
+    expect(unchecked.didntCheck).toBe(true);
+    // Any thickness given takes the words back, and something else answered doesn't.
+    const reading = { method: 'measured', valueCm: 10 };
+    expect(
+      sheetReducer(unchecked, {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: reading,
+      }).didntCheck,
+    ).toBeUndefined();
+    expect(
+      sheetReducer(unchecked, { type: 'select', field: 'quality', key: 'good', value: 'good' })
+        .didntCheck,
+    ).toBe(true);
     expect(cleared.fields.thickness.chips.map((c) => c.key)).toEqual(['reading:1']);
   });
 });

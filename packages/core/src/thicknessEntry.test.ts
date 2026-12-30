@@ -390,7 +390,14 @@ describe('thicknessWaiting', () => {
     expect(said({ mode: 'spot', value: '4+', min: '4' })).toMatch(
       /^The 4\+″ you typed|^The 4″\+ you/,
     );
-    expect(said({ mode: 'spot', value: '4ish' })).toBeNull();
+    // One nobody could read is out of sight too, and said to be, as they typed it.
+    expect(said({ mode: 'spot', value: ' 4ish ' })).toBe(
+      'The “4ish” you typed isn’t on your report now. It’s still here if you go back.',
+    );
+    expect(said({ mode: 'spot', value: 'somewhere between three and four' })).toBe(
+      'What you typed isn’t on your report now. It’s still here if you go back.',
+    );
+    expect(said({ mode: 'spot', min: '6', max: '4ish' })).toMatch(/^The “6–4ish” you typed/);
     expect(said({ mode: 'spot', pokes: '3' })).toBeNull();
     expect(said({ mode: 'single', value: '4', pokes: '3' })).toBeNull();
     expect(said({ mode: 'poke', value: '4' })).toBeNull();

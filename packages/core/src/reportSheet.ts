@@ -275,6 +275,8 @@ export interface ReportSheetState {
    * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
    */
   endDayMs?: number;
+  /** They said they didn't check how thick it was. Only for the sheet: a report says it by saying nothing. */
+  didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
 }
@@ -406,8 +408,16 @@ export type SheetAction =
       fields: Partial<{ [K in SheetFieldKey]: ExtractedValue<FieldValue<K>>[] }>;
     }
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
-  /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
-  | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /**
+   * The quick thickness row (D195): one band at most, and `null` takes it off. `didntCheck` with it is the
+   * author saying so; a band taken off says nothing in its place. Precise readings are untouched.
+   */
+  | {
+      type: 'selectThicknessBand';
+      band: ThicknessBand | null;
+      where?: Where;
+      didntCheck?: true;
+    }
   /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
   | { type: 'pickEndDay'; ms?: number }
   /** A reading's boxes hold something it doesn't say; without `typed`, they no longer do. */
@@ -445,11 +455,23 @@ function withoutEndDay(state: ReportSheetState): ReportSheetState {
 }
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
-  const next = reduce(state, action);
+  const next = withDidntCheck(reduce(state, action), action);
   // An end time chosen, or taken back, has the last word on its day too.
   return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
     ? withoutEndDay(next)
     : next;
+}
+
+/** *Didn't check* stands until they give a thickness some way, or take a band off. */
+function withDidntCheck(state: ReportSheetState, action: SheetAction): ReportSheetState {
+  if (action.type === 'selectThicknessBand' && action.didntCheck)
+    return { ...state, didntCheck: true };
+  const gave =
+    action.type === 'selectThicknessBand' ||
+    (action.type === 'select' && action.field === 'thickness');
+  if (!gave || state.didntCheck === undefined) return state;
+  const { didntCheck: _said, ...rest } = state;
+  return rest;
 }
 
 function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
@@ -701,7 +723,7 @@ export function hasUnreadThickness(state: ReportSheetState): boolean {
  * The chip row *under 2 / 2–3 / 3–4 / 4–6 / 6+* — a band is stored as one `estimated` reading with
  * the band's edges in cm (a lower bound only for *6+*; *under 2* is `0–2`, because the validator
  * spells an upper bound alone as `minCm: 0` — a bare `maxCm` is refused as no range), so every
- * downstream reader sees a reading, not a new shape. `didn't check` is the absence of a band.
+ * downstream reader sees a reading, not a new shape. On a report, *didn't check* is no reading at all.
  */
 export const THICKNESS_BANDS = ['under_2', '2_3', '3_4', '4_6', '6_plus'] as const;
 export type ThicknessBand = (typeof THICKNESS_BANDS)[number];
