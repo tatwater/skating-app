@@ -72,6 +72,7 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
 interface PageEnd {
   seen: Record<string, { count: number; firstMs: number; worstMs: number }>;
   inputToScreenMs: number | null;
+  pressesApartMs: number | null;
   longTasks: number;
   longestTaskMs: number;
 }
@@ -547,6 +548,11 @@ class Lab {
       sleep(3_000).then(() => null),
     ])) as PageEnd | null;
 
+    // As the page heard them, which is what it judges by. The first can take the page away, and then
+    // what was sent stands.
+    if (this.notes.pressesApartMs !== undefined && typeof end?.pressesApartMs === 'number') {
+      this.notes.pressesApartMs = Math.round(end.pressesApartMs);
+    }
     let timing: StepTiming | null = null;
     if (end) {
       const hit = done.by?.map((type) => end.seen[type]).find((e) => e !== undefined);
@@ -665,7 +671,11 @@ class Lab {
         timeout: 60_000,
       });
       this.order.ticket = '';
-      await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 60_000 });
+      // Back in the app, and past its form: Clerk's hop is neither.
+      await page.waitForURL(
+        (u) => placeOf(u.href, this.home) === 'app' && !u.pathname.startsWith('/sign-in'),
+        { timeout: 60_000 },
+      );
     } catch (err) {
       // Said plainly if it was the fence: signing in goes through Clerk's host, and that could change.
       const [left] = this.fence.taken();

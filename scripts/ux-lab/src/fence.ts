@@ -12,7 +12,14 @@
  */
 
 import type { BrowserContext, CDPSession, Page } from 'playwright';
-import { type Attempt, frameMayShow, pageMayGo, placeOf, shownPlace } from './outside';
+import {
+  type Attempt,
+  frameMayShow,
+  pageMayGo,
+  passesThrough,
+  placeOf,
+  shownPlace,
+} from './outside';
 import { shownRequest } from './redact';
 
 /** A window opened blank gets this long to say where it is going; the app opens one for no other end. */
@@ -80,7 +87,8 @@ export class Fence {
 
   private async judge(page: Page): Promise<void> {
     const asked = this.asked.shift()?.url;
-    const there = () => placeOf(page.url(), this.home);
+    // On Clerk's hop it is still on its way, as a blank one is.
+    const there = () => (passesThrough(page.url()) ? 'blank' : placeOf(page.url(), this.home));
     // Blank so far, but asked for an address of the app's: it is only slow.
     const ours = () =>
       there() === 'app' ||
@@ -109,9 +117,11 @@ export class Fence {
     await cdp.send('Fetch.enable', {
       patterns: [{ resourceType: 'Document', requestStage: 'Request' }],
     });
-    // And if one gets by, it doesn't stay.
+    // And if one gets by, it doesn't stay. Clerk's hop may show a page of its own before it comes back;
+    // no step can touch it meanwhile (`needsTheApp`).
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame() && placeOf(page.url(), this.home) === 'outside') {
+      const place = placeOf(page.url(), this.home);
+      if (frame === page.mainFrame() && place === 'outside' && !passesThrough(page.url())) {
         this.waitFor(this.turnBack(page));
       }
     });

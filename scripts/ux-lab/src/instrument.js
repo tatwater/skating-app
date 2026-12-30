@@ -23,6 +23,8 @@
 
   let seen = {};
   let waiting = [];
+  /** When each press of this step landed: a double tap's two say how far apart they were. */
+  let landed = [];
   let frameTimes = null;
   let since = 0;
   let gestureSince = 0;
@@ -50,6 +52,7 @@
   };
   const onEvent = (event) => {
     if (!event.isTrusted) return;
+    if (event.type === 'pointerdown') landed.push(event.timeStamp);
     if (waiting.length === 0) requestAnimationFrame(onFrame);
     // A long press's menu event carries the moment the finger landed; what counts is when it was heard.
     const at = event.type === 'contextmenu' ? performance.now() : event.timeStamp;
@@ -204,6 +207,7 @@
     pageScale: () => Math.round((window.visualViewport?.scale ?? 1) * 100) / 100,
     begin() {
       seen = {};
+      landed = [];
       waiting = [];
       painting = [];
       since = performance.now();
@@ -242,6 +246,7 @@
       return {
         seen,
         inputToScreenMs: events.length > 0 ? Math.max(...events.map((e) => e.ms)) : null,
+        pressesApartMs: landed.length === 2 ? landed[1] - landed[0] : null,
         longTasks: tasks.length,
         longestTaskMs: tasks.length > 0 ? Math.max(...tasks.map((t) => t.ms)) : 0,
       };

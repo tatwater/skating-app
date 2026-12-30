@@ -68,7 +68,7 @@ could post, discard or leave.
 |---|---|
 | `look` | A new picture, touching nothing. |
 | `tap X Y` | One tap, or one click. `click` is the same. |
-| `doubletap X Y [--gap 130]` | Two presses, `--gap` ms from one to the next (60 to 30000). `pressesApartMs` in the answer says what it came to. Chrome takes two taps as a double up to about 400 ms apart on the phone and 500 on the desktop. |
+| `doubletap X Y [--gap 130]` | Two presses, `--gap` ms from one to the next (60 to 30000). `pressesApartMs` in the answer says what it came to, by the page's own clock. Chrome takes two taps as a double up to about 400 ms apart on the phone and 500 on the desktop. |
 | `longpress X Y [--ms 900]` | No `--ms` or `--hold` may be over 30000. |
 | `hover X Y`, `rightclick X Y` | Desktop only. |
 | `drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]` | `--hold` presses and waits before it moves. |
@@ -183,7 +183,7 @@ magnification and what was dropped. When a gesture does something odd, try it th
 a page that can't scroll and is slow to answer the wheel.
 
 After changing the lab itself, run `pnpm --filter @skating/ux-lab test:browser`: it drives that page with the
-lab's own commands, on both viewports, in about two to four minutes. CI doesn't run it, since it has only the
+lab's own commands, on both viewports, in a few minutes. CI doesn't run it, since it has only the
 smaller browser.
 
 ## What the lab can't tell you

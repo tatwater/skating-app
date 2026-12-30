@@ -81,7 +81,8 @@ export class Hands {
   /**
    * Two presses at a point, the second landing `gapMs` after the first. They are sent on the clock and
    * only their answers waited for at the end, as a finger doesn't wait for the page: answered one by
-   * one, a slow page would stretch the gap by as long as it took. Answers the gap as it was sent.
+   * one, a slow page would stretch the gap by as long as it took. Answers the gap as it was sent;
+   * what the page heard is its own to say (`instrument.js`).
    */
   async twice([x, y]: Point, gapMs: number): Promise<number> {
     if (!this.phone) await this.hover([x, y]);
