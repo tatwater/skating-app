@@ -244,7 +244,6 @@ export const unreadThicknessWords = (ranges: boolean, units: Units = 'us'): stri
 function saidBack(entry: ThicknessEntry, units: Units): string | null {
   if (entry.kind === 'empty' || entry.kind === 'unread') return null;
   if (entry.kind === 'read' && entry.plain) return null;
-  const floor = entry.kind === 'range' && !entry.max ? entry.min : undefined;
   // Typed in the other unit, it's what readers of this one will see.
   if (entry.unit !== thicknessUnitOf(units)) {
     const shown = formatThickness(thicknessFigureOf(entry) as ThicknessFigure, units) as string;
