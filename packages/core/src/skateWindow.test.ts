@@ -70,9 +70,11 @@ describe('how long one skate may be', () => {
         ] as const) {
           const [said, ...more] = refused(start, end, precision, edit);
           expect(more).toEqual([]);
-          expect(said?.message).toBe(trouble === null ? undefined : SKATE_WINDOW_WORDS[trouble]);
+          // One already posted with both on one minute can still be edited.
+          const held = edit && length === 0 ? null : trouble;
+          expect(said?.message).toBe(held === null ? undefined : SKATE_WINDOW_WORDS[held]);
           // Its reason leads to *When*.
-          if (trouble !== null) expect(said?.gaps).toEqual(['endTime']);
+          if (held !== null) expect(said?.gaps).toEqual(['endTime']);
         }
         const typed = resolveSkateWindow({ end, start });
         expect(typed.ok).toBe(trouble === null);
