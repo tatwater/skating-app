@@ -188,6 +188,7 @@ describe('taking a file’s track off its report (`withoutTrack`)', () => {
       start(NOW - 4 * HOUR),
       black('black'),
       { type: 'setScalar', key: 'notes', value: 'Cold' },
+      { type: 'pickEndDay', ms: NOW },
       { type: 'selectThicknessBand', band: '4_6' },
     );
     fc.assert(

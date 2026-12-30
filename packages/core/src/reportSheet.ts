@@ -270,6 +270,11 @@ export interface ReportSheetState {
   collapsed: Record<SheetSection, boolean>;
   /** The newest extraction applied; an older sequence is ignored. */
   extractionSeq: number;
+  /**
+   * The day the author said it was, as any instant on it, while they haven't said when they came off the
+   * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
+   */
+  endDayMs?: number;
   /** By the reading's key: only the ones with something unread (`TypedThickness`). *Post* waits on them. */
   typedThickness?: Record<string, TypedThickness>;
 }
@@ -403,6 +408,8 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
+  | { type: 'pickEndDay'; ms?: number }
   /** A reading's boxes hold something unread; without `typed`, they no longer do. */
   | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
@@ -431,7 +438,21 @@ function authorSolid(chip: SheetChip<unknown>): boolean {
   return chip.tier === 'solid' && chip.defaulted !== true;
 }
 
+function withoutEndDay(state: ReportSheetState): ReportSheetState {
+  if (state.endDayMs === undefined) return state;
+  const { endDayMs: _day, ...rest } = state;
+  return rest;
+}
+
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
+  const next = reduce(state, action);
+  // An end time chosen, or taken back, has the last word on its day too.
+  return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
+    ? withoutEndDay(next)
+    : next;
+}
+
+function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
   switch (action.type) {
     case 'setBody': {
       if (action.waterBodyId === state.waterBodyId) return state;
@@ -633,6 +654,9 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
               ];
         return { ...field, chips, touched: true };
       });
+
+    case 'pickEndDay':
+      return action.ms === undefined ? withoutEndDay(state) : { ...state, endDayMs: action.ms };
 
     case 'typeThickness': {
       const { [action.key]: was, ...rest } = state.typedThickness ?? {};

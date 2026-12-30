@@ -1,11 +1,12 @@
-import type { SheetReport } from '@skating/core';
+import { dayStartOf, type ReportSheetState, type SheetReport, selectedValues } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { setSheet, useSheet } from '@/lib/sheetStore';
+import { getSheet, setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { recordSheetTrack, resetSheetTracksForTests } from '@/lib/sheetTracks';
+import { BOARD_NOW_NH } from '@/test/boardNow';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import type { SheetBody } from './useSheetBody';
@@ -168,6 +169,28 @@ describe('InstrumentPane (5.1)', () => {
   it('waits for the outline', () => {
     renderPane(false);
     expect(screen.getByText('Drawing the lake…')).toBeInTheDocument();
+  });
+
+  it('is the day they picked before they say when: a time tapped on the ruler is on that day', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: BOARD_NOW_NH });
+    const now = Date.now();
+    const DAY = 24 * 3_600_000;
+    const post = openSheet();
+    setSheet({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: { ...r.sheet, openedAtMs: now, endDayMs: now - 3 * DAY },
+      })),
+    });
+    renderPane();
+    fireEvent.click(screen.getAllByRole('button', { name: /^End about/ })[0] as HTMLElement);
+    const [end] = selectedValues(getSheet()?.reports[0]?.sheet as ReportSheetState, 'endTime');
+    expect(dayStartOf(end?.ms as number, body.timeZone)).toBe(
+      dayStartOf(now - 3 * DAY, body.timeZone),
+    );
+    expect(getSheet()?.reports[0]?.sheet.endDayMs).toBeUndefined();
+    vi.useRealTimers();
   });
 
   it('draws the linked track', () => {

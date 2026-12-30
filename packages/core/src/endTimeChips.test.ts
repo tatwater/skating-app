@@ -4,6 +4,7 @@ import {
   DUSK_MARGIN_MS,
   dayStartOf,
   END_TIME_LADDER_STEPS,
+  endNotYet,
   endTimeRow,
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
@@ -193,6 +194,16 @@ describe('freshnessRefusal (D199)', () => {
   it('refuses older than a week and beyond the tolerance', () => {
     expect(freshnessRefusal(now - FRESHNESS_WINDOW_MS - 1, now)).toBe('too_old');
     expect(freshnessRefusal(now + SKATE_TIME_FUTURE_TOLERANCE_MS + 1, now)).toBe('in_future');
+  });
+});
+
+describe('endNotYet', () => {
+  it('goes by the one clock for a time given here, and leaves a watch’s to the tolerance', () => {
+    const now = 1_000_000;
+    expect(endNotYet(undefined, now)).toBe(false);
+    expect(endNotYet({ ms: now, precision: 'minute' }, now)).toBe(false);
+    expect(endNotYet({ ms: now + 1, precision: 'minute' }, now)).toBe(true);
+    expect(endNotYet({ ms: now + 1, precision: 'gps' }, now)).toBe(false);
   });
 });
 

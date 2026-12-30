@@ -1,5 +1,6 @@
 import {
   dayStartOf,
+  endNotYet,
   endTimeRow,
   formatSkateTime,
   freshnessRefusal,
@@ -14,7 +15,7 @@ import {
   startWithEnd,
   zonedInstantOnDayOf,
 } from '@skating/core';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { InfoTip } from '@/components/kit/info-tip';
 import { Input } from '@/components/kit/input';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
@@ -23,7 +24,7 @@ import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
-import { earliestEndOn, endOnDay, ladderOnDay, latestEnd, offeredEndChips } from './reportCalendar';
+import { earliestEndOn, endOnDay, ladderOnDay, offeredEndChips } from './reportCalendar';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -56,6 +57,11 @@ function clock(ms: number, timeZone: string): string {
   }
   return format.format(ms);
 }
+
+const NOON_MS = 12 * 3600_000;
+
+/** Said of an end time that hasn't come yet. */
+export const NOT_YET_WORDS = 'It isn’t that late yet. Put in the time you got off the ice.';
 
 export function EndTimePanel({
   report,
@@ -97,6 +103,8 @@ export function EndTimePanel({
   const untouched =
     (chip === undefined || chip.defaulted === true) &&
     !sheet.fields.endTime.touched &&
+    // They've said it was another day than the one the guess is of.
+    sheet.endDayMs === undefined &&
     sheet.scalars.accident === undefined;
   const wanted = known ? guess : undefined;
   const chosenMs = chosen?.ms;
@@ -135,19 +143,27 @@ export function EndTimePanel({
   };
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
-  const day = chosen !== undefined ? dayStartOf(chosen.ms, timeZone) : openDay;
+  const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
   const ladder = ladderOnDay(offeredEndChips(row.chips, mobile), day, now, timeZone);
   const offLadder = chosen !== undefined && !ladder.some((c) => c.ms === chosen.ms);
   const pickDay = (dayStartMs: number) => {
-    // Seeded from what's chosen, else the ladder's top half hour — never the pinned minute: the
-    // sheet-open clock carried to another day is exactly the "now" a desk is not offered, and on
-    // a phone the preselect has already made it `chosen` when it applies.
-    const from = chosen?.ms ?? row.chips.find((c) => !c.pinned)?.ms ?? row.chips[0]?.ms ?? now;
-    choose(endOnDay(from, dayStartMs, now, timeZone), 'half_hour');
+    if (dayStartMs === day) return;
+    if (chosen !== undefined && chip?.defaulted !== true)
+      return choose(endOnDay(chosen.ms, dayStartMs, timeZone), 'half_hour');
+    // They've said which day and not when: the question stays open, on that day's times. Back on the
+    // day the sheet has anyway, there's no day to remember, and a phone may guess again.
+    const guessDay = guess === undefined ? openDay : dayStartOf(guess, timeZone);
+    const own = dayStartMs === openDay && guessDay === openDay;
+    setReport(withoutGuess);
+    dispatch({ type: 'pickEndDay', ...(own ? {} : { ms: dayStartMs + NOON_MS }) });
   };
   // An edit was posted in its time, and is never held to the week again.
   const tooOld =
     !editing && !gps && chosen !== undefined && freshnessRefusal(chosen.ms, now) === 'too_old';
+  // Not by `now`, which is up to a minute behind: the minute it is can be typed.
+  const notYet = endNotYet(chosen, Math.max(now, Date.now()));
+  const refused = tooOld || notYet;
+  const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
   // photo's, which isn't on a chip: selecting it again would leave the row as it was.
@@ -178,6 +194,9 @@ export function EndTimePanel({
         dispatch({ type: 'setCollapsed', section: 'endTime', collapsed: !sheet.collapsed.endTime })
       }
       gap={gaps.has('endTime')}
+      unfinished={
+        sheet.collapsed.endTime && refused ? (tooOld ? 'Too long ago' : 'Not yet') : undefined
+      }
     >
       <div className="grid grid-cols-[6rem_1fr] items-start gap-x-(--space-3) gap-y-(--space-2_5)">
         {gps || row.reason === 'expired' ? null : (
@@ -216,7 +235,8 @@ export function EndTimePanel({
                 <span className="text-row text-fg">{clock(chosen.ms, timeZone)}</span>
                 <SheetChip compact label="Reset" onClick={resetEnd} />
               </div>
-            ) : (
+            ) : null}
+            {!offLadder || picking || refused ? (
               <div className="flex flex-wrap gap-(--space-1_5)">
                 {ladder.map((chip) => (
                   <SheetChip
@@ -236,33 +256,39 @@ export function EndTimePanel({
                   onClick={() => setPicking((p) => !p)}
                 />
               </div>
-            )}
+            ) : null}
             {picking ? (
               <Input
                 type="time"
                 className="max-w-36"
                 aria-label="The minute you got off the ice"
                 value={chosen !== undefined ? toTimeInput(chosen.ms, timeZone) : ''}
+                {...(refused ? { 'aria-invalid': true, 'aria-describedby': limitId } : {})}
                 onChange={(e) => {
                   const minute = timeInputToMinuteOfDay(e.target.value);
                   if (!Number.isFinite(minute)) return;
-                  // Never after now. One the week has passed is kept as typed and said to be too
-                  // old below: moved to a time that posts, it would be a time nobody gave.
-                  choose(Math.min(zonedInstantOnDayOf(day, minute, timeZone), latestEnd(now)));
+                  // One the week has passed, or that hasn't come yet, is kept as typed and said to be
+                  // so below: moved to a time that posts, it would be a time nobody gave.
+                  choose(zonedInstantOnDayOf(day, minute, timeZone));
                 }}
               />
             ) : null}
-            {tooOld || earliest !== null ? (
-              <p
-                data-slot="end-limit"
-                className={cn('m-0 text-assist leading-body', tooOld ? 'text-warn' : 'text-fg3')}
-              >
-                {tooOld ? 'That’s too long ago. ' : ''}
-                {earliest !== null
-                  ? `Reports can be posted up to a week after you got off the ice, so on this day it has to be ${clock(earliest, timeZone)} or later.`
-                  : STALE_REPORT_MESSAGE}
-              </p>
-            ) : null}
+            <div id={limitId} role="status" className="empty:hidden">
+              {refused || earliest !== null ? (
+                <p
+                  data-slot="end-limit"
+                  className={cn('m-0 text-assist leading-body', refused ? 'text-warn' : 'text-fg3')}
+                >
+                  {notYet
+                    ? NOT_YET_WORDS
+                    : `${tooOld ? 'That’s too long ago. ' : ''}${
+                        earliest !== null
+                          ? `Reports can be posted up to a week after you got off the ice, so on this day it has to be ${clock(earliest, timeZone)} or later.`
+                          : STALE_REPORT_MESSAGE
+                      }`}
+                </p>
+              ) : null}
+            </div>
           </div>
         )}
         <StartWindow report={report} dispatch={dispatch} timeZone={timeZone} />
@@ -308,7 +334,8 @@ function StartWindow({
   const start = sheet.scalars.skateStartTime;
   const [picking, setPicking] = useState<'none' | 'start' | 'duration'>('none');
   const [durationStr, setDurationStr] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ of: 'start' | 'duration'; words: string } | null>(null);
+  const errorId = useId();
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
   const chips =
@@ -321,7 +348,12 @@ function StartWindow({
     if (result.ok) {
       setError(null);
       dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
-    } else setError(result.error);
+      return;
+    }
+    const of = input.start === undefined ? 'duration' : 'start';
+    setError({ of, words: result.error });
+    // `9` on the way to `9x` set a start: a length nobody could take leaves none.
+    if (of === 'duration') dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
   };
   const clear = () => {
     setPicking('none');
@@ -334,6 +366,18 @@ function StartWindow({
     minutes !== undefined && minutes > 0
       ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
       : undefined;
+  // A start set since, by a chip or the ruler, is the answer: there's no length left to put right.
+  const shownError = error?.of === 'duration' && start !== undefined ? null : error;
+  // What they typed, while it's the length there is: one that has changed since (the end moved) is said
+  // as it stands, so the box and the chip beside it never differ.
+  const durationText =
+    shownError?.of === 'duration' ||
+    start === undefined ||
+    Math.round(Number(durationStr)) === minutes
+      ? durationStr
+      : duration === undefined
+        ? ''
+        : String(minutes);
 
   if (gpsStart) {
     return (
@@ -411,11 +455,15 @@ function StartWindow({
               className="max-w-36"
               placeholder="minutes, e.g. 90"
               aria-label="How long you were on the ice, in minutes"
-              value={durationStr}
+              value={durationText}
+              {...(shownError?.of === 'duration'
+                ? { 'aria-invalid': true, 'aria-describedby': errorId }
+                : {})}
               onChange={(e) => {
                 const text = e.target.value;
                 setDurationStr(text);
                 if (text.trim() === '') {
+                  setError(null);
                   dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
                   return;
                 }
@@ -424,8 +472,10 @@ function StartWindow({
             />
           ) : null}
         </div>
-        {error ? (
-          <p className="m-0 text-assist text-warn">{error}</p>
+        {shownError !== null ? (
+          <p id={errorId} className="m-0 text-assist text-warn">
+            {shownError.words}
+          </p>
         ) : picking !== 'none' && !end ? (
           <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>
         ) : null}

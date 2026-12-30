@@ -712,6 +712,24 @@ describe('setBody', () => {
   });
 });
 
+describe('the day, before the time (`endDayMs`)', () => {
+  it('is no answer to when, and goes once there is one, or it is taken back', () => {
+    const blank = emptySheet(0, 'wb1');
+    const picked = sheetReducer(blank, { type: 'pickEndDay', ms: 5 });
+    expect(picked.endDayMs).toBe(5);
+    expect(sectionFilled(picked, 'endTime')).toBe(false);
+    expect(picked.fields.endTime.touched).toBe(false);
+    expect(toReportInput(picked)).toEqual(toReportInput(blank));
+    expect(sheetReducer(picked, { type: 'pickEndDay' })).toEqual(blank);
+    expect(sheetReducer(blank, { type: 'pickEndDay' })).toBe(blank);
+    const value = { ms: 9, precision: 'minute' };
+    const said = sheetReducer(picked, { type: 'select', field: 'endTime', key: 'chosen', value });
+    expect(said.endDayMs).toBeUndefined();
+    const other = { type: 'select', field: 'quality', key: 'good', value: 'good' } as const;
+    expect(sheetReducer(picked, other).endDayMs).toBe(5);
+  });
+});
+
 describe('a thickness nobody could read (`typedThickness`)', () => {
   const typed: TypedThickness = {
     mode: 'single',

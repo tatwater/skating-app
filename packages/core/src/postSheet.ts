@@ -28,6 +28,7 @@ import {
   reportDraftInput,
   unassignedPhotosMessage,
 } from './draftQueue';
+import { endNotYet } from './endTimeChips';
 import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
 import type { PassedTrackPoint } from './passedHazards';
@@ -36,6 +37,7 @@ import { placementInstant } from './photoTime';
 import {
   type CapsHeld,
   capsHeldBy,
+  FUTURE_REPORT_MESSAGE,
   type MinimumSetTerm,
   minimumSetGaps,
   minimumSetMessage,
@@ -111,6 +113,8 @@ export interface FileTrack {
   lake?: true;
   /** The start it set. One the author has moved since is theirs. */
   startMs?: number;
+  /** The day they had picked, with no time yet, which the track's own time replaced. */
+  dayMs?: number;
 }
 
 export type SheetMode =
@@ -479,7 +483,7 @@ export function toPostDraft(
 export interface ReportRefusal {
   reportId: string;
   bodyName?: string;
-  /** What is missing (D189) — the chips the sheet can point at. */
+  /** What is missing (D189), or can't be posted as it is: the chips the sheet can point at. */
   gaps: MinimumSetTerm[];
   /** The sentence, in the server's words. */
   message: string;
@@ -514,20 +518,28 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         continue;
       }
     }
+    // Each of these is about when they came off the ice, so the sheet can go there.
+    const [end] = selectedValues(r.sheet, 'endTime');
+    if (endNotYet(end, now)) {
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE });
+      continue;
+    }
     const held = post.mode.kind === 'edit' ? post.mode.held : undefined;
     const validation = validateReportInput(input, { now, ...(held ? { held } : {}) });
     if (!validation.ok) {
       out.push({
         reportId: r.id,
         bodyName,
-        gaps: [],
+        gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
         message: reportErrorWords(validation.errors),
       });
       continue;
     }
     if (post.mode.kind === 'edit') continue;
     const refusal = formCreateRefusal(validation.normalized, hazardCount, now);
-    if (refusal !== null) out.push({ reportId: r.id, bodyName, gaps: [], message: refusal });
+    // What was missing has been said: all that's left to refuse is a time outside the week.
+    if (refusal !== null)
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: refusal });
   }
   return out;
 }

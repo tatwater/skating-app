@@ -1,6 +1,7 @@
 import {
   type ChipField,
   type DraftPhoto,
+  type FileTrack,
   type Mint,
   type PostSheet,
   type ReportSheetState,
@@ -30,7 +31,7 @@ export function withoutTrack(post: PostSheet, reportId: string, mint: Mint): Pos
     const { activityId: _activity, trackBodyId: _body, fileTrack, ...rest } = r;
     const report = {
       ...rest,
-      sheet: withoutTrackTimes(r.sheet, fileTrack.startMs),
+      sheet: withoutTrackTimes(r.sheet, fileTrack),
       photos: r.photos.map(offTheTrack),
     };
     return tookItsLake(r) ? withoutLake(report, mint()) : report;
@@ -46,7 +47,10 @@ const offTheTrack = (p: DraftPhoto): DraftPhoto =>
   p.placement === 'track' ? withoutTrackPlacement(p) : p;
 
 /** The end the track set, and the start with it unless the author has moved that. */
-function withoutTrackTimes(sheet: ReportSheetState, startMs: number | undefined): ReportSheetState {
+function withoutTrackTimes(
+  sheet: ReportSheetState,
+  { startMs, dayMs }: FileTrack,
+): ReportSheetState {
   const { endTime } = sheet.fields;
   const chips = endTime.chips.filter((c) => c.key !== 'gps');
   const { skateStartTime, ...scalars } = sheet.scalars;
@@ -55,7 +59,10 @@ function withoutTrackTimes(sheet: ReportSheetState, startMs: number | undefined)
     ...sheet,
     // Untouched again: nobody has said when, so a phone may guess and the question asks.
     ...(chips.length < endTime.chips.length
-      ? { fields: { ...sheet.fields, endTime: { ...endTime, chips, touched: false } } }
+      ? {
+          fields: { ...sheet.fields, endTime: { ...endTime, chips, touched: false } },
+          ...(dayMs !== undefined ? { endDayMs: dayMs } : {}),
+        }
       : {}),
     ...(startMs !== undefined && skateStartTime === startMs ? { scalars, touchedScalars } : {}),
   };

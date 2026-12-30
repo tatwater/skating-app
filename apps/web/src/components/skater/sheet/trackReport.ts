@@ -43,9 +43,9 @@ export function trackMisfit(
   const chosen = report.sheet.waterBodyId;
   if (chosen !== undefined && lake?.waterBodyId !== chosen) return 'lake';
   const end = authoredEndMs(report);
-  if (end !== undefined) {
-    return dayKey(end, timeZone) !== dayKey(plan.endTime, timeZone) ? 'day' : null;
-  }
+  const day = end ?? report.sheet.endDayMs;
+  if (day !== undefined && dayKey(day, timeZone) !== dayKey(plan.endTime, timeZone)) return 'day';
+  if (end !== undefined) return null;
   // The track's times will replace a missing or defaulted end; a start the author chose stays, so
   // it has to fit them by Post's own rule — strictly before the end (`resolveSkateWindow`), else the
   // Report would hold a start after its end, locked by the track. A start the night before a track
@@ -64,6 +64,7 @@ const isOpenToAny = (r: SheetReport) =>
   isBlank(r) &&
   r.activityId === undefined &&
   r.photos.length === 0 &&
+  r.sheet.endDayMs === undefined &&
   Object.keys(r.sheet.touchedScalars).length === 0 &&
   (Object.values(r.sheet.fields) as ChipField<unknown>[]).every(
     (f) => !f.touched && f.chips.every((c) => c.tier === 'ghost' || c.defaulted),

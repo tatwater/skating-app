@@ -195,6 +195,18 @@ export function freshnessRefusal(skateEndTime: number, nowMs: number): Freshness
   return null;
 }
 
+/**
+ * Has this end time not come yet, by the clock it was typed on? The hour's tolerance above is for two
+ * clocks that disagree, a server's and a phone's, or a watch's: a time given on this device has only
+ * this one to go by, so a minute ahead of it is a slip.
+ */
+export function endNotYet(
+  end: { ms: number; precision?: SkateEndPrecision | undefined } | undefined,
+  nowMs: number,
+): boolean {
+  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs;
+}
+
 /** The precision a chosen instant carries: the chip that produced it, else the picker's half hour. */
 export function precisionForChoice(row: EndTimeRow, ms: number): Exclude<SkateEndPrecision, 'gps'> {
   return row.chips.find((chip) => chip.ms === ms)?.precision ?? 'half_hour';
@@ -207,9 +219,9 @@ export function dayStartOf(ms: number, timeZone: string): number {
 
 /**
  * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
- * along: the same clock reading, last night's for a skate that ran past midnight. Where the end could
- * not keep its own reading (the oldest day, or today before that time), the skate keeps its length
- * instead. An end moved within its day leaves the start where the author put it.
+ * along: the same clock reading, last night's for a skate that ran past midnight. Where the end didn't
+ * keep its own reading (another day's time tapped or typed), the skate keeps its length instead. An
+ * end moved within its day leaves the start where the author put it.
  */
 export function startWithEnd(
   startMs: number,

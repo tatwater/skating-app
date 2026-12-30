@@ -74,6 +74,7 @@ export function seedFromFile(
         ...(start !== undefined && was?.sheet.scalars.skateStartTime === undefined
           ? { startMs: start }
           : {}),
+        ...(was?.sheet.endDayMs !== undefined ? { dayMs: was.sheet.endDayMs } : {}),
       },
     };
   });

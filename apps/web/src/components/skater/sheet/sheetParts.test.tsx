@@ -7,6 +7,7 @@ import {
   openPostSheet,
   type PostSheet,
   type SheetReport,
+  sectionSummary,
   selectedValues,
   sheetReducer,
   startTimeChips,
@@ -20,7 +21,7 @@ import { setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
-import { EndTimePanel } from './EndTimePanel';
+import { EndTimePanel, NOT_YET_WORDS } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
@@ -836,7 +837,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(ends()).toEqual([]);
   });
 
-  it('under a finger, preselects the minute in daylight, and moves the end to the day picked', async () => {
+  it('under a finger, preselects the minute in daylight, and lets go of it for another day', async () => {
     coarsePointer();
     render(<Panel />);
     const [end] = selectedValues((latest as SheetReport).sheet, 'endTime');
@@ -848,15 +849,38 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     ).getAllByRole('button');
     const yesterday = days.filter((d) => !(d as HTMLButtonElement).disabled).at(-2) as HTMLElement;
     fireEvent.click(yesterday);
-    const [moved] = selectedValues((latest as SheetReport).sheet, 'endTime');
-    expect(moved?.ms).toBeLessThan(end?.ms ?? 0);
-    expect(moved?.precision).toBe('half_hour');
-    // The ladder moved with the day: the same clocks, none of them "now", the moved end chosen.
+    // They've said which day, and not when: the guess was of today, and the question is still open.
+    expect(ends()).toEqual([]);
+    expect((latest as SheetReport).sheet.fields.endTime.touched).toBe(false);
+    // The ladder moved with the day: the same clocks, none of them "now", none of them chosen.
     expect(screen.queryByRole('button', { name: /· now/ })).not.toBeInTheDocument();
-    const chosenChip = screen
-      .getAllByRole('button')
-      .find((b) => b.getAttribute('aria-pressed') === 'true');
-    expect(chosenChip).toHaveTextContent(/\d{1,2}:\d{2} [AP]M/);
+    const chips = screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ });
+    expect(chips.map((c) => c.getAttribute('aria-pressed'))).not.toContain('true');
+    fireEvent.click(chips[0] as HTMLElement);
+    expect(ends()[0]).toBeLessThan((end?.ms ?? 0) - 12 * 3_600_000);
+    expect((latest as SheetReport).sheet.endDayMs).toBeUndefined();
+  });
+
+  it('under a finger, today picked again has the guess back', async () => {
+    coarsePointer();
+    render(<Panel />);
+    const guessed = ends();
+    // The day it's on already changes nothing.
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    expect(ends()).toEqual(guessed);
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    expect(ends()).toEqual([]);
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    expect(ends()).toEqual(guessed);
+  });
+
+  it('under a finger, today picked over a photo’s day is not guessed off it', async () => {
+    coarsePointer();
+    render(<Panel photoEnd={NOW - 3 * 24 * 3_600_000} />);
+    expect(ends()).toHaveLength(1);
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    expect(ends()).toEqual([]);
+    expect(screen.getByRole('button', { name: /^Today/ })).toBeInTheDocument();
   });
 
   it('on a desk, offers no "now" and preselects nothing — a few half hours and Another time', () => {
@@ -871,7 +895,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.getByRole('button', { name: 'Another time' })).toBeInTheDocument();
   });
 
-  it('on a desk, picking a day seeds the end from the ladder, never the sheet-open minute', async () => {
+  it('on a desk, picking a day answers which day, and never when', async () => {
     render(<Panel />);
     fireEvent.click(screen.getByRole('button', { name: /^Today/ }));
     const days = within(
@@ -879,15 +903,16 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     ).getAllByRole('button');
     const yesterday = days.filter((d) => !(d as HTMLButtonElement).disabled).at(-2) as HTMLElement;
     fireEvent.click(yesterday);
-    const [moved] = selectedValues((latest as SheetReport).sheet, 'endTime');
-    expect(moved?.precision).toBe('half_hour');
-    // A half-hour clock, so the moved end sits ON the moved ladder — the row keeps its chips
-    // instead of collapsing to a value no desk was offered.
+    expect(ends()).toEqual([]);
+    expect(sectionSummary((latest as SheetReport).sheet, 'endTime', NH)).toBe('');
+    // That day is up, with its half hours to choose from.
+    expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull();
+    const chips = screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ });
+    fireEvent.click(chips[0] as HTMLElement);
+    const [chosen] = selectedValues((latest as SheetReport).sheet, 'endTime');
+    expect(chosen?.precision).toBe('half_hour');
+    expect(NOW - (chosen?.ms ?? 0)).toBeGreaterThan(12 * 3_600_000);
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
-    const chosenChip = screen
-      .getAllByRole('button')
-      .find((b) => b.getAttribute('aria-pressed') === 'true');
-    expect(chosenChip).toHaveTextContent(/^\d{1,2}:(00|30) [AP]M$/);
   });
 
   it('an end set off the chips collapses the row to the value, and Reset brings the chips back', () => {
@@ -997,6 +1022,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     fireEvent.click((await openDays()).at(-3) as HTMLElement);
     act(() => panelDispatch?.({ type: 'deselect', field: 'endTime', key: 'chosen' }));
     fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
     expect((ends()[0] as number) - (start() as number)).toBeLessThan(24 * 3_600_000);
   });
 
@@ -1022,6 +1050,10 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
   it('on the oldest day offers times that can post, and says from when', async () => {
     render(<Panel />);
     fireEvent.click((await openDays())[0] as HTMLElement);
+    expect(ends()).toEqual([]);
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
     const [end] = ends() as [number];
     expect(freshnessRefusal(end, NOW)).toBeNull();
     const limit = document.querySelector('[data-slot="end-limit"]') as HTMLElement;
@@ -1044,6 +1076,101 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     // Any other day says nothing about it.
     fireEvent.click((await openDays()).at(-2) as HTMLElement);
     expect(document.querySelector('[data-slot="end-limit"]')).toBeNull();
+  });
+
+  it('the oldest day keeps the times they gave, says they’re too old, and offers ones that aren’t', async () => {
+    render(<Panel />);
+    // Two hours ago, a week ago, is out of the week by two hours.
+    const end = Math.floor(NOW / 60_000) * 60_000 - 2 * 3_600_000;
+    act(() => {
+      panelDispatch?.({
+        type: 'select',
+        field: 'endTime',
+        key: 'chosen',
+        value: { ms: end, precision: 'minute' },
+      });
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: end - 90 * 60_000 });
+    });
+    const days = await openDays();
+    fireEvent.click(days[0] as HTMLElement);
+    const week = 7 * 24 * 3_600_000;
+    expect(ends()).toEqual([end - week]);
+    expect(start()).toBe(end - week - 90 * 60_000);
+    expect(document.querySelector('[data-slot="end-limit"]')).toHaveTextContent(
+      /^That’s too long ago\. Reports can be posted up to a week .* or later\.$/,
+    );
+    // Their time is still up, with the day's own beside it, and folded away it still says so.
+    expect(screen.getAllByRole('button', { name: 'Reset' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /^When/ }));
+    expect(screen.getByRole('button', { name: /^When/ })).toHaveTextContent('Too long ago');
+    fireEvent.click(screen.getByRole('button', { name: /^When/ }));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ })[0] as HTMLElement,
+    );
+    expect(freshnessRefusal(ends()[0] as number, NOW)).toBeNull();
+    expect(document.querySelector('[data-slot="end-limit"]')).not.toHaveTextContent(/too long ago/);
+  });
+
+  it('a time that hasn’t come yet is kept as typed, and said so', () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 16, 16, 52, 20)); // 11:52:20 AM on the lake
+    render(<Panel />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    const box = screen.getByLabelText('The minute you got off the ice');
+    fireEvent.change(box, { target: { value: '12:10' } });
+    expect(at(ends()[0])).toMatch(/12:10 PM$/);
+    expect(box).toBeInvalid();
+    expect(box).toHaveAccessibleDescription(NOT_YET_WORDS);
+    // The minute it is, is no slip.
+    fireEvent.change(box, { target: { value: '11:52' } });
+    expect(at(ends()[0])).toMatch(/11:52 AM$/);
+    expect(box).toBeValid();
+    fireEvent.change(box, { target: { value: '15:00' } });
+    fireEvent.click(screen.getByRole('button', { name: /^When/ }));
+    expect(screen.getByRole('button', { name: /^When/ })).toHaveTextContent('Not yet');
+  });
+
+  it('How long says one length, in the box and beside it', () => {
+    render(<Panel />);
+    const end = Math.floor(NOW / 60_000) * 60_000 - 3 * 3_600_000;
+    const endAt = (ms: number) =>
+      act(() =>
+        panelDispatch?.({
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms, precision: 'minute' },
+        }),
+      );
+    endAt(end);
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    const box = screen.getByLabelText('How long you were on the ice, in minutes');
+    const typed = (value: string) => fireEvent.change(box, { target: { value } });
+    typed('90');
+    expect(box).toHaveValue('90');
+    expect(screen.getByRole('button', { name: '1 h 30' })).toBeInTheDocument();
+    // The end moves an hour back, and the start stays where it was.
+    endAt(end - 3_600_000);
+    expect(screen.getByRole('button', { name: '0 h 30' })).toBeInTheDocument();
+    expect(box).toHaveValue('30');
+    // One that can't be is said to be, and leaves nothing of the digits before it.
+    typed('9');
+    typed('9x');
+    expect(box).toHaveValue('9x');
+    expect(box).toBeInvalid();
+    expect(start()).toBeUndefined();
+    typed('');
+    expect(box).toBeValid();
+    typed('0');
+    expect(screen.getByText('Enter a duration greater than zero.')).toBeInTheDocument();
+    // A start set another way is the answer.
+    act(() =>
+      panelDispatch?.({ type: 'setScalar', key: 'skateStartTime', value: end - 2 * 3_600_000 }),
+    );
+    expect(box).toHaveValue('60');
+    expect(screen.queryByText('Enter a duration greater than zero.')).toBeNull();
+    // An end before the start is no length.
+    endAt(end - 4 * 3_600_000);
+    expect(box).toHaveValue('');
   });
 
   it('an edit of an old report is not held to the week', () => {

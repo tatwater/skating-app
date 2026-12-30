@@ -36,7 +36,7 @@ import {
   unplacePhotoByHand,
   updateReport,
 } from './postSheet';
-import { REPORT_CHIP_NOTE_MAX_CHARS } from './report';
+import { FUTURE_REPORT_MESSAGE, REPORT_CHIP_NOTE_MAX_CHARS, STALE_REPORT_MESSAGE } from './report';
 import { emptyReportForm } from './reportForm';
 import {
   type ReportSheetState,
@@ -471,6 +471,33 @@ describe('postRefusals (D189 / D199 before Post)', () => {
       coord: { lat: 44, lng: -72 },
     }));
     expect(postRefusals(located, NOW)).toEqual([]);
+  });
+
+  it('a time that can’t post is refused at When: too old, or not come yet by a minute', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const ending = (ms: number, precision: 'minute' | 'gps' = 'minute') =>
+      updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms, precision },
+        }),
+      }));
+    const refused = (p: PostSheet) =>
+      postRefusals(p, NOW).map(({ gaps, message }) => ({ gaps, message }));
+    expect(refused(ending(NOW - 8 * 86_400_000))).toEqual([
+      { gaps: ['endTime'], message: STALE_REPORT_MESSAGE },
+    ]);
+    expect(refused(ending(NOW + 60_000))).toEqual([
+      { gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE },
+    ]);
+    // A watch's clock may be a few minutes fast, and not hours.
+    expect(refused(ending(NOW + 60_000, 'gps'))).toEqual([]);
+    expect(refused(ending(NOW + 86_400_000, 'gps'))[0]?.gaps).toEqual(['endTime']);
+    const edit: PostSheet = { ...ending(NOW + 60_000), mode: { kind: 'edit', reportId: 'r' } };
+    expect(refused(edit)[0]?.message).toBe(FUTURE_REPORT_MESSAGE);
   });
 
   it('a reading left without its number is named in words, not by its field', () => {
