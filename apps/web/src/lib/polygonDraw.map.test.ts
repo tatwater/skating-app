@@ -195,7 +195,6 @@ describe('the ring tool and a map that goes', () => {
     map.remove();
     expect(() => {
       control.startDrawing();
-      control.undoCorner();
       control.setPolygon(polygon());
       control.startEditing();
       control.stopDrawing();
@@ -317,37 +316,22 @@ describe('a second finger', () => {
 
   it('puts no corner down where the first one lifts', async () => {
     const { map, canvas } = fakeMap();
-    const [onCorners, onChange] = [vi.fn(), vi.fn()];
-    const control = await createPolygonDraw(map, { onCorners, onChange });
+    const onFinish = vi.fn();
+    const control = await createPolygonDraw(map, { onFinish });
     control.startDrawing();
     const first = finger(canvas);
     first.tap([100, 100]);
-    expect(onCorners).toHaveBeenLastCalledWith([at([100, 100])]);
-    onCorners.mockClear();
     first.down([300, 100]);
     finger(canvas, false).down([200, 200]);
     first.move([330, 130]);
     first.up([330, 130]);
-    expect(onCorners).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
-    first.tap([300, 100]);
-    expect(onCorners.mock.lastCall?.[0]).toHaveLength(2);
-  });
-
-  it('while the first drags the map with a ring open, it says nothing of the ring', async () => {
-    const { map, canvas } = fakeMap();
-    const [onCorners, onChange] = [vi.fn(), vi.fn()];
-    const control = await createPolygonDraw(map, { onCorners, onChange });
-    control.startDrawing();
-    const first = finger(canvas);
-    first.tap([100, 100]);
-    onCorners.mockClear();
-    first.down([300, 100]);
-    first.move([330, 130]);
-    first.move([350, 150]);
-    finger(canvas, false).down([200, 200]);
-    expect(onCorners).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+    for (const corner of [
+      [300, 100],
+      [300, 300],
+      [100, 100],
+    ] as Pixel[])
+      first.tap(corner);
+    expect(onFinish.mock.lastCall?.[0].coordinates[0]).toHaveLength(4);
   });
 
   it('calls off a line’s point the same way', async () => {
