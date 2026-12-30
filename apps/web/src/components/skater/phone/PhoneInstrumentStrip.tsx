@@ -128,7 +128,7 @@ export function whenLine(report: SheetReport, timeZone: string, now: number): st
         ? bare(ms)
         : clock(ms);
   const span = start !== undefined && start < end ? `${from(start)}–${clock(end)}` : clock(end);
-  return `${dayLabel(end, now)} · ${span}`;
+  return `${dayLabel(end, now, timeZone)} · ${span}`;
 }
 
 /** Whether two instants share AM or PM in the zone (the start drops its period when they do). */
