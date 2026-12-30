@@ -192,11 +192,9 @@ function Handles({
     letGo();
   };
   const onCancel = () => {
-    if (held.current?.dragging) {
-      // The button or the finger is still down: the click it ends in is this drag's too.
-      dragged.current = true;
-      edits.drop();
-    }
+    // The button or the finger is still down: a click it ends in is this press's too, and nothing's.
+    dragged.current = true;
+    if (held.current?.dragging) edits.drop();
     letGo();
   };
 
@@ -222,25 +220,28 @@ function Handles({
     };
   }, []);
 
-  // Esc, or a second finger, puts a drag back: neither was a place to leave the point.
+  // A second finger is a pinch, whether the first had begun to drag or was only down on a handle:
+  // the point goes back, and the hand that moves next is the map's.
+  useEffect(() => {
+    const onSecond = (e: globalThis.PointerEvent) => {
+      if (held.current !== null && e.pointerId !== held.current.pointerId)
+        latest.current.onCancel();
+    };
+    window.addEventListener('pointerdown', onSecond, true);
+    return () => window.removeEventListener('pointerdown', onSecond, true);
+  }, []);
+
+  // Esc puts a drag back: that was no place to leave the point.
   useEffect(() => {
     if (holding === null) return;
-    const drop = () => latest.current.onCancel();
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      drop();
-    };
-    const onSecond = (e: globalThis.PointerEvent) => {
-      if (e.pointerId !== held.current?.pointerId) drop();
+      latest.current.onCancel();
     };
     window.addEventListener('keydown', onKey, true);
-    window.addEventListener('pointerdown', onSecond, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('pointerdown', onSecond, true);
-    };
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [holding]);
 
   const onFirstCorner = (clientX: number, clientY: number) => {
@@ -262,8 +263,8 @@ function Handles({
       tone,
       'data-handle': keyOf(handle),
       onPointerDown: (e: PointerEvent<HTMLButtonElement>) => {
-        dragged.current = false;
         if (e.button !== 0 || !e.isPrimary) return;
+        dragged.current = false;
         const frame = map.getContainer().getBoundingClientRect();
         // From where the point truly is, not from where its handle was drawn or taken hold of.
         const [trueX, trueY] = projection.toXY([at.lng, at.lat]);

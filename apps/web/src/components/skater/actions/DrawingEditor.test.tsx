@@ -159,6 +159,21 @@ describe('dragging', () => {
     document.removeEventListener('keydown', outer);
   });
 
+  it('a second finger down before the first has moved is a pinch, and the point stays', () => {
+    render(<Host initial={done(tracing([100, 100], [200, 100]))} />);
+    press(handle('Point 1 of 2'), 100, 100, { type: 'touch' });
+    press(document.body, 400, 400, { id: 2, type: 'touch' });
+    move(150, 150, { type: 'touch' });
+    expect(drawing.held).toBe(false);
+    lift(150, 150);
+    expect(points()[0]).toEqual([100, 100]);
+    // The next press is a press again.
+    press(handle('Point 1 of 2'), 100, 100, { type: 'touch' });
+    move(150, 150, { type: 'touch' });
+    lift(150, 150);
+    expect(points()[0]).toEqual([150, 150]);
+  });
+
   it('a drawing taken off the map with a point held keeps it where it was', () => {
     const drop = vi.fn();
     const edits = {

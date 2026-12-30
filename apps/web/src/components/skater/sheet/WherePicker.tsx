@@ -59,9 +59,12 @@ export function patchWhere(where: Where | undefined, patch: Partial<Where>): Whe
   return Object.keys(next).length === 0 ? undefined : next;
 }
 
-/** A part of the lake asked for by name. It takes the place of a spot no landmark named. */
+/**
+ * A part of the lake asked for by name. It takes the place of a tapped spot, one that took a nearby
+ * landmark's name among them; only a landmark asked for by name itself stays beside it.
+ */
 export function patchPart(where: Where | undefined, sector: Sector | undefined): Where | undefined {
-  const spot = where?.point !== undefined && where.point.landmarkId === undefined;
+  const spot = where?.point !== undefined && where.point.byName !== true;
   return patchWhere(where, {
     sector,
     ...(spot && sector !== undefined ? { point: undefined } : {}),

@@ -15221,6 +15221,7 @@ for how far off that may be.
   browser asks when *Your location* is pressed.
 - **It follows them while the map is open**, and stops when it closes. D12 rules out tracking, which this isn't:
   there is no path, no background and nothing kept.
+- **Half a minute old is old.** Past that it's asked for again, and the dot goes if nothing new comes.
 - **The map goes there only near the lake**, within 2 km of it. Someone reporting from home keeps the lake.
 
 **Why:** on the ice it is the best answer to *where*, and the least anyone else needs to hold.

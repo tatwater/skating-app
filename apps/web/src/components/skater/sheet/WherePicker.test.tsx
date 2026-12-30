@@ -125,6 +125,13 @@ describe('a part of the lake, by its chip', () => {
     expect(whereNow()).toEqual({ extent: 'patches' });
   });
 
+  it('takes the place of a spot that only happened to be near a landmark', () => {
+    const point = { ...HERE, name: 'Gull Ledge', landmarkId: 'id-Gull Ledge' };
+    render(<Harness initial={{ point }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'South end' }));
+    expect(whereNow()).toEqual({ sector: 'S' });
+  });
+
   it('goes with a landmark, which is asked for by name too', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Apple Island' }));

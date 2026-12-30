@@ -185,19 +185,53 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     });
     const bays = [box('Whiteface Bay', 43.62, 43.64), box('Inner Cove', 43.62, 43.631)];
     const spot = applyMapClick(chooseType(base, 'thin_ice'), CENTER, POLY);
-    expect(bayOf(spot, bays)).toBe('Inner Cove');
+    expect(bayOf(spot, bays, POLY)).toBe('Inner Cove');
     expect(whereLine(spot, 'click', false, 'Inner Cove')).toBe('Placed in Inner Cove.');
     expect(whereLine(spot)).toBe('Placed on the map.');
     let line = applyMapClick(chooseType(base, 'pressure_ridge'), CENTER, POLY);
     line = applyMapClick(line, at(43.6325, -72.15), POLY);
-    expect(bayOf(line, bays)).toBe('Whiteface Bay');
+    expect(bayOf(line, bays, POLY)).toBe('Whiteface Bay');
     expect(whereLine(line, 'click', false, 'Whiteface Bay')).toMatch(
       /through 2 points, in Whiteface Bay\.$/,
     );
     // Out of one bay is in none.
-    line = applyMapClick(line, at(43.6345, -72.139), POLY);
-    expect(bayOf(line, bays)).toBeNull();
-    expect(bayOf(base, bays)).toBeNull();
+    line = applyMapClick(line, at(43.6305, -72.1393), POLY);
+    expect(bayOf(line, bays, POLY)).toBeNull();
+    expect(bayOf(base, bays, POLY)).toBeNull();
+  });
+
+  it('a bay is named for all of a drawing, not for its points: neither a way round nor a side leaves it', () => {
+    // A square lake whose bay is a U along its west, south and east: open water in the middle.
+    const poly = (...points: [number, number][]): Polygon =>
+      polygonOf(points.map(([x, y]) => at(43.6 + y / 1000, -72.2 + x / 1000)));
+    const lake = poly([0, 0], [30, 0], [30, 30], [0, 30]);
+    const bays = [
+      {
+        name: 'Crook Bay',
+        polygon: poly([0, 0], [30, 0], [30, 9], [20, 9], [20, 4], [10, 4], [10, 9], [0, 9]),
+      },
+    ];
+    const spot = (x: number, y: number) => at(43.6 + y / 1000, -72.2 + x / 1000);
+    const drawn = (d: HazardDraft, ...points: LatLng[]) =>
+      points.reduce((so, p) => applyMapClick(so, p, lake), d);
+    const line = chooseType(base, 'pressure_ridge');
+    expect(bayOf(drawn(line, spot(5, 2), spot(25, 2)), bays, lake)).toBe('Crook Bay');
+    expect(bayOf(drawn(line, spot(5, 8), spot(25, 8)), bays, lake)).toBeNull();
+    // One begun on the bank is in the bay it goes on into.
+    expect(bayOf(drawn(line, spot(5, -1), spot(5, 2)), bays, lake)).toBe('Crook Bay');
+    expect(bayOf(drawn(line, spot(5, -1), spot(5, 2)), bays, null)).toBeNull();
+    // An area's last side is drawn by closing it.
+    const area = drawn(
+      chooseDrawKind(chooseType(base, 'thin_ice'), 'area'),
+      ...[spot(5, 8), spot(5, 2), spot(25, 2), spot(25, 8)],
+    );
+    expect(bayOf(area, bays, lake)).toBe('Crook Bay');
+    expect(bayOf(stopPlacing(area), bays, lake)).toBeNull();
+    const shore = chooseDrawKind(chooseType(base, 'thin_ice'), 'shore');
+    expect(bayOf(drawn(shore, spot(5, 0)), bays, lake)).toBe('Crook Bay');
+    const short = drawn(shore, spot(5, 0), spot(25, 0));
+    expect(bayOf(short, bays, lake)).toBe('Crook Bay');
+    expect(bayOf(flipShore(short, lake), bays, lake)).toBeNull();
   });
 
   it('a line appends until Done, and undo steps back one point', () => {

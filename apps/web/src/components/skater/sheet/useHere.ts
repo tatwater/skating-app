@@ -15,6 +15,9 @@ export const LOCATION_FAILED_WORDS = 'Couldn’t get your location.';
 const DENIED = 1;
 const TOO_SLOW = 3;
 
+/** Past this a fix says where they were: somebody skating is a couple of hundred meters on. */
+export const FRESH_FOR_MS = 30_000;
+
 /** This page has had a position already, for a browser that can't be asked whether it may. */
 let given = false;
 
@@ -56,6 +59,8 @@ export function useHere({
   const [finding, setFinding] = useState(false);
   const watch = useRef<number | null>(null);
   const asked = useRef(false);
+  const foundAt = useRef(0);
+  const stale = () => Date.now() - foundAt.current > FRESH_FOR_MS;
   const heard = useRef({ onFound, onTrouble });
   heard.current = { onFound, onTrouble };
 
@@ -77,6 +82,7 @@ export function useHere({
     watch.current = geolocation.watchPosition(
       ({ coords }) => {
         given = true;
+        foundAt.current = Date.now();
         const found = {
           coord: { lat: coords.latitude, lng: coords.longitude },
           accuracyMeters: coords.accuracy,
@@ -85,9 +91,9 @@ export function useHere({
         answer(() => heard.current.onFound(found));
       },
       ({ code }) => {
-        // Slow to say anything new is no news: they're where they were. Anything else, and the dot
-        // would be a guess.
-        if (code !== TOO_SLOW) setHere(null);
+        // Slow to say anything new is no news, for a little while: they're where they were. Longer, or
+        // anything else, and the dot would be a guess.
+        if (code !== TOO_SLOW || stale()) setHere(null);
         if (code === DENIED) {
           given = false;
           stop();
@@ -97,6 +103,21 @@ export function useHere({
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 10_000 },
     );
   });
+
+  // Come back to after the phone was in a pocket, the map has somewhere they were: the dot goes until
+  // there's a new one.
+  const refresh = useRef(() => {});
+  refresh.current = () => {
+    if (document.visibilityState !== 'visible' || watch.current === null || !stale()) return;
+    setHere(null);
+    stop();
+    start();
+  };
+  useEffect(() => {
+    const onVisible = () => refresh.current();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   useEffect(() => {
     let gone = false;
@@ -118,13 +139,13 @@ export function useHere({
         onTrouble(NO_LOCATION_WORDS);
         return;
       }
-      if (here !== null) {
+      if (here !== null && !stale()) {
         onFound(here);
         return;
       }
       asked.current = true;
       setFinding(true);
-      // Asked again after a slow one: a watch that has nothing yet is begun over.
+      // A watch that has nothing yet, or nothing lately, is begun over.
       stop();
       start();
     },

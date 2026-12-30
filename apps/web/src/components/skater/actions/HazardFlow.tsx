@@ -258,7 +258,10 @@ export function HazardFlow({
   // Neither is worked out again for every step of a drag: a big lake's outline is thousands of points.
   const offLake = useMemo(() => draft !== null && isOffLake(draft, polygon), [draft, polygon]);
   const named = useMemo(() => namedBays(subAreas), [subAreas]);
-  const bay = useMemo(() => (draft === null ? null : bayOf(draft, named)), [draft, named]);
+  const bay = useMemo(
+    () => (draft === null ? null : bayOf(draft, named, polygon)),
+    [draft, named, polygon],
+  );
   // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
   const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
   const crossedAt = (at: LatLng, reachMeters: number) =>

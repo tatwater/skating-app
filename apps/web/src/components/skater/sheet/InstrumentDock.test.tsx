@@ -3,7 +3,12 @@ import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InstrumentDock, NOT_BY_THE_LAKE_WORDS, scaleWords } from './InstrumentDock';
-import { forgetHereForTests, LOCATION_FAILED_WORDS, NO_LOCATION_WORDS } from './useHere';
+import {
+  FRESH_FOR_MS,
+  forgetHereForTests,
+  LOCATION_FAILED_WORDS,
+  NO_LOCATION_WORDS,
+} from './useHere';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/kit/toast', () => ({ toast }));
@@ -166,6 +171,45 @@ describe('where they’re standing', () => {
     fail(2);
     expect(dot()).toBeNull();
     expect(toast).toHaveBeenCalledOnce();
+  });
+
+  it('a fix gone old is asked for again, not gone back to', async () => {
+    mount();
+    press();
+    stand(43.696, -72.197);
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    const now = vi.spyOn(Date, 'now');
+    const later = (ms: number) => now.mockReturnValue(Date.now() + ms);
+    later(FRESH_FOR_MS + 1);
+    press();
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    expect(geolocation.watchPosition).toHaveBeenCalledTimes(2);
+    stand(43.695, -72.195);
+    expect(map.easeTo).toHaveBeenLastCalledWith({ center: [-72.195, 43.695], zoom: 15 });
+    // Nothing new for as long again, and the dot goes with what it knew.
+    later(FRESH_FOR_MS + 1);
+    fail(3);
+    expect(dot()).toBeNull();
+    now.mockRestore();
+  });
+
+  it('back on the page after a while away, an old dot goes until there’s a new one', async () => {
+    mount();
+    fireEvent(document, new Event('visibilitychange'));
+    expect(geolocation.watchPosition).not.toHaveBeenCalled();
+    press();
+    stand(43.696, -72.197);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(dot()).toBeInTheDocument();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + FRESH_FOR_MS + 1);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(dot()).toBeNull();
+    expect(geolocation.clearWatch).toHaveBeenCalledWith(1);
+    stand(43.695, -72.195);
+    expect(dot()).toBeInTheDocument();
+    // Nobody pressed for that one.
+    expect(map.easeTo).toHaveBeenCalledOnce();
+    now.mockRestore();
   });
 
   it('a browser with no location says so', async () => {

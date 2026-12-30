@@ -424,15 +424,48 @@ export interface NamedBay {
   polygon: BodyPolygon;
 }
 
+/** How finely a drawing is walked to see where it goes: a sixty-fourth of its length at a time. */
+const WALK_STEPS = 64;
+
+/** The places along what's drawn, its sides as well as its points; of a spot, its middle. */
+function alongDrawing(draft: HazardDraft): LatLng[] {
+  const { shape } = draft;
+  // A stretch of shore goes the way its band does, which can be the long way between its two ends.
+  const band =
+    draft.drawKind === 'shore' && shape?.geometryKind === 'polygon' ? shape.vertices : [];
+  const points = band.length > 0 ? band : drawnPoints(draft);
+  const [first] = points;
+  if (first === undefined) return [];
+  const path = band.length > 0 || isClosedArea(draft) ? [...points, first] : points;
+  const every = pathMeters(path) / WALK_STEPS;
+  return path.flatMap((from, i) => {
+    const to = path[i + 1];
+    if (to === undefined || !(every > 0)) return [from];
+    const steps = Math.max(1, Math.ceil(pathMeters([from, to]) / every));
+    return Array.from({ length: steps }, (_, k) => ({
+      lat: from.lat + (k / steps) * (to.lat - from.lat),
+      lng: from.lng + (k / steps) * (to.lng - from.lng),
+    }));
+  });
+}
+
 /**
  * The bay the whole of what's drawn is in, to say back beside it: a hazard put in the wrong bay reads
  * like one in the right one until it's named. `null` for the open lake, or for one that runs out of its
- * bay. Bays can nest, so it's the smallest: they come largest first.
+ * bay onto the rest of the water; land it crosses is nobody's. Bays can nest, so it's the smallest:
+ * they come largest first.
  */
-export function bayOf(draft: HazardDraft, bays: readonly NamedBay[]): string | null {
-  const points = drawnPoints(draft);
-  if (points.length === 0) return null;
-  const within = bays.filter((b) => points.every((p) => pointInPolygon(p, b.polygon)));
+export function bayOf(
+  draft: HazardDraft,
+  bays: readonly NamedBay[],
+  lake: BodyPolygon | null,
+): string | null {
+  if (bays.length === 0) return null;
+  const along = alongDrawing(draft);
+  const within = bays.filter(({ polygon }) => {
+    const out = along.filter((p) => !pointInPolygon(p, polygon));
+    return out.length < along.length && out.every((p) => lake !== null && !pointInPolygon(p, lake));
+  });
   return within.at(-1)?.name ?? null;
 }
 
