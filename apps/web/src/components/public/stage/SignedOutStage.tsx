@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import type { Navigate } from '../PublicLink';
 import { BeforeSwap, useCameraMove } from './cameraMove';
 import { LakeMark } from './LakeMark';
+import { useReadingPlace } from './readingPlace';
 import { StageHeader, StageLinks } from './StageChrome';
 import s from './stage.module.css';
 import { useStageKeys } from './stageKeys';
@@ -85,6 +86,7 @@ export function SignedOutStage({
     [onNavigate, parts.pageScroller, parts.scroller],
   );
   useStageKeys({ reading, ...keys });
+  useReadingPlace({ reading, path, ...parts });
 
   return (
     <BeforeSwap path={path} state={state} leave={leave}>
