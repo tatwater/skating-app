@@ -1556,7 +1556,7 @@ Worked, centimeters read in inches: 4 → 1.5″, 4.8 → 1.75″, 5 → 1.75″
   the end that isn't already exact, and never over the line.
 - The console's old line for a 10 cm reading was 3.94″. Staff now read the 4″ that skaters do.
 - A phone's decimal keypad has no minus sign, on either platform. In Fahrenheit that was rarely missed. The air
-  temperature has a keypad with one now.
+  temperature has a keypad with one now in the app, and the full keyboard on the website in Celsius.
 - The feed's filter compares with the number itself, so its box keeps a hundredth. Rounded to a whole step it would
   leave out reports it says it takes. It was also kept rounded up a hair, so "at least 3.25" left out a report of 3 1/4.
 - "12,5 cm" in the notes would have been read as 5 cm, and offered as a reading that warns of thin ice.
