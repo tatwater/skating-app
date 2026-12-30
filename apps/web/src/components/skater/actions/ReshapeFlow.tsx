@@ -98,7 +98,12 @@ export function ReshapeFlow({
   const { draw } = drawing;
   const shape = useMemo(() => shapeOnLake(draft, polygon), [draft, polygon]);
   const opened = useMemo(() => shapeOnLake(first, polygon), [first, polygon]);
-  const unchanged = isUnchanged(opened, shape);
+  // Put on a ridge right where it stood, a crossing has something to save: which ridge it's on.
+  const onAnother =
+    drawing.undoable &&
+    placing.crossesHazardId !== null &&
+    placing.crossesHazardId !== (offer.crossesHazardId ?? null);
+  const unchanged = isUnchanged(opened, shape) && !onAnother;
   const touched = loaded ? !unchanged : drawing.undoable;
   const giveUp = () => {
     // On its way: it's said in a toast whether it got there, and a slow connection mustn't hold them here.

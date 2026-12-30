@@ -74,6 +74,15 @@ async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promis
   return false;
 }
 
+type LakePatterns = readonly Doc<'hazardRecurrence'>[];
+
+/** A lake's cross-season patterns, one past the cap so that a read that reaches it says so. */
+const lakePatterns = (ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<LakePatterns> =>
+  ctx.db
+    .query('hazardRecurrence')
+    .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
+    .take(MAX_BODY_CLUSTERS + 1);
+
 /**
  * Whether merge or recurrence machinery has joined this pin to others — `'unknown'` when the lake's
  * patterns run past what is read. Every pattern on the lake is read (one more than the cap, so a read
@@ -83,6 +92,8 @@ async function othersSayItIsThere(ctx: QueryCtx, hazard: Doc<'hazards'>): Promis
 export async function isJoined(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
+  /** Its lake's patterns, where the caller asks about several pins on the one lake. */
+  known?: LakePatterns,
 ): Promise<boolean | 'unknown'> {
   if (hazard.mergedIntoHazardId !== undefined) return true;
   const folded = await ctx.db
@@ -90,10 +101,7 @@ export async function isJoined(
     .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazard._id))
     .first();
   if (folded) return true;
-  const patterns = await ctx.db
-    .query('hazardRecurrence')
-    .withIndex('by_water_body', (q) => q.eq('waterBodyId', hazard.waterBodyId))
-    .take(MAX_BODY_CLUSTERS + 1);
+  const patterns = known ?? (await lakePatterns(ctx, hazard.waterBodyId));
   const joined = patterns.some(
     (p) => p.memberHazardIds.includes(hazard._id) || p.representativeHazardId === hazard._id,
   );
@@ -101,25 +109,38 @@ export async function isJoined(
   return patterns.length > MAX_BODY_CLUSTERS ? 'unknown' : false;
 }
 
-/** Why this author can't withdraw this hazard now, or `null` when they can. */
+/** Why this author can't withdraw this hazard now, in words, or `null` when they can. */
 export async function hazardWithdrawRefusal(
   ctx: QueryCtx,
   hazard: Doc<'hazards'>,
   authorId: Id<'profiles'>,
 ): Promise<string | null> {
   if (hazard.createdByUserId !== authorId) return HAZARD_WITHDRAW_REFUSALS.notYours;
+  const why = await staysUp(ctx, hazard);
+  return why === null ? null : HAZARD_WITHDRAW_REFUSALS[why];
+}
+
+/** What keeps a hazard up when its own author would take it back. */
+export type StaysUp = Exclude<keyof typeof HAZARD_WITHDRAW_REFUSALS, 'notYours'>;
+
+/** Which of them holds this one, or `null` when it can go: the one rule, for its page and the mutation. */
+async function staysUp(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  patterns?: LakePatterns,
+): Promise<StaysUp | null> {
   // A feature on the map, asked, never the backlink alone: a demote's job clears its pins' backlinks
   // in steps (B01-7d, `featureMembers.ts`), so for moments a pin can point at a feature off the map.
   if (
     hazard.promotedToFeatureId !== undefined &&
     (await ctx.db.get(hazard.promotedToFeatureId))?.active === true
   ) {
-    return HAZARD_WITHDRAW_REFUSALS.feature;
+    return 'feature';
   }
-  const joined = await isJoined(ctx, hazard);
-  if (joined === 'unknown') return HAZARD_WITHDRAW_REFUSALS.unknown;
-  if (joined) return HAZARD_WITHDRAW_REFUSALS.joined;
-  if (await othersSayItIsThere(ctx, hazard)) return HAZARD_WITHDRAW_REFUSALS.confirmed;
+  const joined = await isJoined(ctx, hazard, patterns);
+  if (joined === 'unknown') return 'unknown';
+  if (joined) return 'joined';
+  if (await othersSayItIsThere(ctx, hazard)) return 'confirmed';
   return null;
 }
 
@@ -163,25 +184,41 @@ export async function withdrawHazard(
   await refreshClockOf(ctx, new ReadBudget(), 'hazard', withdrawn, now);
   // On their record's Deleted list, unless a decision holds it (`lib/withdrawals`).
   await syncWithdrawal(ctx, 'hazard', hazard._id, withdrawn);
-  for (const crossing of (await ownCrossings(ctx, hazard)).crossings) {
-    if (crossing.moderationStatus !== 'visible') continue;
-    if ((await hazardWithdrawRefusal(ctx, crossing, hazard.createdByUserId)) !== null) continue;
-    await withdrawHazard(ctx, crossing, now);
+  const crossings = (await ownCrossings(ctx, hazard)).crossings.filter(
+    (crossing) => crossing.moderationStatus === 'visible',
+  );
+  if (crossings.length === 0) return;
+  // Read once for all of them: a lake's patterns can be a thousand rows.
+  const patterns = await lakePatterns(ctx, hazard.waterBodyId);
+  for (const crossing of crossings) {
+    if ((await staysUp(ctx, crossing, patterns)) === null) await withdrawHazard(ctx, crossing, now);
   }
 }
 
+/** What a hazard's author is told of taking it back: that they can, or what keeps it up. */
+export type TakeBackOffer =
+  | {
+      open: true;
+      /** How many crossings come off the map with it, whoever marked them. */
+      crossings: number;
+    }
+  | { open: false; why: StaysUp };
+
 /**
- * How many crossings would come off the map with a hazard the reader posted, for the question they're
- * asked first. None for anyone else, or once it's off already.
+ * Can the reader take this hazard back, and if not, why? `null` for anyone who didn't post it. `withdraw`
+ * asks the same rule again, so what changes after this answer still counts. It never says who confirmed
+ * it, only that someone did.
  */
-export const crossingsOn = query({
+export const offer = query({
   args: { hazardId: v.id('hazards') },
-  handler: async (ctx, { hazardId }): Promise<number> => {
+  handler: async (ctx, { hazardId }): Promise<TakeBackOffer | null> => {
     const profile = await currentContributor(ctx);
     const hazard = profile === null ? null : await ctx.db.get(hazardId);
-    if (!profile || !hazard || hazard.createdByUserId !== profile._id) return 0;
-    if (hazard.moderationStatus !== 'visible' || hazard.status !== 'active') return 0;
-    return crossingsShownOn(ctx, hazard, Date.now());
+    if (!profile || !hazard || hazard.createdByUserId !== profile._id) return null;
+    const why = await staysUp(ctx, hazard);
+    if (why !== null) return { open: false, why };
+    const shown = hazard.moderationStatus === 'visible' && hazard.status === 'active';
+    return { open: true, crossings: shown ? await crossingsShownOn(ctx, hazard, Date.now()) : 0 };
   },
 });
 

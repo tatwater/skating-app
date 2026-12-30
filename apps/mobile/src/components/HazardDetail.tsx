@@ -387,7 +387,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         <Paragraph color="foreground">
           {queuedWords ?? `Thanks — recorded as “${verdictLabel(done, hazard.type)}”.`}
         </Paragraph>
-      ) : archived || isLeaving(me) ? null : (
+      ) : archived || hazard.ridgeGone || isLeaving(me) ? null : (
         <View
           onLayout={(e) => {
             if (action === 'confirm' && confirmScrolledForRef.current !== hazardId) {

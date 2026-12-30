@@ -341,7 +341,8 @@ function listen(draft: HazardDraft): HazardDraft {
 }
 
 function redrawBroken(draft: HazardDraft): HazardDraft {
-  const again = isBrokenArea(draft) || isDense(draft);
+  // A line past sixty points still has an end to carry on from; a closed area has only starting over.
+  const again = isBrokenArea(draft) || (isDense(draft) && draft.drawKind === 'area');
   return again && draft.shape !== null && draft.shape.geometryKind !== 'point_radius'
     ? { ...draft, shape: { ...draft.shape, vertices: [] } }
     : draft;
@@ -585,7 +586,7 @@ export function whereLine(
 export function adjustLine(draft: HazardDraft): string | null {
   if (draft.placing || drawnPoints(draft).length === 0) return null;
   if (isDense(draft))
-    return 'It has too many points to move one by one. Drag it whole, or draw it again.';
+    return `It has too many points to move one by one. Drag it whole, or ${draft.drawKind === 'line' ? 'keep tracing from its end' : 'draw it again'}.`;
   switch (draft.drawKind) {
     case 'spot':
       return 'Drag it to move it, or its edge to change its size.';
@@ -602,11 +603,10 @@ export function adjustLine(draft: HazardDraft): string | null {
 export function replaceLabel(draft: HazardDraft): string | null {
   if (draft.shape === null || draft.placing) return null;
   if (draft.drawKind === 'shore') return 'Pick a different stretch';
-  if (isDense(draft)) return 'Draw it again';
   const n = draftPlacementCount(draft.shape);
   if (draft.drawKind === 'line') return n === 0 ? 'Trace on map' : 'Keep tracing';
   if (draft.drawKind === 'area') {
-    if (isBrokenArea(draft)) return 'Draw it again';
+    if (isBrokenArea(draft) || isDense(draft)) return 'Draw it again';
     if (isClosedArea(draft)) return null;
     return drawnPoints(draft).length === 0 ? 'Draw on map' : 'Keep drawing';
   }

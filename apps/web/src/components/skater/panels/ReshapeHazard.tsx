@@ -45,17 +45,18 @@ export function ReshapeHazard({
     setOpened(null);
   }, [editing, closedBy]);
 
-  if (!offer) return null;
-  const why = offer.open ? (now < offer.until ? null : 'time') : offer.why;
   return (
     <>
-      <ReshapeHazardView
-        why={why}
-        ref={button}
-        onOpen={() => {
-          if (offer.open) setOpened(offer);
-        }}
-      />
+      {offer ? (
+        <ReshapeHazardView
+          why={offer.open ? (now < offer.until ? null : 'time') : offer.why}
+          ref={button}
+          onOpen={() => {
+            if (offer.open) setOpened(offer);
+          }}
+        />
+      ) : null}
+      {/* Kept open whatever becomes of the offer: a save says why it can't be, and what's drawn isn't lost. */}
       {opened !== null && (
         <ReshapeSheet
           hazardId={hazardId}

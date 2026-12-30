@@ -341,8 +341,8 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
           ? {
               reshape: (
                 <ReshapeHazard
-                  key={hazardId}
-                  hazardId={hazardId}
+                  key={hazard._id}
+                  hazardId={hazard._id}
                   waterBodyId={bodyId ?? hazard.waterBodyId}
                   type={hazard.type}
                 />
@@ -359,7 +359,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         moderator={
           me ? (
             <>
-              <RevisionHistory targetType="hazard" targetId={hazardId} />
+              <RevisionHistory targetType="hazard" targetId={hazard._id} />
               <HazardModeratorControls hazardId={hazardId} />
             </>
           ) : undefined

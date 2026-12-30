@@ -162,7 +162,7 @@ export const HazardYours: Story = {
   },
 };
 
-/** The same once somebody else has answered on it: where it is stays put, and why is said. */
+/** The same once somebody else has confirmed it: it stays up where it is, and both are said. */
 export const HazardYoursAnswered: Story = {
   args: {} as never,
   render: () => (
@@ -173,12 +173,24 @@ export const HazardYoursAnswered: Story = {
             data={HAZARD_LEAD}
             onVerdict={() => {}}
             reshape={<ReshapeHazardView why="answered" onOpen={() => {}} />}
-            takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
+            takeBack={
+              <TakeBackHazardView staysUp="confirmed" onTakeBack={async () => 'answered'} />
+            }
           />
         </Frame>
       )}
     </SkaterPair>
   ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      await expect(within(card).getByText(/so its shape stays put/)).toBeVisible();
+      await expect(within(card).getByText(/so it stays on the map/)).toBeVisible();
+      await expect(
+        within(card).queryByRole('button', { name: /Take this hazard back/ }),
+      ).toBeNull();
+    }
+  },
 };
 
 /** 2.3: thin ice off Black Point, "Fully healed" pressed — the second confirmation, in ice, not red. */

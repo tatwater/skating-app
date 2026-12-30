@@ -24,12 +24,13 @@ export function holds(ridge: Doc<'hazards'> | null | undefined, crossing: Crossi
 }
 
 /**
- * Of a lake's hazards already read, which are crossings with no ridge among them. A ridge
- * that isn't in `rows` isn't drawn beside its crossing, so it counts as gone.
+ * Of a lake's hazards already read, the ridge each crossing is on: the one it was marked on, or the one that's
+ * been folded into since. `null` where it isn't up among them. A ridge that isn't in `rows` isn't drawn beside
+ * its crossing, so it counts as gone.
  */
-export function ridgeGoneAmong(
+export function ridgeAmong(
   rows: readonly Doc<'hazards'>[],
-): (hazard: Doc<'hazards'>) => boolean {
+): (hazard: Doc<'hazards'>) => Doc<'hazards'> | null {
   const byId = new Map(rows.map((row) => [row._id, row]));
   return (hazard) => {
     let ridge = hazard.crossesHazardId === undefined ? undefined : byId.get(hazard.crossesHazardId);
@@ -40,6 +41,14 @@ export function ridgeGoneAmong(
     ) {
       ridge = byId.get(ridge.mergedIntoHazardId);
     }
-    return hazard.crossesHazardId !== undefined && !holds(ridge, hazard);
+    return ridge !== undefined && holds(ridge, hazard) ? ridge : null;
   };
+}
+
+/** Which of a lake's hazards are crossings with no ridge up among them. */
+export function ridgeGoneAmong(
+  rows: readonly Doc<'hazards'>[],
+): (hazard: Doc<'hazards'>) => boolean {
+  const ridge = ridgeAmong(rows);
+  return (hazard) => hazard.crossesHazardId !== undefined && ridge(hazard) === null;
 }

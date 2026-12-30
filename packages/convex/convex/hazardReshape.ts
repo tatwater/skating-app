@@ -28,6 +28,7 @@ import {
   crossingOnto,
   describeSighting,
   type HazardShape,
+  haversineMeters,
   isMinor,
   isPassageExpired,
   isPassageMarker,
@@ -40,6 +41,7 @@ import {
   type ReshapeRefusalCode,
   reshapeClosed,
   reshapeUntil,
+  SAME_PLACE_M,
   SIGHTING_HAZARD_TYPE,
   type Sighting,
   sameDrawing,
@@ -61,6 +63,7 @@ import {
   ridgeOf,
   tieFor,
 } from './lib/crossingTies';
+import { resolveHazardSurvivor } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
@@ -199,6 +202,9 @@ export const offer = query({
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
     if (why !== null) return { open: false, why };
+    // The one it's folded into, once it is: what the map shows for it.
+    const ridge =
+      hazard.crossesHazardId && (await resolveHazardSurvivor(ctx, hazard.crossesHazardId));
     return {
       open: true,
       until: reshapeUntil(hazard.createdAt),
@@ -207,7 +213,7 @@ export const offer = query({
       crossings: facts.crossings
         .filter((crossing) => isShown(crossing, now))
         .map((crossing) => markOf(drawnShapeOf(crossing))),
-      ...(hazard.crossesHazardId !== undefined ? { crossesHazardId: hazard.crossesHazardId } : {}),
+      ...(ridge != null ? { crossesHazardId: ridge._id } : {}),
     };
   },
 });
@@ -216,8 +222,12 @@ export const offer = query({
  * What a hazard made from a report's answer says once it's been moved (D210): the answer named a place, and
  * it isn't standing there anymore. Anything a person wrote is left as they wrote it.
  */
-function wordsAfterMove(hazard: Doc<'hazards'>): Partial<Pick<Doc<'hazards'>, 'description'>> {
+function wordsAfterMove(
+  hazard: Doc<'hazards'>,
+  placed: HazardShape,
+): Partial<Pick<Doc<'hazards'>, 'description'>> {
   if (hazard.fromSighting === undefined || hazard.description === undefined) return {};
+  if (haversineMeters(markOf(drawnShapeOf(hazard)), markOf(placed)) < SAME_PLACE_M) return {};
   const sighting = (Object.keys(SIGHTING_HAZARD_TYPE) as Sighting[]).find(
     (type) => SIGHTING_HAZARD_TYPE[type] === hazard.type,
   );
@@ -252,7 +262,7 @@ async function redraw(
     subAreaId: bay?.subAreaId,
     subAreaName: bay?.subAreaName,
     crossesHazardId,
-    ...wordsAfterMove(hazard),
+    ...wordsAfterMove(hazard, drawnShapeOf(placed)),
     // Always later than the last, so two saves in one millisecond are still two.
     reshapedAt: Math.max(now, (hazard.reshapedAt ?? 0) + 1),
   });
@@ -282,13 +292,16 @@ async function followRidge(
   const followed = { moved: 0, removed: 0 };
   for (const crossing of crossings) {
     const was = drawnShapeOf(crossing);
-    const at = crossingOnto(markOf(was), ridgeOf(ridge, line));
+    const mark = markOf(was);
+    const at = crossingOnto(mark, ridgeOf(ridge, line));
+    // Still on it: only the ridge's width changed, or a far end of it.
+    if (at !== null && haversineMeters(mark, at) < SAME_PLACE_M) continue;
     const placed = at === null ? null : placedOrNull(standingAt(was, crossing.type, at), body);
     const one = isShown(crossing, now) ? 1 : 0;
     if (placed === null) {
       await withdrawHazard(ctx, crossing, now);
       followed.removed += one;
-    } else if (!sameDrawing(drawnShapeOf(placed), was)) {
+    } else {
       await redraw(ctx, crossing, placed, ridge._id, now);
       followed.moved += one;
     }
@@ -354,12 +367,14 @@ export const reshape = mutation({
     // Sent again after its answer was lost, or saved with nothing moved: it's where they want it already.
     // Asked before anything can refuse, so a save that worked is never told it didn't.
     const same = placedOrNull(drawn, body);
-    if (
+    const unmoved =
       same !== null &&
       hazard.moderationStatus === 'visible' &&
-      sameDrawing(drawnShapeOf(same), drawnShapeOf(hazard))
-    )
-      return unchanged;
+      sameDrawing(drawnShapeOf(same), drawnShapeOf(hazard));
+    // A crossing named as another ridge's has that to save, wherever it stands.
+    const sameTie =
+      args.crossesHazardId === undefined || args.crossesHazardId === hazard.crossesHazardId;
+    if (unmoved && sameTie) return unchanged;
 
     const facts = await reshapeFacts(ctx, hazard, now);
     const why = reshapeClosed(facts, now);
@@ -376,6 +391,11 @@ export const reshape = mutation({
       { ...hazard, ...(tie !== undefined ? { crossesHazardId: tie } : {}) },
       drawnShapeOf(placed),
     );
+    if (unmoved) {
+      // Nothing was redrawn, so there's nothing for a moderator to compare.
+      await ctx.db.patch(hazard._id, { crossesHazardId });
+      return { ...unchanged, changed: true };
+    }
     await redraw(ctx, hazard, placed, crossesHazardId, now);
     const crossings = await followRidge(
       ctx,

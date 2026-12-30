@@ -15490,7 +15490,8 @@ It closes at the first of these, and for good:
 It isn't offered on the spot where someone went through (D503), which goes by its report. The rule is core's
 (`reshapeClosed`), asked by the page to decide what to show and by the save in its own transaction, so an answer that
 lands while a corner is being dragged wins. When it's closed the page says why in a line. Taking it back and marking
-it again is as it was (D516).
+it again is as it was (D516), but it isn't offered where the server would refuse it: once another skater has confirmed
+the hazard, or it's one with others or a feature of the lake, the page and the report's list say in a line why it stays.
 
 **Why:** until somebody else has relied on it, a mark in the wrong place is only its author's mistake. After that it
 is partly theirs.
@@ -15537,7 +15538,8 @@ both. How is the builder's.
   long as it lists the crossing.
 - **A crossing can't be posted on a ridge that has gone** since they looked.
 - **Its page says why it's off**, and that this is no word on what's there now. It takes no answers.
-- **One with no tie stands by itself**, as before: from the phone, or from before this.
+- **One with no tie stands by itself**, as before: from the phone, or from before this. Nothing guesses at a tie for
+  one already up: it leaves within 72 hours of the last person who said they got across.
 
 **Why:** left standing alone, a crossing reads as a way across with nothing to cross (D3).
 

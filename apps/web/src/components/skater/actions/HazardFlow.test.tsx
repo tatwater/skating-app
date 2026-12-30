@@ -238,6 +238,8 @@ describe('a crossing', () => {
     fakes.mutations.set('hazards:create', create);
     for (const [lat, reach, tie] of [
       [43.6302, 30, { crossesHazardId: 'h_ridge' }],
+      // Beside it, as one dragged a little off its line is: the ridge drawn by eye is out by as much.
+      [43.6305, 0, { crossesHazardId: 'h_ridge' }],
       [43.635, 10, {}],
     ] as const) {
       const { state, unmount } = mountFramed();

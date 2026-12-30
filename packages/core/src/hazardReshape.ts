@@ -101,7 +101,10 @@ export const CROSSING_REACH_M = 100;
 
 /** Said to someone marking a crossing on a ridge that has come off the map under them. */
 export const CROSSING_RIDGE_GONE_WORDS =
-  'What you’re marking a crossing on has come off the map. Look at the map again before you mark one.';
+  'What you’re marking a crossing on has come off the map. If it’s still there, mark it again first, then the crossing.';
+
+/** Nearer than this is the same place, meters: what's left of working a place out twice, and no more. */
+export const SAME_PLACE_M = 0.5;
 
 /** How many of an author's own crossings can follow their ridge in one save. */
 export const CROSSINGS_FOLLOWED = 25;

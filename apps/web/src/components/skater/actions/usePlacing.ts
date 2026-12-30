@@ -1,6 +1,12 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type CrossableHazard, crossedName, type LatLng, onCrossable } from '@skating/core';
+import {
+  CROSSING_REACH_M,
+  type CrossableHazard,
+  crossedName,
+  type LatLng,
+  onCrossable,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import type { Geometry } from 'geojson';
@@ -179,15 +185,18 @@ export function usePlacing({
 
   const marked = drawing.shown === null ? undefined : drawnPoints(drawing.shown)[0];
   const on = marked === undefined ? null : crossedAt(marked, ON_IT_M);
+  // Dragged a little off its line, it's still that ridge's, and still leaves the map with it.
+  const near = marked === undefined ? null : crossedAt(marked, CROSSING_REACH_M);
   return {
     polygon,
     liveHazards,
     drawing,
     offLake,
     bay,
-    /** What a crossing stands on, as it's called in a sentence, and which one it is. */
+    /** What a crossing stands on, as it's called in a sentence. */
     crossed: on === null ? null : crossedName(on.type),
-    crossesHazardId: on?.id ?? null,
+    /** The one it's a crossing of: on it, or as near as a ridge drawn by eye is out by. */
+    crossesHazardId: near?.id ?? null,
     map,
   };
 }

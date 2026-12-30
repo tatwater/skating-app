@@ -725,6 +725,24 @@ describe('a hazard that’s up, opened to be changed (D543)', () => {
     expect(drawnPoints(again)).toEqual([]);
   });
 
+  it('a line with that many points has an end to carry on from, and keeps what’s traced', () => {
+    const coordinates = ring(HANDLED_POINTS + 1).map((p) => [p.lng, p.lat]);
+    const many: HazardShape = {
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates },
+      bufferMeters: 10,
+    };
+    const draft = draftOfHazard('mascoma', 'pressure_ridge', many);
+    expect(isDense(draft)).toBe(true);
+    expect(adjustLine(draft)).toBe(
+      'It has too many points to move one by one. Drag it whole, or keep tracing from its end.',
+    );
+    expect(replaceLabel(draft)).toBe('Keep tracing');
+    const on = chooseDrawKind(draft, 'line');
+    expect(on.placing).toBe(true);
+    expect(drawnPoints(on)).toEqual(drawnPoints(draft));
+  });
+
   it('property: opening a line or an area and saving it untouched never moves it', () => {
     const arbPoints = fc.uniqueArray(fc.integer({ min: 0, max: 23 }), {
       minLength: 3,

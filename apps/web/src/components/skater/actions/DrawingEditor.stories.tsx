@@ -405,7 +405,10 @@ export const OverAPhonesCard: Story = {
     await phoneScreen(390, 844);
     const page = canvasElement.ownerDocument.body;
     const { map, xy, at } = await ready(page);
-    const card = must(page.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]'));
+    // The card is a phone's once the page has heard how wide the screen is.
+    const card = await waitFor(() =>
+      must(page.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]')),
+    );
     // It comes up as the page does.
     await settled(card);
     const rest = card.getBoundingClientRect().top;

@@ -1,5 +1,6 @@
 import { RESHAPE_CLOSED_WORDS } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -166,6 +167,25 @@ describe('the sheet it opens', () => {
       tone: 'bad',
     });
     expect(screen.getByText(RESHAPE_CLOSED_WORDS.answered)).toBeInTheDocument();
+  });
+
+  it('with no answer left on the page it stays open, and the save says why it can’t be', async () => {
+    const refused = vi.fn().mockRejectedValue(new ConvexError('You can’t post hazards.'));
+    fakes.mutations.set('hazardReshape:reshape', refused);
+    offer(open());
+    const { rerender } = render(page());
+    const sheet = await edit();
+    offer(null);
+    rerender(page());
+    expect(screen.getByRole('dialog', BUTTON)).toBe(sheet);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Wider' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'You can’t post hazards.',
+        tone: 'bad',
+      }),
+    );
   });
 
   it('a new answer from the server mid-drawing doesn’t start it over', async () => {

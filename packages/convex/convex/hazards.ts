@@ -81,7 +81,7 @@ import {
 } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
-import { ridgeGoneAmong } from './lib/crossingShown';
+import { ridgeAmong } from './lib/crossingShown';
 import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
@@ -856,8 +856,12 @@ async function renderInScope(
   // chain's footprints, so drawing the loser too would put a second outline over the same ice.
   // Nor is a crossing whose ridge isn't up beside it (D546), over the whole lake's: a ridge can cross from
   // one bay into the next.
-  const gone = ridgeGoneAmong(season);
-  const rendered = inScope.filter((h) => h.mergedIntoHazardId === undefined && !gone(h));
+  const ridge = ridgeAmong(season);
+  const rendered = inScope
+    .filter((h) => h.mergedIntoHazardId === undefined)
+    .filter((h) => h.crossesHazardId === undefined || ridge(h) !== null)
+    // Named as it's drawn now, so a crossing and its ridge are still a pair once the ridge is folded in.
+    .map((h) => ({ ...h, crossesHazardId: ridge(h)?._id }));
   // Pooled *before* the expiry drop and after the season filter, so a cluster is what one winter's
   // skaters actually reported on this lake — a pin from last February is not corroboration for one
   // drawn this January, and the season axis is what says so. Over the whole lake's, and only what's

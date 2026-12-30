@@ -230,6 +230,20 @@ describe('a hazard that was moved or redrawn', () => {
     expect(bent?.[2]).toMatch(/through 2 points \(redrawn in place\)$/);
   });
 
+  it('says a line was moved only when all of it was', () => {
+    const drawn = (...points: number[][]) => ({
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: points },
+    });
+    const was = drawn([-72.1, 43.6], [-72.1, 43.603]);
+    const now = (after: object) => lines(was, after)[0]?.[2];
+    expect(now(drawn([-72.1, 43.601], [-72.1, 43.604]))).toMatch(/\(moved about 365 ft\)$/);
+    // One end pulled out, and one more point: its middle is elsewhere, and most of it isn't.
+    const redrawn = /\(redrawn, its middle about [\d,]+ ft from before\)$/;
+    expect(now(drawn([-72.1, 43.6], [-72.1, 43.609]))).toMatch(redrawn);
+    expect(now(drawn([-72.1, 43.601], [-72.1, 43.602], [-72.1, 43.604]))).toMatch(redrawn);
+  });
+
   it('names what it was drawn as, and reads what can’t be read as nothing', () => {
     expect(describeRevisionValue('geometryKind', 'line')).toBe('a line');
     expect(describeRevisionValue('geometryKind', 'blob')).toBe('blob');

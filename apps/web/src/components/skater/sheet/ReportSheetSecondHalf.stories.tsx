@@ -19,6 +19,7 @@ import { HazardFlowView } from '../actions/HazardFlowView';
 import { chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
 import { MASCOMA_INTERIOR, MASCOMA_PUT_INS, MASCOMA_RINGS } from '../map/mapStoryData';
 import type { ReportHazard } from '../panels/reportHazards';
+import { TakeBackHazardView } from '../panels/TakeBackHazard';
 import { SkaterPair } from '../storySupport';
 import { AnotherReport } from './AnotherReport';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
@@ -567,7 +568,7 @@ export const GpxDropZone: Story = {
 export const HazardsOnTheMap: Story = {
   render: () => (
     <ConvexProvider client={NO_BACKEND}>
-      <SkaterPair height="16rem">
+      <SkaterPair height="20rem">
         {() => (
           <div className="w-[26rem] max-w-full p-(--space-6)">
             <SheetHazardsView
@@ -593,8 +594,24 @@ export const HazardsOnTheMap: Story = {
                   expired: false,
                   mayTakeBack: false,
                 },
+                {
+                  id: 'h3' as ReportHazard['id'],
+                  type: 'thin_ice',
+                  placeLine: 'North Cove',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  retired: false,
+                  expired: false,
+                  mayTakeBack: true,
+                },
               ]}
-              onTakenBack={fn()}
+              takeBack={(id, inSheet) => (
+                <TakeBackHazardView
+                  inSheet={inSheet}
+                  {...(id === 'h3' ? { staysUp: 'confirmed' as const } : {})}
+                  onTakeBack={async () => 'answered'}
+                />
+              )}
             />
           </div>
         )}
@@ -608,6 +625,8 @@ export const HazardsOnTheMap: Story = {
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });
       await expect(back).toHaveLength(1);
+      // Nor has the one someone else has confirmed, and it says so.
+      await expect(within(list).getByText(/so it stays on the map/)).toBeVisible();
       // The button keeps to its row: nothing runs under it or off the side.
       const box = must(back[0]).getBoundingClientRect();
       const words = within(list)

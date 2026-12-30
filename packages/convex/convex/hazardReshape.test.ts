@@ -28,6 +28,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 
 /**
  * **An author moving or redrawing a hazard they posted**, and what a crossing does when its ridge moves or
@@ -176,6 +177,31 @@ describe('moving a hazard you posted', () => {
     await expect(w.other.as.query(api.contentRevisions.listForTarget, target)).rejects.toThrow();
   });
 
+  test('every map and list has it at the new place, and nobody has seen it there but its author', async () => {
+    const w = await world();
+    const id = await w.draw(w.author, pinArgs());
+    const count = () => w.t.run((ctx) => ctx.db.query('hazardConfirmations').collect());
+    const votes = await count();
+    await w.reshape(id, line(300));
+    const row = await w.row(id);
+    const drawn = { geometryKind: 'line', geometry: line(300).geometry, bbox: row.bbox };
+    expect(row.bbox.minLat).toBeGreaterThan(0.5 + 200 * M);
+    const view = await w.other.as.query(api.hazards.get, { hazardId: id });
+    const [listed] = await w.other.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
+    const region = await w.other.as.query(api.hazards.listInViewport, {
+      viewport: { minLat: 0.4, minLng: 0.4, maxLat: 0.6, maxLng: 0.6 },
+    });
+    for (const at of [view, listed, region.hazards.find((h) => h._id === id)]) {
+      expect(at).toMatchObject({ ...drawn, confirmCount: 0, goneCount: 0 });
+      expect(at).not.toHaveProperty('radiusMeters');
+    }
+    // Out of the view it was in, by the box the map asks with.
+    const old = { minLat: 0.4999, minLng: 0.4999, maxLat: 0.5001, maxLng: 0.5001 };
+    const there = await w.other.as.query(api.hazards.listInViewport, { viewport: old });
+    expect(there.hazards).toEqual([]);
+    expect(await count()).toEqual(votes);
+  });
+
   test('from a spot to a line and back leaves nothing of the old drawing behind', async () => {
     const w = await world();
     const id = await w.draw(w.author, { ...pinArgs({ type: 'open_water' }) });
@@ -252,6 +278,9 @@ describe('moving a hazard you posted', () => {
     });
     const [said, wrote] = (await reportOf(w.t, reportId)).hazardIdsCreated as [HazardId, HazardId];
     await w.t.run((ctx) => ctx.db.patch(said, { fromSighting: 'open_water:N' }));
+    // Only its size: it's still where the answer said.
+    await w.reshape(said, spot(0, { radiusMeters: 25 }));
+    expect((await w.row(said)).description).toBe('Seen, not skated: Still open, north end');
     await w.reshape(said, spot(-300));
     await w.reshape(wrote, spot(700));
     expect((await w.row(said)).description).toBe('Seen, not skated: Still open');
@@ -685,6 +714,10 @@ describe('a crossing is its ridge’s', () => {
     const survivor = await w.draw(w.other, { ...ridgeArgs(3), dismissedDuplicateOf: w.ridge });
     await w.t.run((ctx) => ctx.db.patch(w.ridge, { mergedIntoHazardId: survivor }));
     expect(await w.onMap()).toContain(w.crossing);
+    // Named as it's drawn now, in the list and in the editor.
+    const listed = await w.other.as.query(api.hazards.listForBody, { waterBodyId: w.lake });
+    expect(listed.find((h) => h._id === w.crossing)?.crossesHazardId).toBe(survivor);
+    expect(await w.offer(w.crossing, w.other)).toMatchObject({ crossesHazardId: survivor });
     const next = await w.draw(w.author, crossingArgs(w.ridge));
     expect((await w.row(next)).crossesHazardId).toBe(survivor);
     await w.t.run((ctx) => ctx.db.patch(survivor, { status: 'archived' }));
@@ -753,13 +786,14 @@ describe('a crossing is its ridge’s', () => {
 
   test('taking one back says how many crossings go with it, whoever marked them, to its author', async () => {
     const w = await crossed();
-    const on = (hazardId: HazardId, who = w.author) =>
-      who.as.query(api.hazardWithdrawal.crossingsOn, { hazardId });
+    const on = async (hazardId: HazardId, who = w.author) => {
+      const offer = await who.as.query(api.hazardWithdrawal.offer, { hazardId });
+      return offer?.open ? offer.crossings : null;
+    };
     expect(await on(w.ridge)).toBe(1);
     await w.draw(w.other, crossingArgs(w.ridge, 1));
     expect(await on(w.ridge)).toBe(2);
-    expect(await on(w.ridge, w.other)).toBe(0);
-    expect(await w.t.query(api.hazardWithdrawal.crossingsOn, { hazardId: w.ridge })).toBe(0);
+    expect(await on(w.ridge, w.other)).toBeNull();
     // Nothing stands on a crossing, and nothing's said of one that's off the map or past its time.
     expect(await on(w.crossing)).toBe(0);
     vi.setSystemTime(NOW + 73 * HOUR);
@@ -767,6 +801,66 @@ describe('a crossing is its ridge’s', () => {
     await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
     expect(await on(w.ridge)).toBe(0);
   });
+
+  test('counts one still in its time past twenty-five that aren’t', async () => {
+    const w = await crossed();
+    await w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(w.crossing)) as Doc<'hazards'>;
+      await ctx.db.delete(_id);
+      for (let i = 0; i < CROSSINGS_FOLLOWED; i++)
+        await ctx.db.insert('hazards', { ...row, lastConfirmedAt: NOW - 73 * HOUR });
+      await ctx.db.insert('hazards', row);
+    });
+    expect(await w.author.as.query(api.hazardWithdrawal.offer, { hazardId: w.ridge })).toEqual({
+      open: true,
+      crossings: 1,
+    });
+  });
+
+  test('takes as many as can follow it at once, on a lake with a long record', async () => {
+    // Inside Convex's limits for one write, which the harness holds it to.
+    const w = await crossed();
+    await w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(w.crossing)) as Doc<'hazards'>;
+      for (let i = 1; i < CROSSINGS_FOLLOWED; i++) await ctx.db.insert('hazards', row);
+      const elsewhere = await ctx.db.insert('hazards', { ...row, crossesHazardId: undefined });
+      for (let i = 0; i < MAX_BODY_CLUSTERS; i++)
+        await ctx.db.insert('hazardRecurrence', {
+          waterBodyId: w.lake,
+          family: 'ridge',
+          geometryKind: 'point_radius',
+          geometry: row.geometry,
+          radiusMeters: 30,
+          bbox: row.bbox,
+          memberHazardIds: Array.from({ length: 20 }, () => elsewhere),
+          representativeHazardId: elsewhere,
+          seasonsObserved: [2025, 2026],
+          windowSeasons: 4,
+          distinctAuthorCount: 2,
+          firstReportedDayOfSeasonP25: 40,
+          firstReportedDayOfSeasonP75: 60,
+          priority: 1,
+          publiclyVisible: false,
+          computedAt: NOW,
+          computedForSeason: 2026,
+        });
+    });
+    expect(await w.reshape(w.ridge, line(40))).toMatchObject({
+      crossings: { moved: CROSSINGS_FOLLOWED, removed: 0 },
+    });
+    expect(await w.reshape(w.ridge, line(0))).toMatchObject({
+      crossings: { moved: CROSSINGS_FOLLOWED, removed: 0 },
+    });
+    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
+    const left = await w.t.run((ctx) =>
+      ctx.db
+        .query('hazards')
+        .withIndex('by_crosses', (q) => q.eq('crossesHazardId', w.ridge))
+        .filter((q) => q.eq(q.field('authorDeletedAt'), undefined))
+        .collect(),
+    );
+    expect(left).toEqual([]);
+  }, 60_000);
 
   test('but not a crossing of yours somebody has stood by, which stays on record, unseen', async () => {
     const w = await crossed();
@@ -833,6 +927,37 @@ describe('a crossing is its ridge’s', () => {
         crossings: { moved: 0, removed: 0 },
       });
       expect(await w.row(w.crossing)).toEqual(before);
+    });
+
+    test('nor one on a slanting ridge, when only the ridge’s width changes', async () => {
+      const w = await world();
+      const slant = {
+        geometryKind: 'line' as const,
+        geometry: {
+          type: 'LineString' as const,
+          coordinates: [
+            [0.5, 0.5],
+            [0.5 + 371 * M, 0.5 + 137 * M],
+          ],
+        },
+      };
+      const ridge = await w.draw(w.author, { type: 'pressure_ridge', ...slant });
+      // As the map puts one there: the nearest place on the line, worked out in degrees.
+      const { nearestOn } = await import('@skating/core');
+      const at = nearestOn(
+        { lat: 0.5 + 60 * M, lng: 0.5 + 190 * M },
+        { shape: { geometryKind: 'line', geometry: slant.geometry } },
+      ) as { lat: number; lng: number };
+      const crossing = await w.draw(w.author, {
+        ...crossingArgs(ridge),
+        geometry: { type: 'Point', coordinates: [at.lng, at.lat] },
+      });
+      const before = await w.row(crossing);
+      expect(await w.reshape(ridge, slant, { bufferMeters: 30 })).toEqual({
+        changed: true,
+        crossings: { moved: 0, removed: 0 },
+      });
+      expect(await w.row(crossing)).toEqual(before);
     });
 
     test('takes it off the map when the line goes too far to be what they crossed', async () => {
@@ -908,6 +1033,23 @@ describe('a crossing is its ridge’s', () => {
     expect((await w.row(w.crossing)).crossesHazardId).toBe(second);
     await w.reshape(w.crossing, at(300));
     expect(await w.row(w.crossing)).not.toHaveProperty('crossesHazardId');
+  });
+
+  test('one marked by itself can be put on the ridge it stands on, without moving', async () => {
+    const w = await crossed();
+    const { type: _kind, ...shape } = crossingArgs(undefined);
+    await w.t.run((ctx) => ctx.db.patch(w.crossing, { crossesHazardId: undefined }));
+    const before = await w.row(w.crossing);
+    const save = () => w.reshape(w.crossing, shape, { crossesHazardId: w.ridge });
+    expect(await save()).toEqual({ changed: true, crossings: { moved: 0, removed: 0 } });
+    expect(await w.row(w.crossing)).toEqual({ ...before, crossesHazardId: w.ridge });
+    // Nothing was redrawn, so there's nothing to look over, and twice is once.
+    const history = await w.mod.as.query(api.contentRevisions.listForTarget, {
+      targetType: 'hazard',
+      targetId: w.crossing,
+    });
+    expect(history.revisions).toEqual([]);
+    expect(await save()).toMatchObject({ changed: false });
   });
 });
 

@@ -13,7 +13,7 @@
  */
 
 import { type Accident, accidentRevisionLine } from './accident';
-import { haversineMeters } from './geometry';
+import { haversineMeters, type LatLng } from './geometry';
 import { hazardCenterPoint } from './hazardGeometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
@@ -100,11 +100,37 @@ function describeDrawing(value: unknown): string | null {
   return geometry.type === 'Point' ? where : `${where}, through ${pointsIn(geometry)} points`;
 }
 
-/** What a move did, after where it went: how far its middle is from where it was. */
+/** Every point of a drawing, in the order it's drawn. */
+function pointsOf(value: unknown): LatLng[] {
+  const flat = (value as { coordinates: unknown[] }).coordinates.flat(3) as number[];
+  return flat.flatMap((lng, i) => (i % 2 === 0 ? [{ lat: flat[i + 1] as number, lng }] : []));
+}
+
+/** Is `after` the same drawing picked up whole and put down elsewhere: every point gone the same way? */
+function carriedWhole(before: unknown, after: unknown, off: number): boolean {
+  const [was, now] = [pointsOf(before), pointsOf(after)];
+  const [from, to] = [was[0], now[0]];
+  if (from === undefined || to === undefined || was.length !== now.length) return false;
+  // Degrees of longitude are shorter further north, and a drawing is carried by meters: a little slack.
+  const slack = Math.max(1, off * 0.02);
+  const lngShrink = Math.cos((from.lat * Math.PI) / 180) / Math.cos((to.lat * Math.PI) / 180);
+  return was.every((point, i) => {
+    const landed = {
+      lat: to.lat + (point.lat - from.lat),
+      lng: to.lng + (point.lng - from.lng) * lngShrink,
+    };
+    return haversineMeters(landed, now[i] as LatLng) <= slack;
+  });
+}
+
+/** What an edit did to a drawing, after where it is now: moved whole, or drawn differently. */
 function movedWords(before: unknown, after: unknown): string {
   const [from, to] = [hazardCenterPoint(before), hazardCenterPoint(after)];
   const off = from === null || to === null ? 0 : haversineMeters(from, to);
-  return off < 1 ? 'redrawn in place' : `moved ${aboutFeet(off)}`;
+  if (off < 1) return 'redrawn in place';
+  return carriedWhole(before, after, off)
+    ? `moved ${aboutFeet(off)}`
+    : `redrawn, its middle ${aboutFeet(off)} from before`;
 }
 
 type Block = Record<string, unknown>;

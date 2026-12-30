@@ -248,6 +248,28 @@ describe('the crossings its author marked on it', () => {
     );
   });
 
+  it('one put on the ridge right where it stands has that to save', async () => {
+    const send = vi.fn().mockResolvedValue({ changed: true, crossings: { moved: 0, removed: 0 } });
+    fakes.mutations.set('hazardReshape:reshape', send);
+    fakes.queries.set('hazards:listForBody', [
+      { _id: 'h_ridge', status: 'active', type: 'pressure_ridge', ...LINE },
+    ]);
+    const { state } = mount({ type: 'ridge_crossing', offer: offerOf({ drawing: SPOT }) });
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    // Only looked at, there's nothing to save.
+    expect(screen.getByText(`${NOTHING_CHANGED}.`)).toBeInTheDocument();
+    for (const lat of [43.631, 43.63]) {
+      fireEvent.click(screen.getByRole('button', { name: 'Move on map' }));
+      act(() => state()?.onCapture({ lat, lng: -72.15 }, 5));
+    }
+    fireEvent.click(save());
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      geometry: SPOT.geometry,
+      crossesHazardId: 'h_ridge',
+    });
+  });
+
   it('a crossing moved on to a ridge says which one it’s on now', async () => {
     const send = reshape();
     fakes.queries.set('hazards:listForBody', [

@@ -19,9 +19,10 @@ import {
   crossingOnto,
   type HazardShape,
   hazardBbox,
-  isPassageExpired,
+  hoursToMs,
   isPassageMarker,
   type LatLng,
+  PASSAGE_EXPIRY_H,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import type { Geometry } from 'geojson';
@@ -111,10 +112,15 @@ export async function crossingsShownOn(
     .query('hazards')
     .withIndex('by_crosses', (q) => q.eq('crossesHazardId', ridge._id))
     .filter((q) =>
-      q.and(q.eq(q.field('moderationStatus'), 'visible'), q.eq(q.field('status'), 'active')),
+      q.and(
+        q.eq(q.field('moderationStatus'), 'visible'),
+        q.eq(q.field('status'), 'active'),
+        // Asked of the rows, not of what's taken: twenty-five past their time would hide one that isn't.
+        q.gt(q.field('lastConfirmedAt'), now - hoursToMs(PASSAGE_EXPIRY_H)),
+      ),
     )
     .take(CROSSINGS_FOLLOWED);
-  return rows.filter((row) => !isPassageExpired(row.type, row.lastConfirmedAt, now)).length;
+  return rows.length;
 }
 
 /**
