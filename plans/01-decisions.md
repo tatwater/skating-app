@@ -15378,6 +15378,7 @@ the plank and the icy lot stayed on the old day, where *Edit* could show them an
 
 - **Weather we looked up belongs to an hour.** An edit to another hour drops it at once and looks the new one up.
   Until that lands, or if it can't be had, the report says nothing of the weather. The same hour looks nothing up.
+  These count toward the day's weather lookups a person has (200), and past that the edit is saved without one.
 - **Weather the skater gave is theirs.** It stays through any edit, the sheet's line calls it *What you gave*, and the
   posted report says whose it is. One press goes back to the looked-up weather.
 - **What was found at the launch or the lot moves with the day**, its clock worked out again. What other skaters have

@@ -4,6 +4,7 @@ import {
   emptyReportForm,
   type HazardShape,
   hazardFootprint,
+  LIMITS,
   reportFormFromReport,
   representativePoint,
   sectorFrame,
@@ -1704,6 +1705,31 @@ describe('reports.update (author-only LWW, D25)', () => {
       expect(await lookups()).toEqual([]);
       // To another day, that is the wrong day's.
       await asAuthor.mutation(api.reports.update, { reportId, skateEndTime: SKATE_TIME - DAY });
+      expect(await read()).toBeUndefined();
+      expect(await lookups()).toHaveLength(1);
+    });
+
+    test('is counted with the weather they look up, and past a day’s worth the edit still saves', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read, lookups } = await posted(t, LOOKED_UP);
+      const move = (skateEndTime: number) =>
+        asAuthor.mutation(api.reports.update, { reportId, skateEndTime });
+      const count = () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query('personLimits').collect()).filter((r) => r.action === 'weatherMiss'),
+        );
+      await move(SKATE_TIME - DAY);
+      expect((await count())[0]?.stamps).toHaveLength(1);
+      expect(await lookups()).toHaveLength(1);
+      await t.run(async (ctx) => {
+        for (const row of await ctx.db.query('personLimits').collect())
+          if (row.action === 'weatherMiss')
+            await ctx.db.patch(row._id, {
+              stamps: Array.from({ length: LIMITS.weatherMiss.max }, () => Date.now()),
+            });
+      });
+      await move(SKATE_TIME - 2 * DAY);
+      expect((await t.run((ctx) => ctx.db.get(reportId)))?.skateEndTime).toBe(SKATE_TIME - 2 * DAY);
       expect(await read()).toBeUndefined();
       expect(await lookups()).toHaveLength(1);
     });

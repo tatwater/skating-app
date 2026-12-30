@@ -68,6 +68,7 @@ import {
 import { followAnswers } from './lib/hazardVotes';
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
+import { tryTakeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
 import { lotOfBody } from './lib/lots';
 import {
@@ -821,7 +822,9 @@ export const update = mutation({
       editedAt: now,
       updatedAt: now,
     });
-    if (weather.lookUp) {
+    // Counted with the weather they look up themselves. Past a day's worth the edit is still saved, and
+    // the report says nothing of the weather, as when it can't be looked up.
+    if (weather.lookUp && (await tryTakeLimit(ctx, profile, 'weatherMiss')) === null) {
       await ctx.scheduler.runAfter(0, internal.conditions.autofillConditions, {
         reportId: args.reportId,
       });
