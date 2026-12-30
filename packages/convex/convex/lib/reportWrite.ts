@@ -97,7 +97,7 @@ import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
 import { seedSideOf } from './seedPeople';
-import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
+import { deriveSightingHazards, pinsDrawnIn } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
 import {
@@ -748,17 +748,13 @@ export async function createReportRow(
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
-  const bundled = await Promise.all(bundledHazardIds.map((id) => ctx.db.get(id)));
   const derivedHazardIds =
     profile.canPostHazards === false
       ? []
       : await deriveSightingHazards(ctx, {
           body,
           sightings: n.sightings ?? [],
-          drawn: [
-            ...(args.hazards ?? []).map(drawnHazardOf),
-            ...bundled.flatMap((h) => (h ? [drawnHazardOf(h)] : [])),
-          ],
+          drawn: await pinsDrawnIn(ctx, { _id: reportId, authorId: profile._id }),
           authorId: profile._id,
           reportId,
           now,

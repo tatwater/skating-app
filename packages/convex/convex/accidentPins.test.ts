@@ -335,7 +335,8 @@ describe('two pins folded into one', () => {
       provisional: false,
     });
     await mod.as.mutation(api.hazards.unmerge, { hazardId: loser._id, reason: 'Two spots.' });
-    expect(await shown(reader, lake, first)).toEqual(SEEN_TWICE);
+    // Two spots, so the one who saw the other is no witness to this one.
+    expect(await shown(reader, lake, first)).toEqual({ provisional: true });
     expect((await shown(reader, lake, loser._id)).wentThroughAt).toBe(OFF_ICE);
   });
 

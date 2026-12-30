@@ -4,11 +4,11 @@
  * `sightingHazardShape` (core) decides the shape; this reads what it needs — the body's outline and
  * only the bays the sightings name, so the read is bounded by the Report — and writes through
  * `insertHazard` + `tryAutoMerge`, the path every in-report hazard takes, with the Report as
- * provenance. A derived pin the author already drew (same type, their pins covering it —
+ * provenance. A derived pin the author already drew (same type, under the tap or covering the rest —
  * `drawnCoversDerived`) is skipped; one they drew only part of is written, and auto-merge unions the
  * two if they touch. Create derives from every sighting; an edit only from the sightings it adds,
  * since a pin already filed has its own lifecycle (confirmations, decay) that an edit must not
- * restart.
+ * restart, and takes back the pins of the ones it takes off.
  */
 
 import {
@@ -18,12 +18,15 @@ import {
   hazardOnWater,
   type LocatedSighting,
   sightingHazardShape,
+  sightingKey,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { HAZARD_MAX_PER_REPORT, insertHazard, toShape } from '../hazards';
-import { tryAutoMerge } from './hazardMerge';
+import { HAZARD_MAX_PER_REPORT, insertHazard, isUserVisibleHazard, toShape } from '../hazards';
+import { hazardWithdrawRefusal, withdrawHazard } from '../hazardWithdrawal';
+import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
+import { PINS_READ } from './reportPins';
 
 type DrawnHazard = { type: Doc<'hazards'>['type']; shape: HazardShape };
 
@@ -43,8 +46,56 @@ export function addedSightings(
   before: readonly LocatedSighting[] | undefined,
   after: readonly LocatedSighting[] | undefined,
 ): LocatedSighting[] {
-  const had = new Set((before ?? []).map((s) => JSON.stringify([s.type, s.where ?? null])));
-  return (after ?? []).filter((s) => !had.has(JSON.stringify([s.type, s.where ?? null])));
+  const had = new Set((before ?? []).map(sightingKey));
+  return (after ?? []).filter((s) => !had.has(sightingKey(s)));
+}
+
+/**
+ * The author's own pins on this Report, in the shapes they were drawn, for `drawnCoversDerived`. Only what
+ * still warns: one taken back, hidden or cleared stands in for nothing, and one folded into another does
+ * while that one is up.
+ */
+export async function pinsDrawnIn(
+  ctx: MutationCtx,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
+): Promise<DrawnHazard[]> {
+  const pins = await ctx.db
+    .query('hazards')
+    .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
+    .take(PINS_READ);
+  const drawn: DrawnHazard[] = [];
+  for (const pin of pins) {
+    if (pin.createdByUserId !== report.authorId || pin.moderationStatus !== 'visible') continue;
+    const shown = await resolveHazardSurvivor(ctx, pin._id);
+    if (isUserVisibleHazard(shown) && shown.status === 'active') drawn.push(drawnHazardOf(pin));
+  }
+  return drawn;
+}
+
+/**
+ * The pins made from sightings an edit took off, taken back with them: the author never drew them, and may
+ * not know they're up. Held to every rule a person's own take-back is (`hazardWithdrawRefusal`), so one
+ * someone else has confirmed, or that has been folded into another, is everyone's now and stays. The
+ * caller refreshes the lake's card.
+ */
+export async function takeBackSightingPins(
+  ctx: MutationCtx,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId'>,
+  dropped: readonly LocatedSighting[],
+  now: number,
+): Promise<void> {
+  if (dropped.length === 0) return;
+  const gone = new Set(dropped.map(sightingKey));
+  const pins = await ctx.db
+    .query('hazards')
+    .withIndex('by_origin_report', (q) => q.eq('originReportId', report._id))
+    .take(PINS_READ);
+  for (const pin of pins) {
+    if (pin.fromSighting === undefined || !gone.has(pin.fromSighting)) continue;
+    if (pin.authorDeletedAt !== undefined || !isUserVisibleHazard(pin)) continue;
+    if ((await hazardWithdrawRefusal(ctx, pin, report.authorId)) !== null) continue;
+    await withdrawHazard(ctx, pin, now);
+  }
 }
 
 /**
@@ -150,6 +201,7 @@ export async function deriveSightingHazards(
         ...(args.seenAt !== undefined ? { seenAt: args.seenAt } : {}),
         ...(args.drawnInReport !== undefined ? { drawnInReport: args.drawnInReport } : {}),
         ...(key !== undefined ? { idempotencyKey: key } : {}),
+        fromSighting: sightingKey(sighting),
       },
       args.authorId,
       args.now,

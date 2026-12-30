@@ -26,7 +26,9 @@ import {
   polygonUnion,
   simplifyPath,
 } from './geometry';
+import { DUPLICATE_MATCH_METERS } from './hazardCluster';
 import {
+  distanceToHazard,
   HAZARD_MAX_VERTICES,
   type HazardShape,
   hazardFootprint,
@@ -83,6 +85,28 @@ export function sightingPinKeys(
     if (!keys.includes(key)) keys.push(key);
   }
   return keys;
+}
+
+/**
+ * What a sighting says, as one key: its kind and its place, whatever order the place's parts come in (a
+ * stored row's come back sorted). Two that share it are the same answer, and a pin carries the one it was
+ * made for (`hazards.fromSighting`), so taking the answer off a report finds its pin.
+ */
+export function sightingKey(sighting: { type: Sighting; where?: Where }): string {
+  const text = JSON.stringify([sighting.type, sorted(sighting.where ?? null)]);
+  return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
+}
+
+/** A value with every object's keys in order, and the absent ones left out. */
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sorted);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, v]) => [key, sorted(v)]),
+  );
 }
 
 const encoder = new TextEncoder();
@@ -298,8 +322,20 @@ export function sightingHazardShape(
 const DRAWN_COVERS_FRACTION = 0.999;
 
 /**
- * Did the author already draw this — pins of the same type that, together, cover the derived
- * shape? Covering, not touching (Greptile P1 on #82): a small pin inside a reported wedge is a
+ * Was the tap on the drawing, give or take what the map calls one spot (`DUPLICATE_MATCH_METERS`)?
+ * A tapped point's circle is the app's guess at how far around it to warn, and never something the
+ * person said; the lead they drew under it is what they meant. A bay or a side of the lake is theirs,
+ * so those must be covered.
+ */
+function tappedAt(derived: HazardShape, drawn: HazardShape): boolean {
+  if (derived.geometryKind !== 'point_radius' || derived.geometry.type !== 'Point') return false;
+  const [lng = 0, lat = 0] = derived.geometry.coordinates;
+  return distanceToHazard({ lat, lng }, drawn) <= DUPLICATE_MATCH_METERS;
+}
+
+/**
+ * Did the author already draw this — a pin of the same type that a tapped point lands on
+ * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching (Greptile P1 on #82): a small pin inside a reported wedge is a
  * finer claim about *part* of it, and skipping the wedge for it would leave the rest of what they
  * reported unwarned. Both are written then, and auto-merge folds touching pins into one whose
  * footprint is the union, so two pins for one lead still ends as one without losing warned area.
@@ -312,6 +348,7 @@ export function drawnCoversDerived(
   const same = drawn.filter((d) => d.type === derived.type);
   if (same.length === 0) return false;
   try {
+    if (same.some((d) => tappedAt(derived.shape, d.shape))) return true;
     const cover = polygonUnion(same.map((d) => hazardFootprint(d.shape)));
     return (
       cover !== null &&

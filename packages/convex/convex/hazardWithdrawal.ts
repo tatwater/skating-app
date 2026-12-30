@@ -27,7 +27,7 @@
 
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { mutation, type QueryCtx } from './_generated/server';
+import { type MutationCtx, mutation, type QueryCtx } from './_generated/server';
 import { writeAudit } from './lib/audit';
 import { requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
@@ -119,6 +119,43 @@ export async function hazardWithdrawRefusal(
   return null;
 }
 
+/**
+ * Take the author's own pin off the map. The caller has asked `hazardWithdrawRefusal`, and refreshes the
+ * lake's card once, however many went.
+ */
+export async function withdrawHazard(
+  ctx: MutationCtx,
+  hazard: Doc<'hazards'>,
+  now: number,
+): Promise<void> {
+  // Moderation only, never the lifecycle: `status` stays as it was, so the pin is gone, not healed.
+  await ctx.db.patch(hazard._id, { moderationStatus: 'removed', authorDeletedAt: now });
+  // The report it was made in no longer has it, so nothing that lists or counts its hazards does.
+  const report = hazard.originReportId ? await ctx.db.get(hazard.originReportId) : null;
+  if (report?.hazardIdsCreated.includes(hazard._id)) {
+    await ctx.db.patch(report._id, {
+      hazardIdsCreated: report.hazardIdsCreated.filter((id) => id !== hazard._id),
+    });
+  }
+  // Its Promotion candidates task leaves `gone` at once (B01-7d, GR36): the drift repair walks open
+  // tasks only, so a pin left hidden and then withdrawn would stay decided — and once erased 30
+  // days on, its row on the Left hidden tab would have no pin to draw.
+  await syncPassTasks(ctx, 'candidate', [hazard._id]);
+  await writeAudit(ctx, {
+    actorId: hazard.createdByUserId,
+    action: 'author_delete',
+    targetType: 'hazard',
+    targetId: hazard._id,
+    reason: AUTHOR_DELETE_REASON,
+    metadata: { priorStatus: hazard.moderationStatus, newStatus: 'removed' },
+    createdAt: now,
+  });
+  const withdrawn = { ...hazard, moderationStatus: 'removed' as const, authorDeletedAt: now };
+  await refreshClockOf(ctx, new ReadBudget(), 'hazard', withdrawn, now);
+  // On their record's Deleted list, unless a decision holds it (`lib/withdrawals`).
+  await syncWithdrawal(ctx, 'hazard', hazard._id, withdrawn);
+}
+
 /** The author withdraws their own hazard: gone from the map as if never posted. Idempotent. */
 export const withdraw = mutation({
   args: { hazardId: v.id('hazards') },
@@ -133,28 +170,9 @@ export const withdraw = mutation({
     const refusal = await hazardWithdrawRefusal(ctx, hazard, profile._id);
     if (refusal) throw new ConvexError(refusal);
 
-    const now = Date.now();
-    // Moderation only, never the lifecycle: `status` stays as it was, so the pin is gone, not healed.
-    await ctx.db.patch(hazardId, { moderationStatus: 'removed', authorDeletedAt: now });
+    await withdrawHazard(ctx, hazard, Date.now());
     // It leaves the lake's card with the map (A06c §5).
     await recomputeBodySummary(ctx, hazard.waterBodyId, undefined, undefined, false);
-    // Its Promotion candidates task leaves `gone` at once (B01-7d, GR36): the drift repair walks open
-    // tasks only, so a pin left hidden and then withdrawn would stay decided — and once erased 30
-    // days on, its row on the Left hidden tab would have no pin to draw.
-    await syncPassTasks(ctx, 'candidate', [hazardId]);
-    await writeAudit(ctx, {
-      actorId: profile._id,
-      action: 'author_delete',
-      targetType: 'hazard',
-      targetId: hazardId,
-      reason: AUTHOR_DELETE_REASON,
-      metadata: { priorStatus: hazard.moderationStatus, newStatus: 'removed' },
-      createdAt: now,
-    });
-    const withdrawn = { ...hazard, moderationStatus: 'removed' as const, authorDeletedAt: now };
-    await refreshClockOf(ctx, new ReadBudget(), 'hazard', withdrawn, now);
-    // On their record's Deleted list, unless a decision holds it (`lib/withdrawals`).
-    await syncWithdrawal(ctx, 'hazard', hazardId, withdrawn);
     return hazardId;
   },
 });

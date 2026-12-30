@@ -232,6 +232,7 @@ export async function insertHazard(
     /** Taken as it is, never past now: what a client sends is asked first (`assertSeenAt`). */
     seenAt?: number;
     drawnInReport?: string;
+    fromSighting?: string;
     dismissedDuplicateOf?: Id<'hazards'>;
   },
   authorId: Id<'profiles'>,
@@ -306,6 +307,7 @@ export async function insertHazard(
       : {}),
     ...(originReportId !== undefined ? { originReportId } : {}),
     ...(drawnInReport !== undefined ? { drawnInReport } : {}),
+    ...(args.fromSighting !== undefined ? { fromSighting: args.fromSighting } : {}),
     ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
     ...(args.description !== undefined ? { description: args.description } : {}),
     photoIds,
@@ -487,7 +489,7 @@ function toView(
   /** The mark that someone went through here (`shownPinMarks`); absent shows none, whatever is stored. */
   mark?: PinMark,
 ): HazardView {
-  const { wentThroughAt: _stored, drawnInReport: _madeIn, ...row } = hazard;
+  const { wentThroughAt: _stored, drawnInReport: _madeIn, fromSighting: _said, ...row } = hazard;
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
@@ -935,7 +937,7 @@ export const listPromotionCandidates = query({
  * once a feature exists beside it. Moderation stays the only visibility axis, which is what it always
  * should have been: one is a judgment about a *report*, the other is provenance about a *feature*.
  */
-function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Doc<'hazards'> {
+export function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Doc<'hazards'> {
   return hazard !== null && hazard.moderationStatus === 'visible';
 }
 

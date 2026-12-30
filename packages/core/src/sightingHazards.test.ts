@@ -14,6 +14,7 @@ import {
   fitToVertexCap,
   landmarkPointsOf,
   sightingHazardShape,
+  sightingKey,
   sightingPinKey,
   sightingsMakePins,
   whereNamesPinShape,
@@ -249,6 +250,26 @@ describe('whereNamesPinShape / sightingsMakePins — the hint promises a pin onl
   });
 });
 
+describe('sightingKey', () => {
+  const where = { sector: 'S' as const, extent: 'patches' as const };
+
+  it('is the same however the place’s parts are ordered, as a stored one’s come back', () => {
+    const stored = { extent: 'patches' as const, sector: 'S' as const };
+    expect(sightingKey({ type: 'open', where })).toBe(sightingKey({ type: 'open', where: stored }));
+    expect(sightingKey({ type: 'open' })).toBe(sightingKey({ type: 'open', where: undefined }));
+  });
+
+  it('tells the kind, the place and no place apart', () => {
+    const keys = [
+      sightingKey({ type: 'open', where }),
+      sightingKey({ type: 'skim', where }),
+      sightingKey({ type: 'open', where: { sector: 'S' } }),
+      sightingKey({ type: 'open' }),
+    ];
+    expect(new Set(keys).size).toBe(4);
+  });
+});
+
 describe('drawnCoversDerived — a drawn pin stands in for a derived one only when it covers it (Greptile P1 on #82)', () => {
   const frame = sectorFrame(ctx.outline, ctx.interiorPoint);
   if (!frame) throw new Error('the fixture has a frame');
@@ -275,6 +296,27 @@ describe('drawnCoversDerived — a drawn pin stands in for a derived one only wh
   it('lets a pin of the same type covering the whole area stand in for it', () => {
     expect(drawnCoversDerived(derived, [wholeLake])).toBe(true);
     expect(drawnCoversDerived(derived, [smallPin, wholeLake])).toBe(true);
+  });
+
+  it('takes a tap on the drawing, or within what the map calls one spot of it, as that hazard', () => {
+    const at = (metersNorth: number) => ({
+      type: 'open_water' as const,
+      shape: {
+        geometryKind: 'point_radius' as const,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [south.lng, south.lat + metersNorth / 111_195],
+        },
+        // The app's own guess around a tap, wider than what they drew.
+        radiusMeters: 75,
+      },
+    });
+    expect(drawnCoversDerived(at(0), [smallPin])).toBe(true);
+    // 40 m out to its edge, and 25 past that.
+    expect(drawnCoversDerived(at(60), [smallPin])).toBe(true);
+    // Farther than that may be a second lead, so it goes on the map.
+    expect(drawnCoversDerived(at(75), [smallPin])).toBe(false);
+    expect(drawnCoversDerived(at(0), [{ ...smallPin, type: 'thin_ice' }])).toBe(false);
   });
 
   it('never counts another type, or nothing drawn', () => {

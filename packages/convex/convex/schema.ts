@@ -4058,6 +4058,11 @@ export default defineSchema({
      * looked up by, so it has no index (`lib/reportPins`).
      */
     drawnInReport: v.optional(v.string()),
+    /**
+     * The answer this pin was made from (`sightingKey`): *Still open*, south end. Taking that answer off
+     * the report takes the pin with it. Absent on one a person drew. Compared, never looked up by.
+     */
+    fromSighting: v.optional(v.string()),
     // When someone went through the ice here (D503). The pin warns in full from the start; the story is
     // the report's, read through `originReportId`.
     wentThroughAt: v.optional(v.number()),
