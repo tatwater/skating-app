@@ -10,6 +10,7 @@ import {
   thicknessBoxText,
   thicknessEndTexts,
   thicknessFigureOf,
+  thicknessInBoxes,
   thicknessRangeOf,
   thicknessTyped,
   thicknessWaiting,
@@ -572,6 +573,47 @@ describe('thicknessFigureOf', () => {
     expect(thicknessFigureOf({ kind: 'unread' })).toBeUndefined();
     expect(thicknessBoxText({})).toBe('');
     expect(thicknessEndTexts({ valueCm: 8 })).toEqual({ min: '', max: '' });
+  });
+});
+
+describe('thicknessInBoxes', () => {
+  const none = { value: '', min: '', max: '' };
+  it('says what the boxes on screen say', () => {
+    expect(thicknessInBoxes('single', { ...none, value: '8' }, 'metric')).toEqual({
+      valueCm: 8,
+      asTyped: { unit: 'cm', low: '8' },
+    });
+    expect(thicknessInBoxes('poke', { ...none, value: '3-4' }, 'us')).toMatchObject({
+      asTyped: { unit: 'in', low: '3', high: '4' },
+    });
+    expect(thicknessInBoxes('range', { ...none, value: '9', max: '4' }, 'us')).toMatchObject({
+      minCm: 0,
+      maxCm: inchesToCm(4),
+    });
+    expect(thicknessInBoxes('single', none, 'us')).toBeUndefined();
+    expect(thicknessInBoxes('range', { ...none, value: '9' }, 'us')).toBeUndefined();
+    expect(thicknessInBoxes('spot', { ...none, value: '9' }, 'us')).toBeUndefined();
+  });
+
+  it('keeps an older row’s own centimeters behind a box nobody touched', () => {
+    // 1.996″: a hair under two inches, shown to the hundredth as 2.
+    const thin = { valueCm: 1.996 * 2.54 };
+    const box = thicknessBoxText(thin);
+    expect(box).toBe('2');
+    expect(thicknessInBoxes('single', { ...none, value: box }, 'us', thin)).toEqual(thin);
+    const range = { minCm: 1.996 * 2.54, maxCm: inchesToCm(3) };
+    const ends = thicknessEndTexts(range);
+    expect(thicknessInBoxes('range', { ...none, ...ends }, 'us', range)?.minCm).toBe(range.minCm);
+    // The end that was corrected is as typed; the other isn't, so nothing says it was.
+    expect(thicknessInBoxes('range', { ...none, ...ends, max: '4' }, 'us', range)).toEqual({
+      minCm: range.minCm,
+      maxCm: inchesToCm(4),
+    });
+    expect(thicknessInBoxes('range', { ...none, min: '1', max: ends.max }, 'us', range)).toEqual({
+      minCm: inchesToCm(1),
+      maxCm: inchesToCm(3),
+      asTyped: { unit: 'in', low: '1', high: '3' },
+    });
   });
 });
 

@@ -2010,6 +2010,28 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
     ]);
   });
 
+  test('says it in the reader’s units', async () => {
+    const t = convexTest(schema, modules);
+    const lake = await seedBody(t, ANCHOR, 30);
+    await seedBay(t, lake, 'North Bay', NORTH);
+    await seedBay(t, lake, 'South Bay', SOUTH);
+    await seedFilterDays(t, NORTH, 7, { nightMinTempC: -18 });
+    await seedFilterDays(t, SOUTH, 7, { nightMinTempC: -8, snowfallCm: 10 });
+    const viewer = await asViewer(t);
+    await t.run(async (ctx) => {
+      const me = await ctx.db
+        .query('profiles')
+        .filter((q) => q.eq(q.field('clerkUserId'), 'viewer'))
+        .first();
+      if (me) await ctx.db.patch(me._id, { units: 'metric' });
+    });
+    const spread = await viewer.query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake });
+    expect(spread?.lines.map((l) => l.text)).toEqual([
+      'Lows -18°C to -8°C — coldest at North Bay, mildest at South Bay',
+      'Snow in the last 7 days: none at North Bay, 70 cm at South Bay',
+    ]);
+  });
+
   test('drops the in-progress today and a recorded gap, and compares only the days both bays have', async () => {
     const t = convexTest(schema, modules);
     const lake = await seedBody(t, ANCHOR, 30);

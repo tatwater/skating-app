@@ -176,6 +176,50 @@ export function thicknessRangeOf(
   };
 }
 
+/**
+ * What the boxes `mode` shows say, once they can all be read ({@link thicknessBoxesUnread}). A box still
+ * holding what it opened on is the reading's own figure (`opened`), to the last decimal: an older row is
+ * shown to the hundredth, and 1.996″ must not become 2″ because its other end was corrected.
+ */
+export function thicknessInBoxes(
+  mode: ThicknessMode,
+  { value, min, max }: ThicknessBoxes,
+  units: Units,
+  opened: ThicknessFigure = {},
+): ThicknessFigure | undefined {
+  if (mode === 'spot') return undefined;
+  if (mode !== 'range')
+    return value !== '' && value === thicknessBoxText(opened, units)
+      ? figureAlone(opened)
+      : thicknessFigureOf(readThicknessEntry(value, units));
+  const range = thicknessRangeOf({ min, max }, units);
+  if (range === undefined) return undefined;
+  const ends = thicknessEndTexts(opened, units);
+  return figureAlone({
+    ...range,
+    ...(min !== '' && min === ends.min ? { minCm: opened.minCm as number } : {}),
+    ...(max !== '' && max === ends.max ? { maxCm: opened.maxCm as number } : {}),
+  });
+}
+
+/** The figure and nothing else of the reading it came in, said as typed only where that's still true. */
+function figureAlone(figure: ThicknessFigure): ThicknessFigure {
+  const { valueCm, minCm, maxCm } = figure;
+  const asTyped = asTypedOf(figure);
+  return {
+    ...(valueCm !== undefined ? { valueCm } : {}),
+    ...(minCm !== undefined ? { minCm } : {}),
+    ...(maxCm !== undefined ? { maxCm } : {}),
+    ...(asTyped !== undefined ? { asTyped } : {}),
+  };
+}
+
+/** What a thickness box asks for, spelled out and short. */
+export const THICKNESS_BOX_UNIT: Record<Units, { name: string; short: string }> = {
+  us: { name: 'inches', short: 'in' },
+  metric: { name: 'centimeters', short: 'cm' },
+};
+
 const UNREAD = 'We couldn’t read that as a thickness, so it isn’t on your report yet.';
 const UNREAD_TRY: Record<Units, { one: string; range: string }> = {
   us: {

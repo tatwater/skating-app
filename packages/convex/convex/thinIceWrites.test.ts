@@ -171,6 +171,38 @@ describe('the audience is held on every way in', () => {
   });
 });
 
+describe('a thickness as it was typed', () => {
+  test('is kept beside the centimeters, and an older phone’s report has none', async () => {
+    const { lake, author, stored } = await world();
+    const reading = {
+      method: 'measured' as const,
+      minCm: 3.25 * IN,
+      maxCm: 4 * IN,
+      asTyped: { unit: 'in' as const, low: '3 1/4', high: '4' },
+    };
+    const id = await author.as.mutation(api.reports.create, {
+      ...OLDER,
+      waterBodyId: lake,
+      iceThickness: { readings: [reading, ...measured(5).readings] },
+    });
+    expect((await stored(id)).iceThickness?.readings).toEqual([reading, ...measured(5).readings]);
+  });
+
+  test('is dropped when it says another number, and never decides the audience', async () => {
+    const { lake, author, stored } = await world();
+    const id = await author.as.mutation(api.reports.create, {
+      ...OLDER,
+      waterBodyId: lake,
+      iceThickness: {
+        readings: [{ method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '40' } }],
+      },
+    });
+    const report = await stored(id);
+    expect(report.iceThickness?.readings).toEqual([{ method: 'measured', valueCm: 4 }]);
+    expect(report.suitability).toBe('experienced_only');
+  });
+});
+
 describe('how the author was out there', () => {
   test('is stored, read back whole, exported, and the last save wins', async () => {
     const { t, lake, author, stored } = await world();
@@ -235,8 +267,10 @@ describe('how the author was out there', () => {
 });
 
 describe('the warning on every compact row', () => {
-  const THIN = { underTwo: true, throughout: true, found: '1.5″' };
-  const SPOT = { underTwo: true, throughout: false, found: '1″' };
+  // The figure rides with the words, so a reader in centimeters is told it in theirs.
+  const figure = (inches: number) => ({ method: 'measured', valueCm: inches * IN });
+  const THIN = { underTwo: true, throughout: true, found: '1.5″', figure: figure(1.5) };
+  const SPOT = { underTwo: true, throughout: false, found: '1″', figure: figure(1) };
 
   test.each([
     ['thin', measured(1.5), THIN],

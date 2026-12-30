@@ -20,6 +20,7 @@ export const isUnits = (value: unknown): value is Units => UNITS.includes(value 
 export const UNITS_SETTING = {
   label: 'Units',
   hint: 'What you see and what you type, everywhere in the app. Emails stay in inches and miles.',
+  notSaved: 'Your units weren’t saved. Try again in a moment.',
 } as const;
 export const UNITS_LABELS: Record<Units, string> = {
   us: 'Inches, miles, °F',
