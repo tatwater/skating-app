@@ -4,6 +4,7 @@ import {
   ACCIDENT_WAIT,
   type AccidentInput,
   CROSSING_PAST_MESSAGE,
+  dayStartOf,
   limitRefusal,
   movePhotoToReport,
   openPostSheet,
@@ -333,6 +334,9 @@ describe('a draft on an id that is no lake’s', () => {
   });
 });
 
+/** So photos minutes apart are one day's whenever this runs: 26 hours ago, just after 2 AM, they're two. */
+const middayYesterday = () => dayStartOf(Date.now(), 'America/New_York') - 12 * 3_600_000;
+
 describe('on a phone (9.8, 9.9)', () => {
   it('Change lake on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
     h.phone = true;
@@ -393,7 +397,7 @@ describe('on a phone (9.8, 9.9)', () => {
     })) as typeof window.matchMedia;
     h.lakeAt = 'nowhere';
     setSheet(blank());
-    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const taken = middayYesterday();
     const { unmount } = render(<Connected />);
     expect(screen.queryByText(/added$/)).toBeNull();
     await act(async () => {
@@ -433,7 +437,7 @@ describe('on a phone (9.8, 9.9)', () => {
     h.lakeAt = { waterBodyId: 'b2', name: 'Crystal Lake' };
     setSheet(withLake(openSheet()));
     render(<Connected />);
-    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const taken = middayYesterday();
     const coord = { lat: 43.65, lng: -72.15 };
     await act(async () => {
       await pickPhoto({ pool: true }, { coord, takenAtMs: taken });
