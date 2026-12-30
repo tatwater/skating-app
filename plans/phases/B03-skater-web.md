@@ -1543,9 +1543,34 @@ shrinks; and an edit draws a put-in only where its author placed one.
   through its neighbors, and the row together was too long to be one thing. Each is now held up alone.
 - One hazard can be asked about twice in a report, as what a sighting was and in *Did you see any of these?* The last
   answer stands and takes the other with it, so the two never say different things.
-- Whether to ask is worked out against every hazard of the kind on the lake. A few spots across what they saw rule
-  out most of them before any outline is laid over another: nine sightings against 200 side-of-the-lake hazards went
-  from tens of seconds to between a tenth and two and a half, on the most detailed outline we test with.
+- Tried on a throwaway local backend, the question ran past the one second a function is given, even on a lake with no
+  hazards. Three things did it: each side of the lake was cut from its shoreline again for every answer, every stored
+  hazard's ring was checked again for crossings, and shapes were worked out before looking whether there was anything
+  to ask about. All three are gone. One question now compares at most 30 times (`COMPARED_MAX`), and what it doesn't
+  reach is a hazard of its own.
+- A question that failed would have taken the report down with it. Now it is one that wasn't asked.
+
+**Tried at the edge of its refusal**, on that backend, which was then deleted. The shoreline is the 596-point one we
+test with. A report holds 30 answers and makes at most 25 hazards; 31 answers are refused, and nothing is written.
+Convex allows 4,096 index ranges, 32,000 documents, 16 MB read and one second. The laptop was busy, so the times are the
+slow end.
+
+| | Time | Ranges | Documents read | Read | Written |
+| --- | --- | --- | --- | --- | --- |
+| The question, 9 sides of the lake, 200 hazards | 0.2–0.3 s | 97 | 201 | 1.9 MB | |
+| The question, 30 answers, 200 outlines round the whole lake | 0.4–0.5 s | 97 | 391 | 5.0 MB | |
+| The question, 30 parts of bays, the same lake | 0.5–0.7 s | 102 | 404 | 5.1 MB | |
+| The lake's list, 200 hazards each seen again by its author | 0.4–0.9 s | 297 | 401 | 1.9–4.2 MB | |
+| Posting, 1 answer | 0.3–0.7 s | 818 | 1,081 | 4.3 MB | 27 |
+| Posting, 30 answers, 25 new hazards | 0.8–1.1 s | 816 | 1,518 | 6.2 MB | 51 |
+| Posting, 30 answers, each said to be one already up and held to be | 0.6–0.8 s | 921 | 1,217 | 13.4 MB | 25 |
+| Posting, 30 answers, each a different part of a bay | 1.1–1.5 s, some refused | 863 | 1,577 | 6.6 MB | 51 |
+
+Saying *yes* costs a read and a comparison, and saves writing a hazard. The 13.4 MB is that lake's 200 outlines of 500
+points, which any report posted there reads more than once, whatever it says. The list reads one more range for each
+hazard seen again by its author and nobody else. **Posting runs close to the second**, once a report puts hazards on
+nine or more parts of a large lake: each is cut to the shore as it's filed. That was so before this. The shapes
+of nine sides now take a third less work, and the rest is on the running list.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
 
