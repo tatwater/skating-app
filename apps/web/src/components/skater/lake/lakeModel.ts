@@ -1,5 +1,5 @@
 import {
-  confirmerClause,
+  evidenceClause,
   freshnessLabel,
   type HazardFreshness,
   type HazardType,
@@ -19,7 +19,7 @@ import {
   yearIfOld,
 } from '@skating/core';
 
-import { daysBetween } from '../panels/panelTime';
+import { daysBetween, lastSeenDay } from '../panels/panelTime';
 
 /**
  * The lake sidebar's rules, as pure functions (B03 §1.1): what the header's facts say, what an In
@@ -235,8 +235,11 @@ export interface HazardRowInput {
   subAreaName?: string;
   firstReportedAt: number;
   createdAt: number;
+  lastConfirmedAt: number;
   confirmCount: number;
   clusterConfirmCount?: number;
+  clusterReporterCount?: number;
+  clusterLastConfirmedAt?: number;
 }
 
 export interface HazardRowModel {
@@ -255,10 +258,20 @@ export interface HazardRowModel {
 }
 
 export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
-  const confirmed = confirmerClause([], h.clusterConfirmCount ?? h.confirmCount);
   // One written up on a later day was seen then, not reported then.
   const verb = daysBetween(h.firstReportedAt, h.createdAt) > 0 ? 'seen' : 'reported';
-  const line = [h.subAreaName, `${verb} ${relativeWhen(h.firstReportedAt, now)}`, confirmed]
+  // `freshness` is counted from the last sighting, so a row that reads as recent says when that was.
+  const lastSeenAt = h.clusterLastConfirmedAt ?? h.lastConfirmedAt;
+  const again =
+    lastSeenDay({ firstReportedAt: h.firstReportedAt, lastSeenAt }, now) === null
+      ? null
+      : `last seen ${relativeWhen(lastSeenAt, now)}`;
+  const line = [
+    h.subAreaName,
+    `${verb} ${relativeWhen(h.firstReportedAt, now)}`,
+    again,
+    evidenceClause([], h),
+  ]
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
     .join(' · ');
   const tags: string[] = [];

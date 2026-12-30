@@ -62,6 +62,17 @@ export function hazardWhen(
 }
 
 /**
+ * The day a hazard was last seen, when that's later than the day it was first: "today", "Thursday".
+ * `null` when the first day is the whole story.
+ */
+export function lastSeenDay(
+  { firstReportedAt, lastSeenAt }: { firstReportedAt: number; lastSeenAt: number },
+  now: number,
+): string | null {
+  return daysBetween(firstReportedAt, lastSeenAt) > 0 ? dayInSentence(lastSeenAt, now) : null;
+}
+
+/**
  * The short form a row's corner carries: "just now", "25 min", "3 h", "Thu", "Jan 4".
  *
  * Under a day is always counted in hours, even across midnight. This used to also require the same

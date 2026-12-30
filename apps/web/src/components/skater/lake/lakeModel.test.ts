@@ -176,6 +176,7 @@ describe('a hazard row', () => {
     provisional: false,
     firstReportedAt: NOW - 2 * DAY,
     createdAt: NOW - 2 * DAY,
+    lastConfirmedAt: NOW - 2 * DAY,
     confirmCount: 2,
   };
 
@@ -205,11 +206,22 @@ describe('a hazard row', () => {
     ]);
   });
 
-  it('prefers the cluster’s confirmations and drops the clause when nobody confirmed', () => {
-    expect(hazardRowModel({ ...base, clusterConfirmCount: 5 }, NOW).line).toMatch(
-      /confirmed by 5 skaters$/,
+  it('counts who marked it and who confirmed it apart, as the hazard’s page does', () => {
+    const pooled = { ...base, confirmCount: 0, clusterReporterCount: 2, clusterConfirmCount: 1 };
+    // The other person drew their own: they marked it, and never said they'd seen this one.
+    expect(hazardRowModel(pooled, NOW).line).toBe('reported 2 days ago · marked by 2 skaters');
+    expect(hazardRowModel({ ...pooled, clusterConfirmCount: 5 }, NOW).line).toBe(
+      'reported 2 days ago · marked by 2 skaters · confirmed by 4 skaters',
     );
     expect(hazardRowModel({ ...base, confirmCount: 0 }, NOW).line).toBe('reported 2 days ago');
+  });
+
+  it('says when it was last seen, once that’s a later day than it was first', () => {
+    const again = { ...base, confirmCount: 0, lastConfirmedAt: NOW - 3 * HOUR };
+    expect(hazardRowModel(again, NOW).line).toBe('reported 2 days ago · last seen 3 h ago');
+    expect(
+      hazardRowModel({ ...base, confirmCount: 0, clusterLastConfirmedAt: NOW - DAY }, NOW).line,
+    ).toBe('reported 2 days ago · last seen yesterday');
   });
 
   it('reads age as confidence, never as an all-clear (D3)', () => {

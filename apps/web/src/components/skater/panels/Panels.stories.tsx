@@ -117,7 +117,7 @@ export const Hazard: Story = {
       await expect(getComputedStyle(verdict).borderRadius).toBe(
         getComputedStyle(within(card).getByRole('button', { name: /Helpful/ })).borderRadius,
       );
-      const badge = within(card).getByText('Recently reported');
+      const badge = within(card).getByText('Recently seen');
       await expect(getComputedStyle(badge).borderRadius).toBe('0px');
     }
   },

@@ -470,6 +470,8 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport'> {
   clusterConfirmCount?: number;
   clusterReporterCount?: number;
   clusterMemberIds?: string[];
+  /** The newest sighting anywhere in the cluster: what `freshness` is counted from. */
+  clusterLastConfirmedAt?: number;
 }
 
 function toView(
@@ -532,7 +534,10 @@ function clusterFields(
   consensus: HazardConsensus | undefined,
   confirmCount: number,
   visibleMemberIds?: ReadonlySet<string>,
-): Pick<HazardView, 'clusterConfirmCount' | 'clusterReporterCount' | 'clusterMemberIds'> {
+): Pick<
+  HazardView,
+  'clusterConfirmCount' | 'clusterReporterCount' | 'clusterMemberIds' | 'clusterLastConfirmedAt'
+> {
   if (!consensus || consensus.memberIds.length <= 1) return {};
   const drawable = visibleMemberIds
     ? consensus.memberIds.filter((id) => visibleMemberIds.has(id))
@@ -542,6 +547,7 @@ function clusterFields(
   return {
     clusterConfirmCount: confirmCount,
     clusterReporterCount: consensus.reporterCount,
+    clusterLastConfirmedAt: consensus.lastConfirmedAt,
     ...(drawable.length > 1 ? { clusterMemberIds: drawable } : {}),
   };
 }

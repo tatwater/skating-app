@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ALSO_A_KNOWN_FEATURE,
@@ -8,6 +9,7 @@ import {
   confirmRequestPrompt,
   consensusSummary,
   duplicateNudge,
+  evidenceClause,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
   FUTURE_HAZARD_MESSAGE,
@@ -425,8 +427,52 @@ describe('the nudge’s articles', () => {
   });
 });
 
+describe('evidenceClause', () => {
+  it('is nothing for one person’s report, so the page says nobody else has', () => {
+    expect(evidenceClause([], { confirmCount: 0 })).toBeNull();
+    expect(
+      evidenceClause([], { confirmCount: 0, clusterReporterCount: 1, clusterConfirmCount: 0 }),
+    ).toBeNull();
+  });
+
+  it('counts who marked it and who only confirmed it apart', () => {
+    expect(evidenceClause(['Sam K.'], { confirmCount: 1 })).toBe('confirmed by Sam K.');
+    const two = { confirmCount: 1, clusterReporterCount: 2 };
+    expect(evidenceClause([], { ...two, clusterConfirmCount: 1 })).toBe('marked by 2 skaters');
+    expect(evidenceClause(['Sam K.'], { ...two, clusterConfirmCount: 3 })).toBe(
+      'marked by 2 skaters · confirmed by Sam K. and 1 other',
+    );
+  });
+
+  it('names nobody when some of the names marked it too, and which isn’t known', () => {
+    const h = { confirmCount: 2, clusterReporterCount: 2, clusterConfirmCount: 2 };
+    expect(evidenceClause(['Alex R.', 'Sam K.'], h)).toBe(
+      'marked by 2 skaters · confirmed by 1 skater',
+    );
+  });
+
+  it('never says more people than there are, or none where there are some', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 6 }),
+        fc.integer({ min: 0, max: 6 }),
+        (marked, answered) => {
+          const line = evidenceClause([], {
+            confirmCount: 0,
+            clusterReporterCount: marked,
+            clusterConfirmCount: marked - 1 + answered,
+          });
+          const said = [...(line ?? '').matchAll(/(\d+) skater/g)].map((m) => Number(m[1]));
+          expect(said.reduce((sum, n) => sum + n, 0)).toBe((marked > 1 ? marked : 0) + answered);
+          expect(line === null).toBe(marked === 1 && answered === 0);
+        },
+      ),
+    );
+  });
+});
+
 describe('consensusSummary', () => {
-  it('counts people, and says the outline below is the same claim', () => {
+  it('counts people, and says the outline is the same claim', () => {
     const line = consensusSummary(3, 4);
     expect(line).toMatch(/^3 skaters have /);
     expect(line).toMatch(/one area/i);

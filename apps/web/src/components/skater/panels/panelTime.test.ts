@@ -9,6 +9,7 @@ import {
   daysBetween,
   expiresLabel,
   hazardWhen,
+  lastSeenDay,
   sinceLabel,
   skateWhen,
   whenLabel,
@@ -45,6 +46,14 @@ describe('panelTime', () => {
     // The same day, however far apart: one day is enough.
     expect(seen(at(14, 9), at(14, 20))).toBe('Reported Thursday');
     expect(seen(at(16, 9), at(16, 9))).toBe('Reported today');
+  });
+
+  it('says the day a hazard was last seen only when that’s a later one', () => {
+    const seen = (firstReportedAt: number, lastSeenAt: number) =>
+      lastSeenDay({ firstReportedAt, lastSeenAt }, now);
+    expect(seen(at(9, 9), at(16, 9))).toBe('today');
+    expect(seen(at(9, 9), at(14, 9))).toBe('Thursday');
+    expect(seen(at(16, 8), at(16, 9))).toBeNull();
   });
 
   it('gives a row’s corner its short age', () => {

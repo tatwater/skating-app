@@ -38,7 +38,7 @@ export function hazardTypeLabel(type: HazardType): string {
 export function freshnessLabel(freshness: HazardFreshness): string {
   switch (freshness) {
     case 'fresh':
-      return 'Recently reported';
+      return 'Recently seen';
     case 'aging':
       return 'Not confirmed recently';
     case 'stale':
@@ -213,6 +213,33 @@ export function confirmerClause(named: readonly string[], total: number): string
   return summary === null ? null : summary.charAt(0).toLowerCase() + summary.slice(1);
 }
 
+/** What the evidence behind a hazard is counted from: `hazards.get` and the lake's list both carry it. */
+export interface HazardEvidence {
+  confirmCount: number;
+  /** Everyone besides its author who marked or confirmed it, across the pins drawn as one with it. */
+  clusterConfirmCount?: number;
+  /** How many people marked it, across those pins. */
+  clusterReporterCount?: number;
+}
+
+/**
+ * **Who stands behind a hazard, as every page says it**: *marked by 2 skaters · confirmed by Sam K.*
+ * Someone who drew the same thing marked it and never said they'd seen this one, so the two are counted
+ * apart, and nobody twice. `null` when it's one person's report and no more.
+ *
+ * `named` are the confirmers whose names may be shown, as `confirmerSummary` takes them.
+ */
+export function evidenceClause(named: readonly string[], h: HazardEvidence): string | null {
+  const marked = h.clusterReporterCount ?? 1;
+  const answered = Math.max(0, (h.clusterConfirmCount ?? h.confirmCount) - (marked - 1));
+  const parts = [
+    marked > 1 ? `marked by ${marked} skaters` : null,
+    // More names than people who only answered: some of them marked it too, and which isn't known here.
+    confirmerClause(named.length <= answered ? named : [], answered),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
 /**
  * The note on a **suggested crossing that has aged out** (D64) — past its 72-hour window, so it has
  * already left the map and only a permalink can still reach it.
@@ -298,10 +325,10 @@ export const ALSO_A_KNOWN_FEATURE =
  */
 export function consensusSummary(people: number, pins: number): string {
   if (people > 1) {
-    return `${people} skaters have marked this spot separately — shown as one area below.`;
+    return `${people} skaters have marked this spot separately — shown as one area on the map.`;
   }
   const times = pins === 2 ? 'twice' : `${pins} times`;
-  return `1 skater has marked this spot ${times} — shown as one area below.`;
+  return `1 skater has marked this spot ${times} — shown as one area on the map.`;
 }
 
 /**

@@ -50,7 +50,7 @@ export interface HazardPanelData {
    * can open.
    */
   accident?: { line: string; reportId: string | null } | null;
-  /** "Recently reported", "Not confirmed recently" — the observation's age, never the ice's state. */
+  /** "Recently seen", "Not confirmed recently" — the observation's age, never the ice's state. */
   freshnessLabel: string;
   fresh: boolean;
   /** The other badges, already in words: "Unconfirmed", "Reported healing", "Crossing point"… */

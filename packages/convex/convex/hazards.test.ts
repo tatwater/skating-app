@@ -1622,6 +1622,8 @@ describe('hazards.listForBody — cluster consensus', () => {
     const aged = listed.find((h) => h._id === old);
     // Somebody stood there today and drew the same thing. The old pin is not stale information.
     expect(aged?.freshness).toBe('fresh');
+    // And the page can say which day that was, or "recently" stands beside a date two weeks old.
+    expect(aged?.clusterLastConfirmedAt).toBe(listed.find((h) => h._id !== old)?.lastConfirmedAt);
     expect(aged?.lastConfirmedAt).toBe(twelveDaysAgo); // the stored row is never rewritten
   });
 

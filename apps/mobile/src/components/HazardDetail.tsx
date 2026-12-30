@@ -5,10 +5,10 @@ import {
   CONFIRMATION_OFFLINE_WORDS,
   CONFIRMATION_RETRYING_WORDS,
   classifyFlushError,
-  confirmerClause,
   consensusSummary,
   createQueuedConfirmation,
   disputedNote,
+  evidenceClause,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
   flushErrorMessage,
@@ -272,12 +272,8 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         {/* Attribution (name + TrustAvatar) is the row above — Phase 06's richer treatment supersedes
             Phase 09b's plain `hazard.reporterName` here, so this line only carries when + confirms. */}
         Reported {formatWhen(hazard.firstReportedAt)}
-        {/* `confirmerClause`, never `confirmerSummary(...).toLowerCase()` — the string carries names
-            now, and lowercasing it renders "confirmed by alex r. and 3 others" (D65). */}
-        {hazard.confirmCount > 0
-          ? ` · ${confirmerClause(confirmerNames, hazard.confirmCount)}`
-          : ' · nobody else has confirmed it yet'}
-        .
+        {' · '}
+        {evidenceClause(confirmerNames, hazard) ?? 'nobody else has confirmed it yet'}.
       </Paragraph>
 
       {/* Which season this pin belongs to, said out loud. A hazard's season is its `firstReportedAt`

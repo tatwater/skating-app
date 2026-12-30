@@ -34,6 +34,7 @@ const hazard = (id: string, freshness: 'fresh' | 'aging' | 'stale') => ({
   provisional: false,
   firstReportedAt: now - 9 * DAY,
   createdAt: now - 9 * DAY,
+  lastConfirmedAt: now - 9 * DAY,
   confirmCount: 0,
 });
 

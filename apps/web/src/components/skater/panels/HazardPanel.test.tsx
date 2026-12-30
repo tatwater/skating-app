@@ -110,6 +110,43 @@ describe('the verdict taxonomy', () => {
   });
 });
 
+describe('what the page says of who saw it, and when', () => {
+  it('gives the author’s own “still here” as a later sighting, and nobody’s confirmation', async () => {
+    seed({ firstReportedAt: now - 9 * DAY, createdAt: now, lastConfirmedAt: now, confirmCount: 0 });
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { verdict: 'still_there', isAuthor: true, displayName: 'Sarah Berman' },
+    ]);
+    renderPanel();
+    expect(
+      await screen.findByText(
+        /by Sarah Berman · last seen today by the same skater · nobody else has confirmed it yet/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says no second day when it was only ever seen on one', async () => {
+    seed({ lastConfirmedAt: HAZARD.firstReportedAt, confirmCount: 0 });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    renderPanel();
+    expect(await screen.findByText(/nobody else has confirmed it yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/last seen/)).toBeNull();
+  });
+
+  it('counts the people behind its outline as the lake’s list does', async () => {
+    seed({
+      confirmCount: 0,
+      clusterReporterCount: 2,
+      clusterConfirmCount: 1,
+      clusterLastConfirmedAt: now,
+    });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    renderPanel();
+    // The later sighting is the other skater's, so it isn't put to this one's name.
+    expect(await screen.findByText(/last seen today · marked by 2 skaters$/)).toBeInTheDocument();
+    expect(screen.queryByText(/nobody else has confirmed/)).toBeNull();
+  });
+});
+
 describe('HazardPanel', () => {
   it('loads in the frame, then says not found without saying it’s gone (D3)', async () => {
     const { unmount } = renderPanel();
@@ -208,9 +245,11 @@ describe('HazardPanel', () => {
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Open water / lead' })).toBeInTheDocument();
     expect(
-      screen.getByText(/by Sarah Berman · confirmed by Rob Tremblay and Pat Lacasse/),
+      screen.getByText(
+        /by Sarah Berman · last seen yesterday · confirmed by Rob Tremblay and Pat Lacasse/,
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Recently reported')).toBeInTheDocument();
+    expect(screen.getByText('Recently seen')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mascoma Lake' })).toHaveAttribute('href', '/water/w1');
     const spec = useSkaterMapStore.getState().specs.view;
     expect(spec?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1' });

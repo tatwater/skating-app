@@ -20,7 +20,7 @@ export const HAZARD_LEAD: HazardPanelData = {
   bodyId: 'w1',
   bodyName: 'Mascoma Lake',
   subAreaName: 'Mascoma North',
-  freshnessLabel: 'Recently reported',
+  freshnessLabel: 'Recently seen',
   fresh: true,
   badges: [],
   reporter: { displayName: 'Sarah Berman', username: 'sberman' },
