@@ -22,7 +22,7 @@ import type { MutationCtx } from '../_generated/server';
 import { hazardVotes } from './hazardVotes';
 
 /** Pins one report can have. More than the cap on what one report files, with room for folded ones. */
-const PINS_READ = 100;
+export const PINS_READ = 100;
 
 /** What a report says that dates its pins. */
 export type DatingReport = Pick<

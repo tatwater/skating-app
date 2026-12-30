@@ -92,7 +92,7 @@ import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
 import { refreshPostSearchText } from './postSync';
-import { claimFolded, followReport } from './reportPins';
+import { claimFolded, followReport, PINS_READ } from './reportPins';
 import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
@@ -431,7 +431,6 @@ async function sentPinsToAttach(
   const prefix = `${reportKey}:pin:`;
   const kept: Id<'hazards'>[] = [];
   const pins: Id<'hazards'>[] = [];
-  const drawnHere = new Set<string>();
   for (const id of args.attach) {
     if (current.has(id)) {
       pins.push(id);
@@ -442,11 +441,29 @@ async function sentPinsToAttach(
       hazard?.createdByUserId === args.authorId &&
       hazard.idempotencyKey?.startsWith(prefix) === true;
     if (!ownPin) kept.push(id);
-    if (hazard?.drawnInReport === reportKey) drawnHere.add(id);
     // An own pin under a key no sighting has now is gone with its sighting: left off.
   }
-  if (!args.mayPostHazards) return kept.filter((id) => !drawnHere.has(id));
+  if (!args.mayPostHazards) {
+    const drawn = await Promise.all(kept.map((id) => drawnHere(ctx, id, args.authorId, reportKey)));
+    return kept.filter((_, i) => !drawn[i]);
+  }
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
+}
+
+/** Is this a hazard the author drew in this Report, or the pin one of those was folded into? */
+async function drawnHere(
+  ctx: MutationCtx,
+  id: Id<'hazards'>,
+  authorId: Id<'profiles'>,
+  reportKey: string,
+): Promise<boolean> {
+  const folded = await ctx.db
+    .query('hazards')
+    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', id))
+    .take(PINS_READ);
+  return [await ctx.db.get(id), ...folded].some(
+    (pin) => pin?.createdByUserId === authorId && pin.drawnInReport === reportKey,
+  );
 }
 
 /**
