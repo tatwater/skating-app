@@ -58,6 +58,16 @@ function clock(ms: number, timeZone: string): string {
   return format.format(ms);
 }
 
+/** "Tuesday, Dec 29". */
+function dayName(ms: number, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  }).format(ms);
+}
+
 const NOON_MS = 12 * 3600_000;
 
 /** Said of an end time that hasn't come yet. */
@@ -366,6 +376,11 @@ function StartWindow({
     minutes !== undefined && minutes > 0
       ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
       : undefined;
+  // Only its clock reading is up, so a start on another day than the end's says which.
+  const startDay =
+    start !== undefined && end && dayStartOf(start, timeZone) !== dayStartOf(end.ms, timeZone)
+      ? dayName(start, timeZone)
+      : null;
   // A start set since, by a chip or the ruler, is the answer: there's no length left to put right.
   const shownError = error?.of === 'duration' && start !== undefined ? null : error;
   // What they typed, while it's the length there is: one that has changed since (the end moved) is said
@@ -436,6 +451,7 @@ function StartWindow({
             }}
           />
         ) : null}
+        {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
       </div>
       <RowLabel>How long</RowLabel>
       <div className="flex flex-col gap-(--space-2)">

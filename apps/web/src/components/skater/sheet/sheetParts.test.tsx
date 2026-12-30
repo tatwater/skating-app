@@ -1028,6 +1028,34 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect((ends()[0] as number) - (start() as number)).toBeLessThan(24 * 3_600_000);
   });
 
+  it('an end sent past midnight, to the oldest day and back is no skate of 25 hours', async () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 17, 2, 0)); // 9 PM on the lake, Saturday
+    render(<Panel />);
+    const boxes = () => screen.getAllByRole('button', { name: 'Another time' });
+    const open = 'The minute you got off the ice';
+    const endAt = (value: string) => {
+      if (screen.queryByLabelText(open) === null) fireEvent.click(boxes()[0] as HTMLElement);
+      fireEvent.change(screen.getByLabelText(open), { target: { value } });
+    };
+    endAt('16:00');
+    fireEvent.click(boxes().at(-1) as HTMLElement);
+    fireEvent.change(screen.getByLabelText('The minute you got on the ice'), {
+      target: { value: '14:30' },
+    });
+    expect(screen.getByRole('button', { name: '1 h 30' })).toBeInTheDocument();
+    expect(screen.queryByText(/^That’s on /)).toBeNull();
+    endAt('00:30');
+    fireEvent.click((await openDays())[0] as HTMLElement);
+    // Half an hour past midnight, so the afternoon before it: another day, and it says which.
+    expect([at(start()), at(ends()[0])]).toEqual(['Fri 2:30 PM', 'Sat 12:30 AM']);
+    expect(screen.getByText('That’s on Friday, Jan 8.')).toBeInTheDocument();
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    endAt('16:00');
+    expect([at(start()), at(ends()[0])]).toEqual(['Sat 2:30 PM', 'Sat 4:00 PM']);
+    expect(screen.getByRole('button', { name: '1 h 30' })).toBeInTheDocument();
+    expect(screen.queryByText(/^That’s on /)).toBeNull();
+  });
+
   it('under a finger, Reset brings the start back to today with the end', async () => {
     coarsePointer();
     render(<Panel />);

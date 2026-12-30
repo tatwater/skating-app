@@ -221,7 +221,8 @@ export function dayStartOf(ms: number, timeZone: string): number {
  * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
  * along: the same clock reading, last night's for a skate that ran past midnight. Where the end didn't
  * keep its own reading (another day's time tapped or typed), the skate keeps its length instead. An
- * end moved within its day leaves the start where the author put it.
+ * end moved within its day leaves the start where the author put it, unless that would leave them out for
+ * a day or more: nobody typed that, so the start is its own clock reading, the last before the end.
  */
 export function startWithEnd(
   startMs: number,
@@ -233,8 +234,9 @@ export function startWithEnd(
   const aSkate = before > 0 && before < DAY_MS;
   if (fromEndMs === undefined) {
     if (aSkate || dayStartOf(startMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+  } else if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) {
+    if (toEndMs - startMs < DAY_MS) return startMs;
   } else {
-    if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
     const keptClock = zonedMinuteOfDay(fromEndMs, timeZone) === zonedMinuteOfDay(toEndMs, timeZone);
     if (!keptClock && aSkate) return toEndMs - before;
   }
