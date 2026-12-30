@@ -1,12 +1,14 @@
 import { api } from '@skating/convex/api';
-import { createLocateRead, type LocateRead, type LocateReadState, roundTo } from '@skating/core';
+import {
+  createLocateRead,
+  type LocateRead,
+  type LocateReadState,
+  lakeLookupCoord,
+} from '@skating/core';
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 import { currentPosition } from '../settings/currentPosition';
 import { LOCATION_FAILED_WORDS } from './useHere';
-
-/** Decimals a position is sent with: about 100 m, still enough for which lake somebody is at. */
-const DECIMALS = 3;
 
 /** What a person who asked for the lake they're at is told when it can't be looked up. */
 export const LAKE_HERE_FAILED_WORDS = 'Couldn’t look up the lake you’re at.';
@@ -29,7 +31,7 @@ async function mayAsk(): Promise<boolean> {
  * have to type its name. Until `find`, nothing reads where they are and nothing is sent, whatever the
  * browser already allows; `offered` asks it only whether it has been refused.
  *
- * A press reads the position once and sends it once, rounded (`DECIMALS`), as the argument of one
+ * A press reads the position once and sends it once, rounded (`lakeLookupCoord`), as the argument of one
  * bounded read: the lake within a parking lot's walk, or none. It is held in that call and nowhere
  * else: not in state, the draft or storage, and what fails says nothing of it (`onTrouble`, for a
  * toast). Typing instead, or leaving, before there's a position (`forget`) means none is sent.
@@ -67,7 +69,7 @@ export function useLakeHere(onTrouble: (words: string) => void): {
         if (mine !== press.current) throw new Error('superseded');
         trouble = LAKE_HERE_FAILED_WORDS;
         return latest.current.convex.query(api.waterBodies.resolveBodyForCoord, {
-          coord: { lat: roundTo(at.lat, DECIMALS), lng: roundTo(at.lng, DECIMALS) },
+          coord: lakeLookupCoord(at),
         });
       },
       onState: (next) => {

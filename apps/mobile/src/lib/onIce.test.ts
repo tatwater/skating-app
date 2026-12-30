@@ -315,6 +315,13 @@ describe('resolveOnIceBody', () => {
     expect(resolveOnIceBody(undefined, 'B')).toBe('B');
   });
 
+  it('keeps the lake last named near here while it is asked again', () => {
+    expect(resolveOnIceBody(undefined, null, 'A')).toBe('A');
+    // What the phone holds for this very spot is closer than the last answer, and an answer beats both.
+    expect(resolveOnIceBody(undefined, 'B', 'A')).toBe('B');
+    expect(resolveOnIceBody(null, 'B', 'A')).toBeNull();
+  });
+
   it('resolves to nothing when neither source has a lake', () => {
     expect(resolveOnIceBody(undefined, null)).toBeNull();
   });
