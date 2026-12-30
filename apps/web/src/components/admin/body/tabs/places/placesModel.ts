@@ -17,7 +17,7 @@ type LatLng = { lat: number; lng: number };
  */
 
 /** A person as a lockup names them: their real name, the handle as the link to their page. */
-export type Person = { name: string; handle: string; href?: string };
+export type Person = { name: string; handle: string; href?: string; src?: string | undefined };
 
 /**
  * When a landmark was added, and by whom or by what; when a moderator last edited it (its name,
@@ -252,7 +252,12 @@ export function placeAsks(
 // ── From the reads ───────────────────────────────────────────────────────────────────────────
 
 /** A person as the console's reads return them. */
-export type PersonInput = { userId: string; username: string; displayName: string };
+export type PersonInput = {
+  userId: string;
+  username: string;
+  displayName: string;
+  profileImageUrl?: string;
+};
 
 /** Where a person's page is, for the handle's link. */
 export const personPath = (userId: string) => `/admin/people/${encodeURIComponent(userId)}`;
@@ -263,6 +268,7 @@ export function personFrom(p: PersonInput): Person {
     name: p.displayName.trim() || p.username,
     handle: p.username,
     href: personPath(p.userId),
+    src: p.profileImageUrl,
   };
 }
 

@@ -237,7 +237,16 @@ export function RefitsInspector({
               <FactList
                 rows={[
                   { label: W.drawn, value: dayMonthYear(item.drew.at, timeZone) },
-                  { label: W.user, value: <PersonLockup name={drewBy(item)} size="md" /> },
+                  {
+                    label: W.user,
+                    value: (
+                      <PersonLockup
+                        name={drewBy(item)}
+                        src={item.drew.by?.profileImageUrl}
+                        size="md"
+                      />
+                    ),
+                  },
                 ]}
               />
             </div>

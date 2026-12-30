@@ -52,3 +52,14 @@ export function publicAuthor(profile: Doc<'profiles'> | null, now: number): Feed
     trustClass: trustClassFor(profile, now),
   };
 }
+
+/**
+ * A person's photo as a console read carries it, spread beside their name: absent when they have
+ * none, and for an account deleted or on its way out, whose photo is erased at the request.
+ */
+export function photoOf(
+  p: Pick<Doc<'profiles'>, 'profileImageUrl' | 'status' | 'deletionRequestedAt'>,
+): { profileImageUrl?: string } {
+  const gone = p.status === 'deleted' || p.deletionRequestedAt !== undefined;
+  return gone || p.profileImageUrl === undefined ? {} : { profileImageUrl: p.profileImageUrl };
+}

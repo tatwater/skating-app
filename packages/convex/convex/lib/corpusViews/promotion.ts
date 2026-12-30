@@ -39,7 +39,7 @@ import { currentPassOf, patternOfOnce, pinOfOnce } from '../corpusTaskKinds/pass
 import { TASK_LEFT } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import type { PassRowContext } from './recurrence';
-import type { CorpusReader, LaneViewContext, ThumbRing } from './shared';
+import { type CorpusReader, corpusPersonOf, type LaneViewContext, type ThumbRing } from './shared';
 
 /** A Promotion candidates row's own facts (the frame adds the task, the pin's lake, `can`, the lock). */
 export type PromotionRowFacts = {
@@ -191,8 +191,7 @@ export async function personOf(
   r: CorpusReader,
   id: Id<'profiles'> | undefined,
 ): Promise<CorpusPersonRef | null> {
-  const p = await r.profile(id);
-  return p === null ? null : { userId: p._id, displayName: p.displayName };
+  return corpusPersonOf(await r.profile(id));
 }
 
 // ── The row and the item ─────────────────────────────────────────────────────────────────────────

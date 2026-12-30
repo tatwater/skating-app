@@ -27,6 +27,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { CANDIDATE_CELL_READS, COLUMN_ROWS, townCandidatesPage } from './bodyGeo';
 import { hasCapability, requireCapability } from './lib/auth';
+import { photoOf } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, pinnedFactsFor, placesOf, townRowsOf } from './lib/bodyGeo';
 import { simplifiedRing } from './lib/outline';
@@ -53,7 +54,12 @@ export const FIND_STATES = 4;
 export const FIND_TOWNS = 10;
 
 /** A person as the pins name them; `null` for an erased account or one the viewer can't see. */
-type PersonView = { userId: Id<'profiles'>; username: string; displayName: string } | null;
+type PersonView = {
+  userId: Id<'profiles'>;
+  username: string;
+  displayName: string;
+  profileImageUrl?: string;
+} | null;
 
 async function bodyOrThrow(ctx: QueryCtx, id: Id<'waterBodies'>): Promise<Doc<'waterBodies'>> {
   const body = await resolveSurvivor(ctx, id);
@@ -95,7 +101,9 @@ export const pins = query({
     ];
     const read = await readInWaves(ctx, ids, async (id) => {
       const p = await ctx.db.get(id);
-      return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
+      return p
+        ? { userId: p._id, username: p.username, displayName: p.displayName, ...photoOf(p) }
+        : null;
     });
     const people = new Map<string, PersonView>(ids.map((id, i) => [id, read[i] ?? null]));
     const out = [];

@@ -307,5 +307,14 @@ describe('a row', () => {
       decided: { ...ALTON_DECIDED.decided, by: null },
     };
     expect(refitRowView(gone as never, ZONE).by).toBe('someone no longer here');
+    expect(refitRowView(gone as never, ZONE).bySrc).toBeUndefined();
+    const pictured = {
+      ...gone,
+      decided: {
+        ...ALTON_DECIDED.decided,
+        by: { displayName: 'Teagan', profileImageUrl: 'https://img.test/teagan' },
+      },
+    };
+    expect(refitRowView(pictured as never, ZONE).bySrc).toBe('https://img.test/teagan');
   });
 });

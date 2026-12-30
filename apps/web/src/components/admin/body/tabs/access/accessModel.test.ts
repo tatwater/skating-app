@@ -39,6 +39,15 @@ describe('the ruling', () => {
       before: null,
     });
     expect(rulingOf(open, row(RULED, { verdict: 'none' })).before).toBe('none');
+    // Their photo comes along with their name.
+    const made = row(RULED, null);
+    const src = 'https://img.test/teagan';
+    expect(
+      rulingOf(open, {
+        ...made,
+        actor: { displayName: 'Teagan', username: 'teagan', profileImageUrl: src },
+      }).decidedBy?.src,
+    ).toBe(src);
   });
 
   it('knows neither when the newest row is another ruling’s, or there is none', () => {

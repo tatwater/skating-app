@@ -79,6 +79,7 @@ export function AskList({
                 // A narrow pane: the time wraps under the name rather than over the handle.
                 className="flex-wrap gap-y-(--space-1)"
                 name={a.asker.displayName}
+                src={a.asker.profileImageUrl}
                 {...(a.asker.username !== '' && { handle: a.asker.username })}
                 meta={askWhen(a.askedAt, now, timeZone)}
               />

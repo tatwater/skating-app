@@ -175,6 +175,7 @@ function PersonFlag({
             // A narrow pane: the standing wraps under the name rather than over the handle.
             className="flex-wrap gap-y-(--space-1)"
             name={flag.filer.displayName}
+            src={flag.filer.profileImageUrl}
             {...(flag.filer.username !== '' && { handle: flag.filer.username })}
             {...(meta !== null && meta !== '' && { meta })}
           />

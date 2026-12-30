@@ -458,6 +458,22 @@ describe('a body that left', () => {
     ).toEqual({ verb: 'Merged', when: '2 Oct 2026', who: null, reason: null });
   });
 
+  it('whoever it names comes with their photo, on the ruling and on either removal', () => {
+    const profileImageUrl = 'https://img.test/teagan';
+    const actor = { displayName: 'Teagan Atwater', username: 'teagan', profileImageUrl };
+    expect(removalOf([{ ...base, actor }], MASCOMA_ID)?.whoSrc).toBe(profileImageUrl);
+    expect(
+      removalFromLeft({
+        action: 'remove',
+        at: on(10, 2),
+        reason: '',
+        removalReason: null,
+        note: null,
+        by: { displayName: 'Teagan Atwater', profileImageUrl },
+      }).whoSrc,
+    ).toBe(profileImageUrl);
+  });
+
   it('from the row its standing names: the listed reason for a removal, the row’s words, who decided', () => {
     const left = {
       action: 'remove' as const,

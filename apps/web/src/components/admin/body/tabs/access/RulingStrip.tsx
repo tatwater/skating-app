@@ -55,7 +55,7 @@ export function RulingStrip({
           {verdictWords(verdict)}
         </span>
         {decidedBy !== null ? (
-          <PersonLockup name={decidedBy.name} />
+          <PersonLockup name={decidedBy.name} src={decidedBy.src} />
         ) : (
           // The row that made the ruling names no one: said, never a blank where the name goes.
           <span data-slot="ruling-by" className="text-assist leading-list text-fg3">

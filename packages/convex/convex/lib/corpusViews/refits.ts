@@ -41,7 +41,7 @@ import { bayOfTask } from '../corpusRules/refits';
 import { refitRowStands } from '../corpusTasks';
 import type { CorpusPersonRef } from '../corpusTaskViews';
 import { hazardCenter } from '../sampling';
-import { ATTACHED_CAP, type CorpusReader, type LaneViewContext } from './shared';
+import { ATTACHED_CAP, type CorpusReader, corpusPersonOf, type LaneViewContext } from './shared';
 
 /** A point as the side table and the mouth store it. */
 export type LatLngView = { lat: number; lng: number };
@@ -282,9 +282,8 @@ async function drewOf(
     (a) => a.action === 'create_sub_area' || a.action === 'redraw_sub_area',
   );
   const userId = drawing?.actorId ?? bay.createdByUserId;
-  const profile = await view.r.profile(userId);
   return {
-    by: profile === null ? null : { userId: profile._id, displayName: profile.displayName },
+    by: corpusPersonOf(await view.r.profile(userId)),
     at: drawing?.createdAt ?? bay.createdAt,
   };
 }
