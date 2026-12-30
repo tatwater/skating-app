@@ -1,4 +1,4 @@
-import { type Navigate, PublicLink } from './PublicFrame';
+import { type Navigate, PublicLink } from './PublicLink';
 import { HOME } from './publicWords';
 import s from './stage/stage.module.css';
 

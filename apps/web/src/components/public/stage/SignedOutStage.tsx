@@ -3,7 +3,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from '
 import { pageScrollName } from '@/lib/pageScroll';
 import { cn } from '@/lib/utils';
 
-import type { Navigate } from '../PublicFrame';
+import type { Navigate } from '../PublicLink';
 import { BeforeSwap, useCameraMove } from './cameraMove';
 import { LakeMark } from './LakeMark';
 import { StageHeader, StageLinks } from './StageChrome';

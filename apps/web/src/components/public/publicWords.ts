@@ -71,11 +71,7 @@ export const ABOUT = {
 export const FOOTER = {
   /** The footer's links, as a screen reader names the list. */
   navLabel: 'About Gli, policies and help',
-  terms: 'Terms of Use',
-  privacy: 'Privacy notice',
-  support: 'Support',
-  deleteAccount: 'Delete your account',
-  about: 'About Gli',
+  /** The header's way on, for someone signed in. */
   openMap: 'Open the map',
 } as const;
 

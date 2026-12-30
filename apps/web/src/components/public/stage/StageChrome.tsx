@@ -1,6 +1,6 @@
 import logoWhite from '@/assets/gli-white-duotone.svg';
 
-import { type Navigate, PublicLink } from '../PublicFrame';
+import { type Navigate, PublicLink } from '../PublicLink';
 import { FOOTER, HOME, STAGE } from '../publicWords';
 import { MapCredits } from './MapCredits';
 import s from './stage.module.css';

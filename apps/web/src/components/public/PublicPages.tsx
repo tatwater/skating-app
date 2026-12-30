@@ -6,7 +6,7 @@ import { DOC_URLS, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 import { TermsText } from '../skater/onboarding/TermsText';
 import { MailLinked } from './MailLinked';
 import { MarkdownDocument } from './MarkdownDocument';
-import { type Navigate, PublicLink } from './PublicFrame';
+import { type Navigate, PublicLink } from './PublicLink';
 import { ABOUT, CREDITS, DELETE_ACCOUNT, SUPPORT } from './publicWords';
 import s from './stage/stage.module.css';
 

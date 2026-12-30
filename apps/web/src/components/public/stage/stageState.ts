@@ -5,9 +5,8 @@ import { OPEN_PATHS } from '@/lib/authZone';
 import { ABOUT, DELETE_ACCOUNT, PRIVACY_PAGE, SUPPORT, TERMS_PAGE } from '../publicWords';
 
 /**
- * **Where the camera stands, by address** (`plans/features/signed-out-pages.md` §2): on the lake for
- * the home page and the way in, moved across the land for a reading page. The one thing the stage is
- * driven by.
+ * **Where the camera stands, by address** (D518): on the lake for the home page and the way in, moved
+ * across the land for a reading page. The one thing the stage is driven by.
  */
 export type StageState = 'home' | 'auth' | 'reading';
 

@@ -6,17 +6,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { SUPPORT_EMAIL } from '@/lib/links';
 
 import { DevBanner } from '../DevBanner';
-import { INK_PRIMARY } from '../skater/styles';
+import { MailLinked } from './MailLinked';
 import { MarkdownDocument } from './MarkdownDocument';
-import { PublicFrame, WAY_IN } from './PublicFrame';
 import { PublicHome } from './PublicHome';
+import { PublicLink } from './PublicLink';
 import { AboutBody, DeleteAccountBody, PrivacyBody, SupportBody, TermsBody } from './PublicPages';
 import { PRIVACY_BLOCKS } from './privacyNotice';
 import {
   ABOUT,
   DELETE_ACCOUNT,
   DEV_BANNER,
-  FOOTER,
   HOME,
   PRIVACY_PAGE,
   SUPPORT,
@@ -29,61 +28,36 @@ const words = (page: ReactNode) => {
   return { text: container.textContent ?? '', ...within(container) };
 };
 
-describe('PublicFrame', () => {
-  it('draws the way in as the skater app’s own primary, class for class', () => {
-    expect(WAY_IN.split(' ')).toEqual(expect.arrayContaining(INK_PRIMARY.split(' ')));
-  });
-
-  it('offers the way in to a visitor, the map to a skater, and nothing while it doesn’t know', () => {
-    const { rerender } = render(<PublicFrame signedIn={false}>page</PublicFrame>);
-    const header = () => within(screen.getByRole('banner'));
-    expect(header().getByRole('link', { name: HOME.signIn })).toHaveAttribute('href', '/sign-in');
-    expect(header().getByRole('link', { name: HOME.signUp })).toHaveAttribute('href', '/sign-up');
-    expect(header().queryByRole('link', { name: FOOTER.openMap })).toBeNull();
-
-    rerender(<PublicFrame signedIn>page</PublicFrame>);
-    expect(header().getByRole('link', { name: FOOTER.openMap })).toHaveAttribute('href', '/');
-    expect(header().queryByRole('link', { name: HOME.signIn })).toBeNull();
-
-    rerender(<PublicFrame signedIn={undefined}>page</PublicFrame>);
-    expect(header().getAllByRole('link')).toHaveLength(1); // the logo, home
-  });
-
-  it('links the terms, the notice, support, deleting an account and About from every page', () => {
-    render(<PublicFrame signedIn={false}>page</PublicFrame>);
-    const nav = within(screen.getByRole('navigation', { name: FOOTER.navLabel }));
-    expect(nav.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual([
-      '/terms',
-      '/privacy',
-      '/support',
-      '/delete-account',
-      '/about',
-    ]);
-    expect(screen.getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute(
-      'href',
-      `mailto:${SUPPORT_EMAIL}`,
-    );
-  });
-
+describe('PublicLink', () => {
   it('hands a plain click to the router, and leaves a new-tab click to the browser', () => {
     const onNavigate = vi.fn();
     render(
-      <PublicFrame signedIn={false} onNavigate={onNavigate}>
-        page
-      </PublicFrame>,
+      <PublicLink href="/privacy" onNavigate={onNavigate}>
+        Privacy
+      </PublicLink>,
     );
-    const privacy = screen.getByRole('link', { name: FOOTER.privacy });
-    expect(fireEvent.click(privacy)).toBe(false); // default prevented
+    const link = screen.getByRole('link', { name: 'Privacy' });
+    expect(fireEvent.click(link)).toBe(false); // default prevented
     expect(onNavigate).toHaveBeenCalledWith('/privacy');
     onNavigate.mockClear();
-    expect(fireEvent.click(privacy, { metaKey: true })).toBe(true);
-    expect(fireEvent.click(privacy, { button: 1 })).toBe(true);
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(link, { button: 1 })).toBe(true);
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it('is a plain page load without a router', () => {
-    render(<PublicFrame signedIn={false}>page</PublicFrame>);
-    expect(fireEvent.click(screen.getByRole('link', { name: FOOTER.support }))).toBe(true);
+    render(<PublicLink href="/support">Support</PublicLink>);
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Support' }))).toBe(true);
+  });
+});
+
+describe('MailLinked', () => {
+  it('draws the address in the app’s own link, wherever the words are shown', () => {
+    // Class for class: the Terms step and Settings draw it too, outside the stage.
+    render(<MailLinked text={`Write to ${SUPPORT_EMAIL}.`} />);
+    expect(screen.getByRole('link', { name: SUPPORT_EMAIL }).className).toBe(
+      'text-fg underline underline-offset-[3px] outline-none focus-visible:shadow-focus',
+    );
   });
 });
 
@@ -253,7 +227,7 @@ describe('AboutBody', () => {
   it('says what Gli is and whose call the ice is, with the license and an address to write to', () => {
     const onNavigate = vi.fn();
     render(<AboutBody counts={undefined} onNavigate={onNavigate} />);
-    expect(ABOUT.titleLines.join(' ')).toBe(FOOTER.about);
+    expect(ABOUT.titleLines.join(' ')).toBe('About Gli');
     expect(screen.getByText(ABOUT.what)).toBeInTheDocument();
     expect(screen.getByText(ABOUT.reports)).toBeInTheDocument();
     expect(screen.getByText(ABOUT.license)).toBeInTheDocument();

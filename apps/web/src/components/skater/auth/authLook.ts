@@ -41,8 +41,9 @@ export type AuthInputProps = InputPrimitive.Props;
  * The flow (`CodeFlow`) and the parts it shares with signed-in screens ask for a look here and draw
  * the app's own without one. Nothing in this folder imports the stage: its parts and its stylesheet
  * arrive only through the provider those two routes render (`public/stage/auth/StageAuth`), so a
- * signed-in screen can't draw them and never loads them. `authLook.test.tsx` holds the markup with
- * no provider to what it was before.
+ * signed-in screen can't draw them. It may still load them: the stage's few KB travel with the app's
+ * shared code, since fetching them late risks a flash on the first paint. `authLook.test.tsx` holds
+ * the markup with no provider to what it was before.
  */
 export interface AuthLook {
   Card: ComponentType<SystemCardProps>;
