@@ -12,6 +12,7 @@ import {
   serverFailureIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
 
@@ -25,6 +26,7 @@ import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
   type BodyPolygon,
+  bayOf,
   chooseDrawKind,
   chooseType,
   clearType,
@@ -109,6 +111,14 @@ function polygonOf(geometry: unknown): BodyPolygon | null {
   return type === 'Polygon' || type === 'MultiPolygon' ? (geometry as BodyPolygon) : null;
 }
 
+/** The bays there are to name, largest first, as they're listed. */
+function namedBays(rows: FunctionReturnType<typeof api.subAreas.listForBody> | undefined) {
+  return (rows ?? []).flatMap((row) => {
+    const polygon = row.removed ? null : polygonOf(row.polygon);
+    return polygon === null ? [] : [{ name: row.name, polygon }];
+  });
+}
+
 /**
  * Esc is Back's answer from the keyboard: the drawing goes down first and is kept, and the next Esc
  * is the form's. In the capture phase, or the page's Esc or the sheet's would take the hazard with
@@ -177,6 +187,7 @@ export function HazardFlow({
   const body = useQuery(api.waterBodies.get, { waterBodyId: bodyId });
   const polygon = body?.available ? polygonOf(body.body.polygon) : null;
   const liveHazards = useQuery(api.hazards.listForBody, { waterBodyId: bodyId });
+  const subAreas = useQuery(api.subAreas.listForBody, { waterBodyId: bodyId });
   const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
@@ -430,6 +441,7 @@ export function HazardFlow({
       <HazardFlowView
         draft={draft}
         offLake={isOffLake(draft, polygon)}
+        bay={bayOf(draft, namedBays(subAreas))}
         crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
         photos={photos}
         lostPhotos={lostPhotos}

@@ -179,7 +179,7 @@ beforeEach(() => {
   h.toast.mockReset();
   h.captured.mockReset();
   forgetAccountScoped();
-  h.body = { name: 'Mascoma Lake', polygon: POLY, putIns: [], parking: [], hazards: [] };
+  h.body = { name: 'Mascoma Lake', polygon: POLY, bays: [], putIns: [], parking: [], hazards: [] };
   useHazardDraftStore.setState({ bound: false, draft: null, photoFiles: [] });
 });
 

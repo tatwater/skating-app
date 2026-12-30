@@ -130,6 +130,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
         ...(h.healing ? { healing: true } : {}),
       })),
       photos: [],
+      ...(body?.places ? { places: body.places } : {}),
     }),
     [body],
   );

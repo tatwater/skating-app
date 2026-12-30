@@ -89,6 +89,8 @@ export interface HazardFlowViewProps {
   draft: HazardDraft;
   /** What's drawn is wholly off the lake (D508). */
   offLake?: boolean;
+  /** The bay the whole of it is in, by name. */
+  bay?: string | null;
   /** A crossing from longer ago than one stays on the map (`isCrossingTooOld`). */
   crossingTooOld?: boolean;
   photos: readonly PhotoPreview[];
@@ -520,6 +522,7 @@ function TypePicker({ onChoose }: { onChoose: (type: HazardType) => void }) {
 function WhereBody({
   draft,
   offLake,
+  bay,
   container,
   onChooseDrawKind,
   onFlipShore,
@@ -572,7 +575,7 @@ function WhereBody({
           aria-live="polite"
           className="m-0 min-w-[12rem] flex-1 text-row text-fg2 [text-wrap:pretty]"
         >
-          {whereLine(draft, press, offLake)}
+          {whereLine(draft, press, offLake, bay)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
           {!drawingInFoot && <DrawingButtons draft={draft} {...rest} />}

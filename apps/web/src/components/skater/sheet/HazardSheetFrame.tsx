@@ -113,9 +113,12 @@ export function HazardSheetFrame({
   const exitRef = useRef<() => void>(onClose);
   exitRef.current = mapState?.onLeave ?? onClose;
 
+  // From a bay's page, the map opens on that bay.
+  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
+      ...(frameOn !== undefined ? { frame: frameOn } : {}),
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       hazards: (body?.hazards ?? []).map((h) => ({
         id: h.id,
@@ -124,8 +127,9 @@ export function HazardSheetFrame({
         ...(h.healing ? { healing: true } : {}),
       })),
       photos: [],
+      ...(body?.places ? { places: body.places } : {}),
     }),
-    [body],
+    [body, frameOn],
   );
   const onPick = (coord: LatLng) => {
     if (mapState?.capturing) mapState.onCapture(coord);

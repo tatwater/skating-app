@@ -16,6 +16,7 @@ import {
   isPassageExpired,
   type LatLng,
   offersShoreBand,
+  pointInPolygon,
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
@@ -416,8 +417,31 @@ export function drawnSize(draft: HazardDraft): string | null {
   return null;
 }
 
+/** A bay of the lake, as far as saying which one something is in. */
+export interface NamedBay {
+  name: string;
+  polygon: BodyPolygon;
+}
+
+/**
+ * The bay the whole of what's drawn is in, to say back beside it: a hazard put in the wrong bay reads
+ * like one in the right one until it's named. `null` for the open lake, or for one that runs out of its
+ * bay. Bays can nest, so it's the smallest: they come largest first.
+ */
+export function bayOf(draft: HazardDraft, bays: readonly NamedBay[]): string | null {
+  const points = drawnPoints(draft);
+  if (points.length === 0) return null;
+  const within = bays.filter((b) => points.every((p) => pointInPolygon(p, b.polygon)));
+  return within.at(-1)?.name ?? null;
+}
+
 /** "Where is it?" — what's placed so far, as a description rather than a field. */
-export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = false): string {
+export function whereLine(
+  draft: HazardDraft,
+  press: Press = 'click',
+  offLake = false,
+  bay: string | null = null,
+): string {
   const shape = draft.shape;
   if (shape === null) return 'Not placed yet.';
   // Not while it's being drawn: a line can start on the bank.
@@ -425,7 +449,7 @@ export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = 
   if (draft.drawKind === 'shore' && draft.shore) {
     const { taps, arcLengthMeters } = draft.shore;
     if (arcLengthMeters !== null) {
-      return `Following about ${aboutDistance(arcLengthMeters)} of shoreline.`;
+      return `Following about ${aboutDistance(arcLengthMeters)} of shoreline${bay ? ` in ${bay}` : ''}.`;
     }
     if (taps.length === 1) return `Now ${press} the other end.`;
     // A finger can't hover the chip for this, so it's said here, while there is a stretch to pick.
@@ -433,17 +457,18 @@ export function whereLine(draft: HazardDraft, press: Press = 'click', offLake = 
   }
   const n = drawnPoints(draft).length;
   if (n === 0) return 'Not placed yet.';
+  const inBay = bay ? `, in ${bay}` : '';
   if (shape.geometryKind === 'line') {
     return n === 1
       ? 'Traced with 1 point — a line needs at least two.'
-      : `About ${drawnSize(draft)}, through ${n} points.`;
+      : `About ${drawnSize(draft)}, through ${n} points${inBay}.`;
   }
   if (shape.geometryKind === 'polygon') {
     return n < 3
       ? `Drawn with ${n} ${n === 1 ? 'corner' : 'corners'} — an area needs at least three.`
-      : `About ${drawnSize(draft)}, with ${n} corners.`;
+      : `About ${drawnSize(draft)}, with ${n} corners${inBay}.`;
   }
-  return 'Placed on the map.';
+  return bay ? `Placed in ${bay}.` : 'Placed on the map.';
 }
 
 /** What the handles on the map are for, once there's something drawn to change; `null` before. */

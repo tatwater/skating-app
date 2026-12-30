@@ -197,6 +197,69 @@ export function contourLinesLayer(
 }
 
 /**
+ * **The names on a lake**, as every map of one writes them: the region map here, and the maps a report
+ * and a hazard are placed on (`InstrumentMapCanvas`), where the same names are what tell one bay from
+ * the next. Landmarks under the bay names, so a bay wins a crowded spot (D202).
+ */
+export function placeNameLayers(
+  palette: MapPalette,
+  {
+    landmarks,
+    bays,
+  }: { landmarks: { id: string; source: string }; bays: { id: string; source: string } },
+): LayerSpecification[] {
+  return [
+    {
+      id: landmarks.id,
+      type: 'symbol',
+      source: landmarks.source,
+      filter: ['<=', ['get', 'minZoom'], ['zoom']],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-size': 11,
+        'text-font': [MAP_FONTS.regular],
+        'text-max-width': 8,
+        'symbol-sort-key': ['get', 'sortKey'],
+        'text-allow-overlap': false,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': palette.places.landmark,
+        'text-halo-color': palette.places.halo,
+        'text-halo-width': 1.4,
+      },
+    },
+    // Bay names in caps, spaced and turned along their bay (mock `mascomaOverlay`'s bay names).
+    {
+      id: bays.id,
+      type: 'symbol',
+      source: bays.source,
+      filter: ['==', ['get', 'label'], true],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-size': 11,
+        'text-font': [MAP_FONTS.medium],
+        'text-transform': 'uppercase',
+        'text-letter-spacing': 0.27,
+        // Saira's capitals run about 3% wider than Noto's, which these were spaced for, so at the
+        // default 10 ems a name Noto set on one line (MALLETTS BAY) wrapped. Half an em more keeps
+        // every name on the line it had.
+        'text-max-width': 10.5,
+        'text-rotate': ['coalesce', ['get', 'angle'], 0],
+        'text-rotation-alignment': 'viewport',
+        'text-allow-overlap': false,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': palette.places.label,
+        'text-halo-color': palette.places.halo,
+        'text-halo-width': 1.5,
+      },
+    },
+  ];
+}
+
+/**
  * The layers, bottom to top. The order is the safety argument as much as the look: depth is
  * decoration under everything (D82) — the band fills on the water, the contour lines on the bands —
  * then the community tracks' marks, the lake's names, the walk, one report's own track, and the
@@ -306,54 +369,10 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       filter: MATCH_NONE as never,
       paint: { 'line-color': palette.selected, 'line-width': 2 },
     },
-    // Landmarks under the bay names, so a bay wins a crowded spot (D202).
-    {
-      id: 'landmark-label',
-      type: 'symbol',
-      source: SOURCES.landmarks,
-      filter: ['<=', ['get', 'minZoom'], ['zoom']],
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-size': 11,
-        'text-font': [MAP_FONTS.regular],
-        'text-max-width': 8,
-        'symbol-sort-key': ['get', 'sortKey'],
-        'text-allow-overlap': false,
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': palette.places.landmark,
-        'text-halo-color': palette.places.halo,
-        'text-halo-width': 1.4,
-      },
-    },
-    // Bay names in caps, spaced and turned along their bay (mock `mascomaOverlay`'s bay names).
-    {
-      id: 'sub-area-label',
-      type: 'symbol',
-      source: SOURCES.subAreas,
-      filter: ['==', ['get', 'label'], true],
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-size': 11,
-        'text-font': [MAP_FONTS.medium],
-        'text-transform': 'uppercase',
-        'text-letter-spacing': 0.27,
-        // Saira's capitals run about 3% wider than Noto's, which these were spaced for, so at the
-        // default 10 ems a name Noto set on one line (MALLETTS BAY) wrapped. Half an em more keeps
-        // every name on the line it had.
-        'text-max-width': 10.5,
-        'text-rotate': ['coalesce', ['get', 'angle'], 0],
-        'text-rotation-alignment': 'viewport',
-        'text-allow-overlap': false,
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': palette.places.label,
-        'text-halo-color': palette.places.halo,
-        'text-halo-width': 1.5,
-      },
-    },
+    ...placeNameLayers(palette, {
+      landmarks: { id: 'landmark-label', source: SOURCES.landmarks },
+      bays: { id: 'sub-area-label', source: SOURCES.subAreas },
+    }),
     {
       id: APPROACH_LAYER_ID,
       type: 'line',

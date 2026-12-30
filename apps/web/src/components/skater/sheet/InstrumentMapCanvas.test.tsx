@@ -95,6 +95,8 @@ describe('the instrument’s map', () => {
       'instrument-lake-fill',
       'instrument-lake-line',
       'instrument-track',
+      'instrument-landmark-label',
+      'instrument-bay-label',
     ]);
     await waitFor(() =>
       expect(
@@ -102,6 +104,41 @@ describe('the instrument’s map', () => {
       ).toMatchObject({ features: [expect.anything()] }),
     );
     expect(h.map?.fitBounds).toHaveBeenCalled();
+  });
+
+  it('opens on the bay it was opened from, unless somebody has moved it while the bay landed', () => {
+    const frame = { minLat: 43.61, minLng: -72.14, maxLat: 43.63, maxLng: -72.12 };
+    const { rerender } = render(<InstrumentMapCanvas input={input} />);
+    const map = h.map as FakeMap;
+    const last = () => map.fitBounds.mock.lastCall?.[0];
+    rerender(<InstrumentMapCanvas input={{ ...input, frame }} />);
+    expect(last()).toEqual([
+      [-72.14, 43.61],
+      [-72.12, 43.63],
+    ]);
+    // The map isn't built over again for it.
+    expect(h.options?.fitBounds).toEqual([
+      [-72.2, 43.6],
+      [-72.1, 43.7],
+    ]);
+    const before = map.fitBounds.mock.calls.length;
+    map.handlers.get('movestart')?.({ originalEvent: {} });
+    rerender(<InstrumentMapCanvas input={{ ...input, frame: { ...frame, minLat: 43.6 } }} />);
+    expect(map.fitBounds).toHaveBeenCalledTimes(before);
+    // Another lake is another map to look at.
+    const other = { ...LAKE, coordinates: [LAKE.coordinates[0]?.slice(0, 2) ?? []] };
+    rerender(<InstrumentMapCanvas input={{ ...input, polygon: other }} />);
+    expect(map.fitBounds).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('writes the names its lake’s page has', () => {
+    const places = {
+      landmarks: { type: 'FeatureCollection' as const, features: [] },
+      bays: { type: 'FeatureCollection' as const, features: [] },
+    };
+    render(<InstrumentMapCanvas input={{ ...input, places }} />);
+    expect(h.map?.sources.get(INSTRUMENT_SOURCES.landmarks)).toBe(places.landmarks);
+    expect(h.map?.sources.get(INSTRUMENT_SOURCES.bays)).toBe(places.bays);
   });
 
   it('hands a click back as a coordinate', () => {

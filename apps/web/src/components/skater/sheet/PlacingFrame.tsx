@@ -114,6 +114,7 @@ function marksFor(
           ]
         : photos,
     ...(mode.kind === 'putIn' && coord !== undefined ? { point: coord } : {}),
+    ...(body?.places ? { places: body.places } : {}),
   };
 }
 

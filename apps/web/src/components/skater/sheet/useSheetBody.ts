@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  type BBox,
   type FeedCardData,
   type HazardType,
   type LakePlace,
@@ -20,7 +21,9 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { useEffect, useMemo } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
+import type { MappableSubArea } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { type PlaceNames, placeNames } from './instrumentFeatures';
 import { isLake, type LakeRead, useLakeReads } from './useLakeReads';
 
 /** A known launch or lot, as the picker and the map want it. */
@@ -48,9 +51,11 @@ export interface SheetBody {
   /** The outline for the map, with the wedge apex — `null` until the polygon is known. */
   silhouette: SilhouetteData | null;
   frame: SectorFrame | null;
-  bays: { id: string; name: string }[];
+  bays: { id: string; name: string; bbox?: BBox }[];
   /** The body's named landmarks (D202) — the picker's chips, and what a tap near one is named. */
   landmarks: SheetLandmark[];
+  /** Its places' names as the map writes them, the bays' too. */
+  places?: PlaceNames;
   putIns: SheetAccessPoint[];
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
@@ -106,6 +111,23 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+  const places = useMemo(
+    () =>
+      placeNames(
+        (bays ?? [])
+          .filter((b) => !b.removed)
+          .map((b) => ({
+            _id: b._id,
+            waterBodyId: waterBodyId ?? '',
+            name: b.name,
+            polygon: b.polygon as unknown as MappableSubArea['polygon'],
+            centroid: b.centroid,
+          })),
+        landmarkRows ?? [],
+        access?.putIns ?? [],
+      ),
+    [waterBodyId, bays, landmarkRows, access],
+  );
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
     const body =
@@ -144,8 +166,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       polygon,
       silhouette,
       frame,
-      bays: (bays ?? []).filter((b) => !b.removed).map((b) => ({ id: b._id, name: b.name })),
+      bays: (bays ?? [])
+        .filter((b) => !b.removed)
+        .map((b) => ({ id: b._id, name: b.name, bbox: b.bbox })),
       landmarks: landmarkRows ?? [],
+      places,
       putIns: (access?.putIns ?? []).map((p) => ({
         id: p.id,
         coord: p.coord,
@@ -163,7 +188,18 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
     };
-  }, [waterBodyId, bodyResult, towns, bays, landmarkRows, access, hazardRows, recent, timeZone]);
+  }, [
+    waterBodyId,
+    bodyResult,
+    towns,
+    bays,
+    landmarkRows,
+    access,
+    hazardRows,
+    recent,
+    timeZone,
+    places,
+  ]);
   // The outline, for the photo pool's location rules (A10-7): recorded the moment it lands.
   const polygon = result?.polygon ?? null;
   useEffect(() => {

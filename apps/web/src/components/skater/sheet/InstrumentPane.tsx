@@ -151,6 +151,7 @@ export function InstrumentPane({
         p.placeOnMap && p.coord !== undefined ? [{ id: p.id, coord: p.coord }] : [],
       ),
       ...(track !== undefined ? { track } : {}),
+      ...(body?.places ? { places: body.places } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
     }),
     [body, sheet.scalars, mode, report.photos, track],

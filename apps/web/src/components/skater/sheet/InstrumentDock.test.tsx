@@ -132,6 +132,17 @@ describe('where they’re standing', () => {
     expect(Number.parseFloat(within?.style.width ?? '')).toBeGreaterThan(70);
   });
 
+  it('going to them, or a press of the zoom, is the person moving the map', async () => {
+    const moved = vi.fn();
+    render(<InstrumentDock map={map as never} polygon={LAKE} onMoved={moved} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(moved).toHaveBeenCalledTimes(2);
+    press();
+    stand(43.8, -72.195);
+    expect(moved).toHaveBeenCalledTimes(2);
+  });
+
   it('nowhere near the lake, the map stays on the lake and says so', () => {
     mount();
     press();

@@ -14,6 +14,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 import {
   adjustLine,
   applyMapClick,
+  bayOf,
   chooseDrawKind,
   chooseType,
   clearType,
@@ -164,6 +165,39 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(isOffLake(d, POLY)).toBe(false);
     expect(shapeOnLake(d, POLY)).toEqual(shapeOf(d));
     expect(isOffLake(base, POLY)).toBe(false);
+  });
+
+  it('names the bay the whole of it is in, the smallest where they nest', () => {
+    const box = (name: string, lat0: number, lat1: number) => ({
+      name,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [-72.16, lat0],
+            [-72.14, lat0],
+            [-72.14, lat1],
+            [-72.16, lat1],
+            [-72.16, lat0],
+          ],
+        ],
+      },
+    });
+    const bays = [box('Whiteface Bay', 43.62, 43.64), box('Inner Cove', 43.62, 43.631)];
+    const spot = applyMapClick(chooseType(base, 'thin_ice'), CENTER, POLY);
+    expect(bayOf(spot, bays)).toBe('Inner Cove');
+    expect(whereLine(spot, 'click', false, 'Inner Cove')).toBe('Placed in Inner Cove.');
+    expect(whereLine(spot)).toBe('Placed on the map.');
+    let line = applyMapClick(chooseType(base, 'pressure_ridge'), CENTER, POLY);
+    line = applyMapClick(line, at(43.6325, -72.15), POLY);
+    expect(bayOf(line, bays)).toBe('Whiteface Bay');
+    expect(whereLine(line, 'click', false, 'Whiteface Bay')).toMatch(
+      /through 2 points, in Whiteface Bay\.$/,
+    );
+    // Out of one bay is in none.
+    line = applyMapClick(line, at(43.6345, -72.139), POLY);
+    expect(bayOf(line, bays)).toBeNull();
+    expect(bayOf(base, bays)).toBeNull();
   });
 
   it('a line appends until Done, and undo steps back one point', () => {

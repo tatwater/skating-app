@@ -3,6 +3,7 @@ import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
+import { placeNameLayers } from '@/components/skater/map/mapLayers';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
@@ -20,6 +21,8 @@ import {
 export const INSTRUMENT_SOURCES = {
   lake: 'instrument-lake',
   track: 'instrument-track',
+  landmarks: 'instrument-landmarks',
+  bays: 'instrument-bays',
 } as const;
 
 /** Room around the lake, px: the key runs along the foot (30 px of it). */
@@ -56,7 +59,16 @@ export default function InstrumentMapCanvas({
   const { resolvedTheme } = useTheme();
   const flavor = resolvedTheme === 'light' ? MAP_FLAVORS.light : MAP_FLAVORS.dark;
   const palette = useMemo(() => mapPalette(flavor), [flavor]);
-  const bounds = lakeBounds(input.polygon);
+  const lakeBox = lakeBounds(input.polygon);
+  const bounds: typeof lakeBox =
+    input.frame && lakeBox
+      ? [
+          [input.frame.minLng, input.frame.minLat],
+          [input.frame.maxLng, input.frame.maxLat],
+        ]
+      : lakeBox;
+  // Whose hand the camera is in: a frame that lands late (a slow bay) never takes the map from under it.
+  const moved = useRef(false);
   // The latest pick handler, without re-binding the map's click on every render.
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
@@ -69,11 +81,13 @@ export default function InstrumentMapCanvas({
     flavor,
     initialCenter: INITIAL_CENTER,
     initialZoom: INITIAL_ZOOM,
-    fitBounds: bounds,
+    // The lake's, never its bay's: a change here builds the map again.
+    fitBounds: lakeBox,
     navigationControl: false,
     onLoad: (map) => {
-      map.addSource(INSTRUMENT_SOURCES.lake, { type: 'geojson', data: EMPTY });
-      map.addSource(INSTRUMENT_SOURCES.track, { type: 'geojson', data: EMPTY });
+      for (const id of Object.values(INSTRUMENT_SOURCES)) {
+        map.addSource(id, { type: 'geojson', data: EMPTY });
+      }
       map.addLayer({
         id: 'instrument-lake-fill',
         type: 'fill',
@@ -92,7 +106,16 @@ export default function InstrumentMapCanvas({
         source: INSTRUMENT_SOURCES.track,
         paint: { 'line-color': palette.track, 'line-width': 2, 'line-dasharray': [2, 2] },
       });
+      // The names its page's map has, so a cove is called the same thing where it's marked.
+      const names = placeNameLayers(palette, {
+        landmarks: { id: 'instrument-landmark-label', source: INSTRUMENT_SOURCES.landmarks },
+        bays: { id: 'instrument-bay-label', source: INSTRUMENT_SOURCES.bays },
+      });
+      for (const layer of names) map.addLayer(layer);
       leaveControls(map, () => true);
+      map.on('movestart', (e) => {
+        if (e.originalEvent) moved.current = true;
+      });
       map.on('click', (e: maplibregl.MapMouseEvent) => {
         // A press on what lies over the map is no answer to *where*.
         if (!onOpenMap(map, e.originalEvent)) return;
@@ -105,6 +128,7 @@ export default function InstrumentMapCanvas({
 
   const lake = useMemo(() => lakeFeatures(input.polygon), [input.polygon]);
   const track = useMemo(() => trackFeatures(input.track), [input.track]);
+  const { places } = input;
   const boundsKey = JSON.stringify(bounds);
 
   useEffect(() => {
@@ -114,20 +138,28 @@ export default function InstrumentMapCanvas({
       (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data as never);
     set(INSTRUMENT_SOURCES.lake, lake);
     set(INSTRUMENT_SOURCES.track, track);
-  }, [liveMap, lake, track]);
+    set(INSTRUMENT_SOURCES.landmarks, places?.landmarks ?? EMPTY);
+    set(INSTRUMENT_SOURCES.bays, places?.bays ?? EMPTY);
+  }, [liveMap, lake, track, places]);
 
   useEffect(() => {
     onMapRef.current?.(liveMap());
     return () => onMapRef.current?.(null);
   }, [liveMap]);
 
-  // A lake picked after the map loaded: frame it.
+  // A lake picked after the map loaded: frame it. Its bay, landing after it, only where nobody has
+  // moved the map since.
+  const lakeKey = JSON.stringify(lakeBox);
+  const framedLake = useRef<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: bounds compare by their serialized key.
   useEffect(() => {
     const map = liveMap();
     if (map === null || bounds === null) return;
+    if (framedLake.current === lakeKey && moved.current) return;
+    framedLake.current = lakeKey;
+    moved.current = false;
     map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
-  }, [liveMap, boundsKey]);
+  }, [liveMap, boundsKey, lakeKey]);
 
   return (
     <>
@@ -136,7 +168,13 @@ export default function InstrumentMapCanvas({
         {aim ? (
           <Aim map={liveMap()} onMark={(at) => onPickRef.current?.({ lat: at.lat, lng: at.lng })} />
         ) : null}
-        <InstrumentDock map={liveMap()} polygon={input.polygon} />
+        <InstrumentDock
+          map={liveMap()}
+          polygon={input.polygon}
+          onMoved={() => {
+            moved.current = true;
+          }}
+        />
         {children}
       </MapOverlay>
     </>

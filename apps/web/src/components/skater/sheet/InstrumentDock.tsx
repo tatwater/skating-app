@@ -36,9 +36,12 @@ export const NOT_BY_THE_LAKE_WORDS = 'You aren’t near this lake, so the map st
 export function InstrumentDock({
   map,
   polygon,
+  onMoved,
 }: {
   map: maplibregl.Map | null;
   polygon: Polygon | MultiPolygon | null;
+  /** The person moved the map from here, as surely as by hand. */
+  onMoved?: () => void;
 }) {
   // Redrawn as the map moves, which is when any of this changes.
   const projection = useMapProjection(map);
@@ -49,6 +52,7 @@ export function InstrumentDock({
         toast({ title: NOT_BY_THE_LAKE_WORDS });
         return;
       }
+      onMoved?.();
       map.easeTo({
         center: [coord.lng, coord.lat],
         zoom: Math.max(map.getZoom(), HERE_ZOOM),
@@ -74,8 +78,14 @@ export function InstrumentDock({
             busy={finding}
           />
           <MapZoom
-            onZoomIn={() => map.zoomIn()}
-            onZoomOut={() => map.zoomOut()}
+            onZoomIn={() => {
+              onMoved?.();
+              map.zoomIn();
+            }}
+            onZoomOut={() => {
+              onMoved?.();
+              map.zoomOut();
+            }}
             atMax={zoom >= map.getMaxZoom()}
             atMin={zoom <= map.getMinZoom()}
             className="[&_button]:size-btn [&_button]:bg-map-plate"
