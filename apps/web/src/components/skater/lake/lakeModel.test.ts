@@ -6,7 +6,7 @@ import {
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { BOARD_NOW_NH } from '@/test/boardNow';
+import { BOARD_NOON, BOARD_NOW_NH } from '@/test/boardNow';
 import { hazardSeenParts } from '../panels/panelTime';
 import {
   areaFact,
@@ -170,6 +170,8 @@ describe('the hazard list copy rule (D237)', () => {
 });
 
 describe('a hazard row', () => {
+  // Its days are the reader's own.
+  const NOW = BOARD_NOON;
   const base = {
     _id: 'h1',
     type: 'open_water' as const,
