@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { DevBanner } from '../DevBanner';
@@ -27,6 +27,7 @@ const meta = {
       options: {
         wide: { name: 'Wide (the board)', styles: { width: '1440px', height: '900px' } },
         phone: { name: 'Phone (the board)', styles: { width: '390px', height: '844px' } },
+        tiny: { name: 'Narrower than any phone', styles: { width: '280px', height: '653px' } },
         narrow: { name: 'Narrowest phone', styles: { width: '320px', height: '568px' } },
         sideways: { name: 'Phone on its side', styles: { width: '844px', height: '390px' } },
         zoomed: { name: 'A laptop at 200%', styles: { width: '720px', height: '450px' } },
@@ -38,7 +39,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const at = (value: 'wide' | 'phone' | 'narrow' | 'sideways' | 'zoomed') => ({
+const at = (value: 'wide' | 'phone' | 'tiny' | 'narrow' | 'sideways' | 'zoomed') => ({
   viewport: { value, isRotated: false },
 });
 
@@ -356,6 +357,143 @@ export const AboutNarrow: Story = {
   play: async ({ canvasElement }) => reads(canvasElement, 'About Gli'),
 };
 
+// ---- small windows and large text ------------------------------------------------------------------
+
+/** Every link at the foot on screen, a finger tall, and none of them over the words. */
+async function footFits(root: HTMLElement, start: string) {
+  const main = within(root).getByRole('main');
+  const foot =
+    start === '/'
+      ? within(root).getByRole('contentinfo')
+      : within(main).getByRole('navigation', { name: FOOTER.navLabel });
+  foot.scrollIntoView({ block: 'end' });
+  const links = [...foot.querySelectorAll<HTMLElement>('a, button')];
+  await expect(links).toHaveLength(5);
+  for (const link of links) {
+    await expect(link).toBeVisible();
+    const box = link.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight + 0.5);
+    await expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  const words = [...main.querySelectorAll<HTMLElement>('p, li')].at(-1);
+  if (!words) throw new Error('no words');
+  if (start === '/') await reaches(root, words);
+  await expect(words.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    Math.min(...links.map((link) => link.getBoundingClientRect().top)) + 0.5,
+  );
+  await expectNoSidewaysScroll(stageOf(root));
+}
+
+/** The browser's own text size, as a person sets it: every rem on the page. */
+async function withText(size: string, run: () => Promise<void>) {
+  const { style } = document.documentElement;
+  const before = style.fontSize;
+  style.fontSize = size;
+  try {
+    await run();
+  } finally {
+    style.fontSize = before;
+  }
+}
+
+export const FootTiny: Story = {
+  globals: at('tiny'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => footFits(canvasElement, '/'),
+};
+export const FootTinyReading: Story = {
+  globals: at('tiny'),
+  render: () => <Stage start="/support" />,
+  play: async ({ canvasElement }) => footFits(canvasElement, '/support'),
+};
+export const FootLargeText: Story = {
+  globals: at('phone'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => {
+    for (const size of ['24px', '32px']) await withText(size, () => footFits(canvasElement, '/'));
+  },
+};
+export const FootLargeTextReading: Story = {
+  globals: at('phone'),
+  render: () => <Stage start="/support" />,
+  play: async ({ canvasElement }) => {
+    for (const size of ['24px', '32px'])
+      await withText(size, () => footFits(canvasElement, '/support'));
+  },
+};
+
+// ---- on paper --------------------------------------------------------------------------------------
+
+/** Every `@media print` rule on the page turned on while `run` looks, then put back. */
+async function onPaper(run: () => Promise<void>) {
+  const rules = [...document.styleSheets].flatMap((sheet) =>
+    [...sheet.cssRules].filter(
+      (rule): rule is CSSMediaRule =>
+        rule instanceof CSSMediaRule && rule.media.mediaText === 'print',
+    ),
+  );
+  await expect(rules.length).toBeGreaterThan(0);
+  for (const rule of rules) rule.media.mediaText = 'all';
+  try {
+    await run();
+  } finally {
+    for (const rule of rules) rule.media.mediaText = 'print';
+  }
+}
+
+/** How light a computed color is, 0 to 255, whatever notation the browser gives it in. */
+function lightness(color: string): number {
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  if (!canvas) throw new Error('no canvas');
+  canvas.fillStyle = color;
+  canvas.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = canvas.getImageData(0, 0, 1, 1).data;
+  return Math.max(r, g, b);
+}
+
+/**
+ * All of a page would print: nothing around the words cuts them to a window's height, and what's
+ * left is the words, dark on white.
+ */
+const prints = (root: HTMLElement) =>
+  onPaper(async () => {
+    const stage = stageOf(root);
+    const main = within(root).getByRole('main');
+    const words = [...main.querySelectorAll<HTMLElement>('h1, h2, h3, p, li, a')].filter(
+      (el) => !el.closest('nav'),
+    );
+    const last = words.at(-1);
+    if (!last) throw new Error('no words');
+    for (let el = last.parentElement; el && el !== stage.parentElement; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      await expect([style.overflowY, style.maskImage]).toEqual(['visible', 'none']);
+      await expect(style.position).toMatch(/static|relative/);
+    }
+    const page = stage.getBoundingClientRect();
+    await expect(page.height).toBeGreaterThan(window.innerHeight * 2);
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(page.bottom + 0.5);
+    for (const el of words) {
+      await expect(el).toBeVisible();
+      await expect(lightness(getComputedStyle(el).color)).toBeLessThan(128);
+    }
+    await expect(lightness(getComputedStyle(stage).backgroundColor)).toBe(255);
+    for (const gone of ['picture', 'header', 'footer', 'nav'])
+      for (const el of stage.querySelectorAll(gone)) await expect(el).not.toBeVisible();
+  });
+
+export const PrivacyPrinted: Story = {
+  globals: at('wide'),
+  render: reading('/privacy'),
+  play: async ({ canvasElement }) => prints(canvasElement),
+};
+export const PrivacyPrintedPhone: Story = {
+  globals: at('phone'),
+  render: reading('/privacy'),
+  play: async ({ canvasElement }) => prints(canvasElement),
+};
+
 // ---- the move and the credits ----------------------------------------------------------------------
 
 /** Settled: the camera is at rest, and nothing is left of the page that went. */
@@ -381,6 +519,43 @@ export const Moving: Story = {
     await userEvent.keyboard('{Escape}');
     await settled(canvasElement, 'home');
     await home(canvasElement);
+  },
+};
+
+/**
+ * Back on a phone to a page left part way down: the router restores its place as it's drawn, and the
+ * page is simply there. Nothing slides, and nothing goes on sliding.
+ */
+export const BackPartWayDown: Story = {
+  globals: at('phone'),
+  render: function Render() {
+    const [path, setPath] = useState('/');
+    const root = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+      const scroller = root.current?.querySelector('[data-scroll-restoration-id]');
+      if (path !== '/' && scroller) scroller.scrollTop = 1500;
+    }, [path]);
+    return (
+      <div ref={root}>
+        <SignedOutStage path={path} signedIn={false} onNavigate={() => setPath('/privacy')}>
+          {page(path, () => {})}
+        </SignedOutStage>
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const stage = stageOf(canvasElement);
+    const foot = within(within(canvasElement).getByRole('contentinfo'));
+    foot.getByRole('link', { name: STAGE.privacy }).click();
+    await waitFor(() => expect(stage.dataset.state).toBe('reading'));
+    // Two frames on: far short of a move's 950 ms.
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    await expect(stage).not.toHaveAttribute('data-moving');
+    const sliding = stage
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation instanceof CSSTransition);
+    await expect(sliding).toEqual([]);
+    await expect(stage.querySelector('[data-scroll-restoration-id]')?.scrollTop).toBe(1500);
   },
 };
 

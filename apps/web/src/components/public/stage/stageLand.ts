@@ -44,14 +44,14 @@ export const LAND_PRELOADS = [
 ] as const satisfies readonly LinkHTMLAttributes<HTMLLinkElement>[];
 
 /**
- * The preloads for the page at `path`: none for a page off the stage, and none for someone who is
- * probably signed in unless the page is one the stage draws for everyone, since a signed-in page
+ * The preloads for the page at `path`: none for a page off the stage, and none for someone who may
+ * be signed in (`maybeSignedIn`) unless the page is one the stage draws for everyone, since a signed-in page
  * must never fetch the picture. A wrong guess costs the preload, not the picture: the stage asks for
  * it all the same.
  */
 export function landPreloads(
   path: string,
-  likelySignedIn: boolean,
+  maybeSignedIn: boolean,
 ): readonly LinkHTMLAttributes<HTMLLinkElement>[] {
-  return onStage(likelySignedIn ? 'loading' : 'auth', path) ? LAND_PRELOADS : [];
+  return onStage(maybeSignedIn ? 'loading' : 'auth', path) ? LAND_PRELOADS : [];
 }

@@ -21,7 +21,7 @@ import { isProductionTier } from '../lib/deploymentTier';
 import { isConfigured } from '../lib/env';
 import '../lib/fontawesome';
 import { FONT_PRELOADS } from '../lib/fontPreloads';
-import { readLikelySignedIn } from '../lib/likelySignedIn';
+import { readMaybeSignedIn } from '../lib/likelySignedIn';
 import { pageMeta, type SiteFacts, siteIcons, siteMeta } from '../lib/pageHead';
 import { loadSiteFacts } from '../lib/siteFacts';
 // Starts the skater app's code downloading at once when this browser is probably signed in.
@@ -58,7 +58,7 @@ export const Route = createRootRoute({
         ...siteIcons(facts.tier),
         ...FONT_PRELOADS,
         // The signed-out stage's picture, on its pages only.
-        ...landPreloads(matches.at(-1)?.pathname ?? '', readLikelySignedIn()),
+        ...landPreloads(matches.at(-1)?.pathname ?? '', readMaybeSignedIn()),
         { rel: 'stylesheet', href: appCss },
       ],
     };

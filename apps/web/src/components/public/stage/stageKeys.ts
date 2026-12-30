@@ -1,10 +1,14 @@
 import { type RefObject, useEffect } from 'react';
 
-/** Something is open over the page, and Escape is its to answer. */
-const OPEN_OVER =
+const OPEN =
   '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-modal="true"]';
+/** A toast is a dialog by role too, but it lies beside the page and asks nothing of it. */
+const TOAST = '[data-slot="toast"]';
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const PRESSABLE = 'a, button, summary, [role="button"]';
+
+/** Something is open over the page, and its keys are its own to answer. */
+const openOver = () => [...document.querySelectorAll(OPEN)].some((el) => !el.closest(TOAST));
 
 const plain = (event: KeyboardEvent) =>
   !event.defaultPrevented &&
@@ -56,9 +60,10 @@ export function useStageKeys({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : document.body;
-      if (!plain(event) || target.closest(FIELD) || document.querySelector(OPEN_OVER)) return;
+      if (!plain(event) || target.closest(FIELD) || openOver()) return;
       if (event.key === 'Escape') {
-        if (reading && !event.shiftKey) goHome();
+        // Pressed inside a toast, it's the toast's: it closes on it.
+        if (reading && !event.shiftKey && !target.closest(TOAST)) goHome();
         return;
       }
       const scroller = scrollers.map((ref) => ref.current).find(scrolls);

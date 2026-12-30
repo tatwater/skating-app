@@ -1,5 +1,5 @@
 /*
- * The signed-out stage: one stretch of land the camera moves across (plans/features/signed-out-pages.md).
+ * The signed-out stage: one stretch of land the camera moves across (D518).
  *
  * **Every selector here starts at a class of this module** (`packages/guards/src/stageStyles.test.ts`
  * holds it to that), so nothing in this file can reach a signed-in page, skater or staff.
@@ -273,6 +273,19 @@
   position: relative;
   min-height: 100%;
   overflow: clip;
+}
+
+/* At rest nothing is in transition, and it has to be said: one already under way outlives the rule
+   that began it, and a move called off (`cameraMove.ts`) must stop at once. */
+.land,
+.mark,
+.shadeFoot,
+.hush,
+.words,
+.title,
+.page,
+.footer {
+  transition: none;
 }
 
 /* ---- the land ------------------------------------------------------------------------------- */
@@ -599,6 +612,30 @@
   color: var(--ink);
 }
 
+/* Too narrow for the links in one line (a very small window, or large text on a phone): two, as the
+   wide layout groups them, and everything that keeps clear of the footer knows it's taller. Below
+   this the line's 17.7rem no longer fits between the edges. */
+@container (max-width: 19.95rem) {
+  .flow {
+    --foot: calc(72 * var(--t) + 2.75rem);
+  }
+
+  .shadeFoot {
+    height: calc(154 * var(--t) + 2.75rem);
+  }
+
+  .footLinks {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .footLinks > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 min(1.25rem, 4cqw);
+  }
+}
+
 /* ---- home's words, and the way in ------------------------------------------------------------ */
 
 .words {
@@ -913,6 +950,7 @@
 }
 
 .pageFoot {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: calc(64 * var(--t));
@@ -926,6 +964,7 @@
 
 .pageFoot::before {
   position: absolute;
+  top: 0;
   right: 0;
   left: 0;
   height: calc(64 * var(--t));
@@ -1582,5 +1621,114 @@
   .stage[data-fresh] .hero,
   .stage[data-fresh] .prose {
     animation: none;
+  }
+}
+
+/* ---- on paper -------------------------------------------------------------------------------- */
+
+/* The words alone, dark on white, and as long as they are: a page inside one window's height prints
+   one page of itself. Last in the file, and each selector as heavy as the one it answers. */
+@media print {
+  .stage {
+    --g: 1px;
+    --t: 0.0625rem;
+    --edge: 0px;
+    --ink: #111;
+    --soft: #222;
+    --muted: #444;
+    --sky: #0b4f6c;
+    --deep: #111;
+    --fg: #111;
+    --fg1: #222;
+    --fg2: #444;
+    --fg3: #555;
+
+    height: auto;
+    overflow: visible;
+    container-type: normal;
+    background: #fff;
+    /* Over what's left of the last sheet too, where the theme's own ground would show. */
+    box-shadow: 0 0 0 100vmax #fff;
+    color-scheme: light;
+  }
+
+  .stage .backdrop,
+  .stage .header,
+  .stage .footer,
+  .stage .pageFoot,
+  .stage .pageShade,
+  .stage .words .wordsShade,
+  .stage[data-state="reading"] .words,
+  .stage:not([data-state="reading"]) .title,
+  .stage:not([data-state="reading"]) .page,
+  .credits {
+    display: none;
+  }
+
+  .stage[data-state] .scroller,
+  .stage[data-state] .flow,
+  .stage[data-state] .words,
+  .stage[data-state="reading"] .title,
+  .stage[data-state="reading"] .page,
+  .stage .pageScroll {
+    position: static;
+    display: block;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    transform: none;
+    mask: none;
+  }
+
+  .stage .words .slot {
+    padding: 0;
+  }
+
+  .stage .text {
+    max-width: none;
+    padding: 0;
+  }
+
+  .stage .title h1 {
+    margin-bottom: 0.5em;
+    font-weight: 300;
+    font-size: 30pt;
+  }
+
+  .stage .prose {
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  .stage .prose .lead {
+    font-size: 13pt;
+  }
+
+  .stage .prose h2 {
+    font-size: 15pt;
+  }
+
+  .stage .prose h2,
+  .stage .prose h3,
+  .stage .prose h4 {
+    break-after: avoid;
+  }
+
+  .stage .prose p,
+  .stage .prose li {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .stage .prose th,
+  .stage .prose td {
+    border-color: #999;
+  }
+
+  .stage .join {
+    border: 1px solid;
+    background: none;
   }
 }

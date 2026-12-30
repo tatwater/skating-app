@@ -230,6 +230,37 @@ describe('the camera moving', () => {
     expect(stage().style.getPropertyValue('--left-at')).toBe('-1200px');
   });
 
+  it('stands still on the way back to a page left part way down, and starts there', () => {
+    // The router puts a page's scroll back as it's drawn, before the first frame.
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { rerender } = render(at('/'));
+    const scroller = document.querySelector<HTMLElement>('[data-scroll-restoration-id]');
+    if (!scroller) throw new Error('no scroller');
+    rerender(at('/privacy'));
+    scroller.scrollTop = 1200;
+    for (const run of frames) run(0);
+    expect(stage()).toHaveAttribute('data-state', 'reading');
+    expect(stage()).not.toHaveAttribute('data-moving');
+    expect(leaving('stage-words')).toBeEmptyDOMElement();
+    expect(scroller.scrollTop).toBe(1200);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('moves on the way back to a page left at its top, and to one whose own column is scrolled', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+    const { rerender } = render(at('/'));
+    rerender(at('/privacy'));
+    const column = document.querySelector<HTMLElement>('[data-scroll-restoration-id$=":column"]');
+    if (!column) throw new Error('no column');
+    column.scrollTop = 900;
+    for (const run of frames) run(0);
+    expect(stage()).toHaveAttribute('data-moving');
+    expect(leaving('stage-words')).toHaveTextContent('Find wild ice.');
+  });
+
   it.each([
     ['one reading page to another', '/support', '/privacy'],
     ['sign in to create an account', '/sign-in', '/sign-up'],
@@ -362,6 +393,58 @@ describe('Escape', () => {
     press({ altKey: true });
     press({ shiftKey: true });
     press({ isComposing: true });
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+});
+
+describe('with a toast showing', () => {
+  // As `AppToaster` draws one: a dialog by role, or an alert dialog for a refusal.
+  const toast = (role: string) => (
+    <div role={role} tabIndex={-1} data-slot="toast">
+      <button type="button">Dismiss</button>
+    </div>
+  );
+
+  it.each(['dialog', 'alertdialog'])('the page keeps its keys (%s)', (role) => {
+    const onNavigate = vi.fn();
+    render(
+      <>
+        {toast(role)}
+        {at('/privacy', { onNavigate })}
+      </>,
+    );
+    const column = document.querySelector<HTMLElement>('[data-scroll-restoration-id$=":column"]');
+    if (!column) throw new Error('no column');
+    tall(column);
+    fireEvent.keyDown(document.body, { key: 'PageDown' });
+    expect(column.scrollTop).toBe(700);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/');
+  });
+
+  it('Escape pressed inside it is the toast’s', () => {
+    const onNavigate = vi.fn();
+    render(
+      <>
+        {toast('dialog')}
+        {at('/privacy', { onNavigate })}
+      </>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Dismiss' }), { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onNavigate).not.toHaveBeenCalled();
+  });
+
+  it('something else open still has them, toast or no toast', () => {
+    const onNavigate = vi.fn();
+    render(
+      <>
+        {toast('dialog')}
+        <div role="dialog" aria-label="Confirm it’s you" />
+        {at('/privacy', { onNavigate })}
+      </>,
+    );
+    fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(onNavigate).not.toHaveBeenCalled();
   });
 });

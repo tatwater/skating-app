@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The root route's dev marking by tier (B07 §5): the banner and `<html>`'s mark over a page of any
@@ -11,7 +11,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   facts: undefined as { tier: 'production' | 'dev' | 'unknown'; origin: string } | undefined,
-  likelySignedIn: false,
   loadSiteFacts: vi.fn(async () => ({ tier: 'production', origin: 'https://skate.report' })),
 }));
 
@@ -23,7 +22,6 @@ vi.mock('@tanstack/react-router', async (actual) => ({
 }));
 vi.mock('../lib/siteFacts', () => ({ loadSiteFacts: m.loadSiteFacts }));
 vi.mock('../lib/skaterChunks', () => ({}));
-vi.mock('../lib/likelySignedIn', () => ({ readLikelySignedIn: () => m.likelySignedIn }));
 vi.mock('../components/AppProviders', () => ({
   AppProviders: ({ children }: { children: ReactNode }) => children,
 }));
@@ -100,8 +98,10 @@ describe('the root’s dev marking', () => {
 });
 
 describe('the signed-out picture', () => {
-  const pictures = (pathname: string, likelySignedIn = false) => {
-    m.likelySignedIn = likelySignedIn;
+  afterEach(() => vi.unstubAllGlobals());
+
+  const pictures = (pathname: string, cookie = '') => {
+    vi.stubGlobal('document', { cookie });
     const { links } = options.head({
       loaderData: undefined,
       matches: [{ pathname: '/' }, { pathname }],
@@ -115,9 +115,15 @@ describe('the signed-out picture', () => {
     expect(pictures('/water/abc')).toEqual([]);
   });
 
-  it('is never asked for on a likely signed-in skater’s pages', () => {
-    for (const path of ['/', '/water/abc', '/about', '/admin'])
-      expect(pictures(path, true), path).toEqual([]);
+  it.each([
+    ['the zone it settled in last', 'gli-boot=app'],
+    ['Clerk', '__client_uat=1765000000'],
+    ['Clerk, over a last zone gone stale', 'gli-boot=auth; __client_uat=1765000000'],
+  ])('is never asked for on the app’s own pages for someone signed in, told by %s', (_, cookie) => {
+    for (const path of ['/', '/water/abc', '/about', '/terms', '/admin'])
+      expect(pictures(path, cookie), path).toEqual([]);
+    // A page the stage draws for everyone has it all the same.
+    expect(pictures('/privacy', cookie)).toHaveLength(2);
   });
 
   it('asks for nothing before there’s a page', () => {

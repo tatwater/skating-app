@@ -51,7 +51,7 @@ export function stillOf(live: HTMLElement): DocumentFragment {
  *
  * `leave` runs as the old page still stands, before React changes anything (`BeforeSwap`). It turns
  * the transitions on for the length of the move; interrupted, they stay on and each layer turns
- * around from where it is.
+ * around from where it is. Arriving somewhere already scrolled, it stands still.
  */
 export function useCameraMove() {
   const stage = useRef<HTMLDivElement>(null);
@@ -62,6 +62,7 @@ export function useCameraMove() {
   const page = useRef<HTMLDivElement>(null);
   const pageLeaving = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const frame = useRef(0);
 
   const move = useMemo(() => {
     const clear = () => {
@@ -79,6 +80,7 @@ export function useCameraMove() {
       const moves = (from === 'reading') !== (to === 'reading');
       if (moves) {
         clearTimeout(timer.current);
+        cancelAnimationFrame(frame.current);
         clear();
         if (prefersStill()) settle();
         else {
@@ -87,6 +89,15 @@ export function useCameraMove() {
           stage.current.style.setProperty('--left-at', `${-down}px`);
           stage.current.setAttribute('data-moving', '');
           timer.current = setTimeout(settle, SETTLE_MS);
+          // Back to a page left part way down: the router has put it there by now, before the first
+          // frame is drawn. What the move would show is off screen that far down, so there'd be only
+          // text sliding in from nowhere. On the wide layout a reading page's column scrolls, not
+          // the stage, and the camera moves as ever.
+          frame.current = requestAnimationFrame(() => {
+            if (!scroller.current?.scrollTop) return;
+            clearTimeout(timer.current);
+            settle();
+          });
         }
       }
       scroller.current.scrollTop = 0;
@@ -96,7 +107,13 @@ export function useCameraMove() {
     return { leave };
   }, []);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
 
   const parts: StageParts = {
     stage,
