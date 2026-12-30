@@ -337,7 +337,7 @@ export const WheelAndClicks: Story = {
   tags: ['!dev'],
   render: () => <Drawing initial={drawnRidge} inForm />,
   play: async ({ canvasElement }) => {
-    const { map, at, button } = await ready(canvasElement);
+    const { map, at, xy, button } = await ready(canvasElement);
     const slot = (name: string) => must(canvasElement.querySelector(`[data-slot="${name}"]`));
     const back = async () => {
       map.stop();
@@ -371,16 +371,19 @@ export const WheelAndClicks: Story = {
         el.dispatchEvent(new MouseEvent(type, how));
       if (n === 2) el.dispatchEvent(new MouseEvent('dblclick', how));
     };
+    // The handles follow the map a frame after it's put back.
+    await waitFor(() => near(at('Point 2 of 3'), xy(must(drawnPoints(draft)[1])), 1));
     const handle = at('Point 2 of 3');
-    const beside = { x: handle.x, y: handle.y + 20 };
+    const beside = { x: handle.x, y: handle.y + 18 };
     await expect(document.elementFromPoint(beside.x, beside.y)).toBe(map.getCanvas());
-    // Twice on the handle; and once on it and once on the lake beside it, either way around.
+    // Twice on the handle, or on the lake right beside it; and once on each, either way around.
     const point = { el: button('Point 2 of 3'), at: handle };
     const water = { el: map.getCanvas(), at: beside };
     for (const [first, second] of [
       [point, point],
       [point, water],
       [water, point],
+      [water, water],
     ] as const) {
       press(first.el, first.at, 1);
       press(second.el, second.at, 2);
@@ -388,7 +391,10 @@ export const WheelAndClicks: Story = {
       await expect(map.getZoom()).toBe(VIEW.zoom);
     }
     await expect(drawnPoints(draft)).toEqual(RIDGE);
-    for (const n of [1, 2]) press(map.getCanvas(), beside, n);
+    // Clear of every handle, the lake zooms as it always does.
+    const open = { x: handle.x, y: handle.y + 80 };
+    await expect(document.elementFromPoint(open.x, open.y)).toBe(map.getCanvas());
+    for (const n of [1, 2]) press(map.getCanvas(), open, n);
     await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.5));
   },
 };
@@ -408,6 +414,7 @@ export const TapsAndPinches: Story = {
       [handle, handle],
       [handle, beside],
       [beside, handle],
+      [beside, beside],
     ]) {
       for (const point of pair) await realFinger()([point]);
       await wait(TAP_APART);
