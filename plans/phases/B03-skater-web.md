@@ -1548,6 +1548,8 @@ for the founder to look over.
   the time it had was put back over it.
 - The band's stored outline has to be simplified, which swung each cut end round and ran one side past its mark.
 - Finer rounding made the phone's lake, and the hazards that warn on it, go away at each new ask (D557).
+- On a lake of two ponds, the line between its sides was smoothed across the gap, so a corner of the smaller one could
+  hold no water. Each pond now has its own. A property test met one in about 4,000 made-up lakes.
 - **Not a bug:** with a range measured at 1–3″, a thicker reading beside it lifts *Experienced only*. That is the
   founder's rule (D502).
 

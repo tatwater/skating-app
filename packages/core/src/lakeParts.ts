@@ -281,18 +281,25 @@ export function lakePartsOfRings(rings: readonly Ring[]): LakeParts | null {
     const length = uMax - uMin;
     const from = only === 'high' ? uMax - length * END_FRACTION : uMin;
     const to = only === 'low' ? uMin + length * END_FRACTION : uMax;
-    const raw: XY[] = [];
+    // One run of stations for each stretch of water. A gap between two parts of one lake has no width
+    // to split, and neither pond's middle has a say in where the other's is.
+    const runs: XY[][] = [[]];
     for (let i = 0; i < STATIONS; i++) {
       const u = uMin + (length * (i + 0.5)) / STATIONS;
       const across = crossings(turned, u);
-      // A gap between two parts of one lake has no width to split.
-      if (across.length < 2) continue;
-      raw.push([u, ((across[0] as number) + (across[across.length - 1] as number)) / 2]);
+      if (across.length < 2) runs.push([]);
+      else
+        runs[runs.length - 1]?.push([
+          u,
+          ((across[0] as number) + (across[across.length - 1] as number)) / 2,
+        ]);
     }
-    const midline = raw.map(([u], i): XY => {
-      const near = raw.slice(Math.max(0, i - MIDLINE_SMOOTHING), i + MIDLINE_SMOOTHING + 1);
-      return [u, near.reduce((sum, [, w]) => sum + w, 0) / near.length];
-    });
+    const midline = runs.flatMap((run) =>
+      run.map(([u], i): XY => {
+        const near = run.slice(Math.max(0, i - MIDLINE_SMOOTHING), i + MIDLINE_SMOOTHING + 1);
+        return [u, near.reduce((sum, [, w]) => sum + w, 0) / near.length];
+      }),
+    );
     const [wMin, wMax] = reach(turned, [1, 0]);
     // Specks of water every station fell between: split at the middle of their reach.
     if (midline.length === 0) midline.push([(from + to) / 2, (wMin + wMax) / 2]);

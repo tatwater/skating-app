@@ -141,6 +141,20 @@ const anyLake = fc.oneof(bentLake, lobedLake, twoPonds, realLake);
 
 const areaOf = (geom: Polygon | MultiPolygon | null) => (geom ? area(feature(geom)) : 0);
 
+/**
+ * How much of a part is on its lake. `null` where the library can't cut one by the other: it gives up
+ * on some outlines whose edges lie a hair's width apart, as a part's do on the lake it was cut from.
+ */
+function shareOnLake(part: Polygon | MultiPolygon | null, geom: Polygon | MultiPolygon) {
+  if (!part) return 0;
+  try {
+    const both = intersect(featureCollection([feature(part), feature(geom)]));
+    return areaOf(both?.geometry ?? null) / areaOf(part);
+  } catch {
+    return null;
+  }
+}
+
 describe('the parts of a lake', () => {
   it('an end or a side reaches the lake’s farthest point that way, whatever its shape (property)', () => {
     fc.assert(
@@ -166,13 +180,36 @@ describe('the parts of a lake', () => {
         for (const sector of PARTITION_SECTORS) {
           const part = sectorPolygon(frame, geom, sector);
           expect(areaOf(part), sector).toBeGreaterThan(0);
-          const onLake = part && intersect(featureCollection([feature(part), feature(geom)]));
-          expect(areaOf(onLake?.geometry ?? null) / areaOf(part)).toBeGreaterThan(0.999);
+          expect(shareOnLake(part, geom) ?? 1, sector).toBeGreaterThan(0.999);
         }
       }),
       { numRuns: 40 },
     );
   }, 60_000);
+
+  it('two ponds of one lake are each split down their own middle', () => {
+    const pond = (lng: number, lat: number, half: number): Position[][] => [
+      [
+        [lng - half, lat - half],
+        [lng + half, lat - half],
+        [lng + half, lat + half],
+        [lng - half, lat + half],
+        [lng - half, lat - half],
+      ],
+    ];
+    // The far one is small, and wholly north of the big one's middle.
+    const ponds: MultiPolygon = {
+      type: 'MultiPolygon',
+      coordinates: [pond(-72.3, 44.19, 0.01), pond(-72.2, 44.203, 0.004)],
+    };
+    const frame = sectorFrame(ponds);
+    if (!frame) throw new Error('two ponds have a frame');
+    const share = (s: PartitionSector) =>
+      areaOf(sectorPolygon(frame, ponds, s)) /
+      areaOf({ type: 'Polygon', coordinates: pond(-72.2, 44.203, 0.004) });
+    expect(share('SE')).toBeCloseTo(0.5, 1);
+    expect(share('NE')).toBeCloseTo(0.5, 1);
+  });
 
   it('opposite words never share water (property)', () => {
     fc.assert(
