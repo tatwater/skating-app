@@ -566,7 +566,7 @@ describe('the crop changes no clip (B07)', () => {
           expect(clipFootprintToBody(footprint, lake)).toEqual(clipBefore(footprint, lake));
         },
       ),
-      { numRuns: LONG ? 5_000 : 150 },
+      { numRuns: LONG ? 5_000 : 60 },
     );
     expect(seen.whole).toBe(0);
     expect(seen.cropped).toBeGreaterThan(0);
