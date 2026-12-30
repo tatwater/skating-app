@@ -20,7 +20,7 @@ import {
   bboxIntersects,
   bundleWindow,
   type ConsensusVote,
-  CROSSING_PAST_MESSAGE,
+  CROSSING_REPORT_TOO_OLD_MESSAGE,
   CROSSING_TOO_OLD_MESSAGE,
   clipFootprintToBody,
   clusterConsensus,
@@ -406,7 +406,7 @@ export const create = mutation({
     const seenAt = report?.skateEndTime ?? args.seenAt;
     if (report === null) assertSeenAt(args, now);
     else if (isPassageExpired(args.type, report.skateEndTime, now))
-      throw new ConvexError(CROSSING_PAST_MESSAGE);
+      throw new ConvexError(CROSSING_REPORT_TOO_OLD_MESSAGE);
     const hazardId = await insertHazard(
       ctx,
       { ...args, ...(seenAt !== undefined ? { seenAt } : {}) },
@@ -1106,11 +1106,19 @@ async function reportHazards(
   ctx: QueryCtx,
   pins: readonly Doc<'hazards'>[],
   viewerId: Id<'profiles'> | undefined,
+  /** The report they're listed for, when it's up: its own sighting is the one to date a shared pin by. */
+  reportId?: Id<'reports'>,
 ): Promise<ReportHazard[]> {
   const now = Date.now();
   const landmarks = new Map<Id<'waterBodies'>, Awaited<ReturnType<typeof liveLandmarksForBody>>>();
   const listed = new Map<Id<'hazards'>, ReportHazard>();
-  for (const pin of [...pins].sort((a, b) => a.createdAt - b.createdAt)) {
+  // Several can be one hazard by now, someone else's older pin among them: the report's own speaks for it,
+  // else the newest.
+  const its = (pin: Doc<'hazards'>) => reportId !== undefined && pin.originReportId === reportId;
+  const order = [...pins].sort(
+    (a, b) => Number(its(b)) - Number(its(a)) || b.createdAt - a.createdAt,
+  );
+  for (const pin of order) {
     if (!isUserVisibleHazard(pin)) continue;
     const live = await resolveHazardSurvivor(ctx, pin._id);
     if (!isUserVisibleHazard(live) || listed.has(live._id)) continue;
@@ -1135,7 +1143,7 @@ async function reportHazards(
         pin.wentThroughAt === undefined,
     });
   }
-  return [...listed.values()];
+  return [...listed.values()].sort((a, b) => a.createdAt - b.createdAt);
 }
 
 /**
@@ -1159,7 +1167,7 @@ export const listForReport = query({
       const pin = pins.has(id) ? null : await ctx.db.get(id);
       if (pin !== null) pins.set(pin._id, pin);
     }
-    return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id);
+    return reportHazards(ctx, [...pins.values()], (await getCurrentProfile(ctx))?._id, report._id);
   },
 });
 

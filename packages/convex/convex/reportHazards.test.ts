@@ -1,4 +1,4 @@
-import { CROSSING_PAST_MESSAGE, STALE_HAZARD_MESSAGE } from '@skating/core';
+import { CROSSING_REPORT_TOO_OLD_MESSAGE, STALE_HAZARD_MESSAGE } from '@skating/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
@@ -108,6 +108,17 @@ describe('a report’s hazards', () => {
     expect(await listed(author, reportId)).toMatchObject([
       { id: theirs, firstReportedAt: OFF_ICE, mayTakeBack: false },
     ]);
+    // Theirs on the same list, older or newer than this one, never lends it their day.
+    for (const createdAt of [NOW - DAY, NOW + DAY]) {
+      const { hazardIdsCreated } = await reportOf(t, reportId);
+      await t.run(async (ctx) => {
+        await ctx.db.patch(theirs, { createdAt });
+        await ctx.db.patch(reportId, { hazardIdsCreated: [...hazardIdsCreated, theirs] });
+      });
+      expect(await listed(author, reportId)).toMatchObject([
+        { id: theirs, firstReportedAt: OFF_ICE },
+      ]);
+    }
     // Hidden, it's gone from here too.
     await t.run((ctx) => ctx.db.patch(theirs, { moderationStatus: 'hidden' }));
     expect(await listed(author, reportId)).toEqual([]);
@@ -139,6 +150,24 @@ describe('the hazards a draft has put up', () => {
     expect(await own(author, [theirs])).toMatchObject([{ id: theirs, mayTakeBack: false }]);
     const past = [...Array(HAZARD_MAX_PER_REPORT).fill('nonsense'), mine];
     expect(await own(author, past)).toEqual([]);
+  });
+});
+
+describe('two a draft has put up that are one hazard by now', () => {
+  test('are listed once, on the day of the later one', async () => {
+    const { t, lake, author, reader } = await world();
+    const older = await draw(author, lake, { seenAt: NOW - 2 * DAY });
+    const other = await draw(author, lake, { type: 'open_water' }, 900);
+    vi.setSystemTime(NOW + 1000);
+    const newer = await draw(author, lake, { seenAt: NOW - DAY }, 1800);
+    const theirs = await draw(reader, lake, {}, 2700);
+    await t.run(async (ctx) => {
+      for (const id of [older, newer]) await ctx.db.patch(id, { mergedIntoHazardId: theirs });
+    });
+    expect(await own(author, [newer, older, other])).toMatchObject([
+      { id: other },
+      { id: theirs, firstReportedAt: NOW - DAY },
+    ]);
   });
 });
 
@@ -192,7 +221,22 @@ describe('a hazard drawn while editing a report', () => {
     // A crossing that would be off the map already isn't put on it.
     await expect(
       draw(author, lake, { type: 'ridge_crossing', drawnInReport: reportId }, 900),
-    ).rejects.toThrow(CROSSING_PAST_MESSAGE);
+    ).rejects.toThrow(CROSSING_REPORT_TOO_OLD_MESSAGE);
+  });
+
+  test('has the room of one an answer in the same edit takes back', async () => {
+    const { t, lake, author, reader } = await world();
+    const open = {
+      type: 'open' as const,
+      where: { point: { coord: { lng: 0.5, lat: 0.52 }, radiusMeters: 75 } },
+    };
+    const reportId = await post(author, lake, { ...PLAIN, sightings: [open] });
+    for (let i = 1; i < HAZARD_MAX_PER_REPORT; i++)
+      await draw(author, lake, { drawnInReport: reportId }, i * 900);
+    const last = await draw(author, lake, { seenAt: OFF_ICE }, -900);
+    await edit(author, reportId, { ...PLAIN, sightings: [], attachHazardIds: [last] });
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toHaveLength(HAZARD_MAX_PER_REPORT);
+    expect((await listed(reader, reportId)).map((h) => h.id)).toContain(last);
   });
 
   test('folded into someone else’s, it’s still listed, and the report doesn’t take theirs', async () => {

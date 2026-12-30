@@ -878,13 +878,18 @@ export const update = mutation({
     // there is a single card to refresh rather than an old one and a new one.
     await recomputeBodySummary(ctx, existing.waterBodyId);
 
+    // As the row has them now: a pin taken back above has left it, and its room with it.
+    const kept = (await ctx.db.get(args.reportId))?.hazardIdsCreated ?? [];
     // Pins dropped while editing join it, before the time below is given to every pin it has.
     const attached =
       args.attachHazardIds === undefined
         ? []
-        : await attachHazardsOnEdit(ctx, profile, existing, args.attachHazardIds);
-    // As the row has them now: a pin taken back above has left it.
-    const kept = (await ctx.db.get(args.reportId))?.hazardIdsCreated ?? [];
+        : await attachHazardsOnEdit(
+            ctx,
+            profile,
+            { ...existing, hazardIdsCreated: kept },
+            args.attachHazardIds,
+          );
     const hazardIds = [...new Set([...kept, ...attached])];
     if (attached.length > 0) await ctx.db.patch(args.reportId, { hazardIdsCreated: hazardIds });
 

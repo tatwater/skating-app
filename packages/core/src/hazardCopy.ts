@@ -376,6 +376,9 @@ export const STALE_SIGHTING_MESSAGE = 'Hazards can be posted up to a week after 
 export const FUTURE_SIGHTING_MESSAGE = 'You can’t have seen it later than now. Check the time.';
 export const CROSSING_TOO_OLD_MESSAGE =
   'A crossing comes off the map after three days, so this one would be off it already.';
+/** One added to a report that's up, whose day as it's saved is past a crossing's three. */
+export const CROSSING_REPORT_TOO_OLD_MESSAGE =
+  'Crossings come off the map after three days, and your report is from before that. If you’ve just changed its day, save that first and then add the crossing.';
 /** A report's day moved to where a crossing drawn in it would be off the map (`isPassageExpired`). */
 export const CROSSING_PAST_MESSAGE =
   'Crossings come off the map after three days, and that day would put yours past it. Check when your report says you got off the ice, or take the crossing back from its own page first.';
