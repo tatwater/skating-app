@@ -1,19 +1,24 @@
 import {
+  AREA_UNIT,
   evidenceClause,
+  formatDepth,
   freshnessLabel,
   type HazardFreshness,
   type HazardType,
+  HEIGHT_UNIT,
   hazardTypeLabel,
   isHazardVisibleByDefault,
   isMeasuredDepthSource,
   isPassageMarker,
-  metersToFeet,
-  metersToMiles,
+  lakeArea,
+  lakeAreaWords,
+  lakeLength,
   NO_KNOWN_HAZARDS,
-  roundTo,
-  sqMetersToAcres,
+  shownDepth,
+  shownHeight,
   stalenessCaveat,
   UNREPORTED_HAZARDS_POSSIBLE,
+  type Units,
   waterBodyClassLabel,
   yearIfOld,
 } from '@skating/core';
@@ -58,10 +63,10 @@ export interface DepthInput {
 const usable = (v: number | undefined): v is number =>
   v !== undefined && Number.isFinite(v) && v > 0;
 
-/** Whole feet, prefixed `~` when the source is a model rather than a survey. */
-function feet(meters: number, source: DepthSourceName | undefined): string {
+/** How deep, prefixed `~` when the source is a model rather than a survey. */
+function deep(meters: number, source: DepthSourceName | undefined, units: Units): string {
   const estimated = source !== undefined && !isMeasuredDepthSource(source);
-  return `${estimated ? '~' : ''}${roundTo(metersToFeet(meters))}`;
+  return `${estimated ? '~' : ''}${shownDepth(meters, units)}`;
 }
 
 /**
@@ -69,55 +74,61 @@ function feet(meters: number, source: DepthSourceName | undefined): string {
  * for George Pond). `null` when neither is: most of the corpus has no depth at all, and the header
  * then simply has one fact fewer rather than a dash.
  */
-export function depthFact(body: DepthInput): LakeFact | null {
+export function depthFact(body: DepthInput, units: Units = 'us'): LakeFact | null {
   const mean = usable(body.meanDepthM) && body.meanDepthSource !== undefined;
   const max = usable(body.maxDepthM) && body.maxDepthSource !== undefined;
   if (mean && max) {
     return {
       kicker: 'Depth avg / max',
-      value: `${feet(body.meanDepthM as number, body.meanDepthSource)} / ${feet(body.maxDepthM as number, body.maxDepthSource)}`,
-      unit: 'ft',
+      value: `${deep(body.meanDepthM as number, body.meanDepthSource, units)} / ${deep(body.maxDepthM as number, body.maxDepthSource, units)}`,
+      unit: HEIGHT_UNIT[units],
     };
   }
   if (max)
     return {
       kicker: 'Depth max',
-      value: feet(body.maxDepthM as number, body.maxDepthSource),
-      unit: 'ft',
+      value: deep(body.maxDepthM as number, body.maxDepthSource, units),
+      unit: HEIGHT_UNIT[units],
     };
   if (mean)
     return {
       kicker: 'Depth avg',
-      value: feet(body.meanDepthM as number, body.meanDepthSource),
-      unit: 'ft',
+      value: deep(body.meanDepthM as number, body.meanDepthSource, units),
+      unit: HEIGHT_UNIT[units],
     };
   return null;
 }
 
-/** `AREA · 1,143 ac`. Whole acres; a pond under one acre still reads as `1`. */
-export function areaFact(surfaceAreaSqM: number | undefined): LakeFact | null {
+/** `AREA · 1,143 ac`, or `463 ha`. A pond under one acre still reads as `1`. */
+export function areaFact(surfaceAreaSqM: number | undefined, units: Units = 'us'): LakeFact | null {
   if (!usable(surfaceAreaSqM)) return null;
-  const acres = Math.max(1, Math.round(sqMetersToAcres(surfaceAreaSqM)));
-  return { kicker: 'Area', value: acres.toLocaleString('en-US'), unit: 'ac' };
+  const area = lakeArea(surfaceAreaSqM, units);
+  return { kicker: 'Area', value: area.toLocaleString('en-US'), unit: AREA_UNIT[units] };
 }
 
 /** `ELEVATION · 748 ft`. */
-export function elevationFact(elevationM: number | undefined): LakeFact | null {
+export function elevationFact(
+  elevationM: number | undefined,
+  units: Units = 'us',
+): LakeFact | null {
   if (elevationM === undefined || !Number.isFinite(elevationM)) return null;
   return {
     kicker: 'Elevation',
-    value: Math.round(metersToFeet(elevationM)).toLocaleString('en-US'),
-    unit: 'ft',
+    value: shownHeight(elevationM, units).toLocaleString('en-US'),
+    unit: HEIGHT_UNIT[units],
   };
 }
 
 /** The header's row, in the boards' order: area, depth, elevation — whichever are on file. */
 export function lakeFacts(
   body: DepthInput & { surfaceAreaSqM?: number; elevationM?: number },
+  units: Units = 'us',
 ): LakeFact[] {
-  return [areaFact(body.surfaceAreaSqM), depthFact(body), elevationFact(body.elevationM)].filter(
-    (f): f is LakeFact => f !== null,
-  );
+  return [
+    areaFact(body.surfaceAreaSqM, units),
+    depthFact(body, units),
+    elevationFact(body.elevationM, units),
+  ].filter((f): f is LakeFact => f !== null);
 }
 
 /** The kicker over the name: "Reservoir · NH", "Bay · NH". */
@@ -132,17 +143,13 @@ export function lakeKicker(kind: string, states: readonly string[] | undefined):
  * An In view row's sub-line: "Pond · 9 acres · 16 ft max" — what it is, how big, how deep. A list
  * says "79 ft max"; the header says the pair (Review 2).
  */
-export function inViewSubLine(lake: {
-  type: string;
-  surfaceAreaSqM?: number;
-  maxDepthM?: number;
-}): string {
+export function inViewSubLine(
+  lake: { type: string; surfaceAreaSqM?: number; maxDepthM?: number },
+  units: Units = 'us',
+): string {
   const parts = [waterBodyClassLabel(lake.type)];
-  if (usable(lake.surfaceAreaSqM)) {
-    const acres = Math.max(1, Math.round(sqMetersToAcres(lake.surfaceAreaSqM)));
-    parts.push(`${acres.toLocaleString('en-US')} ${acres === 1 ? 'acre' : 'acres'}`);
-  }
-  if (usable(lake.maxDepthM)) parts.push(`${Math.round(metersToFeet(lake.maxDepthM))} ft max`);
+  if (usable(lake.surfaceAreaSqM)) parts.push(lakeAreaWords(lake.surfaceAreaSqM, units));
+  if (usable(lake.maxDepthM)) parts.push(`${formatDepth(lake.maxDepthM, units)} max`);
   return parts.join(' · ');
 }
 
@@ -332,29 +339,28 @@ export function axisLine(bearingDeg: number): string {
   return i >= 3 ? `${z} to ${a}` : `${a} to ${z}`;
 }
 
-function miles(m: number): string {
-  const mi = metersToMiles(m);
-  return `${roundTo(mi, mi < 100 ? 1 : 0)} mi`;
-}
-
 /** The Shape section's rows: shoreline, length (with its axis), width — whichever are on file. */
-export function shapeRows(body: {
-  shorelineM?: number;
-  longAxisM?: number;
-  longAxisBearingDeg?: number;
-  shortAxisM?: number;
-}): { term: string; value: string }[] {
+export function shapeRows(
+  body: {
+    shorelineM?: number;
+    longAxisM?: number;
+    longAxisBearingDeg?: number;
+    shortAxisM?: number;
+  },
+  units: Units = 'us',
+): { term: string; value: string }[] {
   const rows: { term: string; value: string }[] = [];
-  if (usable(body.shorelineM)) rows.push({ term: 'Shoreline', value: miles(body.shorelineM) });
+  if (usable(body.shorelineM))
+    rows.push({ term: 'Shoreline', value: lakeLength(body.shorelineM, units) });
   if (usable(body.longAxisM)) {
     const axis =
       body.longAxisBearingDeg !== undefined && Number.isFinite(body.longAxisBearingDeg)
         ? `, ${axisLine(body.longAxisBearingDeg)}`
         : '';
-    rows.push({ term: 'Length', value: `${miles(body.longAxisM)}${axis}` });
+    rows.push({ term: 'Length', value: `${lakeLength(body.longAxisM, units)}${axis}` });
   }
   if (usable(body.shortAxisM)) {
-    rows.push({ term: 'Width', value: `${miles(body.shortAxisM)} at its widest` });
+    rows.push({ term: 'Width', value: `${lakeLength(body.shortAxisM, units)} at its widest` });
   }
   return rows;
 }

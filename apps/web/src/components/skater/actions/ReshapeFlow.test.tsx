@@ -5,6 +5,7 @@ import {
   type LatLng,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
+  type Units,
 } from '@skating/core';
 import {
   createBrowserHistory,
@@ -27,6 +28,7 @@ vi.mock('../../kit/toast', async (load) => ({
   toast: toasts.toast,
 }));
 
+import { UnitsProvider } from '@/lib/units';
 import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { drawnPoints } from './hazardFlowModel';
@@ -101,9 +103,11 @@ const offerOf = (over: Partial<OpenOffer> = {}): OpenOffer => ({
 function mount({
   type = 'pressure_ridge',
   offer = offerOf(),
+  units = 'us',
 }: {
   type?: HazardType;
   offer?: OpenOffer;
+  units?: Units;
 } = {}) {
   let state: HazardFlowMapState | null = null;
   const onClose = vi.fn();
@@ -113,14 +117,16 @@ function mount({
     },
   };
   const view = render(
-    <ReshapeFlow
-      hazardId="h1"
-      waterBodyId="mascoma"
-      type={type}
-      offer={offer}
-      instrument={instrument}
-      onClose={onClose}
-    />,
+    <UnitsProvider units={units}>
+      <ReshapeFlow
+        hazardId="h1"
+        waterBodyId="mascoma"
+        type={type}
+        offer={offer}
+        instrument={instrument}
+        onClose={onClose}
+      />
+    </UnitsProvider>,
   );
   return {
     ...view,
@@ -157,6 +163,15 @@ describe('opened on a hazard that’s up', () => {
     // Nothing else a hazard is asked about: what it is, when, a note, a photo.
     expect(screen.queryByRole('button', { name: /Pick a different type/ })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it.each([
+    ['us', 'About 0.6 miles long, through 3 points.', 'about 35 ft to either side of the line'],
+    ['metric', 'About 950 m long, through 3 points.', 'about 10 m to either side of the line'],
+  ] as const)('says how big it is in their units (%s)', (units, long, wide) => {
+    mount({ units });
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(screen.getByText(wide)).toBeInTheDocument();
   });
 
   it('never touches the hazard they had half drawn for a post of its own', () => {

@@ -98,6 +98,7 @@ import {
   viewTileKeys,
 } from '../lib/mapTiles';
 import { ensureOfflineBasemap, resolveBasemapSource } from '../lib/offlineBasemap';
+import { useUnits } from '../lib/unitsStore';
 import { useTrackLayerClock } from '../lib/useTrackLayerClock';
 import { tracksLayerCredit } from '../lib/watchSkates';
 import {
@@ -192,6 +193,7 @@ function polygonOf(geometry: unknown): Polygon | MultiPolygon | null {
 }
 
 export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolean }) {
+  const units = useUnits();
   // The app preference, not `useColorScheme()` — the basemap has to follow an explicit override or
   // a user in forced-dark gets a white map under a dark UI (D34 amendment).
   const { isDark } = useThemePreference();
@@ -758,10 +760,12 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     if (properties.length === 0) return;
 
     setContoursRevealed(true);
-    const line = formatContourCredit(contourCredit(properties)) || null;
+    // Told apart by its words, and put into the reader's units where it's shown.
+    const credit = contourCredit(properties);
+    const line = formatContourCredit(credit) || null;
     if (line !== contourCreditRef.current) {
       contourCreditRef.current = line;
-      setContourCredit(line);
+      setContourCredit(line === null ? null : (credit ?? null));
     }
     const deepest = maxContourDepthFt(properties);
     if (deepest !== undefined) setContourMaxDepthFt((seen) => Math.max(seen, deepest));
@@ -1418,7 +1422,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           accessibilityRole="summary"
         >
           <Text color="foreground" fontSize={12} flex={1} numberOfLines={2}>
-            {describeWeatherFilter(feedFilters, matchedCells?.asOfDayMs)}
+            {describeWeatherFilter(feedFilters, matchedCells?.asOfDayMs, units)}
           </Text>
           <Text
             color="primary"

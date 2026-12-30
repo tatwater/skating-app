@@ -16,6 +16,7 @@ import {
 import { applyReadOverlay } from '../src/lib/notificationCacheModel';
 import { NOTIFICATION_LIST_ARGS } from '../src/lib/notificationList';
 import { notificationRoute } from '../src/lib/notificationRoutes';
+import { useUnits } from '../src/lib/unitsStore';
 import { restampDoor } from '../src/lib/watchSkates';
 
 const PAGE_SIZE = 30;
@@ -182,7 +183,7 @@ function NotificationRow({
   unread: boolean;
 }) {
   const router = useRouter();
-  const { title, detail, target } = describeNotification(view);
+  const { title, detail, target } = describeNotification(view, { units: useUnits() });
   const route = notificationRoute(target, view);
   return (
     <XStack

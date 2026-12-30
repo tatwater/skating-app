@@ -12,6 +12,7 @@ import {
 import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { AccessPhotos } from './AccessPhotos';
 import { Badge, Section } from './detailUi';
 import { PostedAccessLine } from './PostedAccess';
@@ -56,11 +57,12 @@ export function AccessSection({
   const createAlert = useMutation(api.accessAlerts.create);
   const [busy, setBusy] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
+  const units = useUnits();
 
   if (!access || (access.putIns.length === 0 && access.parking.length === 0)) return null;
 
   const target = chooseAccessTarget(access.putIns, access.parking, new Set(access.blockedIds));
-  const approach = target ? describeApproach(target) : null;
+  const approach = target ? describeApproach(target, units) : null;
   const alerts = access.alerts ?? [];
   const amenities = [
     ...new Set(access.parking.flatMap((p) => p.amenities.map((a) => AMENITY_LABELS[a] ?? a))),

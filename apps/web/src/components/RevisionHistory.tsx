@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import { formatRelativeTime, type RevisionStep, revisionHistory } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useState } from 'react';
+import { useUnits } from '../lib/units';
 import { useRole } from '../lib/useRole';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
@@ -83,10 +84,12 @@ function HistoryBody({
   timeZone?: string;
 }) {
   const data = useQuery(api.contentRevisions.listForTarget, { targetType, targetId });
+  const units = useUnits();
   if (data === undefined) {
     return <p className="text-foreground-muted text-sm">Reading the history…</p>;
   }
   const steps = revisionHistory(data.revisions, data.live, {
+    units,
     ...(timeZone !== undefined ? { timeZone } : {}),
   });
   if (steps.length === 0) {

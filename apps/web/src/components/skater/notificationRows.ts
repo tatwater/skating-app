@@ -4,6 +4,7 @@ import {
   type NotificationType,
   type NotificationView,
   skateDoorPath,
+  type Units,
   yearIfOld,
 } from '@skating/core';
 
@@ -136,11 +137,13 @@ export function notificationRows(
   newThisVisit: ReadonlySet<string>,
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): NotificationRowModel[] {
   return views.map((view) => {
     const { title, detail } = describeNotification(view, {
       ...(timeZone ? { timeZone } : {}),
       now,
+      units,
     });
     return {
       id: view.id,

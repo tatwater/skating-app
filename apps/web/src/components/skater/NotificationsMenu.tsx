@@ -3,8 +3,8 @@ import { NOTIFICATION_TYPES } from '@skating/core';
 import { useRouter } from '@tanstack/react-router';
 import { useConvexAuth, useMutation, usePaginatedQuery, useQuery } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
-
 import { bucketUnreadCount, useAnalytics } from '@/lib/analytics';
+import { useUnits } from '@/lib/units';
 
 import { useChromeOverlay } from './chrome';
 import { markWaterBodyOpenSource } from './lake/openSource';
@@ -30,6 +30,7 @@ const KNOWS: string[] = [...NOTIFICATION_TYPES];
 
 export function NotificationsMenu({ container }: { container?: HTMLElement | null } = {}) {
   const router = useRouter();
+  const units = useUnits();
   const { capture } = useAnalytics();
   const { open, onOpenChange } = useChromeOverlay('notifications');
   const unread = useQuery(api.notifications.unreadCount, {}) ?? 0;
@@ -63,7 +64,7 @@ export function NotificationsMenu({ container }: { container?: HTMLElement | nul
 
   const rows =
     open && status !== 'LoadingFirstPage'
-      ? notificationRows(results, newThisVisit, Date.now())
+      ? notificationRows(results, newThisVisit, Date.now(), undefined, units)
       : undefined;
 
   return (

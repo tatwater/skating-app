@@ -1,11 +1,11 @@
-import { thinIceMark as markOf, type ThinIce } from '@skating/core';
+import { thinIceMark as markOf, type ThinIce, type Units } from '@skating/core';
 
 /**
  * The mark on a row that isn't core's report card (a bounty's candidate): `Thin ice: 1.5″`, as
  * `buildFeedCardView` says it, or `null` with none. No mark says nothing about the ice (D3).
  */
-export function thinIceMark(thin: ThinIce | null | undefined): string | null {
-  return thin ? markOf(thin) : null;
+export function thinIceMark(thin: ThinIce | null | undefined, units: Units = 'us'): string | null {
+  return thin ? markOf(thin, units) : null;
 }
 
 /**

@@ -350,6 +350,12 @@ describe('size copy, in feet (3.7)', () => {
       sizeCopy({ ...spot, shape: { geometryKind: 'point_radius', coord: null, radiusMeters } })
         ?.value,
     ).toBe('about 260 ft across');
+    expect(
+      sizeCopy(
+        { ...spot, shape: { geometryKind: 'point_radius', coord: null, radiusMeters } },
+        'metric',
+      )?.value,
+    ).toBe('about 80 m across');
     const line = chooseType(base, 'pressure_ridge');
     expect(sizeCopy(line)).toMatchObject({ question: 'Roughly how wide?', wider: 'Wider' });
     const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');

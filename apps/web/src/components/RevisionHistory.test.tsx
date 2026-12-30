@@ -7,6 +7,7 @@ vi.mock('convex/react', () => convexReact);
 const role = vi.hoisted(() => ({ isModerator: true }));
 vi.mock('../lib/useRole', () => ({ useRole: () => role }));
 
+import { UnitsProvider } from '../lib/units';
 import { RevisionHistory } from './RevisionHistory';
 
 const at = (lng: number) => ({
@@ -39,7 +40,16 @@ describe('a hazard its author moved', () => {
     ).toBeInTheDocument();
     expect(dialog).toHaveTextContent('One edit, by sberman');
     expect(dialog).toHaveTextContent('43.63000, -72.15000');
-    expect(dialog).toHaveTextContent(/43\.63000, -72\.14000.*moved about [\d,]+ ft/);
+    expect(dialog).toHaveTextContent(/43\.63000, -72\.14000.*moved about 0\.5 miles/);
+  });
+
+  it('tells it in the units they read in', async () => {
+    render(
+      <UnitsProvider units="metric">
+        <RevisionHistory targetType="hazard" targetId="h1" />
+      </UnitsProvider>,
+    );
+    expect(await open()).toHaveTextContent(/43\.63000, -72\.14000.*moved about 800 m/);
   });
 
   it('is nobody else’s to read, and isn’t asked for', () => {

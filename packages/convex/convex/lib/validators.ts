@@ -21,6 +21,7 @@ import {
   SNOW_IMPEDIMENTS,
   THICKNESS_METHODS,
   THICKNESS_SCOPES,
+  THICKNESS_UNITS,
   THIN_ICE_COMPANIES,
   THIN_ICE_GEAR,
   THIN_ICE_REACHES,
@@ -226,11 +227,19 @@ export const snow = v.object({
   plowedPath: v.optional(v.boolean()),
 });
 
+/** A thickness as its author typed it (D559). The core validator keeps it only while the cm says the same. */
+const thicknessAsTyped = v.object({
+  unit: literals(THICKNESS_UNITS),
+  low: v.string(), // the one figure, or a range's lower end
+  high: v.optional(v.string()),
+});
+
 /** One thickness reading (D22, widened by D195): a value, a range or a lower bound; pokes; the skater's word. */
 export const thicknessReading = v.object({
   valueCm: v.optional(v.number()), // a single reading, OR
   minCm: v.optional(v.number()), // a range — `maxCm` absent ⇒ a lower bound (D195)
   maxCm: v.optional(v.number()),
+  asTyped: v.optional(thicknessAsTyped),
   method: literals(THICKNESS_METHODS), // estimated = lower-trust; poke = the count is the reading; told = somebody else's
   pokeCount: v.optional(v.number()), // `poke` only — person- and pole-relative, never cm
   supportable: v.optional(v.boolean()), // the skater's word, never ours (D3)

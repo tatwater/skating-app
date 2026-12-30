@@ -23,6 +23,7 @@ import { useFeedFilters } from '@/lib/feedFiltersStore';
 import { bodyFeaturesToFeatureCollection, hazardsToFeatureCollection } from '@/lib/hazardMap';
 import { useMapTiles } from '@/lib/mapTileSubscriptions';
 import { useOutlines } from '@/lib/outlineCache';
+import { useUnits } from '@/lib/units';
 import { mapRowsToFeatureCollection } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 import type { PutInMarkModel } from './MapMarksLayer';
@@ -206,9 +207,10 @@ export function useSkaterMapData({
     return rows.length > 0 ? hazardsToFeatureCollection(rows) : EMPTY_FEATURES;
   }, [focusId, focusBodyId, hazards, viewportHazards]);
   const hazardMarks = useMemo(() => hazardMarksFrom(hazardFeatures), [hazardFeatures]);
+  const units = useUnits();
   const approachFeatures = useMemo(
-    () => withWalkLabels(approachesToFeatureCollection(putIns ?? [])),
-    [putIns],
+    () => withWalkLabels(approachesToFeatureCollection(putIns ?? []), units),
+    [putIns, units],
   );
   // The name every other surface shows for a launch: OSM's if OSM had one, else core's deterministic
   // compass label ("North launch"). Most of the corpus is unnamed — Mascoma has five launches and two

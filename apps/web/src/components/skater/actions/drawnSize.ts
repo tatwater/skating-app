@@ -1,9 +1,8 @@
-import { haversineMeters, type LatLng, metersToFeet, metersToMiles } from '@skating/core';
+import { haversineMeters, type LatLng } from '@skating/core';
 
 /**
- * How big a drawing is, and the words for it: a line's length, an area's widest, and any distance
- * said the way a person says one they've eyed ("about 1,200 ft"). All of it is about what was drawn,
- * never a survey, and never a word about the ice (D3).
+ * How big a drawing is: a line's length, an area's widest. Said the way a person says one they've eyed
+ * (`aboutLength`), it is about what was drawn, never a survey, and never a word about the ice (D3).
  */
 
 /** How long the way along these points is, meters. */
@@ -32,21 +31,4 @@ export function widestMeters(points: readonly LatLng[]): number {
     }
   }
   return haversineMeters(from, to);
-}
-
-/** Feet, rounded the way an eyeball estimate is said out loud (US units everywhere). */
-export function aboutFeet(meters: number): string {
-  const feet = metersToFeet(meters);
-  const to = feet < 20 ? 1 : feet < 1000 ? 5 : 50;
-  return (Math.round(feet / to) * to).toLocaleString('en-US');
-}
-
-/** From here a distance is said in miles. */
-const HALF_MILE_M = 804.672;
-
-/** Any distance, rounded as {@link aboutFeet} rounds one: feet to half a mile, then miles. */
-export function aboutDistance(meters: number): string {
-  if (meters < HALF_MILE_M) return `${aboutFeet(meters)} ft`;
-  const miles = metersToMiles(meters).toFixed(1).replace(/\.0$/, '');
-  return `${miles} ${miles === '1' ? 'mile' : 'miles'}`;
 }

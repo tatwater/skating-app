@@ -58,6 +58,7 @@ vi.mock('./phone/PhoneChrome', async () => {
 const phone = vi.hoisted(() => ({ value: false }));
 vi.mock('@/lib/usePhoneLayout', () => ({ useIsPhone: () => phone.value }));
 
+import { useUnits } from '@/lib/units';
 import { useChromeStore } from '@/stores/chromeStore';
 import { NotFoundRoute, SkaterShell, useAppOpenSync } from './SkaterShell';
 
@@ -69,6 +70,24 @@ beforeEach(() => {
 });
 
 describe('SkaterShell', () => {
+  it('hands the page the units its reader picked, and US until they have', () => {
+    const Units = () => <p>{useUnits()}</p>;
+    fakes.queries.set('profiles:current', { _id: 'p1' });
+    const { rerender } = render(
+      <SkaterShell>
+        <Units />
+      </SkaterShell>,
+    );
+    expect(screen.getByText('us')).toBeInTheDocument();
+    fakes.queries.set('profiles:current', { _id: 'p1', units: 'metric' });
+    rerender(
+      <SkaterShell>
+        <Units />
+      </SkaterShell>,
+    );
+    expect(screen.getByText('metric')).toBeInTheDocument();
+  });
+
   it('frames the page under the top bar on the skater surface, and hands the surface back', () => {
     document.documentElement.setAttribute('data-surface', 'admin');
     const { unmount } = render(

@@ -1,5 +1,4 @@
 import {
-  inchesToCm,
   promiseIn,
   promiseNudge,
   type ReportSheetState,
@@ -77,7 +76,7 @@ export function WritingNudges({
   const noted =
     added &&
     sheet.fields.thickness.chips.some((c) => c.key === NOTED_READING_KEY && c.tier !== 'ghost');
-  const inches =
+  const written =
     figure && !measured && open('figure') && thinFigureIn(text) !== null
       ? thinFigureIn(still)
       : null;
@@ -96,8 +95,8 @@ export function WritingNudges({
       />
       <Nudge
         kind="figure"
-        words={inches !== null ? thinFigureNudge(inches) : noted ? NUDGE_ADDED : null}
-        {...(inches !== null
+        words={written !== null ? thinFigureNudge(written) : noted ? NUDGE_ADDED : null}
+        {...(written !== null
           ? {
               onDismiss: leave(() => dismiss(reportId, 'figure')),
               action: (
@@ -109,7 +108,7 @@ export function WritingNudges({
                       type: 'select',
                       field: 'thickness',
                       key: NOTED_READING_KEY,
-                      value: { method: 'estimated', valueCm: inchesToCm(inches) },
+                      value: { method: 'estimated', ...written },
                     });
                     setAdded(true);
                   })}

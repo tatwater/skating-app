@@ -14,6 +14,7 @@ import {
   type ThinIceContext,
   thinIceMark,
   thinIceOf,
+  type Units,
 } from '@skating/core';
 
 /** A row that may say it is thin: worked out by the server, or read from its own readings. */
@@ -27,9 +28,9 @@ interface MaybeThin {
  * The mark on a compact row, `Thin ice: 1.5″`, worded as `buildFeedCardView` words a card's. `null`
  * when there is no warning, which says nothing about the ice (D3).
  */
-export function thinIceMarkFor(row: MaybeThin): string | null {
+export function thinIceMarkFor(row: MaybeThin, units: Units): string | null {
   const thin = row.thinIce ?? thinIceOf(row.iceThickness);
-  return thin ? thinIceMark(thin) : null;
+  return thin ? thinIceMark(thin, units) : null;
 }
 
 /**

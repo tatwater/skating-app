@@ -7,7 +7,6 @@ import {
   formatDurationLabel,
   formatSkateTime,
   formatSkateWindow,
-  formatSnowCoverInches,
   formatThicknessReading,
   humanizeEnum,
   PRECIP_LABELS,
@@ -102,13 +101,6 @@ describe('formatThicknessReading', () => {
     );
     expect(formatThicknessReading({ method: 'estimated', supportable: true })).toBe('Held');
     expect(formatThicknessReading({ method: 'estimated', supportable: false })).toBe('Didn’t hold');
-  });
-});
-
-describe('formatSnowCoverInches', () => {
-  it('renders depth in inches', () => {
-    expect(formatSnowCoverInches(inchesToCm(1.5))).toBe('1.5″');
-    expect(formatSnowCoverInches(0)).toBe('0″');
   });
 });
 

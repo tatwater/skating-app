@@ -31,7 +31,7 @@
  * absent one as unobserved.
  */
 
-import { cmToInches, formatTemperatureF, fToC, roundTo } from './units';
+import { cmToInches, formatSnow, formatTemperature, fToC, roundTo, type Units } from './units';
 import { dayMsToLocalDate, monthDayLabel } from './weatherDay';
 
 const DAY_MS = 86_400_000;
@@ -256,9 +256,9 @@ export function noSnowSinceChain(
   );
 }
 
-/** The threshold as the copy prints it — `20°F`, from the pinned Fahrenheit value. */
-export function thresholdLabel(thresholdF: ColdChainThresholdF): string {
-  return formatTemperatureF(fToC(thresholdF));
+/** The threshold as the copy prints it — `20°F`, from the pinned Fahrenheit value, or `-7°C`. */
+export function thresholdLabel(thresholdF: ColdChainThresholdF, units: Units = 'us'): string {
+  return formatTemperature(fToC(thresholdF), units);
 }
 
 /**
@@ -277,9 +277,10 @@ export function describeColdChain(
   > &
     // A stored digest chain is alive by construction and carries no end; a computed one says.
     Partial<Pick<ColdChain, 'alive' | 'endDayMs'>>,
+  units: Units = 'us',
 ): string | null {
   if (chain.nights === 0 || chain.startDayMs === null) return null;
-  const t = thresholdLabel(chain.thresholdF);
+  const t = thresholdLabel(chain.thresholdF, units);
   const count = `${chain.openEnded ? `${chain.nights}+` : chain.nights} night${chain.nights === 1 && !chain.openEnded ? '' : 's'}`;
   if (chain.alive === false) {
     if (typeof chain.endDayMs !== 'number') return null;
@@ -291,7 +292,11 @@ export function describeColdChain(
   } else if (chain.snowSinceStartCm < COLD_CHAIN_SNOW_FLOOR_CM) {
     snow = 'no snow since the first';
   } else {
-    snow = `${roundTo(cmToInches(chain.snowSinceStartCm), 1)} in of snow since the first`;
+    const amount =
+      units === 'metric'
+        ? formatSnow(chain.snowSinceStartCm, units)
+        : `${roundTo(cmToInches(chain.snowSinceStartCm), 1)} in`;
+    snow = `${amount} of snow since the first`;
   }
   return `${count} below ${t}, ${snow}`;
 }

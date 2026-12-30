@@ -6,10 +6,17 @@ import {
   COMPASS_LABELS,
   type ForecastPlanDay,
   type ForecastPlanHour,
+  formatRain,
+  formatSnow,
+  formatWind,
   type PanelDay,
   resolveWeatherSubArea,
+  shownRain,
+  shownSnow,
+  shownWind,
   subAreaWeatherPoint,
   type TemperatureLayer,
+  type Units,
   windSectorOf,
 } from '@skating/core';
 
@@ -201,27 +208,32 @@ export function monthSpan(localDates: readonly string[]): string {
  * `summarizeForecast` uses). Nothing when neither clears a tenth of an inch / a hundredth.
  * Moved verbatim from `ForecastPanel`'s `HourCard`.
  */
-export function hourAmount(hour: ForecastPlanHour): { text: string; snow: boolean } | null {
-  if (hour.snowfallIn >= 0.1) return { text: `${hour.snowfallIn}″`, snow: true };
-  if (hour.rainIn >= 0.01) return { text: `${hour.rainIn}″`, snow: false };
+export function hourAmount(
+  hour: ForecastPlanHour,
+  units: Units,
+): { text: string; snow: boolean } | null {
+  const { snowfallCm, liquidMm } = hour;
+  if (shownSnow(snowfallCm, units) > 0) return { text: formatSnow(snowfallCm, units), snow: true };
+  if (shownRain(liquidMm, units) > 0) return { text: formatRain(liquidMm, units), snow: false };
   return null;
 }
 
-/** "NW 9" — where the wind comes from (a compass point), and how hard, mph. */
-export function hourWind(hour: ForecastPlanHour): string {
+/** "NW 9" — where the wind comes from (a compass point), and how hard, in the reader's units. */
+export function hourWind(hour: ForecastPlanHour, units: Units): string {
   const from =
     typeof hour.windDirectionDeg === 'number'
       ? `${COMPASS_LABELS[windSectorOf(hour.windDirectionDeg)] ?? ''} `
       : '';
-  return `${from}${hour.windMph}`;
+  return `${from}${shownWind(hour.windSpeedKph, units)}`;
 }
 
 /** The day card's totals — moved verbatim from `ForecastPanel`'s `DayCard`. */
-export function dayTotals(day: ForecastPlanDay): string[] {
+export function dayTotals(day: ForecastPlanDay, units: Units): string[] {
   const totals: string[] = [];
-  if (day.snowfallIn >= 0.1) totals.push(`${day.snowfallIn}″ snow`);
-  if (day.rainIn >= 0.01) totals.push(`${day.rainIn}″ rain`);
-  totals.push(`wind ${day.maxWindMph} mph`);
+  if (shownSnow(day.snowfallCm, units) > 0)
+    totals.push(`${formatSnow(day.snowfallCm, units)} snow`);
+  if (shownRain(day.rainMm, units) > 0) totals.push(`${formatRain(day.rainMm, units)} rain`);
+  totals.push(`wind ${formatWind(day.maxWindKph, units)}`);
   return totals;
 }
 

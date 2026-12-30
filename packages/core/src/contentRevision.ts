@@ -16,8 +16,9 @@ import { type Accident, accidentRevisionLine } from './accident';
 import { haversineMeters, type LatLng } from './geometry';
 import { hazardCenterPoint } from './hazardGeometry';
 import { formatThicknessReading, type ThicknessReading } from './reportView';
+import { thicknessTypedUnit } from './thicknessShown';
 import { type ThinIceContext, thinIceContextLine } from './thinIce';
-import { metersToFeet } from './units';
+import { aboutLength, formatHeight, type Units } from './units';
 import { describeWhere } from './where';
 
 /** A field on the content block, as a moderator reads it. */
@@ -80,9 +81,6 @@ const DRAWN_AS: Readonly<Record<string, string>> = {
   polygon: 'an area',
 };
 
-const aboutFeet = (meters: number): string =>
-  `about ${Math.round(metersToFeet(meters)).toLocaleString('en-US')} ft`;
-
 /** How many points a drawing has: an area's corners, its closing one not counted twice. */
 function pointsIn(geometry: { type?: unknown; coordinates?: unknown }): number {
   const c = geometry.coordinates as unknown[];
@@ -124,13 +122,14 @@ function carriedWhole(before: unknown, after: unknown, off: number): boolean {
 }
 
 /** What an edit did to a drawing, after where it is now: moved whole, or drawn differently. */
-function movedWords(before: unknown, after: unknown): string {
+function movedWords(before: unknown, after: unknown, units: Units | undefined): string {
   const [from, to] = [hazardCenterPoint(before), hazardCenterPoint(after)];
   const off = from === null || to === null ? 0 : haversineMeters(from, to);
   if (off < 1) return 'redrawn in place';
+  const far = `about ${aboutLength(off, units)}`;
   return carriedWhole(before, after, off)
-    ? `moved ${aboutFeet(off)}`
-    : `redrawn, its middle ${aboutFeet(off)} from before`;
+    ? `moved ${far}`
+    : `redrawn, its middle ${far} from before`;
 }
 
 type Block = Record<string, unknown>;
@@ -149,11 +148,18 @@ function isLocated(
   return typeof value === 'object' && value !== null && 'type' in value;
 }
 
+/** How a history is read: the lake's clock, its bays' names, and the reader's units (US on the console, D562). */
+export interface RevisionReading {
+  timeZone?: string;
+  bayNames?: Record<string, string>;
+  units?: Units;
+}
+
 /** One value in the sheet's words. `null` when the field said nothing. */
 export function describeRevisionValue(
   field: string,
   value: unknown,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): string | null {
   if (value === undefined || value === null) return null;
   if (field === 'skateEndTime' || field === 'skateStartTime') {
@@ -168,7 +174,8 @@ export function describeRevisionValue(
   if (field === 'iceThickness') {
     const block = value as { readings?: readonly ThicknessReading[]; scope?: string };
     const readings = (block.readings ?? [])
-      .map((r) => formatThicknessReading(r))
+      // Each in the unit it was typed in: 8 cm corrected to 8.4 is a change that inches would round away.
+      .map((r) => formatThicknessReading(r, thicknessTypedUnit(r) === 'cm' ? 'metric' : 'us'))
       .filter((line): line is string => line !== null);
     if (readings.length === 0) return null;
     const scope = block.scope === undefined ? '' : ` — ${block.scope.replace(/_/g, ' ')}`;
@@ -195,7 +202,8 @@ export function describeRevisionValue(
   if (field === 'geometry') return describeDrawing(value);
   if (field === 'geometryKind') return DRAWN_AS[String(value)] ?? String(value);
   if (field === 'radiusMeters' || field === 'bufferMeters')
-    return typeof value === 'number' ? aboutFeet(value) : null;
+    // To the foot or the meter: rounded further, a small change of size would read as none.
+    return typeof value === 'number' ? `about ${formatHeight(value, opts.units)}` : null;
   if (field === 'point') {
     const p = value as { lat?: number; lng?: number };
     return typeof p.lat === 'number' && typeof p.lng === 'number'
@@ -238,7 +246,7 @@ function currentShape(block: Block): Block {
 export function diffContentBlocks(
   beforeBlock: Block,
   afterBlock: Block,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): RevisionChange[] {
   const before = currentShape(beforeBlock);
   const after = currentShape(afterBlock);
@@ -252,7 +260,8 @@ export function diffContentBlocks(
     if (key === 'geometry') {
       // Two drawings can have the same middle and as many points, and still not be the same one.
       if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
-      if (was !== null && now !== null) now = `${now} (${movedWords(before[key], after[key])})`;
+      if (was !== null && now !== null)
+        now = `${now} (${movedWords(before[key], after[key], opts.units)})`;
     } else if (was === now) continue;
     out.push({ field: key, label, before: was, after: now, claim });
   }
@@ -270,7 +279,7 @@ export function diffContentBlocks(
 export function revisionHistory(
   revisions: readonly { replacedAt: number; snapshot: Block }[],
   live: Block,
-  opts: { timeZone?: string; bayNames?: Record<string, string> } = {},
+  opts: RevisionReading = {},
 ): RevisionStep[] {
   const ordered = [...revisions].sort((a, b) => a.replacedAt - b.replacedAt);
   return ordered.map((revision, i) => ({

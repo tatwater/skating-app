@@ -15,6 +15,9 @@ import {
   ONBOARDING_COPY,
   resolveShowPutInDefault,
   STRAVA_GATE_WORDS,
+  UNITS_SETTING,
+  type Units,
+  unitsOf,
 } from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
@@ -52,6 +55,7 @@ import { SignOutDialog } from './SignOutGuard';
 import { SupportSection, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
 import { linkedSocialSignIns } from './signInLinks';
+import { UnitsSection } from './UnitsSection';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
 import { useOtherSessions } from './useOtherSessions';
@@ -248,6 +252,7 @@ function Account({
       }
       // One source for the email's line and the Sign in with rows.
       socialSignIns={linkedSocialSignIns(signInWith.links)}
+      units={<UnitsChoice profile={profile} />}
       signInMethods={
         <>
           <SignInWithSection {...signInWith} />
@@ -256,6 +261,23 @@ function Account({
           <OtherSessionsSection {...otherSessions} />
         </>
       }
+    />
+  );
+}
+
+/** The pick shows at once and follows the profile from there; one the server refused goes back. */
+function UnitsChoice({ profile }: { profile: Profile }) {
+  const setUnits = useMutation(api.profiles.setUnits);
+  const [picked, setPicked] = useState<Units | null>(null);
+  return (
+    <UnitsSection
+      units={picked ?? unitsOf(profile)}
+      onChange={(units) => {
+        setPicked(units);
+        void setUnits({ units })
+          .catch((error: unknown) => toastSaveRefusal(error, NOT_SAVED.units))
+          .finally(() => setPicked((now) => (now === units ? null : now)));
+      }}
     />
   );
 }
@@ -272,6 +294,7 @@ export const NOT_SAVED = {
   stillPublic: 'That didn’t save, so your profile is still public. Try again in a moment.',
   notifications: 'That notification setting wasn’t saved. Try again in a moment.',
   putIn: 'Your choice about showing where you got on the ice wasn’t saved. Try again in a moment.',
+  units: UNITS_SETTING.notSaved,
   heatmaps: 'Your choice about community heatmaps wasn’t saved. Try again in a moment.',
   stillBlocked: 'That didn’t go through, so they’re still blocked. Try again in a moment.',
 };

@@ -187,6 +187,18 @@ describe('a hazard that was moved or redrawn', () => {
     expect(lines(spot(43.6), spot(43.6))).toEqual([]);
   });
 
+  it('is read in the reader’s units, and a small change of size is never rounded away', () => {
+    const read = (before: object, after: object) =>
+      diffContentBlocks(before as never, after as never, { units: 'metric' }).map((c) => c.after);
+    expect(read(spot(43.6), spot(43.601))).toEqual(['43.60100, -72.10000 (moved about 110 m)']);
+    expect(read(spot(43.6), spot(43.63))).toEqual([
+      '43.63000, -72.10000 (moved about 3.3 kilometers)',
+    ]);
+    expect(read(spot(43.6, { radiusMeters: 50 }), spot(43.6, { radiusMeters: 51 }))).toEqual([
+      'about 51 m',
+    ]);
+  });
+
   it('counts a drawing’s points, and says one bent about its own middle was redrawn', () => {
     const area = (corners: number[][]) => ({
       geometryKind: 'polygon',

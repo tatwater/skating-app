@@ -178,7 +178,7 @@ describe('moving a hazard you posted', () => {
     expect(after.reshapedAt).toBeGreaterThanOrEqual(NOW + HOUR);
     const steps = revisionHistory(history.revisions as never, history.live as never);
     expect(steps[0]?.changes.map((change) => change.after)).toEqual([
-      expect.stringMatching(/\(moved about 328 ft\)$/),
+      expect.stringMatching(/\(moved about 330 ft\)$/),
       'about 82 ft',
     ]);
     await expect(w.other.as.query(api.contentRevisions.listForTarget, target)).rejects.toThrow();

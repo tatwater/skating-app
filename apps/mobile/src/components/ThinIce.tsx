@@ -3,11 +3,11 @@ import {
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
   THIN_ICE_MORE,
-  THIN_ICE_NOT_ALL_CLEAR,
-  THIN_ICE_POINTS,
   THIN_ICE_TITLE,
   type ThinIce,
   thinIceLead,
+  thinIceNotAllClear,
+  thinIcePoints,
 } from '@skating/core';
 import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +15,7 @@ import { AccessibilityInfo, type HostInstance, Linking, Modal, ScrollView } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Paragraph, type TamaguiElement, Text, YStack } from 'tamagui';
 import { thinIceMarkFor } from '../lib/thinIceView';
+import { useUnits } from '../lib/unitsStore';
 import { Badge } from './detailUi';
 
 /** Long enough for the page to slide away before the screen reader is sent back to the warning. */
@@ -27,6 +28,7 @@ const RETURN_FOCUS_MS = 400;
  * when there is one and holds every word.
  */
 export function ThinIceBanner({ thin }: { thin: ThinIce }) {
+  const units = useUnits();
   const [open, setOpen] = useState(false);
   const banner = useRef<TamaguiElement>(null);
   const wasOpen = useRef(false);
@@ -56,11 +58,11 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
       onPress={() => setOpen(true)}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={`${thinIceLead(thin)} ${THIN_ICE_LINE} ${THIN_ICE_MORE}`}
+      accessibilityLabel={`${thinIceLead(thin, units)} ${THIN_ICE_LINE} ${THIN_ICE_MORE}`}
     >
       <Paragraph color="foreground" fontSize={14} lineHeight="20px">
         <Text color="foreground" fontWeight="700">
-          {thinIceLead(thin)}
+          {thinIceLead(thin, units)}
         </Text>{' '}
         {THIN_ICE_LINE}{' '}
         <Text color="foreground" fontWeight="700" textDecorationLine="underline">
@@ -74,7 +76,7 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
 
 /** The mark on a compact row that isn't a feed card: `Thin ice: 1.5″`. Nothing without a warning. */
 export function ThinIceMark({ row }: { row: Parameters<typeof thinIceMarkFor>[0] }) {
-  const mark = thinIceMarkFor(row);
+  const mark = thinIceMarkFor(row, useUnits());
   return mark ? <Badge tone="warning">{mark}</Badge> : null;
 }
 
@@ -91,6 +93,7 @@ function openGuide(url: string) {
  */
 function ThinIcePage({ open, onClose }: { open: boolean; onClose: () => void }) {
   const insets = useSafeAreaInsets();
+  const units = useUnits();
   return (
     <Modal visible={open} animationType="slide" onRequestClose={onClose}>
       <YStack
@@ -104,7 +107,7 @@ function ThinIcePage({ open, onClose }: { open: boolean; onClose: () => void }) 
           <Text color="foreground" fontSize={22} fontWeight="700" accessibilityRole="header">
             {THIN_ICE_TITLE}
           </Text>
-          {THIN_ICE_POINTS.map((point) => (
+          {thinIcePoints(units).map((point) => (
             <YStack key={point.heading} gap="1">
               <Text color="foreground" fontSize={16} fontWeight="700" accessibilityRole="header">
                 {point.heading}
@@ -126,7 +129,7 @@ function ThinIcePage({ open, onClose }: { open: boolean; onClose: () => void }) 
             </Paragraph>
           </YStack>
           <Paragraph color="foreground" fontSize={16} lineHeight="23px">
-            {THIN_ICE_NOT_ALL_CLEAR}
+            {thinIceNotAllClear(units)}
           </Paragraph>
           <YStack>
             {THIN_ICE_LINKS.map((link) => (

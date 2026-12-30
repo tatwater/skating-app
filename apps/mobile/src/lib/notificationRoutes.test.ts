@@ -4,9 +4,9 @@ import {
   describeNotification,
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
-  NOTIFICATION_PREF_SUBLINES,
   type NotificationTarget,
   type NotificationView,
+  notificationPrefSubline,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { NOTIFICATION_LIST_ARGS } from './notificationList';
@@ -42,14 +42,14 @@ describe('the support-email notice', () => {
   it('has its toggle in the You tab’s list, with core’s label and sub-line', () => {
     expect(NOTIFICATION_PREF_ORDER).toContain('supportEmailReceived');
     expect(NOTIFICATION_PREF_LABELS.supportEmailReceived).toBe('Email to support arrived');
-    expect(NOTIFICATION_PREF_SUBLINES.supportEmailReceived).toBe(
+    expect(notificationPrefSubline('supportEmailReceived')).toBe(
       'When an email you send to support reaches us',
     );
     const you = readFileSync(
       fileURLToPath(new URL('../../app/(tabs)/you.tsx', import.meta.url)),
       'utf8',
     );
-    expect(you).toMatch(/explainer=\{NOTIFICATION_PREF_SUBLINES\[key\]\}/);
+    expect(you).toMatch(/explainer=\{notificationPrefSubline\(key, units\)\}/);
     expect(you).toMatch(/value=\{prefs\[key\]\}/);
     expect(you).toMatch(/setPrefs\(\{ prefs: \{ \[key\]: v \} \}\)/);
   });

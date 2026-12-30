@@ -35,6 +35,7 @@ import {
   surfaceTagKeys,
   toLocatedChip,
 } from './reportFields';
+import type { ThicknessAsTyped } from './thicknessShown';
 import type {
   IceType,
   ObservedFrom,
@@ -71,6 +72,8 @@ export const FORM_THICKNESS_METHODS = [
  * with it.
  */
 export interface ThicknessReadingCarried {
+  /** The figure as it was typed. The server drops it where the number was changed here (`asTypedOf`). */
+  asTyped?: ThicknessAsTyped;
   pokeCount?: number;
   supportable?: boolean;
   where?: Where;

@@ -32,6 +32,10 @@ import {
   type BandFeatureProperties,
   CONTOUR_FADE_MS,
   contourFilter,
+  feetToMeters,
+  HEIGHT_UNIT,
+  shownDepth,
+  type Units,
 } from '@skating/core';
 
 export type { BandFeatureProperties };
@@ -93,8 +97,13 @@ export function sameBands(a: readonly LegendBand[], b: readonly LegendBand[]): b
  * A band's depth in words, from the contours that bound it on this lake: "0–10 ft", or "70+ ft"
  * for the open-ended deepest band. Never the ramp's nominal edges.
  */
-export function bandRangeLabel(band: LegendBand): string {
+export function bandRangeLabel(band: LegendBand, units: Units = 'us'): string {
+  const from = edgeFigure(band.minDepthFt, units);
   return band.maxDepthFt === undefined
-    ? `${band.minDepthFt}+ ft`
-    : `${band.minDepthFt}–${band.maxDepthFt} ft`;
+    ? `${from}+ ${HEIGHT_UNIT[units]}`
+    : `${from}–${edgeFigure(band.maxDepthFt, units)} ${HEIGHT_UNIT[units]}`;
 }
+
+/** A band's edge as it's read. The bands are cut in feet, so theirs are said as they are. */
+export const edgeFigure = (depthFt: number, units: Units): string =>
+  String(units === 'us' ? depthFt : shownDepth(feetToMeters(depthFt), units));
