@@ -27,6 +27,7 @@ import {
   removeLake,
   reportOnLake,
   savedState,
+  sectionsToOpen,
   setReportBody,
   stillRefused,
   withLake,
@@ -103,6 +104,11 @@ describe('refusals', () => {
     expect(needsAccidentWho(who, 'a')).toBe(true);
     expect(needsAccidentWho(who, 'b')).toBe(false);
     expect(gapsFor(who, 'a').size).toBe(0);
+    // One with something to put right is opened, and never marked *Needed*.
+    const long = [{ reportId: 'a', gaps: [], section: 'access' as const, message: '' }];
+    expect(gapsFor(long, 'a').size).toBe(0);
+    expect([...sectionsToOpen(long, 'a')]).toEqual(['access']);
+    expect(sectionsToOpen(long, 'b').size).toBe(0);
   });
 
   it('still say what still holds, in today’s words, and nothing new', () => {
@@ -120,6 +126,10 @@ describe('refusals', () => {
     ).toEqual(['Say where a photo is from.', 'Now.']);
     expect(stillRefused(refusals, [now('a', ['endTime']), now('a', [])])).toEqual([]);
     expect(stillRefused(refusals, [])).toEqual([]);
+    // Two with nothing missing are the same only when they're about the same place.
+    const line = { ...now('a', []), section: 'access' as const };
+    expect(stillRefused([line], [line])).toEqual([line]);
+    expect(stillRefused([line], [now('a', [])])).toEqual([]);
   });
 
   it('count every gap, and one for a refusal with none', () => {

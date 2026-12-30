@@ -61,6 +61,28 @@ export const ACCESS_CONDITION_REASONS = [
 ] as const;
 export type AccessConditionReason = (typeof ACCESS_CONDITION_REASONS)[number];
 
+/** The reasons that are the lot's own: they file against it even when a put-in is chosen too (D197). */
+const LOT_SHAPED_REASONS: ReadonlySet<string> = new Set(['icy_lot', 'snowed_in', 'plowed_trail']);
+
+/** What an access condition is about: the put-in, or the lot. */
+export type AccessConditionTarget =
+  | { targetType: 'put_in'; putInId: string }
+  | { targetType: 'parking_area'; parkingAreaId: string };
+
+/**
+ * Which of a report's two places a condition is about (D197). Lot-shaped ones go to the lot when one is
+ * chosen, everything else to the put-in; with only one chosen, everything goes there. `null` with neither:
+ * a condition needs a thing to be a condition of. The sheet files by this, and so does an edit.
+ */
+export function accessConditionTarget(
+  reason: string,
+  { putInId, parkingAreaId }: { putInId?: string; parkingAreaId?: string },
+): AccessConditionTarget | null {
+  if (parkingAreaId !== undefined && (putInId === undefined || LOT_SHAPED_REASONS.has(reason)))
+    return { targetType: 'parking_area', parkingAreaId };
+  return putInId === undefined ? null : { targetType: 'put_in', putInId };
+}
+
 /** Is this reason a condition (rides along) rather than a blocker (demotes the launch)? */
 export function isAccessCondition(reason: string): reason is AccessConditionReason {
   return (ACCESS_CONDITION_REASONS as readonly string[]).includes(reason);

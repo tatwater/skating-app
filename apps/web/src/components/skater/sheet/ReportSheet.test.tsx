@@ -1,4 +1,6 @@
 import {
+  ACCESS_LINE_MAX_CHARS,
+  ACCESS_LINE_TOO_LONG,
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   ACCIDENT_WAIT,
@@ -729,6 +731,49 @@ describe('posting (5.23–5.27)', () => {
         (c) => (c.value as { valueCm: number }).valueCm,
       ),
     ).toEqual([3.5 * 2.54]);
+  });
+
+  it('holds a Post over a line that’s too long, opens Access on it, and sends it once it fits', async () => {
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    const post = withEnd(withLake(openSheet()));
+    const [first] = post.reports as [SheetReport];
+    const sheet = [
+      { type: 'select' as const, field: 'quality' as const, key: 'good', value: 'good' },
+      {
+        type: 'select' as const,
+        field: 'iceTypes' as const,
+        key: 'black_ice',
+        value: { type: 'black_ice' },
+      },
+      { type: 'setScalar' as const, key: 'putInId' as const, value: 'pi-1' },
+      {
+        type: 'select' as const,
+        field: 'accessConditions' as const,
+        key: 'plank_needed',
+        value: 'plank_needed',
+      },
+      {
+        type: 'setScalar' as const,
+        key: 'accessNote' as const,
+        value: 'x'.repeat(ACCESS_LINE_MAX_CHARS + 3),
+      },
+    ].reduce(sheetReducer, first.sheet);
+    setSheet({ ...post, reports: [{ ...first, sheet }] });
+    render(<Connected />);
+    const access = screen.getByRole('button', { name: /^Access/ });
+    expect(access).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(ACCESS_LINE_TOO_LONG);
+    expect(access).toHaveAttribute('aria-expanded', 'true');
+    const line = screen.getByLabelText(/what you found at the launch/i);
+    expect(line).toHaveFocus();
+    // It isn't something missing.
+    expect(screen.queryByText('Needed')).toBeNull();
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.change(line, { target: { value: 'By the ramp' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
   });
 
   it('holds a Post over a thickness on another tab too, after a reload, and goes there', async () => {

@@ -78,6 +78,7 @@ import {
 } from './lib/photoAccess';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
+import { followReportAccess, reportAccessArgs } from './lib/reportAccess';
 import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
@@ -661,6 +662,8 @@ export const update = mutation({
     post: v.optional(postWordsArgs),
     /** The author's own pins to add to it, dropped while editing (D503). Absent leaves its pins alone. */
     attachHazardIds: v.optional(v.array(v.id('hazards'))),
+    /** What they found at the launch and lot, all of it. Absent leaves what was filed alone (D537). */
+    access: v.optional(reportAccessArgs),
   },
   handler: async (ctx, args) => {
     const profile = await requireContributor(ctx);
@@ -902,9 +905,13 @@ export const update = mutation({
 
     // The pins it made say when it says, and the mark goes with the section (D503).
     const edited = await ctx.db.get(args.reportId);
-    if (edited) await followReport(ctx, edited, existing, now);
-    // So do its answers about hazards that aren't its own.
-    if (edited) await followAnswers(ctx, edited, existing, now);
+    if (edited) {
+      await followReport(ctx, edited, existing, now);
+      // So do its answers about hazards that aren't its own.
+      await followAnswers(ctx, edited, existing, now);
+      // And what it found at the launch, by the same day, on the launch and lot it names now.
+      await followReportAccess(ctx, profile, edited, existing, args.access, now);
+    }
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {

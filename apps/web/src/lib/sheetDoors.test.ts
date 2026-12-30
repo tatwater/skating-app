@@ -1,4 +1,10 @@
-import { openPostSheet, type PostSheet, postSheetForEdit, sheetReducer } from '@skating/core';
+import {
+  editedAccess,
+  openPostSheet,
+  type PostSheet,
+  postSheetForEdit,
+  sheetReducer,
+} from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { describe, expect, it, vi } from 'vitest';
 import { spotOf } from './accidentSpot';
@@ -73,7 +79,9 @@ describe('openWebDoor', () => {
     const convex = {
       query: vi.fn(async (_fn: unknown, args: Record<string, unknown>) => {
         if (args.waterBodyId) return { available: true, body: { name: 'Lake Morey' } };
-        // Two `reportId` queries: the Report, then its Post's words.
+        // Three `reportId` queries: the Report, its Post's words, and what was found getting on.
+        const asked = (convex.query as ReturnType<typeof vi.fn>).mock.calls.length;
+        if (asked === 4) return { conditions: ['icy_lot'], note: 'Spikes help.' };
         return (convex.query as ReturnType<typeof vi.fn>).mock.calls.length === 1
           ? {
               _id: 'rep-1',
@@ -97,6 +105,33 @@ describe('openWebDoor', () => {
     expect(post?.title).toBe('Morey');
     expect(post?.reports[0]?.sheet.scalars.notes).toBe('Glass.');
     expect(post?.reports[0]?.sheet.scalars.parkingAreaId).toBe('lot-1');
+    // What they found there is theirs to change, and unchanged it isn't sent.
+    expect(post?.reports[0]?.sheet.fields.accessConditions.chips[0]?.value).toBe('icy_lot');
+    expect(post?.reports[0]?.sheet.scalars.accessNote).toBe('Spikes help.');
+    expect(post && editedAccess(post)).toBeUndefined();
+    expect(post?.mode).toHaveProperty('access');
+  });
+
+  it('an edit door that can’t read what was filed at the launch opens, and leaves that alone', async () => {
+    let asked = 0;
+    const convex = {
+      query: async () => {
+        asked += 1;
+        if (asked === 1)
+          return {
+            _id: 'rep-1',
+            waterBodyId: 'wb1',
+            skateEndTime: NOW,
+            iceTypes: [],
+            surfaceTags: [],
+            photoIds: [],
+            hazardIdsCreated: [],
+          };
+        throw new Error('no');
+      },
+    } as unknown as ConvexReactClient;
+    const post = await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW);
+    expect(post?.mode).not.toHaveProperty('access');
   });
 
   it('an edit door carries what the author said about being out on thin ice', async () => {

@@ -40,6 +40,7 @@ import {
   ACCESS_ALERT_TTL_MS,
   type AccessAlertKind,
   type AccessAlertVote,
+  type AccessConditionReason,
   accessAlertExpiryFor,
   accessAlertIsLive,
   accessAlertKindOf,
@@ -47,6 +48,7 @@ import {
   currentSeason,
   deriveAccessAlertLifecycle,
   IDEMPOTENCY_KEY_MAX_CHARS,
+  isAccessCondition,
   isMinor,
   RETRACT_REFUSALS,
   resolvePutInName,
@@ -83,6 +85,7 @@ import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
+import { alertsOfReport } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -513,7 +516,7 @@ export const retract = mutation({
  * The retraction itself, the author's or a moderator's: the row moved to `retracted` by whom and when,
  * its erasure clock and its place on the author's Deleted list re-derived from the row as written.
  */
-async function applyRetraction(
+export async function applyRetraction(
   ctx: MutationCtx,
   alert: Doc<'accessAlerts'>,
   byUserId: Id<'profiles'>,
@@ -1020,9 +1023,6 @@ export interface ReportAccessView {
   parkedAt?: { name: string | null };
 }
 
-/** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
-const MAX_ALERTS_PER_REPORT = 32;
-
 /**
  * What a report says about getting on the ice there: the conditions its author picked for the launch
  * or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
@@ -1040,12 +1040,7 @@ export const forReport = query({
     if (report === null) return null;
     if (report.showPutIn === false && !canSeePutIn(await getCurrentProfile(ctx), report))
       return null;
-    const alerts = (
-      await ctx.db
-        .query('accessAlerts')
-        .withIndex('by_report', (q) => q.eq('reportId', reportId))
-        .take(MAX_ALERTS_PER_REPORT)
-    ).filter((alert) => alert.status !== 'retracted');
+    const alerts = await alertsOfReport(ctx, reportId);
     const lot =
       report.parkingAreaId === undefined ||
       alerts.some((alert) => alert.parkingAreaId === report.parkingAreaId)
@@ -1064,6 +1059,28 @@ export const forReport = query({
       places: [...places.values()],
       notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
       ...(parked ? { parkedAt: { name: lot.name?.trim() || null } } : {}),
+    };
+  },
+});
+
+/**
+ * What a report's author picked for its launch and lot, for them to edit: the conditions, and their line.
+ * Theirs alone; anyone else gets `null`, as for a report that isn't there.
+ */
+export const forReportEdit = query({
+  args: { reportId: v.id('reports') },
+  handler: async (
+    ctx,
+    { reportId },
+  ): Promise<{ conditions: AccessConditionReason[]; note?: string } | null> => {
+    const report = await getViewableReport(ctx, reportId);
+    const viewer = await getCurrentProfile(ctx);
+    if (report === null || viewer?._id !== report.authorId) return null;
+    const alerts = await alertsOfReport(ctx, reportId);
+    const note = alerts.find((alert) => alert.note !== undefined)?.note;
+    return {
+      conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessCondition))],
+      ...(note !== undefined ? { note } : {}),
     };
   },
 });

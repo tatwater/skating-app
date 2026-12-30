@@ -4,12 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { createPostDraft, createReportDraft, type DraftPhoto, revivePostDraft } from './draftQueue';
 import { haversineMeters } from './geometry';
 import {
+  ACCESS_LINE_TOO_LONG,
   addEarlierVisit,
   addLake,
   addPostPhotos,
   assignCandidates,
   bundledIds,
   dropPhoto,
+  editedAccess,
   findPhoto,
   movePhotoToReport,
   openPostSheet,
@@ -53,6 +55,7 @@ import {
   takenOffTheMap,
   unplacedByTheApp,
 } from './trackPlacement';
+import { ACCESS_LINE_MAX_CHARS } from './writeCaps';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -1474,5 +1477,105 @@ describe('an unplaced photo the app did not unplace stays off (D478, review 13)'
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('what was found getting on, in an edit (D537)', () => {
+  const opened = (access?: { conditions: string[]; note?: string }) =>
+    postSheetForEdit(
+      {
+        reportId: 'rep-1',
+        waterBodyId: 'wb1',
+        skateEndTime: NOW,
+        skateQuality: 'good',
+        iceTypes: ['black_ice'],
+        putInId: 'pi-1',
+        parkingAreaId: 'lot-1',
+        photoIds: [],
+        ...(access !== undefined ? { access } : {}),
+      },
+      null,
+      NOW,
+      mint,
+    );
+  const change = (post: PostSheet, ...actions: Parameters<typeof sheetReducer>[1][]) =>
+    updateReport(post, 'rep-1', (r) => ({ ...r, sheet: actions.reduce(sheetReducer, r.sheet) }));
+
+  it('is what was filed, and an edit of anything else sends none of it', () => {
+    const post = opened({
+      conditions: ['icy_lot', 'gate_locked', 'plank_needed'],
+      note: 'By the ramp',
+    });
+    const [report] = post.reports;
+    // A blocker is never the sheet's.
+    expect(report && selectedValues(report.sheet, 'accessConditions')).toEqual([
+      'icy_lot',
+      'plank_needed',
+    ]);
+    expect(report?.sheet.scalars.accessNote).toBe('By the ramp');
+    expect(editedAccess(post)).toBeUndefined();
+    expect(
+      editedAccess(change(post, { type: 'setScalar', key: 'notes', value: 'Glass.' })),
+    ).toBeUndefined();
+    // Taken off and put back is what it was, whatever order the chips are in now.
+    expect(
+      editedAccess(
+        change(
+          post,
+          { type: 'deselect', field: 'accessConditions', key: 'icy_lot' },
+          { type: 'select', field: 'accessConditions', key: 'icy_lot', value: 'icy_lot' },
+        ),
+      ),
+    ).toBeUndefined();
+  });
+
+  it('is sent whole once any of it changes: a condition, the line, the launch, or the lot', () => {
+    const post = opened({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
+    expect(
+      editedAccess(change(post, { type: 'deselect', field: 'accessConditions', key: 'icy_lot' })),
+    ).toEqual({ conditions: ['plank_needed'], note: 'By the ramp' });
+    expect(
+      editedAccess(change(post, { type: 'setScalar', key: 'accessNote', value: ' ' })),
+    ).toEqual({ conditions: ['icy_lot', 'plank_needed'] });
+    expect(
+      editedAccess(change(post, { type: 'setScalar', key: 'putInId', value: 'pi-2' })),
+    ).toEqual({ conditions: ['icy_lot', 'plank_needed'], note: 'By the ramp' });
+    // Nowhere to say it of: there is nothing left to keep.
+    expect(
+      editedAccess(
+        change(
+          post,
+          { type: 'setScalar', key: 'putInId', value: undefined },
+          { type: 'setScalar', key: 'parkingAreaId', value: undefined },
+        ),
+      ),
+    ).toEqual({ conditions: [] });
+  });
+
+  it('is never sent by an edit that couldn’t read it, or by a new report', () => {
+    const plank = {
+      type: 'select' as const,
+      field: 'accessConditions' as const,
+      key: 'plank_needed',
+      value: 'plank_needed',
+    };
+    expect(editedAccess(change(opened(), plank))).toBeUndefined();
+    expect(editedAccess(openPostSheet('page', {}, NOW, mint))).toBeUndefined();
+    expect(editedAccess(change(opened({ conditions: [] }), plank))).toEqual({
+      conditions: ['plank_needed'],
+    });
+  });
+
+  it('a line past its limit holds the Post and the save, and says where', () => {
+    const long = 'x'.repeat(ACCESS_LINE_MAX_CHARS + 1);
+    const line = { type: 'setScalar' as const, key: 'accessNote' as const, value: long };
+    const edit = change(opened({ conditions: ['plank_needed'] }), line);
+    expect(postRefusals(edit, NOW)).toEqual([
+      { reportId: 'rep-1', gaps: [], section: 'access', message: ACCESS_LINE_TOO_LONG },
+    ]);
+    expect(postRefusals({ ...edit, mode: { kind: 'create' } }, NOW)[0]?.section).toBe('access');
+    // It goes with a condition: with none picked it isn't sent, so it holds nothing.
+    expect(postRefusals(change(opened({ conditions: [] }), line), NOW)).toEqual([]);
+    expect(postRefusals(change(edit, { ...line, value: ` ${long.slice(1)} ` }), NOW)).toEqual([]);
   });
 });

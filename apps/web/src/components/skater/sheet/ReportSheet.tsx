@@ -101,6 +101,7 @@ import {
   refusalMessage,
   removeLake,
   savedState,
+  sectionsToOpen,
   setReportBody,
   stillRefused,
   withoutNoLake,
@@ -445,7 +446,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
       for (const r of post.reports) {
-        const gaps = gapsFor(found, r.id);
+        const gaps = sectionsToOpen(found, r.id);
         updateSheet((p) =>
           updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
         );
@@ -659,6 +660,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
                     editing={editing}
+                    accessKept={post.mode.kind === 'edit' && post.mode.access === undefined}
                     photoEnd={endFromPhotos(post, active, {
                       now: Date.now(),
                       dayOf: (ms) => dayKey(ms, dayZone),

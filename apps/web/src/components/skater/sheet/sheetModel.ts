@@ -79,6 +79,17 @@ export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): S
   return set;
 }
 
+/** The sections a refused *Post* opens on one Report: the marked ones, and one with something to put right. */
+export function sectionsToOpen(
+  refusals: readonly ReportRefusal[],
+  reportId: string,
+): Set<SheetSection> {
+  const set = gapsFor(refusals, reportId);
+  for (const r of refusals)
+    if (r.reportId === reportId && r.section !== undefined) set.add(r.section);
+  return set;
+}
+
 /**
  * What a refused *Post* said that still holds, as it stands now: each Report's refusal while it wants
  * one of the same things, in today's words, and nothing the *Post* never brought up. `standing` is
@@ -93,7 +104,7 @@ export function stillRefused(
       (was) =>
         was.reportId === now.reportId &&
         (was.gaps.length === 0
-          ? now.gaps.length === 0
+          ? now.gaps.length === 0 && was.section === now.section
           : was.gaps.some((term) => now.gaps.includes(term))),
     ),
   );
