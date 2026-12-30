@@ -67,6 +67,7 @@ import type {
   TicketView,
 } from '../inbox';
 import { planPostRestore } from '../moderation';
+import { photoOf } from './authorView';
 import { NEIGHBOR_RING_POINTS, simplifiedRing } from './bodyGeo';
 import { heldKindOn, type VerdictTargetType } from './contentVerdicts';
 import { type ImageFacts, imageFactsOf, imageListsOf } from './emailImages';
@@ -238,6 +239,7 @@ export function personRef(p: Doc<'profiles'> | null): PersonRefView | null {
     username: gone(p) ? '' : p.username,
     deleted: gone(p),
     isStaff: p.role === 'moderator' || p.role === 'admin',
+    ...photoOf(p),
   };
 }
 

@@ -72,7 +72,7 @@ export interface HistoryAction {
   targetType: AuditTarget;
   targetId: string;
   createdAt: number;
-  actor: { displayName: string; username: string } | null;
+  actor: { displayName: string; username: string; profileImageUrl?: string } | null;
   /** The reason the actor gave, or the machine's own words. */
   reason?: string;
   /** The row's stored facts (an unmerge's `done` and `left`), as the read serves them. */
@@ -207,6 +207,8 @@ export function attentionTabs(missing: readonly CompletenessField[]): ReadonlySe
 
 export interface Person {
   name: string;
+  /** Their photo. */
+  src?: string | undefined;
 }
 
 export interface BodyIdentity {
@@ -303,7 +305,9 @@ export function bodyIdentity(
       : {
           badge: ruling.verdict === 'none' ? 'No public access' : 'Accessible',
           ruled: `Ruled ${statusDate(ruling.decidedAt, timeZone)}`,
-          by: ruledBy ? { name: firstName(ruledBy.displayName) } : null,
+          by: ruledBy
+            ? { name: firstName(ruledBy.displayName), src: ruledBy.profileImageUrl }
+            : null,
         };
 
   const boostRow = latestOnBody(history, b._id, 'set_curated_boost');
@@ -546,6 +550,8 @@ export interface Removal {
   when: string;
   /** Who, by first name; `null` for the machine or an erased account. */
   who: string | null;
+  /** Their photo. */
+  whoSrc?: string | undefined;
   /**
    * The words it left with, as written: a removal's note whole when one was typed, else the row's
    * reason; `null` when there are none.
@@ -588,7 +594,7 @@ export type LeftRow = {
   note: string | null;
   /** `reason` is a person's own words, whole (a restore's undo), never the composed sentence. */
   reasonIsOwn?: boolean;
-  by: { displayName: string } | null;
+  by: { displayName: string; profileImageUrl?: string } | null;
 };
 
 /**
@@ -602,6 +608,7 @@ export function removalFromLeft(left: LeftRow, timeZone?: string): Removal {
     verb: left.action === 'remove' ? 'Removed' : 'Rejected',
     when: statusDate(left.at, timeZone),
     who: left.by === null ? null : firstName(left.by.displayName),
+    whoSrc: left.by?.profileImageUrl,
     // The moderator's own words, whole. A removal's row reason is a composed sentence ("Removed
     // from map (junk)") that may be shortened under the reason cap and repeats the listed reason
     // drawn beside it, so a removal shows only what was typed — nothing when nothing was — or its
@@ -637,6 +644,7 @@ export function removalOf(
     verb: row.action === 'reject_waterbody' ? 'Rejected' : 'Merged',
     when: statusDate(row.createdAt, timeZone),
     who: row.actor ? firstName(row.actor.displayName) : null,
+    whoSrc: row.actor?.profileImageUrl,
     reason: reason === '' ? null : reason,
   };
 }

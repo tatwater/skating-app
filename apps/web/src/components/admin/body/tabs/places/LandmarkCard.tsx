@@ -388,6 +388,7 @@ function AddedValue({ added }: { added: Loadable<Added | null> }) {
       ) : (
         <PersonLockup
           name={added.by.name}
+          src={added.by.src}
           handle={added.by.handle}
           {...(added.by.href !== undefined ? { href: added.by.href } : {})}
         />

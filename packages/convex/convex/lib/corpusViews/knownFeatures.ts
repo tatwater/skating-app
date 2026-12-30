@@ -52,7 +52,7 @@ import { passTaskOfRef } from '../corpusPass';
 import type { CorpusCan } from '../corpusRules';
 import { knownFeatureCan, latestDemoteOf } from '../corpusRules/knownFeatures';
 import type { CorpusPersonRef } from '../corpusTaskViews';
-import type { CorpusReader, ThumbRing } from './shared';
+import { type CorpusReader, corpusPersonOf, type ThumbRing } from './shared';
 
 /** Known features' tabs: *On the map* (the default) and *Demoted*. */
 export type KnownFeaturesTab = 'onMap' | 'demoted';
@@ -260,8 +260,7 @@ async function personOf(
   r: CorpusReader,
   id: Id<'profiles'> | undefined,
 ): Promise<CorpusPersonRef | null> {
-  const p = await r.profile(id);
-  return p ? { userId: p._id, displayName: p.displayName } : null;
+  return corpusPersonOf(await r.profile(id));
 }
 
 /** One request's own reads of what several rows share: each lake's name, bay, pin and first row once. */

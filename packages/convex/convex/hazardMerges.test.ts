@@ -211,6 +211,11 @@ describe('hazardMerges.listPage', () => {
       reason: 'Two soft spots side by side, not one',
     });
     expect((await page(mod.as, 'all')).rows).toHaveLength(2);
+    // Whoever unmerged it comes with their photo.
+    await t.run((ctx) => ctx.db.patch(mod.id, { profileImageUrl: 'https://img.test/sarah' }));
+    expect((await page(mod.as, 'unmerged')).rows[0]?.state).toMatchObject({
+      by: { profileImageUrl: 'https://img.test/sarah' },
+    });
   });
 
   test('another season’s merges, and a person’s merge, are not this season’s list', async () => {

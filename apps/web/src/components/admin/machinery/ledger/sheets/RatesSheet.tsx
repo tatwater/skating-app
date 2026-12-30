@@ -434,7 +434,11 @@ function TypedRow({
         <Track row={row} season={season} now={now} />
       </TableCell>
       <TableCell mono>{shown === null ? '—' : utcDayShort(shown.effectiveDay)}</TableCell>
-      <TableCell>{shown !== null && <PersonLockup name={shown.setBy.name} size="sm" />}</TableCell>
+      <TableCell>
+        {shown !== null && (
+          <PersonLockup name={shown.setBy.name} src={shown.setBy.profileImageUrl} size="sm" />
+        )}
+      </TableCell>
       <TableCell align="end">
         <Button
           size="xs"

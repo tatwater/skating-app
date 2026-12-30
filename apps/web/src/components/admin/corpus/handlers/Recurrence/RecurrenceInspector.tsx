@@ -143,7 +143,7 @@ function PinsTable({ item, timeZone }: { item: RecurrenceItem; timeZone?: string
             </TableCell>
             <TableCell>{r.reported}</TableCell>
             <TableCell className="min-w-0">
-              <PersonLockup name={r.by} size="sm" />
+              <PersonLockup name={r.by} src={r.bySrc} size="sm" />
             </TableCell>
             <TableCell mono align="end">
               {r.confirms}

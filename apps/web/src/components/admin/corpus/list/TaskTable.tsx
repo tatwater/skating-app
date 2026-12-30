@@ -475,7 +475,7 @@ const REFIT_COLUMNS: readonly TaskColumn[] = [
           )}
           {r.by !== null && (
             <span data-slot="corpus-row-by" className="flex">
-              <PersonLockup name={r.by} size="sm" />
+              <PersonLockup name={r.by} src={r.bySrc} size="sm" />
             </span>
           )}
         </div>

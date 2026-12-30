@@ -53,6 +53,7 @@ import type { BodyRefView } from './inbox';
 import type { ModerationAction } from './lib/audit';
 import { auditLinksOnBody, historyActorOf } from './lib/auditReads';
 import { requireCapability } from './lib/auth';
+import { photoOf } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, placesOf, townNamesOf, townRowsOf, townsWithStateOf } from './lib/bodyGeo';
 import { hasContoursFor } from './lib/bodyLibrary';
@@ -114,7 +115,7 @@ function personViewOf(p: Doc<'profiles'> | null): PersonView {
     userId: p._id,
     username: p.username,
     displayName: p.displayName,
-    ...(p.profileImageUrl !== undefined ? { profileImageUrl: p.profileImageUrl } : {}),
+    ...photoOf(p),
   };
 }
 
