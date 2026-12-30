@@ -1094,6 +1094,23 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
   });
 
+  it('after dark, a skate from that morning is one of the times to press', () => {
+    // Lit for the nine hours up to three hours ago.
+    const sunset = NOW - 3 * 3_600_000;
+    render(<Panel sunset={sunset} />);
+    const chips = screen
+      .getAllByRole('button')
+      .filter((b) => /^\d{1,2}:(00|30) [AP]M$/.test(b.textContent ?? ''));
+    expect(chips).toHaveLength(3);
+    fireEvent.click(chips[2] as HTMLElement);
+    const [end] = selectedValues((latest as SheetReport).sheet, 'endTime');
+    expect(end?.precision).toBe('half_hour');
+    // An hour or so before the middle of the light.
+    const hoursBeforeSunset = (sunset - (end?.ms ?? 0)) / 3_600_000;
+    expect(hoursBeforeSunset).toBeGreaterThanOrEqual(5.5);
+    expect(hoursBeforeSunset).toBeLessThan(6);
+  });
+
   it('offers the half hours before the end as start chips, and one sets the start', () => {
     coarsePointer();
     render(<Panel />);

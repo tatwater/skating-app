@@ -104,6 +104,68 @@ describe('endTimeRow', () => {
     expect(row.chips).toHaveLength(1 + END_TIME_LADDER_STEPS);
   });
 
+  it('in the evening, has the day’s own times too: last light, late morning, and one between', () => {
+    const evening = (month: number, day: number) => {
+      const openedAt = local(2026, month, day, 21, 5);
+      const sun = sunTimes(openedAt, LAT, LNG, TZ);
+      const row = endTimeRow({ openedAtMs: openedAt, nowMs: openedAt, timeZone: TZ, sun });
+      expect(row.overTheDay?.every((c) => c.precision === 'half_hour' && !c.pinned)).toBe(true);
+      return row.overTheDay?.map((c) => c.ms);
+    };
+    expect(evening(1, 10)).toEqual([
+      local(2026, 1, 10, 16, 30),
+      local(2026, 1, 10, 13, 30),
+      local(2026, 1, 10, 10, 30),
+    ]);
+    // Longer days, and the clocks an hour on: the morning is still a morning.
+    expect(evening(3, 20)).toEqual([
+      local(2026, 3, 20, 19, 0),
+      local(2026, 3, 20, 15, 0),
+      local(2026, 3, 20, 11, 30),
+    ]);
+  });
+
+  it('has none of those by day, before dawn, or on a day with no sun to go by', () => {
+    const at = (hour: number, minute = 0) => {
+      const openedAt = local(2026, 1, 10, hour, minute);
+      const sun = sunTimes(openedAt, LAT, LNG, TZ);
+      return endTimeRow({ openedAtMs: openedAt, nowMs: openedAt, timeZone: TZ, sun });
+    };
+    for (const row of [at(0, 30), at(5), at(12), at(16, 40)])
+      expect(row).not.toHaveProperty('overTheDay');
+    const night = local(2026, 1, 10, 21, 0);
+    expect(
+      endTimeRow({ openedAtMs: night, nowMs: night, timeZone: TZ, sun: null }),
+    ).not.toHaveProperty('overTheDay');
+  });
+
+  it('never offers one of them once the week has passed it, in any zone (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: Date.UTC(2025, 0, 1), max: Date.UTC(2029, 0, 1) }),
+        fc.constantFrom(TZ, 'America/Los_Angeles', 'Asia/Kolkata', 'Pacific/Auckland'),
+        fc.integer({ min: 0, max: FRESHNESS_WINDOW_MS }),
+        (openedAt, zone, later) => {
+          const lng =
+            { [TZ]: LNG, 'America/Los_Angeles': -120, 'Asia/Kolkata': 77, 'Pacific/Auckland': 174 }[
+              zone
+            ] ?? 0;
+          const sun = sunTimes(openedAt, LAT, lng, zone);
+          const now = openedAt + later;
+          const row = endTimeRow({ openedAtMs: openedAt, nowMs: now, timeZone: zone, sun });
+          const times = (row.overTheDay ?? []).map((c) => c.ms);
+          expect(times).toEqual([...new Set(times)].sort((a, b) => b - a));
+          for (const ms of times) {
+            expect(freshnessRefusal(ms, now)).toBeNull();
+            expect(ms).toBeLessThanOrEqual(openedAt);
+            expect(ms).toBeGreaterThan(sun?.sunriseMs ?? 0);
+            expect(zonedMinuteOfDay(ms, zone) % 30).toBe(0);
+          }
+        },
+      ),
+    );
+  });
+
   it('with no sun (no coordinate, polar day) it behaves as daylight but says so', () => {
     const openedAt = local(2026, 1, 10, 16, 12);
     const row = endTimeRow({ openedAtMs: openedAt, nowMs: openedAt, timeZone: TZ, sun: null });

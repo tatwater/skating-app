@@ -87,13 +87,13 @@ export function InstrumentPane({
   const mobile = useCoarsePointer();
   const ladder = useMemo(() => {
     if (gps) return [];
-    const chips = endTimeRow({
+    const row = endTimeRow({
       openedAtMs: sheet.openedAtMs,
       nowMs: now,
       timeZone,
       sun: body?.sunAt(sheet.openedAtMs) ?? null,
-    }).chips;
-    const offered = offeredEndChips(chips, mobile);
+    });
+    const offered = offeredEndChips(row, mobile);
     const onDay =
       dayMs === undefined
         ? offered
