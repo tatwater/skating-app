@@ -15,11 +15,11 @@ export function spotWords(coord: LatLng, body: SheetBody | null): string | null 
   if (near !== null) return `near ${near.name}`;
   if (body.frame === null) return null;
   const sector = sectorAt(body.frame, coord);
-  // A bearing from the middle of the lake, not a place at its end: a ridge a little north of center
-  // is *toward the north*, and calling it the north end would send someone to the wrong place.
+  // Which way it lies, not a place at its end: a ridge a little north of center is *toward the north*,
+  // and calling it the north end would send someone to the wrong place.
   return sector === 'middle'
     ? 'near the middle'
-    : `toward the ${describeWhere({ sector }).replace(/ end$/, '')}`;
+    : `toward the ${describeWhere({ sector }).replace(/ (end|side)$/, '')}`;
 }
 
 /**

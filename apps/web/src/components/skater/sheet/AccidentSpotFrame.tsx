@@ -130,6 +130,8 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
         ...(h.healing ? { healing: true } : {}),
       })),
       photos: [],
+      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.places ? { places: body.places } : {}),
     }),
     [body],
   );
@@ -167,6 +169,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
                 if (at !== null) onPlace(at);
               }}
               onMap={setGlMap}
+              aim
               label={`${name}: where someone went through`}
               className="absolute inset-0 cursor-crosshair"
             >

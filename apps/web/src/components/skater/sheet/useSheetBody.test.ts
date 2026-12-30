@@ -21,6 +21,16 @@ const POLY = {
   ],
 };
 
+const BAY_BOX = { minLat: 43.6, minLng: -72.2, maxLat: 43.7, maxLng: -72.1 };
+const NARROWS = {
+  id: 'lm1',
+  name: 'The narrows',
+  kind: 'cove',
+  point: { lat: 43.64, lng: -72.14 },
+  minZoom: 12,
+  prominence: 3,
+};
+
 function answerAll() {
   fakes.queries.set('waterBodies:get', {
     available: true,
@@ -34,7 +44,13 @@ function answerAll() {
   fakes.queries.set('waterBodies:timeZone', 'America/New_York');
   fakes.queries.set('waterBodies:townsOf', ['Enfield', 'Lebanon']);
   fakes.queries.set('subAreas:listForBody', [
-    { _id: 'north', name: 'Mascoma North' },
+    {
+      _id: 'north',
+      name: 'Mascoma North',
+      polygon: POLY,
+      bbox: BAY_BOX,
+      centroid: { lat: 43.66, lng: -72.15 },
+    },
     { _id: 'gone', name: 'Old bay', removed: true },
   ]);
   fakes.queries.set('accessPoints:accessForBody', {
@@ -44,7 +60,7 @@ function answerAll() {
     ],
     parking: [{ id: 'l1', coord: { lat: 43.6, lng: -72.2 } }],
   });
-  fakes.queries.set('landmarks:listForBody', [{ id: 'lm1', name: 'The narrows' }]);
+  fakes.queries.set('landmarks:listForBody', [NARROWS]);
   fakes.queries.set('hazards:listForBody', [
     {
       _id: 'h1',
@@ -96,8 +112,13 @@ describe('useSheetBody', () => {
     expect(body.polygon).toEqual(POLY);
     expect(body.frame).not.toBeNull();
     expect(body.silhouette?.origin).toEqual(body.frame?.origin);
-    expect(body.bays).toEqual([{ id: 'north', name: 'Mascoma North' }]);
-    expect(body.landmarks).toEqual([{ id: 'lm1', name: 'The narrows' }]);
+    expect(body.bays).toEqual([{ id: 'north', name: 'Mascoma North', bbox: BAY_BOX }]);
+    // Named on the map too, as points: the removed one isn't, and no outline comes with them.
+    expect(body.places?.bays.features.map((f) => [f.geometry.type, f.properties?.name])).toEqual([
+      ['Point', 'Mascoma North'],
+    ]);
+    expect(body.places?.landmarks.features.map((f) => f.properties?.name)).toEqual(['The narrows']);
+    expect(body.landmarks).toEqual([NARROWS]);
     expect(body.putIns.map((p) => p.name)).toEqual(['Town beach', 'Launch']);
     expect(body.parking).toEqual([
       { id: 'l1', coord: { lat: 43.6, lng: -72.2 }, name: 'Parking', kind: 'parking' },
@@ -120,6 +141,25 @@ describe('useSheetBody', () => {
     expect(renderHook(() => useBodyOutlines()).result.current.mascoma).toEqual(POLY);
     // And the lake's own zone, for a photo's zone-less capture time (D478).
     expect(lakeZones()).toEqual({ mascoma: 'America/New_York' });
+  });
+
+  it('a hazard going up, or the lake read again, isn’t a new outline to frame', () => {
+    answerAll();
+    const { result, rerender } = renderHook(() => useSheetBody('mascoma'));
+    const before = result.current;
+    fakes.queries.set('hazards:listForBody', []);
+    fakes.queries.set('waterBodies:get', structuredClone(fakes.queries.get('waterBodies:get')));
+    rerender();
+    expect(result.current?.hazards).toEqual([]);
+    expect(result.current?.silhouette).toBe(before?.silhouette);
+    expect(result.current?.polygon).toBe(before?.polygon);
+    const wider = structuredClone(fakes.queries.get('waterBodies:get')) as {
+      body: { polygon: { coordinates: number[][][] } };
+    };
+    for (const p of wider.body.polygon.coordinates[0] ?? []) p[1] = (p[1] as number) + 0.01;
+    fakes.queries.set('waterBodies:get', wider);
+    rerender();
+    expect(result.current?.silhouette).not.toBe(before?.silhouette);
   });
 
   it('asks only for the lake until the server knows it, and holds an empty one for an id it refuses', () => {

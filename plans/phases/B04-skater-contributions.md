@@ -432,6 +432,18 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **a hazard drawn in a report that is never posted** stays on the map,
   dated by the drawing. The sheet says so when it's thrown away (D519) and lists each with a take-back, and closing
   the tab says nothing. *Not yet planned.*
+- **2026-12-30 · owed from** the build of B03 §8.16 — nobody has used the new map tools in a signed-in app or on a
+  phone; tests cover them, over a real map with a mouse's and a finger's presses. *Planned:* the founder's next pass.
+- **2026-12-30 · found by** the same build — **the phone app** has none of the new editing: its shapes are placed and
+  taken back a point at a time, its maps name no bays and draw no ridge under a crossing. It does take the new lake
+  parts and shore bands, which are core's. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **sightings of a part of a lake stored before it** keep the old
+  wedge on the map, beside new ones cut from the lake's shape. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a crossing isn't tied to its ridge**. It stands on it on the map, and
+  taking the ridge down leaves it. Tying them needs a field on the hazard. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a posted hazard can't be redrawn**. The editor changes a drawing until
+  it's posted; after that its author can only take it back and mark it again. §3.1's *Move* could open the same
+  editor. *Not yet planned.*
 
 ---
 

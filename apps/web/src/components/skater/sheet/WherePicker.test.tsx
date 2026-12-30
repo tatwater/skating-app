@@ -114,10 +114,35 @@ describe('WherePicker landmarks (D202)', () => {
   });
 });
 
+describe('a part of the lake, by its chip', () => {
+  const HERE = { coord: { lat: 44.0, lng: -73.0 }, radiusMeters: 75 };
+
+  it('takes the place of a spot with no name of its own, as an arc of the ring does', () => {
+    render(<Harness initial={{ point: HERE, extent: 'patches' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toEqual({ sector: 'N', extent: 'patches' });
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toEqual({ extent: 'patches' });
+  });
+
+  it('takes the place of a spot that only happened to be near a landmark', () => {
+    const point = { ...HERE, name: 'Gull Ledge', landmarkId: 'id-Gull Ledge' };
+    render(<Harness initial={{ point }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'South end' }));
+    expect(whereNow()).toEqual({ sector: 'S' });
+  });
+
+  it('goes with a landmark, which is asked for by name too', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Apple Island' }));
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toMatchObject({ sector: 'N', point: { landmarkId: 'id-Apple Island' } });
+  });
+});
+
 describe('whereClickOnWater', () => {
   it('names a click near a landmark for it, and leaves a click in open water a bare point', () => {
     expect(whereClickOnWater({ sector: 'N' }, { lat: 44.6003, lng: -73.4 }, LANDMARKS)).toEqual({
-      sector: 'N',
       point: {
         coord: { lat: 44.6003, lng: -73.4 },
         radiusMeters: 75,
@@ -173,5 +198,47 @@ describe('a tap that took a landmark’s name', () => {
       name: 'Apple Island',
       landmarkId: 'id-Apple Island',
     });
+  });
+});
+
+describe('the parts of a lake', () => {
+  // Two arms to the north: no one north end, and its middle is dry land.
+  const horseshoe: [number, number][] = [
+    [-72.4, 44],
+    [-72.32, 44],
+    [-72.32, 44.08],
+    [-72.34, 44.08],
+    [-72.34, 44.02],
+    [-72.38, 44.02],
+    [-72.38, 44.08],
+    [-72.4, 44.08],
+    [-72.4, 44],
+  ];
+  const bent: SheetBody = {
+    ...body,
+    bays: [{ id: 'b1', name: 'Long Bay' }],
+    silhouette: {
+      rings: [horseshoe],
+      bbox: { minLat: 44, maxLat: 44.08, minLng: -72.4, maxLng: -72.32 },
+      origin: { lat: 44.01, lng: -72.36 },
+    },
+  };
+  const parts = (where?: Where) => {
+    const { unmount } = render(<WherePicker where={where} body={bent} onChange={() => {}} />);
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    unmount();
+    return names;
+  };
+
+  it('leaves out the ones this lake’s shape gives no one place to', () => {
+    const names = parts();
+    expect(names).toEqual(expect.arrayContaining(['South end', 'East side', 'Near shore']));
+    expect(names).not.toContain('North end');
+    expect(names).not.toContain('Middle');
+  });
+
+  it('keeps one that is already the answer, and offers them all inside a bay', () => {
+    expect(parts({ sector: 'N' })).toContain('North end');
+    expect(parts({ subAreaId: 'b1' })).toEqual(expect.arrayContaining(['North end', 'Middle']));
   });
 });

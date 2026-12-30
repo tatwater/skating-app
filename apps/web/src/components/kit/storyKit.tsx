@@ -191,6 +191,41 @@ export function fingerPath(
   }));
 }
 
+/** Two fingers, one on each element, drawn apart; `Input` sends one finger only in these tests. */
+export async function pinch(one: Element, two: Element) {
+  const targets = [one, two];
+  const from = targets.map((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  });
+  const side = (from[0]?.x ?? 0) <= (from[1]?.x ?? 0) ? -1 : 1;
+  const touches = (out: number, count = 2) =>
+    targets.slice(0, count).map((target, i) => {
+      const { x = 0, y = 0 } = from[i] ?? {};
+      const dir = i === 0 ? side : -side;
+      // Two fingers on one mark don't land on one point.
+      return new Touch({ identifier: i, target, clientX: x + dir * (8 + out), clientY: y });
+    });
+  const send = (type: string, target: Element, now: Touch[], changed = now) =>
+    target.dispatchEvent(
+      new TouchEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        touches: now,
+        targetTouches: now.filter((t) => t.target === target),
+        changedTouches: changed,
+      }),
+    );
+  send('touchstart', one, touches(0, 1));
+  send('touchstart', two, touches(0));
+  for (let i = 1; i <= 6; i++) {
+    send('touchmove', one, touches(i * 10));
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  send('touchend', two, touches(60, 1), touches(60).slice(1));
+  send('touchend', one, [], touches(60, 1));
+}
+
 /**
  * Resolves once every animation and transition running on `el` has finished (a canceled one
  * counts as done), so what's read next is the state's color, not a frame of the way there.

@@ -413,6 +413,9 @@ describe('a bay (1.10) and an inactive lake (1.13)', () => {
     // A link's bay is shaded only once it's known to be one: a gone one would dim all the others.
     renderLake({ sub: 'bay1' });
     expect(focus()).toEqual({ bodyId: 'mascoma' });
+    // The camera is told which bay, so it waits for it rather than going to the lake and then there.
+    const fit = { kind: 'body', bodyId: 'mascoma', subAreaId: 'bay1' };
+    expect(useSkaterMapStore.getState().specs.view?.fit).toEqual(fit);
   });
 
   it('tells a card opened from a bay which bay', () => {
@@ -441,6 +444,8 @@ describe('a bay (1.10) and an inactive lake (1.13)', () => {
   it('falls back to the lake when the bay isn’t a live one', () => {
     answer({ 'subAreas:listForBody': [{ ...NORTH, removed: true }] });
     renderLake({ sub: 'bay1' });
+    const { view } = useSkaterMapStore.getState().specs;
+    expect(view?.fit).toEqual({ kind: 'body', bodyId: 'mascoma' });
     expect(within(screen.getByRole('banner')).getByRole('heading', { level: 1 })).toHaveTextContent(
       'Mascoma Lake',
     );

@@ -1,5 +1,6 @@
-import type { Projection, Where } from '@skating/core';
+import type { LatLng, LngLat, Projection, Where } from '@skating/core';
 import { act, renderHook } from '@testing-library/react';
+import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentPin } from './instrumentFeatures';
@@ -27,6 +28,19 @@ function fakeMap(width = 600, height = 400): ProjectingMap {
 const projection: Projection = mapProjection(fakeMap());
 // The origin at the frame's middle: (300, 200) px.
 const ORIGIN = { lng: -72.7, lat: 43.8 };
+/** A square lake, 100 px each way of the middle. */
+const LAKE: { origin: LatLng; rings: LngLat[][] } = {
+  origin: ORIGIN,
+  rings: [
+    [
+      [-72.8, 43.7],
+      [-72.6, 43.7],
+      [-72.6, 43.9],
+      [-72.8, 43.9],
+      [-72.8, 43.7],
+    ],
+  ],
+};
 const coordAt = (x: number, y: number) => ({ lng: x / 1000 - 73, lat: 44 - y / 1000 });
 
 describe('mapProjection', () => {
@@ -73,7 +87,7 @@ describe('pickOnInstrument', () => {
   const onRefuse = vi.fn();
   const ctx = {
     projection,
-    origin: ORIGIN,
+    silhouette: LAKE,
     pins: [] as InstrumentPin[],
     landmarks: [],
     outline: null,
@@ -84,24 +98,62 @@ describe('pickOnInstrument', () => {
     expect(() => pickOnInstrument(null, ORIGIN, ctx)).not.toThrow();
   });
 
-  it('names a sector by bearing from outside the ring, and a second click takes it back', () => {
-    const ring = instrumentRing(projection, ORIGIN);
-    expect(ring).not.toBeNull();
-    const r = ring?.r ?? 0;
-    const below = coordAt(300, 200 + r + 10);
-    const first = where(undefined);
+  it('a press on the ring names a part of the lake, in place of a spot, and a second takes it back', () => {
+    const r = instrumentRing(projection, LAKE)?.r ?? 0;
+    const below = coordAt(300, 200 + r);
+    const first = where({ extent: 'patches', point: { coord: ORIGIN, radiusMeters: 75 } });
     pickOnInstrument(first.mode, below, ctx);
-    expect(first.onChange).toHaveBeenCalledWith({ sector: 'S' });
+    expect(first.onChange).toHaveBeenCalledWith({ extent: 'patches', sector: 'S' });
     const again = where({ sector: 'S', extent: 'patches' });
     pickOnInstrument(again.mode, below, ctx);
     expect(again.onChange).toHaveBeenCalledWith({ extent: 'patches' });
   });
 
-  it('places a point from inside the ring', () => {
+  it('a tap on the lake is the spot tapped at any zoom, never a side of it', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: 8, noNaN: true }),
+        fc.double({ min: 1, max: 199, noNaN: true }),
+        fc.double({ min: 1, max: 199, noNaN: true }),
+        (zoom, dx, dy) => {
+          // The same lake, this many times closer: its shore is soon far past the frame.
+          const near = 2 ** zoom;
+          const zoomed: Projection = {
+            ...projection,
+            toXY: ([lng, lat]) => [
+              300 + (lng - ORIGIN.lng) * 1000 * near,
+              200 - (lat - ORIGIN.lat) * 1000 * near,
+            ],
+          };
+          const { mode, onChange } = where({ sector: 'N' });
+          const coord = coordAt(200 + dx, 100 + dy);
+          pickOnInstrument(mode, coord, { ...ctx, projection: zoomed });
+          expect(onChange).toHaveBeenCalledWith({
+            point: { coord, radiusMeters: expect.any(Number) },
+          });
+        },
+      ),
+    );
+  });
+
+  it('refuses a tap well off the lake, unless it lands on a place the lake has a name for', () => {
+    const outline = { type: 'Polygon' as const, coordinates: LAKE.rings };
+    const off = coordAt(300, 330);
     const { mode, onChange } = where(undefined);
-    pickOnInstrument(mode, coordAt(310, 205), ctx);
-    const next = onChange.mock.calls[0]?.[0] as Where;
-    expect(next.point?.coord.lat).toBeCloseTo(44 - 0.205);
+    pickOnInstrument(mode, off, { ...ctx, outline });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onRefuse).toHaveBeenCalledWith('That’s off the lake. Pick a spot on the water.');
+    const beach = {
+      _id: 'b',
+      name: 'Town Beach',
+      kind: 'beach' as const,
+      point: off,
+      aliases: [],
+      prominence: 1,
+    };
+    pickOnInstrument(mode, off, { ...ctx, outline, landmarks: [beach] });
+    expect(onChange.mock.calls[0]?.[0]).toMatchObject({ point: { landmarkId: 'b' } });
+    onRefuse.mockClear();
   });
 
   it('places a point when the map has not loaded (no ring to read)', () => {
@@ -110,8 +162,9 @@ describe('pickOnInstrument', () => {
     expect(onChange.mock.calls[0]?.[0]).toHaveProperty('point');
   });
 
-  it('has no ring without an origin', () => {
+  it('has no ring without a lake to go round', () => {
     expect(instrumentRing(projection, null)).toBeNull();
+    expect(instrumentRing(projection, { ...LAKE, rings: [] })).toBeNull();
   });
 
   it('snaps a put-in click to a launch, else takes the shore', () => {

@@ -485,7 +485,8 @@ describe('reports.create', () => {
       const body = await t.run((ctx) => ctx.db.get(id as Id<'waterBodies'>));
       const frame = sectorFrame(POLYGON, body?.interiorPoint ?? undefined);
       if (!frame) throw new Error('the fixture has a frame');
-      const south = sectorWitness(frame, 'S');
+      const south = sectorWitness(frame, POLYGON, 'S');
+      if (!south) throw new Error('the south end has water');
       const reportId = await asUser.mutation(api.reports.create, {
         ...OBSERVED,
         waterBodyId: id,

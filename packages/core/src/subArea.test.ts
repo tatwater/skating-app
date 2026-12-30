@@ -12,6 +12,7 @@ import {
   smallestContainingSubArea,
   subAreaForPutIn,
   subAreaMembershipFields,
+  waterOutsideBay,
 } from './subArea';
 
 /** An axis-aligned rectangle as a GeoJSON Polygon, in the Champlain latitude band. */
@@ -154,6 +155,53 @@ describe('clipSubAreaToParent', () => {
         },
       ),
       { numRuns: 200 },
+    );
+  });
+});
+
+describe('waterOutsideBay', () => {
+  it('is the lake without the bay, whatever else is mapped', () => {
+    const rest = waterOutsideBay(PARENT, rect(-73.5, 44.6, -72.5, 45.0)) as Polygon;
+    expect(pointInPolygon({ lat: 44.3, lng: -73 }, rest)).toBe(true);
+    expect(pointInPolygon({ lat: 44.8, lng: -73 }, rest)).toBe(false);
+  });
+
+  it('cuts out every piece of a bay in pieces, and leaves an island land', () => {
+    const island = rect(-73.2, 44.2, -73.1, 44.3).coordinates[0] as number[][];
+    const lake: Polygon = { ...PARENT, coordinates: [...PARENT.coordinates, island] };
+    const pieces = [rect(-73.5, 44.0, -73.4, 44.1), rect(-72.6, 44.9, -72.5, 45.0)];
+    const rest = waterOutsideBay(lake, {
+      type: 'MultiPolygon',
+      coordinates: pieces.map((p) => p.coordinates),
+    }) as Polygon;
+    for (const [lat, lng] of [
+      [44.05, -73.45],
+      [44.95, -72.55],
+      [44.25, -73.15],
+    ] as const) {
+      expect(pointInPolygon({ lat, lng }, rest)).toBe(false);
+    }
+    expect(pointInPolygon({ lat: 44.5, lng: -73 }, rest)).toBe(true);
+  });
+
+  it('is nothing for a bay that is the whole lake, or an outline the clipper won’t take', () => {
+    expect(waterOutsideBay(PARENT, PARENT)).toBeNull();
+    expect(
+      waterOutsideBay(PARENT, { type: 'Polygon', coordinates: [[[Number.NaN, 1]]] } as Polygon),
+    ).toBeNull();
+  });
+
+  it('with the bay, adds back up to the lake', () => {
+    const at = (min: number, max: number) => fc.double({ min, max, noNaN: true });
+    fc.assert(
+      fc.property(at(-73.5, -73.01), at(-73, -72.5), at(44, 44.49), at(44.5, 45), (w, e, s, n) => {
+        const bay = rect(w, s, e, n);
+        const rest = waterOutsideBay(PARENT, bay);
+        const left = rest === null ? 0 : surfaceAreaSqM(rest);
+        const whole = surfaceAreaSqM(PARENT);
+        expect(Math.abs(left + surfaceAreaSqM(bay) - whole) / whole).toBeLessThan(1e-4);
+      }),
+      { numRuns: 50 },
     );
   });
 });

@@ -22,6 +22,7 @@ import {
   type Point,
   type RecentCount,
 } from '@/lib/lakeLabelLayout';
+import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
 
 export interface LatLngLike {
   lat: number;
@@ -376,6 +377,28 @@ export function withBayAngles(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCol
             ...f,
             properties: { ...f.properties, angle: angles.get(String(f.properties._id)) ?? 0 },
           }
+        : f,
+    ),
+  };
+}
+
+/**
+ * The bays to draw: those the viewport found, and the one whose page is open whether or not it did,
+ * marked `chosen` so its name is the one that shows.
+ */
+export function bayFeatures(
+  inView: readonly MappableSubArea[],
+  chosen: Omit<MappableSubArea, 'waterBodyId'> | null,
+  waterBodyId: string,
+): GeoJSON.FeatureCollection {
+  const others = inView.filter((bay) => bay._id !== chosen?._id);
+  const fc = subAreasToFeatureCollection(chosen ? [{ ...chosen, waterBodyId }, ...others] : others);
+  if (!chosen) return fc;
+  return {
+    ...fc,
+    features: fc.features.map((f) =>
+      f.properties?._id === chosen._id
+        ? { ...f, properties: { ...f.properties, chosen: true } }
         : f,
     ),
   };

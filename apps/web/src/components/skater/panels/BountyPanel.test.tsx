@@ -165,6 +165,24 @@ describe('BountyPanel', () => {
     expect(openOverLake(<BountyPanel bountyId="b1" />).at(-1)).toEqual(PANEL_LOADING_SPEC);
   });
 
+  it('for a bay: marks it, and leaves the map framed as it was opened over', () => {
+    seed();
+    panelFakes.state = { panelSource: 'water_body' };
+    const over = openOverLake(<BountyPanel bountyId="b1" />).at(-1);
+    expect(over?.focus).toEqual({ bodyId: 'w1', subAreaId: 's1' });
+    expect(over?.fit).toEqual({ kind: 'body', bodyId: 'w1' });
+    cleanup();
+    // Over nothing, from a link, there's no frame to keep: the bay's own.
+    useSkaterMapStore.setState({ specs: { view: null, flow: null } });
+    panelFakes.state = {};
+    renderPanel();
+    expect(useSkaterMapStore.getState().specs.view?.fit).toEqual({
+      kind: 'body',
+      bodyId: 'w1',
+      subAreaId: 's1',
+    });
+  });
+
   describe('for the whole lake, opened from a bay', () => {
     const from = (sub = 's1') => openOverLake(<BountyPanel bountyId="b1" />, 'w1', sub);
     beforeEach(() => {

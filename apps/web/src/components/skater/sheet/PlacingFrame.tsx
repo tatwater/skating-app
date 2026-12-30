@@ -10,8 +10,6 @@ import type * as maplibregl from 'maplibre-gl';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
-import { MapZoom } from '@/components/kit/map-controls';
-import { stepZoom } from '@/components/skater/map/MapOverlay';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
@@ -23,11 +21,12 @@ import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
+import { SheetChip } from './SheetChip';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
 import { type SheetBody, useSheetBody } from './useSheetBody';
-import { patchWhere } from './WherePicker';
+import { partsToOffer, patchPart, patchWhere, SECTOR_LABELS } from './WherePicker';
 
 /** What the map is asked for, and how to answer it. */
 const ASKS = {
@@ -115,6 +114,8 @@ function marksFor(
           ]
         : photos,
     ...(mode.kind === 'putIn' && coord !== undefined ? { point: coord } : {}),
+    ...(body?.places ? { places: body.places } : {}),
+    ...(body?.hazardShapes && mode.kind !== 'where' ? { hazardShapes: body.hazardShapes } : {}),
   };
 }
 
@@ -163,6 +164,8 @@ export function PlacingFrameView({
   spotFor,
 }: PlacingProps & { body: SheetBody | null }) {
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
+  const [partsOpen, setPartsOpen] = useState(false);
+  const partsId = useId();
   const [pending, setPending] = useState<Pending>(() => pendingOf(mode));
   const hintId = useId();
   const coarse = useCoarsePointer();
@@ -229,7 +232,7 @@ export function PlacingFrameView({
     (mode.kind === 'where'
       ? {
           question: mode.question ?? `Where is the ${mode.label.toLowerCase()}?`,
-          hint: 'Tap a spot on the lake, or a side on the ring.',
+          hint: 'Tap the spot on the lake, or pick a whole part of it below.',
         }
       : mode.kind === 'look'
         ? { question: mode.label, hint: 'Where it was reported.' }
@@ -273,7 +276,7 @@ export function PlacingFrameView({
                 forgetRefusedSpot();
                 pickOnInstrument(local, coord, {
                   ...(glMap !== null ? { projection: mapProjection(glMap) } : {}),
-                  origin: body.silhouette?.origin ?? null,
+                  silhouette: body.silhouette,
                   pins: input.pins,
                   landmarks: body.landmarks,
                   reach: coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
@@ -282,6 +285,7 @@ export function PlacingFrameView({
                 });
               }}
               onMap={setGlMap}
+              aim={!look}
               label={`${name}: ${asks.question}`}
               className="absolute inset-0"
             >
@@ -292,12 +296,6 @@ export function PlacingFrameView({
                 marks={input}
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
               />
-              <div className="absolute top-(--space-3) right-(--space-3) z-(--z-map-control)">
-                <MapZoom
-                  onZoomIn={() => glMap && stepZoom(glMap, 1)}
-                  onZoomOut={() => glMap && stepZoom(glMap, -1)}
-                />
-              </div>
             </InstrumentMap>
           ) : (
             <p className="m-0 p-(--space-4) text-assist text-fg3">Drawing the lake…</p>
@@ -328,6 +326,40 @@ export function PlacingFrameView({
                 </Button>
               ) : null}
             </div>
+            {mode.kind === 'where' ? (
+              <Button
+                size="sm"
+                data-attr="placing-parts"
+                aria-expanded={partsOpen}
+                aria-controls={partsId}
+                onClick={() => setPartsOpen((open) => !open)}
+              >
+                A part of the lake
+              </Button>
+            ) : null}
+            {mode.kind === 'where' && partsOpen ? (
+              <fieldset
+                id={partsId}
+                aria-label="Which part of the lake"
+                // It slides by itself rather than take the map from a short phone.
+                className="m-0 flex max-h-[min(8.5rem,30dvh)] min-w-0 basis-full flex-wrap gap-(--space-1_5) overflow-y-auto border-0 p-0"
+              >
+                {partsToOffer(body).map((sector) => (
+                  <SheetChip
+                    key={sector}
+                    compact
+                    label={SECTOR_LABELS[sector]}
+                    {...(pending.where?.sector === sector ? { tier: 'solid' as const } : {})}
+                    onClick={() =>
+                      setPending((p) => ({
+                        ...p,
+                        where: patchPart(p.where, p.where?.sector === sector ? undefined : sector),
+                      }))
+                    }
+                  />
+                ))}
+              </fieldset>
+            ) : null}
             <Button
               variant="primary"
               data-attr="placing-done"

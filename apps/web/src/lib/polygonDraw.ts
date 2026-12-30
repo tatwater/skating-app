@@ -5,52 +5,32 @@
  * `@mapbox/mapbox-gl-draw`, which needs a compat shim and drags Mapbox styling assumptions with it;
  * its MapLibre adapter peers on `maplibre-gl >= 4` and we're on 5.24.
  *
- * **Two callers, deliberately one module** (A05b Decision 2). A02 built this for the admin sub-area
- * editor and its doc comment said "admin-only", which stopped being true when A05b gave skaters
- * freeform hazard polygons — the primitive D51 always described as the opt-in/advanced one. A second
- * wrapper around the same engine would be two places for a draw bug to live; sharing it also means
- * Vite emits **one** ~218 kB chunk for both routes rather than one each, since both dynamic imports
- * name the same specifier.
+ * **The console's only.** The hazard form drew with it once (A05b Decision 2) and has an editor of its own
+ * now (`DrawingEditor`), which a thumb, a mouse and a keyboard all work.
  *
- * **Still loaded on demand, and never in the main bundle.** A skater who never draws a polygon never
- * fetches it. That was the founder call at kickoff: the chunk is a real cost on a phone on lake ice,
- * and it is paid only by the person who asked for the tool. It is web-only regardless of who asks —
- * terra-draw's adapters all target `maplibre-gl`, the DOM library, and mobile's map is a native
- * module, so there is no version of this that ships to a phone at all.
+ * **Loaded on demand, and never in the main bundle.** It is web-only: terra-draw's adapters all target
+ * `maplibre-gl`, the DOM library, and mobile's map is a native module.
  *
  * The paste-GeoJSON escape hatch stays **admin-only** and is not a nicety: it's the break-glass path
  * if this import ever fails, and the way an operator loads a shape traced somewhere else.
  */
 
 import type * as maplibregl from 'maplibre-gl';
-import type { TerraDraw, TerraDrawExtend, TerraDrawMouseEvent } from 'terra-draw';
+import type { TerraDraw, TerraDrawExtend } from 'terra-draw';
 import type { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter';
 
 /** The subset of terra-draw this app touches, so the dynamic import needs no `any` at call sites. */
 export interface PolygonDrawControl {
-  /**
-   * Arm polygon drawing. Each finished ring is handed to `onFinish`. `from` is the corners of a ring
-   * left open, to carry on after the last of them.
-   */
-  startDrawing: (from?: readonly GeoJSON.Position[]) => void;
-  /**
-   * Take back the last corner of a ring still open, and say so to `onCorners`. Nothing to take back,
-   * nothing happens.
-   */
-  undoCorner: () => void;
+  /** Arm polygon drawing. Each finished ring is handed to `onFinish`. */
+  startDrawing: () => void;
   /**
    * Switch to selection with the drawn ring already selected, so its vertices can be dragged, inserted
-   * at midpoints and deleted straight away. This is what D51 meant when it called freeform polygons the expensive primitive, and
-   * the reason this engine is worth its chunk to the skater who armed it.
+   * at midpoints and deleted straight away: what D51 called the expensive primitive.
    */
   startEditing: () => void;
   /** Disarm, leaving anything already drawn on screen. */
   stopDrawing: () => void;
-  /**
-   * Replace the tracked ring with this one. What makes a snapped shore band editable: A05b Decision 3
-   * says a band is an ordinary polygon draft the moment it's derived, and that is only true if the
-   * vertex editor can be handed one it didn't draw.
-   */
+  /** Replace the tracked ring with this one, one it didn't draw included. */
   setPolygon: (polygon: GeoJSON.Polygon | null) => void;
   /** Drop every drawn shape. */
   clear: () => void;
@@ -62,17 +42,10 @@ export interface PolygonDrawOptions {
   /** A ring was completed. Fires once per finished shape, not on every drag. */
   onFinish?: (polygon: GeoJSON.Polygon) => void;
   /**
-   * The tracked ring changed — a finish, or a vertex dragged in edit mode. `null` when the last
-   * shape was removed. Callers holding live draft state (the hazard form) read this; the sub-area
-   * editor, which saves an explicit snapshot, uses `onFinish` alone.
+   * The tracked ring changed — a finish, or a vertex dragged in edit mode. `null` when the last shape
+   * was removed.
    */
   onChange?: (polygon: GeoJSON.Polygon | null) => void;
-  /**
-   * The corners put down so far, each time one lands, while the ring is still open. A caller that
-   * takes these isn't told of an open ring by `onChange`, whose polygon then carries the pointer
-   * along as if it were a corner.
-   */
-  onCorners?: (corners: GeoJSON.Position[]) => void;
   /**
    * Disarm after the first finished ring (the default). A stray click must not start a second shape
    * the author hasn't noticed and would then save by accident.
@@ -85,9 +58,6 @@ export interface PolygonDrawOptions {
  * traced by clicks and then adjusted as an area came up with no corners to drag.
  */
 const engineSized = (at: GeoJSON.Position): GeoJSON.Position => at.map((n) => Number(n.toFixed(9)));
-
-/** A click this near a ring's first corner, or its last again, closes it: the engine's own default. */
-const CLOSES_WITHIN_PX = 40;
 
 /**
  * **The map goes when it likes.** A page that closes takes its map down before or after the tool that
@@ -199,8 +169,7 @@ function leavePinchesToMap(
  * be *finished* on this path at all. That is a courtesy, not the guarantee: `isValidHazardShape`
  * refuses one on the server too, where a client's manners are not evidence.
  *
- * This control never writes anything. The hazard form previews what it emits and the skater decides
- * whether to post; the sub-area editor previews it as its yellow draft layer, and the server clips
+ * This control never writes anything: the sub-area editor previews it as its yellow draft layer, and the server clips
  * whatever gets saved to the parent regardless (A02 Decision 10).
  */
 export async function createPolygonDraw(
@@ -239,38 +208,10 @@ export async function createPolygonDraw(
       if (ring !== null) options.onChange?.(ring);
     },
   });
-  // Every click passes through here on its way to the engine: that's when a corner lands, and how an
-  // open ring is put down again, the way it was drawn.
-  let press: ((event: TerraDrawMouseEvent) => void) | null = null;
-  const register = adapter.register.bind(adapter);
-  adapter.register = (callbacks) => {
-    press = callbacks.onClick;
-    register({
-      ...callbacks,
-      onClick: (event) => {
-        if (!options.onCorners || event.button !== 'left' || event.isContextMenu) {
-          callbacks.onClick(event);
-          return;
-        }
-        // The engine puts the corner where the pointer last was, not where the click is, and holds the
-        // pointer back from anywhere the sides would cross. So the pointer goes to the click first,
-        // and a click it couldn't follow puts nothing down.
-        callbacks.onMouseMove(event);
-        if (!pointerFollowed(event)) return;
-        callbacks.onClick(event);
-        const corners = openCorners();
-        if (corners !== null) options.onCorners(corners);
-      },
-    });
-  };
-
   const draw = new TerraDraw({
     adapter,
     modes: [
-      new TerraDrawPolygonMode({
-        validation: ValidateNotSelfIntersecting,
-        pointerDistance: CLOSES_WITHIN_PX,
-      }),
+      new TerraDrawPolygonMode({ validation: ValidateNotSelfIntersecting }),
       new TerraDrawSelectMode({
         // There is one ring to edit, so a press beside it doesn't let go of it: the corners the caller
         // says can be dragged would be gone, and the drag would move the map.
@@ -301,42 +242,6 @@ export async function createPolygonDraw(
     return null;
   };
 
-  const openFeature = () =>
-    draw
-      .getSnapshot()
-      .find((f) => f.geometry.type === 'Polygon' && f.properties.currentlyDrawing === true);
-  /** An open ring as the engine holds it: the corners, the pointer, the first corner again. */
-  const openRing = (): GeoJSON.Position[] =>
-    (openFeature()?.geometry as GeoJSON.Polygon | undefined)?.coordinates[0] ?? [];
-  /**
-   * The corners of the ring still being drawn; `null` when none is. Cut to the count the engine puts
-   * on the ring for this (terra-draw 1.13's "current coordinate count"). No count, no corners: never
-   * a guess at one.
-   */
-  const openCorners = (): GeoJSON.Position[] | null => {
-    const open = openFeature();
-    if (open === undefined) return null;
-    const down = open.properties.committedCoordinateCount;
-    return openRing().slice(0, typeof down === 'number' ? down : 0);
-  };
-  /** Is the ring's pointer where this click is, or will the click close the ring? */
-  const pointerFollowed = ({ lng, lat, containerX, containerY }: TerraDrawMouseEvent): boolean => {
-    const pointer = openRing().at(-2);
-    if (!pointer) return true;
-    // The engine rounds what it holds to nine places.
-    if (Math.abs((pointer[0] ?? 0) - lng) < 1e-8 && Math.abs((pointer[1] ?? 0) - lat) < 1e-8) {
-      return true;
-    }
-    const corners = openCorners() ?? [];
-    return (
-      corners.length >= 3 &&
-      [corners[0], corners.at(-1)].some(([x = 0, y = 0] = []) => {
-        const at = adapter.project(x, y);
-        return Math.hypot(at.x - containerX, at.y - containerY) < CLOSES_WITHIN_PX;
-      })
-    );
-  };
-
   draw.on('finish', (id) => {
     if (quiet) return;
     const feature = draw.getSnapshotFeature(id);
@@ -349,26 +254,10 @@ export async function createPolygonDraw(
   // Dragging a vertex emits `change`, never `finish` — so a control listening only for finish would
   // render the drag and then store the shape as it was before it.
   draw.on('change', (_ids, type) => {
-    if (options.onCorners && openFeature() !== undefined) return; // `onCorners` tells of this one
     if (type === 'create' || quiet) return; // covered by `finish`; a mid-draw ring isn't a draft yet
     options.onChange?.(currentPolygon());
   });
 
-  const startDrawing = (from: readonly GeoJSON.Position[] = []) => {
-    draw.setMode('polygon');
-    for (const [lng = 0, lat = 0] of from) {
-      press?.({
-        lng,
-        lat,
-        // Nowhere near the ring's first corner on screen, so a small ring isn't closed on the way.
-        containerX: Number.POSITIVE_INFINITY,
-        containerY: Number.POSITIVE_INFINITY,
-        button: 'left',
-        heldKeys: [],
-        isContextMenu: false,
-      });
-    }
-  };
   const startEditing = () => {
     draw.setMode('select');
     const ring = draw.getSnapshot().find((f) => f.geometry.type === 'Polygon');
@@ -396,14 +285,7 @@ export async function createPolygonDraw(
   };
 
   return whileEnabled(draw, {
-    startDrawing,
-    undoCorner: () => {
-      const corners = openCorners();
-      if (corners === null || corners.length === 0) return;
-      const left = corners.slice(0, -1);
-      startDrawing(left);
-      options.onCorners?.(left);
-    },
+    startDrawing: () => draw.setMode('polygon'),
     startEditing,
     stopDrawing: () => draw.setMode('static'),
     setPolygon,

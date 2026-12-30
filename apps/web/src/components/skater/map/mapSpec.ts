@@ -50,7 +50,12 @@ export type DockControls = Readonly<Record<DockControl, boolean>>;
  */
 export type MapFit =
   /** A body, resolved by `SkaterMap` from its own focus read (a deep link has no bbox to pass). */
-  | { kind: 'body'; bodyId: string }
+  | {
+      kind: 'body';
+      bodyId: string;
+      /** Frame this bay of it, once it's known to be one; the lake, if it turns out not to be. */
+      subAreaId?: string;
+    }
   | { kind: 'bounds'; key: string; bounds: [[number, number], [number, number]] }
   | { kind: 'point'; key: string; lng: number; lat: number; zoom?: number }
   /** The five-state framing. */
@@ -61,7 +66,7 @@ export function fitKey(fit: MapFit | null): string | null {
   if (fit === null) return null;
   switch (fit.kind) {
     case 'body':
-      return `body:${fit.bodyId}`;
+      return `body:${fit.bodyId}${fit.subAreaId === undefined ? '' : `:${fit.subAreaId}`}`;
     case 'region':
       return 'region';
     case 'bounds':
@@ -215,14 +220,28 @@ export function exploreMapSpec(): MapSpec {
   });
 }
 
+/** The bay a view is about, whether or not it's known yet to be one of its lake's. */
+export function askedBay({ focus, fit }: MapSpec): string | null {
+  return focus?.subAreaId ?? (fit?.kind === 'body' ? fit.subAreaId : undefined) ?? null;
+}
+
+/** A lake's frame, or one of its bays'. */
+export function bodyFit(bodyId: string, subAreaId?: string): MapFit {
+  return { kind: 'body', bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) };
+}
+
 /**
  * `/water/$id`: one lake, framed — depth, hazards, put-ins, places (board 1.2). The Weather tab adds
  * its sample points (`samples`, board 1.7).
+ *
+ * On a bay's page the bay is what's framed. `asked` is the bay the link names, stated before the bays
+ * are read: the camera waits for it rather than flying to the lake and then to the bay.
  */
 export function lakeMapSpec(
   bodyId: string,
   subAreaId?: string,
   samples: MapOverlay | null = null,
+  asked: string | undefined = subAreaId,
 ): MapSpec {
   return defineMapSpec({
     id: 'lake',
@@ -230,7 +249,7 @@ export function lakeMapSpec(
     layers: ALL_LAYERS,
     overlays: { samples },
     interactions: { requestLake: true },
-    fit: { kind: 'body', bodyId },
+    fit: bodyFit(bodyId, asked),
     dock: { zoom: true, layers: true, imagery: true, legend: true },
   });
 }
@@ -272,9 +291,8 @@ export function panelLoadingSpec(held: MapSpec | null, holdFit: boolean): MapSpe
 /**
  * `/report|hazard|bounty/$id`: an inset card over its lake's sidebar (rows 2). Same map as the lake,
  * and the fit has the lake's own key, so opening a card from the lake doesn't move the camera. A
- * card about a bay (a bay's bounty) passes `subAreaId`, which selects the bay and scrims the rest of
- * the lake exactly as the lake's `?sub=` does — still under the lake's fit key, so the camera fits
- * once per lake.
+ * card about a bay, or opened from one, passes `subAreaId`, which selects the bay, frames it and
+ * scrims the rest of the lake exactly as the lake's `?sub=` does, under the same key.
  */
 export function panelMapSpec(
   bodyId: string,
@@ -307,7 +325,7 @@ export function panelMapSpec(
       ...(hazardId !== undefined ? { hazardId } : {}),
     },
     layers: ALL_LAYERS,
-    fit: fit === undefined ? { kind: 'body', bodyId } : fit,
+    fit: fit === undefined ? bodyFit(bodyId, subAreaId) : fit,
     overlays: { track, photos },
     // Nothing to key without a line.
     trackKey: track === null ? null : trackKey,

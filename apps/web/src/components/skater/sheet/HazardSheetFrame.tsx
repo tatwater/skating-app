@@ -1,18 +1,25 @@
-import { isPassageMarker, type LatLng } from '@skating/core';
+import { crossedName, isPassageExpired, isPassageMarker, type LatLng } from '@skating/core';
+import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { Kbd } from '@/components/kit/kbd';
 import { MapModeBar } from '@/components/kit/map-controls';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
+import { CrossingOffer } from '../actions/CrossingOffer';
+import { DrawingEditor } from '../actions/DrawingEditor';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
+import { chooseType, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
+import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from './instrumentPick';
+import { mapProjection } from './instrumentProjection';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
 import { useSheetBody } from './useSheetBody';
@@ -30,8 +37,11 @@ export interface HazardSheetFrameProps {
   container?: HTMLElement | null;
   /** Left by Close, Esc, Back or Cancel — the draft kept unless Cancel threw it away. */
   onClose: () => void;
-  /** Filed or confirmed (`HazardFlow`'s `onDone`). Defaults to `onClose`. */
-  onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
+  /**
+   * Filed or confirmed (`HazardFlow`'s `onDone`). Defaults to `onClose`. `asking`: filed, and the sheet
+   * stays up to ask who got across it; `onClose` is what ends it then, or a second one filed.
+   */
+  onDone?: (result: HazardFlowResult, how: { open: boolean; asking?: boolean }) => void;
   /** Photos to start the hazard with (a report photo's *This is a hazard…*). */
   seedPhotos?: readonly File[];
   /** When it was seen (`HazardFlow`'s `seenAt`): the report's end time, when stacked on one. */
@@ -83,10 +93,16 @@ export function HazardSheetFrame({
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [mapState, setMapState] = useState<HazardFlowMapState | null>(null);
-  const instrument = useMemo(
-    () => ({ map: glMap, loaded: glMap !== null, onMapState: setMapState }),
-    [glMap],
-  );
+  const instrument = useMemo(() => ({ onMapState: setMapState }), []);
+
+  // A second tap right after the first isn't another point, and it isn't a zoom either: the map would
+  // jump from under the drawing.
+  const capturing = mapState?.capturing === true;
+  useEffect(() => {
+    if (glMap === null || !capturing) return;
+    glMap.doubleClickZoom.disable();
+    return () => glMap.doubleClickZoom.enable();
+  }, [glMap, capturing]);
 
   // Stacked, this sheet's map replaces the report's while it's open: two GL contexts, never three.
   useEffect(() => (stacked ? holdInstrument() : undefined), [stacked]);
@@ -109,9 +125,12 @@ export function HazardSheetFrame({
   const exitRef = useRef<() => void>(onClose);
   exitRef.current = mapState?.onLeave ?? onClose;
 
+  // From a bay's page, the map opens on that bay.
+  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
+      ...(frameOn !== undefined ? { frame: frameOn } : {}),
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       hazards: (body?.hazards ?? []).map((h) => ({
         id: h.id,
@@ -120,11 +139,50 @@ export function HazardSheetFrame({
         ...(h.healing ? { healing: true } : {}),
       })),
       photos: [],
+      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.places ? { places: body.places } : {}),
     }),
-    [body],
+    [body, frameOn],
   );
+  const coarse = useCoarsePointer();
   const onPick = (coord: LatLng) => {
-    if (mapState?.capturing) mapState.onCapture(coord);
+    if (!mapState?.capturing || glMap === null) return;
+    const { pxPerMeter } = mapProjection(glMap);
+    mapState.onCapture(coord, (coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX) / pxPerMeter);
+  };
+
+  // A ridge or a crack that has just gone up is asked about before this closes: did anyone cross it?
+  const [crossable, setCrossable] = useState<HazardFlowResult | null>(null);
+  const [round, setRound] = useState(0);
+  const onFlowDone = (result: HazardFlowResult, how: { open: boolean }) => {
+    const { type, seenAt = Date.now() } = result;
+    const ask =
+      how.open &&
+      result.outcome === 'filed' &&
+      type !== undefined &&
+      crossedName(type) !== null &&
+      !isPassageExpired('ridge_crossing', seenAt, Date.now());
+    if (ask) {
+      // Theirs already: carried on with, and nothing to close yet.
+      onDone?.(result, { open: false, asking: true });
+      setCrossable(result);
+    } else if (onDone) onDone(result, how);
+    else if (how.open) onClose();
+  };
+  const markCrossing = () => {
+    // Crossed when the ridge was seen, until they say otherwise: their answer about it carries over, and
+    // so does the start of a draft left long enough to go by that.
+    const { seenAt: ridgeSeenAt, seen } = crossable ?? {};
+    useHazardDraftStore.getState().setDraft({
+      ...chooseType(startDraft(waterBodyId, stacked), 'ridge_crossing'),
+      ...(seen !== undefined
+        ? { seen }
+        : ridgeSeenAt !== undefined
+          ? { startedAt: ridgeSeenAt }
+          : {}),
+    });
+    setCrossable(null);
+    setRound((n) => n + 1);
   };
   const name = body?.name ?? '';
 
@@ -163,6 +221,7 @@ export function HazardSheetFrame({
                 input={input}
                 onPick={onPick}
                 onMap={setGlMap}
+                aim={mapState?.capturing === true}
                 label={`${name}: where the hazard is`}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
@@ -171,8 +230,9 @@ export function HazardSheetFrame({
                   mode={null}
                   silhouette={null}
                   marks={input}
-                  draft={mapState?.draft?.data ?? null}
+                  draft={mapState?.draft ? footprintsOf(mapState.draft.data) : null}
                 />
+                {mapState?.drawing ? <DrawingEditor map={glMap} {...mapState.drawing} /> : null}
                 {mapState?.mode ? (
                   <MapModeBar
                     mode={mapState.mode.mode}
@@ -196,22 +256,32 @@ export function HazardSheetFrame({
             )
           }
         >
-          <HazardFlow
-            waterBodyId={waterBodyId}
-            {...(subAreaId !== undefined ? { subAreaId } : {})}
-            stacked={stacked}
-            instrument={instrument}
-            container={frame}
-            onClose={onClose}
-            {...(onDone !== undefined ? { onDone } : {})}
-            {...(seenAt !== undefined ? { seenAt } : {})}
-            {...(drawnInReport !== undefined ? { drawnInReport } : {})}
-            {...(onStillThere !== undefined ? { onStillThere } : {})}
-          />
+          {crossable?.type !== undefined ? (
+            <CrossingOffer type={crossable.type} onMark={markCrossing} onDone={onClose} />
+          ) : (
+            <HazardFlow
+              key={round}
+              waterBodyId={waterBodyId}
+              {...(subAreaId !== undefined ? { subAreaId } : {})}
+              stacked={stacked}
+              instrument={instrument}
+              container={frame}
+              onClose={onClose}
+              onDone={onFlowDone}
+              {...(seenAt !== undefined ? { seenAt } : {})}
+              {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+              {...(onStillThere !== undefined ? { onStillThere } : {})}
+            />
+          )}
         </HazardSheetChrome>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** The draft's shading alone: its points are the handles' to draw. */
+function footprintsOf(data: FeatureCollection): FeatureCollection {
+  return { ...data, features: data.features.filter((f) => f.geometry.type !== 'Point') };
 }
 
 /**

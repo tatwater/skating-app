@@ -15,7 +15,6 @@ const SQUARE: SilhouetteData = {
   ],
   bbox: { minLat: 44, minLng: -73, maxLat: 44.01, maxLng: -72.99 },
   origin: { lat: 44.005, lng: -72.995 },
-  middleRadiusM: 200,
 };
 
 describe('BodySilhouette (A10 §12.3)', () => {

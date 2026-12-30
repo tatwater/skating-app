@@ -47,6 +47,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   body: null as unknown,
   captured: vi.fn(),
+  doubleClickZoom: { enable: vi.fn(), disable: vi.fn() },
 }));
 
 vi.mock('@sentry/tanstackstart-react', async (original) => ({
@@ -105,6 +106,7 @@ vi.mock('./InstrumentMap', async () => {
           getCenter: () => ({ lng: 0, lat: 0 }),
           on: () => {},
           off: () => {},
+          doubleClickZoom: h.doubleClickZoom,
         });
       }, [onMap]);
       return (
@@ -177,7 +179,7 @@ beforeEach(() => {
   h.toast.mockReset();
   h.captured.mockReset();
   forgetAccountScoped();
-  h.body = { name: 'Mascoma Lake', polygon: POLY, putIns: [], parking: [], hazards: [] };
+  h.body = { name: 'Mascoma Lake', polygon: POLY, bays: [], putIns: [], parking: [], hazards: [] };
   useHazardDraftStore.setState({ bound: false, draft: null, photoFiles: [] });
 });
 
@@ -201,8 +203,7 @@ describe('HazardSheetFrame', () => {
     onExitMode: () => void;
     onLeave: () => void;
   };
-  const instrumentOf = () =>
-    h.flow?.instrument as { onMapState: (s: MapState | null) => void; loaded: boolean };
+  const instrumentOf = () => h.flow?.instrument as { onMapState: (s: MapState | null) => void };
 
   it('stands as a sheet: the lake on the left, J’s flow on the right, its map state drawn', async () => {
     const onClose = vi.fn();
@@ -212,8 +213,6 @@ describe('HazardSheetFrame', () => {
     expect(within(dialog).getByText('hazard questions')).toBeInTheDocument();
     expect(dialog).toHaveClass(...SHEET_FRAME.split(' '));
     expect(h.flow).toMatchObject({ waterBodyId: 'mascoma', stacked: false, onClose });
-    await waitFor(() => expect(instrumentOf().loaded).toBe(true));
-
     const onCapture = vi.fn();
     const onExitMode = vi.fn();
     const onLeave = vi.fn();
@@ -226,6 +225,7 @@ describe('HazardSheetFrame', () => {
             type: 'FeatureCollection',
             features: [
               { type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties: {} },
+              { type: 'Feature', geometry: POLY, properties: {} },
             ],
           },
         },
@@ -236,9 +236,13 @@ describe('HazardSheetFrame', () => {
       }),
     );
     expect(screen.getByText('Placing a spot')).toBeInTheDocument();
-    expect(document.querySelector('[data-slot="instrument-draft"] circle')).not.toBeNull();
+    // The shading, and none of the points: those are the drawing's own handles.
+    expect(document.querySelector('[data-slot="instrument-draft"] path')).not.toBeNull();
+    expect(document.querySelector('[data-slot="instrument-draft"] circle')).toBeNull();
+    // Two quick taps are two points while it listens, and never a zoom.
+    expect(h.doubleClickZoom.disable).toHaveBeenCalledOnce();
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));
-    expect(onCapture).toHaveBeenCalledWith({ lat: 43.65, lng: -72.15 });
+    expect(onCapture).toHaveBeenCalledWith({ lat: 43.65, lng: -72.15 }, expect.any(Number));
 
     // The mode bar's button is the drawing's way out.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
@@ -294,6 +298,86 @@ describe('HazardSheetFrame', () => {
     act(() => h.pick?.({ lat: 1, lng: 1 }));
     fireEvent.click(screen.getByRole('button', { name: /Close/ }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  describe('a ridge or a crack that has just gone up', () => {
+    const filed = (type: string, how = { open: true }, when: object = {}) =>
+      act(() =>
+        (h.flow as { onDone: (r: unknown, how: unknown) => void }).onDone(
+          { outcome: 'filed', hazardId: 'h1', type, ...when },
+          how,
+        ),
+      );
+    const question = () => screen.queryByRole('heading', { name: 'Did you get across it?' });
+
+    it('is asked about, and the crossing starts on the same map', async () => {
+      const [onClose, onDone] = [vi.fn(), vi.fn()];
+      render(<HazardSheetFrame waterBodyId="mascoma" onClose={onClose} onDone={onDone} />);
+      await screen.findByRole('dialog');
+      filed('wet_crack');
+      expect(onDone).toHaveBeenLastCalledWith(expect.objectContaining({ hazardId: 'h1' }), {
+        open: false,
+        asking: true,
+      });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(question()).toHaveFocus();
+      expect(screen.getByText(/^Your crack is posted\./)).toBeInTheDocument();
+      // Never a word that it can be crossed now.
+      expect(screen.getByText(/never says anyone\s+still can\.$/)).toBeInTheDocument();
+      expect(screen.queryByText('hazard questions')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Mark where someone crossed' }));
+      expect(screen.getByText('hazard questions')).toBeInTheDocument();
+      expect(useHazardDraftStore.getState().draft).toMatchObject({
+        waterBodyId: 'mascoma',
+        hazardType: 'ridge_crossing',
+        drawKind: 'spot',
+        placing: true,
+      });
+      // The crossing itself is the end of it.
+      filed('ridge_crossing');
+      expect(question()).toBeNull();
+      expect(onDone).toHaveBeenLastCalledWith(expect.anything(), { open: true });
+    });
+
+    it('is asked of nobody who has left, of nothing nobody crosses, and of no old one', async () => {
+      const onClose = vi.fn();
+      render(<HazardSheetFrame waterBodyId="mascoma" onClose={onClose} />);
+      await screen.findByRole('dialog');
+      filed('pressure_ridge', { open: false });
+      expect(question()).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      filed('thin_ice');
+      expect(question()).toBeNull();
+      expect(onClose).toHaveBeenCalledOnce();
+      // A crossing from then would be off the map already.
+      filed('pressure_ridge', { open: true }, { seenAt: Date.now() - 4 * 86_400_000 });
+      expect(question()).toBeNull();
+      expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it('carries when the ridge was seen to the crossing, as they said it or as it went', async () => {
+      const mark = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Mark where someone crossed' }));
+      const draft = () => useHazardDraftStore.getState().draft;
+      render(<HazardSheetFrame waterBodyId="mascoma" onClose={vi.fn()} />);
+      await screen.findByRole('dialog');
+      const at = Date.now() - 86_400_000;
+      // Their own answer, still theirs to change.
+      filed('pressure_ridge', { open: true }, { seenAt: at, seen: { at, exact: true } });
+      mark();
+      expect(draft()?.seen).toEqual({ at, exact: true });
+      expect(draft()?.startedAt).toBeGreaterThan(at);
+      // A draft left since yesterday went up as seen then, and so does the crossing.
+      filed('pressure_ridge', { open: true }, { seenAt: at });
+      mark();
+      expect(draft()).toMatchObject({ startedAt: at });
+      expect(draft()).not.toHaveProperty('seen');
+      // One seen as it was posted says nothing of when, and nor does this.
+      filed('pressure_ridge');
+      mark();
+      expect(draft()?.startedAt).toBeGreaterThan(at);
+      expect(draft()).not.toHaveProperty('seen');
+    });
   });
 
   it('waits for the lake before it draws a map', async () => {
@@ -379,7 +463,7 @@ describe('StackedHazard (5.10.1)', () => {
     );
     await screen.findByRole('dialog');
     const done = h.flow?.onDone as (
-      r: { outcome: string; hazardId: string },
+      r: { outcome: string; hazardId: string; type?: string },
       how: { open: boolean },
     ) => void;
     act(() => done({ outcome: 'confirmed', hazardId: 'old' }, { open: true }));
@@ -393,12 +477,20 @@ describe('StackedHazard (5.10.1)', () => {
     expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual(['h1']);
     expect(onFiled).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
+    // Filed, and the sheet stays to ask who got across it: what a filing takes with it (a photo's own
+    // tile, which is what opened this) goes only when the sheet does.
+    act(() => done({ outcome: 'filed', hazardId: 'h1', type: 'pressure_ridge' }, { open: true }));
+    expect(onFiled).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'No, I’m done' }));
+    expect(onFiled).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(3);
     // A Post that lands after the skater left still rides on the report, but closes nothing: the
     // opener may have shown another hazard sheet since.
     act(() => done({ outcome: 'filed', hazardId: 'h2' }, { open: false }));
     render(<SheetProbe onSheet={(p) => (sheet = p)} />);
     expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual(['h1', 'h2']);
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
 

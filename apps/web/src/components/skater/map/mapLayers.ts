@@ -60,6 +60,8 @@ export const EMPTY_FEATURES: GeoJSON.FeatureCollection = {
 export const SOURCES = {
   water: 'water',
   subAreas: 'sub-areas',
+  /** The open bay's lake, less the bay. */
+  bayScrim: 'bay-scrim',
   landmarks: LANDMARK_SOURCE_ID,
   approach: APPROACH_SOURCE_ID,
   hazards: 'hazards',
@@ -152,6 +154,7 @@ export function skaterSources(contourArchiveUrl: string): Record<string, SourceS
   return {
     [SOURCES.water]: geojson(OSM_ATTRIBUTION),
     ...(contourArchiveUrl ? { [CONTOUR_SOURCE_ID]: contourSourceSpec(contourArchiveUrl) } : {}),
+    [SOURCES.bayScrim]: geojson(),
     [SOURCES.subAreas]: geojson(),
     [SOURCES.landmarks]: geojson(),
     [SOURCES.approach]: geojson(),
@@ -194,6 +197,117 @@ export function contourLinesLayer(
       'line-opacity-transition': { duration: CONTOUR_FADE_MS, delay: 0 },
     },
   };
+}
+
+/**
+ * **The names on a lake**, as every map of one writes them: the region map here, and the maps a report
+ * and a hazard are placed on (`InstrumentMapCanvas`), where the same names are what tell one bay from
+ * the next. Landmarks under the bay names, so a bay wins a crowded spot (D202).
+ */
+export function placeNameLayers(
+  palette: MapPalette,
+  {
+    landmarks,
+    bays,
+  }: { landmarks: { id: string; source: string }; bays: { id: string; source: string } },
+): LayerSpecification[] {
+  return [
+    {
+      id: landmarks.id,
+      type: 'symbol',
+      source: landmarks.source,
+      filter: ['<=', ['get', 'minZoom'], ['zoom']],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-size': 11,
+        'text-font': [MAP_FONTS.regular],
+        'text-max-width': 8,
+        'symbol-sort-key': ['get', 'sortKey'],
+        'text-allow-overlap': false,
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': palette.places.landmark,
+        'text-halo-color': palette.places.halo,
+        'text-halo-width': 1.4,
+      },
+    },
+    // Bay names in caps, spaced and turned along their bay (mock `mascomaOverlay`'s bay names).
+    {
+      id: bays.id,
+      type: 'symbol',
+      source: bays.source,
+      filter: ['==', ['get', 'label'], true],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-size': 11,
+        'text-font': [MAP_FONTS.medium],
+        'text-transform': 'uppercase',
+        'text-letter-spacing': 0.27,
+        // Saira's capitals run about 3% wider than Noto's, which these were spaced for, so at the
+        // default 10 ems a name Noto set on one line (MALLETTS BAY) wrapped. Half an em more keeps
+        // every name on the line it had.
+        'text-max-width': 10.5,
+        'text-rotate': ['coalesce', ['get', 'angle'], 0],
+        'text-rotation-alignment': 'viewport',
+        'text-allow-overlap': false,
+        'text-optional': true,
+        // The bay whose page this is keeps its name where two won't fit.
+        'symbol-sort-key': ['case', ['==', ['get', 'chosen'], true], 0, 1],
+      },
+      paint: {
+        'text-color': [
+          'case',
+          ['==', ['get', 'chosen'], true],
+          palette.selected,
+          palette.places.label,
+        ],
+        'text-halo-color': palette.places.halo,
+        'text-halo-width': 1.5,
+      },
+    },
+  ];
+}
+
+/**
+ * **Hazard footprints**, as every map of a lake draws them: approximate by design, dashed while
+ * provisional (D54), fading with age but floored, since a stale hazard never reads as an all-clear (D3).
+ */
+export function hazardLayers(
+  palette: MapPalette,
+  source: string,
+  prefix = '',
+): LayerSpecification[] {
+  const hazardColor = hazardColorExpression(palette.hazard) as never;
+  return [
+    {
+      id: `${prefix}${HAZARD_FILL_LAYER}`,
+      type: 'fill',
+      source,
+      paint: {
+        'fill-color': hazardColor,
+        'fill-opacity': hazardFillOpacityExpression() as never,
+      },
+    },
+    {
+      id: `${prefix}hazard-outline-provisional`,
+      type: 'line',
+      source,
+      filter: PROVISIONAL_HAZARD_FILTER as never,
+      paint: {
+        'line-color': hazardColor,
+        'line-width': 1.4,
+        'line-dasharray': [...PROVISIONAL_DASH_ARRAY],
+      },
+    },
+    {
+      id: `${prefix}hazard-outline-confirmed`,
+      type: 'line',
+      source,
+      filter: CONFIRMED_HAZARD_FILTER as never,
+      paint: { 'line-color': hazardColor, 'line-width': 1.4 },
+    },
+  ];
 }
 
 /**
@@ -279,12 +393,11 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       paint: { 'line-color': palette.selected, 'line-width': 1.6 },
     },
     // A framed bay (board 1.10): the rest of its lake recedes under the scrim, the bay's own edge is
-    // drawn solid. The bays partition their lake, so "every other bay of this lake" is "the rest".
+    // drawn solid.
     {
       id: SUB_AREA_SCRIM_LAYER,
       type: 'fill',
-      source: SOURCES.subAreas,
-      filter: MATCH_NONE as never,
+      source: SOURCES.bayScrim,
       paint: { 'fill-color': palette.scrim, 'fill-opacity': 0.75 },
     },
     {
@@ -306,54 +419,10 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       filter: MATCH_NONE as never,
       paint: { 'line-color': palette.selected, 'line-width': 2 },
     },
-    // Landmarks under the bay names, so a bay wins a crowded spot (D202).
-    {
-      id: 'landmark-label',
-      type: 'symbol',
-      source: SOURCES.landmarks,
-      filter: ['<=', ['get', 'minZoom'], ['zoom']],
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-size': 11,
-        'text-font': [MAP_FONTS.regular],
-        'text-max-width': 8,
-        'symbol-sort-key': ['get', 'sortKey'],
-        'text-allow-overlap': false,
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': palette.places.landmark,
-        'text-halo-color': palette.places.halo,
-        'text-halo-width': 1.4,
-      },
-    },
-    // Bay names in caps, spaced and turned along their bay (mock `mascomaOverlay`'s bay names).
-    {
-      id: 'sub-area-label',
-      type: 'symbol',
-      source: SOURCES.subAreas,
-      filter: ['==', ['get', 'label'], true],
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-size': 11,
-        'text-font': [MAP_FONTS.medium],
-        'text-transform': 'uppercase',
-        'text-letter-spacing': 0.27,
-        // Saira's capitals run about 3% wider than Noto's, which these were spaced for, so at the
-        // default 10 ems a name Noto set on one line (MALLETTS BAY) wrapped. Half an em more keeps
-        // every name on the line it had.
-        'text-max-width': 10.5,
-        'text-rotate': ['coalesce', ['get', 'angle'], 0],
-        'text-rotation-alignment': 'viewport',
-        'text-allow-overlap': false,
-        'text-optional': true,
-      },
-      paint: {
-        'text-color': palette.places.label,
-        'text-halo-color': palette.places.halo,
-        'text-halo-width': 1.5,
-      },
-    },
+    ...placeNameLayers(palette, {
+      landmarks: { id: 'landmark-label', source: SOURCES.landmarks },
+      bays: { id: 'sub-area-label', source: SOURCES.subAreas },
+    }),
     {
       id: APPROACH_LAYER_ID,
       type: 'line',
@@ -404,35 +473,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
         'line-dasharray': [4, 2],
       },
     },
-    // Hazard footprints: approximate by design, dashed while provisional (D54), fading with age but
-    // floored — a stale hazard never reads as an all-clear (D3).
-    {
-      id: HAZARD_FILL_LAYER,
-      type: 'fill',
-      source: SOURCES.hazards,
-      paint: {
-        'fill-color': hazardColor,
-        'fill-opacity': hazardFillOpacityExpression() as never,
-      },
-    },
-    {
-      id: 'hazard-outline-provisional',
-      type: 'line',
-      source: SOURCES.hazards,
-      filter: PROVISIONAL_HAZARD_FILTER as never,
-      paint: {
-        'line-color': hazardColor,
-        'line-width': 1.4,
-        'line-dasharray': [...PROVISIONAL_DASH_ARRAY],
-      },
-    },
-    {
-      id: 'hazard-outline-confirmed',
-      type: 'line',
-      source: SOURCES.hazards,
-      filter: CONFIRMED_HAZARD_FILTER as never,
-      paint: { 'line-color': hazardColor, 'line-width': 1.4 },
-    },
+    ...hazardLayers(palette, SOURCES.hazards),
     // A report's placed photos, numbered as the card numbers them (`properties.n`): the pin wide
     // enough to carry its digit, the digit in the ground color over the track's.
     {
