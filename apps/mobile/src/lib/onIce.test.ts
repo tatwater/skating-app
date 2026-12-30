@@ -302,21 +302,35 @@ describe('dismissBanner', () => {
 });
 
 describe('resolveOnIceBody', () => {
+  const nothing = { cachedHere: null, lastNearby: null, cachedNearest: null };
+
   it('prefers the server answer once it arrives', () => {
     // Server says lake A even though the cache has B — the server covers lakes never opened here.
-    expect(resolveOnIceBody('A', 'B')).toBe('A');
+    expect(resolveOnIceBody('A', { ...nothing, cachedHere: 'B' })).toBe('A');
   });
 
   it('trusts the server saying "not on any lake"', () => {
-    expect(resolveOnIceBody(null, 'B')).toBeNull();
+    expect(resolveOnIceBody(null, { ...nothing, cachedNearest: 'B' })).toBeNull();
   });
 
   it('falls back to the cache while the server has not answered (loading / offline)', () => {
-    expect(resolveOnIceBody(undefined, 'B')).toBe('B');
+    expect(resolveOnIceBody(undefined, { ...nothing, cachedNearest: 'B' })).toBe('B');
+  });
+
+  it('keeps the lake last named near here while it is asked again', () => {
+    expect(resolveOnIceBody(undefined, { ...nothing, lastNearby: 'A' })).toBe('A');
+    // Never traded for a neighbor this phone happens to have opened, whose hazards aren't these.
+    expect(resolveOnIceBody(undefined, { ...nothing, lastNearby: 'A', cachedNearest: 'B' })).toBe(
+      'A',
+    );
+    // A cached lake this very spot is on is surer than the last answer, and an answer beats them all.
+    const onB = { cachedHere: 'B', lastNearby: 'A', cachedNearest: 'B' };
+    expect(resolveOnIceBody(undefined, onB)).toBe('B');
+    expect(resolveOnIceBody(null, onB)).toBeNull();
   });
 
   it('resolves to nothing when neither source has a lake', () => {
-    expect(resolveOnIceBody(undefined, null)).toBeNull();
+    expect(resolveOnIceBody(undefined, nothing)).toBeNull();
   });
 });
 

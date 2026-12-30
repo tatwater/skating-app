@@ -60,6 +60,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
+import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import {
   heldOff,
   hiddenPutInPlacement,
@@ -568,6 +569,15 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
       out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE });
       continue;
     }
+    // The times against each other: both are under *When*, so that is where it goes.
+    // A report already posted with the two at one minute can still be edited, as the validator lets it.
+    const asPosted = post.mode.kind === 'edit' && input.skateStartTime === input.skateEndTime;
+    const trouble = asPosted ? null : skateWindowTrouble(input.skateStartTime, input.skateEndTime);
+    if (trouble !== null) {
+      const message = SKATE_WINDOW_WORDS[trouble];
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message });
+      continue;
+    }
     const held = post.mode.kind === 'edit' ? post.mode.held : undefined;
     const validation = validateReportInput(input, { now, ...(held ? { held } : {}) });
     if (!validation.ok) {
@@ -575,6 +585,11 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         reportId: r.id,
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
+        ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
+          ? { section: 'thickness' as const }
+          : validation.errors.some((e) => e.field === 'sightings')
+            ? { section: 'observedFrom' as const }
+            : {}),
         message: reportErrorWords(validation.errors),
       });
       continue;

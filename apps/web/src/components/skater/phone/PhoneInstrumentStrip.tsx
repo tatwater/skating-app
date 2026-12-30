@@ -86,11 +86,12 @@ export function PhoneInstrumentStrip({
           >
             {whenLine(report, timeZone, now)}
           </span>
-          {/* Under the when line, from its left edge: the import's own end alignment is the map's. */}
+          {/* Under the when line, from its left edge: the import's own end alignment is the map's. Its
+              link's text is set in from its box, so the box goes out by that; *Remove track* has a border. */}
           <AddTrack
             report={report}
             timeZone={timeZone}
-            className="-ml-(--space-2) flex flex-wrap gap-(--space-2) [&>fieldset]:items-start"
+            className="-ml-(--space-2) has-[[data-attr=remove-track]]:ml-0 flex flex-wrap gap-(--space-2) [&>fieldset]:items-start"
           />
         </div>
       </div>
@@ -117,11 +118,17 @@ export function whenLine(report: SheetReport, timeZone: string, now: number): st
   const clock = (ms: number) =>
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
   const bare = (ms: number) => clock(ms).replace(/\s?[AP]M$/, '');
-  const span =
-    start !== undefined && start < end
-      ? `${samePeriod(start, end, timeZone) ? bare(start) : clock(start)}–${clock(end)}`
-      : clock(end);
-  return `${dayLabel(end, now)} · ${span}`;
+  // A start on another day than the end's says which: *8:00–9:00 AM* is an hour, and nothing else.
+  const day = (ms: number) =>
+    new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(ms);
+  const from = (ms: number) =>
+    day(ms) !== day(end)
+      ? `${day(ms)} ${clock(ms)}`
+      : samePeriod(ms, end, timeZone)
+        ? bare(ms)
+        : clock(ms);
+  const span = start !== undefined && start < end ? `${from(start)}–${clock(end)}` : clock(end);
+  return `${dayLabel(end, now, timeZone)} · ${span}`;
 }
 
 /** Whether two instants share AM or PM in the zone (the start drops its period when they do). */

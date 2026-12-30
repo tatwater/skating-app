@@ -7,7 +7,6 @@ import {
   draftPlacementCount,
   draftToShape,
   HAZARD_BUFFER_STEPS_M,
-  HAZARD_DEFAULT_BUFFER_M,
   HAZARD_MAX_VERTICES,
   HAZARD_OFF_WATER_WORDS,
   type HazardAuthorableKind,
@@ -25,6 +24,7 @@ import {
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  shoreBandDraft,
   shorePointNear,
   spotOnWater,
   stepSize,
@@ -259,7 +259,7 @@ export function chooseDrawKind(draft: HazardDraft, kind: HazardDrawKind): Hazard
       ...draft,
       drawKind: 'shore',
       shore: emptyShore(),
-      shape: { geometryKind: 'polygon', vertices: [], bufferMeters: HAZARD_DEFAULT_BUFFER_M[type] },
+      shape: shoreBandDraft([]),
       ringOpen: false,
       placing: true,
     });
@@ -304,9 +304,7 @@ function closeRing(draft: HazardDraft): HazardDraft {
  */
 export function deriveShore(draft: HazardDraft, polygon: BodyPolygon | null): HazardDraft {
   const shore = draft.shore;
-  const type = draft.hazardType;
-  if (shore === null || type === null || shore.taps.length < 2) return draft;
-  const buffer = HAZARD_DEFAULT_BUFFER_M[type];
+  if (shore === null || draft.hazardType === null || shore.taps.length < 2) return draft;
   const [a, b] = shore.taps as [LatLng, LatLng];
   const result = polygon
     ? deriveShoreBand(polygon, a, b, {
@@ -318,13 +316,13 @@ export function deriveShore(draft: HazardDraft, polygon: BodyPolygon | null): Ha
     return settle({
       ...draft,
       shore: { ...shore, refusal: result.reason, arcLengthMeters: null },
-      shape: { geometryKind: 'polygon', vertices: [], bufferMeters: buffer },
+      shape: shoreBandDraft([]),
     });
   }
   return settle({
     ...draft,
     shore: { ...shore, refusal: null, arcLengthMeters: result.band.arcLengthMeters },
-    shape: { geometryKind: 'polygon', vertices: result.band.vertices, bufferMeters: buffer },
+    shape: shoreBandDraft(result.band.vertices),
   });
 }
 

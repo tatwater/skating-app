@@ -19,6 +19,7 @@ import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { updateSheet } from '@/lib/sheetStore';
 import { useSheetTracks } from '@/lib/sheetTracks';
+import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
@@ -30,8 +31,11 @@ import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
+import { placedSpots } from './placedSpots';
 import { ladderOnDay, offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
+import { useArrivedAt } from './useArrivedAt';
+import { useBayBehind } from './useBayBehind';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
@@ -78,7 +82,7 @@ export function InstrumentPane({
 
   const hours = useSkateWeather(body?.waterBodyId, endMs, timeZone);
   const windowHours = useSkateWindowHours(hours, endMs, startMs);
-  const [now] = useState(() => Date.now());
+  const [now] = useArrivedAt();
   // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`).
   const dayMs = endMs === undefined ? sheet.endDayMs : undefined;
   const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
@@ -88,10 +92,10 @@ export function InstrumentPane({
   const ladder = useMemo(() => {
     if (gps) return [];
     const row = endTimeRow({
-      openedAtMs: sheet.openedAtMs,
+      openedAtMs: now,
       nowMs: now,
       timeZone,
-      sun: body?.sunAt(sheet.openedAtMs) ?? null,
+      sun: body?.sunAt(now) ?? null,
     });
     const offered = offeredEndChips(row, mobile);
     const onDay =
@@ -99,7 +103,7 @@ export function InstrumentPane({
         ? offered
         : ladderOnDay(offered, dayStartOf(dayMs, timeZone), now, timeZone);
     return onDay.map((c) => ({ ms: c.ms, pinned: c.pinned }));
-  }, [gps, sheet.openedAtMs, dayMs, now, timeZone, body, mobile]);
+  }, [gps, dayMs, now, timeZone, body, mobile]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);
@@ -141,9 +145,13 @@ export function InstrumentPane({
       : undefined;
   }, [mine, timedTracks, report.activityId]);
 
+  const units = useUnits();
+  const bay = useBayBehind(body);
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
+      // A track may leave the bay, and it's the skate.
+      ...(bay !== undefined && track === undefined ? { frame: bay } : {}),
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       ...(sheet.scalars.putInId !== undefined || sheet.scalars.parkingAreaId !== undefined
         ? { chosenPinId: sheet.scalars.putInId ?? sheet.scalars.parkingAreaId }
@@ -163,8 +171,10 @@ export function InstrumentPane({
       ...(body?.places ? { places: body.places } : {}),
       ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
+      // While a question has the map, only its own answer is on it.
+      ...(mode === null ? { spots: placedSpots(sheet, units) } : {}),
     }),
-    [body, sheet.scalars, mode, report.photos, track],
+    [body, bay, sheet, mode, report.photos, track, units],
   );
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
@@ -256,6 +266,7 @@ export function InstrumentPane({
               map={held ? null : glMap}
               mode={mode}
               silhouette={body?.silhouette ?? null}
+              {...(body?.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
               marks={input}
               highlightPinId={highlightPinId}
             />

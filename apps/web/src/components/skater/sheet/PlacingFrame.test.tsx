@@ -1,6 +1,8 @@
 import type { LatLng, SheetReport, Where } from '@skating/core';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { lakeMapSpec } from '@/components/skater/map/mapSpec';
+import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import type { ConsoleMode } from './ConsoleMode';
 import type { InstrumentInput } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
@@ -104,6 +106,64 @@ function open(
   );
   return { onClose, view };
 }
+/** The page behind the sheet: a lake's, or one of its bays'. */
+function behind(bodyId: string, subAreaId?: string) {
+  const view = lakeMapSpec(bodyId, subAreaId);
+  useSkaterMapStore.setState((s) => ({ specs: { ...s.specs, view } }));
+}
+
+it('opens on the bay whose page is behind it, and on the lake otherwise', () => {
+  const bbox = { minLat: 43.6, maxLat: 43.62, minLng: -72.2, maxLng: -72.18 };
+  const bayed = { ...body, bays: [{ id: 'bay1', name: 'Long Bay', bbox }] };
+  const framed = () => (h.input as InstrumentInput).frame;
+  behind('wb1', 'bay1');
+  const { view } = open(photoMode().mode, { body: bayed });
+  expect(framed()).toEqual(bbox);
+  // The lake's own page, or another lake's bay.
+  act(() => behind('wb1'));
+  expect(framed()).toBeUndefined();
+  act(() => behind('wb2', 'bay1'));
+  expect(framed()).toBeUndefined();
+  view.unmount();
+});
+
+it('opens on what was picked before, when that isn’t in the bay', () => {
+  const bbox = { minLat: 43.6, maxLat: 43.62, minLng: -72.2, maxLng: -72.18 };
+  const bayed = {
+    ...body,
+    bays: [{ id: 'bay1', name: 'Long Bay', bbox }],
+    putIns: [
+      { id: 'near', coord: { lat: 43.61, lng: -72.19 }, name: 'Near', kind: 'putIn' as const },
+      { id: 'far', coord: { lat: 43.68, lng: -72.11 }, name: 'Far', kind: 'putIn' as const },
+    ],
+  };
+  behind('wb1', 'bay1');
+  const framed = (mode: ConsoleMode) => {
+    const { view } = open(mode, { body: bayed });
+    const { frame } = h.input as InstrumentInput;
+    view.unmount();
+    return frame;
+  };
+  const place = (lat: number, lng: number) =>
+    photoMode({ placed: { coord: { lat, lng } } } as Partial<ConsoleMode>).mode;
+  expect(framed(place(43.61, -72.19))).toEqual(bbox);
+  expect(framed(place(43.68, -72.11))).toBeUndefined();
+  const putIn = (pinId: string) =>
+    ({ kind: 'putIn', placed: { pinId }, onPickPin: vi.fn(), onPickShore: vi.fn() }) as never;
+  expect(framed(putIn('near'))).toEqual(bbox);
+  expect(framed(putIn('far'))).toBeUndefined();
+  expect(framed(putIn('gone'))).toEqual(bbox);
+  const where = (w: object) =>
+    ({ kind: 'where', label: 'Black ice', where: w, onChange: vi.fn() }) as never;
+  // A part of the lake is the lake's to show, and one of the bay the bay's.
+  expect(framed(where({ sector: 'N' }))).toBeUndefined();
+  expect(framed(where({ sector: 'N', subAreaId: 'bay1' }))).toEqual(bbox);
+  const far = { coord: { lat: 43.68, lng: -72.11 } };
+  expect(framed(where({ point: far }))).toBeUndefined();
+  // Asked to show a hazard, wherever on the lake it is.
+  expect(framed({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' })).toBeUndefined();
+});
+
 function photoMode(over: Partial<ConsoleMode> = {}) {
   const onPlace = vi.fn();
   const onClear = vi.fn();

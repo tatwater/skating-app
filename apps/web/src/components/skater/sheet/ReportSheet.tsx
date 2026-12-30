@@ -19,6 +19,7 @@ import {
   type SheetReport,
   sectionsFilled,
   sheetThinIce,
+  skateWindowTrouble,
   unassignedPhotos,
   updateReport,
 } from '@skating/core';
@@ -111,6 +112,7 @@ import { UNREAD_THICKNESS_POST, unreadThickness } from './ThicknessPanel';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
+import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
@@ -161,9 +163,11 @@ export function ReportSheet(props: SheetProps) {
   // Phone (row 9): the instrument is a summary strip, and a question opens the map over the sheet.
   const phone = useSheetPhone();
   return (
-    <ConsoleModeProvider instrument={!phone}>
-      <Sheet {...props} />
-    </ConsoleModeProvider>
+    <ArrivedAtProvider value={useOwnArrivedAt()}>
+      <ConsoleModeProvider instrument={!phone}>
+        <Sheet {...props} />
+      </ConsoleModeProvider>
+    </ArrivedAtProvider>
   );
 }
 
@@ -1100,7 +1104,10 @@ function ReportTab({
         </span>
         {full && end !== undefined && report.sheet.waterBodyId !== undefined ? (
           <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
-            {start !== undefined ? `${clock(start)}–` : ''}
+            {/* A start that can't stand beside the end is no span, and is said under *When*. */}
+            {start !== undefined && skateWindowTrouble(start, end) === null
+              ? `${clock(start, end)}–`
+              : ''}
             {clock(end)}
           </span>
         ) : null}
@@ -1180,7 +1187,10 @@ function WhichLake({
         ordinal={ordinal}
         gpxEnabled={gpxEnabled}
         {...(gpxEnabled && gpxImport !== undefined
-          ? { gpx: (lead) => gpxImport({ reportId, onImported: () => {}, lead }) }
+          ? {
+              gpx: (lead, takesFiles) =>
+                gpxImport({ reportId, onImported: () => {}, lead, takesFiles }),
+            }
           : {})}
         photosBusy={photosBusy}
         photosAdded={photosAdded.map(({ id }) => ({ id, preview: sheetPhotoPreview(id) }))}
@@ -1385,6 +1395,9 @@ export function SheetFoot({
   );
 }
 
-function clock(ms: number): string {
-  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
+/** "9:30 AM", with its day in front when that isn't the day of `besideMs`. */
+function clock(ms: number, besideMs = ms): string {
+  const day = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
+  return day.format(ms) === day.format(besideMs) ? time : `${day.format(ms)} ${time}`;
 }

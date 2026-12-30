@@ -5,6 +5,7 @@ import { commands, page, userEvent } from 'vitest/browser';
 import type {
   RealFinger,
   RealKeyboard,
+  RealPair,
   RealPointer,
   RealScreen,
   RealTouch,
@@ -21,6 +22,8 @@ declare module 'vitest/browser' {
     touchScreen: (on: boolean) => Promise<void>;
     /** A finger's press, along a path (`pointer.commands.ts`). */
     finger: RealFinger;
+    /** Two presses in one place, timed (`pointer.commands.ts`). */
+    pressTwice: RealPair;
   }
 }
 
@@ -116,6 +119,9 @@ globalThis.__kitRealScreen = screen;
 
 /** A finger, for the stories whose subject is a tap or a drag (`realFinger()`). */
 globalThis.__kitRealFinger = (path, how) => commands.finger(path, how);
+
+/** Two quick presses, for the stories where how quick is the subject (`realPair()`). */
+globalThis.__kitRealPair = (at, how) => commands.pressTwice(at, how);
 
 afterEach(async () => {
   if (before === null) return;

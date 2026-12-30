@@ -4,14 +4,23 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { expect, fn, waitFor, within } from 'storybook/test';
-import { MapModeBar, MapPane, MapZoom } from '@/components/kit/map-controls';
+import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MapKey } from '@/components/kit/map-key';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
-import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
+import {
+  fingerPath,
+  must,
+  phoneScreen,
+  pinch,
+  realFinger,
+  realKeyboard,
+  realPair,
+} from '../../kit/storyKit';
+import { InstrumentDock } from '../sheet/InstrumentDock';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
-import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
+import { leaveControls, MapOverlay, onFormsMark, onOpenMap } from './MapOverlay';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own
@@ -144,12 +153,7 @@ const TheFormsOverARealMap = () => (
           marks={FORM_MARKS}
         />
         <MapModeBar mode="Placing a spot">Click where it is.</MapModeBar>
-        <div className="absolute right-(--space-3) bottom-(--space-14)">
-          <MapZoom
-            onZoomIn={() => map && stepZoom(map, 1)}
-            onZoomOut={() => map && stepZoom(map, -1)}
-          />
-        </div>
+        <InstrumentDock map={map} polygon={null} />
       </>
     )}
   />
@@ -634,6 +638,73 @@ export const ZoomSteps: Story = {
     must(minus).click();
     await waitFor(() => expect(map.isMoving()).toBe(false));
     await expect(map.getZoom()).toBeCloseTo(from + 2, 5);
+  },
+};
+
+/**
+ * As quick or as slow as two presses come. The press itself, and not only the click it ends in, reaches
+ * the map: a story that sent clicks alone passed while every real pair came out at about a step and a
+ * quarter.
+ */
+const QUICK = [30, 90, 180];
+const SLOWER = [130, 240, 400];
+
+async function twoStepsAtEveryPace(
+  canvasElement: HTMLElement,
+  by: 'mouse' | 'finger',
+  paces: readonly number[],
+) {
+  await waitFor(() => must(canvasElement.querySelector('[data-sector="S"]')), { timeout: 10_000 });
+  const map = must(live);
+  const at = (name: string) => middle(within(canvasElement).getByRole('button', { name }));
+  // On a phone the buttons go to its foot, once the pane has its size.
+  await wait(TAP_APART);
+  const from = map.getZoom();
+  const seen: Record<string, number> = {};
+  for (const apart of paces) {
+    for (const [name, steps] of [
+      ['Zoom in', 2],
+      ['Zoom out', 0],
+    ] as const) {
+      await realPair()(at(name), { by, apart });
+      await waitFor(() => expect(map.isMoving()).toBe(false));
+      // A step not yet taken up would start on the next frame.
+      await wait(60);
+      await waitFor(() => expect(map.isMoving()).toBe(false));
+      seen[`${name}, ${apart} ms apart`] = Math.round((map.getZoom() - from - steps) * 100) / 100;
+      map.jumpTo({ zoom: from + steps });
+    }
+    await wait(TAP_APART);
+  }
+  // By name, so a failure says at which pace.
+  await expect(Object.entries(seen).filter(([, off]) => off !== 0)).toEqual([]);
+}
+
+/** Two clicks of a zoom button are two whole steps, however quick. */
+export const TwoQuickClicksOfZoom: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: ({ canvasElement }) => twoStepsAtEveryPace(canvasElement, 'mouse', QUICK),
+};
+
+export const TwoClicksOfZoom: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: ({ canvasElement }) => twoStepsAtEveryPace(canvasElement, 'mouse', SLOWER),
+};
+
+/** And two taps. */
+export const TwoQuickTapsOfZoom: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await twoStepsAtEveryPace(canvasElement, 'finger', QUICK);
+  },
+};
+
+export const TwoTapsOfZoom: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await twoStepsAtEveryPace(canvasElement, 'finger', SLOWER);
   },
 };
 

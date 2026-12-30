@@ -747,6 +747,18 @@ describe('Promotion candidates’ rows, items and decided tabs (board 4.9)', () 
     expect(card.reported.by?.displayName).toBe('author');
   });
 
+  test('a stretch of shore’s margin of zero is no margin, not one of 0 m', async () => {
+    const { t, mod, ridgePin } = await world();
+    const shapeAt = async (bufferMeters: number) => {
+      await t.run((ctx) => ctx.db.patch(ridgePin, { bufferMeters }));
+      const { rows } = await mod.as.query(api.corpusTasks.listPage, { lane: 'promotion' });
+      const card = rows.find((r) => 'hazard' in r && r.hazard === ridgePin);
+      return card && 'shape' in card ? card.shape : undefined;
+    };
+    expect(await shapeAt(0)).toMatchObject({ bufferMeters: null });
+    expect(await shapeAt(12)).toMatchObject({ bufferMeters: 12 });
+  });
+
   test('the item by the pin’s ref: its winter, its shape whole, every confirmation with who', async () => {
     const { t, mod, gasPin, gas } = await world();
     await seedLandmark(t, gas, 'Bonnie Oaks dock', 5.5);

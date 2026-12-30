@@ -1,4 +1,5 @@
-import type { Polygon } from 'geojson';
+import { distanceToPolygonMeters } from '@skating/core';
+import type { FeatureCollection, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import {
   EMPTY,
@@ -84,6 +85,41 @@ describe('the instrument’s drawing', () => {
     ]);
     // A hazard stands at its footprint's center.
     expect(marks[2]?.coord).toEqual({ lat: 43.61, lng: -72.19 });
+  });
+
+  it('puts a bent hazard’s mark on it, where its lake’s page has it', () => {
+    // An L, whose box is centered on open water.
+    const bent: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-72.2, 43.6],
+          [-72.18, 43.6],
+          [-72.18, 43.601],
+          [-72.199, 43.601],
+          [-72.199, 43.62],
+          [-72.2, 43.62],
+          [-72.2, 43.6],
+        ],
+      ],
+    };
+    const hazardShapes: FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          geometry: bent,
+          properties: { hazardId: 'h1', memberIds: ['h1', 'h2'] },
+        },
+      ],
+    };
+    const [one, two, three] = instrumentMarks({ ...FULL, hazardShapes }).filter(
+      (m) => m.kind === 'hazard',
+    );
+    expect(one && distanceToPolygonMeters(one.coord, bent)).toBeLessThan(1);
+    // The two drawn as one stand as one; one with no drawing stands where it did.
+    expect(two?.coord).toEqual(one?.coord);
+    expect(three?.coord.lng).toBeCloseTo(-72.2, 9);
   });
 
   it('draws a hand-set point only when no launch is chosen', () => {

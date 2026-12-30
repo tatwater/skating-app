@@ -435,7 +435,8 @@ function Handles({
         <Button
           size="sm"
           data-attr="hazard-remove-point"
-          className="absolute top-0 left-0 bg-map-plate"
+          // Solid: the drawing runs under it.
+          className="absolute top-0 left-0 bg-panel"
           style={{
             transform: `translate(${chosenAt[0]}px, ${chosenAt[1] - (reach === 'coarse' ? 30 : 18)}px) translate(-50%, -100%)`,
           }}

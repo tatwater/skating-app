@@ -189,6 +189,85 @@ describe('InstrumentOverlay', () => {
     expect(container.querySelector('[data-slot="instrument-wash"]')).toBeNull();
   });
 
+  it('where: near the shore is a band inside the water, as wide as it means here', () => {
+    const near = (where: Where, nearShoreM?: number) => {
+      const { container, unmount } = render(
+        <InstrumentOverlay
+          map={overlayMap()}
+          mode={whereMode(where)}
+          silhouette={SILHOUETTE}
+          {...(nearShoreM !== undefined ? { nearShoreM } : {})}
+          marks={NO_MARKS}
+        />,
+      );
+      const band = container.querySelector('[data-slot="instrument-near-shore"]');
+      const said = { width: Number(band?.getAttribute('stroke-width')), drawn: band !== null };
+      const clipped = band?.getAttribute('clip-path')?.startsWith('url(#') ?? false;
+      unmount();
+      return { ...said, clipped };
+    };
+    // 1000 px to a degree, so 9 px of water to the kilometer: both halves of the stroke, one on land.
+    const wide = near({ sector: 'near_shore' }, 1000);
+    expect(wide).toMatchObject({ drawn: true, clipped: true });
+    expect(wide.width).toBeGreaterThan(16);
+    // Never too thin to see.
+    expect(near({ sector: 'near_shore' }, 30).width).toBe(10);
+    expect(near({ sector: 'near_shore' }).width).toBe(10);
+    expect(near({ sector: 'N' }, 1000).drawn).toBe(false);
+  });
+
+  it('where: names a part as the end, side or corner it is, and doesn’t shade the lake for a bay', () => {
+    const said = (where: Where) => {
+      const { container, unmount } = render(
+        <InstrumentOverlay
+          map={overlayMap()}
+          mode={whereMode(where)}
+          // Twice as long north to south as it is wide.
+          silhouette={{
+            ...SILHOUETTE,
+            rings: [
+              [
+                [-72.75, 43.7],
+                [-72.65, 43.7],
+                [-72.65, 43.9],
+                [-72.75, 43.9],
+                [-72.75, 43.7],
+              ],
+            ],
+          }}
+          marks={NO_MARKS}
+        />,
+      );
+      const name = container.querySelector('[data-slot="instrument-sector-name"]')?.textContent;
+      const washed = container.querySelector('[data-slot="instrument-wash"]') !== null;
+      unmount();
+      return [name, washed];
+    };
+    expect(said({ sector: 'N' })).toEqual(['North end', true]);
+    expect(said({ sector: 'NW' })).toEqual(['Northwest corner', true]);
+    expect(said({ sector: 'NW', subAreaId: 'bay1' })).toEqual(['Northwest part', false]);
+  });
+
+  it('with no question open, every spot the report has put on the lake, and what it said there', () => {
+    const point = { coord: { lat: 43.8, lng: -72.7 }, radiusMeters: 75 };
+    const { container } = render(
+      <InstrumentOverlay
+        map={overlayMap()}
+        mode={null}
+        silhouette={null}
+        marks={{
+          ...NO_MARKS,
+          spots: [
+            { id: 'thickness:0', said: '3″', point },
+            { id: 'ice:0', said: 'Black ice', point: { ...point, name: 'Wood Island' } },
+          ],
+        }}
+      />,
+    );
+    const spots = [...container.querySelectorAll('[data-slot="instrument-point"]')];
+    expect(spots.map((s) => s.textContent)).toEqual(['3″', 'Black ice, Wood Island']);
+  });
+
   const PINS = [
     { id: 'a', coord: { lat: 43.8, lng: -72.7 }, name: 'Boat launch', kind: 'putIn' as const },
     { id: 'b', coord: { lat: 43.81, lng: -72.7 }, name: 'Town lot', kind: 'parking' as const },

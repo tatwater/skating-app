@@ -1,13 +1,23 @@
 import {
   type DraftPhoto,
+  openPostSheet,
   openReport,
+  type PostSheet,
   type SheetAction,
   type SheetReport,
   sheetReducer,
 } from '@skating/core';
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { withSpot } from '@/lib/accidentSpot';
-import { lakeChangeWords, withoutLake } from './offItsLake';
+import { withGuess } from './endGuess';
+import {
+  answersGiven,
+  lakeChangeWords,
+  placesThatGo,
+  reportRemovalWords,
+  withoutLake,
+} from './offItsLake';
 
 const NOW = Date.UTC(2027, 0, 10, 18);
 const HOUR = 3_600_000;
@@ -66,14 +76,176 @@ describe('a Report off its lake (`withoutLake`)', () => {
   });
 });
 
+/** Every kind of thing there is to say, how it's said back, and whether it's about a place. */
+type Given = { said: string; about: 'day' | 'place'; on: (r: SheetReport) => SheetReport };
+const by =
+  (...actions: SheetAction[]) =>
+  (r: SheetReport): SheetReport => ({ ...r, sheet: actions.reduce(sheetReducer, r.sheet) });
+const GIVEN: readonly Given[] = [
+  {
+    said: 'how it was',
+    about: 'day',
+    on: by({ type: 'select', field: 'quality', key: 'good', value: 'good' }),
+  },
+  {
+    said: 'how you saw it',
+    about: 'day',
+    on: by({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' }),
+  },
+  {
+    said: 'what you saw',
+    about: 'day',
+    on: by({
+      type: 'select',
+      field: 'sightings',
+      key: 'open_water',
+      value: { type: 'open_water' },
+    }),
+  },
+  { said: 'when you were out', about: 'day', on: by({ type: 'pickEndDay', ms: NOW }) },
+  {
+    said: 'the ice',
+    about: 'day',
+    on: by({ type: 'select', field: 'iceTypes', key: 'black_ice', value: { type: 'black_ice' } }),
+  },
+  { said: 'the snow', about: 'day', on: by({ type: 'setScalar', key: 'snowDepthCm', value: 3 }) },
+  { said: 'how thick it was', about: 'day', on: by(reading('r1')) },
+  {
+    said: 'the weather you put right',
+    about: 'day',
+    on: by({ type: 'setScalar', key: 'conditions', value: { airTempC: -4, source: 'user' } }),
+  },
+  {
+    said: 'what you said about someone going through',
+    about: 'day',
+    on: by({ type: 'setScalar', key: 'accident', value: {} } as SheetAction),
+  },
+  {
+    said: 'what you wrote about it',
+    about: 'day',
+    on: by({ type: 'setScalar', key: 'notes', value: 'Quiet' }),
+  },
+  {
+    said: 'where you got on',
+    about: 'place',
+    on: by({ type: 'setScalar', key: 'putInId', value: 'launch' }),
+  },
+  {
+    said: 'where you parked',
+    about: 'place',
+    on: by({ type: 'setScalar', key: 'parkingAreaId', value: 'lot' }),
+  },
+  {
+    said: 'what you said about getting on',
+    about: 'place',
+    on: by({ type: 'setScalar', key: 'accessNote', value: 'Icy' }),
+  },
+  {
+    said: 'your answers about its hazards',
+    about: 'place',
+    on: by({ type: 'answerPassed', hazardId: 'h', verdict: 'still_there' }),
+  },
+];
+const post = (r: SheetReport, over: Partial<PostSheet> = {}): PostSheet => ({
+  ...openPostSheet('page', {}, NOW, () => `id-${n++}`),
+  reports: [r],
+  ...over,
+});
+
+describe('what the lake’s question names', () => {
+  it('doesn’t name a time the sheet guessed', () => {
+    const guessed = withGuess(report(), NOW);
+    expect(answersGiven(guessed)).toEqual([]);
+    expect(lakeChangeWords(post(guessed), guessed)).toBe(
+      'There’s nothing on this report yet, so nothing goes.',
+    );
+    expect(reportRemovalWords(post(guessed), guessed)).toBe(
+      'You haven’t said anything about it yet. The rest of your post stays.',
+    );
+  });
+
+  it('says they didn’t skate it only of somebody on the ice', () => {
+    const saw: SheetAction = {
+      type: 'select',
+      field: 'sightings',
+      key: 'open',
+      value: { type: 'open' },
+    };
+    const from = (key: string): SheetAction => ({
+      type: 'select',
+      field: 'observedFrom',
+      key,
+      value: key,
+    });
+    expect(answersGiven(report(from('on_ice'), saw))).toEqual([
+      'how you saw it',
+      'what you saw but didn’t skate',
+    ]);
+    expect(answersGiven(report(from('shore'), saw))).toEqual(['how you saw it', 'what you saw']);
+  });
+
+  it('names each thing given, on its own side, and nothing else, whatever was given', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(fc.subarray([...GIVEN]), fc.subarray(GIVEN.filter((g) => g.about === 'place'))),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        (given, words, photos, track) => {
+          const r: SheetReport = {
+            ...given.reduce((at, g) => g.on(at), report()),
+            photos: photos ? [photo(false)] : [],
+            ...(track ? { activityId: 'a' } : {}),
+          };
+          const p = post(r, { title: words ? 'A good day' : '' });
+          const said = lakeChangeWords(p, r);
+          // Nothing but places given: the whole of it is what goes.
+          const [comes = '', goes = ''] = onlyPlaces(said)
+            ? ['', said]
+            : said.split(/(?= What was about | Nothing )/);
+          const removed = reportRemovalWords(p, r);
+          for (const g of GIVEN) {
+            const there = given.includes(g);
+            expect(named(comes, g.said)).toBe(there && g.about === 'day');
+            expect(named(goes, g.said)).toBe(there && g.about === 'place');
+            expect(named(removed, g.said)).toBe(there);
+          }
+          expect(named(comes, 'your words')).toBe(words);
+          expect(named(comes, 'your photos')).toBe(photos);
+          expect(named(comes, 'your GPS track')).toBe(track);
+          expect(removed.includes('Your words stay')).toBe(words);
+          expect(removed.includes('Its photos stay')).toBe(photos);
+          expect(removed.includes('Its GPS track leaves')).toBe(track);
+        },
+      ),
+    );
+  });
+
+  it('says what goes really goes, and what comes really comes', () => {
+    for (const g of GIVEN) {
+      const after = withoutLake(g.on(report()), 'new');
+      expect(answersGiven(after).includes(g.said), g.said).toBe(g.about === 'day');
+      expect(placesThatGo(after), g.said).toBeNull();
+    }
+  });
+});
+
+const onlyPlaces = (said: string) => said.startsWith('What was about');
+/** Is this item in the list? *how it was* isn't *how thick it was*, and *the ice* isn't *the ice …*. */
+const named = (said: string, item: string) =>
+  new RegExp(`(?:: |, |and )${item}(?=[,.]| and )`).test(said);
+
+const change = (r: SheetReport) => lakeChangeWords(post(r), r);
+
 describe('what changing the lake is said to do', () => {
   it('names nothing when nothing is about a place', () => {
-    expect(lakeChangeWords(report(reading('r1')))).toBe(
-      'Your answers come with you: when you were out, how it was, the ice, your words, and your photos. Nothing you’ve said is about a place on Mascoma Lake, so nothing goes.',
+    expect(change(report(reading('r1')))).toBe(
+      'This comes with you: how thick it was. Nothing you’ve said is about a place on Mascoma Lake, so nothing goes.',
     );
-    expect(lakeChangeWords({ ...report(), bodyName: undefined, photos: [photo(false)] })).toMatch(
-      /on that lake, so nothing goes\.$/,
+    expect(change({ ...report(), bodyName: undefined, photos: [photo(false)] })).toBe(
+      'This comes with you: your photos. Nothing you’ve said is about a place on that lake, so nothing goes.',
     );
+    expect(change(report())).toBe('There’s nothing on this report yet, so nothing goes.');
   });
 
   it('names each thing that goes, and that readings keep their numbers', () => {
@@ -91,7 +263,7 @@ describe('what changing the lake is said to do', () => {
       reading('r1', 'N'),
       reading('r2', 'S'),
     );
-    const words = lakeChangeWords({
+    const words = change({
       ...withSpot(all, { coord: { lat: 1, lng: 2 }, key: 'k' }),
       photos: [photo(true)],
     });
@@ -104,7 +276,7 @@ describe('what changing the lake is said to do', () => {
   });
 
   it('says one thing alone, and one reading', () => {
-    const words = lakeChangeWords(
+    const words = change(
       report({ type: 'setScalar', key: 'accessNote', value: 'Icy' }, reading('r1', 'N')),
     );
     expect(words).toContain('What was about Mascoma Lake goes: what you said about getting on.');
@@ -113,12 +285,27 @@ describe('what changing the lake is said to do', () => {
 
   it.each([
     ['point', { type: 'setScalar', key: 'point', value: { lat: 1, lng: 2 } }, 'where you got on'],
-    [
-      'a hazard drawn',
-      { type: 'setScalar', key: 'hazardIds', value: ['h'] },
-      'your answers about its hazards',
-    ],
   ] as [string, SheetAction, string][])('says %s', (_what, action, said) => {
-    expect(lakeChangeWords(report(action))).toContain(`goes: ${said}.`);
+    expect(change(report(action))).toContain(`goes: ${said}.`);
+  });
+
+  it('says hazards come off the report and stay on the map, drawn here or offered', () => {
+    const drawn = report({ type: 'setScalar', key: 'hazardIds', value: ['h'] });
+    expect(change(drawn)).toBe(
+      'The hazard you added there comes off this report, and stays on the map.',
+    );
+    const offered = { ...drawn, bundleCandidateIds: ['h', 'i', 'j'], unbundledHazardIds: ['j'] };
+    expect(change(offered)).toBe(
+      'The 2 hazards you added there come off this report, and stay on the map.',
+    );
+    expect(reportRemovalWords(post(drawn), drawn)).toMatch(/^The hazard you added there comes off/);
+  });
+});
+
+describe('what removing one of several lakes is said to do', () => {
+  it('says when there’s nothing on it', () => {
+    expect(reportRemovalWords(post(report()), report())).toBe(
+      'You haven’t said anything about it yet. The rest of your post stays.',
+    );
   });
 });

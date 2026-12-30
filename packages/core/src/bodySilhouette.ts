@@ -20,6 +20,7 @@
 
 import { type BBox, haversineMeters, type LatLng, polygonBBox, simplifyPath } from './geometry';
 import {
+  type LakeAxis,
   type LakeParts,
   lakePartsOfRings,
   offeredParts,
@@ -226,6 +227,11 @@ export function sectorHighlightPath(
   if (!(PARTITION_SECTORS as readonly string[]).includes(sector)) return null;
   const shape = partsOf(data.rings)?.shapes[sector as PartitionSector];
   return shape ? ringToPath(shape.coordinates[0] as LngLat[], projection) : null;
+}
+
+/** Which way the lake lies, for what its parts are called; `undefined` before its outline is known. */
+export function lakeAxis(data: Pick<SilhouetteData, 'rings'> | null | undefined): LakeAxis {
+  return data ? partsOf(data.rings)?.axisDeg : undefined;
 }
 
 /** The words worth offering for this lake, near the shore among them (D532). */

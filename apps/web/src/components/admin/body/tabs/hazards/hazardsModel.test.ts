@@ -246,6 +246,18 @@ describe('known features', () => {
     expect(bare?.type).toBe('mystery');
     expect(bare?.place).toBeNull();
     expect(bare?.sub.startsWith('Area · Drawn')).toBe(true);
+    // A stretch of shore, which has no margin of its own.
+    const shore = featureRows([
+      {
+        _id: 's',
+        type: 'mystery',
+        geometryKind: 'polygon',
+        geometry: null,
+        bufferMeters: 0,
+        createdAt: 0,
+      },
+    ])[0];
+    expect(shore?.sub.startsWith('Area · Drawn')).toBe(true);
   });
 
   it('a glyph is the footprint’s own cells, brightest deepest inside, within its grid', () => {

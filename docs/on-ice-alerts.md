@@ -129,9 +129,9 @@ stops the directional re-fire. The suppressed set resets **per session**, not pe
 
 Every fix has to resolve to a water body without hammering the query layer:
 
-- **`RESOLVE_GRID_DEG = 0.003`** (~330 m) — the grid a live coord is snapped to before keying the
-  lake-resolve query, so the every-20 m fixes collapse into one stable lookup key. Chosen coarser
-  than the auto-select buffer below.
+- **`lakeLookupCoord`** (core; three decimals, ~100 m) — how a live coord is rounded before it's sent
+  to look up the lake, the same on the website. `PRIVACY.md` states the figure. While the next cell is
+  looked up, the lake last named within `ANSWER_HOLDS_M` (300 m) still stands.
 - **`AUTOSELECT_BUFFER_M = 300`** (server-side, `waterBodies.ts`) — the coord→lake resolution
   buffer. ~300 m covers a lakeside parking lot, so opening the app *from the car* still resolves
   the right lake. This is what powers "back to the lake you're on."

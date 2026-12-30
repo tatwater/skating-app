@@ -11,6 +11,28 @@ const local = (h: number, m = 0) => Date.UTC(2026, 0, 10, h + 5, m);
 const sun = { sunriseMs: local(7, 12), sunsetMs: local(16, 31) };
 
 describe('Timeline', () => {
+  it('START and END lean apart whichever side of each other they are', () => {
+    const leanOf = (startMs: number, endMs: number) => {
+      const model = timelineModel({ timeZone: TZ, nowMs: local(18), startMs, endMs, sun });
+      const view = render(<Timeline model={model} onSetEnd={() => {}} onSetStart={() => {}} />);
+      const of = (name: string) => {
+        const label = screen.getByRole('slider', { name }).querySelector<HTMLElement>('[style]');
+        return [
+          label?.style.getPropertyValue('--lean'),
+          label?.style.getPropertyValue('--lean-wide'),
+        ];
+      };
+      const said = { start: of('Start time'), end: of('End time') };
+      view.unmount();
+      return said;
+    };
+    const near = leanOf(local(12), local(12, 20));
+    expect(near).toEqual({ start: ['-50%', '-50%'], end: ['50%', '50%'] });
+    expect(leanOf(local(12, 20), local(12))).toEqual({ start: near.end, end: near.start });
+    // Far apart, and backward: nothing to lean from.
+    expect(leanOf(local(16), local(9))).toEqual({ start: ['0', '0'], end: ['0', '0'] });
+  });
+
   it('draws the day: sunrise and sunset, the start and end carets, now, and the hour labels', () => {
     const model = timelineModel({
       timeZone: TZ,

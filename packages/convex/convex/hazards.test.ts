@@ -593,6 +593,41 @@ describe('hazards clip-to-body (Phase 09b)', () => {
     expect(hazard?.clippedFootprint).toBeUndefined();
   });
 
+  test('a stretch of shore is kept as it was drawn, less the half on land', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t); // unit square, lng/lat 0..1
+    const band = (west: number, east: number) => ({
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [west, 0.5],
+          [east, 0.5],
+          [east, 0.501],
+          [west, 0.501],
+          [west, 0.5],
+        ],
+      ],
+    });
+    const hazardId = await user.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, {
+        type: 'thin_ice',
+        geometryKind: 'polygon',
+        geometry: band(-0.0003, 0.0003),
+        radiusMeters: undefined,
+        bufferMeters: 0,
+      }),
+    );
+    const hazard = await t.run((ctx) => ctx.db.get(hazardId));
+    // Nothing, and never the type's usual margin in its place.
+    expect(hazard?.bufferMeters).toBe(0);
+    expect(hazard?.bbox.minLat).toBeCloseTo(0.5, 9);
+    expect(hazard?.bbox.maxLat).toBeCloseTo(0.501, 9);
+    expect(hazard?.bbox.minLng).toBeCloseTo(0, 9);
+    expect(hazard?.bbox.maxLng).toBeCloseTo(0.0003, 9);
+  });
+
   // A hazard dropped on the shoreline buffers into a circle that spills off the lake; the stored clip
   // confines it, and the stored bbox is pulled back to the shore rather than bulging past it.
   test('clips a shoreline hazard to the body and tightens its bbox', async () => {

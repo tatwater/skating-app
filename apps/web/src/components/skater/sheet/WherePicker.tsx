@@ -1,12 +1,14 @@
 import {
   COMPASS_SECTORS,
   describeWhere,
+  lakeAxis,
   landmarksForSheet,
   MAX_LANDMARK_NAME_LENGTH,
   offeredSectors,
   pressLandmarkChip,
   type Sector,
   searchLandmarks,
+  sectorLabel,
   WHERE_EXTENTS,
   type Where,
   type WhereExtent,
@@ -23,21 +25,6 @@ const EXTENT_LABELS: Record<Exclude<WhereExtent, 'whole'>, string> = {
   mostly: 'Mostly',
   large_areas: 'Large areas',
   patches: 'In patches',
-};
-
-export const SECTOR_LABELS: Record<Sector, string> = {
-  N: 'North end',
-  NE: 'Northeast',
-  E: 'East side',
-  SE: 'Southeast',
-  S: 'South end',
-  SW: 'Southwest',
-  W: 'West side',
-  NW: 'Northwest',
-  middle: 'Middle',
-  near_shore: 'Near shore',
-  head: 'Back of the bay',
-  mouth: 'Mouth of the bay',
 };
 
 const LAKE_SECTORS: readonly Sector[] = [...COMPASS_SECTORS, 'middle', 'near_shore'];
@@ -110,7 +97,8 @@ export function WherePicker({
     ? [...COMPASS_SECTORS, 'middle', 'near_shore', 'head', 'mouth']
     : // One this lake wouldn't be offered stays while it's the answer: a draft may say it.
       LAKE_SECTORS.filter((s) => offered.includes(s) || s === where?.sector);
-  const words = where ? describeWhere(where, bayNames) : '';
+  const axis = lakeAxis(body?.silhouette);
+  const words = where ? describeWhere(where, bayNames, axis) : '';
   // The body's landmarks (D202): the most prominent as chips, scoped to the chosen bay; the rest
   // behind a search. A landmark is a point with its name — choosing one is choosing that point.
   const landmarks = body?.landmarks ?? [];
@@ -174,7 +162,7 @@ export function WherePicker({
           <SheetChip
             key={sector}
             compact
-            label={SECTOR_LABELS[sector]}
+            label={sectorLabel(sector, inBay ? undefined : axis)}
             {...(where?.sector === sector ? { tier: 'solid' as const } : {})}
             onClick={() =>
               onChange(patchPart(where, where?.sector === sector ? undefined : sector))
