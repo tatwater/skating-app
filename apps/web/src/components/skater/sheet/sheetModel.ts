@@ -6,10 +6,8 @@
 
 import {
   addLake,
-  type DraftPhoto,
   type MinimumSetTerm,
   type Mint,
-  openReport,
   type PostSheet,
   type ReportRefusal,
   type ReportSheetState,
@@ -21,10 +19,10 @@ import {
   type SheetSection,
   sectionFilled,
   sheetReducer,
-  unplacedByTheApp,
   updateReport,
 } from '@skating/core';
 import { withSpot } from '@/lib/accidentSpot';
+import { lakeChangeWords, unplaced, withoutLake } from './offItsLake';
 
 /** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
 export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
@@ -146,16 +144,6 @@ export function meterLabel(answered: number): string {
 }
 
 /**
- * A Report's photos with no placement: a pin is only ever vouched for by the lake it was made on
- * (D42), so when the lake goes or changes the pins go with it and the author places again. Each is
- * marked as the app's doing (`unplacedByTheApp`), so a return to the lake it was on can place it
- * again; one the author had taken off stays off.
- */
-export function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
-  return photos.map(unplacedByTheApp);
-}
-
-/**
  * A lake picked for a Report (Which lake?): through the reducer, so another lake's ghosts go — and a
  * different lake un-places the Report's photos, so a pin made on the last one never posts on this one.
  */
@@ -238,11 +226,12 @@ export function withoutNoLake(post: PostSheet, waterBodyId: string): PostSheet {
 }
 
 /**
- * Remove a lake (5.4.1): its answers go with it; the Post's words and photos stay. With other lakes
- * the Report goes and its photos wait in the Post's pool, un-placed, for the day (or the author) to
- * put them on another; as the only one it starts over on *Which lake?*, keeping its photos, un-placed.
+ * Take a lake off a Post (5.4.1). With other lakes the Report goes, its answers with it, and its photos
+ * wait in the Post's pool, un-placed, for the day (or the author) to put them on another. As the only
+ * one it's the lake that was wrong, not the skate: back to *Which lake?* with everything they said of
+ * the day still there, and only what was about places on that lake gone (`withoutLake`).
  */
-export function removeLake(post: PostSheet, reportId: string, now: number, mint: Mint): PostSheet {
+export function removeLake(post: PostSheet, reportId: string, mint: Mint): PostSheet {
   const report = post.reports.find((r) => r.id === reportId);
   if (report === undefined) return post;
   if (post.reports.length > 1) {
@@ -250,10 +239,8 @@ export function removeLake(post: PostSheet, reportId: string, now: number, mint:
     if (report.photos.length === 0) return without;
     return { ...without, photos: [...(post.photos ?? []), ...unplaced(report.photos)] };
   }
-  const showPutIn = report.sheet.scalars.showPutIn;
-  const fresh = openReport({ ...(showPutIn !== undefined ? { showPutIn } : {}) }, now, mint);
-  // The photos stay, but not their pins: the fresh Report has no lake for them to be on.
-  return { ...post, reports: [{ ...fresh, photos: unplaced(report.photos) }], dirty: true };
+  // A Report of its own, so nothing an earlier send did for the last lake is taken for this one's.
+  return { ...post, reports: [{ ...withoutLake(report, mint()), id: mint() }], dirty: true };
 }
 
 /** Has the Report an answer that goes with its lake? Its photos and the Post's words are no lake's. */
@@ -268,25 +255,16 @@ function answered(report: SheetReport): boolean {
 
 /** What goes with a lake taken off the Post (`removeLake`), and what stays. As the only one it's a change. */
 export function lakeRemovalWords(post: PostSheet, report: SheetReport): string {
-  const only = post.reports.length === 1;
-  const photos = report.photos.length > 0;
-  const answers = 'how it was, the ice, when, where you got on, and the hazards you answered. ';
+  if (post.reports.length === 1) return lakeChangeWords(report);
   return [
-    only ? 'You’ll start again on the lake you pick. ' : '',
-    !answered(report)
-      ? ''
-      : only
-        ? `The answers for ${report.bodyName ?? 'this one'} go: ${answers}`
-        : `Its answers go with it: ${answers}`,
+    answered(report)
+      ? 'Its answers go with it: how it was, the ice, when, where you got on, and the hazards you answered. '
+      : '',
     report.activityId !== undefined ? 'Its GPS track leaves this post too. ' : '',
     'Your words stay.',
-    photos && !only
+    report.photos.length > 0
       ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
-      : photos
-        ? ' Its photos stay, for the lake you pick next.'
-        : only && (post.photos ?? []).length > 0
-          ? ' Your photos stay.'
-          : '',
+      : '',
   ].join('');
 }
 

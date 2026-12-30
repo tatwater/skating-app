@@ -17,6 +17,7 @@ import {
   type SheetReport,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
+  updateReport,
   WATCH_WORDS,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -468,7 +469,8 @@ describe('on a phone (9.8, 9.9)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     // It says what goes before anything does.
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
-    expect(asked).toHaveTextContent(/The answers for Mascoma Lake go: how it was, the ice, when/);
+    expect(asked).toHaveTextContent(/Your answers come with you/);
+    expect(asked).toHaveTextContent(/Nothing you’ve said is about a place on Mascoma Lake/);
     expect(asked).not.toHaveTextContent(/on the map/);
     expect(within(asked).getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
     expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
@@ -1304,14 +1306,34 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(sheetPhotoPreview(photo.id)).toBeNull();
   });
 
-  it('removing the only lake asks, then starts over on Which lake?', async () => {
-    setSheet(withLake(openSheet()));
+  it('changing the only lake asks, then keeps the answers for the next one', async () => {
+    const post = withLake(openSheet());
+    setSheet(
+      updateReport(post, post.reports[0]?.id as string, (r) => ({
+        ...r,
+        sheet: sheetReducer(
+          sheetReducer(r.sheet, { type: 'select', field: 'quality', key: 'good', value: 'good' }),
+          {
+            type: 'select',
+            field: 'thickness',
+            key: 'r1',
+            value: { method: 'drilled', valueCm: 10, where: { sector: 'N' } },
+          },
+        ),
+      })),
+    );
     render(<Connected />);
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
+    expect(asked).toHaveTextContent(/keeps its number and loses the spot/);
     fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+    const { fields } = getSheet()?.reports[0]?.sheet ?? {};
+    expect(fields?.quality.chips).toHaveLength(1);
+    expect(fields?.thickness.chips.map((c) => c.value)).toEqual([
+      { method: 'drilled', valueCm: 10 },
+    ]);
   });
 
   it('stops saying a time hasn’t come once it has, with nothing touched', async () => {

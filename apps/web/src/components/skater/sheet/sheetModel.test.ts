@@ -11,6 +11,7 @@ import {
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
+import { lakeChangeWords } from './offItsLake';
 import {
   ago,
   defaultFold,
@@ -55,20 +56,12 @@ describe('what goes with a lake (`lakeRemovalWords`)', () => {
   const only = post.reports[0] as PostSheet['reports'][number];
   const good = { type: 'select', field: 'quality', key: 'good', value: 'good' } as const;
   const told = { ...only, sheet: sheetReducer(only.sheet, good) };
-  const { bodyName: _name, ...nameless } = told;
   const photo = { id: 'p1' } as DraftPhoto;
   const two = { ...post, reports: [only, { ...only, id: 'second' }] };
 
   it('lists the answers only where there are some', () => {
-    expect(lakeRemovalWords(post, only)).toBe(
-      'You’ll start again on the lake you pick. Your words stay.',
-    );
     expect(lakeRemovalWords(two, only)).toBe('Your words stay.');
-    expect(lakeRemovalWords(post, told)).toBe(
-      'You’ll start again on the lake you pick. The answers for Mascoma Lake go: how it was, the ice, when, where you got on, and the hazards you answered. Your words stay.',
-    );
-    expect(lakeRemovalWords(two, nameless)).toMatch(/^Its answers go with it: how it was/);
-    expect(lakeRemovalWords(post, nameless)).toMatch(/The answers for this one go/);
+    expect(lakeRemovalWords(two, told)).toMatch(/^Its answers go with it: how it was/);
     const accident = {
       ...only,
       sheet: { ...only.sheet, scalars: { ...only.sheet.scalars, accident: {} } },
@@ -83,11 +76,11 @@ describe('what goes with a lake (`lakeRemovalWords`)', () => {
     );
   });
 
-  it('says the photos stay, this lake’s or the ones waiting for one', () => {
-    expect(lakeRemovalWords(post, { ...only, photos: [photo] })).toMatch(
-      / Its photos stay, for the lake you pick next\.$/,
-    );
-    expect(lakeRemovalWords({ ...post, photos: [photo] }, only)).toMatch(/ Your photos stay\.$/);
+  it('is a change of lake for the only one, which keeps its answers', () => {
+    expect(lakeRemovalWords(post, told)).toBe(lakeChangeWords(told));
+  });
+
+  it('says the photos stay', () => {
     expect(lakeRemovalWords(two, { ...only, photos: [photo] })).toMatch(
       / Its photos stay in this post: one taken/,
     );
@@ -199,7 +192,7 @@ describe('lakes', () => {
     expect(next.dirty).toBe(true);
   });
 
-  it('removes one of several lakes, and starts the only one over with its photos', () => {
+  it('removes one of several lakes; off the only one, the answers and photos stay for the next lake', () => {
     const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Mascoma Lake' }, NOW, mint);
     const first = post.reports[0];
     if (first === undefined) throw new Error('no report');
@@ -219,22 +212,25 @@ describe('lakes', () => {
         },
       ],
     };
-    const restarted = removeLake(answered, first.id, NOW, mint);
+    const restarted = removeLake(answered, first.id, mint);
     expect(restarted.reports).toHaveLength(1);
     expect(restarted.reports[0]?.sheet.waterBodyId).toBeUndefined();
     expect(restarted.reports[0]?.photos).toEqual([photo]);
-    expect(restarted.reports[0]?.sheet.fields.quality.chips).toEqual([]);
+    expect(restarted.reports[0]?.sheet.fields.quality.chips).toHaveLength(1);
+    expect(restarted.reports[0]?.bodyName).toBeUndefined();
+    expect(restarted.reports[0]?.id).not.toBe(first.id);
+    expect(restarted.reports[0]?.idempotencyKey).not.toBe(first.idempotencyKey);
     expect(restarted.dirty).toBe(true);
 
     const two = {
       ...answered,
       reports: [...answered.reports, { ...first, id: 'second', photos: [] }],
     };
-    const one = removeLake(two, 'second', NOW, mint);
+    const one = removeLake(two, 'second', mint);
     expect(one.reports.map((r) => r.id)).toEqual([first.id]);
     expect(one.photos).toBe(two.photos);
-    expect(removeLake(answered, 'missing', NOW, mint)).toBe(answered);
-    expect(removeLake(two, 'missing', NOW, mint)).toBe(two);
+    expect(removeLake(answered, 'missing', mint)).toBe(answered);
+    expect(removeLake(two, 'missing', mint)).toBe(two);
   });
 
   it('keeps a removed lake’s photos in the pool when other lakes stay, un-placed', () => {
@@ -255,7 +251,7 @@ describe('lakes', () => {
       photos: [pooled],
       reports: [first, { ...first, id: 'second', photos: [pinned, loose] }],
     };
-    const one = removeLake(two, 'second', NOW, mint);
+    const one = removeLake(two, 'second', mint);
     expect(one.reports.map((r) => r.id)).toEqual([first.id]);
     expect(one.photos).toEqual([
       pooled,
@@ -265,7 +261,7 @@ describe('lakes', () => {
     expect(one.dirty).toBe(true);
     // A sheet from before the pool gets one.
     const { photos: _none, ...prePool } = two;
-    expect(removeLake(prePool, 'second', NOW, mint).photos).toEqual([
+    expect(removeLake(prePool, 'second', mint).photos).toEqual([
       { ...pinned, placeOnMap: false, unplacedByApp: true },
       loose,
     ]);
@@ -283,7 +279,7 @@ describe('lakes', () => {
       placeOnMap: true,
     };
     const placed = { ...post, reports: [{ ...first, photos: [pinned] }] };
-    const restarted = removeLake(placed, first.id, NOW, mint);
+    const restarted = removeLake(placed, first.id, mint);
     const id = restarted.reports[0]?.id ?? '';
     expect(restarted.reports[0]?.photos).toEqual([
       { ...pinned, placeOnMap: false, unplacedByApp: true },
