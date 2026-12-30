@@ -347,7 +347,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   2026-12-29 (D521).*
 - **2026-12-29 · found by** the same build — **text a thickness box couldn't read** is on the screen and not in
   the draft, so going to another lake's tab loses it and *Post* can't know. A count of pokes that isn't a plain
-  number is still dropped without a word. *Not yet planned.*
+  number is still dropped without a word. *The text is kept, on the web, since 2026-12-30 (D525); the pokes aren't
+  planned.*
 - **2026-12-29 · found by** the same build — **an author's own *Fully healed*** doesn't count toward removing
   their hazard, but it does refresh it, so the pin they called healed reads as newly seen. *Built 2026-12-29, for
   everyone's (D518).*
@@ -358,8 +359,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   thickness boxes, and the day and time picker on Android. *Planned:* the founder's next phone pass.
 - **2026-12-29 · asked for by** the founder, on what B03 §8.13 left (D522) — **Remove track**. The lake a GPS track
   is on is locked, so on a post with one report a wrong GPX file leaves starting again, or adding a second report
-  and taking the first off. It should let go of the track, unlock the lake and keep the answers. *Planned:* a pull
-  request of its own.
+  and taking the first off. It should let go of the track, unlock the lake and keep the answers. *Built 2026-12-30,
+  on the web (D523).*
 - **2026-12-29 · found by** the build of B03 §8.13 — **the phone's lake picker** still tells two lakes of one name
   apart by state alone, and its report sheet lets a report move off its track's lake. *Not yet planned.*
 - **2026-12-29 · found by** the same build — **the phone's *Mark one here*** makes a hazard of its own, not tied to
@@ -370,8 +371,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-29 · found by** the same build — **the report sheet's other refusals** still show as a line in the
   sheet, where every refusal should be a toast (D268). *Not yet planned.*
 - **2026-12-29 · found by** the same build — **a hazard drawn while editing a report** goes up as it's drawn, and
-  leaving without saving doesn't say that it stays. It isn't tied to the report until it's saved. *Not yet
-  planned.*
+  leaving without saving doesn't say that it stays. It isn't tied to the report until it's saved. *Built
+  2026-12-30: it's the report's from the moment it's drawn, and the sheet says so (D530).*
 - **2026-12-29 · found by** the same build — **a moderator's history of a report** shows a thickness without the
   place it was taken. *Not yet planned.*
 - **2026-12-29 · found by** the same build — **where they parked** is on the report's page and in *Edit*, and not
@@ -380,6 +381,57 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   follow an edited day; one a "gone" answer had refreshed keeps that time until it's seen again; a crossing that
   waited offline past three days arrives expired; and a draft saved before it, with a track, can still change its
   lake (D518, D519, D522).
+- **2026-12-30 · found by** the build of B03 §8.14 — **the console's maps** still take two quick presses of a zoom
+  button as about one and a third steps; every skater map takes them as two. *Not yet planned*: the founder put it here.
+- **2026-12-30 · found by** the same build — **the compass ring** opens and shuts an arc on each press, so a double
+  press leaves it as it was. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the count of pokes** drops what isn't a plain number without a word,
+  where a thickness box says so and keeps it. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's thickness boxes** keep what they can't read while the
+  sheet is open, and lose it with the draft; the web keeps it (D525). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's report sheet** has no *Remove track*, and its map marks
+  haven't been tried with a double tap. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the ruler under *When*** has nothing to its left just after midnight,
+  when most of a late skate is on the day before; *Another time* reaches it. *Not yet planned.*
+- **2026-12-30 · accepted with** the same build — a draft kept before it, with a GPX track, has no *Remove track*: it
+  has no note of what the file filled in. *Didn't check* lets go of text a box couldn't read.
+- **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling,
+  2026-12-29: such changes are fine, and talked over). Its attribution, its device credit and the
+  lock line ("Your GPS track is on this lake, so it can’t be changed.") are as they were. What a report from a
+  Garmin watch can now show or do that it didn't:
+  - There's no *Remove track* on it, by design.
+  - Picking another day, with no time, makes the skate from the watch a report of its own, where the day used to
+    count as an answer.
+  - Taking it off a post of several: "Its GPS track leaves this post too."
+  - After a remove that ran out: "Nothing’s changed. Press twice to confirm."
+  - Under *Thickness*: "A range picked here goes out as an estimate. If you measured it, use “+ A measurement”
+    instead.", "The 4″ you typed isn’t on your report now. It’s still here if you go back.", and "The smaller number
+    goes first, so this range isn’t on your report yet."
+  - Beside *Post*: "One of your thicknesses needs another look. Fix it or clear it, then try again."
+  - On a folded *Thickness*: "One to fix". On *When*, if the skate is more than a week old: "Needed".
+  - Under *Who is it for?*, with thin ice, such as "The thinnest you found was under 2″, so we’ve set this to
+    Experienced only. You can make it Don’t go.", under a chip drawn weaker than one they press.
+  - On the posted report, to its author: "Other skaters aren’t shown where you got on or parked. You kept it off this
+    report."
+- **2026-12-30 · found by** the build of B03 §8.15 — **the phone's hazard form** doesn't ask when it was seen, still
+  shows its *is that the one?* above the form in the old words, and says nothing once it's posted (D531). *Not yet
+  planned.*
+- **2026-12-30 · found by** the same build — **the phone's reports** don't name the hazards filed with them, and
+  *Edit* there can't add one or take one back (D530). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's answers about other skaters' hazards** are dated by the
+  report when it posts, and don't move if its day is corrected; *Confirm that one* there is still sent at once and
+  dated by the tap (D530). *Not yet planned.*
+- **2026-12-30 · found by** a phone walk of #354 — **"2 people reported earlier today"** in the report sheet, at a lake
+  with no report from that day. Core's `peerSuggestions` looks back 24 hours from now, `peerLine` calls all of it
+  *earlier today*, and neither looks at the day the report is about. Both apps. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's map** draws each hazard kept apart by D527, and two within
+  a few meters sit on top of each other: the web's side-by-side marks aren't there. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the lake's list of hazards** says nothing of where each one is, so two
+  of a kind read alike. The report's list names the nearest landmark or part of the lake; doing it for a whole lake
+  needs that lake's landmarks in the read. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a hazard drawn in a report that is never posted** stays on the map,
+  dated by the drawing. The sheet says so when it's thrown away (D519) and lists each with a take-back, and closing
+  the tab says nothing. *Not yet planned.*
 - **2026-12-30 · owed from** the build of B03 §8.16 — nobody has used the new map tools in a signed-in app or on a
   phone; tests cover them, over a real map with a mouse's and a finger's presses. *Planned:* the founder's next pass.
 - **2026-12-30 · found by** the same build — **the phone app** has none of the new editing: its shapes are placed and

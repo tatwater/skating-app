@@ -71,6 +71,19 @@ describe('whether a track fits a Report (`trackMisfit`)', () => {
     expect(seeded.sheet.scalars.skateStartTime).toBe(dayBefore.startTime);
   });
 
+  it('the day they picked with no time yet stands: a track from another has its own report', () => {
+    const on = (ms: number): SheetReport => ({
+      ...lake,
+      sheet: sheetReducer(lake.sheet, { type: 'pickEndDay', ms }),
+    });
+    expect(trackMisfit(on(NOW - DAY), track(), ZONE)).toBe('day');
+    expect(trackMisfit(on(NOW), track(), ZONE)).toBeNull();
+    const landed = first(
+      seedFromTrack({ ...onMascoma(), reports: [on(NOW)] }, lake.id, 'a', plan, mascoma),
+    );
+    expect(landed.sheet.endDayMs).toBeUndefined();
+  });
+
   it('a start the author chose has to fit the track that would replace a missing or defaulted end', () => {
     const at = (start: number, t = track()) => trackMisfit(withStart(lake, start), t, ZONE);
     expect(at(plan.endTime - 600_000)).toBeNull();

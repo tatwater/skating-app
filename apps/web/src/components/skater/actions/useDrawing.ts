@@ -20,24 +20,10 @@ import {
   resizeSpot,
   undo,
 } from './drawingEdit';
-import {
-  applyMapClick,
-  type BodyPolygon,
-  FULL_WORDS,
-  isFull,
-  resize,
-  settle,
-} from './hazardFlowModel';
+import { applyMapClick, type BodyPolygon, FULL_WORDS, isFull, resize } from './hazardFlowModel';
 
 /** What a person is told of an end of a stretch of shore dropped out on the lake. */
 export const SHORE_TOO_FAR_WORDS = 'That’s too far from the shore. Drop it closer in.';
-
-/**
- * "Is it the same one?" was asked of the drawing as it was. Drawn differently it's a question for the
- * next Post, or this one would send the new drawing as the answer about the old.
- */
-const askAgain = (draft: HazardDraft): HazardDraft =>
-  draft.nearbyHazardId === null ? draft : settle({ ...draft, nearbyHazardId: null });
 
 /**
  * A hazard's drawing, as it's being changed: each change one step to take back, what a handle still
@@ -70,13 +56,13 @@ export function useDrawing({
       if (locked) return { ...current, placing: current.placing && next.placing };
       // A held arrow key is one step, however many times it repeats.
       if (!how.more) setHistory((h) => remember(h, current));
-      return askAgain(next);
+      return next;
     });
   const step = (way: typeof undo) =>
     apply((current) => {
       const stepped = way(history, current);
       setHistory(stepped.history);
-      return askAgain(stepped.draft);
+      return stepped.draft;
     });
 
   const place = (coord: LatLng) => {

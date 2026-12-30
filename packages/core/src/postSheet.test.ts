@@ -36,7 +36,7 @@ import {
   unplacePhotoByHand,
   updateReport,
 } from './postSheet';
-import { REPORT_CHIP_NOTE_MAX_CHARS } from './report';
+import { FUTURE_REPORT_MESSAGE, REPORT_CHIP_NOTE_MAX_CHARS, STALE_REPORT_MESSAGE } from './report';
 import { emptyReportForm } from './reportForm';
 import {
   type ReportSheetState,
@@ -238,6 +238,21 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
     expect(queued.reports[0]?.activityId).toBe('act-1');
     // Before the candidates load, a reopened draft keeps the refs it saved.
     expect(queued.reports[0]?.hazardRefs).toEqual([{ localId: 'q1' }]);
+  });
+
+  it('takes from a failed attempt only what is still this Report’s: not a track taken off, nor pins of a lake it left', () => {
+    const post = openPostSheet('body', { waterBodyId: 'wb1', activityId: 'act-1' }, NOW, mint);
+    const attempt = toPostDraft(post, 'pending', NOW);
+    const failed = {
+      ...attempt,
+      reports: attempt.reports.map((r) => ({ ...r, sentPinIds: ['pin'] })),
+    };
+    const { activityId: _off, ...rest } = post.reports[0] as SheetReport;
+    const again = (r: SheetReport) =>
+      toPostDraft({ ...post, reports: [r] }, 'pending', NOW, failed).reports[0];
+    expect(again(rest)).toMatchObject({ sentPinIds: ['pin'] });
+    expect(again(rest)?.activityId).toBeUndefined();
+    expect(again({ ...rest, idempotencyKey: 'another-lake' })?.sentPinIds).toBeUndefined();
   });
 
   it('takes the hazards drawn from it, beside the ones it was asked about, each once', () => {
@@ -456,6 +471,35 @@ describe('postRefusals (D189 / D199 before Post)', () => {
       coord: { lat: 44, lng: -72 },
     }));
     expect(postRefusals(located, NOW)).toEqual([]);
+  });
+
+  it('a time that can’t post is refused at When: too old, or not come yet', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const ending = (ms: number, precision: 'minute' | 'gps' = 'minute') =>
+      updateReport(post, post.reports[0]?.id ?? '', (r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'chosen',
+          value: { ms, precision },
+        }),
+      }));
+    const refused = (p: PostSheet) =>
+      postRefusals(p, NOW).map(({ gaps, message }) => ({ gaps, message }));
+    expect(refused(ending(NOW - 8 * 86_400_000))).toEqual([
+      { gaps: ['endTime'], message: STALE_REPORT_MESSAGE },
+    ]);
+    expect(refused(ending(NOW + 16 * 60_000))).toEqual([
+      { gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE },
+    ]);
+    // Rounded up, as people do.
+    expect(refused(ending(NOW + 15 * 60_000))).toEqual([]);
+    // A watch's clock may be a few minutes fast, and not hours.
+    expect(refused(ending(NOW + 16 * 60_000, 'gps'))).toEqual([]);
+    expect(refused(ending(NOW + 86_400_000, 'gps'))[0]?.gaps).toEqual(['endTime']);
+    const edit: PostSheet = { ...ending(NOW + 16 * 60_000), mode: { kind: 'edit', reportId: 'r' } };
+    expect(refused(edit)[0]?.message).toBe(FUTURE_REPORT_MESSAGE);
   });
 
   it('a reading left without its number is named in words, not by its field', () => {

@@ -50,7 +50,7 @@ export interface HazardPanelData {
    * can open.
    */
   accident?: { line: string; reportId: string | null } | null;
-  /** "Recently reported", "Not confirmed recently" — the observation's age, never the ice's state. */
+  /** "Recently seen", "Not confirmed recently" — the observation's age, never the ice's state. */
   freshnessLabel: string;
   fresh: boolean;
   /** The other badges, already in words: "Unconfirmed", "Reported healing", "Crossing point"… */
@@ -89,6 +89,8 @@ export interface HazardPanelViewProps {
   confirming?: boolean;
   /** A verdict that didn't land says so: silence would let a skater think they'd warned the next one. */
   confirmError?: string | null;
+  /** This reader's own answer, said back to them with what it did (`ownAnswerLine`). */
+  answered?: string;
   /** `?action=confirm`: the card opens on the verdicts. */
   action?: 'confirm';
   weather?: ReactNode;
@@ -106,6 +108,7 @@ export function HazardPanelView({
   onVerdict,
   confirming = false,
   confirmError = null,
+  answered,
   action,
   weather,
   takeBack,
@@ -222,6 +225,13 @@ export function HazardPanelView({
             >
               {passage ? 'Been through here?' : 'Seen this recently?'}
             </legend>
+            <p
+              role="status"
+              data-slot="hazard-own-answer"
+              className="m-0 mb-(--space-1_5) text-assist leading-body text-fg1 empty:hidden [text-wrap:pretty]"
+            >
+              {answered}
+            </p>
             {offered.map((verdict) =>
               verdict === 'fully_healed' && arming ? (
                 <div

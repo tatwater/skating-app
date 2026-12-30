@@ -3,6 +3,7 @@ import { Fragment } from 'react';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { useSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
+import { RemoveTrack } from './RemoveTrack';
 import { useSheetSlots } from './sheetSlots';
 
 /** On the instrument: at the map key's end, over it. Where both don't fit, one goes above the other. */
@@ -13,8 +14,9 @@ export const INSTRUMENT_ADD_TRACK =
  * *Add your GPS track* once a Report has its lake (board 5.1, the map key's end; board 9.8's strip on
  * a phone), and beside it the skates a connected watch sent: what the *Which lake?* card offers
  * before a lake, so a track can be added at every point of a create — a second Report, after a failed
- * send, after a reload. Not once the Report has a track, and not on an edit (an edit's activity is the
- * published one's). The file is behind the card's own `gpx-import` flag; the watch decides for itself
+ * send, after a reload. Once the Report has a file's track it's *Remove track* that is offered here (a
+ * watch's skate is the skate itself, and stays). Nothing on an edit (an edit's activity is the published
+ * one's). The file is behind the card's own `gpx-import` flag; the watch decides for itself
  * who sees it. A track that disagrees with the author's lake or day gets a Report of its own
  * (`reportForTrack`).
  */
@@ -30,7 +32,14 @@ export function AddTrack({
   const enabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, watchSkates } = useSheetSlots();
   const editing = useSheet()?.mode.kind === 'edit';
-  if (editing || report.activityId !== undefined) return null;
+  if (editing) return null;
+  if (report.activityId !== undefined) {
+    return report.fileTrack === undefined ? null : (
+      <div data-slot="add-track" className={className}>
+        <RemoveTrack key={report.id} report={report} />
+      </div>
+    );
+  }
   return (
     <div data-slot="add-track" className={cn('empty:hidden', className)}>
       {enabled

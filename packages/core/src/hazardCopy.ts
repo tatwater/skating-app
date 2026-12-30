@@ -38,7 +38,7 @@ export function hazardTypeLabel(type: HazardType): string {
 export function freshnessLabel(freshness: HazardFreshness): string {
   switch (freshness) {
     case 'fresh':
-      return 'Recently reported';
+      return 'Recently seen';
     case 'aging':
       return 'Not confirmed recently';
     case 'stale':
@@ -151,6 +151,28 @@ export function verdictHelp(verdict: HazardVerdict, type: HazardType): string {
 }
 
 /**
+ * A skater's own answer, said back to them, and what it did. For them alone: anyone else is told the
+ * hazard's state, and one person saying it's gone doesn't change that (D3). Without it a "gone" answer
+ * leaves the page exactly as it was, since it rightly moves neither the clock nor the marker.
+ *
+ * `day` is when they looked, inside a sentence ("today", "Thursday").
+ */
+export function ownAnswerLine(
+  verdict: HazardVerdict,
+  type: HazardType,
+  /** `more`: how many more skaters have to say it's gone, this one's answer counted if it counts. */
+  { day, isAuthor, more }: { day: string; isAuthor: boolean; more: number },
+): string {
+  const label = verdictLabel(verdict, type);
+  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
+  const said = `You answered “${label}” ${on}.`;
+  if (verdict === 'still_there' || verdict === 'healing_unsafe') return said;
+  const takes = more > 1 ? `${more} other skaters` : 'another skater';
+  const why = isAuthor ? 'You posted this one, so yours isn’t counted. ' : '';
+  return `${said} ${why}It stays on the map until ${takes} ${more > 1 ? 'say' : 'says'} the same.`;
+}
+
+/**
  * The annotation on a **disputed** suggested crossing (D64) — one skater has said the ridge is closed
  * here, which is one vote short of retiring the marker.
  *
@@ -211,6 +233,40 @@ export function confirmerSummary(named: readonly string[], total: number): strin
 export function confirmerClause(named: readonly string[], total: number): string | null {
   const summary = confirmerSummary(named, total);
   return summary === null ? null : summary.charAt(0).toLowerCase() + summary.slice(1);
+}
+
+/** What the evidence behind a hazard is counted from: `hazards.get` and the lake's list both carry it. */
+export interface HazardEvidence {
+  confirmCount: number;
+  /** Everyone besides its author who marked or confirmed it, across the pins drawn as one with it. */
+  clusterConfirmCount?: number;
+  /** How many people marked it, across those pins. */
+  clusterReporterCount?: number;
+}
+
+/**
+ * **Who stands behind a hazard, as every page says it**: *marked by 2 skaters · confirmed by Sam K.*
+ * Someone who drew the same thing marked it and never said they'd seen this one, so the two are counted
+ * apart, and nobody twice. `null` when it's one person's report and no more.
+ *
+ * `named` are the confirmers whose names may be shown, as `confirmerSummary` takes them.
+ */
+export function evidenceClause(
+  named: readonly string[],
+  h: HazardEvidence,
+  /** Who marked it, one name a pin and `undefined` for one that can't be said; unread, nobody is named. */
+  markers?: readonly (string | undefined)[],
+): string | null {
+  const marked = h.clusterReporterCount ?? 1;
+  const answered = Math.max(0, (h.clusterConfirmCount ?? h.confirmCount) - (marked - 1));
+  // Someone who marked it is counted there already. When it can't be told who did, no name is given.
+  const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
+  const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
+  const parts = [
+    marked > 1 ? `marked by ${marked} skaters` : null,
+    confirmerClause(onlyAnswered.length <= answered ? onlyAnswered : [], answered),
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 /**
@@ -298,10 +354,10 @@ export const ALSO_A_KNOWN_FEATURE =
  */
 export function consensusSummary(people: number, pins: number): string {
   if (people > 1) {
-    return `${people} skaters have marked this spot separately — shown as one area below.`;
+    return `${people} skaters have marked this spot separately — shown as one area on the map.`;
   }
   const times = pins === 2 ? 'twice' : `${pins} times`;
-  return `1 skater has marked this spot ${times} — shown as one area below.`;
+  return `1 skater has marked this spot ${times} — shown as one area on the map.`;
 }
 
 /**
@@ -312,6 +368,17 @@ export const STALE_HAZARD_MESSAGE =
   'Hazards can be posted up to a week after you saw them. Check when your report says you got off the ice.';
 export const FUTURE_HAZARD_MESSAGE =
   'That would date the hazard in the future. Check when your report says you got off the ice.';
+/**
+ * The same bounds for one posted on its own, where the person said when they saw it (and a crossing past
+ * its three days, which would be off the map as it went up).
+ */
+export const STALE_SIGHTING_MESSAGE = 'Hazards can be posted up to a week after you saw them.';
+export const FUTURE_SIGHTING_MESSAGE = 'You can’t have seen it later than now. Check the time.';
+export const CROSSING_TOO_OLD_MESSAGE =
+  'A crossing comes off the map after three days, so this one would be off it already.';
+/** One added to a report that's up, whose day as it's saved is past a crossing's three. */
+export const CROSSING_REPORT_TOO_OLD_MESSAGE =
+  'Crossings come off the map after three days, and your report is from before that. If you’ve just changed its day, save that first and then add the crossing.';
 /** A report's day moved to where a crossing drawn in it would be off the map (`isPassageExpired`). */
 export const CROSSING_PAST_MESSAGE =
   'Crossings come off the map after three days, and that day would put yours past it. Check when your report says you got off the ice, or take the crossing back from its own page first.';

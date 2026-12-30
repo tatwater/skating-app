@@ -16,7 +16,7 @@ import { withSpot } from './accidentSpot';
 import { ACCIDENT_WEB_WORDS } from './accidentWords';
 import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
 import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
-import { postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
+import { ANSWERS_LOST_WORDS, postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
 import { recordSheetTrack, resetSheetTracksForTests } from './sheetTracks';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
@@ -473,10 +473,13 @@ describe('postSheetOnWeb', () => {
       verdict: 'still_there',
       via: 'report_flow',
       observedAt: NOW - 60_000,
+      // Its day is the report's, now and if the report's is corrected.
+      fromReport: ticked.reports[0]?.idempotencyKey,
     });
+    expect(ticked.reports[0]?.idempotencyKey).toBeDefined();
   });
 
-  it('a vote that fails does not un-post the Post', async () => {
+  it('a vote that fails does not un-post the Post, and is said, on a saved edit too', async () => {
     const post = filled();
     const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
     const ticked: PostSheet = {
@@ -502,7 +505,19 @@ describe('postSheetOnWeb', () => {
       kind: 'posted',
       postId: 'post-1',
       reportId: 'rep-1',
+      notice: ANSWERS_LOST_WORDS,
     });
+
+    const editing: PostSheet = {
+      ...ticked,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+    };
+    const said = vi.fn();
+    expect(await saveSheetEditOnWeb(client, editing, [], said)).toBe('rep-1');
+    expect(said).toHaveBeenCalledExactlyOnceWith(ANSWERS_LOST_WORDS);
+    // Nothing to say when it went through.
+    await saveSheetEditOnWeb(recorder().client, editing, [], said);
+    expect(said).toHaveBeenCalledOnce();
   });
 });
 

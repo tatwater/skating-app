@@ -65,8 +65,8 @@ class FakeMap {
   fitBounds = vi.fn();
   flyTo = vi.fn();
   jumpTo = vi.fn();
-  zoomIn = vi.fn();
-  zoomOut = vi.fn();
+  zoomTo = vi.fn();
+  isMoving = () => false;
   resize = vi.fn();
   removed = false;
   styleLoaded = false;
@@ -1831,8 +1831,8 @@ describe('the camera', () => {
     await mount();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
-    expect(map().zoomIn).toHaveBeenCalledOnce();
-    expect(map().zoomOut).toHaveBeenCalledOnce();
+    const at = map().getZoom();
+    expect(map().zoomTo.mock.calls).toEqual([[at + 1], [at - 1]]);
   });
 });
 

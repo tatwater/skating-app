@@ -121,9 +121,6 @@ export const EDGE_GRACE_MS = 15 * MINUTE_MS;
 const lastMinuteOf = (dayStartMs: number, timeZone: string) =>
   zonedInstantOnDayOf(dayStartMs, 0, timeZone, 1) - MINUTE_MS;
 
-/** `now`'s whole minute: the latest an end time can be, and never carrying `now`'s seconds. */
-export const latestEnd = (nowMs: number): number => Math.floor(nowMs / MINUTE_MS) * MINUTE_MS;
-
 /**
  * The earliest whole minute on a day that can still post, when the week runs out part way through it;
  * `null` on every other day.
@@ -155,20 +152,11 @@ function firstTimesOn(
 
 /**
  * The end time moved to `dayStartMs`'s date at the same local clock reading — so picking yesterday
- * keeps "11:30 AM". Picking today never lands after now, and on the oldest day a reading the week has
- * already passed gives way to the first one offered there.
+ * keeps "11:30 AM". It's their time, so it's theirs to change: one that day can't have (the week has
+ * passed it, or it hasn't come yet) is kept, and *When* says so.
  */
-export function endOnDay(
-  endMs: number,
-  dayStartMs: number,
-  nowMs: number,
-  timeZone: string,
-): number {
-  const moved = zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(endMs, timeZone), timeZone);
-  const edge = earliestEndOn(dayStartMs, nowMs, timeZone);
-  if (edge !== null && moved < edge + EDGE_GRACE_MS)
-    return firstTimesOn(dayStartMs, edge, timeZone, 1)[0] as number;
-  return Math.min(moved, latestEnd(nowMs));
+export function endOnDay(endMs: number, dayStartMs: number, timeZone: string): number {
+  return zonedInstantOnDayOf(dayStartMs, zonedMinuteOfDay(endMs, timeZone), timeZone);
 }
 
 /**

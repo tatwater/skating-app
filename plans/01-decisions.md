@@ -15144,10 +15144,184 @@ among four lakes of one name was a guess.
 
 **Why:** a track is evidence of where someone was, and a report beside it on another lake contradicts it.
 
-**Cost:** a post whose only report took the wrong GPX file has to be started again. A *Remove track* that unlocks
-the lake and keeps the answers is planned next (founder, 2026-12-29).
+**Cost:** a post whose only report took the wrong GPX file had to be started again, until *Remove track* (D523).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D523 — *Remove track* takes back only what the file gave (B03; extends D522)
+
+**Decided (2026-12-30):** the lake a track is on is locked, so the wrong GPX file on a post's only report could
+only be undone by starting again.
+
+- **It asks first, and says what goes**: the line, the times and photo places the file gave, and the lake only when
+  the file picked it.
+- **A lake the file picked goes with everything said of a place on it**: the put-in and lot, access, spots, and the
+  hazards answered. A lake they picked stays, with all of that, and can be changed again.
+- **What the author gave stays**, an end or a start they moved included, and so does weather they corrected.
+- **A watch's skate has no such button**: the skate is what the report is of.
+- **Taking a report off a post says its track goes too.**
+
+**Why:** a correction shouldn't cost the answers it has nothing to do with.
+
+**Cost:** a report has to remember what its file filled in (`fileTrack`), so a draft kept before this has no button.
+
+**Related:** D511, D522, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D524 — A time the author gave is never moved for them (B03; extends D515)
+
+**Decided (2026-12-30):** picking the calendar's oldest day turned 2:30–4:00 PM into 10:00–11:30 PM without a word,
+a day by itself answered *When*, and a time that hadn't come was swapped for the current one.
+
+- **A time that can't be is said to be so and holds *Post***, too long ago or not here yet, and is left as given.
+- **A day alone is only a day.** *When* still needs its time.
+- **Up to 15 minutes ahead is taken.** People round 3:56 up to four. It posts as typed, and a line says so.
+- **A start is never a day or more behind its end.** One on the day before says its day.
+
+**Why:** a report's age is read from its end (D3), and a wrong one that looks chosen can't be caught.
+
+**Cost:** a report can say it ended a few minutes after it was posted.
+
+**Related:** D3, D515, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D525 — Going between the ways to give a thickness never changes what was said, and what we couldn't read is kept (B03; extends D520)
+
+**Decided (2026-12-30):** a measured 4 came back from *Pokes* as an estimate, and text a box couldn't read was lost
+with the draft.
+
+- **Measured stays measured**, and a guess beside the pokes stays a guess.
+- **A box's text is kept with the draft** while it can't be read, or while a number waits behind an empty range. It
+  is said not to be on the report, and is never sent. What can't be read holds *Post* from any tab.
+- **A quick range is an estimate, and says so** where it's picked, with how to report one that was measured.
+  *Everywhere I tested* says where, not how.
+
+**Why:** the reader weighs a measured figure more than a guess, so the form can't choose between them unseen.
+
+**Cost:** someone who measured and presses a quick range still posts an estimate unless they read the line. The
+other way was to count it as measured, which would claim a measurement nobody typed.
+
+**Related:** D195, D520, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D526 — An answer we set looks set by us, and says why in words true of what was typed (B03; extends D502, D503)
+
+**Decided (2026-12-30):** *1–3* pressed *Experienced only* under "With nothing over 2″ here", which was false.
+
+- **The reason names the thinnest that was found**, or that at least 1″ could still be under 2″, or the pokes it
+  went through in. It says nothing of thicker ice.
+- **The chip we press is drawn weaker** than one the author presses, and is described by that reason.
+- **When the caution applies is unchanged** (D502, D503).
+
+**Why:** a false reason beside a right caution teaches people to ignore both.
+
+**Related:** D3, D502, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D527 — One mark holds one hazard: different kinds, and two someone said are different, keep their own (B03; amends D77, D80)
+
+**Decided (2026-12-30, the builder's call, for the founder to look over):** pins of one family within 25 m drew as
+one shape with one name, even after a skater had answered *No, this is a different hazard*. The second one lost its
+mark and its page on the map.
+
+- **A group holds only pins of one kind, by different people, that nobody has said are two.** It is asked of every
+  pair in the group, so a third pin between two can't bring them together.
+- **"Different" holds against every pin that was up when theirs was posted**, not only the one they were shown. It
+  doesn't hold against one posted later, whose author may mean this very hazard.
+- **One person's two pins are two.** They had the first in front of them when they drew the second.
+- **A moderator's *Unmerge* parts them on the map and in the counts** too.
+- **The overlap merge refuses two kinds, and one person's two**, which used to fold when they covered most of each
+  other; folded, neither could be taken back. The question at drawing is asked only about the same kind. *Confirm
+  that one* would have said "still there" about open water for someone looking at thin ice.
+- **A group reads as healing only when all of it does.**
+- **Marks within 15 m that would cover each other stand side by side**, so each can be pressed. Zoomed in far enough,
+  each is where it was drawn, as the shapes always are.
+
+What forms at one spot every winter (D78) is still matched by family: that is a list for a person to read, not a
+mark.
+
+**Why:** a grouping may never hide a warning or a kind (D3). Two marks for one lead cost a second look.
+
+**Cost:** two skaters who call one danger by two kinds leave two marks, and neither counts for the other.
+
+**Related:** D3, D77, D78, D80, [`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md),
+[`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D528 — Who marked a hazard and who confirmed it are said apart, the same on every page (B03; extends D65, D518)
+
+**Decided (2026-12-30, the builder's call):** the lake's list said "confirmed by 1 skater" of a hazard whose own page
+said nobody had. The one skater had drawn another pin beside it.
+
+- **One sentence, one source** (`evidenceClause`): *marked by 2 skaters · confirmed by Sam K.* Drawing the same
+  thing is marking it. Only an answer about this one confirms it.
+- **When it isn't known which names only answered**, the count is given without names.
+- **A hazard seen again on a later day says so**: *Seen Monday · last seen today*, and *by the same skater* while its
+  author is the only one who has. The badge is *Recently seen*, where it said *Recently reported* beside an old date.
+- **By the day, on the reader's calendar**, in one wording (`hazardSeenParts`). The list counted hours, and after
+  midnight that put it a day off the hazard's own page.
+- **A skater's own answer is said back to them**, and to nobody else. One who says it's gone is told the marker stays
+  until another skater says the same; nothing on the page moved before, so it looked unheard (D518).
+
+**Why:** a warning may not look more confirmed than its evidence, and neither may two pages disagree about it (D3).
+
+**Related:** D3, D65, D80, D518, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D529 — "Still open" about a lead you drew is that lead, and an answer taken off takes its hazard with it (B03; extends D503, D516, D519)
+
+**Decided (2026-12-30, the builder's call):** the *Open water* and *Thin ice* answers put a second hazard on top of
+one just drawn in the same report, and taking the answer off left that hazard up.
+
+- **An answer tapped within 25 m of a hazard drawn in the same report is about that one.** Nothing new is filed.
+  Farther off it makes its own, as before.
+- **A hazard remembers the answer that made it** (`hazards.fromSighting`). When an edit takes that answer off, the
+  hazard comes down, if its author could have taken it back by hand (D516). One that another skater has confirmed,
+  or that was folded into theirs, stays.
+- **What was drawn in the sheet is listed there**, each with a take-back.
+
+**Why:** two warnings for one lead make both easier to dismiss, and an author should know what of theirs is public.
+
+**Related:** D3, D503, D516, D519, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D530 — A report names its hazards, and an edit can add one or take one back (B03; amends D519)
+
+**Decided (2026-12-30, the builder's call):** a posted report never said which hazards came with it, and *Edit*
+showed an empty section with no way to add one.
+
+- **The report's page lists the hazards filed with it**, first: the kind, where it is, when it was seen, how it
+  stands now, and a link. Nothing is shown when there are none, since nothing filed isn't nothing there.
+- **One added in *Edit* is the report's from the moment it's drawn**, dated by when the report says they got off the
+  ice, whether or not the rest is saved, and the sheet says so. This holds for a report older than a week, whose day
+  is already on file. A crossing that day would have taken off the map is refused, in a toast.
+- **The author takes back their own**, by D516's rules. One folded into another skater's is listed and can't be.
+  A spot where someone went through goes with the accident, not from this list.
+
+- **What a report says about someone else's hazard is dated by the report too**, and an edit that moves the day moves
+  it (`hazardConfirmations.fromReport`). *Confirm that one*, pressed while drawing in a report, is now that report's
+  answer: it's listed with the others and goes when the report does. It was sent at once and dated now, before the
+  report had a day.
+- **Moving it takes back only the freshness it gave.** Another skater's look, an earlier one of the same person's, and
+  the day the hazard was first seen all hold; it is never dated later than when it was sent.
+
+**Why:** an answer sent before its day is known can only be dated wrong, and wrong meant fresher (D3).
+
+**Cost:** a confirmation given in a report waits for the report, and is lost if the report is thrown away. The hazard
+itself was on the map all along. The read is bounded by the most hazards a report can hold (25). The phone has none
+of it yet.
+
+**Related:** D503, D516, D519, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D531 — A hazard posted on its own can say when it was seen, and the question before posting stands where *Post* was (B03; extends D515, D80)
+
+**Decided (2026-12-30, the builder's call):** the form dated everything now, so yesterday's lead went up as today's.
+
+- **"When did you see it?" is optional**, and says it will go up as seen just now if it's left alone. *Earlier today*,
+  *Yesterday*, or *Another time*: a day in the last week and, if they like, a time.
+- **A day with no time counts from 8 in the morning**, or an hour ago if it's earlier than that: when we don't know,
+  the warning is the older, never the fresher.
+- **A draft picked up over an hour after it was begun is dated from when it was begun**, and says so.
+- **The server holds the bounds**: a week back, never the future, and never a crossing already off the map.
+- **"Is that the one you mean?" replaces *Cancel* and *Post*** rather than opening above the form, out of view. The
+  answer that publishes names what it posts: *It's a different one: post thin ice*. There is a way back that posts
+  nothing, a double tap on *Post* can't answer it, and moving the drawing asks again.
+- **Posting says it's on the map.**
+
+**Related:** D80, D268, D515, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
 
 ## D532 — A part of a lake is cut from the lake's own shape (B03; amends D193)
 
@@ -15240,8 +15414,48 @@ refused and a long one overran. A crossing was placed by guessing, on a map that
 - **A crossing tapped beside a ridge, a heave or a wet crack goes onto it**, and the form says which. One that's
   dragged stays where it's put, and so does one out of reach.
 - **Posting one of those asks *Did you get across it?*** It says where someone crossed and when, never that anyone
-  still can (D3). It isn't asked where the crossing would be off the map already (D64).
+  still can (D3). It isn't asked where the crossing would be off the map already (D64), and the crossing starts
+  from when the ridge was seen, so one from yesterday doesn't go up as crossed just now (D531).
 
 **Cost:** the phone's band changes with it, from the one rule in core. Bands stored before keep their round ends.
 
 **Related:** D3, D64, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+
+## D537 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
+
+**Decided 2026-12-29 (founder).** The home page, the way in and the reading pages stand on one picture of
+the hills around Mascoma Lake. Going to a reading page moves the camera across it: to the right on a wide
+screen, down on a phone.
+
+**Why:** the placeholder home page said what Gli is without showing any of it. One picture that stays put
+makes six pages read as one place, and a phone has no room beside the land for a column of text, so there
+the camera moves the way the page scrolls.
+
+**What it holds to:**
+
+- *Always dark*, whatever the theme setting: the picture has no daylight version.
+- *Its styles can't reach a signed-in page*, skater or staff. They live in the CSS modules under
+  `components/public/stage`, held there by a guard, and a part the stage shares with the app keeps the app's look unless the stage asks.
+- *A signed-in reader of a public page* (the privacy notice, say) sees the public page, with the map a
+  press away.
+- *One lake at launch.* Rotating lakes, only among those with depth contours, live details, and a flyover
+  come after.
+
+**The move.** `p` runs from 0 (home, or the way in) to 1 (a reading page). Units are the design's pixels,
+1440 × 900 wide and 390 × 844 tall. Words are nearer than the land, so they travel farther.
+
+| Layer | Wide, at `p` = 1 | Tall, at `p` = 1 |
+| --- | --- | --- |
+| Land, with the lake's label | left 760 | right 85, up 440 |
+| Home's words and their shade | left 1060 | up 700 |
+| Page and its shade | in from 1060 right | in from 700 below |
+
+It takes about 950 ms and can turn around partway. Between two reading pages the land is still. A page
+opened by its address starts where it belongs, and reduced motion moves nothing.
+
+**Cost:** one picture, about 190 or 530 KB on a wide screen and 390 KB on a phone, fetched only by a page
+that stands on the stage. Every page of the app also carries the stage's code and styles, about 12 KB
+compressed: loading them late would risk a flash on a visitor's first paint.
+
+**Related:** D3, D34, D238, B07 §7.1. The design is in Paper, *Gli • Web App • Review 4*, page *Flight ·
+Public site and controls*.

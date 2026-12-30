@@ -185,6 +185,8 @@ let blobsRefused = false;
 let lastClaim: string | null = null;
 let lastTrackClaim: string | null = null;
 let swept = false;
+/** How many changes the author has made to an open sheet: what's been said of it before one may be over. */
+let authorEdits = 0;
 /** The author pressed *Post*, it failed in a way a retry could fix, and they have changed nothing. */
 let resendArmed = false;
 /** When a limit's refusal said the open Post can go again (B07-2): what the held-Post wake waits for. */
@@ -676,10 +678,16 @@ export function updateSheet(
   const next = update(current);
   if (next === current) return;
   current = next;
-  if (opts.quiet !== true) resendArmed = false;
+  if (opts.quiet !== true) {
+    resendArmed = false;
+    authorEdits++;
+  }
   persist();
   emit();
 }
+
+/** A count that moves with each change the author makes, and never for the sheet's own (`quiet`). */
+export const getAuthorEdits = (): number => authorEdits;
 
 /** What came of a change to a draft that may not be on screen (`updateDraft`). */
 export type DraftChange = 'changed' | 'gone' | 'unsaved';

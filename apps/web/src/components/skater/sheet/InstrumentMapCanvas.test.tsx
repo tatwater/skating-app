@@ -25,8 +25,10 @@ class FakeMap {
   getZoom = () => this.zoom;
   getMaxZoom = () => 20;
   getMinZoom = () => 3;
-  zoomIn = vi.fn();
-  zoomOut = vi.fn();
+  zoomTo = vi.fn();
+  moving = false;
+  isMoving = () => this.moving;
+  once = vi.fn();
   /** A hundred-thousandth of a degree to the px: 0.8 m or so. */
   project = ([lng, lat]: [number, number]) => ({ x: (lng + 72.2) * 1e5, y: (43.7 - lat) * 1e5 });
   unproject = ([x, y]: [number, number]) => ({ lng: x / 1e5 - 72.2, lat: 43.7 - y / 1e5 });
@@ -159,6 +161,11 @@ describe('the instrument’s map', () => {
     // The key is inside the map now, so a press on it comes here too, and is no place on the lake.
     press(h.map?.inside);
     expect(onPick).toHaveBeenCalledOnce();
+    // Except on a mark, which is somewhere on the lake.
+    const marks = document.createElement('div');
+    marks.dataset.slot = 'instrument-marks';
+    press(marks.appendChild(document.createElement('span')));
+    expect(onPick).toHaveBeenCalledTimes(2);
   });
 
   it('takes a double click as one spot, not two on top of each other', () => {
@@ -209,9 +216,15 @@ describe('the instrument’s map', () => {
     render(<InstrumentMapCanvas input={input} />);
     expect(dock().getByRole('img', { name: 'Scale: 200 feet' })).toHaveTextContent('200 ft');
     fireEvent.click(dock().getByRole('button', { name: 'Zoom in' }));
-    expect(h.map?.zoomIn).toHaveBeenCalledOnce();
+    expect(h.map?.zoomTo).toHaveBeenLastCalledWith(14);
     fireEvent.click(dock().getByRole('button', { name: 'Zoom out' }));
-    expect(h.map?.zoomOut).toHaveBeenCalledOnce();
+    expect(h.map?.zoomTo).toHaveBeenLastCalledWith(12);
+    // Pressed again while the map is still on its way, it's a second whole step.
+    (h.map as FakeMap).moving = true;
+    for (const zoom of [14, 15]) {
+      fireEvent.click(dock().getByRole('button', { name: 'Zoom in' }));
+      expect(h.map?.zoomTo).toHaveBeenLastCalledWith(zoom);
+    }
   });
 
   it('has no closer to go at its closest', () => {

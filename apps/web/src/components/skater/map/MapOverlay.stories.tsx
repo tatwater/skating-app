@@ -1,15 +1,17 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
+import type { SilhouetteData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Map as MapLibreMap } from 'maplibre-gl';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { expect, fn, waitFor, within } from 'storybook/test';
-import { MapPane } from '@/components/kit/map-controls';
+import { MapModeBar, MapPane, MapZoom } from '@/components/kit/map-controls';
 import { MapKey } from '@/components/kit/map-key';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
-import { fingerPath, must, phoneScreen, realFinger, realKeyboard } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
+import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
-import { leaveControls, MapOverlay, onOpenMap } from './MapOverlay';
+import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own
@@ -39,7 +41,8 @@ const pressMap = fn();
 const zoomIn = fn();
 let live: MapLibreMap | null = null;
 
-function OverARealMap() {
+/** A real map with nothing on it, and what `over` draws over it once it's up. */
+function RealMap({ over }: { over: (map: MapLibreMap | null) => ReactNode }) {
   const container = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   useEffect(() => {
@@ -55,7 +58,7 @@ function OverARealMap() {
     });
     leaveControls(made, () => true);
     made.on('click', (e) => {
-      if (onOpenMap(made, e.originalEvent)) pressMap();
+      if (onOpenMap(made, e.originalEvent) || onFormsMark(e.originalEvent)) pressMap();
     });
     made.on('load', () => {
       live = made;
@@ -70,7 +73,15 @@ function OverARealMap() {
     // The frame's `touch-none` (`MapFrame`), which this stands in for.
     <MapPane className="h-dvh w-full touch-none">
       <div ref={container} className={MAP_CONTAINER_CLASS} />
-      <MapOverlay map={map}>
+      <MapOverlay map={map}>{over(map)}</MapOverlay>
+    </MapPane>
+  );
+}
+
+const OverARealMap = () => (
+  <RealMap
+    over={(map) => (
+      <>
         {map && (
           <MapMarksLayer
             map={map}
@@ -94,14 +105,64 @@ function OverARealMap() {
             depthShown
           />
         </div>
-      </MapOverlay>
-    </MapPane>
-  );
-}
+      </>
+    )}
+  />
+);
+
+const pickSector = fn();
+const LAKE: SilhouetteData = {
+  rings: [
+    [
+      [-73, 43.4],
+      [-71, 43.4],
+      [-71, 44.6],
+      [-73, 44.6],
+      [-73, 43.4],
+    ],
+  ],
+  bbox: { minLat: 43.4, maxLat: 44.6, minLng: -73, maxLng: -71 },
+  origin: { lat: 44, lng: -72 },
+};
+const FORM_MARKS = {
+  pins: [
+    { id: 'launch', coord: { lat: 44.2, lng: -72.4 }, name: 'Launch', kind: 'putIn' as const },
+  ],
+  hazards: [],
+  photos: [],
+};
+
+/** The report and hazard forms' own: the ring around the lake, its marks, the drawing bar, the zoom. */
+const TheFormsOverARealMap = () => (
+  <RealMap
+    over={(map) => (
+      <>
+        <InstrumentOverlay
+          map={map}
+          mode={{ kind: 'where', label: 'Snow', where: undefined, onChange: pickSector }}
+          silhouette={LAKE}
+          marks={FORM_MARKS}
+        />
+        <MapModeBar mode="Placing a spot">Click where it is.</MapModeBar>
+        <div className="absolute right-(--space-3) bottom-(--space-14)">
+          <MapZoom
+            onZoomIn={() => map && stepZoom(map, 1)}
+            onZoomOut={() => map && stepZoom(map, -1)}
+          />
+        </div>
+      </>
+    )}
+  />
+);
 
 const middle = (el: Element) => {
   const { left, top, width, height } = el.getBoundingClientRect();
   return { x: left + width / 2, y: top + height / 2 };
+};
+/** On the lowest edge of an arc that curves around the foot of the ring. */
+const foot = (el: Element) => {
+  const { left, width, bottom } = el.getBoundingClientRect();
+  return { x: left + width / 2, y: bottom - 1 };
 };
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -139,38 +200,6 @@ async function mouseDrag(el: Element, by: number) {
   el.dispatchEvent(new MouseEvent('mouseup', at(by, 0)));
   // The browser's click after it, on what's still under the pointer.
   el.dispatchEvent(new MouseEvent('click', { ...at(by, 0), detail: 1 }));
-}
-
-/** Two fingers, one on each element, drawn apart; `Input` sends one finger only in these tests. */
-async function pinch(one: Element, two: Element) {
-  const targets = [one, two];
-  const from = targets.map(middle);
-  const side = (from[0]?.x ?? 0) <= (from[1]?.x ?? 0) ? -1 : 1;
-  const touches = (out: number, count = 2) =>
-    targets.slice(0, count).map((target, i) => {
-      const { x = 0, y = 0 } = from[i] ?? {};
-      const dir = i === 0 ? side : -side;
-      // Two fingers on one mark don't land on one point.
-      return new Touch({ identifier: i, target, clientX: x + dir * (8 + out), clientY: y });
-    });
-  const send = (type: string, target: Element, now: Touch[], changed = now) =>
-    target.dispatchEvent(
-      new TouchEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        touches: now,
-        targetTouches: now.filter((t) => t.target === target),
-        changedTouches: changed,
-      }),
-    );
-  send('touchstart', one, touches(0, 1));
-  send('touchstart', two, touches(0));
-  for (let i = 1; i <= 6; i++) {
-    send('touchmove', one, touches(i * 10));
-    await wait(20);
-  }
-  send('touchend', two, touches(60, 1), touches(60).slice(1));
-  send('touchend', one, [], touches(60, 1));
 }
 
 /** Past MapLibre's half second for a second tap, so one press isn't counted with the next. */
@@ -333,6 +362,64 @@ export const Taps: Story = {
   },
 };
 
+/**
+ * As the app does on a phone: the hazard opened is a page, which takes the marks down and puts them back
+ * and moves the map, so that its neighbor is under the finger by the next tap.
+ */
+function OpensAPage() {
+  const [pages, setPages] = useState(0);
+  return (
+    <RealMap
+      over={(map) =>
+        map && (
+          <MapMarksLayer
+            key={pages}
+            map={map}
+            labels={[]}
+            putIns={[]}
+            hazards={HAZARDS}
+            onOpenHazard={(id) => {
+              openHazard(id);
+              setPages((n) => n + 1);
+              map.easeTo({ center: [START.center[0] + 1.2, START.center[1]], duration: 150 });
+            }}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** A double tap on a hazard opens that one, however slow: never the neighbor that slid under it. */
+export const DoubleTapOnANeighbor: Story = {
+  render: () => <OpensAPage />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    const slow = 700;
+    for (const apart of [0, 250, slow]) {
+      await reset(1300);
+      openHazard.mockClear();
+      const at = middle(pin('a'));
+      await realFinger()([at]);
+      await waitFor(() => expect(openHazard).toHaveBeenCalledOnce());
+      if (apart > 0) {
+        await wait(apart);
+        // The neighbor is where the first tap was.
+        await expect(document.elementFromPoint(at.x, at.y)?.closest('[data-pin]')).toBe(pin('b'));
+      }
+      await realFinger()([at]);
+      await wait(100);
+      await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+    }
+    // Once it has had the time to be seen there, it's theirs to press.
+    await wait(1300);
+    await realFinger()([middle(pin('b'))]);
+    await waitFor(() => expect(openHazard).toHaveBeenLastCalledWith('b'));
+    await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
 /** A tap on a mark and then a drag from it is a drag, not MapLibre's one-finger zoom. */
 export const TapThenDrag: Story = {
   render: () => <OverARealMap />,
@@ -378,6 +465,143 @@ export const DoubleClick: Story = {
     await wait(400);
     await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
     await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+/** The forms' map: the drawing bar and the ring are the map's to drag, and a mark's two clicks its own. */
+export const TheForms: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => must(canvasElement.querySelector('[data-sector="S"]')), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    for (const spy of [pickSector, pressMap]) spy.mockClear();
+    const camera = { center: map.getCenter(), zoom: map.getZoom() };
+    const back = async () => {
+      map.stop();
+      await wait(250);
+      map.jumpTo(camera);
+    };
+    const bar = must(canvasElement.querySelector('[data-slot="map-mode-bar"]'));
+    const launch = must(canvasElement.querySelector('[data-pin="launch"]'));
+    // The south arc, at its foot: the middle of its box is off the stroke.
+    const arc = must(canvasElement.querySelector('[data-sector="S"]'));
+    const onArc = foot(arc);
+    await expect(document.elementFromPoint(onArc.x, onArc.y)).toBe(arc);
+
+    for (const el of [bar, arc, launch]) {
+      const { x, y } = el === arc ? onArc : middle(el);
+      el.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaY: -200,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+      await waitFor(() => expect(map.getZoom()).toBeGreaterThan(camera.zoom + 0.1));
+      await back();
+      await mouseDrag(el, 60);
+      await waitFor(() => expect(map.getCenter().lng).toBeLessThan(camera.center.lng - 0.05));
+      await back();
+    }
+    // Dragged from, neither the ring nor the mark was an answer.
+    await expect(pickSector).not.toHaveBeenCalled();
+    await expect(pressMap).not.toHaveBeenCalled();
+
+    const twice = (el: Element, { x, y }: { x: number; y: number }) => {
+      const send = (type: string, detail: number) =>
+        el.dispatchEvent(
+          new MouseEvent(type, { bubbles: true, cancelable: true, detail, clientX: x, clientY: y }),
+        );
+      for (const n of [1, 2]) for (const type of ['mousedown', 'mouseup', 'click']) send(type, n);
+      send('dblclick', 2);
+    };
+    twice(arc, onArc);
+    await expect(pickSector).toHaveBeenCalled();
+    await expect(pressMap).not.toHaveBeenCalled();
+    twice(launch, middle(launch));
+    // A press on a mark is still a place on the lake.
+    await expect(pressMap).toHaveBeenCalled();
+    await wait(400);
+    await expect(map.getZoom()).toBe(camera.zoom);
+    twice(map.getCanvas(), middle(map.getCanvas()));
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(camera.zoom + 0.5));
+  },
+};
+
+/** A finger drags the forms' map from what lies over it, and two quick taps on their marks or ring don't zoom. */
+export const TapsInTheForms: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await waitFor(() => must(canvasElement.querySelector('[data-sector="S"]')), {
+      timeout: 10_000,
+    });
+    await wait(TAP_APART);
+    const map = must(live);
+    const zoom = map.getZoom();
+    // Once the map has taken the phone's size, and the ring with it: on a busy machine that's not yet.
+    const arc = await waitFor(() => {
+      const south = must(canvasElement.querySelector('[data-sector="S"]'));
+      const at = foot(south);
+      expect(document.elementFromPoint(at.x, at.y)).toBe(south);
+      return at;
+    });
+    const launch = middle(must(canvasElement.querySelector('[data-pin="launch"]')));
+    // A finger's drag that begins on the drawing bar, the ring or a mark moves the map, and answers nothing.
+    for (const spy of [pickSector, pressMap]) spy.mockClear();
+    const center = map.getCenter();
+    const bar = middle(must(canvasElement.querySelector('[data-slot="map-mode-bar"]')));
+    for (const { x, y } of [bar, arc, launch]) {
+      await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y + 10 }));
+      await waitFor(() => expect(map.getCenter().lng).toBeLessThan(center.lng - 0.05));
+      map.stop();
+      await wait(TAP_APART);
+      map.jumpTo({ center, zoom });
+    }
+    await expect(pickSector).not.toHaveBeenCalled();
+    await expect(pressMap).not.toHaveBeenCalled();
+    await wait(TAP_APART);
+    // The last is a finger's near miss of the mark.
+    for (const at of [launch, arc, { x: launch.x + 22, y: launch.y }]) {
+      for (let n = 0; n < 2; n++) await realFinger()([at]);
+      await wait(TAP_APART);
+    }
+    await expect(map.getZoom()).toBe(zoom);
+  },
+};
+
+/** Two quick presses of a zoom button are two whole steps, and one after a wheel starts from there. */
+export const ZoomSteps: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    await waitFor(() => must(canvasElement.querySelector('[data-sector="S"]')), {
+      timeout: 10_000,
+    });
+    const map = must(live);
+    const from = map.getZoom();
+    const [plus, minus] = ['Zoom in', 'Zoom out'].map((name) =>
+      within(canvasElement).getByRole('button', { name }),
+    );
+    must(plus).click();
+    await wait(80);
+    must(plus).click();
+    await waitFor(() => expect(map.isMoving()).toBe(false));
+    await expect(map.getZoom()).toBeCloseTo(from + 2, 5);
+    must(minus).click();
+    must(minus).click();
+    await waitFor(() => expect(map.isMoving()).toBe(false));
+    await expect(map.getZoom()).toBeCloseTo(from, 5);
+
+    must(plus).click();
+    await wait(80);
+    map.jumpTo({ zoom: from + 3 });
+    must(minus).click();
+    await waitFor(() => expect(map.isMoving()).toBe(false));
+    await expect(map.getZoom()).toBeCloseTo(from + 2, 5);
   },
 };
 

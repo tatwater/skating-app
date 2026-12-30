@@ -25,10 +25,24 @@ export function carryHazard(reportId: string, hazardId: string): void {
 }
 
 /**
+ * *Confirm that one*, said while drawing in a report: the answer *Did you see any of these?* takes, so it
+ * is shown there, can be changed there, and is dated by the report when it goes.
+ */
+export function answerStillThere(reportId: string, hazardId: string): void {
+  updateSheet((p) =>
+    updateReport(p, reportId, (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, { type: 'answerPassed', hazardId, verdict: 'still_there' }),
+    })),
+  );
+}
+
+/**
  * The `stackedHazard` slot (5.10.1): Report a hazard stacked inside the report — its own sheet
  * frame, over the report's header, the report unchanged behind it. The opener already recorded
  * `hazard_flow_started`; the flow does not again. A hazard filed here is offered back to the
- * Report that opened it; a nearby one confirmed instead is the existing hazard's, not this Report's.
+ * Report that opened it; a nearby one confirmed instead is the existing hazard's, and only the answer is
+ * this Report's (`answerStillThere`).
  *
  * Back closes it as its own Close does: the hazard's draft is the store's, and stays for next time.
  */
@@ -101,6 +115,7 @@ export function StackedHazard({
       {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
       {...(seenAt !== undefined ? { seenAt } : {})}
       {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+      onStillThere={(hazardId) => answerStillThere(reportId, hazardId)}
     />
   );
 }

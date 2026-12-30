@@ -103,6 +103,7 @@ export * from './hazardPromotion';
 export * from './hazardProximity';
 export * from './hazardQueue';
 export * from './hazardRecurrence';
+export * from './hazardSeen';
 export * from './hazardWeatherDecay';
 export * from './healthFamilies';
 export * from './healthState';

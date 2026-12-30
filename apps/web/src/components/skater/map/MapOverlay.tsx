@@ -68,8 +68,27 @@ export function onOpenMap(map: Pick<maplibregl.Map, 'getCanvas'>, press: MouseEv
   return at === null || at === map.getCanvas();
 }
 
+/** The marks of either map, and the ring around a lake in the report form, which is pressed as one. */
+const MARKS =
+  '[data-slot="map-marks"], [data-slot="instrument-marks"], [data-slot="instrument-ring"]';
+
 const isOnMark = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('[data-slot="map-marks"]') !== null;
+  target instanceof Element && target.closest(MARKS) !== null;
+
+/** The handles over a hazard being drawn (`DrawingEditor`): one finger on one is the handle's, not the map's. */
+const isOnHandle = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('[data-slot="drawing-editor"]') !== null;
+
+/** What two quick presses never zoom from: they're its own, a mark's or a handle's. */
+const keepsItsTaps = (target: EventTarget | null) => isOnMark(target) || isOnHandle(target);
+
+/**
+ * Whether a press was on one of the forms' marks (`InstrumentOverlay`). They take the pointer to be a
+ * mark's to the map (dragged from, tapped twice), but a press on one still answers *where*, there.
+ */
+export const onFormsMark = (press: MouseEvent): boolean =>
+  press.target instanceof Element &&
+  press.target.closest('[data-slot="instrument-marks"]') !== null;
 
 /** Whether this is on a key that's longer than the map, which slides along itself. */
 const longKeyAt = (target: EventTarget | null) => {
@@ -101,8 +120,8 @@ type OverlaidMap = Pick<
  * builds.
  *
  * - **A control's press** ({@link isControlsOwn}).
- * - **A mark's second press.** Two quick ones on a mark are the mark's (a put-in's second opens it),
- *   where on open water they zoom. Refusing the press itself would take the drag and the pinch that
+ * - **A mark's second press, or a handle's.** Two quick ones on a mark are the mark's (a put-in's
+ *   second opens it), where on open water they zoom; so is one on a handle and one beside it. Refusing the press itself would take the drag and the pinch that
  *   begin with it, so only the zooms go.
  * - **A control's keys.** The map's arrows, + and − are for the map or a mark in focus, where the view
  *   gives the map any (`keysOn`).
@@ -113,14 +132,14 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   };
 
   // A mouse: the pair is the mark's if either click was, since the first may have moved the map.
-  let firstOnMark = false;
+  let firstKept = false;
   map.on('mousedown', (e) => {
     leave(e);
-    if (e.originalEvent.detail <= 1) firstOnMark = isOnMark(e.originalEvent.target);
+    if (e.originalEvent.detail <= 1) firstKept = keepsItsTaps(e.originalEvent.target);
   });
   map.on('dblclick', (e) => {
     leave(e);
-    if (firstOnMark || isOnMark(e.originalEvent.target)) e.preventDefault();
+    if (firstKept || keepsItsTaps(e.originalEvent.target)) e.preventDefault();
   });
 
   // A wheel or a trackpad sideways along a key too long for the map scrolls it, as a finger does.
@@ -133,7 +152,7 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   // Turned off and on again, both forget them. It tells us of each touch before it counts it, so a
   // tap forgotten as it lands and as it lifts is never one of two. Only a lone finger's: a pinch,
   // which the second of these also does, is under way once there's another.
-  let loneOnMark = false;
+  let loneKept = false;
   const forgetTaps = () => {
     for (const zoom of [map.doubleClickZoom, map.touchZoomRotate]) {
       if (!zoom.isEnabled()) continue;
@@ -143,12 +162,12 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
   };
   map.on('touchstart', (e) => {
     leave(e);
-    loneOnMark = e.originalEvent.touches.length === 1 && isOnMark(e.originalEvent.target);
-    if (loneOnMark) forgetTaps();
+    loneKept = e.originalEvent.touches.length === 1 && keepsItsTaps(e.originalEvent.target);
+    if (loneKept) forgetTaps();
   });
   map.on('touchend', () => {
-    if (loneOnMark) forgetTaps();
-    loneOnMark = false;
+    if (loneKept) forgetTaps();
+    loneKept = false;
   });
 
   // MapLibre has no event for a key and doesn't ask whether it was taken, so its keys are on or off by
@@ -162,4 +181,29 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
     },
     { capture: true },
   );
+}
+
+type StepMap = Pick<
+  maplibregl.Map,
+  'getZoom' | 'getMinZoom' | 'getMaxZoom' | 'zoomTo' | 'isMoving' | 'once'
+>;
+
+/** Where each map's zoom button is taking it, while it's on its way. */
+const headedFor = new WeakMap<object, number>();
+
+/**
+ * One press of a zoom button: a whole step from where the last press was going. MapLibre's own
+ * `zoomIn` steps from where the map has got to, so a second press right after the first took back
+ * most of it.
+ */
+export function stepZoom(map: StepMap, by: 1 | -1): void {
+  const from = headedFor.get(map) ?? map.getZoom();
+  const to = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by));
+  // Ends the last step's own move, and its `moveend` with it, before this one is under way.
+  map.zoomTo(to);
+  // With reduced motion it's there already.
+  if (!map.isMoving()) return;
+  headedFor.set(map, to);
+  // However it ends: there, or taken over by a wheel or a finger.
+  map.once('moveend', () => headedFor.delete(map));
 }

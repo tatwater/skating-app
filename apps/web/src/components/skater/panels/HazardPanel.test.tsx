@@ -6,6 +6,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ANALYTICS_ENUMS } from '@/lib/analytics';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
+import { BOARD_NOON } from '@/test/boardNow';
+import { pinBoardClock } from '@/test/pinBoardClock';
 
 import { fakes, resetFakes } from '../testMocks';
 import {
@@ -39,7 +41,7 @@ import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 
 const DAY = 86_400_000;
-const now = Date.now();
+const now = BOARD_NOON;
 const HAZARD = {
   _id: 'h1',
   waterBodyId: 'w1',
@@ -56,10 +58,12 @@ const HAZARD = {
   createdAt: now - 2 * DAY,
   lastConfirmedAt: now - DAY,
   confirmCount: 2,
+  goneCount: 0,
   snowHidden: true,
   bbox: { minLat: 43.6, maxLat: 43.7, minLng: -72.4, maxLng: -72.3 },
 };
 
+pinBoardClock();
 beforeAll(polyfillAnimate);
 beforeEach(() => {
   resetFakes();
@@ -107,6 +111,81 @@ describe('the verdict taxonomy', () => {
   it('words the second confirmation as what a person saw', () => {
     expect(healedConfirmLabel('thin_ice')).toBe('Yes, I don’t see it anymore');
     expect(healedConfirmLabel('ridge_crossing')).toBe('Yes, the crossing is gone');
+  });
+});
+
+describe('the reader’s own answer', () => {
+  const answered = () => document.querySelector('[data-slot="hazard-own-answer"]')?.textContent;
+  const votes = (over: object) =>
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { userId: 'u9', verdict: 'fully_healed', isAuthor: false, createdAt: now, ...over },
+    ]);
+
+  it('that it’s gone is said back to them, with what it takes, and to nobody else', async () => {
+    seed({ goneCount: 1 });
+    votes({});
+    renderPanel();
+    await waitFor(() =>
+      expect(answered()).toBe(
+        'You answered “Fully healed” today. It stays on the map until another skater says the same.',
+      ),
+    );
+    cleanup();
+    votes({ userId: 'someone' });
+    renderPanel();
+    await screen.findByText('Recently seen');
+    expect(answered()).toBe('');
+    // Nothing a reader who didn't say so is told.
+    expect(document.body).not.toHaveTextContent('says the same');
+  });
+
+  it('from the skater who posted it, says it isn’t counted', async () => {
+    seed({ goneCount: 0 });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active' });
+    votes({ userId: 'u1', isAuthor: true, createdAt: now - DAY });
+    renderPanel();
+    await waitFor(() =>
+      expect(answered()).toBe(
+        'You answered “Fully healed” yesterday. You posted this one, so yours isn’t counted. It stays on the map until 2 other skaters say the same.',
+      ),
+    );
+  });
+});
+
+describe('what the page says of who saw it, and when', () => {
+  it('gives the author’s own “still here” as a later sighting, and nobody’s confirmation', async () => {
+    seed({ firstReportedAt: now - 9 * DAY, createdAt: now, lastConfirmedAt: now, confirmCount: 0 });
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { verdict: 'still_there', isAuthor: true, displayName: 'Sarah Berman' },
+    ]);
+    renderPanel();
+    expect(
+      await screen.findByText(
+        /by Sarah Berman · last seen today by the same skater · nobody else has confirmed it yet/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says no second day when it was only ever seen on one', async () => {
+    seed({ lastConfirmedAt: HAZARD.firstReportedAt, confirmCount: 0 });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    renderPanel();
+    expect(await screen.findByText(/nobody else has confirmed it yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/last seen/)).toBeNull();
+  });
+
+  it('counts the people behind its outline as the lake’s list does', async () => {
+    seed({
+      confirmCount: 0,
+      clusterReporterCount: 2,
+      clusterConfirmCount: 1,
+      clusterLastConfirmedAt: now,
+    });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    renderPanel();
+    // The later sighting is the other skater's, so it isn't put to this one's name.
+    expect(await screen.findByText(/last seen today · marked by 2 skaters$/)).toBeInTheDocument();
+    expect(screen.queryByText(/nobody else has confirmed/)).toBeNull();
   });
 });
 
@@ -208,9 +287,11 @@ describe('HazardPanel', () => {
     renderPanel();
     expect(await screen.findByRole('dialog', { name: 'Open water / lead' })).toBeInTheDocument();
     expect(
-      screen.getByText(/by Sarah Berman · confirmed by Rob Tremblay and Pat Lacasse/),
+      screen.getByText(
+        /by Sarah Berman · last seen yesterday · confirmed by Rob Tremblay and Pat Lacasse/,
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText('Recently reported')).toBeInTheDocument();
+    expect(screen.getByText('Recently seen')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Mascoma Lake' })).toHaveAttribute('href', '/water/w1');
     const spec = useSkaterMapStore.getState().specs.view;
     expect(spec?.focus).toEqual({ bodyId: 'w1', hazardId: 'h1' });
@@ -387,6 +468,23 @@ describe('HazardPanel', () => {
     fakes.queries.set('hazards:listClusterMembers', pins.slice(1));
     renderPanel();
     expect(await screen.findByText(/^1 skater has marked this spot twice/)).toBeInTheDocument();
+  });
+
+  it('doesn’t name someone who marked the spot as confirming it', async () => {
+    seed({ clusterReporterCount: 2, clusterConfirmCount: 2, confirmCount: 2 });
+    fakes.queries.set('hazards:listClusterMembers', [
+      { hazardId: 'h1', reporterName: 'Sarah Berman' },
+      { hazardId: 'h7', reporterName: 'Alex R.' },
+    ]);
+    const says = { verdict: 'still_there', isAuthor: false, createdAt: now, via: 'manual' };
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { _id: 'c1', ...says, displayName: 'Alex R.' },
+      { _id: 'c2', ...says, displayName: 'Sam K.' },
+    ]);
+    renderPanel();
+    expect(
+      await screen.findByText(/marked by 2 skaters · confirmed by Sam K\./),
+    ).toBeInTheDocument();
   });
 
   it('says when it was seen as well as when it was posted, if those are different days', async () => {

@@ -246,6 +246,8 @@ Fading starts from when a hazard was **seen** (`firstReportedAt`), never from wh
 - **Made in a report** (drawn in the sheet, or from its open water or thin ice answers): when the
   report says they got off the ice, or when it went on the map if that was earlier: one put up from the ice was
   seen by then.
+- **Posted on its own, from the web**: when its author says they saw it, or now if they don't say. A day with
+  no time counts from 8 in the morning, so it errs older. A draft begun over an hour ago is dated from then.
 - **Where someone went through**: when it happened, if the report says, else when they got off.
 
 The last two **follow the report** (`packages/convex/convex/lib/reportPins.ts`): a hazard drawn in
@@ -256,6 +258,26 @@ new hazard could be dated: no older than a week before the report was posted, ne
 never a crossing off the map. Three things never move: someone else's hazard (one confirmed as "the
 same one", or one the author's was folded into), one the author marked on the ice and added to the
 report later, and one already taken back or cleared.
+
+A hazard added while editing a posted report is dated by that report as it's drawn. One that the report's
+own *open water* or *thin ice* answer made remembers the answer (`fromSighting`), and comes down with it if
+its author could still take it back by hand.
+
+**An answer given in a report** (`fromReport`) carries that report's day and moves with it
+(`followAnswers`, `packages/convex/convex/lib/hazardVotes.ts`). Moving one back takes back only the
+freshness it gave: the clock goes to the newest look left, and never past the first sighting. Only the
+report's own author's answers move, and never later than when they were sent.
+
+### Which pins are one hazard (D80/D527)
+
+`clusterDuplicates` (`packages/core/src/hazardCluster.ts`) groups this winter's pins for every reader: the
+map, the lake's list, a hazard's page and the alerts. Pins within 25 m share a group only when they are of
+**one kind**, by **different people**, and **nobody has said they are two** — neither author, nor a
+moderator who parted them. It is asked of every pair, so a third pin can't bridge two. Everything else
+keeps its own mark. When in doubt there are two marks, never one that hides a kind.
+
+Someone who drew the same hazard **marked** it. Someone who answered about this one **confirmed** it. The
+page says them apart (`evidenceClause`); for the thresholds above, both are a second person who saw it.
 
 ### Who confirmed it (A05a/D65)
 

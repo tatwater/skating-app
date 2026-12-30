@@ -1,5 +1,6 @@
 import {
   sectionSummary,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
@@ -14,6 +15,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
+  draftGuess,
   draftInMode,
   draftUnread,
   forgetUnread,
@@ -147,6 +149,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           }
         />
       ) : null}
+      {picked ? <SheetHint>{THICKNESS_BAND_HINT}</SheetHint> : null}
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it
@@ -369,7 +372,7 @@ function ReadingEditor({
             beside
             placeholder="your guess, in"
             value={draft.value}
-            onChange={(value) => edit({ value })}
+            onChange={(value) => edit(draftGuess(value))}
             ranges
           />
         </XStack>

@@ -1,5 +1,5 @@
 import { DELETED_DISPLAY_NAME, KNOW_BEFORE_YOU_GO_EARLY_MS, TERMS } from '@skating/core';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   drawn: null as string | null,
   notFound: false,
   replace: vi.fn(),
+  push: vi.fn(),
   // What Convex says about the sign-in (`lib/convexSignIn`, tested there against the real provider).
   convex: 'confirmed' as 'settling' | 'confirmed' | 'refused',
 }));
@@ -33,12 +34,12 @@ vi.mock('convex/react', () => ({
   },
 }));
 vi.mock('@tanstack/react-router', () => ({
-  useRouter: () => ({ history: { replace: mocks.replace } }),
+  useRouter: () => ({ history: { replace: mocks.replace, push: mocks.push } }),
   useRouterState: ({ select }: { select: (s: unknown) => unknown }) =>
     select({
       location: { pathname: mocks.pathname, href: mocks.href ?? mocks.pathname },
       resolvedLocation: { pathname: mocks.drawn ?? mocks.pathname },
-      matches: [{ _notFound: mocks.notFound }],
+      matches: [{ _notFound: mocks.notFound, pathname: mocks.drawn ?? mocks.pathname }],
     }),
 }));
 vi.mock('../lib/skaterChunks', () => ({ warmSkater: () => mocks.warmSkater() }));
@@ -100,6 +101,8 @@ const PROVISIONED = {
 function clearBootCookie() {
   // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads and writes document.cookie
   document.cookie = `${BOOT_COOKIE}=; path=/; max-age=0`;
+  // biome-ignore lint/suspicious/noDocumentCookie: as above, for Clerk's, which the gate reads
+  document.cookie = '__client_uat=; path=/; max-age=0';
 }
 
 beforeEach(() => {
@@ -113,6 +116,7 @@ beforeEach(() => {
   mocks.drawn = null;
   mocks.notFound = false;
   mocks.replace = vi.fn();
+  mocks.push = vi.fn();
   mocks.convex = 'confirmed';
   signedOut.say.mockClear();
   signedOut.drop.mockClear();
@@ -130,6 +134,7 @@ afterEach(() => {
 describe('AuthGate', () => {
   it('holds on the first-load splash while auth loads', () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
+    mocks.pathname = '/water/abc';
     render(<AuthGate>page</AuthGate>);
     expect(screen.getByText('splash')).toBeInTheDocument();
     expect(screen.queryByText('page')).not.toBeInTheDocument();
@@ -277,6 +282,7 @@ describe('AuthGate', () => {
 describe('the hold while auth resolves', () => {
   it('is the splash on a cold start — nothing is known about where this lands', () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
+    mocks.pathname = '/water/abc';
     render(<AuthGate>page</AuthGate>);
     expect(screen.getByText('splash')).toBeInTheDocument();
   });
@@ -313,6 +319,7 @@ describe('the hold while auth resolves', () => {
       // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads and writes document.cookie
       document.cookie = bootCookieString(zone);
       mocks.auth = { isLoaded: false, isSignedIn: false };
+      mocks.pathname = '/water/abc';
       render(<AuthGate>page</AuthGate>);
       expect(screen.getByText('splash')).toBeInTheDocument();
     },
@@ -679,6 +686,13 @@ describe('the receipt hold', () => {
 
 /** The public pages (B07): the home page, the terms, the notice, support and deleting an account. */
 describe('the public pages', () => {
+  const stage = () => document.querySelector('[data-slot="signed-out-stage"]');
+  const gate = () => (
+    <AuthGate>
+      <RouteProbe />
+    </AuthGate>
+  );
+
   it('lets a signed-out visitor stay at / (the home page’s path), with no trip to sign in', () => {
     render(
       <AuthGate>
@@ -718,15 +732,46 @@ describe('the public pages', () => {
     },
   );
 
-  it('holds the home page while the session loads: the map or the home, never the wrong one first', () => {
+  it('holds a likely visitor’s home page on the stage’s ground: no words, no splash, no guess', () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
-    render(
-      <AuthGate>
-        <RouteProbe />
-      </AuthGate>,
-    );
-    expect(screen.getByText('splash')).toBeInTheDocument();
+    const { rerender } = render(gate());
+    expect(stage()).toHaveAttribute('data-state', 'home');
     expect(screen.queryByText(/route/)).not.toBeInTheDocument();
+    expect(screen.queryByText('splash')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+    // A socket that never opens still ends in the offline screen, over the ground.
+    expect(screen.getByTestId('first-load-hold')).toBeInTheDocument();
+    // Clerk answers: the words arrive on the same stage, its picture kept.
+    const ground = stage();
+    mocks.auth = { isLoaded: true, isSignedIn: false };
+    rerender(gate());
+    expect(screen.getByText('route auth')).toBeInTheDocument();
+    expect(stage()).toBe(ground);
+    expect(screen.queryByTestId('first-load-hold')).toBeNull();
+  });
+
+  it.each([
+    ['the zone it settled in last', bootCookieString('app'), 'boot /'],
+    ['Clerk’s own cookie', '__client_uat=1765000000; path=/', 'splash'],
+  ])('holds a likely signed-in skater at / exactly as before, told by %s', (_, cookie, hold) => {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads document.cookie
+    document.cookie = cookie;
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    render(gate());
+    expect(screen.getByText(hold)).toBeInTheDocument();
+    expect(stage()).toBeNull();
+    expect(document.querySelector('picture')).toBeNull();
+  });
+
+  it('drops the ground the moment Clerk says someone is signed in after all', () => {
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    const { rerender } = render(gate());
+    expect(stage()).not.toBeNull();
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = undefined;
+    rerender(gate());
+    expect(stage()).toBeNull();
+    expect(screen.getByText('splash')).toBeInTheDocument();
   });
 
   it.each([
@@ -782,6 +827,157 @@ describe('the public pages', () => {
     rerender(<AuthGate>page</AuthGate>);
     expect(screen.getByText('page')).toBeInTheDocument();
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['/', 'home'],
+    ['/sign-in', 'auth'],
+    ['/sign-up', 'auth'],
+    ['/privacy', 'reading'],
+    ['/about', 'reading'],
+  ])('stands a visitor’s %s on the stage, at %s', (path, state) => {
+    mocks.pathname = path;
+    render(gate());
+    expect(stage()).toHaveAttribute('data-state', state);
+    expect(stage()).toContainElement(screen.getByText('route auth'));
+  });
+
+  it('keeps one stage from page to page, and hands its links to the router', () => {
+    const { rerender } = render(gate());
+    const first = stage();
+    fireEvent.click(screen.getAllByRole('link', { name: 'Support' })[0] as HTMLElement);
+    expect(mocks.push).toHaveBeenCalledWith('/support');
+    mocks.pathname = '/support';
+    // The router still draws home until the page has loaded: the camera waits with it.
+    mocks.drawn = '/';
+    rerender(gate());
+    expect(stage()).toHaveAttribute('data-state', 'home');
+    mocks.drawn = null;
+    rerender(gate());
+    expect(stage()).toBe(first);
+    expect(stage()).toHaveAttribute('data-state', 'reading');
+  });
+
+  it.each(['/', '/water/abc', '/about', '/latest', '/admin/machinery'])(
+    'draws a signed-in %s with no stage around it, and no picture asked for',
+    (path) => {
+      mocks.auth = { isLoaded: true, isSignedIn: true };
+      mocks.profile = PROVISIONED;
+      mocks.pathname = path;
+      const { container } = render(<AuthGate>page</AuthGate>);
+      expect(stage()).toBeNull();
+      expect(document.querySelector('picture')).toBeNull();
+      expect(container.innerHTML).toBe('page');
+    },
+  );
+
+  it.each(['/privacy', '/support', '/delete-account', '/terms'])(
+    'shows someone signed in the same stage at %s, with the way back to the map',
+    (path) => {
+      mocks.auth = { isLoaded: true, isSignedIn: true };
+      mocks.profile = PROVISIONED;
+      mocks.pathname = path;
+      render(gate());
+      expect(stage()).toHaveAttribute('data-state', 'reading');
+      expect(screen.getByRole('link', { name: 'Open the map' })).toHaveAttribute('href', '/');
+      expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+    },
+  );
+
+  it('leaves the Terms step on the way in as it was, off the stage', () => {
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = { ...PROVISIONED, termsVersion: undefined };
+    mocks.pathname = '/terms';
+    render(gate());
+    expect(screen.getByText('route terms')).toBeInTheDocument();
+    expect(stage()).toBeNull();
+  });
+
+  it('puts no stage around the page being left for an open one while the session settles again', () => {
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = PROVISIONED;
+    mocks.watch = undefined;
+    mocks.pathname = '/privacy';
+    mocks.drawn = '/water/abc';
+    render(gate());
+    expect(screen.getByText('route loading')).toBeInTheDocument();
+    expect(stage()).toBeNull();
+  });
+
+  describe('pressing for another page before the session has loaded', () => {
+    const pressed = (from: string, to: string) => {
+      mocks.auth = { isLoaded: false, isSignedIn: false };
+      mocks.pathname = from;
+      const view = render(gate());
+      const before = stage();
+      // The address has moved; the router still draws the page being left.
+      mocks.pathname = to;
+      mocks.drawn = from;
+      view.rerender(gate());
+      return { ...view, before };
+    };
+    const cookies = (cookie: string) => {
+      // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads document.cookie
+      document.cookie = cookie;
+    };
+
+    it.each([
+      ['/', '/privacy', 'home'],
+      ['/', '/support', 'home'],
+      ['/about', '/support', 'reading'],
+      ['/terms', '/privacy', 'reading'],
+      ['/sign-in', '/privacy', 'auth'],
+    ])(
+      'keeps a likely visitor’s ground from %s to %s, never the app’s own shell',
+      (from, to, state) => {
+        const { rerender, before } = pressed(from, to);
+        expect(before).not.toBeNull();
+        expect(stage()).toBe(before);
+        expect(stage()).toHaveAttribute('data-state', state);
+        // What the route draws there is the app's loading shell: nobody on the stage is shown it.
+        expect(screen.queryByText(/route/)).toBeNull();
+        expect(screen.getByTestId('first-load-hold')).toBeInTheDocument();
+        mocks.drawn = null;
+        rerender(gate());
+        expect(stage()).toBe(before);
+        expect(stage()).toContainElement(screen.getByText('route loading'));
+      },
+    );
+
+    it.each([
+      ['/privacy', '/'],
+      ['/privacy', '/terms'],
+      ['/support', '/about'],
+      ['/delete-account', '/sign-in'],
+    ])('keeps the words of %s until %s is ready', (from, to) => {
+      const { before } = pressed(from, to);
+      expect(stage()).toBe(before);
+      expect(stage()).toHaveAttribute('data-state', 'reading');
+      expect(stage()).toContainElement(screen.getByText('route loading'));
+      expect(screen.queryByTestId('first-load-hold')).toBeNull();
+    });
+
+    it.each([
+      ['the zone it settled in last', bootCookieString('app'), 'boot /'],
+      ['Clerk’s own cookie', '__client_uat=1765000000; path=/', 'splash'],
+    ])('holds someone likely signed in as before, told by %s', (_, cookie, hold) => {
+      cookies(cookie);
+      const { unmount } = pressed('/privacy', '/');
+      expect(screen.getByText(hold)).toBeInTheDocument();
+      expect(stage()).toBeNull();
+      unmount();
+      mocks.drawn = null;
+      pressed('/', '/privacy');
+      expect(screen.getByText('route loading')).toBeInTheDocument();
+      expect(stage()).toBeNull();
+    });
+  });
+
+  it('leaves a 404 to its own page', () => {
+    mocks.pathname = '/support';
+    mocks.notFound = true;
+    render(<AuthGate>page</AuthGate>);
+    expect(stage()).toBeNull();
   });
 
   it('never holds a visitor leaving the terms to read', () => {

@@ -241,7 +241,9 @@ export const SheetUnderTwo: Story = {
     const q = within(must(pairQuads(canvasElement)[0]));
     const beginner = q.getByRole('button', { name: 'Beginner-friendly' });
     await expect(beginner).toHaveAttribute('aria-disabled', 'true');
-    await expect(beginner).toHaveAccessibleDescription(THIN_ICE_QUESTIONS.audience);
+    await expect(beginner).toHaveAccessibleDescription(
+      'The thinnest you found was under 2″, so we’ve set this to Experienced only. You can make it Don’t go.',
+    );
     await expect(q.getByRole('button', { name: 'Experienced only' })).toHaveAttribute(
       'aria-pressed',
       'true',

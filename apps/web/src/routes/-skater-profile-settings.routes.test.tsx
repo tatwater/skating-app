@@ -226,8 +226,8 @@ describe('the skater layout', () => {
     // the first to load it.)
     await vi.dynamicImportSettled();
     expect(m.layoutLoads).toBe(0);
-    fireEvent.click(screen.getAllByRole('link', { name: 'Sign in' })[0] as HTMLElement);
-    expect(m.push).toHaveBeenCalledWith('/sign-in');
+    fireEvent.click(screen.getByRole('link', { name: HOME.signUp }));
+    expect(m.push).toHaveBeenCalledWith('/sign-up');
   });
 
   it('validates the root search and mounts the shell', async () => {
@@ -283,7 +283,7 @@ describe('/about', () => {
     );
   });
 
-  it('signed out: bare, the way in, no help block, no counts until they load', () => {
+  it('signed out: the words alone, no help block, no counts until they load', () => {
     m.signedIn = false;
     const Page = component(AboutRoute);
     render(<Page />);
@@ -297,17 +297,10 @@ describe('/about', () => {
       'href',
       'mailto:support@skate.report',
     );
-    fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
-    expect(m.push).toHaveBeenCalledWith('/sign-in');
-    // In the header, and in the page for a phone, whose header has no room for it: one shows at a time.
-    const ways = screen.getAllByRole('link', { name: 'Create an account' });
-    expect(ways).toHaveLength(2);
-    for (const way of ways) {
-      m.push.mockClear();
-      fireEvent.click(way);
-      expect(m.push).toHaveBeenCalledWith('/sign-up');
-    }
-    expect(screen.getByRole('link', { name: 'Gli' })).toHaveAttribute('href', '/');
+    // The frame is the stage's, the way in with it; the words' own links go by the router.
+    expect(screen.queryByRole('banner')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Privacy notice' }));
+    expect(m.push).toHaveBeenCalledWith('/privacy');
   });
 });
 

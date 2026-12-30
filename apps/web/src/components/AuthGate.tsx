@@ -3,12 +3,14 @@ import { api } from '@skating/convex/api';
 import { isWatchMaker, resolveEntryRoute } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { authZoneTarget, ENTRY_PATHS, OPEN_PATHS } from '../lib/authZone';
 import { type BootZone, bootCookieString, readBootZone, wasSignedInLastLoad } from '../lib/boot';
 import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
 import { EntryRouteContext } from '../lib/entryRouteContext';
+import { readLikelySignedIn } from '../lib/likelySignedIn';
+import { signedInFor } from '../lib/publicPage';
 import {
   claimReturnPath,
   forgetReturnPath,
@@ -22,6 +24,8 @@ import { warmSkater } from '../lib/skaterChunks';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
 import { isConsolePath, usesOldShell } from './admin/shell/consoleNav';
+import { SignedOutStage } from './public/stage/SignedOutStage';
+import { onStage, stageStateAt } from './public/stage/stageState';
 import { BootScreen } from './skater/BootScreen';
 import { FirstLoadHold, FirstLoadSplash } from './skater/OfflineBoundary';
 import { SignInFailedScreen } from './skater/SignInFailedScreen';
@@ -52,6 +56,19 @@ function rendersBare(pathname: string): boolean {
  */
 export function isNotFound(state: { matches: ReadonlyArray<{ _notFound?: boolean }> }): boolean {
   return state.matches.some((m) => m._notFound === true);
+}
+
+/**
+ * The address of the page the router is drawing, off its last match: the signed-out stage goes by
+ * this, never by `location`, which moves at the press while the page being left is still on screen.
+ * Going by `location`, a skater who pressed a link from the map to a public page would have the map
+ * taken down and put back inside the stage for the moment in between.
+ */
+export function drawnPath(state: {
+  matches: ReadonlyArray<{ pathname?: string }>;
+  location: { pathname: string };
+}): string {
+  return state.matches.at(-1)?.pathname ?? state.location.pathname;
 }
 
 /**
@@ -101,11 +118,18 @@ const STEP_ROUTES: ReadonlySet<string> = new Set(['account', 'terms', 'questions
  * **A sign-in Convex refuses** (`signInFailed`, `lib/convexSignIn`) draws its own screen where the
  * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
  * person asked for and the next load holds as before. The callbacks (`rendersBare`) stay bare.
+ *
+ * **The signed-out pages stand on one stage** (D537, `public/stage`), mounted here around the page so
+ * it's kept from one address to the next. `onStage` says which pages those are; every other page is
+ * drawn with nothing around it. While the session loads, a likely visitor (by the cookies, the same
+ * guess that warms the skater's code) is shown the stage's ground instead of the splash; anyone
+ * likely signed in holds exactly as before.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
   // browser reads `document.cookie`, so the first client render matches the server's exactly.
   const [booted] = useState<BootZone | null>(readBootZone);
+  const [likelyVisitor] = useState(() => !readLikelySignedIn());
   const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
   const owner = isSignedIn ? (userId ?? null) : null;
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
@@ -149,6 +173,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   });
   // A 404 under an old-shell prefix (`/admin/nope`, `/u/a/b`) is still the 404: one shell, its own.
   const notFound = useRouterState({ select: isNotFound });
+  const page = useRouterState({ select: drawnPath });
+  const onNavigate = useCallback((to: string) => router.history.push(to), [router]);
   const bare = rendersBare(pathname);
   // `/terms` is the Terms step on the way in and the terms to read otherwise. A visit that was the
   // step stays the step's until it leaves `/terms`: once through, the gate sends the skater on as it
@@ -273,11 +299,35 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [route]);
 
   if (bare) return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
+  // The signed-out stage around a page of its own. One shape every time (the ground, a page while
+  // the session loads, the page after), so React keeps the stage between them.
+  const onTheStage = (drawnPage: ReactNode, cover?: ReactNode) => (
+    <EntryRouteContext value={route}>
+      <SignedOutStage
+        path={page}
+        signedIn={signedInFor(route)}
+        onNavigate={onNavigate}
+        cover={cover}
+      >
+        {drawnPage}
+      </SignedOutStage>
+    </EntryRouteContext>
+  );
+  // A likely visitor while the session loads: the stage, by the page being drawn and not the one
+  // they've pressed for. An open page keeps its words until the next is ready; any other is the
+  // ground their page is about to stand on. Not once Clerk says they're signed in (a sign-in just
+  // finished on this very page), and the offline screen still takes over when the socket never opens.
+  if (route === 'loading' && !isSignedIn && !leaving && likelyVisitor && stageStateAt(page)) {
+    return onStage(route, page)
+      ? onTheStage(children)
+      : onTheStage(undefined, <FirstLoadHold>{null}</FirstLoadHold>);
+  }
   // The open pages (the privacy notice, support, deleting an account) read the same for anyone, so
   // nothing about the session draws over them: not the hold while it loads (the server renders them
   // whole, and only their header's way in arrives once Clerk has answered), and not a refused
   // sign-in's screen, whose stuck skater is exactly who needs Support and how to leave.
   if ((route === 'loading' || route === 'signInFailed') && !leaving && OPEN_PATHS.has(pathname)) {
+    if (onStage(route, page)) return onTheStage(children);
     return <EntryRouteContext value={route}>{children}</EntryRouteContext>;
   }
   if (route === 'loading' || target || leaving) {
@@ -297,6 +347,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   // At the URL asked for: no redirect, so a retry that works lands on the page the person wanted.
   if (route === 'signInFailed') return <SignInFailedScreen />;
+  if (!notFound && onStage(route, page)) return onTheStage(children);
   return (
     <EntryRouteContext value={route}>
       {route === 'app' && usesOldShell(pathname) && !notFound ? (

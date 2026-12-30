@@ -6,13 +6,14 @@ import { Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
-import { MapPane } from '@/components/kit/map-controls';
+import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
-import { fingerPath, must, phoneScreen, realFinger, realKeyboard } from '../../kit/storyKit';
+import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
 import { leaveControls, MapOverlay, onOpenMap } from '../map/MapOverlay';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
+import { InstrumentDock } from '../sheet/InstrumentDock';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import { DrawingEditor } from './DrawingEditor';
 import {
@@ -64,7 +65,14 @@ const BLOCK = [
 let live: MapLibreMap | null = null;
 let draft: HazardDraft = fresh;
 
-function Drawing({ initial }: { initial: HazardDraft }) {
+function Drawing({
+  initial,
+  inForm = false,
+}: {
+  initial: HazardDraft;
+  /** With all the form lays over its map, and the map's own double click and double tap on. */
+  inForm?: boolean;
+}) {
   const container = useRef<HTMLDivElement | null>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [now, setNow] = useState(initial);
@@ -84,7 +92,7 @@ function Drawing({ initial }: { initial: HazardDraft }) {
       container: must(container.current),
       ...VIEW,
       attributionControl: false,
-      doubleClickZoom: false,
+      doubleClickZoom: inForm,
       style: {
         version: 8,
         sources: { lake: { type: 'geojson', data: LAKE } },
@@ -107,7 +115,7 @@ function Drawing({ initial }: { initial: HazardDraft }) {
       live = null;
       made.remove();
     };
-  }, [initial]);
+  }, [initial, inForm]);
   const shown = drawing.shown ?? now;
   const overlay = draftOverlay(shown.shape, shown.hazardType, drawing.held ? null : LAKE);
   const features = overlay?.data.features.filter((f) => f.geometry.type !== 'Point') ?? [];
@@ -123,6 +131,12 @@ function Drawing({ initial }: { initial: HazardDraft }) {
           draft={{ type: 'FeatureCollection', features }}
         />
         <DrawingEditor map={map} draft={shown} edits={drawing.edits} />
+        {inForm ? (
+          <>
+            <MapModeBar mode="Changing a line">Drag a point to move it.</MapModeBar>
+            <InstrumentDock map={map} polygon={LAKE} />
+          </>
+        ) : null}
         <div className="absolute top-2 left-2 z-(--z-map-control) flex gap-2">
           <button type="button" disabled={!drawing.undoable} onClick={drawing.undo}>
             Undo
@@ -244,5 +258,111 @@ export const Keys: Story = {
     button('Undo').focus();
     await realKeyboard().press('{Enter}');
     await waitFor(() => expect(drawnPoints(draft)).toHaveLength(3));
+  },
+};
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** Past MapLibre's half second for a second tap, so one press isn't counted with the next. */
+const TAP_APART = 550;
+const drawnRidge: HazardDraft = { ...along('pressure_ridge', RIDGE), placing: false };
+
+/** What lies over the map while a hazard is drawn is the map's to wheel, and a handle's two clicks its own. */
+export const WheelAndClicks: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} inForm />,
+  play: async ({ canvasElement }) => {
+    const { map, at, button } = await ready(canvasElement);
+    const slot = (name: string) => must(canvasElement.querySelector(`[data-slot="${name}"]`));
+    const back = async () => {
+      map.stop();
+      await wait(250);
+      map.jumpTo(VIEW);
+    };
+    // The scale lets a press through to the map under it, so it's wheeled where it's seen.
+    const scale = middle(within(canvasElement).getByRole('img', { name: /^Scale/ }));
+    await expect(document.elementFromPoint(scale.x, scale.y)).toBe(map.getCanvas());
+    for (const [el, { x, y }] of [
+      [button('Point 2 of 3'), at('Point 2 of 3')],
+      [slot('map-mode-bar'), middle(slot('map-mode-bar'))],
+      [map.getCanvas(), scale],
+    ] as const) {
+      el.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          cancelable: true,
+          deltaY: -200,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+      await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.1));
+      await back();
+    }
+
+    const press = (el: Element, { x, y }: { x: number; y: number }, n: number) => {
+      const how = { bubbles: true, cancelable: true, detail: n, clientX: x, clientY: y };
+      for (const type of ['mousedown', 'mouseup', 'click'])
+        el.dispatchEvent(new MouseEvent(type, how));
+      if (n === 2) el.dispatchEvent(new MouseEvent('dblclick', how));
+    };
+    const handle = at('Point 2 of 3');
+    const beside = { x: handle.x, y: handle.y + 20 };
+    await expect(document.elementFromPoint(beside.x, beside.y)).toBe(map.getCanvas());
+    // Twice on the handle; and once on it and once on the lake beside it, either way around.
+    const point = { el: button('Point 2 of 3'), at: handle };
+    const water = { el: map.getCanvas(), at: beside };
+    for (const [first, second] of [
+      [point, point],
+      [point, water],
+      [water, point],
+    ] as const) {
+      press(first.el, first.at, 1);
+      press(second.el, second.at, 2);
+      await wait(400);
+      await expect(map.getZoom()).toBe(VIEW.zoom);
+    }
+    await expect(drawnPoints(draft)).toEqual(RIDGE);
+    for (const n of [1, 2]) press(map.getCanvas(), beside, n);
+    await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.5));
+  },
+};
+
+/** Two quick taps on a handle don't zoom, two fingers do wherever one of them lands, and the points stay put. */
+export const TapsAndPinches: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} inForm />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, at, button } = await ready(canvasElement);
+    await waitFor(() => expect(button('Point 2 of 3').getBoundingClientRect().width).toBe(44));
+    const handle = at('Point 2 of 3');
+    const beside = { x: handle.x, y: handle.y + 26 };
+    await expect(document.elementFromPoint(beside.x, beside.y)).toBe(map.getCanvas());
+    for (const pair of [
+      [handle, handle],
+      [handle, beside],
+      [beside, handle],
+    ]) {
+      for (const point of pair) await realFinger()([point]);
+      await wait(TAP_APART);
+      await expect(map.getZoom()).toBe(VIEW.zoom);
+    }
+    // A finger's drag from the bar that says what to do is the map's.
+    const bar = must(canvasElement.querySelector('[data-slot="map-mode-bar"]'));
+    const { x, y } = middle(bar);
+    await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y + 10 }));
+    await waitFor(() => expect(map.getCenter().lng).toBeLessThan(VIEW.center[0] - 0.0005));
+    for (const [one, two] of [
+      [button('Point 2 of 3'), map.getCanvas()],
+      [button('Point 1 of 3'), button('Point 3 of 3')],
+      [bar, bar],
+    ] as const) {
+      map.stop();
+      await wait(250);
+      map.jumpTo(VIEW);
+      await pinch(one, two);
+      await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.1));
+    }
+    await expect(drawnPoints(draft)).toEqual(RIDGE);
   },
 };

@@ -382,15 +382,13 @@ describe('a hazard drawn in a report before its author lost hazard posting', () 
     expect((await pinOf(t, drawn)).originReportId).toBeUndefined();
   });
 
-  test('nor is the report held up by one that was folded into someone else’s pin, or their own', async () => {
+  test('nor is the report held up by one that was folded into someone else’s pin', async () => {
     const { t, lake, author, reader } = await world();
     const theirs = await drop(reader, lake, { seenAt: NOW - DAY });
     expect(await drop(author, lake, { drawnInReport: KEY }, 5)).toBe(theirs);
-    const own = await drop(author, lake, { seenAt: NOW - DAY }, 5_000);
-    expect(await drop(author, lake, { drawnInReport: KEY }, 5_005)).toBe(own);
     await t.run((ctx) => ctx.db.patch(author.id, { canPostHazards: false }));
     const sent = { ...PLAIN, idempotencyKey: KEY };
-    const reportId = await post(author, lake, { ...sent, attachHazardIds: [theirs, own] });
+    const reportId = await post(author, lake, { ...sent, attachHazardIds: [theirs] });
     expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([]);
     for (const h of await t.run((ctx) => ctx.db.query('hazards').collect()))
       expect(h.originReportId).toBeUndefined();

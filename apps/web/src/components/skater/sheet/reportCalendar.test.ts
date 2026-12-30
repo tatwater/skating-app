@@ -5,6 +5,8 @@ import {
   freshnessRefusal,
   startWithEnd,
   WHEN_CHIP_COUNT,
+  zonedInstantOnDayOf,
+  zonedMinuteOfDay,
   zonedParts,
 } from '@skating/core';
 import fc from 'fast-check';
@@ -18,7 +20,6 @@ import {
   earliestEndOn,
   endOnDay,
   ladderOnDay,
-  latestEnd,
   offeredEndChips,
 } from './reportCalendar';
 
@@ -32,6 +33,7 @@ const ZONES = [
   'America/Phoenix',
 ];
 const HOUR = 3600_000;
+const nowish = fc.integer({ min: Date.UTC(2025, 0, 1), max: Date.UTC(2029, 0, 1) });
 const MINUTE = 60_000;
 // Saturday 16 January 2027, 11:52 AM in New Hampshire — the boards' "today".
 const BOARD_NOW = BOARD_NOW_NH;
@@ -170,14 +172,14 @@ describe('moving the end time to another day', () => {
   it('keeps the clock and moves the date', () => {
     const end = Date.UTC(2027, 0, 16, 16, 30); // 11:30 AM
     const thursday = dayStartOf(Date.UTC(2027, 0, 14, 15), NH);
-    expect(endOnDay(end, thursday, BOARD_NOW, NH)).toBe(Date.UTC(2027, 0, 14, 16, 30));
+    expect(endOnDay(end, thursday, NH)).toBe(Date.UTC(2027, 0, 14, 16, 30));
   });
 
-  it('never lands after now, nor on now’s seconds', () => {
-    const now = BOARD_NOW + 31_000;
+  it('keeps a clock that day hasn’t come to yet: theirs to change, not ours', () => {
     const eveningBefore = Date.UTC(2027, 0, 15, 23); // 6 PM Friday
-    expect(endOnDay(eveningBefore, dayStartOf(now, NH), now, NH)).toBe(BOARD_NOW);
-    expect(latestEnd(now)).toBe(BOARD_NOW);
+    const moved = endOnDay(eveningBefore, dayStartOf(BOARD_NOW, NH), NH);
+    expect(moved).toBe(eveningBefore + 24 * HOUR);
+    expect(moved).toBeGreaterThan(BOARD_NOW);
   });
 
   it('moves the ladder with it, and always has a time to offer on the oldest day', () => {
@@ -244,13 +246,13 @@ describe('the oldest day, only part of it inside the week (D199)', () => {
     expect(earliestEndOn(day, BOARD_NOW, zone)).toBe(earliest);
     expect(freshnessRefusal(earliest, BOARD_NOW)).toBeNull();
     expect(freshnessRefusal(earliest - MINUTE, BOARD_NOW)).toBe('too_old');
-    // 7 AM had gone by in both; the first half hour with some room is taken instead.
-    const sevenAm = dayStartOf(BOARD_NOW, zone) + 7 * HOUR;
-    expect(endOnDay(sevenAm, day, BOARD_NOW, zone)).toBe(earliest + 38 * MINUTE);
-    // 5 PM had not, and is kept.
-    expect(
-      endOnDay(dayStartOf(BOARD_NOW - 24 * HOUR, zone) + 17 * HOUR, day, BOARD_NOW, zone),
-    ).toBe(day + 17 * HOUR);
+    // 7 AM had gone by in both. It's kept as the time they gave, which the week refuses.
+    const sevenAm = endOnDay(dayStartOf(BOARD_NOW, zone) + 7 * HOUR, day, zone);
+    expect(sevenAm).toBe(day + 7 * HOUR);
+    expect(freshnessRefusal(sevenAm, BOARD_NOW)).toBe('too_old');
+    // 5 PM had not.
+    const fivePm = endOnDay(dayStartOf(BOARD_NOW - 24 * HOUR, zone) + 17 * HOUR, day, zone);
+    expect(freshnessRefusal(fivePm, BOARD_NOW)).toBeNull();
   });
 
   it.each([NH, 'America/Los_Angeles', 'Asia/Kolkata'])(
@@ -264,23 +266,20 @@ describe('the oldest day, only part of it inside the week (D199)', () => {
       expect(lastWeek(midnight)?.live).toBe(false);
       // With one minute of it left, that minute is what is offered.
       const day = midnight - 8 * 24 * HOUR;
-      expect(endOnDay(midnight - 5 * HOUR, day, midnight - MINUTE, zone)).toBe(
+      const chip = { ms: midnight - 5 * HOUR, precision: 'half_hour' as const, pinned: false };
+      expect(ladderOnDay([chip], day, midnight - MINUTE, zone).map((c) => c.ms)).toEqual([
         midnight - 7 * 24 * HOUR - MINUTE,
-      );
+      ]);
     },
   );
 
   it('offers a time that posts on every day the calendar offers, whatever the zone', () => {
     fc.assert(
-      fc.property(nowArb, fc.boolean(), fc.nat({ max: 1439 }), ({ now, zone }, coarse, minute) => {
+      fc.property(nowArb, fc.boolean(), ({ now, zone }, coarse) => {
         const row = endTimeRow({ openedAtMs: now, nowMs: now, timeZone: zone, sun: null });
         const chips = offeredEndChips(row.chips, coarse);
         for (const day of calendarDays(now, zone)) {
           if (!day.live) continue;
-          const end = endOnDay(day.startMs + minute * MINUTE, day.startMs, now, zone);
-          expect(freshnessRefusal(end, now)).toBeNull();
-          expect(end).toBeLessThanOrEqual(now);
-          expect(dayStartOf(end, zone)).toBe(day.startMs);
           const ladder = ladderOnDay(chips, day.startMs, now, zone);
           if (!day.today && day.startMs !== dayStartOf(chips[0]?.ms ?? now, zone))
             expect(ladder.length).toBeGreaterThan(0);
@@ -293,6 +292,23 @@ describe('the oldest day, only part of it inside the week (D199)', () => {
                 Math.min(edge + EDGE_GRACE_MS, day.endMs - MINUTE),
               );
           }
+        }
+      }),
+    );
+  });
+});
+
+describe('endOnDay — their clock, on the day they picked', () => {
+  it('is that clock on that day, in every zone, whatever now is', () => {
+    fc.assert(
+      fc.property(nowish, fc.constantFrom(...ZONES), fc.nat({ max: 1439 }), (now, zone, minute) => {
+        const from = zonedInstantOnDayOf(now, minute, zone);
+        for (const day of calendarDays(now, zone)) {
+          const end = endOnDay(from, day.startMs, zone);
+          expect(dayStartOf(end, zone)).toBe(day.startMs);
+          // The same reading, but for one a clock change skips on that day.
+          const apart = Math.abs(zonedMinuteOfDay(end, zone) - zonedMinuteOfDay(from, zone));
+          expect(apart).toBeLessThanOrEqual(60);
         }
       }),
     );
@@ -313,12 +329,11 @@ describe('startWithEnd — the start goes with the day', () => {
           const from = endOnDay(
             dayStartOf(now, zone) + minute * MINUTE,
             dayStartOf(now, zone),
-            now,
             zone,
           );
           const start = from - length * MINUTE;
           const day = live[Math.min(back, live.length - 1)] as { startMs: number };
-          const to = endOnDay(from, day.startMs, now, zone);
+          const to = endOnDay(from, day.startMs, zone);
           const moved = startWithEnd(start, from, to, zone);
           if (day.startMs === dayStartOf(from, zone)) {
             expect(moved).toBe(start);

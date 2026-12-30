@@ -2,7 +2,12 @@ import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
+import {
+  leaveControls,
+  MapOverlay,
+  onFormsMark,
+  onOpenMap,
+} from '@/components/skater/map/MapOverlay';
 import { hazardLayers, placeNameLayers } from '@/components/skater/map/mapLayers';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
@@ -121,8 +126,8 @@ export default function InstrumentMapCanvas({
         if (e.originalEvent) moved.current = true;
       });
       map.on('click', (e: maplibregl.MapMouseEvent) => {
-        // A press on what lies over the map is no answer to *where*.
-        if (!onOpenMap(map, e.originalEvent)) return;
+        // A press on what lies over the map is no answer to *where*, unless it's a mark on the lake.
+        if (!onOpenMap(map, e.originalEvent) && !onFormsMark(e.originalEvent)) return;
         // The second half of a double click is the first one again: one spot, not two on top of each other.
         if (e.originalEvent.detail > 1) return;
         onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });

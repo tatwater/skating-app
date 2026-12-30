@@ -123,7 +123,15 @@ export function hazardsToFeatureCollection(
       // The **earliest** member carries the feature: it is the first sighting, the pin a merge would
       // keep, and the one a tap should open. Every member's own date and reporter live in the drawer.
       const representative = byId.get(key) ?? h;
-      features.push(hazardFeature(representative, merged, members.length));
+      const feature = hazardFeature(representative, merged, members.length);
+      feature.properties = {
+        ...feature.properties,
+        // One person's "healing" is about their own pin. The group reads as healing only once every
+        // pin in it does, or the softer color would stand for a danger someone else still reports.
+        healing: members.every((id) => byId.get(id)?.healingState === 'healing_unsafe'),
+        memberIds: members,
+      };
+      features.push(feature);
       continue;
     }
     // The clipper failed. Draw the members individually — more outlines, never fewer. A safety layer

@@ -4,7 +4,13 @@
  * and no React, so every rule here has a test.
  */
 
-import { type MapRow, metersToFeet, metersToMiles, representativePoint } from '@skating/core';
+import {
+  haversineMeters,
+  type MapRow,
+  metersToFeet,
+  metersToMiles,
+  representativePoint,
+} from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
@@ -208,7 +214,17 @@ export interface HazardMarkModel {
   lat: number;
   tone: HazardTone;
   provisional: boolean;
+  /** Every hazard this mark stands for, when it stands for more than its own. */
+  memberIds?: readonly string[];
+  /** The first mark on this one's spot, when it isn't the first: where they'd cover each other, this one moves. */
+  spot?: string;
 }
+
+/**
+ * Two marks nearer than this on the ground would cover each other at every zoom a skater uses, and only
+ * the top one could be read or tapped: two hazards placed on one bay land on exactly one point.
+ */
+const SAME_SPOT_METERS = 15;
 
 /**
  * One mark per drawn footprint, at a point on it — so a cluster of duplicates (D80) gets one mark,
@@ -234,9 +250,30 @@ export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[
       lat: at.lat,
       tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
       provisional: props.provisional === true,
+      ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
     });
   }
-  return marks;
+  return onSpots(marks);
+}
+
+/**
+ * The marks, each told which spot it shares. A spot reaches as far as its marks do, and one between two
+ * spots makes them one: a mark close to any of them would cover it from further out.
+ */
+function onSpots(marks: readonly HazardMarkModel[]): HazardMarkModel[] {
+  const spots: number[] = [];
+  for (const [i, mark] of marks.entries()) {
+    const near = new Set(
+      spots.filter((_, j) => haversineMeters(marks[j] as HazardMarkModel, mark) < SAME_SPOT_METERS),
+    );
+    spots.push(i);
+    const first = Math.min(i, ...near);
+    for (const [j, spot] of spots.entries()) if (near.has(spot) || j === i) spots[j] = first;
+  }
+  return marks.map((mark, i) => {
+    const first = spots[i] as number;
+    return first === i ? mark : { ...mark, spot: (marks[first] as HazardMarkModel).id };
+  });
 }
 
 /** The space a hazard mark takes, halo and selection brackets included — what a label must keep off. */

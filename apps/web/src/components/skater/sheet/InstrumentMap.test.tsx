@@ -32,6 +32,13 @@ describe('InstrumentMap', () => {
     expect(screen.getByTestId('canvas')).toContainElement(key);
     expect(key).toHaveTextContent('LotPhoto');
     expect(key).not.toHaveClass('opacity-30');
+    // What a mode draws over the map is inside it too, so a drag that begins there is the map's.
+    rerender(
+      <InstrumentMap input={input} label="Mascoma Lake">
+        <p>Placing a spot</p>
+      </InstrumentMap>,
+    );
+    expect(screen.getByTestId('canvas')).toContainElement(screen.getByText('Placing a spot'));
     rerender(<InstrumentMap input={input} label="Mascoma Lake" keyDim />);
     expect(screen.getByRole('list', { name: 'Map key' })).toHaveClass('opacity-30');
     // The GL slot lent to a stacked sheet: no canvas, no marks — and no key over the empty pane.

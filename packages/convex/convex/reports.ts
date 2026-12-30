@@ -51,7 +51,7 @@ import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { resolvePlaceForCoord } from './adminAreas';
-import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { attachHazardsOnEdit, HAZARD_MAX_PER_REPORT } from './hazards';
 import { noteAccident, noteTurnedGrave } from './lib/accidentAlerts';
 import { promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
 import { getCurrentProfile, hasCapability, requireContributor, requireProfile } from './lib/auth';
@@ -64,6 +64,7 @@ import {
   loadFeedViewer,
   toFeedCard,
 } from './lib/feedCards';
+import { followAnswers } from './lib/hazardVotes';
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
@@ -82,7 +83,6 @@ import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/rep
 import {
   assertLocatedSubAreas,
   assertPutInOfBody,
-  attachHazardsOnEdit,
   createPost,
   editPostWords,
   inlineReportArgs,
@@ -93,7 +93,12 @@ import {
 } from './lib/reportWrite';
 import { trustClassFor } from './lib/reputation';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
-import { addedSightings, deriveSightingHazards, drawnHazardOf } from './lib/sightingHazards';
+import {
+  addedSightings,
+  deriveSightingHazards,
+  pinsDrawnIn,
+  takeBackSightingPins,
+} from './lib/sightingHazards';
 import { NO_PAGE, signedOut } from './lib/signedIn';
 import { recordTextLength } from './lib/textLengths';
 import { authorRemoveReport } from './moderation';
@@ -857,6 +862,10 @@ export const update = mutation({
     // And what a search finds in the Post (B03 §11): the notes above are part of it.
     if (existing.postId !== undefined) await refreshPostSearchText(ctx, existing.postId);
 
+    // What the edit no longer says goes with the pin it put up: the author never drew that one, and
+    // the answer that made it was the only sign of it here.
+    await takeBackSightingPins(ctx, existing, addedSightings(n.sightings, existing.sightings), now);
+
     // **An edit changes the card's inputs, so the card is recomputed (A06c §5).** `skateEndTime` and
     // `skateQuality` are both patched above and both feed the summary directly: re-dating a report
     // can move it in or out of the 14-day window, and re-rating it moves the D86 mean. Without this
@@ -869,17 +878,26 @@ export const update = mutation({
     // there is a single card to refresh rather than an old one and a new one.
     await recomputeBodySummary(ctx, existing.waterBodyId);
 
+    // As the row has them now: a pin taken back above has left it, and its room with it.
+    const kept = (await ctx.db.get(args.reportId))?.hazardIdsCreated ?? [];
     // Pins dropped while editing join it, before the time below is given to every pin it has.
     const attached =
       args.attachHazardIds === undefined
         ? []
-        : await attachHazardsOnEdit(ctx, profile, existing, args.attachHazardIds);
-    const hazardIds = [...new Set([...existing.hazardIdsCreated, ...attached])];
+        : await attachHazardsOnEdit(
+            ctx,
+            profile,
+            { ...existing, hazardIdsCreated: kept },
+            args.attachHazardIds,
+          );
+    const hazardIds = [...new Set([...kept, ...attached])];
     if (attached.length > 0) await ctx.db.patch(args.reportId, { hazardIdsCreated: hazardIds });
 
     // The pins it made say when it says, and the mark goes with the section (D503).
     const edited = await ctx.db.get(args.reportId);
     if (edited) await followReport(ctx, edited, existing, now);
+    // So do its answers about hazards that aren't its own.
+    if (edited) await followAnswers(ctx, edited, existing, now);
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {
@@ -893,11 +911,10 @@ export const update = mutation({
     // kept already have theirs, with their own confirmations and decay, which an edit never restarts.
     const added = addedSightings(existing.sightings, n.sightings);
     if (added.length > 0 && body && profile.canPostHazards !== false) {
-      const had = await Promise.all(hazardIds.map((id) => ctx.db.get(id)));
       const derived = await deriveSightingHazards(ctx, {
         body,
         sightings: added,
-        drawn: had.flatMap((h) => (h ? [drawnHazardOf(h)] : [])),
+        drawn: await pinsDrawnIn(ctx, existing),
         authorId: profile._id,
         reportId: args.reportId,
         now,

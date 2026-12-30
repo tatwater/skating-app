@@ -4,8 +4,12 @@ import { formatThicknessCm } from './reportView';
 import {
   carryThicknessBoxes,
   ONE_NUMBER_EACH,
+  rangeBackward,
   readThicknessEntry,
+  thicknessBoxesUnread,
   thicknessTyped,
+  thicknessWaiting,
+  thicknessWaitingWords,
   UNREAD_THICKNESS,
 } from './thicknessEntry';
 import { cmToInches, inchesToCm, roundTo } from './units';
@@ -346,6 +350,86 @@ describe('thicknessTyped', () => {
     });
     expect(thicknessTyped('11/2', false)).toEqual({ unread: true, says: UNREAD_THICKNESS });
     expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
+  });
+});
+
+describe('thicknessWaiting', () => {
+  const none = {
+    mode: 'single',
+    method: 'measured',
+    value: '',
+    min: '',
+    max: '',
+    pokes: '',
+  } as const;
+
+  it('is what the boxes hold out of sight, and nothing that is on the report', () => {
+    for (const mode of ['single', 'range', 'poke', 'spot'] as const)
+      expect(thicknessWaiting({ ...none, mode })).toBe(false);
+    expect(thicknessWaiting({ ...none, value: '4' })).toBe(false);
+    expect(thicknessWaiting({ ...none, mode: 'range', value: '4' })).toBe(true);
+    // Once either box is filled, the one box's own text is only what they say.
+    expect(thicknessWaiting({ ...none, mode: 'range', value: '3-4', min: '3', max: '4' })).toBe(
+      false,
+    );
+    expect(thicknessWaiting({ ...none, mode: 'spot', min: '3' })).toBe(true);
+    expect(thicknessWaiting({ ...none, value: '4', pokes: '3' })).toBe(true);
+    expect(thicknessWaiting({ ...none, mode: 'poke', value: '4', pokes: '3' })).toBe(true);
+    expect(thicknessWaiting({ ...none, mode: 'poke', method: 'estimated', value: '4' })).toBe(
+      false,
+    );
+  });
+
+  it('is said while a thickness is what waits', () => {
+    const said = (over: object) => thicknessWaitingWords({ ...none, ...over });
+    expect(said({ mode: 'range', value: '3 1/2' })).toBe(
+      'The 3.5″ you typed isn’t on your report now. It’s still here if you go back.',
+    );
+    expect(said({ mode: 'spot', value: '3-4', min: '3', max: '4' })).toMatch(/^The 3–4″ you typed/);
+    expect(said({ mode: 'spot', value: '4+', min: '4' })).toMatch(
+      /^The 4\+″ you typed|^The 4″\+ you/,
+    );
+    expect(said({ mode: 'spot', value: '4ish' })).toBeNull();
+    expect(said({ mode: 'spot', pokes: '3' })).toBeNull();
+    expect(said({ mode: 'single', value: '4', pokes: '3' })).toBeNull();
+    expect(said({ mode: 'poke', value: '4' })).toBeNull();
+    expect(said({ mode: 'range' })).toBeNull();
+  });
+});
+
+describe('thicknessBoxesUnread', () => {
+  const boxes = { value: 'about 3', min: '3', max: '4' };
+  it('asks only the boxes on screen', () => {
+    expect(thicknessBoxesUnread('single', boxes)).toBe(true);
+    expect(thicknessBoxesUnread('poke', boxes)).toBe(true);
+    expect(thicknessBoxesUnread('spot', boxes)).toBe(false);
+    expect(thicknessBoxesUnread('range', boxes)).toBe(false);
+    expect(thicknessBoxesUnread('range', { ...boxes, max: '4ish' })).toBe(true);
+    expect(thicknessBoxesUnread('single', { ...boxes, value: '3-4' })).toBe(false);
+    expect(thicknessBoxesUnread('range', { ...boxes, min: '3-4' })).toBe(true);
+  });
+
+  it('holds a range that runs backward, in whatever it was typed, and nothing half typed', () => {
+    expect(thicknessBoxesUnread('range', { value: '', min: '6 1/2', max: '4.5' })).toBe(true);
+    expect(thicknessBoxesUnread('single', { value: '5', min: '6 1/2', max: '4.5' })).toBe(false);
+    expect(rangeBackward({ min: '9 cm', max: '3' })).toBe(true);
+    expect(rangeBackward({ min: '7 cm', max: '3' })).toBe(false);
+    for (const [min, max] of [
+      ['4.5', '4 1/2'],
+      ['6', ''],
+      ['', '4'],
+      ['6', '4ish'],
+    ] as const)
+      expect(rangeBackward({ min, max })).toBe(false);
+  });
+
+  it('never lets a range be stored with its ends the wrong way around', () => {
+    const inch = fc.integer({ min: 0, max: 400 }).map((n) => n / 4);
+    fc.assert(
+      fc.property(inch, inch, (a, b) => {
+        expect(rangeBackward({ min: String(a), max: String(b) })).toBe(a > b);
+      }),
+    );
   });
 });
 

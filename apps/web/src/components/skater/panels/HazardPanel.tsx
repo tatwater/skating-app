@@ -3,9 +3,10 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   ALSO_A_KNOWN_FEATURE,
   accidentPinLine,
-  confirmerClause,
   consensusSummary,
+  DEFAULT_REMOVAL_THRESHOLD,
   disputedNote,
+  evidenceClause,
   expiredCrossingNote,
   formatSeason,
   freshnessLabel,
@@ -14,6 +15,8 @@ import {
   healingNote,
   isLeaving,
   isPassageMarker,
+  ownAnswerLine,
+  saysStillPresent,
   seasonOf,
   stalenessCaveat,
   waterBodyDisplayName,
@@ -33,7 +36,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayLabel, hazardWhen } from './panelTime';
+import { dayInSentence, dayLabel, hazardSeenParts } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
@@ -180,7 +183,25 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const confirmerNames = (confirmations ?? [])
     .filter((c) => c.verdict === 'still_there' && !c.isAuthor && c.displayName !== undefined)
     .map((c) => c.displayName as string);
-  const confirmed = confirmerClause(confirmerNames, hazard.confirmCount);
+  const evidence = evidenceClause(
+    confirmerNames,
+    hazard,
+    cluster?.map((member) => member.reporterName),
+  );
+  // The reporter's own "still here" is a later sighting and nobody's confirmation, so it says whose.
+  const seenBy = (confirmations ?? []).filter((c) => saysStillPresent(c.verdict));
+  const { when, again } = hazardSeenParts(hazard, now);
+  const byTheSame = evidence === null && seenBy.length > 0 && seenBy.every((c) => c.isAuthor);
+  // What this reader said of it themselves, said back to nobody else.
+  const own = me ? (confirmations ?? []).find((c) => c.userId === me._id) : undefined;
+  const answered =
+    own === undefined
+      ? undefined
+      : ownAnswerLine(own.verdict, hazard.type, {
+          day: dayInSentence(own.createdAt, now),
+          isAuthor: isOwn,
+          more: Math.max(1, DEFAULT_REMOVAL_THRESHOLD - hazard.goneCount),
+        });
   const healing = hazard.healingState === 'healing_unsafe';
   const disputed = hazard.healingState === 'disputed';
 
@@ -245,9 +266,12 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
             ...(reporter.deleted ? { deleted: true as const } : {}),
           },
     byline: [
-      `${hazardWhen(hazard, now)}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
-      confirmed ?? 'nobody else has confirmed it yet',
-    ].join(' · '),
+      `${when}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
+      again !== null && byTheSame ? `${again} by the same skater` : again,
+      evidence ?? 'nobody else has confirmed it yet',
+    ]
+      .filter((part) => part !== null)
+      .join(' · '),
     notes,
     ...(hazard.description !== undefined ? { description: hazard.description } : {}),
     photos: photos ?? [],
@@ -291,6 +315,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         data={data}
         confirming={confirming}
         confirmError={confirmError}
+        {...(answered !== undefined ? { answered } : {})}
         {...(action !== undefined ? { action } : {})}
         // A retired marker takes no verdicts, and neither does a leaving account (D62): withholding
         // the handler removes the control rather than leaving it to be pressed and refused.

@@ -1,5 +1,5 @@
 import {
-  confirmerClause,
+  evidenceClause,
   freshnessLabel,
   type HazardFreshness,
   type HazardType,
@@ -10,7 +10,6 @@ import {
   metersToFeet,
   metersToMiles,
   NO_KNOWN_HAZARDS,
-  relativeWhen,
   roundTo,
   sqMetersToAcres,
   stalenessCaveat,
@@ -19,7 +18,7 @@ import {
   yearIfOld,
 } from '@skating/core';
 
-import { daysBetween } from '../panels/panelTime';
+import { hazardSeenParts } from '../panels/panelTime';
 
 /**
  * The lake sidebar's rules, as pure functions (B03 §1.1): what the header's facts say, what an In
@@ -235,14 +234,17 @@ export interface HazardRowInput {
   subAreaName?: string;
   firstReportedAt: number;
   createdAt: number;
+  lastConfirmedAt: number;
   confirmCount: number;
   clusterConfirmCount?: number;
+  clusterReporterCount?: number;
+  clusterLastConfirmedAt?: number;
 }
 
 export interface HazardRowModel {
   id: string;
   title: string;
-  /** "Mascoma North · reported 3 days ago · confirmed by 2 skaters". */
+  /** "Mascoma North · Reported Wednesday · confirmed by 2 skaters". */
   line: string;
   /** How sure the report still is — confidence in the observation, never a state of the ice. */
   confidence: string;
@@ -255,10 +257,9 @@ export interface HazardRowModel {
 }
 
 export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
-  const confirmed = confirmerClause([], h.clusterConfirmCount ?? h.confirmCount);
-  // One written up on a later day was seen then, not reported then.
-  const verb = daysBetween(h.firstReportedAt, h.createdAt) > 0 ? 'seen' : 'reported';
-  const line = [h.subAreaName, `${verb} ${relativeWhen(h.firstReportedAt, now)}`, confirmed]
+  // The page's own words for both dates: a count of hours put one a day off its own page after midnight.
+  const { when, again } = hazardSeenParts(h, now);
+  const line = [h.subAreaName, when, again, evidenceClause([], h)]
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
     .join(' · ');
   const tags: string[] = [];

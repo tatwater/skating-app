@@ -6,6 +6,7 @@ import {
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
   findPhoto,
+  hasUnreadThickness,
   hazardDayRefusal,
   isMinor,
   type PostSheet,
@@ -50,6 +51,7 @@ import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
   dismissSheetPhotosLost,
+  getAuthorEdits,
   getSheetResend,
   type SheetSender,
   type SheetSendResult,
@@ -62,6 +64,7 @@ import {
   useSheetResend,
 } from '@/lib/sheetStore';
 import { useConnection } from '@/lib/useConnection';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
@@ -77,6 +80,7 @@ import { LeaveQuestion, portalInto, SENT_LEAVE_WORDS } from './LeaveQuestion';
 import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PlacingFrame } from './PlacingFrame';
 import { dayKey } from './photoSort';
+import { pinsStayWords } from './RemoveTrack';
 import { ReportPanels } from './ReportPanels';
 import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
@@ -88,6 +92,7 @@ import {
   defaultFold,
   gapsFor,
   lakeIsTracks,
+  lakeRemovalWords,
   meterCells,
   meterLabel,
   missingCount,
@@ -97,6 +102,7 @@ import {
   removeLake,
   savedState,
   setReportBody,
+  stillRefused,
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
@@ -128,6 +134,17 @@ export interface ReportSheetExits {
 
 const SENT_COPY =
   'This post was sent, but the server hasn’t responded, so it may already be up. It’s saved on this device and sends itself again when the connection comes back. It can’t take changes until it has landed, but once it does you’ll be able to edit it from its page.';
+
+/** Words beside *Post*, and what makes them old: every box can be read, or the author changes something. */
+interface FootMessage {
+  words: string;
+  overWhen: 'read' | { editsPass: number };
+}
+
+const untilChanged = (words: string): FootMessage => ({
+  words,
+  overWhen: { editsPass: getAuthorEdits() },
+});
 
 /**
  * The New report sheet (B03 §5, boards 5.1–5.31): two panes over whatever page you came from. On
@@ -194,14 +211,37 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   /** The Report whose hazard they went back to finish. */
   const [finishingOn, setFinishingOn] = useState<string | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  /** What the last *Post* or photo came to, beside what `refusals` says; over once `overWhen` is. */
+  const [message, setMessage] = useState<FootMessage | null>(null);
+  const minute = useMinuteNow();
+  // Said of the sheet as it was: once what it asked for is there, or a time that hadn't come has, it
+  // isn't said anymore. The server's words can't be checked from here, so the author's next change ends
+  // those.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
+  useEffect(() => {
+    setRefusals((said) =>
+      said.length === 0 ? said : stillRefused(said, postRefusals(post, Date.now())),
+    );
+    setMessage((said) => {
+      if (said === null) return said;
+      const over =
+        said.overWhen === 'read'
+          ? !post.reports.some((r) => hasUnreadThickness(r.sheet))
+          : getAuthorEdits() !== said.overWhen.editsPass;
+      return over ? null : said;
+    });
+  }, [post, minute]);
+  const footMessage =
+    message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   // Taking the lake off the only Report goes back to *Quick start*: a change, and asked as one. Kept
   // as it was asked, so the words hold still while the question closes.
   const [changing, setChanging] = useState(false);
+  const [removalSays, setRemovalSays] = useState('');
   const askRemove = (report: SheetReport) => {
     setChanging(post.reports.length === 1);
+    setRemovalSays(lakeRemovalWords(post, report));
     setRemoving(report);
   };
   useEffect(() => {
@@ -350,7 +390,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           const badDay = hazardDayRefusal(result.message);
           if (closed !== null) toast({ title: closed, tone: 'warn' });
           else if (badDay !== null) toast({ title: badDay, tone: 'bad' });
-          else setMessage(result.message);
+          else setMessage(untilChanged(result.message));
         }
         return;
       }
@@ -378,18 +418,23 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     setMessage(null);
     const now = Date.now();
     // A thickness nobody could read is on the screen and not in the report: posting would drop it.
-    if (!sent && active !== undefined && unreadThickness(column.current) !== null) {
-      setMessage(UNREAD_THICKNESS_POST);
+    // The open tab's first, so nobody is moved off the one in front of them.
+    const unread = sent
+      ? undefined
+      : [active, ...ordered].find((r) => r !== undefined && hasUnreadThickness(r.sheet));
+    if (unread !== undefined) {
+      setMessage({ words: UNREAD_THICKNESS_POST, overWhen: 'read' });
       updateSheet(
         (p) =>
           updateReport(
             p,
-            active.id,
+            unread.id,
             (x) => ({ ...x, sheet: openGaps(x.sheet, new Set(['thickness'])) }),
             { quiet: true },
           ),
         { quiet: true },
       );
+      setActiveId(unread.id);
       // A new one each time, so a second press goes back to it.
       setGoTo({ unread: true });
       return;
@@ -399,7 +444,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     setRefusals(found);
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
-      setMessage(refusalMessage(found, post.reports.length));
       for (const r of post.reports) {
         const gaps = gapsFor(found, r.id);
         updateSheet((p) =>
@@ -442,7 +486,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           if (pin === null) leftOff = true;
           else pins.push(pin);
         }
-        const reportId = await saveSheetEditOnWeb(convex, post, pins);
+        const reportId = await saveSheetEditOnWeb(convex, post, pins, (title) => toast({ title }));
         if (leftOff) toast({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
         capture('report_updated');
         exits.onDone(reportId);
@@ -451,7 +495,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         const words = error instanceof Error ? error.message : String(error);
         const badDay = hazardDayRefusal(words);
         if (badDay !== null) toast({ title: badDay, tone: 'bad' });
-        else setMessage(words);
+        else setMessage(untilChanged(words));
       } finally {
         setSaving(false);
       }
@@ -484,7 +528,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       addSheetPhotos(drafts, outlines);
       capture('report_photos_added', { source: 'device', count: drafts.length });
     } catch {
-      setMessage("Couldn't read one of those images — try a different file.");
+      setMessage(untilChanged("Couldn't read one of those images — try a different file."));
     } finally {
       setPhotosBusy(false);
     }
@@ -606,9 +650,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                   className={cn(waitingForLake && 'opacity-30')}
                   {...(waitingForLake ? { 'aria-hidden': true } : {})}
                 >
-                  {/* Keyed by the Report: the panels hold their own affordance state. */}
+                  {/* Keyed by the Report as it's sent: the panels hold their own affordance state, a place
+                      chosen for a number not typed yet included, and a Report that has let go of its lake
+                      has a new key (`withoutTrack`). */}
                   <ReportPanels
-                    key={active.id}
+                    key={`${active.id}:${active.idempotencyKey}`}
                     report={active}
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
@@ -668,7 +714,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               posting={posting}
               waiting={filesOnTheWay}
               offline={offlineCreate}
-              message={message}
+              message={footMessage}
               onCancel={onDiscard}
               onPost={() => void onPost()}
             />
@@ -684,21 +730,10 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogBody>
-            <p className="m-0 text-row text-fg1">
-              {changing
-                ? `You’ll start again on the lake you pick. The answers for ${removing?.bodyName ?? 'this one'} go: `
-                : 'Its answers go with it: '}
-              how it was, the ice, when, where you got on, and the hazards you answered. Your words
-              stay.
-              {removing !== null && removing.photos.length > 0
-                ? post.reports.length > 1
-                  ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
-                  : ' Its photos stay, for the lake you pick next.'
-                : ''}
-            </p>
+            <p className="m-0 text-row text-fg1">{removalSays}</p>
             {removing !== null && reportPinsOut(removing, attempt) ? (
               <p className="m-0 mt-2 text-row text-fg1">
-                {`What you’ve already put on the map at ${removing.bodyName ?? 'this lake'} stays there, under your name. You can take a hazard back from its own page.`}
+                {pinsStayWords(removing.bodyName ?? 'this lake')}
               </p>
             ) : null}
           </AlertDialogBody>

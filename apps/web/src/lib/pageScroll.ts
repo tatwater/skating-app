@@ -40,6 +40,24 @@ const nameOf = (el: HTMLElement) => el.getAttribute(NAME) as string;
 const keyOf = (location: { href: string; state: { __TSR_key?: string } }) =>
   location.state.__TSR_key ?? location.href;
 
+/** The signed-out stage, whose reading pages are the ones with links to their own sections. */
+const STAGE = '[data-slot="signed-out-stage"]';
+
+/**
+ * What an entry never seen before starts from: where the page it came from stood. A section's link
+ * is the exception on the stage: its place is the section, which the router has just put it at. (The
+ * browser makes that entry, not the router, so it has a new key each time, on Forward too.)
+ */
+function carried(from: Places | undefined, toSection: boolean): Places {
+  if (!from || !toSection) return from ?? new Map();
+  const onStage = new Set(
+    named()
+      .filter((el) => el.closest(STAGE))
+      .map(nameOf),
+  );
+  return new Map([...from].filter(([name]) => !onStage.has(name)));
+}
+
 /** Holds each page's named scrollers to where its entry was left, as its content arrives. */
 export function keepPagePlaces(router: AnyRouter): () => void {
   const left = new Map<string, Places>();
@@ -95,7 +113,8 @@ export function keepPagePlaces(router: AnyRouter): () => void {
     router.subscribe('onRendered', ({ fromLocation, toLocation }) => {
       const from = fromLocation && left.get(keyOf(fromLocation));
       // A new entry on the same page (an overlay's, a report opened over it) starts where it was.
-      hold(left.get(keyOf(toLocation)) ?? from ?? new Map());
+      const toSection = toLocation.hash !== '' && toLocation.hash !== fromLocation?.hash;
+      hold(left.get(keyOf(toLocation)) ?? carried(from, toSection));
     }),
   ];
   return () => {

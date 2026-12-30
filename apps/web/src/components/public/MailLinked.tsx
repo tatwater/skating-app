@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 
-import { TEXT_LINK } from './PublicFrame';
+import { TEXT_LINK } from './textStyles';
 
 /**
  * A document's own words with every mention of the support address made a link to write to it,

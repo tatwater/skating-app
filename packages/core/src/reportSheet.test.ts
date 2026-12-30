@@ -616,7 +616,7 @@ describe('sections', () => {
       'Snow: lanes · didnt matter · drifts avoidable · plowed path',
     );
     expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
-    expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 confirmed');
+    expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 answered');
     expect(sectionSummary(s, 'access', TZ)).toBe('Put-in chosen · Plank needed');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
     expect(sectionSummary(s, 'writing', TZ)).toBe('one two three four five six seven eight');
@@ -648,9 +648,11 @@ describe('sections', () => {
 import { isValidThicknessReading, validateReportInput } from './report';
 import {
   confirmableVerdict,
+  hasUnreadThickness,
   PASSED_VERDICTS,
   sheetFromReport,
   THICKNESS_BANDS,
+  type TypedThickness,
   thicknessBandKey,
   thicknessBandOf,
   thicknessBandOfKey,
@@ -707,6 +709,59 @@ describe('setBody', () => {
       },
     ].reduce(sheetReducer, s);
     expect(sheetReducer(same, { type: 'setBody', waterBodyId: 'wb-2' })).toBe(same);
+  });
+});
+
+describe('the day, before the time (`endDayMs`)', () => {
+  it('is no answer to when, and goes once there is one, or it is taken back', () => {
+    const blank = emptySheet(0, 'wb1');
+    const picked = sheetReducer(blank, { type: 'pickEndDay', ms: 5 });
+    expect(picked.endDayMs).toBe(5);
+    expect(sectionFilled(picked, 'endTime')).toBe(false);
+    expect(picked.fields.endTime.touched).toBe(false);
+    expect(toReportInput(picked)).toEqual(toReportInput(blank));
+    expect(sheetReducer(picked, { type: 'pickEndDay' })).toEqual(blank);
+    expect(sheetReducer(blank, { type: 'pickEndDay' })).toBe(blank);
+    const value = { ms: 9, precision: 'minute' };
+    const said = sheetReducer(picked, { type: 'select', field: 'endTime', key: 'chosen', value });
+    expect(said.endDayMs).toBeUndefined();
+    const other = { type: 'select', field: 'quality', key: 'good', value: 'good' } as const;
+    expect(sheetReducer(picked, other).endDayMs).toBe(5);
+  });
+});
+
+describe('a thickness nobody could read (`typedThickness`)', () => {
+  const typed: TypedThickness = {
+    mode: 'single',
+    method: 'measured',
+    value: '3 or so',
+    min: '',
+    max: '',
+    pokes: '',
+  };
+  it('is kept by its reading, let go of when put right, and never on the report', () => {
+    const blank = emptySheet(0, 'wb1');
+    const one = sheetReducer(blank, { type: 'typeThickness', key: 'reading:1', typed });
+    const two = sheetReducer(one, { type: 'typeThickness', key: 'reading:2', typed });
+    expect(hasUnreadThickness(blank)).toBe(false);
+    expect(hasUnreadThickness(two)).toBe(true);
+    expect(toReportInput(two)).toEqual(toReportInput(blank));
+    expect(JSON.stringify(toReportInput(two))).not.toContain('or so');
+    const left = sheetReducer(two, { type: 'typeThickness', key: 'reading:2' });
+    expect(left).toEqual(one);
+    expect(sheetReducer(left, { type: 'typeThickness', key: 'reading:1' })).toEqual(blank);
+    expect(sheetReducer(blank, { type: 'typeThickness', key: 'reading:1' })).toBe(blank);
+  });
+
+  it('holds *Post* only while it can’t be read, not while a number waits out of sight', () => {
+    const waiting: TypedThickness = { ...typed, mode: 'range', value: '4' };
+    const sheet = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'typeThickness',
+      key: 'reading:1',
+      typed: waiting,
+    });
+    expect(hasUnreadThickness(sheet)).toBe(false);
+    expect(toReportInput(sheet).iceThickness).toBeUndefined();
   });
 });
 

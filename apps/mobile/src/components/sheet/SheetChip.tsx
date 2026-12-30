@@ -27,6 +27,7 @@ export function SheetChip({
   danger = false,
   compact = false,
   disabled = false,
+  assumed = false,
   trailing,
 }: {
   label: string;
@@ -39,38 +40,41 @@ export function SheetChip({
   compact?: boolean;
   /** Not on offer, and still drawn: faded and struck through, with the reason beside the row. */
   disabled?: boolean;
+  /** Selected, and not by them: the weaker fill, without the ✎. The words beside the row say why. */
+  assumed?: boolean;
   /** A small mark after the label — the `where` a chip carries. */
   trailing?: ReactNode;
 }) {
   const selected = tier === 'solid' || tier === 'extracted';
+  const look = assumed ? 'extracted' : tier;
   const fill =
-    tier === 'solid'
+    look === 'solid'
       ? danger
         ? 'danger'
         : 'foreground'
-      : tier === 'extracted'
+      : look === 'extracted'
         ? 'foregroundMuted'
         : 'transparent';
   const border =
-    tier === 'solid'
+    look === 'solid'
       ? danger
         ? 'danger'
         : 'foreground'
-      : tier === 'extracted'
+      : look === 'extracted'
         ? 'foregroundMuted'
-        : tier === 'ghost'
+        : look === 'ghost'
           ? 'borderStrong'
           : danger
             ? 'danger'
             : 'border';
   const color =
-    tier === 'solid'
+    look === 'solid'
       ? danger
         ? 'dangerForeground'
         : 'background'
-      : tier === 'extracted'
+      : look === 'extracted'
         ? 'background'
-        : tier === 'ghost'
+        : look === 'ghost'
           ? 'foregroundMuted'
           : 'foreground';
   return (

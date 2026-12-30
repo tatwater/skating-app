@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  dayStartOf,
   endTimeRow,
   isPassageMarker,
   type LatLng,
@@ -29,7 +30,7 @@ import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
-import { offeredEndChips } from './reportCalendar';
+import { ladderOnDay, offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
@@ -78,7 +79,9 @@ export function InstrumentPane({
   const hours = useSkateWeather(body?.waterBodyId, endMs, timeZone);
   const windowHours = useSkateWindowHours(hours, endMs, startMs);
   const [now] = useState(() => Date.now());
-  const sun = useMemo(() => body?.sunAt(endMs ?? now) ?? null, [body, endMs, now]);
+  // The day they've said it was, before they say when: the ruler is that day's (`endDayMs`).
+  const dayMs = endMs === undefined ? sheet.endDayMs : undefined;
+  const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
   // D192's ladder as the ruler's ticks — the When panel's chips are the same instants for a
   // keyboard, so the ticks are the same `offeredEndChips` cut (founder, 2026-11-07).
   const mobile = useCoarsePointer();
@@ -90,8 +93,13 @@ export function InstrumentPane({
       timeZone,
       sun: body?.sunAt(sheet.openedAtMs) ?? null,
     }).chips;
-    return offeredEndChips(chips, mobile).map((c) => ({ ms: c.ms, pinned: c.pinned }));
-  }, [gps, sheet.openedAtMs, now, timeZone, body, mobile]);
+    const offered = offeredEndChips(chips, mobile);
+    const onDay =
+      dayMs === undefined
+        ? offered
+        : ladderOnDay(offered, dayStartOf(dayMs, timeZone), now, timeZone);
+    return onDay.map((c) => ({ ms: c.ms, pinned: c.pinned }));
+  }, [gps, sheet.openedAtMs, dayMs, now, timeZone, body, mobile]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);
@@ -112,11 +120,12 @@ export function InstrumentPane({
       nowMs: now,
       ...(endMs !== undefined ? { endMs } : {}),
       ...(startMs !== undefined ? { startMs } : {}),
+      ...(dayMs !== undefined ? { dayMs } : {}),
       sun,
       others,
       ladder,
     });
-  }, [ordered, report.id, timeZone, now, endMs, startMs, sun, ladder]);
+  }, [ordered, report.id, timeZone, now, endMs, startMs, dayMs, sun, ladder]);
 
   // The linked track, when a server activity is attached (an import, an unreported skate).
   const mine = useQuery(api.gpsActivities.listMine, report.activityId !== undefined ? {} : 'skip');

@@ -40,8 +40,8 @@ function pin(
 }
 
 /** The refusal reason, or `'merged'` when it went through — reads better in a table of cases. */
-function verdict(a: MergeCandidate, b: MergeCandidate, dismissedIds?: Set<string>): string {
-  const result = shouldAutoMerge(a, b, dismissedIds ? { dismissedIds } : {});
+function verdict(a: MergeCandidate, b: MergeCandidate): string {
+  const result = shouldAutoMerge(a, b);
   return result.merge ? 'merged' : result.reason;
 }
 
@@ -119,41 +119,33 @@ describe('shouldAutoMerge', () => {
   });
 
   // A dismissal names a row; a skater declines a *hazard*. The pin they were shown may since have been
-  // folded into a survivor — on the offline path hours pass between the nudge and the flush — and a
-  // sibling overlapping the same ice is, by this phase's own definition, the same hazard. Either would
-  // absorb the new pin into the very thing they rejected, through a door the exact-id check leaves open.
-  it('honors the dismissal against the survivor the shown pin was folded into', () => {
-    // 'a' is what the skater declined; 'survivor' is what carries that hazard now.
-    expect(
-      verdict(pin('mine', { dismissedDuplicateOf: 'a' }), pin('survivor', { metersEast: 5 })),
-    ).toBe('merged');
-    expect(
-      verdict(
-        pin('mine', { dismissedDuplicateOf: 'a' }),
-        pin('survivor', { metersEast: 5 }),
-        new Set(['a', 'survivor']),
-      ),
-    ).toBe('skater_said_different');
+  // folded into a survivor, or have a neighbor of the same kind on the same ice. Either would absorb
+  // the new pin into the very thing they rejected, through a door the exact-id check leaves open.
+  it('honors the dismissal against every pin that was up when theirs went up', () => {
+    const mine = pin('mine', { dismissedDuplicateOf: 'a', createdAt: 100 });
+    expect(verdict(mine, pin('survivor', { metersEast: 5, createdAt: 50 }))).toBe(
+      'skater_said_different',
+    );
+    expect(verdict(pin('survivor', { metersEast: 5, createdAt: 100 }), mine)).toBe(
+      'skater_said_different',
+    );
   });
 
-  it('honors it against a cluster sibling of the pin that was shown', () => {
-    expect(
-      verdict(
-        pin('mine', { dismissedDuplicateOf: 'a' }),
-        pin('sibling', { metersEast: 5 }),
-        new Set(['a', 'sibling']),
-      ),
-    ).toBe('skater_said_different');
+  it('still merges a pin posted since, whose author may mean this very hazard', () => {
+    const mine = pin('mine', { dismissedDuplicateOf: 'a', createdAt: 100 });
+    expect(verdict(mine, pin('later', { metersEast: 5, createdAt: 101 }))).toBe('merged');
   });
 
-  it('leaves an unrelated pin mergeable — the refusal is scoped to one hazard, not to the lake', () => {
-    expect(
-      verdict(
-        pin('mine', { dismissedDuplicateOf: 'a' }),
-        pin('elsewhere', { metersEast: 5 }),
-        new Set(['a', 'sibling']),
-      ),
-    ).toBe('merged');
+  it('never folds one person’s two together: they drew the second with the first in front of them', () => {
+    const mine = pin('a', { createdByUserId: 'u1' });
+    expect(verdict(mine, pin('b', { createdByUserId: 'u1', metersEast: 5 }))).toBe('same_author');
+    expect(verdict(mine, pin('b', { createdByUserId: 'u2', metersEast: 5 }))).toBe('merged');
+  });
+
+  it('never folds one kind into another, which would take a name off the map', () => {
+    expect(verdict(pin('a'), pin('b', { type: 'open_water', metersEast: 5 }))).toBe(
+      'different_type',
+    );
   });
 
   it('refuses a row whose geometry cannot be buffered rather than throwing', () => {

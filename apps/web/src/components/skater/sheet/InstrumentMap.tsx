@@ -40,7 +40,10 @@ export function InstrumentMap({
   keyDim?: boolean;
   label: string;
   className?: string;
-  /** Drawn over the canvas (the sub-modes' overlay, a mode bar). */
+  /**
+   * Drawn over the canvas (the marks, the sub-modes' overlay, a mode bar, zoom buttons), inside the
+   * map (`MapOverlay`), so a wheel or a drag that begins on any of it is the map's.
+   */
   children?: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
@@ -53,6 +56,7 @@ export function InstrumentMap({
       className={cn('ph-no-capture relative size-full', MAP_FOOT_ROOM, className)}
       style={mapMarkVars(flavor)}
     >
+      {/* No canvas while the GL slot is lent out, so no marks and no key either: they go with the map. */}
       {suspended ? null : (
         <Suspense fallback={null}>
           <InstrumentMapCanvas
@@ -63,11 +67,10 @@ export function InstrumentMap({
           >
             {/* One finger slides it along itself where it's longer than the map (`leaveControls`). */}
             <MapKey kinds={instrumentKeyKinds(input)} dim={keyDim} className="touch-pan-x" />
+            {children}
           </InstrumentMapCanvas>
         </Suspense>
       )}
-      {/* No canvas, no marks while the GL slot is lent out — so no key either: it goes with the map. */}
-      {children}
     </MapPane>
   );
 }

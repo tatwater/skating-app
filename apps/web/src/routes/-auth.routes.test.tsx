@@ -61,24 +61,24 @@ beforeEach(() => {
 });
 
 describe('/sign-in and /sign-up', () => {
-  it('link to each other and to About, over the region', () => {
+  it('link to each other', () => {
     const { unmount } = page(SignInRoute);
-    expect(screen.getByRole('link', { name: /Create an account/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute(
       'href',
       '/sign-up',
     );
-    expect(screen.getByRole('link', { name: /About Gli/ })).toHaveAttribute('href', '/about');
     unmount();
     page(SignUpRoute);
-    expect(screen.getByRole('link', { name: /Sign in/ })).toHaveAttribute('href', '/sign-in');
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
     expect(screen.getByText('Join Gli')).toBeInTheDocument();
   });
 
-  it('take someone home by the logo', () => {
+  it('draw the form alone: the picture, the way home and About are the signed-out stage’s', () => {
     for (const route of [SignInRoute, SignUpRoute]) {
-      const { unmount } = page(route);
-      // Two drawings of one mark, one shown per mode.
-      expect(screen.getByRole('link', { name: /^Gli/ })).toHaveAttribute('href', '/');
+      const { container, unmount } = page(route);
+      expect(container.querySelector('[data-slot="stage-auth"]')).not.toBeNull();
+      expect(container.querySelector('main, header, footer, img')).toBeNull();
+      expect(screen.getAllByRole('link')).toHaveLength(1);
       unmount();
     }
   });

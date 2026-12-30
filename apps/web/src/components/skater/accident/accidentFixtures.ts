@@ -132,7 +132,7 @@ export const HAZARD_ACCIDENT: HazardPanelData = {
   hazardId: 'h-accident',
   bodyName: 'Example Pond',
   subAreaName: undefined,
-  freshnessLabel: 'Recently reported',
+  freshnessLabel: 'Recently seen',
   fresh: true,
   badges: [],
   reporter: { displayName: 'Pat Example', username: 'pexample' },

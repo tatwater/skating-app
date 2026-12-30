@@ -135,6 +135,7 @@ function Lake({ over }: { over?: (close: () => void) => ReactNode }) {
                       subAreaName: 'The Narrows',
                       firstReportedAt: NOW,
                       createdAt: NOW,
+                      lastConfirmedAt: NOW,
                       confirmCount: 2,
                     },
                   ]}

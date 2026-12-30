@@ -2,6 +2,7 @@ import type {
   HazardDraft as HazardShapeDraft,
   HazardType,
   LatLng,
+  SeenAnswer,
   ShoreBandRefusal,
 } from '@skating/core';
 import { create } from 'zustand';
@@ -56,6 +57,13 @@ export interface HazardDraft {
    * has since taken the slot. Absent on a draft stored before it existed.
    */
   draftId?: string;
+  /**
+   * When it was begun: a draft posted long after was seen then, unless its author says otherwise. Absent
+   * on one stored before it existed.
+   */
+  startedAt?: number;
+  /** When they saw it, once they've said (a hazard of its own; one in a report goes by the report). */
+  seen?: SeenAnswer;
   step: HazardFlowStep;
   /** The lake the draft was drawn on. A draft for another lake doesn't restore here. */
   waterBodyId: string | null;

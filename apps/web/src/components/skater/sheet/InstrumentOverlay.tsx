@@ -7,7 +7,9 @@ import {
 } from '@skating/core';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import { useEffect, useId, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { HazardMark, LotMark, MARK_BOX, PhotoMark, PutInMark } from '../../kit/map-marks';
+import { FINGER_ROOM } from '../map/MapMarksLayer';
 import type { ConsoleMode } from './ConsoleMode';
 import {
   type InstrumentMark,
@@ -187,8 +189,9 @@ export function InstrumentOverlay({
 const HALF = MARK_BOX / 2;
 
 /**
- * The marks, as the region map draws them, each a box centered on its point; they take no pointer —
- * a click lands on the map, where `pickOnInstrument` snaps it to a launch. A chosen launch or lot is
+ * The marks, as the region map draws them, each a box centered on its point; a
+ * click on one is a click on the map there, where `pickOnInstrument` snaps it to a launch, and they
+ * take the pointer only for the map to know two quick ones on a mark from two on the water. A chosen launch or lot is
  * the larger mark and the rest recede; in the put-in mode every launch is at full strength and the
  * other marks recede; in the where mode all of them do (the mock's quiet lake). A pin a chip is
  * pointing at overrides all of that: it alone is bracketed and at full strength, drawn over the rest.
@@ -231,7 +234,10 @@ function InstrumentMarks({
             data-pin={mark.id}
             data-chosen={mark.chosen ? '' : undefined}
             data-pointed={isPointed ? '' : undefined}
-            className="absolute top-0 left-0"
+            className={cn(
+              'pointer-events-auto absolute top-0 left-0 cursor-grab active:cursor-grabbing',
+              FINGER_ROOM,
+            )}
             style={{
               transform: `translate(${x - HALF}px, ${y - HALF}px)`,
               // Over its neighbors: a launch beside a lot must not hide the one being checked.

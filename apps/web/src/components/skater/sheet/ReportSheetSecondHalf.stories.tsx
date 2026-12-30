@@ -8,7 +8,7 @@ import {
   type Where,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
+import { ConvexProvider, ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
 import type { Polygon } from 'geojson';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -18,6 +18,7 @@ import { must } from '../../kit/storyKit';
 import { HazardFlowView } from '../actions/HazardFlowView';
 import { chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
 import { MASCOMA_INTERIOR, MASCOMA_PUT_INS, MASCOMA_RINGS } from '../map/mapStoryData';
+import type { ReportHazard } from '../panels/reportHazards';
 import { SkaterPair } from '../storySupport';
 import { AnotherReport } from './AnotherReport';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
@@ -29,6 +30,7 @@ import { InstrumentTitle } from './InstrumentPane';
 import type { InstrumentPin } from './instrumentFeatures';
 import { PhotoSortNote } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
+import { SheetHazardsView } from './SheetHazards';
 import { SheetWords } from './SheetWords';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import type { SheetBody } from './useSheetBody';
@@ -558,6 +560,62 @@ export const GpxDropZone: Story = {
     );
     await userEvent.tab();
     await expect(document.activeElement?.getAttribute('data-attr')).toBe('gpx-choose');
+  },
+};
+
+/** The hazards a report has on the map: what each is, where, when it was seen, and the way to take it back. */
+export const HazardsOnTheMap: Story = {
+  render: () => (
+    <ConvexProvider client={NO_BACKEND}>
+      <SkaterPair height="16rem">
+        {() => (
+          <div className="w-[26rem] max-w-full p-(--space-6)">
+            <SheetHazardsView
+              editing
+              now={NOW}
+              hazards={[
+                {
+                  id: 'h1' as ReportHazard['id'],
+                  type: 'pressure_ridge',
+                  placeLine: 'The Narrows, by Shaker Bridge',
+                  firstReportedAt: NOW - 86_400_000,
+                  createdAt: NOW,
+                  retired: false,
+                  expired: false,
+                  mayTakeBack: true,
+                },
+                {
+                  id: 'h2' as ReportHazard['id'],
+                  type: 'open_water',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  retired: false,
+                  expired: false,
+                  mayTakeBack: false,
+                },
+              ]}
+              onTakenBack={fn()}
+            />
+          </div>
+        )}
+      </SkaterPair>
+    </ConvexProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
+      const list = must(quad.querySelector<HTMLElement>('[data-slot="sheet-hazards"]'));
+      await expect(list).toHaveTextContent('by Shaker Bridge · Seen yesterday, posted today');
+      // The one that's somebody else's now has no way back.
+      const back = within(list).getAllByRole('button', { name: /^Take it back/ });
+      await expect(back).toHaveLength(1);
+      // The button keeps to its row: nothing runs under it or off the side.
+      const box = must(back[0]).getBoundingClientRect();
+      const words = within(list)
+        .getByText(/by Shaker Bridge/)
+        .getBoundingClientRect();
+      await expect(words.right).toBeLessThanOrEqual(box.left);
+      await expect(box.right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
+    }
   },
 };
 

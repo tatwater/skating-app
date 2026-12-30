@@ -1,10 +1,4 @@
-import {
-  crossedName,
-  type HazardType,
-  isPassageExpired,
-  isPassageMarker,
-  type LatLng,
-} from '@skating/core';
+import { crossedName, isPassageExpired, isPassageMarker, type LatLng } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -54,6 +48,8 @@ export interface HazardSheetFrameProps {
   seenAt?: number;
   /** The report it's drawn in (`HazardFlow`'s `drawnInReport`), when stacked on one. */
   drawnInReport?: string;
+  /** *Confirm that one* is the report's to say (`HazardFlow`'s `onStillThere`), when stacked on one. */
+  onStillThere?: (hazardId: string) => void;
 }
 
 /**
@@ -90,6 +86,7 @@ export function HazardSheetFrame({
   seedPhotos,
   seenAt,
   drawnInReport,
+  onStillThere,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
   const phone = useSheetPhone();
@@ -155,27 +152,35 @@ export function HazardSheetFrame({
   };
 
   // A ridge or a crack that has just gone up is asked about before this closes: did anyone cross it?
-  const [crossable, setCrossable] = useState<HazardType | null>(null);
+  const [crossable, setCrossable] = useState<HazardFlowResult | null>(null);
   const [round, setRound] = useState(0);
   const onFlowDone = (result: HazardFlowResult, how: { open: boolean }) => {
-    const { type } = result;
+    const { type, seenAt = Date.now() } = result;
     const ask =
       how.open &&
       result.outcome === 'filed' &&
       type !== undefined &&
       crossedName(type) !== null &&
-      !isPassageExpired('ridge_crossing', seenAt ?? Date.now(), Date.now());
+      !isPassageExpired('ridge_crossing', seenAt, Date.now());
     if (ask) {
       // Theirs already: carried on with, and nothing to close yet.
       onDone?.(result, { open: false, asking: true });
-      setCrossable(type);
+      setCrossable(result);
     } else if (onDone) onDone(result, how);
     else if (how.open) onClose();
   };
   const markCrossing = () => {
-    useHazardDraftStore
-      .getState()
-      .setDraft(chooseType(startDraft(waterBodyId, stacked), 'ridge_crossing'));
+    // Crossed when the ridge was seen, until they say otherwise: their answer about it carries over, and
+    // so does the start of a draft left long enough to go by that.
+    const { seenAt: ridgeSeenAt, seen } = crossable ?? {};
+    useHazardDraftStore.getState().setDraft({
+      ...chooseType(startDraft(waterBodyId, stacked), 'ridge_crossing'),
+      ...(seen !== undefined
+        ? { seen }
+        : ridgeSeenAt !== undefined
+          ? { startedAt: ridgeSeenAt }
+          : {}),
+    });
     setCrossable(null);
     setRound((n) => n + 1);
   };
@@ -251,8 +256,8 @@ export function HazardSheetFrame({
             )
           }
         >
-          {crossable !== null ? (
-            <CrossingOffer type={crossable} onMark={markCrossing} onDone={onClose} />
+          {crossable?.type !== undefined ? (
+            <CrossingOffer type={crossable.type} onMark={markCrossing} onDone={onClose} />
           ) : (
             <HazardFlow
               key={round}
@@ -265,6 +270,7 @@ export function HazardSheetFrame({
               onDone={onFlowDone}
               {...(seenAt !== undefined ? { seenAt } : {})}
               {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+              {...(onStillThere !== undefined ? { onStillThere } : {})}
             />
           )}
         </HazardSheetChrome>

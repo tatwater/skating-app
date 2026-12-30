@@ -62,6 +62,41 @@ export function hazardWhen(
 }
 
 /**
+ * The day a hazard was last seen, when that's later than the day it was first: "today", "Thursday".
+ * `null` when the first day is the whole story.
+ */
+export function lastSeenDay(
+  { firstReportedAt, lastSeenAt }: { firstReportedAt: number; lastSeenAt: number },
+  now: number,
+): string | null {
+  return daysBetween(firstReportedAt, lastSeenAt) > 0 ? dayInSentence(lastSeenAt, now) : null;
+}
+
+/**
+ * A hazard's two dates, as its page and the lake's list both say them: *Seen Monday, posted today* and
+ * *last seen yesterday*. By the day, on the reader's own calendar. `again` is `null` when the first day
+ * is the whole story.
+ */
+export function hazardSeenParts(
+  h: {
+    firstReportedAt: number;
+    createdAt: number;
+    lastConfirmedAt: number;
+    clusterLastConfirmedAt?: number;
+  },
+  now: number,
+): { when: string; again: string | null } {
+  const last = lastSeenDay(
+    {
+      firstReportedAt: h.firstReportedAt,
+      lastSeenAt: h.clusterLastConfirmedAt ?? h.lastConfirmedAt,
+    },
+    now,
+  );
+  return { when: hazardWhen(h, now), again: last === null ? null : `last seen ${last}` };
+}
+
+/**
  * The short form a row's corner carries: "just now", "25 min", "3 h", "Thu", "Jan 4".
  *
  * Under a day is always counted in hours, even across midnight. This used to also require the same

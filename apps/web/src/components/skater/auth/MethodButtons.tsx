@@ -2,7 +2,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faKey } from '@fortawesome/sharp-regular-svg-icons';
 import type { ReactNode } from 'react';
 import { Badge } from '../../kit/badge';
-import { Button } from '../../kit/button';
+import { useAuthLook } from './authLook';
+import { AuthButton } from './authParts';
 import type { LastUsedWay } from './lastUsed';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 
@@ -33,13 +34,15 @@ import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
  * reader doesn't voice); the badge itself is hidden from a reader. It says nothing about the person.
  */
 export function MarkedWords({ lastUsed, children }: { lastUsed: boolean; children: ReactNode }) {
+  const look = useAuthLook();
   return (
     <>
       <span>
         {children}
         {lastUsed && <span className="sr-only">, last used</span>}
       </span>
-      {lastUsed && (
+      {lastUsed && look && <look.Badge>Last used</look.Badge>}
+      {lastUsed && !look && (
         <Badge
           aria-hidden="true"
           variant="outline"
@@ -77,7 +80,7 @@ export function MethodButton({
   children: ReactNode;
 }) {
   return (
-    <Button
+    <AuthButton
       type="button"
       variant="outline"
       loading={loading}
@@ -91,7 +94,7 @@ export function MethodButton({
     >
       {mark}
       <MarkedWords lastUsed={lastUsed}>{children}</MarkedWords>
-    </Button>
+    </AuthButton>
   );
 }
 
@@ -122,10 +125,16 @@ export function OtherMethods({
   /** The way in this device used last, marked where it is one of these. */
   lastUsed?: LastUsedWay | null;
 }) {
+  const look = useAuthLook();
   const waiting = disabled || busy !== null;
   return (
-    <div data-slot="other-methods" className="@container/methods">
-      <div className="flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]">
+    <div data-slot="other-methods" className={look?.classes.methods ?? '@container/methods'}>
+      <div
+        className={
+          look?.classes.methodStack ??
+          'flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]'
+        }
+      >
         {social &&
           SOCIAL_PROVIDERS.map((provider) => (
             <MethodButton

@@ -11,6 +11,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { MapDock, MapScaleBar, MapZoom } from '@/components/kit/map-controls';
 import { toast } from '@/components/kit/toast';
 import { DockIconButton } from '../map/MapDockControls';
+import { stepZoom } from '../map/MapOverlay';
 import { useMapProjection } from './InstrumentOverlay';
 import { type Here, useHere } from './useHere';
 
@@ -80,11 +81,11 @@ export function InstrumentDock({
           <MapZoom
             onZoomIn={() => {
               onMoved?.();
-              map.zoomIn();
+              stepZoom(map, 1);
             }}
             onZoomOut={() => {
               onMoved?.();
-              map.zoomOut();
+              stepZoom(map, -1);
             }}
             atMax={zoom >= map.getMaxZoom()}
             atMin={zoom <= map.getMinZoom()}

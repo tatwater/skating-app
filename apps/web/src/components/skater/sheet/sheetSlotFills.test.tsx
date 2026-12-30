@@ -301,10 +301,10 @@ describe('HazardSheetFrame', () => {
   });
 
   describe('a ridge or a crack that has just gone up', () => {
-    const filed = (type: string, how = { open: true }) =>
+    const filed = (type: string, how = { open: true }, when: object = {}) =>
       act(() =>
         (h.flow as { onDone: (r: unknown, how: unknown) => void }).onDone(
-          { outcome: 'filed', hazardId: 'h1', type },
+          { outcome: 'filed', hazardId: 'h1', type, ...when },
           how,
         ),
       );
@@ -341,7 +341,7 @@ describe('HazardSheetFrame', () => {
 
     it('is asked of nobody who has left, of nothing nobody crosses, and of no old one', async () => {
       const onClose = vi.fn();
-      const { rerender } = render(<HazardSheetFrame waterBodyId="mascoma" onClose={onClose} />);
+      render(<HazardSheetFrame waterBodyId="mascoma" onClose={onClose} />);
       await screen.findByRole('dialog');
       filed('pressure_ridge', { open: false });
       expect(question()).toBeNull();
@@ -350,11 +350,33 @@ describe('HazardSheetFrame', () => {
       expect(question()).toBeNull();
       expect(onClose).toHaveBeenCalledOnce();
       // A crossing from then would be off the map already.
-      const old = Date.now() - 4 * 86_400_000;
-      rerender(<HazardSheetFrame waterBodyId="mascoma" onClose={onClose} seenAt={old} />);
-      filed('pressure_ridge');
+      filed('pressure_ridge', { open: true }, { seenAt: Date.now() - 4 * 86_400_000 });
       expect(question()).toBeNull();
       expect(onClose).toHaveBeenCalledTimes(2);
+    });
+
+    it('carries when the ridge was seen to the crossing, as they said it or as it went', async () => {
+      const mark = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Mark where someone crossed' }));
+      const draft = () => useHazardDraftStore.getState().draft;
+      render(<HazardSheetFrame waterBodyId="mascoma" onClose={vi.fn()} />);
+      await screen.findByRole('dialog');
+      const at = Date.now() - 86_400_000;
+      // Their own answer, still theirs to change.
+      filed('pressure_ridge', { open: true }, { seenAt: at, seen: { at, exact: true } });
+      mark();
+      expect(draft()?.seen).toEqual({ at, exact: true });
+      expect(draft()?.startedAt).toBeGreaterThan(at);
+      // A draft left since yesterday went up as seen then, and so does the crossing.
+      filed('pressure_ridge', { open: true }, { seenAt: at });
+      mark();
+      expect(draft()).toMatchObject({ startedAt: at });
+      expect(draft()).not.toHaveProperty('seen');
+      // One seen as it was posted says nothing of when, and nor does this.
+      filed('pressure_ridge');
+      mark();
+      expect(draft()?.startedAt).toBeGreaterThan(at);
+      expect(draft()).not.toHaveProperty('seen');
     });
   });
 

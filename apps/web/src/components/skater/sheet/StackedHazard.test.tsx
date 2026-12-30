@@ -46,6 +46,7 @@ vi.mock('./HazardSheetFrame', async () => {
       seedPhotos,
       seenAt,
       drawnInReport,
+      onStillThere,
     }: HazardSheetFrameProps) => {
       frame.seeds = seedPhotos;
       return (
@@ -66,6 +67,7 @@ vi.mock('./HazardSheetFrame', async () => {
             {...(onDone !== undefined ? { onDone } : {})}
             {...(seenAt !== undefined ? { seenAt } : {})}
             {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+            {...(onStillThere !== undefined ? { onStillThere } : {})}
           />
         </div>
       );
@@ -74,7 +76,7 @@ vi.mock('./HazardSheetFrame', async () => {
 });
 
 import { useHazardDraftOwnerBinding } from '@/lib/hazardDraftOwner';
-import { setSheet } from '@/lib/sheetStore';
+import { getSheet, setSheet } from '@/lib/sheetStore';
 import { StackedHazard } from './StackedHazard';
 import { closeTopSheetLayer } from './sheetLayers';
 
@@ -174,6 +176,44 @@ describe('a hazard drawn for a day already over', () => {
       seenAt: endMs,
       drawnInReport: mode.kind === 'edit' ? mode.reportId : post.reports[0]?.idempotencyKey,
     });
+    act(() => setSheet(null));
+  });
+});
+
+describe('the one already marked there', () => {
+  it('is the report’s answer, to go with it and be dated by it: nothing is sent from here', async () => {
+    const confirm = vi.fn().mockResolvedValue(null);
+    const create = vi.fn().mockResolvedValue('h1');
+    fakes.mutations.set('hazardConfirmations:confirm', confirm);
+    fakes.mutations.set('hazards:create', create);
+    fakes.queries.set('hazards:listForBody', [
+      {
+        _id: 'h_old',
+        type: 'thin_ice',
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72.15, 43.63] },
+        radiusMeters: 25,
+        bbox: { minLat: 43.6298, maxLat: 43.6302, minLng: -72.1503, maxLng: -72.1497 },
+        firstReportedAt: 1,
+        createdAt: 1,
+        lastConfirmedAt: 1,
+      },
+    ]);
+    // No day picked yet: the report doesn't know when this was.
+    let id = 0;
+    const post = openPostSheet('body', { waterBodyId: 'mascoma' }, Date.now(), () => `id${id++}`);
+    act(() => setSheet(post));
+    render(<Opener reportId={post.reports[0]?.id ?? ''} />);
+    await halfAnswer();
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm that one' }));
+    await waitFor(() => expect(sheet()).toBeNull());
+    const scalars = getSheet()?.reports[0]?.sheet.scalars;
+    expect(scalars?.passedVerdicts).toEqual({ h_old: 'still_there' });
+    // Somebody else's: not one this report put on the map.
+    expect(scalars?.hazardIds).toEqual([]);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
     act(() => setSheet(null));
   });
 });

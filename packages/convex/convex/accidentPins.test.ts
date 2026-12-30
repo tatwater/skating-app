@@ -335,7 +335,8 @@ describe('two pins folded into one', () => {
       provisional: false,
     });
     await mod.as.mutation(api.hazards.unmerge, { hazardId: loser._id, reason: 'Two spots.' });
-    expect(await shown(reader, lake, first)).toEqual(SEEN_TWICE);
+    // Two spots, so the one who saw the other is no witness to this one.
+    expect(await shown(reader, lake, first)).toEqual({ provisional: true });
     expect((await shown(reader, lake, loser._id)).wentThroughAt).toBe(OFF_ICE);
   });
 
@@ -389,7 +390,9 @@ describe('two pins folded into one', () => {
     const { t, lake, author, reader } = await world();
     const reportId = await post(author, lake, { hazards: [pinArgs()] });
     const [own] = (await reportOf(t, reportId)).hazardIdsCreated;
-    expect(await drop(author, lake, {}, 5)).toBe(own);
+    // As one person's two were folded before each was kept (D527).
+    const second = await drop(author, lake, {}, 5);
+    await t.run((ctx) => ctx.db.patch(second, { mergedIntoHazardId: own }));
     await edit(author, reportId, { accident: WENT_IN, attachHazardIds: [own] });
     const [survivor, loser] = await survivorAndLoser(t);
     expect(survivor._id).toBe(own);
