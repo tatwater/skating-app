@@ -13,7 +13,8 @@
  * **When it is allowed.** While no other skater has said it is there: another skater's `still_there`
  * or `healing_unsafe` blocks it — the warning is theirs now as much as the author's. No votes, or only
  * others' `fully_healed` / `never_existed`, leave it withdrawable; the author's own votes never count
- * either way. A moderator having acted on it does not block it (their verdict stays on the record,
+ * either way. **Another skater's crossing marked on it blocks it too** (founder, 2026-12-30): it says the ridge was
+ * there, and it would leave the map with it. A moderator having acted on it does not block it (their verdict stays on the record,
  * as on any withdrawn content), except a promotion to a permanent feature, which made it the lake's.
  *
  * **Never: a pin joined to others' records** (founder ruling, 2026-11-13). Once a pin is folded
@@ -33,7 +34,7 @@ import { currentContributor, requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncPassTasks } from './lib/corpusPass';
-import { crossingsShownOn, ownCrossings } from './lib/crossingTies';
+import { crossingsShownOn, othersCross, ownCrossings } from './lib/crossingTies';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -44,6 +45,8 @@ export const HAZARD_WITHDRAW_REFUSALS = {
   notYours: 'Only the person who posted this hazard can withdraw it.',
   confirmed:
     'Another skater has reported this hazard is there, so it stays up. You can still say what you see now.',
+  crossed:
+    'Another skater has marked where they got across this, so it stays up. You can still say what you see now.',
   feature:
     'A moderator made this hazard a permanent feature of the lake, so it is a shared record now and stays up.',
   joined:
@@ -141,6 +144,7 @@ async function staysUp(
   if (joined === 'unknown') return 'unknown';
   if (joined) return 'joined';
   if (await othersSayItIsThere(ctx, hazard)) return 'confirmed';
+  if (await othersCross(ctx, hazard)) return 'crossed';
   return null;
 }
 
@@ -149,9 +153,9 @@ async function staysUp(
  * lake's card once, however many went.
  *
  * **A ridge takes the crossings its author marked on it along** (D546), each held to the same rule as if
- * they'd taken it back themselves. One that has to stay on record, or that somebody else marked, isn't
- * touched, and isn't on the map either: a crossing is only ever drawn while its ridge is
- * (`lib/crossingTies`).
+ * they'd taken it back themselves. One that has to stay on record isn't touched, and isn't on the map either:
+ * a crossing is only ever drawn while its ridge is (`lib/crossingTies`). There's never one of anybody
+ * else's to leave behind: it would have kept the ridge up.
  */
 export async function withdrawHazard(
   ctx: MutationCtx,
@@ -199,7 +203,7 @@ export async function withdrawHazard(
 export type TakeBackOffer =
   | {
       open: true;
-      /** How many crossings come off the map with it, whoever marked them. */
+      /** How many crossings its author marked on it come off the map with it. */
       crossings: number;
     }
   | { open: false; why: StaysUp };

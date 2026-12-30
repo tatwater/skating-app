@@ -685,15 +685,30 @@ describe('a hazard its author can change (D543)', () => {
       userEvent.click(await screen.findByRole('button', { name: 'Take this hazard back' }));
     await press();
     expect(await screen.findByRole('alertdialog')).toHaveTextContent(
-      'Use this if you marked it by mistake. The crossing marked on it comes off the map with it.',
+      'Use this if you marked it by mistake. The crossing you marked on it comes off the map with it.',
     );
     unmount();
     fakes.queries.set('hazardWithdrawal:offer', { open: true, crossings: 3 });
     renderPanel();
     await press();
     expect(await screen.findByRole('alertdialog')).toHaveTextContent(
-      'The crossings marked on it come off the map with it.',
+      'The crossings you marked on it come off the map with it.',
     );
+  });
+});
+
+describe('a ridge another skater marked a crossing on', () => {
+  it('says why it stays, where the button would be', async () => {
+    seed({ type: 'pressure_ridge' });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardWithdrawal:offer', { open: false, why: 'crossed' });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Another skater marked where they got across it, so it stays on the map.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take this hazard back' })).toBeNull();
   });
 });
 

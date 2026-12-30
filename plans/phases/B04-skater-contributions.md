@@ -470,6 +470,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   - A posted report from the watch can also show "Got on at State launch", and a thickness "told by someone else".
 - **2026-12-30 · found by** the build of B03 §8.18 — **the phone app** can't move or redraw a posted hazard, and a
   crossing posted from it isn't tied to its ridge, so it stays up when the ridge comes down. *Not yet planned.*
+- **2026-12-30 · asked for by** the founder, on the build of B03 §8.18 — **the spot where someone went through can't be
+  moved**. Its author should be able to, the same day, from the accident report: "in case the author needs to make a
+  quick revision when emotions calm down". Today its page says it stays where it was marked. *Next PR.*
+- **2026-12-30 · asked for by** the founder, on the same build — **other skaters aren't told that a hazard was moved**.
+  "Let's do this": a line on its page such as *Moved by the person who reported it, 2 hours ago*, worded so it can't read
+  as a fresh sighting (D3). *Next PR.*
 
 ---
 

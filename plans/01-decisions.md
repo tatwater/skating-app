@@ -15010,7 +15010,7 @@ What the page did offer them, *Nothing here — never was*, changed nothing, sin
 
 - **The button is the author's alone**, on the hazard's page on the web, where that verdict was. It asks once.
 - **The rules are the server's, unchanged.** No time limit. Refused once another skater currently says it's still
-  there or healing but unsafe; when it has been merged or is part of a pattern across seasons; when a moderator
+  there or healing but unsafe *(or, since 2026-12-30, has marked a crossing on it, D546)*; when it has been merged or is part of a pattern across seasons; when a moderator
   made it permanent; and when the lake's history of patterns is too long to check. A refusal is a toast in the
   server's words.
 - **It goes as if it had never been posted**: off the map and the lists, its link says it isn't available, nobody
@@ -15588,7 +15588,8 @@ It isn't offered on the spot where someone went through (D503), which goes by it
 (`reshapeClosed`), asked by the page to decide what to show and by the save in its own transaction, so an answer that
 lands while a corner is being dragged wins. When it's closed the page says why in a line. Taking it back and marking
 it again is as it was (D516), but it isn't offered where the server would refuse it: once another skater has confirmed
-the hazard, or it's one with others or a feature of the lake, the page and the report's list say in a line why it stays.
+the hazard or marked a crossing on it (D546), or it's one with others or a feature of the lake, the page and the report's
+list say in a line why it stays.
 
 **Why:** until somebody else has relied on it, a mark in the wrong place is only its author's mistake. After that it
 is partly theirs.
@@ -15625,13 +15626,19 @@ with the hazard. Skaters aren't told that one was moved.
 ## D546 — A crossing is on the map only while what it crosses is (B03; amends D64)
 
 **Decided 2026-12-30 (founder):** a crossing is tied to its ridge, "let's add it"; taking the ridge down deals with
-both. How is the builder's.
+both. The rest is the builder's, but where it says otherwise.
 
 - **`crossesHazardId` names it**, for a crossing posted on a ridge, a heave or a wet crack, or from *Did you get across
   it?* Further than 100 m from the line it is a crossing of its own, tied to nothing.
 - **Asked at every read, never written.** Whether its author took the ridge back, a moderator hid it, skaters said it
   has gone or its account was erased, the crossing leaves the map in that moment, whoever marked it. If the ridge
   comes back, so does the crossing, while it's within its own 72 hours.
+- **Another skater's crossing keeps the ridge up** (founder, 2026-12-30: "Agreed"). "Their crossing says the ridge was
+  there, and taking the ridge back would remove another person's mark." So its author can't take it back (D516), by hand
+  or by taking off the answer that made it (D529), just as when another skater has confirmed it. The page says why where
+  the button was. One marked while they were being asked counts. So does one past its 72 hours, since the ridge was
+  there either way; one its author took back, or a moderator removed, doesn't. A moderator can still take the ridge
+  down, and what's marked on it leaves the map with it.
 - **A ridge that only fades is still drawn**, and so is its crossing. The lake's list keeps the ridge in sight for as
   long as it lists the crossing.
 - **A crossing can't be posted on a ridge that has gone** since they looked.

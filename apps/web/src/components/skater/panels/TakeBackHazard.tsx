@@ -33,6 +33,7 @@ export type StaysUp = Extract<TakeBackOffer, { open: false }>['why'];
 /** Said where the button would be. */
 export const STAYS_UP_WORDS: Readonly<Record<StaysUp, string>> = {
   confirmed: 'Another skater has said it’s there, so it stays on the map.',
+  crossed: 'Another skater marked where they got across it, so it stays on the map.',
   joined: 'It’s one with other marks of the same spot now, so it stays on the map.',
   feature: 'A moderator made it a lasting feature of this lake, so it stays on the map.',
   unknown: 'This lake has too many past marks to check it against, so it stays on the map.',
@@ -40,7 +41,7 @@ export const STAYS_UP_WORDS: Readonly<Record<StaysUp, string>> = {
 
 /**
  * The author removes a hazard they posted by mistake, or reads in one line why it stays up. Which of the
- * two is the server's to say (`hazardWithdrawal.offer`: not once another skater has said it's there), and
+ * two is the server's to say (`hazardWithdrawal.offer`: not once another skater has said it's there, or marked a crossing on it), and
  * it's asked again as it's sent: a refusal then is its own words in a toast. What's said afterwards is about
  * the marker, never the ice (D3).
  */
@@ -82,11 +83,11 @@ export function TakeBackHazard({
   );
 }
 
-/** A ridge taken back takes the crossings marked on it (D546): said before, whoever marked them. */
+/** A ridge taken back takes the crossings its author marked on it (D546): said before. Nobody else's ever go. */
 export const crossingsGoWords = (count: number) =>
   count === 1
-    ? 'The crossing marked on it comes off the map with it.'
-    : 'The crossings marked on it come off the map with it.';
+    ? 'The crossing you marked on it comes off the map with it.'
+    : 'The crossings you marked on it come off the map with it.';
 
 /**
  * The button and its question, or the line in their place, Convex-free. A question already open when
@@ -99,7 +100,7 @@ export function TakeBackHazardView({
   onTakeBack,
 }: {
   inSheet?: InSheet;
-  /** How many crossings are marked on it, whoever marked them: they come off the map when it does. */
+  /** How many crossings they marked on it: these come off the map when it does. */
   crossings?: number;
   /** What keeps it on the map, when it can't be taken back. */
   staysUp?: StaysUp;

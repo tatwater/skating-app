@@ -1528,6 +1528,7 @@ backend goes first:** the web asks queries it doesn't have yet.
 | **A crossing put near a ridge** | on it when tapped close; wherever it was dropped when dragged | on it either way, from a finger's width off (D536) |
 | **An answer on a crossing** | *Still crossable* | *I got across here* (D546) |
 | **Taking back what others confirmed** | offered, then refused | not offered, and the page says why (D543) |
+| **Taking back a ridge another skater crossed** | it came down | it stays up, and the page says why (D546) |
 
 **One editor.** What *Report a hazard* knew about drawing on a lake came out of it (`usePlacing`, `HazardMapSheet`), and
 both forms use it. Changing one that's up keeps its own draft, so it can't take the place of a hazard half drawn.

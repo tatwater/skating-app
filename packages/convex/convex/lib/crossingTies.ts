@@ -98,8 +98,13 @@ export async function tieFor(
   return ridge._id;
 }
 
-/** Has another skater marked where they got across this? Not one they've since taken back. */
+/**
+ * Has another skater marked where they got across this? It says the ridge was there as plainly as an answer
+ * does, so it holds the ridge up and where it is, however long ago it was. Not one they've since taken back,
+ * or that a moderator took down.
+ */
 export async function othersCross(ctx: QueryCtx, ridge: Doc<'hazards'>): Promise<boolean> {
+  if (crossedName(ridge.type) === null) return false;
   const theirs = await ctx.db
     .query('hazards')
     .withIndex('by_crosses', (q) => q.eq('crossesHazardId', ridge._id))
@@ -107,6 +112,7 @@ export async function othersCross(ctx: QueryCtx, ridge: Doc<'hazards'>): Promise
       q.and(
         q.neq(q.field('createdByUserId'), ridge.createdByUserId),
         q.eq(q.field('authorDeletedAt'), undefined),
+        q.neq(q.field('moderationStatus'), 'removed' as const),
       ),
     )
     .first();
@@ -114,8 +120,9 @@ export async function othersCross(ctx: QueryCtx, ridge: Doc<'hazards'>): Promise
 }
 
 /**
- * How many crossings come off the map with this ridge, whoever marked them: past {@link CROSSINGS_FOLLOWED}
- * it's only ever said as "more than one".
+ * How many of its author's crossings come off the map with this ridge: past {@link CROSSINGS_FOLLOWED} it's
+ * only ever said as "more than one". Never anyone else's, since one of those keeps the ridge up
+ * ({@link othersCross}).
  */
 export async function crossingsShownOn(
   ctx: QueryCtx,
@@ -125,7 +132,9 @@ export async function crossingsShownOn(
   if (crossedName(ridge.type) === null) return 0;
   const rows = await ctx.db
     .query('hazards')
-    .withIndex('by_crosses', (q) => q.eq('crossesHazardId', ridge._id))
+    .withIndex('by_crosses', (q) =>
+      q.eq('crossesHazardId', ridge._id).eq('createdByUserId', ridge.createdByUserId),
+    )
     .filter((q) =>
       q.and(
         q.eq(q.field('moderationStatus'), 'visible'),

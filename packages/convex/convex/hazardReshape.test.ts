@@ -13,14 +13,17 @@ import {
   reshapeUntil,
   revisionHistory,
 } from '@skating/core';
+import { ConvexError } from 'convex/values';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   DAY,
+  edit,
   HOUR,
   harness,
   MINUTE,
   NOW,
+  OFF_ICE,
   type Person,
   pinArgs,
   post,
@@ -31,6 +34,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { HAZARD_WITHDRAW_REFUSALS } from './hazardWithdrawal';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 
 /**
@@ -778,23 +782,147 @@ describe('a crossing is its ridge’s', () => {
     expect(await w.onMap()).toEqual([w.ridge]);
   });
 
-  test('take the ridge back and your crossing goes with it; somebody else’s is kept, unseen', async () => {
+  test('take the ridge back and your crossing goes with it', async () => {
     const w = await crossed();
-    const theirs = await w.draw(w.other, crossingArgs(w.ridge, 1));
     await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
     expect((await w.row(w.crossing)).authorDeletedAt).toBeDefined();
-    expect((await w.row(theirs)).authorDeletedAt).toBeUndefined();
     expect(await w.onMap()).toEqual([]);
   });
 
-  test('taking one back says how many crossings go with it, whoever marked them, to its author', async () => {
+  describe('a ridge another skater marked a crossing on is theirs too', () => {
+    const takeBack = (w: World, hazardId: HazardId) =>
+      w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId });
+    const refused = literally(HAZARD_WITHDRAW_REFUSALS.crossed);
+    const offered = (w: World, hazardId: HazardId) =>
+      w.author.as.query(api.hazardWithdrawal.offer, { hazardId });
+
+    test('it can’t be taken back, and nothing of either is changed', async () => {
+      const w = await crossed();
+      const theirs = await w.draw(w.other, crossingArgs(w.ridge, 1));
+      const before = await Promise.all([w.ridge, w.crossing, theirs].map(w.row));
+      expect(await offered(w, w.ridge)).toEqual({ open: false, why: 'crossed' });
+      await expect(takeBack(w, w.ridge)).rejects.toThrow(refused);
+      expect(await Promise.all([w.ridge, w.crossing, theirs].map(w.row))).toEqual(before);
+      expect(await w.onMap()).toEqual(expect.arrayContaining([w.ridge, w.crossing, theirs]));
+      // The author's own crossing is still theirs to take back.
+      expect(await offered(w, w.crossing)).toEqual({ open: true, crossings: 0 });
+      await takeBack(w, w.crossing);
+      expect(await w.onMap()).toEqual(expect.arrayContaining([w.ridge, theirs]));
+    });
+
+    test('one marked while its author was being asked wins', async () => {
+      const w = await crossed();
+      expect(await offered(w, w.ridge)).toEqual({ open: true, crossings: 1 });
+      const theirs = await w.draw(w.other, crossingArgs(w.ridge, 1));
+      await expect(takeBack(w, w.ridge)).rejects.toThrow(refused);
+      expect(await w.onMap()).toContain(theirs);
+    });
+
+    test('past its time it still says the ridge was there; taken back, or taken down, it doesn’t', async () => {
+      const w = await crossed('other');
+      const why = async () => {
+        const offer = await offered(w, w.ridge);
+        return offer?.open === false ? offer.why : null;
+      };
+      vi.setSystemTime(NOW + 73 * HOUR);
+      expect(await why()).toBe('crossed');
+      const put = (moderationStatus: 'visible' | 'hidden' | 'removed') =>
+        w.t.run((ctx) => ctx.db.patch(w.crossing, { moderationStatus }));
+      await put('hidden');
+      expect(await why()).toBe('crossed');
+      await put('removed');
+      expect(await why()).toBeNull();
+      await put('visible');
+      await w.other.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.crossing });
+      expect(await why()).toBeNull();
+      await takeBack(w, w.ridge);
+      expect(await w.onMap()).toEqual([]);
+    });
+
+    test('a moderator can still take it down, and what’s marked on it goes with it', async () => {
+      const w = await crossed('other');
+      await w.mod.as.mutation(api.moderation.setModerationStatus, {
+        targetType: 'hazard',
+        targetId: w.ridge,
+        status: 'removed',
+        reason: 'made up',
+      });
+      expect(await w.onMap()).toEqual([]);
+      expect((await w.row(w.crossing)).moderationStatus).toBe('visible');
+    });
+
+    test('nothing its author does takes the other skater’s crossing off the map', async () => {
+      const acts = {
+        takeBack: (w: World & { ridge: HazardId; own: HazardId }) => takeBack(w, w.ridge),
+        takeBackOwn: (w) => takeBack(w, w.own),
+        move: (w) => w.reshape(w.ridge, line(300)),
+        moveOwn: (w) => {
+          const { type: _, ...drawn } = crossingArgs(w.ridge, 90);
+          return w.reshape(w.own, drawn);
+        },
+        clear: (w) => w.vote(w.ridge, w.author, 'fully_healed'),
+        deny: (w) => w.vote(w.ridge, w.author, 'never_existed'),
+        denyTheirs: (w) => w.vote(w.theirs, w.author, 'never_existed'),
+        redate: (w) =>
+          edit(w.author, w.reportId, { accident: undefined, skateEndTime: OFF_ICE - 2 * DAY }),
+        removeReport: (w) =>
+          w.author.as.mutation(api.reports.remove, { reportId: w.reportId } as never),
+        drawAgain: (w) => w.draw(w.author, ridgeArgs(3)),
+      } satisfies Record<
+        string,
+        (
+          w: World & {
+            ridge: HazardId;
+            own: HazardId;
+            theirs: HazardId;
+            reportId: Id<'reports'>;
+          },
+        ) => Promise<unknown>
+      >;
+      const names = Object.keys(acts) as (keyof typeof acts)[];
+      await fc.assert(
+        fc.asyncProperty(fc.shuffledSubarray(names, { minLength: 1 }), async (order) => {
+          vi.setSystemTime(NOW);
+          const w = await world();
+          const reportId = await post(w.author, w.lake, {
+            accident: undefined,
+            hazards: [ridgeArgs()],
+          });
+          const [ridge] = (await reportOf(w.t, reportId)).hazardIdsCreated;
+          if (ridge === undefined) throw new Error('no ridge');
+          const own = await w.draw(w.author, crossingArgs(ridge));
+          const theirs = await w.draw(w.other, crossingArgs(ridge, 1));
+          const before = await w.row(theirs);
+          for (const name of order) {
+            try {
+              await acts[name]({ ...w, ridge, own, theirs, reportId });
+            } catch (error) {
+              // Told no is one way to be held to it. Anything else is a bug in the test.
+              if (!(error instanceof ConvexError)) throw error;
+            }
+            expect(await w.onMap()).toContain(theirs);
+          }
+          const after = await w.row(theirs);
+          expect(after.geometry).toEqual(before.geometry);
+          expect([after.moderationStatus, after.status, after.authorDeletedAt]).toEqual([
+            'visible',
+            'active',
+            undefined,
+          ]);
+        }),
+        { numRuns: 25 },
+      );
+    }, 60_000);
+  });
+
+  test('taking one back says how many of its author’s crossings go with it, to them alone', async () => {
     const w = await crossed();
     const on = async (hazardId: HazardId, who = w.author) => {
       const offer = await who.as.query(api.hazardWithdrawal.offer, { hazardId });
       return offer?.open ? offer.crossings : null;
     };
     expect(await on(w.ridge)).toBe(1);
-    await w.draw(w.other, crossingArgs(w.ridge, 1));
+    await w.draw(w.author, crossingArgs(w.ridge, 1));
     expect(await on(w.ridge)).toBe(2);
     expect(await on(w.ridge, w.other)).toBeNull();
     // Nothing stands on a crossing, and nothing's said of one that's off the map or past its time.

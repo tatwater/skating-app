@@ -25,7 +25,6 @@ import {
   CROSSINGS_CHANGED_WORDS,
   type CrossingMark,
   clusterDuplicates,
-  crossedName,
   crossingAfter,
   describeSighting,
   type HazardShape,
@@ -162,7 +161,7 @@ async function reshapeFacts(
       isPassageExpired(hazard.type, hazard.lastConfirmedAt, now) ||
       (await ridgeGone(ctx, hazard)),
     accident: hazard.wentThroughAt !== undefined,
-    answered: answered || (crossedName(hazard.type) !== null && (await othersCross(ctx, hazard))),
+    answered: answered || (await othersCross(ctx, hazard)),
     joined: await joinedWithAnother(ctx, hazard),
     moderated,
     crowded: more,
