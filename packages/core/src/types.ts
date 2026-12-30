@@ -204,7 +204,7 @@ export type IceType = (typeof ICE_TYPES)[number];
  * `measured`, and `poke` is the community's own lowest rung: a pole-test count that is person- and
  * pole-relative, kept beside the skater's own inch estimate rather than converted into one.
  *
- * `told` is a number somebody else gave them (D538): another skater's hole, what a fisher said. How the
+ * `told` is a number somebody else gave them (D539): another skater's hole, what a fisher said. How the
  * author saw the ice (`observedFrom`, D191) is about the whole report, and they may well have skated it
  * themselves, so a single borrowed figure says so on its own. Who it came from is theirs to say or not.
  *

@@ -963,7 +963,7 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
   });
 });
 
-describe('a figure somebody else gave them (D538)', () => {
+describe('a figure somebody else gave them (D539)', () => {
   const TOLD = THICKNESS_METHOD_LABELS.told;
   const chip = (name: string) => screen.getByRole('button', { name });
 

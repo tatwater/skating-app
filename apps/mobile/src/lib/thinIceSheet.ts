@@ -255,7 +255,7 @@ export function readingFromDraft(
   const method: ThicknessMethod = unread
     ? 'measured'
     : heldAlone || mode === 'spot'
-      ? // Somebody else's stays theirs with no figure (D538).
+      ? // Somebody else's stays theirs with no figure (D539).
         draft.method === 'told'
         ? 'told'
         : 'estimated'

@@ -1479,7 +1479,7 @@ describe('what a report found at its lot (D197)', () => {
       expect(await who.as.query(api.accessAlerts.forReport, { reportId })).not.toBeNull();
   });
 
-  describe('when its author edits the report (D537)', () => {
+  describe('when its author edits the report (D538)', () => {
     // Mid-January, so no day here runs past the season's end.
     const NOW = Date.UTC(2026, 0, 15, 17);
     beforeEach(() => {

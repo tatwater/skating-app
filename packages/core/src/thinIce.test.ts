@@ -584,7 +584,7 @@ describe('thicknessReadingLine', () => {
   });
 });
 
-describe('a figure somebody else gave them (D538)', () => {
+describe('a figure somebody else gave them (D539)', () => {
   const told = (over: Partial<ThicknessReadingInput>): ThicknessReadingInput => ({
     method: 'told',
     ...over,

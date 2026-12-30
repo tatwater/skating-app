@@ -37,7 +37,7 @@ export function humanizeEnum(token: string): string {
 /**
  * Thickness reading measurement trust (D22, D195) — `estimated` is lower-trust than `measured`, and
  * a `poke` is the skater's pole test, labeled as such so it never reads as a drilled number. One somebody
- * else gave them says that wherever it is shown, so it's never taken for the author's own (D538).
+ * else gave them says that wherever it is shown, so it's never taken for the author's own (D539).
  */
 export const THICKNESS_METHOD_LABELS: Record<ThicknessMethod, string> = {
   measured: 'measured',

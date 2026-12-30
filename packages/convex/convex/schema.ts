@@ -7887,6 +7887,13 @@ export default defineSchema({
     nameKey: v.string(),
     aliases: v.array(v.string()),
     searchText: v.string(),
+    /**
+     * The towns the lake lies in, as a list shows them, and `placeText`: its names, those towns and
+     * its states, so a lake is found by its name and where it is, or by its town alone. Both absent on
+     * a row from before them, which is found by its names only until its next refresh.
+     */
+    towns: v.optional(v.array(v.string())),
+    placeText: v.optional(v.string()),
     bodyClass: literals(WATER_BODY_CLASSES),
     classKey: v.string(),
     states: v.array(v.string()),
@@ -7959,7 +7966,8 @@ export default defineSchema({
     .index('by_scope_lane_reports', ['scope', 'lane', 'reports', 'nameKey'])
     .index('by_scope_lane_changed_asc', ['scope', 'lane', 'changedAsc', 'nameKey'])
     .index('by_scope_lane_changed_desc', ['scope', 'lane', 'changedDesc', 'nameKey'])
-    .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] }),
+    .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] })
+    .searchIndex('search_place', { searchField: 'placeText', filterFields: ['scope', 'lane'] }),
 
   /**
    * **Each listed body's folded name keys, by state** (B01-7c, D325 amended): one row per key a body

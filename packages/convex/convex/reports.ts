@@ -662,7 +662,7 @@ export const update = mutation({
     post: v.optional(postWordsArgs),
     /** The author's own pins to add to it, dropped while editing (D503). Absent leaves its pins alone. */
     attachHazardIds: v.optional(v.array(v.id('hazards'))),
-    /** What they found at the launch and lot, all of it. Absent leaves what was filed alone (D537). */
+    /** What they found at the launch and lot, all of it. Absent leaves what was filed alone (D538). */
     access: v.optional(reportAccessArgs),
   },
   handler: async (ctx, args) => {

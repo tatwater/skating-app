@@ -284,7 +284,7 @@ hazard additions of 2026-07-21.
   `experienced_only` · `not_for_beginners` · `beginner_friendly` — "don't go" lives here, never at
   the bottom of the quality scale. **Thickness method**: `measured` · `estimated` · `poke` ·
   `told`, and the estimate is lower-trust by construction; a `poke` keeps its count and the skater's
-  own inch guess separately (D195); `told` is a figure somebody else gave them (D538). **Thickness scope**: `everywhere_tested` · `at_spot`.
+  own inch guess separately (D195); `told` is a figure somebody else gave them (D539). **Thickness scope**: `everywhere_tested` · `at_spot`.
 - **How it was seen** (D191, `OBSERVED_FROM`): `on_ice` · `shore` · `secondhand` — provenance the
   reader sees, never a report kind. **Sighting** (D189, located by D210 — `reports.sightings`, a
   list like the chips): `open` · `skim` · `frozen` · `snow_covered`; any from shore or secondhand,

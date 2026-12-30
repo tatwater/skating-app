@@ -641,6 +641,136 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(await screen.findByText(/No lake by that name/)).toBeInTheDocument();
   });
 
+  describe('more of them than fit', () => {
+    const pond = (i: number) => ({
+      kind: 'body',
+      _id: `p${i}`,
+      waterBodyId: `p${i}`,
+      name: `Long Pond ${i}`,
+      type: 'lake',
+      states: ['VT'],
+      towns: [],
+    });
+    /** As the search answers: a wider page may put one it left out among the first. */
+    const answer = (found: number) =>
+      h.queries.set('waterBodies:searchByName', ({ limit }: { limit: number }) => {
+        const all = Array.from({ length: found }, (_, i) => pond(i + 1));
+        return limit > 7
+          ? [...all.slice(8, 9), ...all.filter((_, i) => i !== 8)]
+          : all.slice(0, limit);
+      });
+    const names = () =>
+      within(screen.getByRole('list', { name: 'Lakes' }))
+        .getAllByRole('button')
+        .map((b) => /Long Pond \d+/.exec(b.textContent ?? '')?.[0]);
+    const six = [1, 2, 3, 4, 5, 6].map((i) => `Long Pond ${i}`);
+
+    it('shows six, then the rest under them, with the field focused again', async () => {
+      const user = userEvent.setup();
+      answer(10);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      const more = await screen.findByRole('button', { name: 'Show more lakes' });
+      expect(names()).toEqual(six);
+      await user.click(more);
+      expect(names()).toEqual([...six, ...[9, 7, 8, 10].map((i) => `Long Pond ${i}`)]);
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Show more lakes' })).toBeNull();
+      expect(screen.queryByText(/Add its town or state/)).toBeNull();
+      // Typing on is a new search, back to its first six.
+      await user.type(screen.getByRole('searchbox'), ' p');
+      await screen.findByRole('button', { name: 'Show more lakes' });
+    });
+
+    it('goes on by the down arrow too', async () => {
+      const user = userEvent.setup();
+      answer(10);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await screen.findByRole('button', { name: 'Show more lakes' });
+      await user.keyboard('{ArrowDown>6/}');
+      expect(names()).toHaveLength(10);
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'p9', name: 'Long Pond 9' });
+    });
+
+    it('offers no more when six is all there are', async () => {
+      const user = userEvent.setup();
+      answer(6);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await waitFor(() => expect(names()).toEqual(six));
+      expect(screen.queryByRole('button', { name: 'Show more lakes' })).toBeNull();
+    });
+
+    it('says how to narrow it once a full page isn’t enough', async () => {
+      const user = userEvent.setup();
+      answer(40);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await user.click(await screen.findByRole('button', { name: 'Show more lakes' }));
+      expect(names()).toHaveLength(20);
+      expect(screen.getByText(/Add its town or state/)).toBeInTheDocument();
+    });
+  });
+
+  describe('the lake they’re at', () => {
+    const locate = vi.fn();
+    const allow = (state: PermissionState | null) => {
+      vi.stubGlobal('navigator', {
+        ...Object.fromEntries(['userAgent', 'platform'].map((k) => [k, Reflect.get(navigator, k)])),
+        geolocation: { getCurrentPosition: locate },
+        ...(state === null ? {} : { permissions: { query: async () => ({ state }) } }),
+      });
+    };
+    beforeEach(() => {
+      locate.mockReset();
+      locate.mockImplementation((ok: (p: unknown) => void) =>
+        ok({ coords: { latitude: 44.123456, longitude: -72.654321 } }),
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is offered before anything is typed, where the browser already says where they are', async () => {
+      allow('granted');
+      const asked = vi.fn(() => ({ waterBodyId: 'b1', name: 'Lake Morey' }));
+      h.queries.set('waterBodies:resolveBodyForCoord', asked);
+      h.queries.set('waterBodies:searchByName', []);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      const here = await screen.findByRole('button', { name: /Lake Morey/ });
+      expect(here).toHaveTextContent('You’re here now');
+      // No finer than it takes to know the lake.
+      expect(asked).toHaveBeenLastCalledWith({ coord: { lat: 44.1235, lng: -72.6543 } });
+      fireEvent.click(here);
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'b1', name: 'Lake Morey' });
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'l' } });
+      expect(screen.queryByRole('button', { name: /Lake Morey/ })).toBeNull();
+    });
+
+    it.each(['prompt', 'denied', null] as const)('never asks for it (%s)', async (state) => {
+      allow(state);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await act(async () => {});
+      expect(locate).not.toHaveBeenCalled();
+      expect(screen.queryByText('You’re here now')).toBeNull();
+    });
+
+    it('says nothing when there’s no fix, or no lake there', async () => {
+      allow('granted');
+      h.queries.set('waterBodies:resolveBodyForCoord', null);
+      const { unmount } = render(<LakeNameSearch onPick={vi.fn()} />);
+      await act(async () => {});
+      expect(screen.queryByText('You’re here now')).toBeNull();
+      unmount();
+      locate.mockImplementation((_ok: unknown, no: (e: Error) => void) => no(new Error('timeout')));
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await act(async () => {});
+      expect(screen.queryByText('You’re here now')).toBeNull();
+    });
+  });
+
   it('brings itself into view once when it opens, gently unless motion is reduced', () => {
     vi.useFakeTimers();
     h.queries.set('waterBodies:searchByName', []);

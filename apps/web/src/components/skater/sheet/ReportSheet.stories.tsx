@@ -170,7 +170,7 @@ export const WhichLake: Story = {
     await expect(within(search).getByText('Find any lake we track by name')).toBeVisible();
     await expect(
       within(search).getByRole('searchbox', { name: 'Find a lake by name' }),
-    ).toHaveAttribute('placeholder', 'Search by lake name…');
+    ).toHaveAttribute('placeholder', 'Search by lake or town…');
     const [under, over] = [search.getBoundingClientRect(), grid.getBoundingClientRect()];
     await expect([under.left, under.right]).toEqual([over.left, over.right]);
     await expect(under.top).toBeGreaterThan(over.bottom);
