@@ -183,7 +183,11 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const confirmerNames = (confirmations ?? [])
     .filter((c) => c.verdict === 'still_there' && !c.isAuthor && c.displayName !== undefined)
     .map((c) => c.displayName as string);
-  const evidence = evidenceClause(confirmerNames, hazard);
+  const evidence = evidenceClause(
+    confirmerNames,
+    hazard,
+    cluster?.map((member) => member.reporterName),
+  );
   // The reporter's own "still here" is a later sighting and nobody's confirmation, so it says whose.
   const seenBy = (confirmations ?? []).filter((c) => saysStillPresent(c.verdict));
   const { when, again } = hazardSeenParts(hazard, now);

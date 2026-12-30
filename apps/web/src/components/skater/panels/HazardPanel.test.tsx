@@ -470,6 +470,23 @@ describe('HazardPanel', () => {
     expect(await screen.findByText(/^1 skater has marked this spot twice/)).toBeInTheDocument();
   });
 
+  it('doesn’t name someone who marked the spot as confirming it', async () => {
+    seed({ clusterReporterCount: 2, clusterConfirmCount: 2, confirmCount: 2 });
+    fakes.queries.set('hazards:listClusterMembers', [
+      { hazardId: 'h1', reporterName: 'Sarah Berman' },
+      { hazardId: 'h7', reporterName: 'Alex R.' },
+    ]);
+    const says = { verdict: 'still_there', isAuthor: false, createdAt: now, via: 'manual' };
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { _id: 'c1', ...says, displayName: 'Alex R.' },
+      { _id: 'c2', ...says, displayName: 'Sam K.' },
+    ]);
+    renderPanel();
+    expect(
+      await screen.findByText(/marked by 2 skaters · confirmed by Sam K\./),
+    ).toBeInTheDocument();
+  });
+
   it('says when it was seen as well as when it was posted, if those are different days', async () => {
     seed({ createdAt: now });
     renderPanel();

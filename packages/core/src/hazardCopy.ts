@@ -251,13 +251,20 @@ export interface HazardEvidence {
  *
  * `named` are the confirmers whose names may be shown, as `confirmerSummary` takes them.
  */
-export function evidenceClause(named: readonly string[], h: HazardEvidence): string | null {
+export function evidenceClause(
+  named: readonly string[],
+  h: HazardEvidence,
+  /** Who marked it, one name a pin and `undefined` for one that can't be said; unread, nobody is named. */
+  markers?: readonly (string | undefined)[],
+): string | null {
   const marked = h.clusterReporterCount ?? 1;
   const answered = Math.max(0, (h.clusterConfirmCount ?? h.confirmCount) - (marked - 1));
+  // Someone who marked it is counted there already. When it can't be told who did, no name is given.
+  const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
+  const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
   const parts = [
     marked > 1 ? `marked by ${marked} skaters` : null,
-    // More names than people who only answered: some of them marked it too, and which isn't known here.
-    confirmerClause(named.length <= answered ? named : [], answered),
+    confirmerClause(onlyAnswered.length <= answered ? onlyAnswered : [], answered),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
 }

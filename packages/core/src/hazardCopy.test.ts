@@ -465,16 +465,22 @@ describe('evidenceClause', () => {
     expect(evidenceClause(['Sam K.'], { confirmCount: 1 })).toBe('confirmed by Sam K.');
     const two = { confirmCount: 1, clusterReporterCount: 2 };
     expect(evidenceClause([], { ...two, clusterConfirmCount: 1 })).toBe('marked by 2 skaters');
-    expect(evidenceClause(['Sam K.'], { ...two, clusterConfirmCount: 3 })).toBe(
+    const three = { ...two, clusterConfirmCount: 3 };
+    expect(evidenceClause(['Sam K.'], three, ['Alex R.', 'Pat B.'])).toBe(
       'marked by 2 skaters · confirmed by Sam K. and 1 other',
     );
   });
 
-  it('names nobody when some of the names marked it too, and which isn’t known', () => {
-    const h = { confirmCount: 2, clusterReporterCount: 2, clusterConfirmCount: 2 };
-    expect(evidenceClause(['Alex R.', 'Sam K.'], h)).toBe(
-      'marked by 2 skaters · confirmed by 1 skater',
+  it('never names someone who marked it as confirming it, nor anyone when that can’t be told', () => {
+    const h = { confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
+    const counted = 'marked by 2 skaters · confirmed by 1 skater';
+    expect(evidenceClause(['Alex R.'], h, ['Alex R.', 'Pat B.'])).toBe(counted);
+    expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Alex R.', 'Pat B.'])).toBe(
+      'marked by 2 skaters · confirmed by Sam K.',
     );
+    expect(evidenceClause(['Alex R.'], h)).toBe(counted);
+    expect(evidenceClause(['Alex R.'], h, [undefined, 'Pat B.'])).toBe(counted);
+    expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Jo', 'Pat B.'])).toBe(counted);
   });
 
   it('never says more people than there are, or none where there are some', () => {

@@ -273,7 +273,12 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
             Phase 09b's plain `hazard.reporterName` here, so this line only carries when + confirms. */}
         Reported {formatWhen(hazard.firstReportedAt)}
         {' · '}
-        {evidenceClause(confirmerNames, hazard) ?? 'nobody else has confirmed it yet'}.
+        {evidenceClause(
+          confirmerNames,
+          hazard,
+          clusterMembers?.map((member) => member.reporterName),
+        ) ?? 'nobody else has confirmed it yet'}
+        .
       </Paragraph>
 
       {/* Which season this pin belongs to, said out loud. A hazard's season is its `firstReportedAt`
