@@ -1,5 +1,5 @@
 /*
- * The signed-out stage: one stretch of land the camera moves across (D518).
+ * The signed-out stage: one stretch of land the camera moves across (D527).
  *
  * **Every selector here starts at a class of this module** (`packages/guards/src/stageStyles.test.ts`
  * holds it to that), so nothing in this file can reach a signed-in page, skater or staff.

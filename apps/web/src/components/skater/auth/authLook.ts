@@ -35,7 +35,7 @@ export type AuthButtonProps = ButtonProps;
 export type AuthInputProps = InputPrimitive.Props;
 
 /**
- * **Another look for the way in** (D518): the parts `/sign-in` and `/sign-up` draw with on the
+ * **Another look for the way in** (D527): the parts `/sign-in` and `/sign-up` draw with on the
  * signed-out stage, where the form stands on the picture with no card.
  *
  * The flow (`CodeFlow`) and the parts it shares with signed-in screens ask for a look here and draw

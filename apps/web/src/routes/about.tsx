@@ -8,7 +8,7 @@ import { SkaterShell } from '../components/skater/SkaterShell';
 import { AboutView } from '../components/skater/settings/AboutView';
 
 /**
- * About + the license disclosure (D43; board 7.16, D518). Public, so it sits **outside** the skater
+ * About + the license disclosure (D43; board 7.16, D527). Public, so it sits **outside** the skater
  * layout: signed in, it mounts the skater shell itself (under the top bar); signed out it's the words
  * alone, on the stage the gate draws around them. Final legal wording remains Q10.
  */

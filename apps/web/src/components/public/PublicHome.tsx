@@ -3,7 +3,7 @@ import { HOME } from './publicWords';
 import s from './stage/stage.module.css';
 
 /**
- * **The home page a signed-out visitor sees at `/`** (B07 §7.1, D518): what Gli is for, the way in,
+ * **The home page a signed-out visitor sees at `/`** (B07 §7.1, D527): what Gli is for, the way in,
  * and a word about the ice. Signed in, `/` is the map and this never draws.
  *
  * Words only, props only: the stage around it (`stage/SignedOutStage`) draws the land, the header

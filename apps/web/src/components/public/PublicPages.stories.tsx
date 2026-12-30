@@ -13,7 +13,7 @@ import { SignedOutStage } from './stage/SignedOutStage';
 import { stageStateAt } from './stage/stageState';
 
 /**
- * The signed-out pages on their stage (D518): the home page, the reading pages (the privacy notice is
+ * The signed-out pages on their stage (D527): the home page, the reading pages (the privacy notice is
  * `PRIVACY.md` itself), a stand-in where the sign-in forms go, and the dev banner. Each fills the
  * window, so each story sets the window: the boards' two sizes, and the ones that press hardest. The
  * stage is dark in either theme, so the toolbar's light mode changes nothing here.

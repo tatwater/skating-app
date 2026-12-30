@@ -1,5 +1,5 @@
 /**
- * The way in, standing on the signed-out picture (D518): every size and color is the approved
+ * The way in, standing on the signed-out picture (D527): every size and color is the approved
  * create-account board's (`boards.cjs`), and the later steps are drawn in the same terms.
  *
  * - **Its own colors, never the theme's.** The picture is always dark, so a theme token here would

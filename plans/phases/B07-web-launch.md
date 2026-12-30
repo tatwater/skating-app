@@ -1416,7 +1416,7 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
 
 - **Home** at the root, with no redirect: signed out, a small placeholder of our own (what Gli is,
   in a few sentences, sign-in, and links to the terms and the privacy notice), which the designed
-  page replaced on 2026-12-30 (D518); signed in, the map, so no existing link changes. Nothing on it
+  page replaced on 2026-12-30 (D527); signed in, the map, so no existing link changes. Nothing on it
   says or implies that ice is safe.
 - **`/privacy`** rendered from `PRIVACY.md`, replacing the link to GitHub in `links.ts` (every client
   links the notice on GitHub's `main` today).

@@ -119,7 +119,7 @@ const STEP_ROUTES: ReadonlySet<string> = new Set(['account', 'terms', 'questions
  * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
  * person asked for and the next load holds as before. The callbacks (`rendersBare`) stay bare.
  *
- * **The signed-out pages stand on one stage** (D518, `public/stage`), mounted here around the page so
+ * **The signed-out pages stand on one stage** (D527, `public/stage`), mounted here around the page so
  * it's kept from one address to the next. `onStage` says which pages those are; every other page is
  * drawn with nothing around it. While the session loads, a likely visitor (by the cookies, the same
  * guess that warms the skater's code) is shown the stage's ground instead of the splash; anyone

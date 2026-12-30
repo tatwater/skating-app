@@ -1,5 +1,5 @@
 /**
- * **The signed-out stage's styles can't reach a signed-in page** (D518, the founder's condition).
+ * **The signed-out stage's styles can't reach a signed-in page** (D527, the founder's condition).
  *
  * The stage lives in the same app as the map and the console, and its styles load in the same
  * document. So everything it draws comes from CSS modules under `components/public/stage/`, and every
