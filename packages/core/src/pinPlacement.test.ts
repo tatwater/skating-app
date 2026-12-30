@@ -116,6 +116,23 @@ describe('a hazard on its lake', () => {
     expect(hazardOnWater(area(box(-300, 0, -100, 100)), LAKE)).toBeNull();
   });
 
+  it('an area is on the water exactly when it covers some, whichever of them has a corner in the other', () => {
+    const edge = fc.integer({ min: -4, max: 14 }).map((n) => n * 100);
+    fc.assert(
+      fc.property(edge, edge, fc.integer({ min: 1, max: 9 }), (w, s, tenths) => {
+        const [e, n] = [w + tenths * 100, s + 100];
+        // How much of a span lies over another's, in meters.
+        const over = (a: number, b: number, from: number, to: number) =>
+          Math.max(0, Math.min(b, to) - Math.max(a, from));
+        const water =
+          over(w, e, 0, 1000) * over(s, n, 0, 1000) - over(w, e, 400, 600) * over(s, n, 400, 600);
+        const covers = meetsBody({ type: 'Polygon', coordinates: [box(w, s, e, n)] }, LAKE);
+        expect(covers).toBe(water > 0);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
   it('is kept as it is by an outline that can’t be measured', () => {
     const none = { type: 'Polygon', coordinates: [] } as Polygon;
     const bad = { type: 'Polygon', coordinates: null } as unknown as Polygon;

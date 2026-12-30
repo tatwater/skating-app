@@ -30,6 +30,7 @@ import {
   representativePoint,
   ringSelfIntersects,
 } from './geometry';
+import { isStrictlyInside } from './lakeGeometry';
 import { paddedBoxOf, shoreNear } from './outlineCrop';
 import type { HazardType } from './types';
 
@@ -248,6 +249,14 @@ function clipAgainst(
   }
 }
 
+/** The outer corners of a footprint, as places. */
+function cornersOf(footprint: Polygon | MultiPolygon): LatLng[] {
+  const parts = footprint.type === 'Polygon' ? [footprint.coordinates] : footprint.coordinates;
+  return parts.flatMap(([outer = []]) =>
+    outer.map(([lng, lat]) => ({ lat: lat as number, lng: lng as number })),
+  );
+}
+
 /**
  * Whether any of a footprint is on the body's water. A clipper that fails says yes: a hazard is never
  * turned away for what couldn't be measured (D3).
@@ -260,6 +269,11 @@ export function meetsBody(
     const near = shoreNear(body, paddedBoxOf(footprint));
     if (near.kind === 'off') return false;
     const outline = near.kind === 'cropped' ? near.outline : body;
+    // A corner of it out on the water is answer enough, and most have one: laying one outline over the
+    // other is the slowest thing filing a hazard does.
+    if (area(footprint) > 0 && cornersOf(footprint).some((at) => isStrictlyInside(outline, at))) {
+      return true;
+    }
     const shared = intersect(
       featureCollection([
         truncate(feature(footprint), { precision: 9 }),

@@ -23,6 +23,7 @@ import {
   polygonUnion,
   representativePoint,
   ringSelfIntersects,
+  segmentsIntersect,
   simplifyPath,
   surfaceAreaSqM,
 } from './geometry';
@@ -653,6 +654,31 @@ describe('ringSelfIntersects', () => {
     // Every ring has n shared vertices by construction, including the one that closes it — a naive
     // all-pairs test reports every ring as self-intersecting.
     expect(ringSelfIntersects(ring([0, 0], [1, 0], [1, 1]))).toBe(false);
+  });
+
+  it('passes over no pair that meets (property)', () => {
+    const corner = fc.tuple(fc.integer({ min: 0, max: 6 }), fc.integer({ min: 0, max: 6 }));
+    fc.assert(
+      fc.property(fc.array(corner, { minLength: 3, maxLength: 9 }), (corners) => {
+        const closed = ring(...corners);
+        const n = corners.length;
+        const meets = corners.some((_, i) =>
+          corners.some(
+            (_, j) =>
+              j >= i + 2 &&
+              !(i === 0 && j === n - 1) &&
+              segmentsIntersect(
+                closed[i] as [number, number],
+                closed[i + 1] as [number, number],
+                closed[j] as [number, number],
+                closed[j + 1] as [number, number],
+              ),
+          ),
+        );
+        expect(ringSelfIntersects(closed)).toBe(meets);
+      }),
+      { numRuns: 2000 },
+    );
   });
 
   it('is false for degenerate rings rather than throwing', () => {
