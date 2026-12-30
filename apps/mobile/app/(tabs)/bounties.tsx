@@ -114,6 +114,7 @@ export default function BountiesScreen() {
                 >
                   <TrustAvatar
                     displayName={b.requester.displayName}
+                    imageUrl={b.requester.profileImageUrl}
                     trustClass={b.requester.trustClass}
                     size={28}
                   />

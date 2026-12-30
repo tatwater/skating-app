@@ -87,7 +87,7 @@ describe('bountyCards', () => {
       createdAt: NOW - 20 * DAY,
       expiresAt: NOW - 18 * DAY,
       fulfilledAt: new Date(2026, 11, 28).getTime(),
-      fulfilledBy: 'Pat Lacasse',
+      fulfilledBy: { displayName: 'Pat Lacasse', profileImageUrl: 'https://img/p.jpg' },
       waterBody: { name: 'Crystal Lake' },
       // Ana came in first; the requester accepted Pat's report.
       fulfillingReports: [
@@ -134,6 +134,23 @@ describe('bountyCards', () => {
     });
   });
 
+  it('carries each candidate’s photo, when they have one', () => {
+    const report = { _id: 'r1', authorName: 'Ana Morales', skateEndTime: NOW };
+    const { open } = bountyCards(
+      [
+        {
+          ...(rows[1] as BountyDetail),
+          fulfillingReports: [
+            { ...report, author: { profileImageUrl: 'https://img/a.jpg' } },
+            { ...report, author: {} },
+          ],
+        },
+      ],
+      NOW,
+    );
+    expect(open[0]?.candidates.map((c) => c.imageUrl)).toEqual(['https://img/a.jpg', undefined]);
+  });
+
   it('says how each past one ended', () => {
     const { past } = bountyCards(rows, NOW);
     expect(past).toEqual([
@@ -141,7 +158,7 @@ describe('bountyCards', () => {
         id: 'b-done',
         place: 'Crystal Lake',
         status: 'Fulfilled · Dec 28',
-        answeredBy: 'Pat Lacasse',
+        answeredBy: { name: 'Pat Lacasse', imageUrl: 'https://img/p.jpg' },
       },
       {
         id: 'b-gone',

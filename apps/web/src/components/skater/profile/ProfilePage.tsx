@@ -119,7 +119,7 @@ export function ProfilePage({
   }
 
   const resolved = shown
-    .map((b) => {
+    .map((b): BountyDetail | null => {
       const d = details[b._id] as
         | Omit<BountyDetail, 'fulfilledAt' | 'fulfilledBy'>
         | null
@@ -128,7 +128,7 @@ export function ProfilePage({
         ? {
             ...d,
             ...(b.fulfilledAt ? { fulfilledAt: b.fulfilledAt } : {}),
-            ...(b.fulfilledBy ? { fulfilledBy: b.fulfilledBy.displayName } : {}),
+            ...(b.fulfilledBy ? { fulfilledBy: b.fulfilledBy } : {}),
           }
         : null;
     })

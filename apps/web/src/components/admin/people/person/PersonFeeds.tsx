@@ -272,7 +272,7 @@ function Who({ row }: { row: ActionRow }) {
   return (
     <span className="inline-flex items-center gap-(--space-1_5)">
       <span>
-        {named ? <PersonLockup size="sm" name={name} /> : name}
+        {named ? <PersonLockup size="sm" name={name} src={row.actor?.profileImageUrl} /> : name}
         {via !== null && (
           <>
             {' via '}

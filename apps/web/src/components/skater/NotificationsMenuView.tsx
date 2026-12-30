@@ -184,7 +184,14 @@ export function NotificationsMenuView({
 
 function Mark({ row }: { row: NotificationRowModel }) {
   if (row.mark.kind === 'person') {
-    return <Avatar name={row.mark.name} aria-hidden="true" className="shrink-0" />;
+    return (
+      <Avatar
+        name={row.mark.name}
+        src={row.mark.imageUrl}
+        aria-hidden="true"
+        className="shrink-0"
+      />
+    );
   }
   const bad = row.mark.tone === 'bad';
   return (

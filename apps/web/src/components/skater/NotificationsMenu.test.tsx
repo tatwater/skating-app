@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useChromeStore } from '@/stores/chromeStore';
+import { loadPhotosAtOnce, photosIn } from '@/test/loadedPhotos';
 
 import { convexReact, fakes, resetFakes, router } from './testMocks';
 
@@ -49,6 +50,30 @@ beforeEach(() => {
 afterEach(() => useChromeStore.setState({ overlay: null }));
 
 describe('NotificationsMenu', () => {
+  describe('with photos', () => {
+    loadPhotosAtOnce();
+    it('leads a row with the photo of whoever acted', async () => {
+      const thumb = {
+        id: 'n9',
+        createdAt: now - 60_000,
+        type: 'report_rated',
+        kind: 'thumb',
+        targetType: 'report',
+        target: { id: 'r1', available: true },
+        body,
+        actors: { names: ['Sarah Berman'], imageUrl: 'https://img/s.jpg', count: 1 },
+      };
+      fakes.paginated = { results: [thumb], status: 'Exhausted', loadMore: vi.fn() };
+      fakes.mutations.set('notifications:markRead', vi.fn().mockResolvedValue([]));
+      act(() => useChromeStore.getState().setOverlay('notifications'));
+      render(<NotificationsMenu />);
+      const row = (await screen.findByText(/Sarah Berman/)).closest(
+        '[data-slot="notification-row"]',
+      );
+      expect(photosIn(row)).toEqual(['https://img/s.jpg']);
+    });
+  });
+
   it('shows the dot for unread, and subscribes to the list only while open', () => {
     fakes.queries.set('notifications:unreadCount', 3);
     render(<NotificationsMenu />);

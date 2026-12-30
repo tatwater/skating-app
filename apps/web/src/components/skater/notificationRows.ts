@@ -1,5 +1,6 @@
 import {
   describeNotification,
+  type NotificationActors,
   type NotificationType,
   type NotificationView,
   skateDoorPath,
@@ -20,8 +21,8 @@ import { notificationHref } from '@/lib/notificationTargets';
 export type NotificationIcon = 'hazard' | 'clock' | 'report' | 'bounty' | 'flag' | 'bell';
 
 export type NotificationMark =
-  /** Someone did something: their face (initials — the inbox carries names, not photos). */
-  | { kind: 'person'; name: string }
+  /** Someone did something: their face. */
+  | { kind: 'person'; name: string; imageUrl?: string }
   /** Something happened: a glyph in a square tile, red for a hazard. */
   | { kind: 'icon'; icon: NotificationIcon; tone?: 'bad' };
 
@@ -39,15 +40,21 @@ export interface NotificationRowModel {
   kind: NotificationType | null;
 }
 
+function personMark(actors: NotificationActors): NotificationMark {
+  return {
+    kind: 'person',
+    name: actors.names[0] ?? 'Someone',
+    ...(actors.imageUrl !== undefined ? { imageUrl: actors.imageUrl } : {}),
+  };
+}
+
 /** The leading mark for a view. */
 export function notificationMark(view: NotificationView): NotificationMark {
   switch (view.type) {
     case 'report_commented':
-      return { kind: 'person', name: view.actors.names[0] ?? 'Someone' };
+      return personMark(view.actors);
     case 'report_rated':
-      return view.kind === 'thumb'
-        ? { kind: 'person', name: view.actors.names[0] ?? 'Someone' }
-        : { kind: 'icon', icon: 'report' };
+      return view.kind === 'thumb' ? personMark(view.actors) : { kind: 'icon', icon: 'report' };
     case 'accident_report':
     case 'hazard_confirmation':
       return { kind: 'icon', icon: 'hazard', tone: 'bad' };
