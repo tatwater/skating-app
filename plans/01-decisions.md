@@ -15162,8 +15162,8 @@ the camera moves the way the page scrolls.
 **What it holds to:**
 
 - *Always dark*, whatever the theme setting: the picture has no daylight version.
-- *Its styles can't reach a signed-in page*, skater or staff. They live in one CSS module, and a part the
-  stage shares with the app keeps the app's look unless the stage asks.
+- *Its styles can't reach a signed-in page*, skater or staff. They live in the CSS modules under
+  `components/public/stage`, held there by a guard, and a part the stage shares with the app keeps the app's look unless the stage asks.
 - *A signed-in reader of a public page* (the privacy notice, say) sees the public page, with the map a
   press away.
 - *One lake at launch.* Rotating lakes, only among those with depth contours, live details, and a flyover
