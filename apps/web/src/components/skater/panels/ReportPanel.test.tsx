@@ -46,7 +46,7 @@ import { REPORT_PAT } from './panelFixtures';
 import { panelLinkState } from './panelNavigation';
 import { cardFit } from './panelPhoneFit';
 import { ReportPanel } from './ReportPanel';
-import { ReportPanelView } from './ReportPanelView';
+import { ACCESS_KEPT_BACK, ReportPanelView } from './ReportPanelView';
 
 const HOUR = 3_600_000;
 const end = Date.now() - 8 * HOUR;
@@ -402,6 +402,22 @@ describe('ReportPanel', () => {
     renderPanel();
     await screen.findByText('Black ice to the islands');
     expect(document.querySelector('[data-slot="access-found"]')).toBeNull();
+  });
+
+  it('tells its author, and only them, that others aren’t shown where they got on or parked', async () => {
+    const view = async (me: string | null, showPutIn?: boolean) => {
+      seed(showPutIn === undefined ? {} : { showPutIn });
+      fakes.queries.set('profiles:current', me === null ? null : { _id: me });
+      const { unmount } = renderPanel();
+      await screen.findByText('Black ice to the islands');
+      const said = screen.queryByText(ACCESS_KEPT_BACK) !== null;
+      unmount();
+      return said;
+    };
+    expect(await view('u1', false)).toBe(true);
+    expect(await view('u1')).toBe(false);
+    expect(await view('mod', false)).toBe(false);
+    expect(await view(null, false)).toBe(false);
   });
 
   it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {

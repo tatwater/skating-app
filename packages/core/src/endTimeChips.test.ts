@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DUSK_MARGIN_MS,
   dayStartOf,
+  END_ROUNDED_UP_MS,
   END_TIME_LADDER_STEPS,
+  endNotYet,
+  endRoundedUp,
   endTimeRow,
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
@@ -196,6 +199,33 @@ describe('freshnessRefusal (D199)', () => {
   });
 });
 
+describe('endNotYet', () => {
+  it('goes by the one clock for a time given here, and leaves a watch’s to the tolerance', () => {
+    const now = 1_000_000;
+    expect(endNotYet(undefined, now)).toBe(false);
+    expect(endNotYet({ ms: now, precision: 'minute' }, now)).toBe(false);
+    const past = now + END_ROUNDED_UP_MS + 1;
+    expect(endNotYet({ ms: past, precision: 'minute' }, now)).toBe(true);
+    expect(endNotYet({ ms: past, precision: 'gps' }, now)).toBe(false);
+  });
+
+  it('takes a time rounded up by a quarter of an hour, and knows it was', () => {
+    const now = 1_000_000;
+    const ahead = (ms: number, precision: 'minute' | 'gps' = 'minute') => {
+      const end = { ms: now + ms, precision };
+      return [endNotYet(end, now), endRoundedUp(end, now)];
+    };
+    expect(ahead(0)).toEqual([false, false]);
+    expect(ahead(1)).toEqual([false, true]);
+    expect(ahead(END_ROUNDED_UP_MS)).toEqual([false, true]);
+    expect(ahead(END_ROUNDED_UP_MS + 1)).toEqual([true, false]);
+    expect(ahead(1, 'gps')).toEqual([false, false]);
+    expect(endRoundedUp(undefined, now)).toBe(false);
+    // Whatever the sheet lets go, the server takes.
+    expect(freshnessRefusal(now + END_ROUNDED_UP_MS, now)).toBeNull();
+  });
+});
+
 describe('precisionForChoice', () => {
   it('reads the chip that produced the instant, else the picker half hour', () => {
     const openedAt = local(2026, 1, 10, 16, 12);
@@ -302,6 +332,45 @@ describe('startWithEnd — the start goes with the day', () => {
   it('leaves the start alone when the end moves within its day', () => {
     expect(startWithEnd(at(16, 10), at(16, 12), at(16, 11), TZ)).toBe(at(16, 10));
     expect(startWithEnd(at(16, 10), at(16, 12), at(16, 9), TZ)).toBe(at(16, 10));
+  });
+
+  it('never leaves a skate of a day or more behind, whatever the end did on the way', () => {
+    // 2:30–4:00 PM; the end typed as 12:30 AM; the oldest day and back; the end put right.
+    let [start, end] = [at(16, 14, 30), at(16, 16)];
+    const moveTo = (to: number) => {
+      start = startWithEnd(start, end, to, TZ);
+      end = to;
+    };
+    moveTo(at(16, 0, 30));
+    moveTo(at(9, 0, 30));
+    moveTo(at(16, 0, 30));
+    expect(start).toBe(at(15, 14, 30));
+    moveTo(at(16, 16));
+    expect(start).toBe(at(16, 14, 30));
+
+    // From any skate, through any ends: each step moves the start less than a day before the end, or
+    // leaves it where the author put it on the end's own day.
+    const minute = fc.integer({ min: 0, max: 8 * 24 * 60 - 1 }).map((m) => at(9, 0) + m * MINUTE);
+    fc.assert(
+      fc.property(
+        fc.constantFrom('America/New_York', 'Pacific/Auckland', 'Asia/Kolkata', 'UTC'),
+        minute,
+        fc.integer({ min: 1, max: 1439 }),
+        fc.array(minute, { minLength: 1, maxLength: 6 }),
+        (zone, first, length, ends) => {
+          let [s, e] = [first - length * MINUTE, first];
+          for (const to of ends) {
+            const clock = zonedMinuteOfDay(s, zone);
+            const [was, from] = [s, e];
+            s = startWithEnd(s, e, to, zone);
+            e = to;
+            expect(e - s).toBeLessThanOrEqual(24 * 60 * MINUTE);
+            const sameDay = dayStartOf(from, zone) === dayStartOf(to, zone);
+            if (sameDay) expect(s === was || zonedMinuteOfDay(s, zone) === clock).toBe(true);
+          }
+        },
+      ),
+    );
   });
 
   it('puts right a start already left on another day', () => {

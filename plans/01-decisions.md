@@ -15144,10 +15144,75 @@ among four lakes of one name was a guess.
 
 **Why:** a track is evidence of where someone was, and a report beside it on another lake contradicts it.
 
-**Cost:** a post whose only report took the wrong GPX file has to be started again. A *Remove track* that unlocks
-the lake and keeps the answers is planned next (founder, 2026-12-29).
+**Cost:** a post whose only report took the wrong GPX file had to be started again, until *Remove track* (D523).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D523 — *Remove track* takes back only what the file gave (B03; extends D522)
+
+**Decided (2026-12-30):** the lake a track is on is locked, so the wrong GPX file on a post's only report could
+only be undone by starting again.
+
+- **It asks first, and says what goes**: the line, the times and photo places the file gave, and the lake only when
+  the file picked it.
+- **A lake the file picked goes with everything said of a place on it**: the put-in and lot, access, spots, and the
+  hazards answered. A lake they picked stays, with all of that, and can be changed again.
+- **What the author gave stays**, an end or a start they moved included, and so does weather they corrected.
+- **A watch's skate has no such button**: the skate is what the report is of.
+- **Taking a report off a post says its track goes too.**
+
+**Why:** a correction shouldn't cost the answers it has nothing to do with.
+
+**Cost:** a report has to remember what its file filled in (`fileTrack`), so a draft kept before this has no button.
+
+**Related:** D511, D522, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D524 — A time the author gave is never moved for them (B03; extends D515)
+
+**Decided (2026-12-30):** picking the calendar's oldest day turned 2:30–4:00 PM into 10:00–11:30 PM without a word,
+a day by itself answered *When*, and a time that hadn't come was swapped for the current one.
+
+- **A time that can't be is said to be so and holds *Post***, too long ago or not here yet, and is left as given.
+- **A day alone is only a day.** *When* still needs its time.
+- **Up to 15 minutes ahead is taken.** People round 3:56 up to four. It posts as typed, and a line says so.
+- **A start is never a day or more behind its end.** One on the day before says its day.
+
+**Why:** a report's age is read from its end (D3), and a wrong one that looks chosen can't be caught.
+
+**Cost:** a report can say it ended a few minutes after it was posted.
+
+**Related:** D3, D515, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D525 — Going between the ways to give a thickness never changes what was said, and what we couldn't read is kept (B03; extends D520)
+
+**Decided (2026-12-30):** a measured 4 came back from *Pokes* as an estimate, and text a box couldn't read was lost
+with the draft.
+
+- **Measured stays measured**, and a guess beside the pokes stays a guess.
+- **A box's text is kept with the draft** while it can't be read, or while a number waits behind an empty range. It
+  is said not to be on the report, and is never sent. What can't be read holds *Post* from any tab.
+- **A quick range is an estimate, and says so** where it's picked, with how to report one that was measured.
+  *Everywhere I tested* says where, not how.
+
+**Why:** the reader weighs a measured figure more than a guess, so the form can't choose between them unseen.
+
+**Cost:** someone who measured and presses a quick range still posts an estimate unless they read the line. The
+other way was to count it as measured, which would claim a measurement nobody typed.
+
+**Related:** D195, D520, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D526 — An answer we set looks set by us, and says why in words true of what was typed (B03; extends D502, D503)
+
+**Decided (2026-12-30):** *1–3* pressed *Experienced only* under "With nothing over 2″ here", which was false.
+
+- **The reason names the thinnest that was found**, or that at least 1″ could still be under 2″, or the pokes it
+  went through in. It says nothing of thicker ice.
+- **The chip we press is drawn weaker** than one the author presses, and is described by that reason.
+- **When the caution applies is unchanged** (D502, D503).
+
+**Why:** a false reason beside a right caution teaches people to ignore both.
+
+**Related:** D3, D502, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
 
 ## D537 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
 

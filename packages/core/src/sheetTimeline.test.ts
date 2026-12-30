@@ -63,6 +63,24 @@ describe('timelineModel', () => {
     expect(m.toMs).toBe(local(18));
   });
 
+  it('is the day they picked, with its own times to tap, before they say when', () => {
+    const day = 24 * HOUR;
+    const m = timelineModel({
+      timeZone: TZ,
+      nowMs: local(10) + 2 * day,
+      dayMs: local(12),
+      sun: null,
+      ladder: [
+        { ms: local(20), pinned: false },
+        { ms: local(19) + 2 * day, pinned: false },
+      ],
+    });
+    expect(m.marks).toEqual([]);
+    expect(m.ladder.map((l) => l.ms)).toEqual([local(20)]);
+    expect(m.fromMs).toBeLessThan(local(20));
+    expect(m.toMs).toBeGreaterThan(local(20));
+  });
+
   it('is never shorter than the minimum span, even with no sun and no start', () => {
     const m = timelineModel({
       timeZone: TZ,

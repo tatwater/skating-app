@@ -4,8 +4,11 @@ import {
   ACCIDENT_WAIT,
   type AccidentInput,
   CROSSING_PAST_MESSAGE,
+  dayStartOf,
+  FUTURE_REPORT_MESSAGE,
   limitRefusal,
   movePhotoToReport,
+  openPostSheet,
   type PostDraft,
   type PostSheet,
   reportEndMs,
@@ -46,8 +49,9 @@ import {
 } from '@/stores/hazardDraftStore';
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { addDifferentLake } from './AnotherReport';
+import { seedFromFile } from './GpxImport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
-import { LAKE_IS_TRACKS } from './LakePlaceLine';
+import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
@@ -216,7 +220,7 @@ function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
  * An end time chosen by hand: the desk's When row no longer preselects the pinned minute
  * (founder, 2026-11-07), so a Post that must go out whole says its end here.
  */
-function withEnd(post: PostSheet): PostSheet {
+function withEnd(post: PostSheet, ms = Date.now() - 60_000): PostSheet {
   return {
     ...post,
     reports: post.reports.map((r) => ({
@@ -225,7 +229,7 @@ function withEnd(post: PostSheet): PostSheet {
         type: 'select',
         field: 'endTime',
         key: 'chosen',
-        value: { ms: Date.now() - 60_000, precision: 'minute' },
+        value: { ms, precision: 'minute' },
       }),
     })),
   };
@@ -331,6 +335,9 @@ describe('a draft on an id that is no lake’s', () => {
   });
 });
 
+/** So photos minutes apart are one day's whenever this runs: 26 hours ago, just after 2 AM, they're two. */
+const middayYesterday = () => dayStartOf(Date.now(), 'America/New_York') - 12 * 3_600_000;
+
 describe('on a phone (9.8, 9.9)', () => {
   it('Change lake on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
     h.phone = true;
@@ -391,7 +398,7 @@ describe('on a phone (9.8, 9.9)', () => {
     })) as typeof window.matchMedia;
     h.lakeAt = 'nowhere';
     setSheet(blank());
-    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const taken = middayYesterday();
     const { unmount } = render(<Connected />);
     expect(screen.queryByText(/added$/)).toBeNull();
     await act(async () => {
@@ -431,7 +438,7 @@ describe('on a phone (9.8, 9.9)', () => {
     h.lakeAt = { waterBodyId: 'b2', name: 'Crystal Lake' };
     setSheet(withLake(openSheet()));
     render(<Connected />);
-    const taken = Math.floor(Date.now() / 60_000) * 60_000 - 26 * 3_600_000;
+    const taken = middayYesterday();
     const coord = { lat: 43.65, lng: -72.15 };
     await act(async () => {
       await pickPhoto({ pool: true }, { coord, takenAtMs: taken });
@@ -448,7 +455,7 @@ describe('on a phone (9.8, 9.9)', () => {
 
   it('draws the instrument as its strip, the meter in the foot, and Change asks first', () => {
     h.phone = true;
-    setSheet({ ...withLake(openSheet()), dirty: true });
+    setSheet({ ...withEnd(withLake(openSheet())), dirty: true });
     render(<Connected />);
     expect(screen.queryByRole('region', { name: 'The lake and the day' })).toHaveAttribute(
       'data-slot',
@@ -674,6 +681,25 @@ describe('posting (5.23–5.27)', () => {
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
   });
 
+  it('says only what it still needs as each is answered, and nothing once they all are', async () => {
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    const all = (await screen.findByRole('alert')).textContent;
+    // Folding a question answers nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(all as string);
+    const needed = screen.getAllByText('Needed').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    expect(screen.getByRole('alert').textContent).not.toBe(all);
+    expect(screen.getAllByText('Needed')).toHaveLength(needed - 1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Needed')).toBeNull();
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
   it('holds a Post over a thickness it couldn’t read, goes to it, and sends once it’s put right', async () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     setSheet(withEnd(withLake(openSheet())));
@@ -690,6 +716,11 @@ describe('posting (5.23–5.27)', () => {
     expect(box).toHaveFocus();
     expect(h.post).not.toHaveBeenCalled();
     fireEvent.change(box, { target: { value: '3 1/2' } });
+    // Put right, it isn't still said, nor again while they type the next one.
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(box, { target: { value: '3 1/' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(box, { target: { value: '3 1/2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
     const sent = h.post.mock.calls[0]?.[1] as PostSheet;
@@ -698,6 +729,36 @@ describe('posting (5.23–5.27)', () => {
         (c) => (c.value as { valueCm: number }).valueCm,
       ),
     ).toEqual([3.5 * 2.54]);
+  });
+
+  it('holds a Post over a thickness on another tab too, after a reload, and goes there', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const first = post.reports[0] as SheetReport;
+    setSheet({ ...post, reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }] });
+    const { unmount } = render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
+    const box = () => screen.getByLabelText('Thickness in inches');
+    fireEvent.change(box(), { target: { value: '11/2' } });
+    // Typed and not read is still something they did: closing asks about it.
+    expect(getSheet()?.dirty).toBe(true);
+    unmount();
+    reloadPage('user_1');
+    const restored = await restoreStoredSheet(Date.now());
+    setSheet((restored as { sheet: PostSheet }).sheet);
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
+    expect(screen.queryByLabelText('Thickness in inches')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREAD_THICKNESS_POST);
+    expect(screen.getByRole('tab', { name: /Mascoma Lake/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(box()).toHaveValue('11/2');
+    expect(box()).toBeInvalid();
+    expect(box()).toHaveFocus();
+    expect(h.post).not.toHaveBeenCalled();
   });
 
   it('is busy while a file given to the Post is on its way, and comes back once it’s in or refused', async () => {
@@ -1208,6 +1269,113 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
   });
 
+  it('stops saying a time hasn’t come once it has, with nothing touched', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const post = withEnd(withLake(openSheet()), Date.now() + 15.5 * 60_000);
+    const answered = (sheet: SheetReport['sheet']) =>
+      sheetReducer(sheetReducer(sheet, { type: 'selectThicknessBand', band: '3_4' }), {
+        type: 'select',
+        field: 'suitability',
+        key: 'experienced_only',
+        value: 'experienced_only',
+      });
+    setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, sheet: answered(r.sheet) })) });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText(FUTURE_REPORT_MESSAGE)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(screen.queryByText(FUTURE_REPORT_MESSAGE)).toBeNull();
+    expect(screen.queryByText('Needed')).toBeNull();
+  });
+
+  describe('Remove track, on a report with a file’s track', () => {
+    const withFile = (post: PostSheet) =>
+      seedFromFile(
+        post,
+        post.reports[0]?.id as string,
+        'a1',
+        { startTime: Date.now() - 7_200_000, endTime: Date.now() - 3_600_000 },
+        { waterBodyId: 'b1', name: 'Mascoma Lake' },
+      );
+    const ask = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove track' }));
+      return screen.getByRole('alertdialog', { name: 'Remove this track?' });
+    };
+
+    it('asks, and then the lake they picked can be changed, with their answers on it', async () => {
+      setSheet(withFile(withLake(openSheet())));
+      render(<Connected />);
+      expect(screen.getByText(LAKE_IS_FILE_TRACKS)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Change lake' })).toBeNull();
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Keep it' }));
+      expect(getSheet()?.reports[0]?.activityId).toBe('a1');
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Remove track' }));
+      await waitFor(() => expect(getSheet()?.reports[0]?.activityId).toBeUndefined());
+      expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
+      expect(screen.queryByText(LAKE_IS_FILE_TRACKS)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Remove track' })).toBeNull();
+    });
+
+    it('goes back to Which lake? when the track picked the lake, and says what stays on its map', async () => {
+      h.phone = true;
+      const post = withFile(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID()));
+      setSheet({
+        ...post,
+        reports: post.reports.map((r) => ({
+          ...r,
+          sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, hazardIds: ['h1'], notes: 'Cold' } },
+        })),
+      });
+      render(<Connected />);
+      const asked = ask();
+      expect(asked).toHaveTextContent(
+        /It also picked Mascoma Lake, so you’ll choose the lake again/,
+      );
+      expect(asked).toHaveTextContent(/already put on the map at Mascoma Lake stays there/);
+      fireEvent.click(within(asked).getByRole('button', { name: 'Remove track' }));
+      expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+      expect(getSheet()?.reports[0]?.sheet.scalars.notes).toBe('Cold');
+      await waitFor(() =>
+        expect(document.activeElement).toHaveAttribute('data-attr', 'which-lake-search'),
+      );
+    });
+
+    it('lets go of a place waiting for a number, so it can’t land on the next lake', async () => {
+      setSheet(withFile(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID())));
+      render(<Connected />);
+      const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+      const type = (value: string) =>
+        fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+      press('+ A measurement');
+      press('Choose on the lake');
+      press('North end');
+      // The card's own, or the map's: either ends it.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0] as HTMLElement);
+      type('4 or so');
+      expect(Object.values(getSheet()?.reports[0]?.sheet.typedThickness ?? {})).toEqual([
+        expect.objectContaining({ value: '4 or so', where: { sector: 'N' } }),
+      ]);
+      fireEvent.click(within(ask()).getByRole('button', { name: 'Remove track' }));
+      await waitFor(() => expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBeUndefined());
+      act(() => updateSheet((p) => withLake(p)));
+      // Their words are still in the box, and the place isn't.
+      expect(screen.getByLabelText('Thickness in inches')).toHaveValue('4 or so');
+      type('4');
+      const [reading] = getSheet()?.reports[0]?.sheet.fields.thickness.chips ?? [];
+      expect(reading?.value.valueCm).toBeCloseTo(10.16);
+      expect(reading?.value.where).toBeUndefined();
+    });
+
+    it('isn’t offered for a skate from a watch', () => {
+      setSheet(onTracksLake());
+      render(<Connected />);
+      expect(screen.queryByRole('button', { name: 'Remove track' })).toBeNull();
+    });
+  });
+
   it('the only report keeps the lake its track is on; one of several can still be taken off', async () => {
     const one = onTracksLake();
     setSheet(one);
@@ -1233,6 +1401,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
     const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    expect(asked).toHaveTextContent('Its GPS track leaves this post too.');
     fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['second']));
   });
@@ -1308,6 +1477,11 @@ describe('the rest of the paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server said no.');
     expect(h.capture).toHaveBeenCalledWith('report_post_retried', { offline: false });
+    // Said until they change something, which opening a question to look isn't.
+    fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([

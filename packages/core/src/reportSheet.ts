@@ -38,7 +38,7 @@
  */
 
 import type { AccessConditionReason } from './accessAlert';
-import type { AccidentInput } from './accident';
+import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
 import {
@@ -59,12 +59,14 @@ import {
   toLocatedChip,
 } from './reportFields';
 import { humanizeEnum } from './reportView';
+import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
   audienceChoices,
   audienceFor,
   type ThinIce,
   type ThinIceContext,
   thicknessReadingLine,
+  thinAudienceReason,
   thinIceOf,
 } from './thinIce';
 import type {
@@ -211,6 +213,17 @@ export function confirmableVerdict(
   return verdict === 'didnt_look' ? null : verdict;
 }
 
+/**
+ * A thickness reading's boxes as they stand while they hold something the reading doesn't: text nobody
+ * could read or a range that runs backward, which *Post* waits on, or a number out of sight behind
+ * another way of entering it (`thicknessWaiting`). No chip has it, so this keeps it through a draft. It
+ * never leaves the sheet: `toReportInput` doesn't read it.
+ */
+export interface TypedThickness extends TypedBoxes {
+  /** Its place, while the reading has no chip to hold one. */
+  where?: Where;
+}
+
 export interface ReportSheetState {
   waterBodyId?: string;
   /** The minute the sheet was opened — the pinned end-time chip's instant, kept across a resume (D192). */
@@ -255,6 +268,13 @@ export interface ReportSheetState {
   collapsed: Record<SheetSection, boolean>;
   /** The newest extraction applied; an older sequence is ignored. */
   extractionSeq: number;
+  /**
+   * The day the author said it was, as any instant on it, while they haven't said when they came off the
+   * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
+   */
+  endDayMs?: number;
+  /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
+  typedThickness?: Record<string, TypedThickness>;
 }
 
 function emptyField<V>(multi: boolean): ChipField<V> {
@@ -386,6 +406,10 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
+  | { type: 'pickEndDay'; ms?: number }
+  /** A reading's boxes hold something it doesn't say; without `typed`, they no longer do. */
+  | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
@@ -412,7 +436,21 @@ function authorSolid(chip: SheetChip<unknown>): boolean {
   return chip.tier === 'solid' && chip.defaulted !== true;
 }
 
+function withoutEndDay(state: ReportSheetState): ReportSheetState {
+  if (state.endDayMs === undefined) return state;
+  const { endDayMs: _day, ...rest } = state;
+  return rest;
+}
+
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
+  const next = reduce(state, action);
+  // An end time chosen, or taken back, has the last word on its day too.
+  return (action.type === 'select' || action.type === 'deselect') && action.field === 'endTime'
+    ? withoutEndDay(next)
+    : next;
+}
+
+function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState {
   switch (action.type) {
     case 'setBody': {
       if (action.waterBodyId === state.waterBodyId) return state;
@@ -615,6 +653,18 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
         return { ...field, chips, touched: true };
       });
 
+    case 'pickEndDay':
+      return action.ms === undefined ? withoutEndDay(state) : { ...state, endDayMs: action.ms };
+
+    case 'typeThickness': {
+      const { [action.key]: was, ...rest } = state.typedThickness ?? {};
+      if (action.typed !== undefined)
+        return { ...state, typedThickness: { ...rest, [action.key]: action.typed } };
+      if (was === undefined) return state;
+      const { typedThickness: _none, ...cleared } = state;
+      return Object.keys(rest).length > 0 ? { ...cleared, typedThickness: rest } : cleared;
+    }
+
     case 'setHeld':
       return withField(state, 'thickness', (field) => ({
         ...field,
@@ -635,6 +685,14 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
   }
 }
 
+/**
+ * Does a thickness box on this sheet hold something that can't be read? *Post* waits on it, and not on
+ * one that only waits out of sight (`thicknessWaiting`).
+ */
+export function hasUnreadThickness(state: ReportSheetState): boolean {
+  return Object.values(state.typedThickness ?? {}).some((t) => thicknessBoxesUnread(t.mode, t));
+}
+
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────
 
 /**
@@ -645,6 +703,13 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
  */
 export const THICKNESS_BANDS = ['under_2', '2_3', '3_4', '4_6', '6_plus'] as const;
 export type ThicknessBand = (typeof THICKNESS_BANDS)[number];
+
+/**
+ * Said where a band is picked. It's stored as an estimate however well they checked: a button an inch or
+ * more wide isn't a measurement, and what is `measured` is what the ice models are checked against.
+ */
+export const THICKNESS_BAND_HINT =
+  'A range picked here goes out as an estimate. If you measured it, use “+ A measurement” instead.';
 
 export const THICKNESS_BAND_LABELS: Record<ThicknessBand, string> = {
   under_2: 'Under 2"',
@@ -899,6 +964,27 @@ export function sheetAudience(state: ReportSheetState): Suitability | undefined 
     { readings: selectedValues(state, 'thickness') },
     state.scalars.accident !== undefined,
   );
+}
+
+/** Is the audience it will be posted with one we set, over the author's own answer or none? */
+export function sheetAudienceSet(state: ReportSheetState): boolean {
+  const audience = sheetAudience(state);
+  return audience !== undefined && audience !== selectedValues(state, 'suitability')[0];
+}
+
+/**
+ * Why a choice in *Who is it for?* is struck through, and what we set it to where we did; `null` with
+ * all four open. Thin ice holds it tighter than an accident does, so where both are true its reason is
+ * the one given.
+ */
+export function sheetAudienceReason(state: ReportSheetState): string | null {
+  const [chosen] = selectedValues(state, 'suitability');
+  const thin = thinAudienceReason({ readings: selectedValues(state, 'thickness') }, chosen);
+  if (thin !== null) return thin;
+  if (state.scalars.accident === undefined) return null;
+  return sheetAudienceSet(state)
+    ? `${ACCIDENT_QUESTIONS.audience} We’ve set it to Not for beginners.`
+    : ACCIDENT_QUESTIONS.audience;
 }
 
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */

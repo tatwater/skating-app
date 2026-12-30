@@ -8,7 +8,6 @@ import {
   type Suitability,
   selectedValues,
   sheetReducer,
-  THIN_ICE_QUESTIONS,
   type ThicknessReadingInput,
   toReportInput,
 } from '@skating/core';
@@ -21,6 +20,7 @@ import {
   audienceOptions,
   audienceReason,
   bandActions,
+  draftGuess,
   draftInMode,
   draftUnread,
   forgetUnread,
@@ -84,6 +84,7 @@ describe('who it is for', () => {
       expect(option(sheet, value)).toEqual({
         value,
         tier: undefined,
+        assumed: false,
         available: false,
         action: null,
       });
@@ -94,8 +95,11 @@ describe('who it is for', () => {
     let sheet = play(blank(), under2);
     const posted = () => toReportInput(sheet).suitability;
     expect(lit(sheet)).toEqual([posted()]);
+    // Set for them, so it isn't drawn as though they had picked it.
+    expect(option(sheet, 'experienced_only').assumed).toBe(true);
     sheet = play(sheet, option(sheet, 'dont_go').action);
     expect(posted()).toBe('dont_go');
+    expect(option(sheet, 'dont_go').assumed).toBe(false);
     expect(lit(sheet)).toEqual(['dont_go']);
     // Taking *Don't go* back falls to *Experienced only*, never to nothing.
     sheet = play(sheet, option(sheet, 'dont_go').action);
@@ -133,6 +137,7 @@ describe('who it is for after someone went through', () => {
     expect(lit(play(blank(), accident))).toEqual([]);
     const moved = play(blank(), pick('beginner_friendly'), accident);
     expect(lit(moved)).toEqual(['not_for_beginners']);
+    expect(option(moved, 'not_for_beginners').assumed).toBe(true);
     // Said beside the row alone: no reading moved it.
     expect(audienceMoved(moved)).toBe(false);
     const back = play(moved, { type: 'setScalar', key: 'accident', value: undefined });
@@ -141,7 +146,7 @@ describe('who it is for after someone went through', () => {
 
   it('gives thin ice’s reason when that holds it tighter', () => {
     const sheet = play(blank(), accident, under2);
-    expect(audienceReason(sheet)).toBe(THIN_ICE_QUESTIONS.audience);
+    expect(audienceReason(sheet)).toMatch(/^The thinnest you found was under 2″, so we’ve set/);
     expect(option(sheet, 'not_for_beginners').available).toBe(false);
   });
 });
@@ -300,6 +305,19 @@ describe('a reading being typed', () => {
     expect(readingFromDraft(draftInMode(opened, 'single'))).toEqual(readingFromDraft(number));
     // A spot has no box to take anything from.
     expect(draftInMode(draftInMode(range, 'spot'), 'range')).toMatchObject({ min: '3', max: '4' });
+  });
+
+  it('keeps a measured number measured through Pokes and back, and a guess a guess', () => {
+    const typed = { ...empty, value: '4' };
+    const poked = draftInMode(typed, 'poke');
+    expect(readingFromDraft(poked)).toEqual({ method: 'poke', valueCm: cm(4) });
+    expect(readingFromDraft(draftInMode(poked, 'single')).method).toBe('measured');
+    const guessed = { ...poked, ...draftGuess('5') };
+    expect(readingFromDraft(guessed).method).toBe('poke');
+    expect(readingFromDraft(draftInMode(guessed, 'single'))).toEqual({
+      method: 'estimated',
+      valueCm: cm(5),
+    });
   });
 
   it('keeps text it can’t read while its editor is away, and lets go once it’s read or removed', () => {

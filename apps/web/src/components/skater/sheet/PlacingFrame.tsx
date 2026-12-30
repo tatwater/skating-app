@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapZoom } from '@/components/kit/map-controls';
+import { stepZoom } from '@/components/skater/map/MapOverlay';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
@@ -292,7 +293,10 @@ export function PlacingFrameView({
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
               />
               <div className="absolute top-(--space-3) right-(--space-3) z-(--z-map-control)">
-                <MapZoom onZoomIn={() => glMap?.zoomIn()} onZoomOut={() => glMap?.zoomOut()} />
+                <MapZoom
+                  onZoomIn={() => glMap && stepZoom(glMap, 1)}
+                  onZoomOut={() => glMap && stepZoom(glMap, -1)}
+                />
               </div>
             </InstrumentMap>
           ) : (

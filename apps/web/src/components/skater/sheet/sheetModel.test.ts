@@ -15,6 +15,7 @@ import {
   ago,
   defaultFold,
   gapsFor,
+  lakeRemovalWords,
   lakesOf,
   meterCells,
   meterLabel,
@@ -27,6 +28,7 @@ import {
   reportOnLake,
   savedState,
   setReportBody,
+  stillRefused,
   withLake,
   withoutNoLake,
 } from './sheetModel';
@@ -46,6 +48,51 @@ const refusals: ReportRefusal[] = [
   { reportId: '', gaps: [], message: 'Say where 2 photos are from.' },
 ];
 
+describe('what goes with a lake (`lakeRemovalWords`)', () => {
+  const lake = { waterBodyId: 'b1', name: 'Mascoma Lake' };
+  const post = withLake(openPostSheet('page', {}, NOW, mint), lake, NOW, mint);
+  const only = post.reports[0] as PostSheet['reports'][number];
+  const good = { type: 'select', field: 'quality', key: 'good', value: 'good' } as const;
+  const told = { ...only, sheet: sheetReducer(only.sheet, good) };
+  const { bodyName: _name, ...nameless } = told;
+  const photo = { id: 'p1' } as DraftPhoto;
+  const two = { ...post, reports: [only, { ...only, id: 'second' }] };
+
+  it('lists the answers only where there are some', () => {
+    expect(lakeRemovalWords(post, only)).toBe(
+      'You’ll start again on the lake you pick. Your words stay.',
+    );
+    expect(lakeRemovalWords(two, only)).toBe('Your words stay.');
+    expect(lakeRemovalWords(post, told)).toBe(
+      'You’ll start again on the lake you pick. The answers for Mascoma Lake go: how it was, the ice, when, where you got on, and the hazards you answered. Your words stay.',
+    );
+    expect(lakeRemovalWords(two, nameless)).toMatch(/^Its answers go with it: how it was/);
+    expect(lakeRemovalWords(post, nameless)).toMatch(/The answers for this one go/);
+    const accident = {
+      ...only,
+      sheet: { ...only.sheet, scalars: { ...only.sheet.scalars, accident: {} } },
+    };
+    expect(lakeRemovalWords(two, accident as typeof only)).toMatch(/^Its answers go/);
+  });
+
+  it('says the GPS track goes', () => {
+    const tracked = { ...only, activityId: 'a1' };
+    expect(lakeRemovalWords(two, tracked)).toBe(
+      'Its GPS track leaves this post too. Your words stay.',
+    );
+  });
+
+  it('says the photos stay, this lake’s or the ones waiting for one', () => {
+    expect(lakeRemovalWords(post, { ...only, photos: [photo] })).toMatch(
+      / Its photos stay, for the lake you pick next\.$/,
+    );
+    expect(lakeRemovalWords({ ...post, photos: [photo] }, only)).toMatch(/ Your photos stay\.$/);
+    expect(lakeRemovalWords(two, { ...only, photos: [photo] })).toMatch(
+      / Its photos stay in this post: one taken/,
+    );
+  });
+});
+
 describe('refusals', () => {
   it('mark the sections a Report needs, and nothing for the lake or the pool', () => {
     expect([...gapsFor(refusals, 'a')].sort()).toEqual(['howWasIt', 'iceAndSurface']);
@@ -56,6 +103,23 @@ describe('refusals', () => {
     expect(needsAccidentWho(who, 'a')).toBe(true);
     expect(needsAccidentWho(who, 'b')).toBe(false);
     expect(gapsFor(who, 'a').size).toBe(0);
+  });
+
+  it('still say what still holds, in today’s words, and nothing new', () => {
+    const now = (reportId: string, gaps: ReportRefusal['gaps'], message = 'Now.') => ({
+      reportId,
+      gaps,
+      message,
+    });
+    expect(
+      stillRefused(refusals, [
+        now('', [], 'Say where a photo is from.'),
+        now('a', ['howWasIt']),
+        now('b', ['howWasIt']),
+      ]).map((r) => r.message),
+    ).toEqual(['Say where a photo is from.', 'Now.']);
+    expect(stillRefused(refusals, [now('a', ['endTime']), now('a', [])])).toEqual([]);
+    expect(stillRefused(refusals, [])).toEqual([]);
   });
 
   it('count every gap, and one for a refusal with none', () => {

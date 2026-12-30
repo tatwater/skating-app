@@ -288,6 +288,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     access: access
       ? { found: accessFound(access), notes: access.notes, parked: parkedLine(access) }
       : null,
+    ...(isOwn && report.showPutIn === false ? { accessKeptBack: true as const } : {}),
     ...(report.notes !== undefined ? { notes: report.notes } : {}),
     siblings: (post?.siblings ?? []).map((s) => ({
       ...s,

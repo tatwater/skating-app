@@ -152,6 +152,34 @@ export function audienceFor(
   return wentThrough && chosen === 'beginner_friendly' ? 'not_for_beginners' : chosen;
 }
 
+/**
+ * Why the row is held for these readings, in what is true of them: a range that starts under 2″ goes
+ * over it, and *at least 1″* may never have been under it. `chosen` is the author's own answer; where
+ * it isn't one the readings allow, the audience was set for them, and the line says that too. `null`
+ * where nothing is held. It says what was found, never that thicker ice would do (D3).
+ */
+export function thinAudienceReason(
+  iceThickness: Readings,
+  chosen: Suitability | undefined,
+): string | null {
+  const thin = thinIceOf(iceThickness);
+  if (thin === null || !thin.throughout) return null;
+  const readings = iceThickness?.readings ?? [];
+  // A reading known to have been under the line speaks before one that only might have been.
+  const under = readings.filter(
+    (r) => !fewPokes(r) && (lowestInches(r) ?? THIN_ICE_INCHES) < THIN_ICE_INCHES,
+  );
+  const known = under.some((r) => r.valueCm !== undefined || r.maxCm !== undefined);
+  const found = known
+    ? 'The thinnest you found was under 2″'
+    : under.length > 0
+      ? `${thin.found.charAt(0).toUpperCase()}${thin.found.slice(1)} could still be under 2″`
+      : `It went ${thin.found}`;
+  return chosen === 'dont_go' || chosen === 'experienced_only'
+    ? `${found}, so this goes out for experienced skaters, or as Don’t go.`
+    : `${found}, so we’ve set this to Experienced only. You can make it Don’t go.`;
+}
+
 // ── The optional questions under two inches ─────────────────────────────────────────────────────
 
 /** How far the author went, least exposure first. */
@@ -201,7 +229,6 @@ export const THIN_ICE_QUESTIONS = {
   reach: 'How far did you go?',
   gear: 'What did you have with you?',
   company: 'Were you with anyone?',
-  audience: 'With nothing over 2″ here, this goes out for experienced skaters, or as Don’t go.',
   /** By the reading that changed the author's own pick, a screen away from where they made it. */
   audienceMoved: 'This changed who it’s for to Experienced only.',
 } as const;

@@ -68,8 +68,20 @@ export function onOpenMap(map: Pick<maplibregl.Map, 'getCanvas'>, press: MouseEv
   return at === null || at === map.getCanvas();
 }
 
+/** The marks of either map, and the ring around a lake in the report form, which is pressed as one. */
+const MARKS =
+  '[data-slot="map-marks"], [data-slot="instrument-marks"], [data-slot="instrument-ring"]';
+
 const isOnMark = (target: EventTarget | null) =>
-  target instanceof Element && target.closest('[data-slot="map-marks"]') !== null;
+  target instanceof Element && target.closest(MARKS) !== null;
+
+/**
+ * Whether a press was on one of the forms' marks (`InstrumentOverlay`). They take the pointer to be a
+ * mark's to the map (dragged from, tapped twice), but a press on one still answers *where*, there.
+ */
+export const onFormsMark = (press: MouseEvent): boolean =>
+  press.target instanceof Element &&
+  press.target.closest('[data-slot="instrument-marks"]') !== null;
 
 /** Whether this is on a key that's longer than the map, which slides along itself. */
 const longKeyAt = (target: EventTarget | null) => {
@@ -162,4 +174,29 @@ export function leaveControls(map: OverlaidMap, keysOn: () => boolean): void {
     },
     { capture: true },
   );
+}
+
+type StepMap = Pick<
+  maplibregl.Map,
+  'getZoom' | 'getMinZoom' | 'getMaxZoom' | 'zoomTo' | 'isMoving' | 'once'
+>;
+
+/** Where each map's zoom button is taking it, while it's on its way. */
+const headedFor = new WeakMap<object, number>();
+
+/**
+ * One press of a zoom button: a whole step from where the last press was going. MapLibre's own
+ * `zoomIn` steps from where the map has got to, so a second press right after the first took back
+ * most of it.
+ */
+export function stepZoom(map: StepMap, by: 1 | -1): void {
+  const from = headedFor.get(map) ?? map.getZoom();
+  const to = Math.min(map.getMaxZoom(), Math.max(map.getMinZoom(), from + by));
+  // Ends the last step's own move, and its `moveend` with it, before this one is under way.
+  map.zoomTo(to);
+  // With reduced motion it's there already.
+  if (!map.isMoving()) return;
+  headedFor.set(map, to);
+  // However it ends: there, or taken over by a wheel or a finger.
+  map.once('moveend', () => headedFor.delete(map));
 }

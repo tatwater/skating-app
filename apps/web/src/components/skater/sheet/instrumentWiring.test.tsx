@@ -105,7 +105,7 @@ describe('the instrument canvas hands its map out', () => {
 });
 
 describe('the instrument map, suspended', () => {
-  it('draws no canvas while a stacked sheet holds the slot, but keeps its overlay', () => {
+  it('draws no canvas while a stacked sheet holds the slot, nor what goes over one', () => {
     render(
       <InstrumentMap
         input={{ polygon: null, pins: [], hazards: [], photos: [] }}
@@ -115,7 +115,7 @@ describe('the instrument map, suspended', () => {
         <p>overlay</p>
       </InstrumentMap>,
     );
-    expect(screen.getByRole('region', { name: 'Mascoma Lake' })).toHaveTextContent('overlay');
+    expect(screen.getByRole('region', { name: 'Mascoma Lake' })).toBeEmptyDOMElement();
     expect(document.querySelector('[data-slot="instrument-canvas"]')).toBeNull();
   });
 });
