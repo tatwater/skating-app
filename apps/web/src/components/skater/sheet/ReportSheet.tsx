@@ -1096,7 +1096,8 @@ function ReportTab({
         </span>
         {full && end !== undefined && report.sheet.waterBodyId !== undefined ? (
           <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
-            {start !== undefined ? `${clock(start)}–` : ''}
+            {/* One after the end is no span, and is said under *When*. */}
+            {start !== undefined && end > start ? `${clock(start, end)}–` : ''}
             {clock(end)}
           </span>
         ) : null}
@@ -1381,6 +1382,9 @@ export function SheetFoot({
   );
 }
 
-function clock(ms: number): string {
-  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
+/** "9:30 AM", with its day in front when that isn't the day of `besideMs`. */
+function clock(ms: number, besideMs = ms): string {
+  const day = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+  const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(ms);
+  return day.format(ms) === day.format(besideMs) ? time : `${day.format(ms)} ${time}`;
 }

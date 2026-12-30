@@ -229,6 +229,7 @@ export * from './shoreBand';
 export * from './sightingHazards';
 export * from './signInName';
 export * from './skateInvite';
+export * from './skateWindow';
 export * from './skatingGroups';
 export * from './solar';
 export * from './spatialCells';

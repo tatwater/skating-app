@@ -57,6 +57,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
+import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import {
   heldOff,
   hiddenPutInPlacement,
@@ -522,6 +523,13 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
     const [end] = selectedValues(r.sheet, 'endTime');
     if (endNotYet(end, now)) {
       out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message: FUTURE_REPORT_MESSAGE });
+      continue;
+    }
+    // The times against each other: both are under *When*, so that is where it goes.
+    const trouble = skateWindowTrouble(input.skateStartTime, input.skateEndTime);
+    if (trouble !== null) {
+      const message = SKATE_WINDOW_WORDS[trouble];
+      out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message });
       continue;
     }
     const held = post.mode.kind === 'edit' ? post.mode.held : undefined;

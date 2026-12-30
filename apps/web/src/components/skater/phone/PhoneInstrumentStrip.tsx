@@ -117,10 +117,16 @@ export function whenLine(report: SheetReport, timeZone: string, now: number): st
   const clock = (ms: number) =>
     new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone }).format(ms);
   const bare = (ms: number) => clock(ms).replace(/\s?[AP]M$/, '');
-  const span =
-    start !== undefined && start < end
-      ? `${samePeriod(start, end, timeZone) ? bare(start) : clock(start)}–${clock(end)}`
-      : clock(end);
+  // A start on another day than the end's says which: *8:00–9:00 AM* is an hour, and nothing else.
+  const day = (ms: number) =>
+    new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone }).format(ms);
+  const from = (ms: number) =>
+    day(ms) !== day(end)
+      ? `${day(ms)} ${clock(ms)}`
+      : samePeriod(ms, end, timeZone)
+        ? bare(ms)
+        : clock(ms);
+  const span = start !== undefined && start < end ? `${from(start)}–${clock(end)}` : clock(end);
   return `${dayLabel(end, now)} · ${span}`;
 }
 

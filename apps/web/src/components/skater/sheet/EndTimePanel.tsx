@@ -8,10 +8,13 @@ import {
   instantForClockAtOrBefore,
   precisionForChoice,
   resolveSkateWindow,
+  SKATE_WINDOW_WORDS,
+  type SkateWindowTrouble,
   STALE_REPORT_MESSAGE,
   sectionSummary,
   selectedChips,
   selectedValues,
+  skateWindowTrouble,
   startTimeChips,
   startWithEnd,
   zonedInstantOnDayOf,
@@ -181,6 +184,8 @@ export function EndTimePanel({
   // Rounded up, 4:00 at 3:52: it posts as they gave it, and they're told.
   const ahead = endRoundedUp(chosen, clockNow);
   const refused = tooOld || notYet;
+  // The end was moved past the start, say, with the section folded since.
+  const trouble = skateWindowTrouble(startMs, chosenMs);
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
@@ -213,7 +218,15 @@ export function EndTimePanel({
       }
       gap={gaps.has('endTime')}
       unfinished={
-        sheet.collapsed.endTime && refused ? (tooOld ? 'Too long ago' : 'Not yet') : undefined
+        !sheet.collapsed.endTime
+          ? undefined
+          : refused
+            ? tooOld
+              ? 'Too long ago'
+              : 'Not yet'
+            : trouble !== null
+              ? 'Check the times'
+              : undefined
       }
     >
       <div className="grid grid-cols-[6rem_1fr] items-start gap-x-(--space-3) gap-y-(--space-2_5)">
@@ -354,7 +367,8 @@ function StartWindow({
   const start = sheet.scalars.skateStartTime;
   const [picking, setPicking] = useState<'none' | 'start' | 'duration'>('none');
   const [durationStr, setDurationStr] = useState('');
-  const [error, setError] = useState<{ of: 'start' | 'duration'; words: string } | null>(null);
+  /** Said of a length nobody could take, which comes to no start. */
+  const [unread, setUnread] = useState<string | null>(null);
   const errorId = useId();
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
@@ -365,22 +379,18 @@ function StartWindow({
   const resolve = (input: { start?: number; durationMinutes?: number }) => {
     if (end === undefined) return;
     const result = resolveSkateWindow({ end: end.ms, ...input });
-    if (result.ok) {
-      setError(null);
-      dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
-      return;
-    }
-    const of = input.start === undefined ? 'duration' : 'start';
-    setError({ of, words: result.error });
-    // `9` on the way to `9x` set a start: a length nobody could take leaves none.
-    if (of === 'duration') dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
+    // A start that can't stand beside the end is kept as they gave it, and said to be so for as long as
+    // the two are what they are (`trouble`). `9` on the way to `9x` set one: no length leaves none.
+    setUnread(result.ok || result.skateStartTime !== undefined ? null : result.error);
+    dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
   };
   const clear = () => {
     setPicking('none');
     setDurationStr('');
-    setError(null);
+    setUnread(null);
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
   };
+  const trouble = skateWindowTrouble(start, end?.ms);
   const minutes = start !== undefined && end ? Math.round((end.ms - start) / 60_000) : undefined;
   const duration =
     minutes !== undefined && minutes > 0
@@ -392,13 +402,11 @@ function StartWindow({
       ? dayName(start, timeZone)
       : null;
   // A start set since, by a chip or the ruler, is the answer: there's no length left to put right.
-  const shownError = error?.of === 'duration' && start !== undefined ? null : error;
+  const noLength = start === undefined ? unread : null;
   // What they typed, while it's the length there is: one that has changed since (the end moved) is said
   // as it stands, so the box and the chip beside it never differ.
   const durationText =
-    shownError?.of === 'duration' ||
-    start === undefined ||
-    Math.round(Number(durationStr)) === minutes
+    start === undefined || Math.round(Number(durationStr)) === minutes
       ? durationStr
       : duration === undefined
         ? ''
@@ -413,7 +421,18 @@ function StartWindow({
           <span className="text-assist text-fg2"> · from your track</span>
         </ValueLine>
         <RowLabel>How long</RowLabel>
-        <ValueLine>{duration ?? '—'}</ValueLine>
+        <div className="flex flex-col gap-(--space-2)">
+          <ValueLine>{duration ?? '—'}</ValueLine>
+          {trouble !== null ? (
+            // The track's times aren't theirs to change here, so the way out is not to say this one.
+            <>
+              <WindowTrouble id={errorId} trouble={trouble} />
+              <span className="flex">
+                <SheetChip compact label="Leave out the start" onClick={clear} />
+              </span>
+            </>
+          ) : null}
+        </div>
       </>
     );
   }
@@ -452,6 +471,9 @@ function StartWindow({
             className="max-w-36"
             aria-label="The minute you got on the ice"
             value={start !== undefined ? toTimeInput(start, timeZone) : ''}
+            {...(trouble === 'backward'
+              ? { 'aria-invalid': true, 'aria-describedby': errorId }
+              : {})}
             onChange={(e) => {
               const minute = timeInputToMinuteOfDay(e.target.value);
               if (!Number.isFinite(minute)) return;
@@ -462,6 +484,9 @@ function StartWindow({
           />
         ) : null}
         {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
+        <div role="status" className="empty:hidden">
+          {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}
+        </div>
       </div>
       <RowLabel>How long</RowLabel>
       <div className="flex flex-col gap-(--space-2)">
@@ -470,9 +495,12 @@ function StartWindow({
             compact
             label={duration ?? 'How long'}
             {...(duration !== undefined ? { tier: 'solid' as const } : {})}
-            onClick={() =>
-              picking === 'duration' || duration !== undefined ? clear() : setPicking('duration')
-            }
+            // Only the box opens and closes: the length is the start read another way, and pressing here
+            // took off one they had typed. *Reset*, or an emptied box, takes it off.
+            onClick={() => {
+              setUnread(null);
+              setPicking((p) => (p === 'duration' ? 'none' : 'duration'));
+            }}
           />
           {/* Both controls wait on the end time: a duration resolves *back* from it. */}
           {picking === 'duration' && end ? (
@@ -482,14 +510,14 @@ function StartWindow({
               placeholder="minutes, e.g. 90"
               aria-label="How long you were on the ice, in minutes"
               value={durationText}
-              {...(shownError?.of === 'duration'
+              {...(noLength !== null || trouble === 'too_long'
                 ? { 'aria-invalid': true, 'aria-describedby': errorId }
                 : {})}
               onChange={(e) => {
                 const text = e.target.value;
                 setDurationStr(text);
                 if (text.trim() === '') {
-                  setError(null);
+                  setUnread(null);
                   dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
                   return;
                 }
@@ -498,14 +526,27 @@ function StartWindow({
             />
           ) : null}
         </div>
-        {shownError !== null ? (
+        {trouble === 'too_long' ? (
+          <div role="status">
+            <WindowTrouble id={errorId} trouble={trouble} />
+          </div>
+        ) : noLength !== null ? (
           <p id={errorId} className="m-0 text-assist text-warn">
-            {shownError.words}
+            {noLength}
           </p>
         ) : picking !== 'none' && !end ? (
           <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>
         ) : null}
       </div>
     </>
+  );
+}
+
+/** What's wrong between the two times, in the words *Post* says it in. */
+function WindowTrouble({ id, trouble }: { id: string; trouble: SkateWindowTrouble }) {
+  return (
+    <p id={id} data-slot="window-trouble" className="m-0 text-assist leading-body text-warn">
+      {SKATE_WINDOW_WORDS[trouble]}
+    </p>
   );
 }

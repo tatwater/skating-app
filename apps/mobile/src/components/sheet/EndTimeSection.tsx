@@ -6,8 +6,10 @@ import {
   reportEndMs,
   reportsInTimeOrder,
   resolveSkateWindow,
+  SKATE_WINDOW_WORDS,
   sectionSummary,
   selectedValues,
+  skateWindowTrouble,
   startWithEnd,
   timelineModel,
 } from '@skating/core';
@@ -271,15 +273,16 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
   const resolve = (input: { start?: number; durationMinutes?: number }) => {
     if (end === undefined) return;
     const result = resolveSkateWindow({ end: end.ms, ...input });
-    if (result.ok) {
-      setError(null);
-      dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
-    } else setError(result.error);
+    // A start that can't stand beside the end is kept as they gave it, and said to be so while it is.
+    setError(result.ok || result.skateStartTime !== undefined ? null : result.error);
+    dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
   };
   const clear = () => {
     setMode('none');
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
   };
+  const trouble = skateWindowTrouble(start, end?.ms);
+  const says = trouble !== null ? SKATE_WINDOW_WORDS[trouble] : error;
   const minutes = start !== undefined && end ? Math.round((end.ms - start) / 60_000) : undefined;
   const duration =
     minutes !== undefined && minutes > 0
@@ -296,6 +299,15 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
             {'  '}from your track · {duration ?? ''} on the ice
           </Text>
         </Text>
+        {trouble !== null ? (
+          // The track's times aren't theirs to change here, so the way out is not to say this one.
+          <YStack gap="2" alignItems="flex-start">
+            <Text color="danger" fontSize={12}>
+              {says}
+            </Text>
+            <SheetChip compact label="Leave out the start" onPress={clear} />
+          </YStack>
+        ) : null}
       </>
     );
   }
@@ -319,7 +331,8 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
           compact
           label={duration ?? 'How long'}
           tier={duration !== undefined ? 'solid' : undefined}
-          onPress={() => (mode === 'duration' ? clear() : setMode('duration'))}
+          // Only the box opens and closes: pressing here took off a start they had set another way.
+          onPress={() => setMode((m) => (m === 'duration' ? 'none' : 'duration'))}
         />
       </XStack>
       {mode === 'start' ? (
@@ -357,6 +370,7 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
           onChangeText={(text) => {
             setDurationStr(text);
             if (text.trim() === '') {
+              setError(null);
               dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
               return;
             }
@@ -364,9 +378,9 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
           }}
         />
       ) : null}
-      {error ? (
+      {says ? (
         <Text color="danger" fontSize={12}>
-          {error}
+          {says}
         </Text>
       ) : mode !== 'none' && !end ? (
         <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>

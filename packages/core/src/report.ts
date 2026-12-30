@@ -36,6 +36,7 @@ import {
   snowIsEmpty,
   toLocatedChip,
 } from './reportFields';
+import { SKATE_TOO_LONG, SKATE_WINDOW_WORDS, skateWindowError } from './skateWindow';
 import {
   audienceFor,
   THIN_ICE_COMPANIES,
@@ -370,7 +371,7 @@ function errorSentence({ field, message }: ReportValidationError): string {
       : 'Say when you got off the ice.';
   }
   if (field === 'skateStartTime')
-    return 'The time you got on the ice has to be before the time you got off it.';
+    return SKATE_WINDOW_WORDS[message === SKATE_TOO_LONG ? 'too_long' : 'backward'];
   if (field === 'accident.who') return 'Say who went in.';
   if (field === 'accident.at')
     return 'The time someone went through should be within the day before you got off the ice.';
@@ -732,13 +733,14 @@ export function validateReportInput(
     errors.push({ field: 'skateEndTime', message: FUTURE_SKATE_TIME_MESSAGE });
   }
 
-  // Optional start (when they got on the ice). Must be a valid instant and not after the end —
-  // duration is `end − start`, so an inverted window is nonsensical (Phase 05).
+  // Optional start (when they got on the ice). Must be a valid instant, not after the end, and less
+  // than a day before it (`skateWindowTrouble`) — duration is `end − start` (Phase 05).
   if (input.skateStartTime !== undefined) {
     if (!Number.isFinite(input.skateStartTime) || input.skateStartTime <= 0) {
       errors.push({ field: 'skateStartTime', message: 'must be a valid time' });
-    } else if (Number.isFinite(input.skateEndTime) && input.skateStartTime > input.skateEndTime) {
-      errors.push({ field: 'skateStartTime', message: 'must be before the end time' });
+    } else if (Number.isFinite(input.skateEndTime)) {
+      const error = skateWindowError(input.skateStartTime, input.skateEndTime);
+      if (error !== null) errors.push(error);
     }
   }
 

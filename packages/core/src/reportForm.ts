@@ -35,6 +35,7 @@ import {
   surfaceTagKeys,
   toLocatedChip,
 } from './reportFields';
+import { SKATE_WINDOW_WORDS, skateWindowTrouble } from './skateWindow';
 import type {
   IceType,
   ObservedFrom,
@@ -496,14 +497,15 @@ export interface SkateWindowInput {
 /** The resolved window — only the two timestamps are ever persisted (duration is derived). */
 export type SkateWindowResult =
   | { ok: true; skateEndTime: number; skateStartTime?: number }
-  | { ok: false; error: string };
+  /** `skateStartTime`: the start it comes to all the same, so what they gave is kept while it's said. */
+  | { ok: false; error: string; skateStartTime?: number };
 
 /**
  * Resolve the optional start/duration entry into the two stored timestamps (Phase 05). This is the
  * **input-boundary** helper: a duration back-computes `start = end − duration` here so the rest of
  * the system only ever sees `{ skateStartTime?, skateEndTime }` — duration is never a stored field.
- * Validates that the end is a real instant and that any resolved start falls at/​before it (an
- * inverted window is nonsensical). An explicit `start` takes precedence over `durationMinutes` if
+ * Validates that the end is a real instant and that any resolved start falls before it, by less than a
+ * day (`skateWindowTrouble`). An explicit `start` takes precedence over `durationMinutes` if
  * both are somehow supplied. With neither, the window is just the end (no start).
  */
 export function resolveSkateWindow(input: SkateWindowInput): SkateWindowResult {
@@ -522,14 +524,14 @@ export function resolveSkateWindow(input: SkateWindowInput): SkateWindowResult {
       return { ok: false, error: 'Enter a duration greater than zero.' };
     }
     skateStartTime = end - durationMinutes * 60_000;
-    if (skateStartTime <= 0) return { ok: false, error: 'That duration is longer than possible.' };
+    if (skateStartTime <= 0) return { ok: false, error: SKATE_WINDOW_WORDS.too_long };
   }
 
-  // Strictly before: a zero-minute skate is no skate (the timeline's carets keep the same minute
-  // apart). The server's `validateReportInput` still accepts an equal pair, so no stored Report
-  // becomes uneditable over it.
-  if (skateStartTime !== undefined && skateStartTime >= end) {
-    return { ok: false, error: 'The start must be before the end.' };
+  // Strictly before, and less than a day: a zero-minute skate is no skate (the timeline's carets keep
+  // the same minute apart).
+  const trouble = skateWindowTrouble(skateStartTime, end);
+  if (trouble !== null && skateStartTime !== undefined) {
+    return { ok: false, error: SKATE_WINDOW_WORDS[trouble], skateStartTime };
   }
   return skateStartTime !== undefined
     ? { ok: true, skateEndTime: end, skateStartTime }
