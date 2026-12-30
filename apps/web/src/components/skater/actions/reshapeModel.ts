@@ -1,11 +1,12 @@
 import {
+  type CrossingMark,
   crossedName,
-  crossingOnto,
+  crossingAfter,
   type HazardShape,
   type HazardType,
-  type LatLng,
   sameDrawing,
 } from '@skating/core';
+import type { MultiPolygon, Polygon } from 'geojson';
 
 /**
  * Moving or redrawing a hazard that's already up, in words: what goes with it, why Save is asleep, and
@@ -25,42 +26,57 @@ export const REDRAW_ONLY =
 
 export const NOTHING_CHANGED = 'Nothing has changed yet';
 
-/** What becomes of the crossings its author marked on it: how many go along, and how many come off. */
+/** What becomes of the crossings its author marked on it: how many go along, and how many come off, by why. */
 export interface CrossingsAfter {
   along: number;
-  off: number;
+  far: number;
+  ashore: number;
 }
 
-/** What saving this drawing would do to them, by the rule the server goes by. */
+export const NO_CROSSINGS: CrossingsAfter = { along: 0, far: 0, ashore: 0 };
+
+/** What saving this drawing would do to them: the save's own rule (core's `crossingAfter`). */
 export function crossingsAfter(
   type: HazardType,
-  crossings: readonly LatLng[],
+  crossings: readonly CrossingMark[],
   shape: HazardShape | null,
+  polygon: Polygon | MultiPolygon | null,
 ): CrossingsAfter {
-  if (shape === null || crossedName(type) === null) return { along: 0, off: 0 };
-  const along = crossings.filter((mark) => crossingOnto(mark, { type, shape }) !== null).length;
-  return { along, off: crossings.length - along };
+  if (shape === null || crossedName(type) === null) return NO_CROSSINGS;
+  const after = { ...NO_CROSSINGS };
+  for (const mark of crossings) {
+    const goes = crossingAfter(mark, { type, shape }, polygon);
+    after[goes.how === 'off' ? goes.why : 'along']++;
+  }
+  return after;
 }
 
-/** Said before it's saved, one line for those that go along and one for those that come off. */
-export function crossingLines({ along, off }: CrossingsAfter): { along?: string; off?: string } {
-  const all = along + off;
+/** Said before it's saved: a line for those that go along, and one for each way the rest come off. */
+export function crossingLines({ along, far, ashore }: CrossingsAfter): {
+  along?: string;
+  far?: string;
+  ashore?: string;
+} {
+  const all = along + far + ashore;
+  const those = (n: number) =>
+    n === 1
+      ? `${all === 1 ? 'The crossing' : 'One crossing'} you marked on it`
+      : `${n === all ? 'The' : `${n} of the`} crossings you marked on it`;
   return {
     ...(along === 0
       ? {}
       : {
-          along:
-            along === 1
-              ? `${all === 1 ? 'The crossing' : 'One crossing'} you marked on it goes along, to the nearest place on it.`
-              : `${off === 0 ? 'The' : `${along} of the`} crossings you marked on it go along, each to the nearest place on it.`,
+          along: `${those(along)} ${along === 1 ? 'goes along, to' : 'go along, each to'} the nearest place on it.`,
         }),
-    ...(off === 0
+    ...(far === 0
       ? {}
       : {
-          off:
-            off === 1
-              ? `${all === 1 ? 'The crossing' : 'One crossing'} you marked on it is too far from it now, and comes off the map when you save.`
-              : `${along === 0 ? 'The' : `${off} of the`} crossings you marked on it are too far from it now, and come off the map when you save.`,
+          far: `${those(far)} ${far === 1 ? 'is too far from it now, and comes' : 'are too far from it now, and come'} off the map when you save.`,
+        }),
+    ...(ashore === 0
+      ? {}
+      : {
+          ashore: `${those(ashore)} would end up on land, and ${ashore === 1 ? 'comes' : 'come'} off the map when you save.`,
         }),
   };
 }

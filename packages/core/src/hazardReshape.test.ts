@@ -7,6 +7,7 @@ import type { HazardShape } from './hazardGeometry';
 import {
   CROSSING_REACH_M,
   CROSSING_RIDGE_GONE_WORDS,
+  crossingAfter,
   crossingOnto,
   RESHAPE_CLOSED,
   RESHAPE_CLOSED_WORDS,
@@ -17,6 +18,7 @@ import {
   reshapeUntil,
   sameDrawing,
 } from './hazardReshape';
+import { hazardOnWater } from './pinPlacement';
 
 const POSTED = Date.UTC(2027, 0, 16, 17);
 const OPEN: ReshapeFacts = {
@@ -130,6 +132,49 @@ describe('a crossing whose ridge was redrawn', () => {
         if (on === null) return;
         expect(haversineMeters(mark, on)).toBeLessThanOrEqual(CROSSING_REACH_M);
         expect(onCrossable(on, [{ id: 'r', ...drawn }], 0.5)).not.toBeNull();
+      }),
+    );
+  });
+});
+
+describe('what a crossing does when its ridge is redrawn', () => {
+  const type = 'pressure_ridge' as const;
+  const mark = { ...at(200, 0), radiusMeters: 8 };
+  /** Open water 1 km around, south of a shore this many meters up. */
+  const waterBelow = (north: number) => ({
+    type: 'Polygon' as const,
+    coordinates: [
+      [pos(-1000, -1000), pos(1000, -1000), pos(1000, north), pos(-1000, north), pos(-1000, -1000)],
+    ],
+  });
+
+  it('stays, goes along, or comes off with the reason why', () => {
+    const goes = (north: number, shore: number) =>
+      crossingAfter(mark, { type, shape: line([0, north], [400, north]) }, waterBelow(shore));
+    expect(goes(0, 500)).toEqual({ how: 'stays' });
+    expect(goes(60, 500)).toMatchObject({ how: 'along', shape: { radiusMeters: 8 } });
+    expect(goes(150, 500)).toEqual({ how: 'off', why: 'far' });
+    expect(goes(60, 40)).toEqual({ how: 'off', why: 'ashore' });
+    // A few steps up the bank it's still the water's: its middle comes to the shore, as any mark's does.
+    const held = goes(60, 55);
+    if (held.how !== 'along') throw new Error(held.how);
+    const [lng, lat] = held.shape.geometry.coordinates as [number, number];
+    expect(haversineMeters({ lat, lng }, at(200, 55))).toBeLessThan(1);
+  });
+
+  it('is never said to be on land before the lake’s outline is here', () => {
+    const shape = line([0, 60], [400, 60]);
+    expect(crossingAfter(mark, { type, shape }, null).how).toBe('along');
+  });
+
+  it('never ends up off its lake, or further than reach', () => {
+    const meters = fc.double({ min: -200, max: 200, noNaN: true });
+    fc.assert(
+      fc.property(meters, meters, meters, (a, b, shore) => {
+        const outline = waterBelow(shore);
+        const goes = crossingAfter(mark, { type, shape: line([0, a], [400, b]) }, outline);
+        if (goes.how !== 'along') return;
+        expect(hazardOnWater(goes.shape, outline)).not.toBeNull();
       }),
     );
   });

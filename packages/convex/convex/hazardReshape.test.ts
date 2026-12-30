@@ -3,6 +3,7 @@ import {
   CROSSING_RIDGE_GONE_WORDS,
   CROSSINGS_CHANGED_WORDS,
   CROSSINGS_FOLLOWED,
+  crossingAfter,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_VERDICTS,
   LIMITS,
@@ -902,7 +903,9 @@ describe('a crossing is its ridge’s', () => {
       const w = await crossed();
       expect(await w.offer(w.ridge)).toMatchObject({
         open: true,
-        crossings: [{ lat: expect.closeTo(0.5, 6), lng: expect.closeTo(0.5 + 200 * M, 6) }],
+        crossings: [
+          { lat: expect.closeTo(0.5, 6), lng: expect.closeTo(0.5 + 200 * M, 6), radiusMeters: 8 },
+        ],
       });
       const before = await w.row(w.crossing);
       vi.setSystemTime(NOW + HOUR);
@@ -927,7 +930,7 @@ describe('a crossing is its ridge’s', () => {
       const told = async () => {
         const offer = await w.offer(w.ridge);
         if (offer?.open !== true) throw new Error('closed');
-        return offer.crossings;
+        return offer.crossings.map(({ lat, lng }) => ({ lat, lng }));
       };
       const opened = await told();
       const second = await w.draw(w.author, {
@@ -957,7 +960,8 @@ describe('a crossing is its ridge’s', () => {
       await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.crossing });
       expect(
         await w.reshape(w.ridge, line(300), {
-          crossings: offer?.open === true ? offer.crossings : [],
+          crossings:
+            offer?.open === true ? offer.crossings.map(({ lat, lng }) => ({ lat, lng })) : [],
         }),
       ).toEqual({ changed: true, crossings: { moved: 0, removed: 0 } });
     });
@@ -1000,6 +1004,47 @@ describe('a crossing is its ridge’s', () => {
         crossings: { moved: 0, removed: 0 },
       });
       expect(await w.row(crossing)).toEqual(before);
+    });
+
+    test('takes it off where the new line crosses a point of land and it would be on it, as the form says', async () => {
+      const w = await crossed();
+      // Land 160 m across comes down from the north to 20 m above the first line, right over the crossing.
+      const [west, east, tip] = [0.5 + 120 * M, 0.5 + 280 * M, 0.5 + 20 * M];
+      const polygon = {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [east, 1],
+            [east, tip],
+            [west, tip],
+            [west, 1],
+            [0, 1],
+            [0, 0],
+          ],
+        ],
+      };
+      await w.t.run((ctx) => ctx.db.patch(w.lake, { polygon }));
+      const beside = await w.draw(w.author, {
+        ...crossingArgs(w.ridge),
+        geometry: { type: 'Point' as const, coordinates: [0.5 + 50 * M, 0.5] },
+      });
+      const offer = await w.offer(w.ridge);
+      if (offer?.open !== true) throw new Error('closed');
+      const says = offer.crossings.map((mark) =>
+        crossingAfter(mark, { type: 'pressure_ridge', shape: line(80) }, polygon),
+      );
+      expect(says.map((goes) => (goes.how === 'off' ? goes.why : goes.how)).sort()).toEqual([
+        'along',
+        'ashore',
+      ]);
+      expect(await w.reshape(w.ridge, line(80))).toMatchObject({
+        crossings: { moved: 1, removed: 1 },
+      });
+      expect((await w.row(w.crossing)).authorDeletedAt).toBeDefined();
+      expect(await where(w, beside)).toEqual([50, 80]);
     });
 
     test('takes it off the map when the line goes too far to be what they crossed', async () => {

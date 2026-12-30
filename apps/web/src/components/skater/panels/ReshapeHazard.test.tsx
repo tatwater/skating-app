@@ -215,7 +215,7 @@ describe('the sheet it opens', () => {
     const sheet = await edit();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Wider' }));
     expect(within(sheet).queryByText(/The crossing you marked on it/)).toBeNull();
-    offer(open({ crossings: [mark] }));
+    offer(open({ crossings: [{ ...mark, radiusMeters: 8 }] }));
     rerender(page());
     expect(within(sheet).getByText(/The crossing you marked on it goes along/)).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));

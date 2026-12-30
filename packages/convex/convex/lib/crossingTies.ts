@@ -15,8 +15,10 @@
 import {
   CROSSING_RIDGE_GONE_WORDS,
   CROSSINGS_FOLLOWED,
+  type CrossingMark,
   crossedName,
   crossingOnto,
+  HAZARD_DEFAULT_RADIUS_M,
   type HazardShape,
   hazardBbox,
   hoursToMs,
@@ -41,6 +43,19 @@ export async function ridgeGone(ctx: QueryCtx, hazard: Crossing): Promise<boolea
 export function markOf(shape: HazardShape): LatLng {
   const { minLat, maxLat, minLng, maxLng } = hazardBbox(shape);
   return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+}
+
+/** Where a crossing stands and how big it is: one drawn as anything but a spot goes by its kind's size. */
+export function crossingMarkOf(
+  crossing: Pick<
+    Doc<'hazards'>,
+    'type' | 'geometryKind' | 'geometry' | 'radiusMeters' | 'bufferMeters'
+  >,
+): CrossingMark {
+  return {
+    ...markOf(drawnShapeOf(crossing)),
+    radiusMeters: crossing.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[crossing.type],
+  };
 }
 
 /** A ridge as a crossing is measured against it: the line its author drew. */

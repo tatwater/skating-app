@@ -1,11 +1,13 @@
-import type { HazardShape, LatLng } from '@skating/core';
+import type { CrossingMark, HazardShape } from '@skating/core';
 import * as fc from 'fast-check';
+import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 
 import {
   crossingLines,
   crossingsAfter,
   isUnchanged,
+  NO_CROSSINGS,
   NOTHING_CHANGED,
   REDRAW_ONLY,
   RESHAPE_KEEPS,
@@ -24,18 +26,56 @@ const LINE: HazardShape = {
   },
   bufferMeters: 10,
 };
-const ON: LatLng = { lat: 43.63, lng: -72.15 };
-const FAR: LatLng = { lat: 43.64, lng: -72.15 };
+const ON: CrossingMark = { lat: 43.63, lng: -72.15, radiusMeters: 8 };
+const FAR: CrossingMark = { lat: 43.64, lng: -72.15, radiusMeters: 8 };
+/** A lake with a point of land coming down into it from the north, 160 m across, past the line. */
+const POINTED: Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [-72.16, 43.62],
+      [-72.14, 43.62],
+      [-72.14, 43.64],
+      [-72.149, 43.64],
+      [-72.149, 43.6295],
+      [-72.151, 43.6295],
+      [-72.151, 43.64],
+      [-72.16, 43.64],
+      [-72.16, 43.62],
+    ],
+  ],
+};
 
 describe('the crossings marked on a ridge that’s being moved', () => {
   it('go along while they’re near enough to be on it, and come off when they aren’t', () => {
-    expect(crossingsAfter('pressure_ridge', [ON, FAR], LINE)).toEqual({ along: 1, off: 1 });
-    expect(crossingsAfter('pressure_ridge', [], LINE)).toEqual({ along: 0, off: 0 });
+    expect(crossingsAfter('pressure_ridge', [ON, FAR], LINE, null)).toEqual({
+      along: 1,
+      far: 1,
+      ashore: 0,
+    });
+    expect(crossingsAfter('pressure_ridge', [], LINE, POINTED)).toEqual(NO_CROSSINGS);
+  });
+
+  it('come off where the ridge was redrawn across a point of land and they’d be on it', () => {
+    // Marked off the tip of the point, 80 m from the new line, whose nearest place is up on it.
+    const tip = { ...ON, lat: 43.6293 };
+    const beside = { ...tip, lng: -72.153 };
+    expect(crossingsAfter('pressure_ridge', [tip, beside], LINE, POINTED)).toEqual({
+      along: 1,
+      far: 0,
+      ashore: 1,
+    });
+    // Until the lake's outline is here, nobody can say.
+    expect(crossingsAfter('pressure_ridge', [tip, beside], LINE, null)).toEqual({
+      along: 2,
+      far: 0,
+      ashore: 0,
+    });
   });
 
   it('are nothing to say with nothing drawn, or on what nobody crosses', () => {
-    expect(crossingsAfter('pressure_ridge', [ON], null)).toEqual({ along: 0, off: 0 });
-    expect(crossingsAfter('open_water', [ON], LINE)).toEqual({ along: 0, off: 0 });
+    expect(crossingsAfter('pressure_ridge', [ON], null, null)).toEqual(NO_CROSSINGS);
+    expect(crossingsAfter('open_water', [ON], LINE, null)).toEqual(NO_CROSSINGS);
   });
 
   it('every one is accounted for: it goes along or it comes off, and what comes off is always said', () => {
@@ -45,14 +85,16 @@ describe('the crossings marked on a ridge that’s being moved', () => {
           fc.record({
             lat: fc.double({ min: 43.62, max: 43.64, noNaN: true }),
             lng: fc.double({ min: -72.16, max: -72.14, noNaN: true }),
+            radiusMeters: fc.constant(8),
           }),
           { maxLength: 8 },
         ),
         (marks) => {
-          const after = crossingsAfter('pressure_ridge', marks, LINE);
-          expect(after.along + after.off).toBe(marks.length);
+          const after = crossingsAfter('pressure_ridge', marks, LINE, POINTED);
+          expect(after.along + after.far + after.ashore).toBe(marks.length);
           const said = crossingLines(after);
-          expect(said.off !== undefined).toBe(after.off > 0);
+          expect(said.far !== undefined).toBe(after.far > 0);
+          expect(said.ashore !== undefined).toBe(after.ashore > 0);
           expect(said.along !== undefined).toBe(after.along > 0);
         },
       ),
@@ -60,26 +102,38 @@ describe('the crossings marked on a ridge that’s being moved', () => {
   });
 
   it('are said one way for one and another for more', () => {
-    expect(crossingLines({ along: 0, off: 0 })).toEqual({});
-    expect(crossingLines({ along: 1, off: 0 })).toEqual({
+    expect(crossingLines(NO_CROSSINGS)).toEqual({});
+    expect(crossingLines({ along: 1, far: 0, ashore: 0 })).toEqual({
       along: 'The crossing you marked on it goes along, to the nearest place on it.',
     });
-    expect(crossingLines({ along: 2, off: 0 })).toEqual({
+    expect(crossingLines({ along: 2, far: 0, ashore: 0 })).toEqual({
       along: 'The crossings you marked on it go along, each to the nearest place on it.',
     });
-    expect(crossingLines({ along: 0, off: 1 })).toEqual({
-      off: 'The crossing you marked on it is too far from it now, and comes off the map when you save.',
+    expect(crossingLines({ along: 0, far: 1, ashore: 0 })).toEqual({
+      far: 'The crossing you marked on it is too far from it now, and comes off the map when you save.',
     });
-    expect(crossingLines({ along: 0, off: 2 })).toEqual({
-      off: 'The crossings you marked on it are too far from it now, and come off the map when you save.',
+    expect(crossingLines({ along: 0, far: 2, ashore: 0 })).toEqual({
+      far: 'The crossings you marked on it are too far from it now, and come off the map when you save.',
     });
-    expect(crossingLines({ along: 1, off: 1 })).toEqual({
+    expect(crossingLines({ along: 1, far: 1, ashore: 0 })).toEqual({
       along: 'One crossing you marked on it goes along, to the nearest place on it.',
-      off: 'One crossing you marked on it is too far from it now, and comes off the map when you save.',
+      far: 'One crossing you marked on it is too far from it now, and comes off the map when you save.',
     });
-    expect(crossingLines({ along: 2, off: 3 })).toEqual({
+    expect(crossingLines({ along: 2, far: 3, ashore: 0 })).toEqual({
       along: '2 of the crossings you marked on it go along, each to the nearest place on it.',
-      off: '3 of the crossings you marked on it are too far from it now, and come off the map when you save.',
+      far: '3 of the crossings you marked on it are too far from it now, and come off the map when you save.',
+    });
+  });
+
+  it('say it’s the land, where it is', () => {
+    expect(crossingLines({ along: 0, far: 0, ashore: 1 })).toEqual({
+      ashore:
+        'The crossing you marked on it would end up on land, and comes off the map when you save.',
+    });
+    expect(crossingLines({ along: 1, far: 1, ashore: 2 })).toMatchObject({
+      far: 'One crossing you marked on it is too far from it now, and comes off the map when you save.',
+      ashore:
+        '2 of the crossings you marked on it would end up on land, and come off the map when you save.',
     });
   });
 
@@ -108,7 +162,7 @@ it('nothing said here speaks of the ice, or of a hazard that’s new (D3)', () =
     REDRAW_ONLY,
     NOTHING_CHANGED,
     savedWords({ moved: 3, removed: 3 }),
-    ...Object.values(crossingLines({ along: 3, off: 3 })),
+    ...Object.values(crossingLines({ along: 3, far: 3, ashore: 3 })),
   ];
   expect(
     all.filter((words) => /\b(safe|clear|solid|skate|good to go|fresh|today|ice)\b/i.test(words)),

@@ -29,7 +29,7 @@ import { ImageryView } from './ImageryPane';
 import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
 import { ReshapeFlowView } from './ReshapeFlowView';
-import { type CrossingsAfter, NOTHING_CHANGED } from './reshapeModel';
+import { type CrossingsAfter, NO_CROSSINGS, NOTHING_CHANGED } from './reshapeModel';
 import { useDrawing } from './useDrawing';
 import { WhenSeen } from './WhenSeen';
 
@@ -419,7 +419,7 @@ function ReshapeStory({
   container,
   changed = true,
   redrawOnly = false,
-  crossings = { along: 0, off: 0 },
+  crossings = NO_CROSSINGS,
 }: {
   initial: HazardDraft;
   container: HTMLElement | null;
@@ -482,14 +482,14 @@ export const HazardMoveOrRedraw: Story = {
   },
 };
 
-/** The crossings its author marked on it, said before it's saved: one goes along, one is left too far. */
+/** The crossings its author marked on it, said before it's saved: one goes along, one is left too far, one is on land. */
 export const HazardMoveWithCrossings: Story = {
   render: () =>
     pair((_mode, c) => (
       <ReshapeStory
         initial={stopPlacing(DRAFTS.line as HazardDraft)}
         container={c}
-        crossings={{ along: 1, off: 1 }}
+        crossings={{ along: 1, far: 1, ashore: 1 }}
       />
     )),
 };

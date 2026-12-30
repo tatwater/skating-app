@@ -95,7 +95,8 @@ export function ReshapeFlowView({
       )}
       <div aria-live="polite" className="flex flex-col gap-(--space-2) empty:hidden">
         {said.along !== undefined && <Note>{said.along}</Note>}
-        {said.off !== undefined && <Note tone="warn">{said.off}</Note>}
+        {said.far !== undefined && <Note tone="warn">{said.far}</Note>}
+        {said.ashore !== undefined && <Note tone="warn">{said.ashore}</Note>}
       </div>
       <div
         data-slot="hazard-flow-foot"

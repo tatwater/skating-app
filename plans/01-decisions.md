@@ -15650,7 +15650,8 @@ both. How is the builder's.
 
 **Decided 2026-12-30 (builder).** When its author moves a ridge, the crossings they marked on it go to the nearest
 place on the new line. One the line has left more than 100 m behind comes off the map: it was crossed somewhere this
-ridge isn't. The form says which before *Save*. What closes a crossing (D543) closes its ridge too, since moving the
+ridge isn't. So does one whose nearest place is up on land. The form says which before *Save*, by the one rule the save
+goes by (`crossingAfter`). What closes a crossing (D543) closes its ridge too, since moving the
 ridge would carry that answer somewhere it was never given.
 
 **Related:** D3, D543, D546, [`phase-B03`](./phases/B03-skater-web.md) §8.18.

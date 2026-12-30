@@ -22,19 +22,17 @@
  */
 
 import {
-  CROSSING_REACH_M,
   CROSSINGS_CHANGED_WORDS,
+  type CrossingMark,
   clusterDuplicates,
   crossedName,
-  crossingOnto,
+  crossingAfter,
   describeSighting,
   type HazardShape,
   haversineMeters,
   isMinor,
   isPassageExpired,
   isPassageMarker,
-  type LatLng,
-  pointRadiusShape,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
@@ -48,6 +46,7 @@ import {
   sameDrawing,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
+import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
 import { bayUnder, clusterRowOf, clusterScopeFor, placeDrawing, toShape } from './hazards';
@@ -56,12 +55,12 @@ import { assertCanPostHazards, currentContributor, requireContributor } from './
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
 import {
+  crossingMarkOf,
   drawnShapeOf,
   markOf,
   othersCross,
   ownCrossings,
   ridgeGone,
-  ridgeOf,
   tieFor,
 } from './lib/crossingTies';
 import { resolveHazardSurvivor } from './lib/hazardMerge';
@@ -181,8 +180,8 @@ export type ReshapeOffer =
       /** The drawing as it stands, and the stamp a save of a new one is checked against. */
       drawing: HazardShape;
       basedOn: number | null;
-      /** Where its author marked a crossing on it, which goes with it. */
-      crossings: LatLng[];
+      /** The crossings its author marked on it, which go with it. */
+      crossings: CrossingMark[];
       /** What it crosses, for a crossing. */
       crossesHazardId?: Id<'hazards'>;
     };
@@ -211,9 +210,7 @@ export const offer = query({
       until: reshapeUntil(hazard.createdAt),
       drawing: drawnShapeOf(hazard),
       basedOn: hazard.reshapedAt ?? null,
-      crossings: facts.crossings
-        .filter((crossing) => isShown(crossing, now))
-        .map((crossing) => markOf(drawnShapeOf(crossing))),
+      crossings: facts.crossings.filter((crossing) => isShown(crossing, now)).map(crossingMarkOf),
       ...(ridge != null ? { crossesHazardId: ridge._id } : {}),
     };
   },
@@ -280,14 +277,15 @@ export interface CrossingsFollowed {
 
 /**
  * The author's own crossings, after their ridge has moved: each goes to the nearest place on the new line,
- * or comes off the map where the line went too far off to be what they crossed ({@link CROSSING_REACH_M}).
+ * or comes off the map where the line went too far off to be what they crossed, or that place is on land
+ * (core's `crossingAfter`, which the form reads too).
  * It's never put anywhere they didn't say, and never left behind on ice with no ridge drawn there. One
  * past its time goes too, since somebody crossing there would bring it back, and isn't counted: nobody
  * has it in front of them.
  */
 async function followRidge(
   ctx: MutationCtx,
-  ridge: Pick<Doc<'hazards'>, '_id' | 'type' | 'geometryKind'>,
+  ridge: Pick<Doc<'hazards'>, '_id' | 'type'>,
   line: HazardShape,
   crossings: readonly Doc<'hazards'>[],
   body: Doc<'waterBodies'>,
@@ -295,33 +293,22 @@ async function followRidge(
 ): Promise<CrossingsFollowed> {
   const followed = { moved: 0, removed: 0 };
   for (const crossing of crossings) {
-    const was = drawnShapeOf(crossing);
-    const mark = markOf(was);
-    const at = crossingOnto(mark, ridgeOf(ridge, line));
-    // Still on it: only the ridge's width changed, or a far end of it.
-    if (at !== null && haversineMeters(mark, at) < SAME_PLACE_M) continue;
-    const placed = at === null ? null : placedOrNull(standingAt(was, crossing.type, at), body);
+    const goes = crossingAfter(
+      crossingMarkOf(crossing),
+      { type: ridge.type, shape: line },
+      body.polygon as Polygon | MultiPolygon,
+    );
+    if (goes.how === 'stays') continue;
     const one = isShown(crossing, now) ? 1 : 0;
-    if (placed === null) {
+    if (goes.how === 'off') {
       await withdrawHazard(ctx, crossing, now);
       followed.removed += one;
     } else {
-      await redraw(ctx, crossing, placed, ridge._id, now);
+      await redraw(ctx, crossing, placeDrawing(goes.shape, body), ridge._id, now);
       followed.moved += one;
     }
   }
   return followed;
-}
-
-/** A crossing as big as it was, standing here. One drawn as anything but a spot becomes one. */
-function standingAt(was: HazardShape, type: Doc<'hazards'>['type'], at: LatLng): HazardShape {
-  const { radiusMeters } = toShape({
-    type,
-    geometryKind: 'point_radius',
-    geometry: was.geometry,
-    ...(was.radiusMeters !== undefined ? { radiusMeters: was.radiusMeters } : {}),
-  });
-  return pointRadiusShape(at, radiusMeters as number);
 }
 
 function placedOrNull(shape: HazardShape, body: Doc<'waterBodies'>) {

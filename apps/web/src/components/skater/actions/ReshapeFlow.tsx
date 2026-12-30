@@ -23,7 +23,13 @@ import {
   stopPlacing,
 } from './hazardFlowModel';
 import { ReshapeFlowView } from './ReshapeFlowView';
-import { crossingsAfter, isUnchanged, NOTHING_CHANGED, savedWords } from './reshapeModel';
+import {
+  crossingsAfter,
+  isUnchanged,
+  NO_CROSSINGS,
+  NOTHING_CHANGED,
+  savedWords,
+} from './reshapeModel';
 import type { HazardInstrument } from './useHazardMap';
 import { usePlacing } from './usePlacing';
 
@@ -125,7 +131,7 @@ export function ReshapeFlow({
         ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
         ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
         basedOn: offer.basedOn,
-        crossings: offer.crossings,
+        crossings: offer.crossings.map(({ lat, lng }) => ({ lat, lng })),
         ...(placing.crossesHazardId !== null
           ? { crossesHazardId: placing.crossesHazardId as Id<'hazards'> }
           : {}),
@@ -149,7 +155,7 @@ export function ReshapeFlow({
         bay={placing.bay}
         crossed={placing.crossed}
         redrawOnly={!loaded}
-        crossings={touched ? crossingsAfter(type, offer.crossings, shape) : { along: 0, off: 0 }}
+        crossings={touched ? crossingsAfter(type, offer.crossings, shape, polygon) : NO_CROSSINGS}
         blocker={postBlocker(draft, placing.offLake) ?? (unchanged ? NOTHING_CHANGED : null)}
         saving={saving}
         {...(container !== undefined ? { container } : {})}

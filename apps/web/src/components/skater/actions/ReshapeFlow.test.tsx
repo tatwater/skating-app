@@ -235,7 +235,9 @@ describe('opened on a hazard that’s up', () => {
 describe('the crossings its author marked on it', () => {
   it('are said to go along, or to come off, before it’s saved', async () => {
     reshape(vi.fn().mockResolvedValue({ changed: true, crossings: { moved: 1, removed: 0 } }));
-    const { move } = mount({ offer: offerOf({ crossings: [{ lat: 43.63, lng: -72.144 }] }) });
+    const { move } = mount({
+      offer: offerOf({ crossings: [{ lat: 43.63, lng: -72.144, radiusMeters: 8 }] }),
+    });
     expect(screen.queryByText(/crossing you marked on it/)).toBeNull();
     move(1, 43.6302, -72.15);
     expect(screen.getByText(/The crossing you marked on it goes along/)).toBeInTheDocument();
