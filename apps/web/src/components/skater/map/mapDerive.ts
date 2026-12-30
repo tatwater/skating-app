@@ -17,6 +17,7 @@ import {
   type RecentCount,
 } from '@/lib/lakeLabelLayout';
 import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
+import type { HazardStory } from '../panels/panelTime';
 
 export interface LatLngLike {
   lat: number;
@@ -213,19 +214,11 @@ export interface HazardMarkModel {
   /** The lake it's on, the kind of shape it was drawn as and when it was seen: what tells two apart. */
   bodyId?: string;
   geometryKind?: string;
-  seen?: SeenDates;
-}
-
-/** A hazard's days, as its page says them (`hazardSeenParts`). */
-export interface SeenDates {
-  firstReportedAt: number;
-  createdAt: number;
-  lastConfirmedAt: number;
-  clusterLastConfirmedAt?: number;
+  seen?: HazardStory;
 }
 
 /** What a mark takes from its hazard's row that the drawn shape doesn't carry. */
-export interface HazardMarkRow extends SeenDates {
+export interface HazardMarkRow extends HazardStory {
   _id: string;
   waterBodyId: string;
   geometryKind: string;

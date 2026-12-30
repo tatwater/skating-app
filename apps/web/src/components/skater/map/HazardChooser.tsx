@@ -8,7 +8,7 @@ import {
   PopoverHeader,
   PopoverTitle,
 } from '@/components/kit/popover';
-import { hazardSeenParts } from '../panels/panelTime';
+import { hazardSentence } from '../panels/panelTime';
 import type { HazardMarkModel } from './mapDerive';
 import { isSecondPress } from './openedPress';
 
@@ -25,17 +25,11 @@ export const hazardName = (type: string): string =>
 /** "3 hazards here": what one mark for several says, and the head of the list it opens. */
 export const hazardsHere = (count: number): string => `${count} hazards here`;
 
-/**
- * What tells one from another: how it was drawn and when it was seen, in its page's own words. Never how
- * sure it is, but that nobody has confirmed it (D3).
- */
+/** What tells one from another: how it was drawn, and when it was seen, in its page's own sentence. */
 export function hazardChoiceLine(hazard: HazardMarkModel, now: number): string {
-  const seen = hazard.seen ? hazardSeenParts(hazard.seen, now) : null;
   return [
     hazard.geometryKind === undefined ? undefined : DRAWN[hazard.geometryKind],
-    seen?.when,
-    seen?.again,
-    hazard.provisional ? 'not yet confirmed' : undefined,
+    hazard.seen && hazardSentence(hazard.seen, now),
   ]
     .filter((part) => typeof part === 'string')
     .join(' · ');

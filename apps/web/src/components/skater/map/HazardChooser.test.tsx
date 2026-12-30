@@ -19,6 +19,7 @@ const seen = (first: number, last = first) => ({
   firstReportedAt: NOW - first * DAY,
   createdAt: NOW - first * DAY,
   lastConfirmedAt: NOW - last * DAY,
+  confirmCount: 0,
 });
 
 beforeEach(forgetPress);
@@ -52,9 +53,11 @@ describe('HazardChooser', () => {
     const { rows, onChoose } = show();
     expect(rows().map((row) => row.dataset.choice)).toEqual(['new', 'old']);
     expect(rows()[0]).toHaveTextContent(
-      'Open water / leadA line · Reported yesterday · not yet confirmed',
+      'Open water / leadA line · Reported yesterday · nobody else has confirmed it yet',
     );
-    expect(rows()[1]).toHaveTextContent(/An area · Reported \w+day$/);
+    expect(rows()[1]).toHaveTextContent(
+      /An area · Reported \w+day · nobody else has confirmed it yet$/,
+    );
     fireEvent.click(rows()[1] as HTMLElement);
     expect(onChoose).toHaveBeenCalledExactlyOnceWith('old', expect.anything());
   });
@@ -85,6 +88,6 @@ describe('hazardChoiceLine', () => {
     expect(hazardChoiceLine(hazard('a', { geometryKind: 'other' }), NOW)).toBe('');
     expect(
       hazardChoiceLine(hazard('a', { geometryKind: 'point_radius', seen: seen(4, 0) }), NOW),
-    ).toMatch(/^A spot · Reported \w+day · last seen today$/);
+    ).toMatch(/^A spot · Reported \w+day · last seen today · nobody else has confirmed it yet$/);
   });
 });

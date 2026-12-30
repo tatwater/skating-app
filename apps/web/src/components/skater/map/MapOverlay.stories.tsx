@@ -432,7 +432,7 @@ const seen = (at: number) => ({
   createdAt: at,
   firstReportedAt: at,
   lastConfirmedAt: at,
-  stillThere: 0,
+  confirmCount: 0,
 });
 /** Three of them within a dozen meters, and one that is a lake's length away. */
 const CLOSE: HazardMarkModel[] = [

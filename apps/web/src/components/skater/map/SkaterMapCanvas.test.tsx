@@ -1485,7 +1485,7 @@ describe('clicks', () => {
       provisional: true,
       firstReportedAt: BOARD_NOON,
       lastConfirmedAt: BOARD_NOON,
-      stillThere: 0,
+      confirmCount: 0,
       ...over,
     });
     const area = (id: string) => ({ layer: { id: 'hazard-fill' }, properties: { hazardId: id } });

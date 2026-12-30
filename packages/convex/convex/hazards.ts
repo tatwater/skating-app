@@ -55,6 +55,7 @@ import {
   type Season,
   STALE_HAZARD_MESSAGE,
   STALE_SIGHTING_MESSAGE,
+  saysStillPresent,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -513,6 +514,29 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport'> {
   clusterMemberIds?: string[];
   /** The newest sighting anywhere in the cluster: what `freshness` is counted from. */
   clusterLastConfirmedAt?: number;
+  /**
+   * Every later sighting of it is its own reporter's, and nobody else stands behind it: so *last seen
+   * today* can say whose it was wherever it's said, and never reads as somebody else's word.
+   */
+  seenAgainByReporter?: true;
+}
+
+/** `seenAgainByReporter`, off the answers themselves: only a hazard seen again and unconfirmed is read for. */
+async function sightingsAreReporters(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  consensus: HazardConsensus | undefined,
+): Promise<{ seenAgainByReporter?: true }> {
+  if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
+  if (hazard.lastConfirmedAt <= hazard.firstReportedAt) return {};
+  const seen = (
+    await ctx.db
+      .query('hazardConfirmations')
+      .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
+      .collect()
+  ).filter((vote) => saysStillPresent(vote.verdict) || vote.stillThereAt !== undefined);
+  const own = seen.length > 0 && seen.every((vote) => vote.userId === hazard.createdByUserId);
+  return own ? { seenAgainByReporter: true } : {};
 }
 
 function toView(
@@ -787,18 +811,23 @@ async function renderInScope(
   const marks = await shownPinMarks(ctx, season);
   // A hidden or removed photo is no skater's to learn of, its id included (B01-5e).
   const shown = new Map<string, Id<'photos'>[]>();
-  for (const h of rendered) shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
+  const again = new Map<string, { seenAgainByReporter?: true }>();
+  for (const h of rendered) {
+    shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
+    again.set(h._id, await sightingsAreReporters(ctx, h, pooled.get(h._id)));
+  }
   return (
     rendered
-      .map((h) =>
-        toView(
+      .map((h) => ({
+        ...toView(
           { ...h, photoIds: shown.get(h._id) ?? [] },
           now,
           pooled.get(h._id),
           visibleIds,
           marks.get(h._id),
         ),
-      )
+        ...again.get(h._id),
+      }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
       // never disappears, because assuming a danger is still there is the recoverable mistake. A
       // suggested crossing is the opposite: "reported crossable" with nobody having looked in three
@@ -1019,13 +1048,16 @@ export const get = query({
       ctx,
       scope.some((h) => h._id === hazard._id) ? scope : [...scope, hazard],
     );
-    const view = toView(
-      { ...hazard, photoIds: await shownPhotoIds(ctx, hazard.photoIds) },
-      now,
-      pooled.get(hazard._id),
-      undefined,
-      marks.get(hazard._id),
-    );
+    const view: HazardView = {
+      ...toView(
+        { ...hazard, photoIds: await shownPhotoIds(ctx, hazard.photoIds) },
+        now,
+        pooled.get(hazard._id),
+        undefined,
+        marks.get(hazard._id),
+      ),
+      ...(await sightingsAreReporters(ctx, hazard, pooled.get(hazard._id))),
+    };
 
     // The drawer's one-line reconciliation (D53 amendment): a pin the operator has already promoted
     // renders beside a permanent feature of the same shape, and without this the two read as a

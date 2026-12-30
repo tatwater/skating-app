@@ -16,7 +16,6 @@ import {
   isLeaving,
   isPassageMarker,
   ownAnswerLine,
-  saysStillPresent,
   seasonOf,
   stalenessCaveat,
   waterBodyDisplayName,
@@ -36,7 +35,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayInSentence, dayLabel, hazardSeenParts } from './panelTime';
+import { dayInSentence, dayLabel, hazardSentence } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
@@ -188,10 +187,6 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     hazard,
     cluster?.map((member) => member.reporterName),
   );
-  // The reporter's own "still here" is a later sighting and nobody's confirmation, so it says whose.
-  const seenBy = (confirmations ?? []).filter((c) => saysStillPresent(c.verdict));
-  const { when, again } = hazardSeenParts(hazard, now);
-  const byTheSame = evidence === null && seenBy.length > 0 && seenBy.every((c) => c.isAuthor);
   // What this reader said of it themselves, said back to nobody else.
   const own = me ? (confirmations ?? []).find((c) => c.userId === me._id) : undefined;
   const answered =
@@ -265,13 +260,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
               : {}),
             ...(reporter.deleted ? { deleted: true as const } : {}),
           },
-    byline: [
-      `${when}${reporter !== null ? ` by ${reporter.displayName}` : ''}`,
-      again !== null && byTheSame ? `${again} by the same skater` : again,
-      evidence ?? 'nobody else has confirmed it yet',
-    ]
-      .filter((part) => part !== null)
-      .join(' · '),
+    byline: hazardSentence(hazard, now, { reporter: reporter?.displayName, evidence }),
     notes,
     ...(hazard.description !== undefined ? { description: hazard.description } : {}),
     photos: photos ?? [],

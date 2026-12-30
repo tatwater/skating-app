@@ -486,6 +486,37 @@ describe('an answer that it’s gone leaves the clock alone', () => {
     },
   );
 
+  test('says whose the later sightings are, on the list as on the page, while they’re all one person’s', async () => {
+    const { t, author, hazardId, waterBodyId } = await setup();
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 96 * HOUR,
+        lastConfirmedAt: now - 96 * HOUR,
+      }),
+    );
+    const other = await seedUser(t, 'other');
+    const say = (who: { as: typeof author.as }, verdict: Said) =>
+      who.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, ...VIA });
+    // Both read it off the one rule, so neither can say what the other doesn't.
+    const same = async () => {
+      const [row] = await author.as.query(api.hazards.listForBody, { waterBodyId });
+      const page = await author.as.query(api.hazards.get, { hazardId });
+      expect(row?.seenAgainByReporter).toBe(page?.seenAgainByReporter);
+      return page?.seenAgainByReporter;
+    };
+    expect(await same()).toBeUndefined();
+    await say(author, 'still_there');
+    expect(await same()).toBe(true);
+    // “It's healing” counts for nobody, and it is still somebody else having looked.
+    await say(other, 'healing_unsafe');
+    expect(await same()).toBeUndefined();
+    await say(other, 'fully_healed');
+    expect(await same()).toBeUndefined();
+    await say(other, 'still_there');
+    expect(await same()).toBeUndefined();
+  });
+
   test('one who saw it and then says it’s gone doesn’t take their own sighting back', async () => {
     const { say, other, pin, seen, now, t, author, hazardId } = await aged();
     await say(other, 'fully_healed');
