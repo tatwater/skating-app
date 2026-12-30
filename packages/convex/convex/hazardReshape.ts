@@ -32,6 +32,7 @@ import {
   isMinor,
   isPassageExpired,
   isPassageMarker,
+  type LatLng,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
@@ -243,6 +244,12 @@ const stampAfter = (hazard: Doc<'hazards'>, now: number): number =>
 /** Its lake's bays: read once for everything a save moves, since their outlines are most of what it reads. */
 type Bays = Awaited<ReturnType<typeof stampCandidates>>;
 
+/** The bay a spot is in, as a hazard keeps it. Both are named when there's none, to clear the last one. */
+function bayStampAt(at: LatLng, bays: Bays) {
+  const bay = smallestContainingSubArea(at, bays);
+  return { subAreaId: bay?._id, subAreaName: bay?.name };
+}
+
 /** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
 async function redraw(
   ctx: MutationCtx,
@@ -258,7 +265,6 @@ async function redraw(
     hazard.createdByUserId,
     now,
   );
-  const bay = smallestContainingSubArea(hazardCenter(placed), bays);
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -267,8 +273,7 @@ async function redraw(
     bufferMeters: placed.bufferMeters,
     bbox: placed.bbox,
     clippedFootprint: placed.clippedFootprint,
-    subAreaId: bay?._id,
-    subAreaName: bay?.name,
+    ...bayStampAt(hazardCenter(placed), bays),
     crossesHazardId,
     ...wordsAfterMove(hazard, drawnShapeOf(placed)),
     reshapedAt: stampAfter(hazard, now),
