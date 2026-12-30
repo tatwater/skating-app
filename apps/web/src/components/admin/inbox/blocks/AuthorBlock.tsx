@@ -96,6 +96,7 @@ export function AuthorBlock({
         <PersonLockup
           size="md"
           name={person.displayName}
+          src={person.profileImageUrl}
           {...(person.username !== '' && { handle: person.username })}
         />
       ),
@@ -120,6 +121,7 @@ export function AuthorBlock({
             <PersonLockup
               data-slot="author-standing-by"
               name={standing.by.displayName}
+              src={standing.by.profileImageUrl}
               {...(standing.by.username !== '' && { handle: standing.by.username })}
             />
           )}

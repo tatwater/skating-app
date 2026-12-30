@@ -29,12 +29,12 @@ import {
   useRef,
   useState,
 } from 'react';
-
 import { Button } from '@/components/kit/button';
 import { InfoTip } from '@/components/kit/info-tip';
 import { Note } from '@/components/kit/note';
 import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
+import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
@@ -157,6 +157,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   const heldId = useId();
   const askedId = useId();
   const press = useCoarsePointer() ? 'tap' : 'click';
+  const units = useUnits();
   const phone = useSheetPhone();
   // Drawing, on a phone held either way: the questions have a strip by the map, so the one being answered comes to
   // the top of it, and the drawing's own buttons take the foot from two that can't be pressed yet.
@@ -259,7 +260,9 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       >
         {draft.hazardType !== null && <WhereBody {...props} drawingInFoot={drawing} />}
         {draft.hazardType === null && (
-          <p className="m-0 text-assist text-fg3">{whereLine(draft, press)}</p>
+          <p className="m-0 text-assist text-fg3">
+            {whereLine(draft, press, false, null, null, units)}
+          </p>
         )}
       </Question>
 
@@ -585,6 +588,7 @@ function WhereBody({
   const replace = replaceLabel(draft);
   const adjust = adjustLine(draft);
   const press = useCoarsePointer() ? 'tap' : 'click';
+  const units = useUnits();
   const tip = container !== undefined ? { container } : {};
   return (
     <div className="flex flex-col gap-(--space-2_5)">
@@ -624,7 +628,7 @@ function WhereBody({
           aria-live="polite"
           className="m-0 min-w-[12rem] flex-1 text-row text-fg2 [text-wrap:pretty]"
         >
-          {whereLine(draft, press, offLake, bay, crossed)}
+          {whereLine(draft, press, offLake, bay, crossed, units)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
           {!drawingInFoot && <DrawingButtons draft={draft} {...rest} />}
@@ -760,7 +764,7 @@ function SizeQuestion({
   tip: { container?: HTMLElement | null };
   onResize: (direction: 1 | -1) => void;
 }) {
-  const copy = sizeCopy(draft);
+  const copy = sizeCopy(draft, useUnits());
   if (copy === null) return null;
   // The shore band's width is live as soon as the two ends are in, refused or not: narrowing is
   // the way out of the commonest refusal.

@@ -128,9 +128,9 @@ describe('who has acted on a person', () => {
       ] as never),
     ).toEqual({
       people: [
-        { id: 'u2', name: 'Sarah Berman' },
-        { id: 'u3', name: 'Someone' },
-        { id: 'u1', name: 'teagan' },
+        { id: 'u2', name: 'Sarah Berman', src: null },
+        { id: 'u3', name: 'Someone', src: null },
+        { id: 'u1', name: 'teagan', src: null },
       ],
       machine: true,
       capped: false,

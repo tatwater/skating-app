@@ -126,6 +126,13 @@ describe('the item', () => {
     expect(rows.filter((r) => r.representative)).toHaveLength(1);
     const gone = { ...MASCOMA, members: [{ ...MASCOMA.members[0], by: null }] } as typeof MASCOMA;
     expect(pinRows(gone)[0]?.by).toBe('Someone no longer here');
+    expect(pinRows(gone)[0]?.bySrc).toBeUndefined();
+    const [first] = MASCOMA.members;
+    const pictured = {
+      ...MASCOMA,
+      members: [{ ...first, by: { ...first?.by, profileImageUrl: 'https://img.test/pat' } }],
+    } as typeof MASCOMA;
+    expect(pinRows(pictured)[0]?.bySrc).toBe('https://img.test/pat');
   });
 
   it('words the shape it keeps from what it carries', () => {

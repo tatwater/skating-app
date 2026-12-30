@@ -55,13 +55,13 @@
 // dependency of core (see `BAND_EDGE_FREEZING_F`).
 import { MIN_FETCH_CLAUSE_M } from './lakeCaption';
 import {
-  cmToInches,
   cToF,
-  formatDistanceMiles,
-  formatTemperatureF,
-  kphToMph,
-  mmToInches,
-  roundTo,
+  formatDistance,
+  formatRain,
+  formatSnow,
+  formatTemperature,
+  formatWind,
+  type Units,
 } from './units';
 import {
   dayMsToLocalDate,
@@ -1416,15 +1416,16 @@ function toTimelineHour(h: {
 export function timelineReadoutParts(
   hour: TimelineHour,
   fetchProfileM?: readonly number[] | null,
+  units: Units = 'us',
 ): string[] {
-  const parts = [formatLocalHour(hour.localHour), formatTemperatureF(hour.temperatureC)];
+  const parts = [formatLocalHour(hour.localHour), formatTemperature(hour.temperatureC, units)];
 
   const precip = precipitationKind(hour);
   if (precip) {
     const amount =
       typeof hour.snowfallCm === 'number' && hour.snowfallCm > 0
-        ? `${roundTo(cmToInches(hour.snowfallCm), 1)}″`
-        : `${roundTo(mmToInches(hour.precipitationMm ?? hour.rainMm ?? 0), 2)}″`;
+        ? formatSnow(hour.snowfallCm, units)
+        : formatRain(hour.precipitationMm ?? hour.rainMm ?? 0, units);
     parts.push(`${precip.label} ${amount}`);
   }
 
@@ -1435,7 +1436,7 @@ export function timelineReadoutParts(
       typeof hour.windDirectionDeg === 'number'
         ? ` ${COMPASS_LABELS[windSectorOf(hour.windDirectionDeg)] ?? ''}`
         : '';
-    parts.push(`${Math.round(kphToMph(hour.windSpeedKph))} mph${from}`);
+    parts.push(`${formatWind(hour.windSpeedKph, units)}${from}`);
     // ⚠ **"across the lake", never "of open water".** The app already uses *open water* as a hazard
     // type — the on-ice alert says "⚠ open water ~45 s ahead", meaning unfrozen water you are about
     // to skate into. Reusing it for fetch would make the same two words mean "the lake is not
@@ -1445,13 +1446,12 @@ export function timelineReadoutParts(
     // `MIN_FETCH_CLAUSE_M`, which is ~95% of the corpus.
     const acrossM = fetchAlong(fetchProfileM, hour.windDirectionDeg);
     //
-    // Miles, like every other distance a skater reads (the D185 units sweep) — converted, not
-    // relabeled: 4,000 m reads "2.5 mi", never "4 mi".
-    if (acrossM !== null) parts.push(`${formatDistanceMiles(acrossM)} across the lake`);
+    // Converted, not relabeled: 4,000 m reads "2.5 mi", never "4 mi" (the D185 units sweep).
+    if (acrossM !== null) parts.push(`${formatDistance(acrossM, units)} across the lake`);
   }
 
   if (typeof hour.snowDepthM === 'number' && hour.snowDepthM > 0) {
-    parts.push(`${roundTo(cmToInches(hour.snowDepthM * 100), 1)}″ on the ground`);
+    parts.push(`${formatSnow(hour.snowDepthM * 100, units)} on the ground`);
   }
   return parts;
 }

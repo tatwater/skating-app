@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import {
   deselectEveryPlace,
+  formatSnow,
   humanizeEnum,
   ICE_TYPES,
   type IceType,
@@ -50,6 +51,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 import { updateSheet } from '../../lib/sheetStore';
 import { audienceOptions, audienceReason } from '../../lib/thinIceSheet';
+import { useUnits } from '../../lib/unitsStore';
 import { TextArea } from '../ThemedInputs';
 import { AccessSection } from './AccessSection';
 import { AccidentSection } from './AccidentSection';
@@ -122,7 +124,7 @@ export function ReportSections({
 
 function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
-  const reason = audienceReason(sheet);
+  const reason = audienceReason(sheet, useUnits());
   return (
     <SheetSection
       label="How was it?"
@@ -420,10 +422,11 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
   const [coverage] = selectedValues(sheet, 'snowCoverage');
   const depth = sheet.scalars.snowDepthCm;
   const none = coverage === 'none';
+  const units = useUnits();
   return (
     <SheetSection
       label="Snow"
-      summary={sectionSummary(sheet, 'snow', timeZone)}
+      summary={sectionSummary(sheet, 'snow', timeZone, units)}
       collapsed={sheet.collapsed.snow}
       onToggle={() =>
         dispatch({ type: 'setCollapsed', section: 'snow', collapsed: !sheet.collapsed.snow })
@@ -480,7 +483,7 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
                 <SheetChip
                   key={inches}
                   compact
-                  label={`~${inches}"`}
+                  label={units === 'metric' ? `~${formatSnow(cm, units)}` : `~${inches}"`}
                   tier={depth === cm ? 'solid' : undefined}
                   onPress={() =>
                     dispatch({

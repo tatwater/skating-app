@@ -18,8 +18,8 @@ import {
   useMemo,
   useState,
 } from 'react';
-
 import { type FavoriteTargetType, useAnalytics } from '@/lib/analytics';
+import { useUnits } from '@/lib/units';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
 
@@ -310,6 +310,7 @@ function ConnectedHeader({
   nav: PageNav;
 }) {
   const { capture } = useAnalytics();
+  const units = useUnits();
   const lakeId = lake._id;
   const profile = useQuery(api.profiles.current, {});
   const leaving = isLeaving(profile);
@@ -373,14 +374,17 @@ function ConnectedHeader({
       : null,
     facts: bay
       ? [
-          areaFact(bay.surfaceAreaSqM),
-          depthFact({
-            ...(bay.maxDepthM !== undefined ? { maxDepthM: bay.maxDepthM } : {}),
-            ...(bay.maxDepthSource !== undefined ? { maxDepthSource: bay.maxDepthSource } : {}),
-          }),
-          elevationFact(lake.elevationM),
+          areaFact(bay.surfaceAreaSqM, units),
+          depthFact(
+            {
+              ...(bay.maxDepthM !== undefined ? { maxDepthM: bay.maxDepthM } : {}),
+              ...(bay.maxDepthSource !== undefined ? { maxDepthSource: bay.maxDepthSource } : {}),
+            },
+            units,
+          ),
+          elevationFact(lake.elevationM, units),
         ].filter((f) => f !== null)
-      : lakeFacts(lake),
+      : lakeFacts(lake, units),
     favorite: bay ? favoriteOf(bayFav, 'sub_area') : favoriteOf(lakeFav, 'water_body'),
     inactive: !active,
     standing: active ? null : (

@@ -64,7 +64,7 @@ function Who({ actor, via }: { actor: HistoryEntry['actor']; via?: string | unde
   const name = nameOf(actor);
   return (
     <span className="inline-flex items-center gap-(--space-1_5)">
-      <Avatar name={name} size="sm" />
+      <Avatar name={name} src={actor.profileImageUrl} size="sm" />
       <span>
         {name}
         {via !== undefined ? (

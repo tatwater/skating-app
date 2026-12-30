@@ -33,7 +33,7 @@ import { placeNameCan } from '../corpusRules/placeNames';
 import type { CorpusDecidedState, CorpusPersonRef } from '../corpusTaskViews';
 import { isListed } from '../listing';
 import { mentionLoadOf, placeNameSpellingCounts } from '../mentionReads';
-import type { CorpusReader } from './shared';
+import { type CorpusReader, corpusPersonOf } from './shared';
 
 /** A search's matches read at most within the tab (`scanBudgetSpent` past it). */
 export const PLACE_NAME_SEARCH_SCAN = 100;
@@ -116,8 +116,7 @@ async function personOf(
   r: CorpusReader,
   id: Id<'profiles'> | undefined,
 ): Promise<CorpusPersonRef | null> {
-  const p = await r.profile(id);
-  return p ? { userId: p._id, displayName: p.displayName } : null;
+  return corpusPersonOf(await r.profile(id));
 }
 
 /** The dismissal's own audit row (the newest `dismiss_place_name` on the name), for its undo. */

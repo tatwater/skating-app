@@ -9,8 +9,10 @@ import { join, resolve } from 'node:path';
 import type { Browser, BrowserContext, FileChooser, Page } from 'playwright';
 import { type BrowserOrder, open, phoneAgent, SIZE } from './browser';
 import { serveControl } from './control';
+import { Fence } from './fence';
 import { type Gesture, Hands, type Point } from './hands';
 import { isBlocked } from './hosts';
+import { type Attempt, leftWords, needsTheApp, notTheApp, placeOf } from './outside';
 import { redact, shownPath, shownRequest } from './redact';
 import {
   answer,
@@ -47,8 +49,12 @@ const LONGEST_MS = 30_000;
 /** The most one turn of the wheel or one pinch may do, for the same reason. */
 const FARTHEST_PX = 20_000;
 const MOST_ZOOM = 64;
+/** From one press of a double tap to the next: a quick finger's, unless the step says otherwise. */
+const DOUBLE_TAP_MS = 130;
+/** Closer than this the first press hasn't lifted yet. */
+const LEAST_GAP_MS = 60;
 /** Steps that send the page nothing. */
-const TOUCHES_NOTHING = new Set(['start', 'look', 'wait']);
+const TOUCHES_NOTHING = new Set(['start', 'look', 'wait', 'close-tab']);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -66,6 +72,7 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
 interface PageEnd {
   seen: Record<string, { count: number; firstMs: number; worstMs: number }>;
   inputToScreenMs: number | null;
+  pressesApartMs: number | null;
   longTasks: number;
   longestTaskMs: number;
 }
@@ -86,13 +93,19 @@ class Lab {
   /** Askings that press nothing and aren't steps. */
   private looked = { snapshot: 0, targets: 0 };
   private startedAt = Date.now();
+  private fence: Fence;
+  /** Whether the app has yet to ask where the device is, in a run started with `--geo prompt`. */
+  private unasked: boolean;
 
   constructor(
     private order: StartOrder,
     private browser: Browser,
     private context: BrowserContext,
     private home: string,
-  ) {}
+  ) {
+    this.fence = new Fence(context, home, (page) => this.attach(page));
+    this.unasked = order.geo === 'prompt';
+  }
 
   private get phone() {
     return this.order.viewport === 'phone';
@@ -201,6 +214,29 @@ class Lab {
     }
   }
 
+  /** Links to other programs, which the page itself stopped (`instrument.js`). */
+  private async stoppedLinks(): Promise<Attempt[]> {
+    const were = (await Promise.race([
+      this.now.page.evaluate('window.__uxlab?.stopped() ?? []').catch(() => []),
+      sleep(3_000).then(() => []),
+    ])) as string[];
+    return were.map((protocol) => ({ to: `another program (${protocol})`, did: 'stopped' }));
+  }
+
+  /** The permission stops being unasked the first time the app asks: Chrome has answered no by then. */
+  private async noticeAsking(): Promise<void> {
+    if (!this.unasked) return;
+    const state = await Promise.race([
+      this.now.page
+        .evaluate("navigator.permissions.query({ name: 'geolocation' }).then((p) => p.state)")
+        .catch(() => 'prompt'),
+      sleep(3_000).then(() => 'prompt'),
+    ]);
+    if (state === 'prompt') return;
+    this.unasked = false;
+    this.notes.askedForLocation = 'the app asked where the device is, and was answered no';
+  }
+
   /** Two frames, then nothing on the network and nothing sliding, for a moment; at most `cap`. */
   private async settle(cap = SETTLE_CAP_MS): Promise<{ settled: boolean; settleMs: number }> {
     const from = Date.now();
@@ -297,10 +333,9 @@ class Lab {
       }
       case 'doubletap':
       case 'doubleclick': {
-        const at = point(0);
-        await hands.press(at, 40);
-        await sleep(90);
-        await hands.press(at, 40, 2);
+        const gap = span('gap', DOUBLE_TAP_MS);
+        if (gap < LEAST_GAP_MS) throw new Error(`--gap is ${LEAST_GAP_MS} to ${LONGEST_MS} ms.`);
+        this.notes.pressesApartMs = await hands.twice(point(0), gap);
         return { by: ['dblclick', 'click', 'pointerup'] };
       }
       case 'longpress': {
@@ -435,6 +470,16 @@ class Lab {
         await page.goto(`${this.home}${path}`, { waitUntil: 'load', timeout: 30_000 });
         return {};
       }
+      case 'close-tab': {
+        const [first, ...others] = this.context.pages();
+        if (!first || others.length === 0) {
+          throw new Error('No other tab is open. This is the app’s own page.');
+        }
+        await within(10_000, 'Closing it', Promise.all(others.map((p) => p.close())));
+        this.pages = this.pages.filter((p) => p.page === first);
+        this.notes.tabsClosed = others.length;
+        return {};
+      }
       case 'wait': {
         await sleep(Math.min(LONGEST_MS, Math.max(0, num(0, 'a number of ms'))));
         return {};
@@ -466,22 +511,48 @@ class Lab {
   async step(kind: string, given: string[], cwd: string, cap?: number): Promise<object> {
     const args = [...given];
     this.notes = {};
+    // Whatever opened since the last step is dealt with before this one touches anything.
+    await this.fence.quiet();
+    const since = this.fence.taken();
     const { page } = this.now;
     await within(10_000, 'The page', page.evaluate('window.__uxlab?.begin()')).catch(() => {});
     let done: Awaited<ReturnType<Lab['act']>> = {};
     let error: string | undefined;
     try {
+      if (needsTheApp(kind)) {
+        if (since.length > 0) throw new Error(leftWords(since, 'since'));
+        if (placeOf(page.url(), this.home) !== 'app') {
+          throw new Error(notTheApp(page.url(), this.home, this.pages.length));
+        }
+      }
       const typed = kind === 'type' ? args.join(' ').length : 0;
       done = await within(STEP_MS + typed * CHARACTER_MS, kind, this.alone(kind, args, cwd));
     } catch (err) {
       error = redact((err as Error).message.split('\n')[0] ?? '').slice(0, 300);
     }
-    const { settled, settleMs } = await this.settle(cap);
+    let { settled, settleMs } = await this.settle(cap);
+    await this.fence.quiet();
+    const left: Attempt[] = [...this.fence.taken(), ...(await this.stoppedLinks())];
+    if (left.length > 0) {
+      // Its own complaint, a page that didn't load, is only what this did to it.
+      if (kind !== 'start') error = leftWords(left, 'now');
+      ({ settled, settleMs } = await this.settle(cap));
+    }
+    if (left.length + since.length > 0) {
+      this.notes.leftApp = [...new Set([...since, ...left].map((a) => a.to))];
+    }
+    await this.noticeAsking();
+    this.failed.push(...this.fence.framesRefused());
     const end = (await Promise.race([
       this.now.page.evaluate('window.__uxlab?.end()').catch(() => null),
       sleep(3_000).then(() => null),
     ])) as PageEnd | null;
 
+    // As the page heard them, which is what it judges by. The first can take the page away, and then
+    // what was sent stands.
+    if (this.notes.pressesApartMs !== undefined && typeof end?.pressesApartMs === 'number') {
+      this.notes.pressesApartMs = Math.round(end.pressesApartMs);
+    }
     let timing: StepTiming | null = null;
     if (end) {
       const hit = done.by?.map((type) => end.seen[type]).find((e) => e !== undefined);
@@ -587,19 +658,29 @@ class Lab {
   async signIn(): Promise<object> {
     const page = await this.context.newPage();
     await this.attach(page);
-    // Any later page is one the app opened: it goes on top, as a new tab does.
-    this.context.on('page', (p) => void this.attach(p).catch(() => {}));
+    // Any later page is one the app opened: it goes on top, as a new tab does, if it is the app's own.
+    await this.fence.around(page);
     if (this.order.clerkUserId === undefined) {
       await page.goto(this.home, { waitUntil: 'load', timeout: 30_000 });
       return this.step('start', [], '/', 15_000);
     }
     const ticket = encodeURIComponent(this.order.ticket ?? '');
-    await page.goto(`${this.home}/sign-in?__clerk_ticket=${ticket}`, {
-      waitUntil: 'load',
-      timeout: 60_000,
-    });
-    this.order.ticket = '';
-    await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 60_000 });
+    try {
+      await page.goto(`${this.home}/sign-in?__clerk_ticket=${ticket}`, {
+        waitUntil: 'load',
+        timeout: 60_000,
+      });
+      this.order.ticket = '';
+      // Back in the app, and past its form: Clerk's hop is neither.
+      await page.waitForURL(
+        (u) => placeOf(u.href, this.home) === 'app' && !u.pathname.startsWith('/sign-in'),
+        { timeout: 60_000 },
+      );
+    } catch (err) {
+      // Said plainly if it was the fence: signing in goes through Clerk's host, and that could change.
+      const [left] = this.fence.taken();
+      throw left ? new Error(`Signing in went to ${left.to}, which the lab doesn’t allow.`) : err;
+    }
     if (new URL(page.url()).pathname === '/') {
       // The front page draws its map before a skater would touch it.
       await page.waitForSelector('canvas', { timeout: 30_000 }).catch(() => {});
@@ -609,6 +690,8 @@ class Lab {
     // Signing in by ticket is the lab's doing, not the tester's: its page's complaints aren't theirs.
     this.errors = [];
     this.failed = [];
+    this.fence.taken();
+    this.fence.framesRefused();
     this.startedAt = Date.now();
     return this.step('start', [], '/', 15_000);
   }

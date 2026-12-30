@@ -85,6 +85,29 @@ describe('Where it came from', () => {
     expect(chain[3]).toMatchObject({ sub: W.drawnSince, now: true });
   });
 
+  it('each person comes with their photo: who drew it, promoted it, took it off', () => {
+    const by = (name: string) => ({
+      userId: name as never,
+      username: name,
+      displayName: name,
+      profileImageUrl: `https://img.test/${name}`,
+    });
+    const srcs = (item: typeof SHAKER) =>
+      chainOf(item, ZONE).flatMap((l) => (l.personSrc === undefined ? [] : [l.personSrc]));
+    const drawn = { ...SHAKER, source: { ...SHAKER.source, by: by('drew') } } as typeof SHAKER;
+    expect(srcs(drawn)).toEqual(['https://img.test/drew']);
+    const promoted = {
+      ...NORTH_COVE,
+      promoted: { ...NORTH_COVE.promoted, by: by('promoted') },
+    } as typeof SHAKER;
+    expect(srcs(promoted)).toEqual(['https://img.test/promoted']);
+    const demoted = {
+      ...FAIRLEE_DEMOTED,
+      demoted: { ...FAIRLEE_DEMOTED.demoted, by: by('demoted') },
+    } as typeof SHAKER;
+    expect(srcs(demoted)).toContain('https://img.test/demoted');
+  });
+
   it('a pin: its kind, when and by whom; drawn: by hand; demoted: who took it off and why', () => {
     expect(chainOf(INLET, ZONE)[0]).toMatchObject({
       head: 'A pin · Pressure ridge',

@@ -1,17 +1,23 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { formatThicknessCm } from './reportView';
 import {
   carryThicknessBoxes,
   ONE_NUMBER_EACH,
   rangeBackward,
   readThicknessEntry,
+  thicknessBoxesIn,
   thicknessBoxesUnread,
+  thicknessBoxText,
+  thicknessEndTexts,
+  thicknessFigureOf,
+  thicknessInBoxes,
+  thicknessRangeOf,
   thicknessTyped,
   thicknessWaiting,
   thicknessWaitingWords,
-  UNREAD_THICKNESS,
+  unreadThicknessWords,
 } from './thicknessEntry';
+import { formatThickness } from './thicknessShown';
 import { cmToInches, inchesToCm, roundTo } from './units';
 
 const inches = (text: string) => {
@@ -138,7 +144,7 @@ describe('readThicknessEntry', () => {
     ['0-2', 0, 2],
     ['2.5-3.75', 2.5, 3.75],
   ])('reads %s as a range from %d to %d inches', (text, low, high) => {
-    expect(readThicknessEntry(text)).toEqual({
+    expect(readThicknessEntry(text)).toMatchObject({
       kind: 'range',
       min: { inches: low, cm: inchesToCm(low) },
       max: { inches: high, cm: inchesToCm(high) },
@@ -161,7 +167,7 @@ describe('readThicknessEntry', () => {
     ['4 or more inches', 4],
     ['3 1/2+', 3.5],
   ])('reads %s as at least %d inches', (text, low) => {
-    expect(readThicknessEntry(text)).toEqual({
+    expect(readThicknessEntry(text)).toMatchObject({
       kind: 'range',
       min: { inches: low, cm: inchesToCm(low) },
     });
@@ -169,13 +175,13 @@ describe('readThicknessEntry', () => {
 
   it('takes a unit on either end as both ends’, and centimeters as centimeters', () => {
     for (const text of ['8-10 cm', '8 cm to 10 cm', '8 cm - 10']) {
-      expect(readThicknessEntry(text)).toEqual({
+      expect(readThicknessEntry(text)).toMatchObject({
         kind: 'range',
         min: { cm: 8, inches: cmToInches(8) },
         max: { cm: 10, inches: cmToInches(10) },
       });
     }
-    expect(readThicknessEntry('8+ cm')).toEqual({
+    expect(readThicknessEntry('8+ cm')).toMatchObject({
       kind: 'range',
       min: { cm: 8, inches: cmToInches(8) },
     });
@@ -184,6 +190,8 @@ describe('readThicknessEntry', () => {
   it('reads a range from a number to itself as the number', () => {
     expect(readThicknessEntry('3-3')).toEqual({
       kind: 'read',
+      text: '3',
+      unit: 'in',
       inches: 3,
       cm: inchesToCm(3),
       plain: false,
@@ -228,6 +236,8 @@ describe('readThicknessEntry', () => {
         const text = String(thousandths / 1000);
         expect(readThicknessEntry(text)).toEqual({
           kind: 'read',
+          text,
+          unit: 'in',
           inches: Number(text),
           cm: inchesToCm(Number(text)),
           plain: true,
@@ -276,8 +286,7 @@ describe('readThicknessEntry', () => {
     fc.assert(
       fc.property(hundredths, hundredths, (a, b) => {
         const [low, high] = [Math.min(a, b), Math.max(a, b)];
-        const method = 'measured' as const;
-        const words = (r: object) => formatThicknessCm({ method, ...r }, 2) as string;
+        const words = (r: object) => formatThickness(r) as string;
         const value = readThicknessEntry(words({ valueCm: inchesToCm(low) }));
         const floor = readThicknessEntry(words({ minCm: inchesToCm(low) }));
         const range = readThicknessEntry(
@@ -348,7 +357,10 @@ describe('thicknessTyped', () => {
       unread: true,
       says: expect.stringContaining('smaller number first'),
     });
-    expect(thicknessTyped('11/2', false)).toEqual({ unread: true, says: UNREAD_THICKNESS });
+    expect(thicknessTyped('11/2', false)).toEqual({
+      unread: true,
+      says: unreadThicknessWords(false),
+    });
     expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
   });
 });
@@ -384,7 +396,7 @@ describe('thicknessWaiting', () => {
   it('is said while a thickness is what waits', () => {
     const said = (over: object) => thicknessWaitingWords({ ...none, ...over });
     expect(said({ mode: 'range', value: '3 1/2' })).toBe(
-      'The 3.5″ you typed isn’t on your report now. It’s still here if you go back.',
+      'The 3 1/2″ you typed isn’t on your report now. It’s still here if you go back.',
     );
     expect(said({ mode: 'spot', value: '3-4', min: '3', max: '4' })).toMatch(/^The 3–4″ you typed/);
     expect(said({ mode: 'spot', value: '4+', min: '4' })).toMatch(
@@ -445,7 +457,7 @@ describe('carryThicknessBoxes', () => {
     expect(one('5')).toEqual({ value: '5', min: '', max: '' });
     expect(one('')).toEqual({ value: '', min: '', max: '' });
     expect(two('3', '4').value).toBe('3–4');
-    expect(two('3 1/2', '').value).toBe('3.5+');
+    expect(two('3 1/2', '').value).toBe('3 1/2+');
     expect(two('', '6').value).toBe('0–6');
     expect(two('', ' ', '').value).toBe('');
   });
@@ -470,5 +482,167 @@ describe('carryThicknessBoxes', () => {
     }
     // Alone in one end it was a range all along, and in the one box it is read as it.
     expect(two('3-4', '').value).toBe('3-4');
+  });
+});
+
+describe('a box that asks for centimeters', () => {
+  it('takes a bare number as centimeters, and a unit as what it says', () => {
+    expect(readThicknessEntry('8', 'metric')).toMatchObject({ kind: 'read', cm: 8, unit: 'cm' });
+    expect(readThicknessEntry('8.5 cm', 'metric')).toMatchObject({ cm: 8.5, unit: 'cm' });
+    expect(readThicknessEntry('3 1/4 in', 'metric')).toMatchObject({ inches: 3.25, unit: 'in' });
+    expect(readThicknessEntry('8-10', 'metric')).toMatchObject({
+      min: { cm: 8 },
+      max: { cm: 10 },
+      unit: 'cm',
+    });
+    expect(readThicknessEntry('8+', 'metric')).toMatchObject({ min: { cm: 8 }, unit: 'cm' });
+    expect(readThicknessEntry('4+ in', 'metric')).toMatchObject({ min: { inches: 4 }, unit: 'in' });
+  });
+
+  it('says back what it took, in centimeters', () => {
+    const says = (typed: string) => thicknessTyped(typed, true, 'metric').says;
+    expect(says('8')).toBeNull();
+    expect(says('8-10')).toBe('That’s 8 to 10 cm.');
+    expect(says('8+')).toBe('That’s at least 8 cm.');
+    expect(says('8 1/2')).toBe('That’s 8.5 cm.');
+    // Typed in the other unit, it's what readers of this one will see.
+    expect(says('3 1/4 in')).toBe('That’s 8 cm.');
+    expect(says('3-4"')).toBe('That’s 8–10 cm.');
+    expect(says('4"+')).toBe('That’s at least 10 cm.');
+    expect(thicknessTyped('8 cm', true).says).toBe('That’s 3″.');
+    expect(thicknessTyped('at least 8 cm', true).says).toBe('That’s at least 3″.');
+    expect(thicknessTyped('at least 5.2 cm', true).says).toBe('That’s just over 2″ or more.');
+  });
+
+  it('asks again in centimeters', () => {
+    expect(thicknessTyped('8ish', false, 'metric')).toEqual({
+      unread: true,
+      says: unreadThicknessWords(false, 'metric'),
+    });
+    expect(unreadThicknessWords(true, 'metric')).toMatch(/centimeters, like 8 or 8\.5.*like 8-10/);
+    expect(unreadThicknessWords(true)).toMatch(/inches, like 3\.5 or 3 1\/2.*like 3-4/);
+  });
+
+  it('carries, waits and holds back as the inches do', () => {
+    expect(carryThicknessBoxes({ value: '8-10', min: '', max: '' }, 'one', 'metric')).toMatchObject(
+      { min: '8', max: '10' },
+    );
+    expect(carryThicknessBoxes({ value: '', min: '3 in', max: '10' }, 'two', 'metric').value).toBe(
+      '7.62–10',
+    );
+    expect(rangeBackward({ min: '8', max: '3 in' }, 'metric')).toBe(true);
+    expect(thicknessBoxesUnread('range', { value: '', min: '10', max: '8' }, 'metric')).toBe(true);
+    expect(
+      thicknessWaitingWords({
+        mode: 'spot',
+        method: 'measured',
+        value: '8',
+        min: '',
+        max: '',
+        pokes: '',
+        units: 'metric',
+      }),
+    ).toMatch(/^The 8 cm you typed/);
+    // As they typed it, in a box that asked for the other unit.
+    expect(
+      thicknessWaitingWords({
+        mode: 'spot',
+        method: 'measured',
+        value: '8 cm',
+        min: '',
+        max: '',
+        pokes: '',
+      }),
+    ).toMatch(/^The 8 cm you typed/);
+  });
+});
+
+describe('thicknessRangeOf', () => {
+  it('is what the two boxes say, with zero under a top alone', () => {
+    expect(thicknessRangeOf({ min: '', max: '4' })).toEqual({
+      minCm: 0,
+      maxCm: inchesToCm(4),
+      asTyped: { unit: 'in', low: '0', high: '4' },
+    });
+    expect(thicknessRangeOf({ min: '8', max: '' }, 'metric')).toEqual({
+      minCm: 8,
+      asTyped: { unit: 'cm', low: '8' },
+    });
+    expect(thicknessRangeOf({ min: '', max: 'x' })).toBeUndefined();
+  });
+
+  it('keeps two ends in two units as the centimeters they are', () => {
+    expect(thicknessRangeOf({ min: '3', max: '10 cm' })).toEqual({
+      minCm: inchesToCm(3),
+      maxCm: 10,
+    });
+  });
+});
+
+describe('thicknessFigureOf', () => {
+  it('is nothing where nothing was read', () => {
+    expect(thicknessFigureOf({ kind: 'empty' })).toBeUndefined();
+    expect(thicknessFigureOf({ kind: 'unread' })).toBeUndefined();
+    expect(thicknessBoxText({})).toBe('');
+    expect(thicknessEndTexts({ valueCm: 8 })).toEqual({ min: '', max: '' });
+  });
+});
+
+describe('thicknessInBoxes', () => {
+  const none = { value: '', min: '', max: '' };
+  it('says what the boxes on screen say', () => {
+    expect(thicknessInBoxes('single', { ...none, value: '8' }, 'metric')).toEqual({
+      valueCm: 8,
+      asTyped: { unit: 'cm', low: '8' },
+    });
+    expect(thicknessInBoxes('poke', { ...none, value: '3-4' }, 'us')).toMatchObject({
+      asTyped: { unit: 'in', low: '3', high: '4' },
+    });
+    expect(thicknessInBoxes('range', { ...none, value: '9', max: '4' }, 'us')).toMatchObject({
+      minCm: 0,
+      maxCm: inchesToCm(4),
+    });
+    expect(thicknessInBoxes('single', none, 'us')).toBeUndefined();
+    expect(thicknessInBoxes('range', { ...none, value: '9' }, 'us')).toBeUndefined();
+    expect(thicknessInBoxes('spot', { ...none, value: '9' }, 'us')).toBeUndefined();
+  });
+
+  it('keeps an older row’s own centimeters behind a box nobody touched', () => {
+    // 1.996″: a hair under two inches, shown to the hundredth as 2.
+    const thin = { valueCm: 1.996 * 2.54 };
+    const box = thicknessBoxText(thin);
+    expect(box).toBe('2');
+    expect(thicknessInBoxes('single', { ...none, value: box }, 'us', thin)).toEqual(thin);
+    const range = { minCm: 1.996 * 2.54, maxCm: inchesToCm(3) };
+    const ends = thicknessEndTexts(range);
+    expect(thicknessInBoxes('range', { ...none, ...ends }, 'us', range)?.minCm).toBe(range.minCm);
+    // The end that was corrected is as typed; the other isn't, so nothing says it was.
+    expect(thicknessInBoxes('range', { ...none, ...ends, max: '4' }, 'us', range)).toEqual({
+      minCm: range.minCm,
+      maxCm: inchesToCm(4),
+    });
+    expect(thicknessInBoxes('range', { ...none, min: '1', max: ends.max }, 'us', range)).toEqual({
+      minCm: inchesToCm(1),
+      maxCm: inchesToCm(3),
+      asTyped: { unit: 'in', low: '1', high: '3' },
+    });
+  });
+});
+
+describe('thicknessBoxesIn', () => {
+  const boxes = { value: '3.5', min: '3 1/2', max: '10 cm', pokes: '2' };
+  it('gives a bare number the unit it was typed in, and leaves the rest', () => {
+    expect(thicknessBoxesIn(boxes, 'us', 'us')).toBe(boxes);
+    expect(thicknessBoxesIn(boxes, 'us', 'metric')).toEqual({
+      value: '3.5 in',
+      min: '3 1/2 in',
+      max: '10',
+      pokes: '2',
+    });
+    expect(thicknessBoxesIn({ value: 'thin', min: '', max: '8+' }, 'metric', 'us')).toEqual({
+      value: 'thin',
+      min: '',
+      max: '8+ cm',
+    });
   });
 });

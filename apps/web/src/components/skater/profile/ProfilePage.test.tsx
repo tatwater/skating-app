@@ -15,6 +15,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 }));
 
 import { BOARD_NOON } from '@/test/boardNow';
+import { loadPhotosAtOnce, photosIn } from '@/test/loadedPhotos';
 import { pinBoardClock } from '@/test/pinBoardClock';
 import { ProfilePage } from './ProfilePage';
 
@@ -276,7 +277,11 @@ describe('your own profile', () => {
         _id: 'b2',
         createdAt: NOW - 30 * 86_400_000,
         fulfilledAt: NOW - 20 * 86_400_000,
-        fulfilledBy: { displayName: 'Pat Lacasse', username: 'pat' },
+        fulfilledBy: {
+          displayName: 'Pat Lacasse',
+          username: 'pat',
+          profileImageUrl: 'https://img/p.jpg',
+        },
       },
       { _id: 'b3', createdAt: NOW - 40 * 86_400_000 },
     ]);
@@ -290,7 +295,12 @@ describe('your own profile', () => {
             waterBody: { name: 'Smith Pond' },
             subArea: null,
             fulfillingReports: [
-              { _id: 'r1', authorName: 'Ana Morales', skateEndTime: NOW - 3_600_000 },
+              {
+                _id: 'r1',
+                authorName: 'Ana Morales',
+                author: { profileImageUrl: 'https://img/a.jpg' },
+                skateEndTime: NOW - 3_600_000,
+              },
             ],
           }
         : bountyId === 'b2'
@@ -320,6 +330,16 @@ describe('your own profile', () => {
     view.rerender(<ProfilePage username="kdonovan" onNavigate={navigate} />);
     view.rerender(<ProfilePage username="kdonovan" onNavigate={navigate} />);
     expect(fakes.unstableQueries).toBe(0);
+  });
+
+  describe('with photos', () => {
+    loadPhotosAtOnce();
+    it('draws whoever answered a bounty by their photo, while it is open and once it is past', () => {
+      page('kdonovan');
+      const row = (words: string | RegExp, tag: string) => screen.getByText(words).closest(tag);
+      expect(photosIn(row('Ana Morales', 'li'))).toEqual(['https://img/a.jpg']);
+      expect(photosIn(row('Pat Lacasse', 'li'))).toEqual(['https://img/p.jpg']);
+    });
   });
 
   it('edits, says who sees it, and lists your bounties', async () => {

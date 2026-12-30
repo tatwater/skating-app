@@ -53,6 +53,7 @@ import type { BodyRefView } from './inbox';
 import type { ModerationAction } from './lib/audit';
 import { auditLinksOnBody, historyActorOf } from './lib/auditReads';
 import { requireCapability } from './lib/auth';
+import { photoOf } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
 import { geoFactsOf, placesOf, townNamesOf, townRowsOf, townsWithStateOf } from './lib/bodyGeo';
 import { hasContoursFor } from './lib/bodyLibrary';
@@ -95,7 +96,12 @@ import {
 } from './waterBodies';
 
 /** A person as the console names them; `null` for the machine or an erased account. */
-type PersonView = { userId: Id<'profiles'>; username: string; displayName: string } | null;
+type PersonView = {
+  userId: Id<'profiles'>;
+  username: string;
+  displayName: string;
+  profileImageUrl?: string;
+} | null;
 
 async function personOf(ctx: QueryCtx, id: Id<'profiles'> | undefined): Promise<PersonView> {
   if (id === undefined) return null;
@@ -104,7 +110,13 @@ async function personOf(ctx: QueryCtx, id: Id<'profiles'> | undefined): Promise<
 
 /** A person as History names them, from their profile (`null` once gone). */
 function personViewOf(p: Doc<'profiles'> | null): PersonView {
-  return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
+  if (p === null) return null;
+  return {
+    userId: p._id,
+    username: p.username,
+    displayName: p.displayName,
+    ...photoOf(p),
+  };
 }
 
 /** The body an id names now — a merged one's survivor, as `waterBodies.get` follows it — or throw. */
@@ -822,7 +834,7 @@ export const historyActors = query({
     // Each person once, bounded in bytes: a person past the read limit is left out (`capped`).
     const ids = [...found].filter((id): id is Id<'profiles'> => id !== MACHINE_ACTOR);
     const read = await readInWaves(ctx, ids, (id) => personOf(ctx, id));
-    const people: { userId: Id<'profiles'>; username: string; displayName: string }[] = [];
+    const people: NonNullable<PersonView>[] = [];
     for (const person of read) {
       if (person === undefined) capped = true;
       else if (person !== null) people.push(person);

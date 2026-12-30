@@ -17,12 +17,18 @@ import { shownName } from './shownName';
  * A person in the timeline: their circle and real name — the board's timeline draws no handle. One
  * who is gone or leaving is never named (`shownName`): `gone` says who they were instead.
  */
-function Who({ p, gone }: { p: { displayName: string; deleted: boolean }; gone: string }) {
+function Who({
+  p,
+  gone,
+}: {
+  p: { displayName: string; deleted: boolean; profileImageUrl?: string };
+  gone: string;
+}) {
   const name = shownName(p);
   return name === null ? (
     <span className="text-row text-fg3">{gone}</span>
   ) : (
-    <PersonLockup size="md" name={name} />
+    <PersonLockup size="md" name={name} src={p.profileImageUrl} />
   );
 }
 

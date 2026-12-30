@@ -63,6 +63,7 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { requireCapability } from './lib/auth';
+import { photoOf } from './lib/authorView';
 import {
   giveGrantImpl,
   holds,
@@ -209,6 +210,7 @@ export interface LedgerPerson {
   id: Id<'profiles'>;
   /** The person's display name, else their handle. */
   name: string;
+  profileImageUrl?: string;
 }
 
 export interface LedgerInvoiceView {
@@ -508,7 +510,7 @@ async function peopleOf(
     unique.map((id, i) => {
       const p = docs[i];
       const name = p?.displayName?.trim() || p?.username || 'Someone';
-      return [id, { id, name }];
+      return [id, { id, name, ...(p ? photoOf(p) : {}) }];
     }),
   );
 }

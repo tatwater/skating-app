@@ -1,6 +1,7 @@
 import {
   DEFAULT_TIMELINE_HEIGHT,
   EMPHASIS_RAIL_HEIGHT,
+  formatTemperature,
   hourAtX,
   type PositionedHour,
   scrollPxAtTrackX,
@@ -26,6 +27,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg';
 import { Text, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { useThemePreference } from '../providers/ThemeProvider';
 
 /**
@@ -79,6 +81,7 @@ export function WeatherTimeline({
   height?: number;
 }) {
   const { isDark } = useThemePreference();
+  const units = useUnits();
   const palette = weatherChartPalette(isDark ? 'dark' : 'light');
 
   const [width, setWidth] = useState(0);
@@ -283,7 +286,7 @@ export function WeatherTimeline({
                     x={2}
                     y={model.temperature.freezeY - 3}
                   >
-                    32°F
+                    {formatTemperature(0, units)}
                   </SvgText>
                   {model.temperature.segments.map((d) => (
                     <Path
@@ -537,6 +540,7 @@ function TimelineReadout({
   hour: PositionedHour | null;
   fetchProfileM?: number[] | undefined;
 }) {
+  const units = useUnits();
   if (!hour) {
     return (
       <Text color="foregroundMuted" fontSize={10} fontStyle="italic" minHeight={28}>
@@ -546,7 +550,7 @@ function TimelineReadout({
   }
   // ⚠ Assembled in core, not here — see `timelineReadoutParts`. The two clients each hand-rolled
   // this list and had already drifted apart on the snow-depth phrasing.
-  const parts = timelineReadoutParts(hour.hour, fetchProfileM);
+  const parts = timelineReadoutParts(hour.hour, fetchProfileM, units);
   return (
     // ⚠ `minHeight`, not `height` — the readout grew to six fields with the open-water clause, and a
     // fixed 14 clipped the second line silently.

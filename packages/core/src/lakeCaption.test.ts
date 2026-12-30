@@ -56,6 +56,7 @@ describe('lakeCaption', () => {
   it('renders a one-clause caption for a body with only an area', () => {
     // Most of the 116,070 land here, and that is the correct outcome rather than a coverage gap.
     expect(lakeCaption({ surfaceAreaSqM: 12_000 })).toBe('3 acres.');
+    expect(lakeCaption({ surfaceAreaSqM: 4_100 })).toBe('1 acre.');
   });
 
   it('assembles every clause for a fully-populated lake', () => {

@@ -951,6 +951,14 @@ describe('the reads (GR25)', () => {
     // The east end re-snapped onto the moved shore.
     expect(it.chords.refit?.[0]?.lng).toBeCloseTo(HELD_BACK, 6);
     expect(it.drew).toMatchObject({ by: { userId: mod.id } });
+    // With their photo.
+    await t.run((ctx) => ctx.db.patch(mod.id, { profileImageUrl: 'https://img.test/mod' }));
+    const again = taskLaneItemOf(
+      (await mod.as.query(api.corpusTasks.item, { ref: subAreaRef(bay) })).item,
+    );
+    expect(again?.lane === 'chordRefits' && again.drew?.by?.profileImageUrl).toBe(
+      'https://img.test/mod',
+    );
     const drawnHolds = it.holds.drawn;
     if (drawnHolds === null) throw new Error('expected the drawing’s holds');
     expect(drawnHolds.landmarks).toEqual({ count: 50, capped: true });

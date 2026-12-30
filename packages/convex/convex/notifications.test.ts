@@ -868,6 +868,10 @@ describe('notifications — the inbox read path', () => {
       body: { id: bodyId, name: 'Lake Morey' },
       actors: { names: ['rater'], count: 1 },
     });
+    // No photo of their own yet: none is claimed. Once they have one, the row carries it.
+    expect(page[0]).not.toHaveProperty('actors.imageUrl');
+    await t.run((ctx) => ctx.db.patch(rater.id, { profileImageUrl: 'https://img/rater' }));
+    expect((await inbox(author.as)).page[0]).toHaveProperty('actors.imageUrl', 'https://img/rater');
     expect(page[0]?.readAt).toBeUndefined();
 
     // Mark one, then everything up to the newest shown. Each call answers with what it stamped —
@@ -953,7 +957,11 @@ describe('notifications — the inbox read path', () => {
     await flushAllDue(t);
     // The D62 tombstone shape: scrubbed name, status deleted.
     await t.run((ctx) =>
-      ctx.db.patch(rater.id, { displayName: 'Deleted skater', status: 'deleted' as const }),
+      ctx.db.patch(rater.id, {
+        displayName: 'Deleted skater',
+        status: 'deleted' as const,
+        profileImageUrl: 'https://img/rater',
+      }),
     );
     // …and a pre-A08 row whose payload nothing writes any more.
     await t.run((ctx) =>
@@ -972,6 +980,8 @@ describe('notifications — the inbox read path', () => {
       type: 'report_rated',
       actors: { names: ['Deleted skater'], count: 1 },
     });
+    // A departed skater's photo is never sent, whatever their row still holds.
+    expect(page[1]).not.toHaveProperty('actors.imageUrl');
   });
 
   test('a corroboration re-checks the corroborating report at flush', async () => {

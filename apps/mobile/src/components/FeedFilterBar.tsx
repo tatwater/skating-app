@@ -2,20 +2,22 @@ import {
   asOfLabel,
   COLD_CHAIN_THRESHOLDS_F,
   type ColdChainThresholdF,
-  cmToInches,
   DRIVE_TIME_BANDS,
   type FeedFilters,
   type IceType,
-  inchesToCm,
-  roundTo,
+  numberTyped,
   type SkateQuality,
   type SurfaceTag,
+  THICKNESS_BOX_UNIT,
+  thicknessFloorCmOf,
+  thicknessFloorShown,
   thresholdLabel,
   withoutWeatherFilter,
 } from '@skating/core';
 import { useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { activeFilterCount } from '../lib/feedFilters';
+import { useUnits } from '../lib/unitsStore';
 import { Input } from './ThemedInputs';
 
 /**
@@ -62,10 +64,13 @@ export function FeedFilterBar({
     onChange(next);
   }
 
-  const thicknessInches =
-    filters.thicknessFloorCm !== undefined
-      ? String(roundTo(cmToInches(filters.thicknessFloorCm), 1))
-      : '';
+  const units = useUnits();
+  // As it's typed, so a decimal point isn't rounded away before its digit comes, and only while it's what
+  // the feed is held to: *Clear all* clears this too, with the box still open.
+  const [typing, setTyping] = useState<string | null>(null);
+  const floorOf = (raw: string) => thicknessFloorCmOf(numberTyped(raw), units);
+  const typed = typing !== null && floorOf(typing) === filters.thicknessFloorCm ? typing : null;
+  const thickness = thicknessFloorShown(filters.thicknessFloorCm, units);
 
   return (
     <YStack
@@ -131,21 +136,17 @@ export function FeedFilterBar({
 
           <XStack gap="2" alignItems="center">
             <Text color="foregroundMuted" fontSize={13} width={90}>
-              Min ice (in)
+              Min ice ({THICKNESS_BOX_UNIT[units].short})
             </Text>
             <Input
               flex={1}
               size="md"
               keyboardType="decimal-pad"
-              value={thicknessInches}
+              value={typed ?? (thickness === null ? '' : String(thickness))}
+              onBlur={() => setTyping(null)}
               onChangeText={(raw) => {
-                const inches = Number(raw.trim());
-                patch(
-                  'thicknessFloorCm',
-                  raw.trim() !== '' && Number.isFinite(inches) && inches >= 0
-                    ? roundTo(inchesToCm(inches), 2)
-                    : undefined,
-                );
+                setTyping(raw);
+                patch('thicknessFloorCm', floorOf(raw));
               }}
             />
           </XStack>
@@ -175,7 +176,7 @@ export function FeedFilterBar({
                 { value: undefined, label: 'Any' },
                 ...COLD_CHAIN_THRESHOLDS_F.map((t: ColdChainThresholdF) => ({
                   value: t,
-                  label: thresholdLabel(t),
+                  label: thresholdLabel(t, units),
                 })),
               ]}
               selected={filters.weather?.thresholdF}

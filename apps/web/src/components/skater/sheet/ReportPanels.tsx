@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import {
   deselectEveryPlace,
+  formatSnow,
   humanizeEnum,
   ICE_TYPES,
   type IceType,
@@ -59,6 +60,7 @@ import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Textarea } from '@/components/kit/textarea';
 import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { AccessPanel } from './AccessPanel';
 import { AccidentPanel, type AccidentPanelProps } from './AccidentPanel';
@@ -205,6 +207,7 @@ function Audience({
   dispatch: SectionProps['dispatch'];
 }) {
   const reasonId = useId();
+  const units = useUnits();
   const choices = sheetAudienceChoices(sheet);
   const held = choices.length < SUITABILITIES.length;
   const select = (s: Suitability) =>
@@ -250,7 +253,7 @@ function Audience({
         })}
       </div>
       <p id={reasonId} className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
-        {sheetAudienceReason(sheet)}
+        {sheetAudienceReason(sheet, units)}
       </p>
     </div>
   );
@@ -581,6 +584,7 @@ const DEPTH_INCHES = [1, 2, 4, 6, 8, 12] as const;
 
 function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
+  const units = useUnits();
   const [coverage] = selectedValues(sheet, 'snowCoverage');
   const depth = sheet.scalars.snowDepthCm;
   const none = coverage === 'none';
@@ -588,7 +592,7 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
     <SheetPanel
       id="section-snow"
       label="Snow"
-      summary={sectionSummary(sheet, 'snow', timeZone)}
+      summary={sectionSummary(sheet, 'snow', timeZone, units)}
       collapsed={sheet.collapsed.snow}
       onToggle={() =>
         dispatch({ type: 'setCollapsed', section: 'snow', collapsed: !sheet.collapsed.snow })
@@ -645,7 +649,7 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
                 <SheetChip
                   key={inches}
                   compact
-                  label={`~${inches}"`}
+                  label={units === 'metric' ? `~${formatSnow(cm, units)}` : `~${inches}"`}
                   {...(depth === cm ? { tier: 'solid' as const } : {})}
                   onClick={() =>
                     dispatch({

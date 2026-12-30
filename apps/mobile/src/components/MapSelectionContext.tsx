@@ -1,4 +1,4 @@
-import type { BBox, HazardDraft, HazardType } from '@skating/core';
+import type { BBox, ContourCredit, HazardDraft, HazardType } from '@skating/core';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 
@@ -152,8 +152,8 @@ interface MapSelectionValue {
    * minimum is smaller than it looks and belongs at the bottom of the sheet, beside the depth
    * provenance and the Open-Meteo credit — so this is the wire between the two.
    */
-  contourCredit: string | null;
-  setContourCredit: (line: string | null) => void;
+  contourCredit: ContourCredit | null;
+  setContourCredit: (credit: ContourCredit | null) => void;
   /**
    * The Tracks layer's credit line (B09 §6.4), *Some tracks recorded on Garmin devices*, while its marks
    * are drawn and a maker's skate is among them; `null` otherwise. Map → sheet, like the contours'.
@@ -187,7 +187,7 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
   const [onIceWaterBodyId, setOnIceWaterBodyId] = useState<string | null>(null);
   const [onIceCoord, setOnIceCoord] = useState<{ lat: number; lng: number } | null>(null);
   const [contourBodyKey, setContourBodyKey] = useState<string | null>(null);
-  const [contourCredit, setContourCredit] = useState<string | null>(null);
+  const [contourCredit, setContourCredit] = useState<ContourCredit | null>(null);
   const [tracksCredit, setTracksCredit] = useState<string | null>(null);
 
   const value = useMemo(

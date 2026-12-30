@@ -21,7 +21,9 @@ import type { RequestKind } from './corpusRequests';
 import type { HazardLifecyclePhase } from './hazardLifecycle';
 import { formatSkateTime } from './reportView';
 import { runtimeTimeZone, skateDayLabel, skateDayWords, skateTimeRange } from './skateInvite';
-import { THIN_ICE_MARK, type ThinIce, thinIceMark } from './thinIce';
+import { THIN_ICE_CM_SHOWN, THIN_ICE_INCHES } from './thicknessShown';
+import { THIN_ICE_MARK, type ThinIce, thinFound, thinIceMark } from './thinIce';
+import type { Units } from './units';
 
 // ── Types and preferences ────────────────────────────────────────────────────────────────────────
 
@@ -131,18 +133,33 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
   supportEmailReceived: 'Email to support arrived',
   accidentReport: 'Someone went through the ice nearby or on a lake I’ve favorited',
   // The person says it of themselves (D502): the switch is a claim of experience, not a treat.
-  thinIceReport: 'I’m experienced on thin ice. Tell me about reports under 2″',
+  thinIceReport: `I’m experienced on thin ice. Tell me about reports under ${THIN_ICE_INCHES}″`,
 };
+
+/** The labels as the settings page shows them, with the thin-ice line in the reader's units. */
+export const notificationPrefLabel = (key: NotificationPrefKey, units: Units): string =>
+  key === 'thinIceReport' && units === 'metric'
+    ? `I’m experienced on thin ice. Tell me about reports of ${THIN_ICE_CM_SHOWN} cm or less`
+    : NOTIFICATION_PREF_LABELS[key];
 
 /**
  * A toggle's quieter second line, where its label needs one — the same words on the web and the
  * phone. Capitalized, as every sub-line is.
  */
-export const NOTIFICATION_PREF_SUBLINES: Partial<Record<NotificationPrefKey, string>> = {
-  supportEmailReceived: 'When an email you send to support reaches us',
-  accidentReport: 'No alert doesn’t mean nobody went through.',
-  thinIceReport:
-    'When nothing over 2″ was reported, on your favorites and within your drive. With this off, a favorite’s still lands in your notifications, without a push unless it says Don’t go.',
+export const notificationPrefSubline = (
+  key: NotificationPrefKey,
+  units: Units = 'us',
+): string | undefined => {
+  switch (key) {
+    case 'supportEmailReceived':
+      return 'When an email you send to support reaches us';
+    case 'accidentReport':
+      return 'No alert doesn’t mean nobody went through.';
+    case 'thinIceReport':
+      return `When nothing over ${units === 'metric' ? `${THIN_ICE_CM_SHOWN} cm` : `${THIN_ICE_INCHES}″`} was reported, on your favorites and within your drive. With this off, a favorite’s still lands in your notifications, without a push unless it says Don’t go.`;
+    default:
+      return undefined;
+  }
 };
 
 /** The toggles a settings page renders, in display order — everything, per D16. */
@@ -273,6 +290,8 @@ export interface NotificationContentRef {
  */
 export interface NotificationActors {
   names: string[];
+  /** The first-named person's photo, for the row's face; absent when they have none. */
+  imageUrl?: string;
   count: number;
 }
 
@@ -499,6 +518,8 @@ export interface DescribeNotificationOptions {
    * 9:30–11:30 AM · Garmin fēnix 8*; the bell (the default) sets the device off with a bar.
    */
   surface?: 'bell' | 'push';
+  /** The units of whoever reads it: their own in the bell, and in a push the recipient's. Absent ⇒ US. */
+  units?: Units;
 }
 
 /**
@@ -623,7 +644,7 @@ export function describeNotification(
             : `${n} great reports on ${lake}`
           : view.type === 'thin_ice_report' && throughout
             ? n === 1
-              ? `Thin ice reported ${place}: ${thin.found}`
+              ? `Thin ice reported ${place}: ${thinFound(thin, options.units)}`
               : `${n} thin ice reports on ${lake}`
             : n === 1
               ? `New report ${place}`
@@ -634,7 +655,7 @@ export function describeNotification(
       // the tap lands, and the lake's report list is where "N new reports" makes sense anyway.
       return {
         title,
-        ...(marked ? { detail: thinIceMark(thin) } : {}),
+        ...(marked ? { detail: thinIceMark(thin, options.units) } : {}),
         target: view.body
           ? { kind: 'water', id: view.body.id }
           : contentTarget('report', view.target),
@@ -684,7 +705,7 @@ export function describeNotification(
           : first?.wentThrough
             ? { detail: `${ACCIDENT_MARK}. ${ACCIDENT_READ}.` }
             : first?.thinIce
-              ? { detail: thinIceMark(first.thinIce) }
+              ? { detail: thinIceMark(first.thinIce, options.units) }
               : {}),
         target: first?.body ? { kind: 'water', id: first.body.id } : null,
       };

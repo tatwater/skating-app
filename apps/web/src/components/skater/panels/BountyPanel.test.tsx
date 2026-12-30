@@ -4,6 +4,7 @@ import { ConvexError } from 'convex/values';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
+import { loadPhotosAtOnce, photosIn } from '@/test/loadedPhotos';
 
 import { fakes, resetFakes } from '../testMocks';
 import {
@@ -51,6 +52,7 @@ const DETAIL = {
     {
       _id: 'r2',
       skateEndTime: now - 86_400_000,
+      author: { displayName: 'Sarah Berman', profileImageUrl: 'https://img/s.jpg' },
       authorName: 'Sarah Berman',
       authorTrustClass: null,
       isOwn: false,
@@ -59,6 +61,7 @@ const DETAIL = {
       _id: 'r3',
       skateEndTime: now - 3_600_000,
       skateQuality: 'fair',
+      author: { displayName: 'Ana Morales' },
       authorName: 'Ana Morales',
       authorTrustClass: null,
       isOwn: false,
@@ -135,6 +138,17 @@ describe('the ask, in people', () => {
 });
 
 describe('BountyPanel', () => {
+  describe('with photos', () => {
+    loadPhotosAtOnce();
+    it('draws each candidate’s author by their photo, initials without one', async () => {
+      seed();
+      renderPanel();
+      await screen.findByText(/Sarah Berman/);
+      const rows = [...document.querySelectorAll('[data-slot="bounty-candidate"]')];
+      expect(rows.flatMap((row) => photosIn(row))).toEqual(['https://img/s.jpg', null]);
+    });
+  });
+
   it('says when it runs out as Latest does: whole days left, never rounded up', async () => {
     seed({ expiresAt: Date.now() + 25.6 * 86_400_000, subArea: null });
     renderPanel();

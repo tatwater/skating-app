@@ -32,6 +32,8 @@
  * re-deriving it from geometry, and it is why ring count is worth reading as depth.
  */
 
+import { feetToMeters, formatDepth, type Units } from './units';
+
 /** The MapLibre source and layer ids, so both clients name them the same thing. */
 export const CONTOUR_SOURCE_ID = 'bathymetry';
 export const CONTOUR_LAYER_ID = 'bathymetry-contours';
@@ -357,10 +359,15 @@ export function contourCredit(
  * into "…published by X" produces a line that is both ungrammatical and, worse, an alteration of
  * license text.
  */
-export function formatContourCredit(credit: ContourCredit | undefined): string {
+export function formatContourCredit(
+  credit: ContourCredit | undefined,
+  units: Units = 'us',
+): string {
   if (!credit) return '';
   const source = credit.agencies.join(' · ');
-  const interval = credit.intervalFt ? `${credit.intervalFt} ft contours` : 'depth contours';
+  const interval = credit.intervalFt
+    ? `${formatDepth(feetToMeters(credit.intervalFt), units)} contours`
+    : 'depth contours';
   const claim =
     credit.lane === 'surveyed'
       ? `${interval}, surveyed by ${source}.`

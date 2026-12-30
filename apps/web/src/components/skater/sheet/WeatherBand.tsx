@@ -4,12 +4,15 @@ import {
   hourAt,
   ownConditions,
   type SunTimes,
+  TEMPERATURE_UNIT,
+  WIND_UNIT,
   type WindowHour,
   weatherCells,
   weatherRunSummary,
 } from '@skating/core';
 import { useState } from 'react';
 import { ConditionIcon } from '@/components/weatherGlyphs';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { Eyebrow } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
@@ -44,8 +47,9 @@ export function WeatherBand({
   fractionOf: (ms: number) => number;
   dim?: boolean;
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
-  const cells = weatherCells(windowHours, timeZone, sun);
-  const summary = weatherRunSummary(cells);
+  const units = useUnits();
+  const cells = weatherCells(windowHours, timeZone, sun, units);
+  const summary = weatherRunSummary(cells, units);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
   const HOUR = 3600_000;
   const out = (
@@ -95,20 +99,20 @@ export function WeatherBand({
               key={cell.startMs}
               className="absolute top-1 flex h-[84px] min-w-14 flex-col items-center justify-center gap-0.5 border-border border-y border-l px-1 last:border-r max-lg:static max-lg:mt-1 max-lg:flex-1"
               style={{ left: `${left}%`, width: `${Math.max(right - left, 4)}%` }}
-              aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperatureF}°F${
-                cell.windMph !== undefined
-                  ? `, wind ${cell.windFrom ?? ''} ${cell.windMph} mph`
+              aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperature}${TEMPERATURE_UNIT[units]}${
+                cell.wind !== undefined
+                  ? `, wind ${cell.windFrom ?? ''} ${cell.wind} ${WIND_UNIT[units]}`
                   : ''
               }${cell.amount ? `, ${cell.amount}` : ''}`}
             >
               <span className="font-mono text-[10px] text-foreground-muted">{cell.label}</span>
               <ConditionIcon glyph={cell.glyph} label={cell.conditionLabel} size="text-sm" />
-              <span className="text-foreground text-sm tabular-nums">{cell.temperatureF}°</span>
+              <span className="text-foreground text-sm tabular-nums">{cell.temperature}°</span>
               <span className="h-3 font-mono text-[10px] text-foreground-muted leading-3 tabular-nums">
                 {cell.amount ?? ''}
               </span>
               <span className="font-mono text-[10px] text-foreground-muted tabular-nums">
-                {cell.windMph !== undefined ? `${cell.windFrom ?? ''} ${cell.windMph}` : ''}
+                {cell.wind !== undefined ? `${cell.windFrom ?? ''} ${cell.wind}` : ''}
               </span>
             </li>
           );
@@ -143,6 +147,7 @@ function WeatherOut({
   /** The side room of the line and of the form, where the pane gives none. */
   inset?: string;
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
+  const units = useUnits();
   const [correcting, setCorrecting] = useState(false);
   const own = ownConditions(report.sheet);
   const line = 'text-foreground text-[11px] in-data-phone:text-mono-sm';
@@ -160,7 +165,7 @@ function WeatherOut({
           {own === undefined ? 'While you were out' : 'What you gave'}
         </span>
         {own !== undefined ? (
-          conditionsWords({ ...own, source: 'user' }).map((words) => (
+          conditionsWords({ ...own, source: 'user' }, units).map((words) => (
             <span key={words} className={line}>
               {words}
             </span>
@@ -198,6 +203,7 @@ function WeatherOut({
       {correcting ? (
         <div className={cn('border-border border-t py-3', inset)}>
           <WeatherCorrection
+            key={units}
             initial={
               // Never a looked-up block an edit opened with: the report may be another day's by now.
               own ?? (at ? { ...conditionsFromWindowHour(at), source: 'user' } : { source: 'user' })
@@ -230,7 +236,8 @@ export function PhoneWeather({
   timeZone: string;
   sun: SunTimes | null;
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
-  const summary = weatherRunSummary(weatherCells(windowHours, timeZone, sun));
+  const units = useUnits();
+  const summary = weatherRunSummary(weatherCells(windowHours, timeZone, sun, units), units);
   // Until a time is set the line beside the lake already says so, and there is no hour to read.
   const own = ownConditions(report.sheet) !== undefined;
   if (endMs === undefined && !own) return null;

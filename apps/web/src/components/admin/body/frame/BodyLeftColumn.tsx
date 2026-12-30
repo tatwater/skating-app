@@ -613,7 +613,7 @@ function Identity({
               <span>{identity.access.ruled}</span>
               {identity.access.by !== null && (
                 <span className="inline-flex items-center gap-(--space-2)">
-                  <Avatar name={identity.access.by.name} size="sm" />
+                  <Avatar name={identity.access.by.name} src={identity.access.by.src} size="sm" />
                   {identity.access.by.name}
                 </span>
               )}

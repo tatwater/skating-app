@@ -280,8 +280,11 @@ describe('a body’s History, filtered', () => {
       group: 'names',
     });
     expect(both.entries).toEqual([]);
+    await t.run((ctx) => ctx.db.patch(teagan.id, { profileImageUrl: 'https://img/teagan' }));
     const who = await teagan.as.query(api.bodyConsole.historyActors, { waterBodyId: id });
     expect(who.people.map((p) => p.displayName)).toEqual(['Sarah Lin', 'Teagan Atwater']);
+    // Each with their photo, when they have one.
+    expect(who.people.map((p) => p.profileImageUrl)).toEqual([undefined, 'https://img/teagan']);
     expect(who.machine).toBe(true);
     expect(who.capped).toBe(false);
     const skater = await person(t, 'Kate', 'member');

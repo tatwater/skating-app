@@ -9,6 +9,7 @@ import {
   ONBOARDING_COPY,
   STRAVA_GATE_WORDS,
   SUPPORT_REFUSAL_MESSAGES,
+  UNITS_LABELS,
 } from '@skating/core';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
@@ -544,6 +545,16 @@ describe('a setting that didn’t save is a toast (D268)', () => {
     expect(m.toast).toHaveBeenCalledWith({ title: words, tone: 'bad' });
     await flip(label);
     expect(m.toast).toHaveBeenLastCalledWith({ title: 'Account is suspended', tone: 'bad' });
+  });
+
+  it('the units, which go back to what they were', async () => {
+    mutation('profiles:setUnits').mockRejectedValue(new Error('offline'));
+    page('account');
+    const metric = screen.getByRole('radio', { name: UNITS_LABELS.metric });
+    await act(async () => fireEvent.click(metric));
+    expect(mutation('profiles:setUnits')).toHaveBeenCalledWith({ units: 'metric' });
+    expect(m.toast).toHaveBeenCalledWith({ title: NOT_SAVED.units, tone: 'bad' });
+    expect(screen.getByRole('radio', { name: UNITS_LABELS.us })).toBeChecked();
   });
 
   it('a private profile that couldn’t go public says it’s still private', async () => {

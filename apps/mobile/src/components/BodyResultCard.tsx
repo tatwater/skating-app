@@ -2,6 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
 import { type BodyResultData, buildBodyResultView } from '@skating/core';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { Badge } from './detailUi';
 
 /**
@@ -20,7 +21,7 @@ export function BodyResultCard({
   now: number;
   onOpen: (focusSubAreaId: string | null) => void;
 }) {
-  const card = buildBodyResultView(data, now);
+  const card = buildBodyResultView(data, now, useUnits());
   const theme = useTheme();
   return (
     <YStack

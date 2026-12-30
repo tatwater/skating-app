@@ -4,6 +4,7 @@ import { formatWeatherSinceStrip, type WeatherSinceSummary } from '@skating/core
 import { useAction } from 'convex/react';
 import { useEffect, useState } from 'react';
 import { Paragraph, Text } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { Section } from './detailUi';
 import { useLimitToast } from './Toast';
 
@@ -48,7 +49,8 @@ export function WeatherStrip(props: WeatherStripProps) {
     };
   }, [getWeather, reportId, hazardId, limitToast]);
 
-  const line = summary ? formatWeatherSinceStrip(summary) : null;
+  const units = useUnits();
+  const line = summary ? formatWeatherSinceStrip(summary, units) : null;
   if (!line && !caveat) return null;
 
   return (

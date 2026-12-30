@@ -42,6 +42,7 @@ import {
   authorDeletedAtOf,
   authorDeletedRefusal,
 } from './lib/authorDeletion';
+import { photoOf } from './lib/authorView';
 import { recomputeBodySummary } from './lib/bodySummary';
 import {
   endVerdicts,
@@ -1445,6 +1446,7 @@ interface QueueUser {
   userId: string;
   username: string;
   displayName: string;
+  profileImageUrl?: string;
 }
 
 async function loadQueueUser(
@@ -1453,7 +1455,13 @@ async function loadQueueUser(
 ): Promise<QueueUser | null> {
   if (!userId) return null;
   const p = await ctx.db.get(userId);
-  return p ? { userId: p._id, username: p.username, displayName: p.displayName } : null;
+  if (p === null) return null;
+  return {
+    userId: p._id,
+    username: p.username,
+    displayName: p.displayName,
+    ...photoOf(p),
+  };
 }
 
 /** The resolved subject of a flag — enough to triage without opening the item. */

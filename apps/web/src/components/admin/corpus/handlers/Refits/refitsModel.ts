@@ -365,6 +365,8 @@ export type RefitRowView = {
   line: string | null;
   /** Who decided (a decided row), by name. */
   by: string | null;
+  /** Their photo. */
+  bySrc?: string | undefined;
 };
 
 /** The first letter up: a decision's word as a chip says it ("Re-fit taken"). */
@@ -384,6 +386,7 @@ export function refitRowView(row: RefitsRow, timeZone?: string): RefitRowView {
       lake: row.lake,
       line: null,
       by: decided.by?.displayName ?? DECIDER_GONE,
+      bySrc: decided.by?.profileImageUrl,
     };
   }
   return {

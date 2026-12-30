@@ -6,6 +6,7 @@ import { DELETION_GRACE_MS, isLeaving } from '@skating/core';
 import type { HistoryState } from '@tanstack/react-router';
 import { useMutation, useQueries, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
@@ -118,7 +119,7 @@ export function ProfilePage({
   }
 
   const resolved = shown
-    .map((b) => {
+    .map((b): BountyDetail | null => {
       const d = details[b._id] as
         | Omit<BountyDetail, 'fulfilledAt' | 'fulfilledBy'>
         | null
@@ -127,12 +128,12 @@ export function ProfilePage({
         ? {
             ...d,
             ...(b.fulfilledAt ? { fulfilledAt: b.fulfilledAt } : {}),
-            ...(b.fulfilledBy ? { fulfilledBy: b.fulfilledBy.displayName } : {}),
+            ...(b.fulfilledBy ? { fulfilledBy: b.fulfilledBy } : {}),
           }
         : null;
     })
     .filter((d): d is BountyDetail => d !== null);
-  const cards = bountyCards(resolved, now);
+  const cards = bountyCards(resolved, now, undefined, useUnits());
 
   const actions =
     profile == null ? undefined : leaving ? (

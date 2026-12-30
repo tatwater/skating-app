@@ -1,24 +1,37 @@
 import {
-  cToF,
   fToC,
-  kphToMph,
   mphToKph,
+  numberTyped,
   PRECIP_LABELS,
   PRECIP_TYPES,
   type ReportConditionsInput,
-  roundTo,
   SKY_CONDITIONS,
   SKY_LABELS,
+  shownTemperature,
+  shownWind,
+  TEMPERATURE_UNIT,
+  WIND_UNIT,
 } from '@skating/core';
 import { useState } from 'react';
+import { Platform } from 'react-native';
 import { Button, Text, XStack, YStack } from 'tamagui';
+import { useUnits } from '../../lib/unitsStore';
 import { Input } from '../ThemedInputs';
 import { SheetChip } from './SheetChip';
+
+/**
+ * A keypad with a minus on it, which the decimal pad has on neither platform: in Celsius a skating day
+ * is mostly below zero. No `inputMode` beside it, which would win.
+ */
+const BELOW_ZERO_KEYPAD = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric';
 
 /**
  * The weather, corrected by the author (founder call, 2026-09-21): the archive's hour is the
  * starting point, the author changes what they saw, and the block stores as `source: 'user'` — a
  * person's observation over a model's, the rule the autofill has always kept.
+ *
+ * The boxes are in the units they read in. One they leave alone keeps the exact figure it opened with,
+ * rather than the rounded one it shows.
  */
 export function WeatherCorrection({
   initial,
@@ -29,33 +42,47 @@ export function WeatherCorrection({
   onChange: (next: ReportConditionsInput) => void;
   onDone: () => void;
 }) {
-  const [tempF, setTempF] = useState(
-    initial.airTempC === undefined ? '' : String(roundTo(cToF(initial.airTempC), 0)),
-  );
-  const [windMph, setWindMph] = useState(
-    initial.windSpeedKph === undefined ? '' : String(roundTo(kphToMph(initial.windSpeedKph), 0)),
-  );
+  const units = useUnits();
+  const [opened] = useState(() => {
+    const { airTempC: c, windSpeedKph: kph } = initial;
+    return {
+      air: { shown: c === undefined ? '' : String(shownTemperature(c, units)), metric: c },
+      wind: { shown: kph === undefined ? '' : String(shownWind(kph, units)), metric: kph },
+    };
+  });
+  const [air, setAir] = useState(opened.air.shown);
+  const [wind, setWind] = useState(opened.wind.shown);
   const [windDir, setWindDir] = useState(initial.windDir ?? '');
   const [sky, setSky] = useState(initial.sky);
   const [precip, setPrecip] = useState(initial.precip);
 
   const emit = (patch: {
-    tempF?: string;
-    windMph?: string;
+    air?: string;
+    wind?: string;
     windDir?: string;
     sky?: ReportConditionsInput['sky'];
     precip?: ReportConditionsInput['precip'];
   }) => {
-    const t = patch.tempF ?? tempF;
-    const w = patch.windMph ?? windMph;
+    const t = patch.air ?? air;
+    const w = patch.wind ?? wind;
     const d = patch.windDir ?? windDir;
     const s = 'sky' in patch ? patch.sky : sky;
     const p = 'precip' in patch ? patch.precip : precip;
-    const num = (v: string) =>
-      v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
+    /** A box's number, stored metric: the exact one it opened with, until it says something else. */
+    const read = (
+      text: string,
+      was: { shown: string; metric: number | undefined },
+      fromUs: (n: number) => number,
+    ) => {
+      if (text === was.shown) return was.metric;
+      const n = numberTyped(text);
+      return n === null ? undefined : units === 'metric' ? n : fromUs(n);
+    };
+    const airTempC = read(t, opened.air, fToC);
+    const windSpeedKph = read(w, opened.wind, mphToKph);
     onChange({
-      ...(num(t) !== undefined ? { airTempC: fToC(num(t) as number) } : {}),
-      ...(num(w) !== undefined ? { windSpeedKph: mphToKph(num(w) as number) } : {}),
+      ...(airTempC !== undefined ? { airTempC } : {}),
+      ...(windSpeedKph !== undefined ? { windSpeedKph } : {}),
       ...(d.trim() ? { windDir: d.trim().toUpperCase() } : {}),
       ...(s !== undefined ? { sky: s } : {}),
       ...(p !== undefined ? { precip: p } : {}),
@@ -68,29 +95,28 @@ export function WeatherCorrection({
       <XStack gap="2">
         <YStack flex={1} gap="1">
           <Text color="foregroundMuted" fontSize={11}>
-            Air °F
+            Air {TEMPERATURE_UNIT[units]}
           </Text>
           <Input
-            keyboardType="decimal-pad"
-            inputMode="decimal"
-            value={tempF}
+            keyboardType={BELOW_ZERO_KEYPAD}
+            value={air}
             onChangeText={(v) => {
-              setTempF(v);
-              emit({ tempF: v });
+              setAir(v);
+              emit({ air: v });
             }}
           />
         </YStack>
         <YStack flex={1} gap="1">
           <Text color="foregroundMuted" fontSize={11}>
-            Wind mph
+            Wind {WIND_UNIT[units]}
           </Text>
           <Input
             keyboardType="decimal-pad"
             inputMode="decimal"
-            value={windMph}
+            value={wind}
             onChangeText={(v) => {
-              setWindMph(v);
-              emit({ windMph: v });
+              setWind(v);
+              emit({ wind: v });
             }}
           />
         </YStack>

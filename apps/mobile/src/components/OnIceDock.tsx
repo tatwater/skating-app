@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-native-fontawesome';
 import { faIceSkate } from '@fortawesome/sharp-light-svg-icons';
-import { formatDistanceMiles, NO_ALERT_IS_NOT_ALL_CLEAR } from '@skating/core';
+import { formatDistance, NO_ALERT_IS_NOT_ALL_CLEAR } from '@skating/core';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -16,6 +16,7 @@ import {
   useRecorder,
 } from '../lib/recorder';
 import { doorHref } from '../lib/sheetDoors';
+import { useUnits } from '../lib/unitsStore';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
 
@@ -310,6 +311,7 @@ function RecordingRows({
   busy: boolean;
   onStop: () => void;
 }) {
+  const units = useUnits();
   const paused = recorder.status === 'paused';
   const minutes = Math.floor(recorder.elapsedSeconds / 60);
 
@@ -341,7 +343,7 @@ function RecordingRows({
       </XStack>
 
       <Text color="foreground" fontSize={13}>
-        {formatDistanceMiles(recorder.distanceMeters)} · {minutes} min · {recorder.pointCount}{' '}
+        {formatDistance(recorder.distanceMeters, units)} · {minutes} min · {recorder.pointCount}{' '}
         points
       </Text>
 

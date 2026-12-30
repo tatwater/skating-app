@@ -20,7 +20,7 @@ type LatLng = { lat: number; lng: number };
  * read on its own is in its read's state ({@link Loaded}).
  */
 
-export type Person = { name: string; handle: string };
+export type Person = { name: string; handle: string; src?: string | undefined };
 
 export type Ruling = {
   verdict: PublicAccessVerdict | null;
@@ -108,7 +108,7 @@ export function rulingStatement(access: PublicAccess | undefined): string | null
 /** An audit row of `set_public_access`, as `moderation.listActions` returns it. */
 export type RulingAction = {
   createdAt: number;
-  actor: { displayName: string; username: string } | null;
+  actor: { displayName: string; username: string; profileImageUrl?: string } | null;
   metadata?: unknown;
 };
 
@@ -141,6 +141,7 @@ export function rulingOf(
         ? {
             name: latest.actor.displayName.trim() || latest.actor.username,
             handle: latest.actor.username,
+            src: latest.actor.profileImageUrl,
           }
         : null,
     before: matches ? priorVerdict(latest) : undefined,
@@ -176,7 +177,7 @@ export type HistoryRow = {
   targetType: string;
   targetId: string;
   createdAt: number;
-  actor: { displayName: string; username: string } | null;
+  actor: { displayName: string; username: string; profileImageUrl?: string } | null;
   metadata?: unknown;
 };
 

@@ -4,6 +4,7 @@ import { deviceTimeZone, timezoneToSync } from '@skating/core';
 import { useRouterState } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect } from 'react';
+import { MyUnits } from '@/lib/units';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useOpenSync } from '../../lib/useOpenSync';
 import { AnalyticsAskCard } from './analytics/AnalyticsAskCard';
@@ -44,19 +45,21 @@ export function SkaterShell({
   return (
     <SheetHostContext.Provider value={sheetHost}>
       {/* Above both skins: the breakpoint swaps the menus, never the Feedback draft or its dialog. */}
-      <FeedbackHost>
-        <SkaterFrame
-          page={page}
-          topBar={phone ? null : <SkaterTopBar />}
-          phoneChrome={<PhoneChrome live={phone} />}
-          overlay={<OfflineOverPage />}
-          // Docked, not over the page (B07-4): the page stops above it, so it never covers a map
-          // control or a hazard; gone the moment it is answered or put off.
-          dock={<AnalyticsAskCard />}
-        >
-          {children}
-        </SkaterFrame>
-      </FeedbackHost>
+      <MyUnits>
+        <FeedbackHost>
+          <SkaterFrame
+            page={page}
+            topBar={phone ? null : <SkaterTopBar />}
+            phoneChrome={<PhoneChrome live={phone} />}
+            overlay={<OfflineOverPage />}
+            // Docked, not over the page (B07-4): the page stops above it, so it never covers a map
+            // control or a hazard; gone the moment it is answered or put off.
+            dock={<AnalyticsAskCard />}
+          >
+            {children}
+          </SkaterFrame>
+        </FeedbackHost>
+      </MyUnits>
     </SheetHostContext.Provider>
   );
 }

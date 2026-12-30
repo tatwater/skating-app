@@ -31,6 +31,8 @@ type ThreadMessageProps = Omit<ComponentProps<'article'>, 'children'> & {
   name: ReactNode;
   /** The circle's initials come from this name; `null` draws the circle bare (someone gone). */
   face: string | null;
+  /** Their photo, in place of the initials once it loads; never drawn on a bare circle. */
+  faceSrc?: string | undefined;
   /** Not a person (an email address): this glyph in the circle's place, and no circle. */
   glyph?: ReactNode;
   /** After the name ("Note · staff only"). */
@@ -49,6 +51,7 @@ type ThreadMessageProps = Omit<ComponentProps<'article'>, 'children'> & {
 function ThreadMessage({
   name,
   face,
+  faceSrc,
   glyph,
   kicker,
   at,
@@ -85,7 +88,13 @@ function ThreadMessage({
           className="size-avatar-lg rounded-full border border-dashed border-line2"
         />
       ) : (
-        <Avatar data-slot="thread-message-face" name={face} size="lg" aria-hidden="true" />
+        <Avatar
+          data-slot="thread-message-face"
+          name={face}
+          src={faceSrc}
+          size="lg"
+          aria-hidden="true"
+        />
       )}
       <div className="flex min-w-0 flex-col gap-(--space-1)">
         <header className="flex min-h-(--size-avatar-lg) min-w-0 flex-wrap items-center gap-x-(--space-2_5) gap-y-(--space-1)">

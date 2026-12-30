@@ -4,6 +4,7 @@ import {
   ACCIDENT_OUTCOME_LABELS,
   ACCIDENT_QUESTIONS,
   accidentLead,
+  type Units,
 } from '@skating/core';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -38,6 +39,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
   toast: toasts.toast,
 }));
 
+import { UnitsProvider } from '@/lib/units';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { openOverLake } from './openOverLake';
@@ -124,11 +126,13 @@ function seed(over: Record<string, unknown> = {}) {
   fakes.queries.set('comments:listByReport', []);
 }
 
-const renderPanel = () =>
+const renderPanel = ({ units = 'us' }: { units?: Units } = {}) =>
   render(
-    <PanelColumn>
-      <ReportPanel reportId="r1" />
-    </PanelColumn>,
+    <UnitsProvider units={units}>
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>
+    </UnitsProvider>,
   );
 
 describe('ReportPanel', () => {
@@ -383,6 +387,30 @@ describe('ReportPanel', () => {
     const foot = document.querySelector('[data-slot="inset-card-foot"]') as HTMLElement;
     expect(within(foot).getByRole('button', { name: /Helpful/ })).toBeInTheDocument();
     expect(within(foot).getByRole('button', { name: 'Flag' })).toBeInTheDocument();
+  });
+
+  it('is read in the reader’s own units, and as it was typed by an author who shares them', async () => {
+    seed({
+      iceThickness: {
+        readings: [
+          { valueCm: 4, method: 'measured', asTyped: { unit: 'cm', low: '4' } },
+          {
+            valueCm: 3.25 * 2.54,
+            method: 'estimated',
+            asTyped: { unit: 'in', low: '3 1/4' },
+          },
+        ],
+      },
+    });
+    const { unmount } = renderPanel();
+    expect(await screen.findByRole('note')).toHaveTextContent(/^Thin ice reported: 1\.5″/);
+    expect(screen.getByText('1.5″ (measured)')).toBeInTheDocument();
+    expect(screen.getByText('3 1/4″ (estimated)')).toBeInTheDocument();
+    unmount();
+    renderPanel({ units: 'metric' });
+    expect(await screen.findByRole('note')).toHaveTextContent(/^Thin ice reported: 4 cm/);
+    expect(screen.getByText('4 cm (measured)')).toBeInTheDocument();
+    expect(screen.getByText('8 cm (estimated)')).toBeInTheDocument();
   });
 
   it('warns of thin ice over the author’s words, with where each reading was and how they were set up', async () => {

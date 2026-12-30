@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { formatWeatherSinceStrip, type WeatherSinceSummary } from '@skating/core';
 import { useAction } from 'convex/react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { useUnits } from '@/lib/units';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 
 /**
@@ -57,6 +58,7 @@ export function WeatherSince(
   ),
 ) {
   const getWeather = useAction(api.weather.getWeatherSinceForBody);
+  const units = useUnits();
   const [summary, setSummary] = useState<WeatherSinceSummary | null>(null);
   const reportId = 'reportId' in props ? props.reportId : undefined;
   const hazardId = 'hazardId' in props ? props.hazardId : undefined;
@@ -84,7 +86,7 @@ export function WeatherSince(
     <WeatherSinceView
       label={props.label}
       since={props.since}
-      line={summary ? formatWeatherSinceStrip(summary) : null}
+      line={summary ? formatWeatherSinceStrip(summary, units) : null}
       {...(props.caveat !== undefined ? { caveat: props.caveat } : {})}
     />
   );

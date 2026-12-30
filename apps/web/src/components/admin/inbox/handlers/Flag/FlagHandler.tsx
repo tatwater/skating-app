@@ -98,7 +98,12 @@ function FlagInspector({
     ...(author !== null &&
       !author.person.deleted && {
         authorMenu: (
-          <AuthorMenu userId={author.person.userId} name={author.person.displayName} now={now} />
+          <AuthorMenu
+            userId={author.person.userId}
+            name={author.person.displayName}
+            src={author.person.profileImageUrl}
+            now={now}
+          />
         ),
       }),
   });

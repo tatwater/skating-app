@@ -4,6 +4,7 @@ import {
   type ThinIce,
   TRUST_CLASS_LABELS,
   type TrustClass,
+  type Units,
   yearIfOld,
 } from '@skating/core';
 import { accidentMarkOf } from '@/lib/accidentWords';
@@ -95,15 +96,16 @@ export interface BountyDetail {
   expiresAt: number;
   fulfilledAt?: number;
   /**
-   * The name of the skater whose report you accepted. Not `fulfillingReports[0]`: that list is every
+   * The skater whose report you accepted. Not `fulfillingReports[0]`: that list is every
    * candidate, in the order they came in.
    */
-  fulfilledBy?: string;
+  fulfilledBy?: { displayName: string; profileImageUrl?: string };
   waterBody: { name: string } | null;
   subArea: { name: string } | null;
   fulfillingReports: {
     _id: string;
     authorName: string;
+    author?: { profileImageUrl?: string };
     skateEndTime: number;
     skateQuality?: SkateQuality;
     /** The thin-ice warning, as a card carries it (D502). */
@@ -118,7 +120,7 @@ export interface OpenBountyCard {
   place: string;
   posted: string;
   meta: string;
-  candidates: { id: string; name: string; line: string }[];
+  candidates: { id: string; name: string; imageUrl?: string | undefined; line: string }[];
 }
 
 export interface PastBountyCard {
@@ -126,7 +128,7 @@ export interface PastBountyCard {
   place: string;
   status: string;
   /** The person who answered it (fulfilled), or what became of it. */
-  answeredBy?: string;
+  answeredBy?: { name: string; imageUrl?: string | undefined };
   note?: string;
 }
 
@@ -141,6 +143,7 @@ export function bountyCards(
   details: readonly BountyDetail[],
   now: number,
   timeZone?: string,
+  units: Units = 'us',
 ): { open: OpenBountyCard[]; past: PastBountyCard[] } {
   const sorted = [...details].sort((a, b) => b.createdAt - a.createdAt);
   const place = (b: BountyDetail) => b.subArea?.name ?? b.waterBody?.name ?? UNLISTED;
@@ -154,11 +157,12 @@ export function bountyCards(
       candidates: b.fulfillingReports.map((r) => ({
         id: r._id,
         name: r.authorName,
+        imageUrl: r.author?.profileImageUrl,
         line: [
           dayKicker(r.skateEndTime, now, timeZone),
           accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
-          thinIceMark(r.thinIce),
+          thinIceMark(r.thinIce, units),
         ]
           .filter(Boolean)
           .join(' · '),
@@ -177,7 +181,9 @@ export function bountyCards(
           status: b.fulfilledAt
             ? `Fulfilled · ${shortDay(b.fulfilledAt, now, timeZone)}`
             : 'Fulfilled',
-          ...(by ? { answeredBy: by } : { note: 'A report answered it' }),
+          ...(by
+            ? { answeredBy: { name: by.displayName, imageUrl: by.profileImageUrl } }
+            : { note: 'A report answered it' }),
         };
       }
       if (b.status === 'expired') {

@@ -1005,3 +1005,33 @@ describe('reportErrorWords', () => {
     );
   });
 });
+
+describe('a thickness as it was typed (D559)', () => {
+  const kept = (reading: ThicknessReadingInput) => {
+    const result = validateReportInput(base({ iceThickness: { readings: [reading] } }), CTX);
+    if (!result.ok) throw new Error('refused');
+    return result.normalized.iceThickness?.readings[0];
+  };
+  it('is kept beside the centimeters while it says the same', () => {
+    const asTyped = { unit: 'in', low: '3 1/4' } as const;
+    expect(kept({ method: 'measured', valueCm: 8.255, asTyped })).toEqual({
+      method: 'measured',
+      valueCm: 8.255,
+      asTyped,
+    });
+    expect(
+      kept({
+        method: 'estimated',
+        minCm: 8,
+        maxCm: 10,
+        asTyped: { unit: 'cm', low: '8', high: '10' },
+      })?.asTyped,
+    ).toEqual({ unit: 'cm', low: '8', high: '10' });
+  });
+  it('is dropped, and the report kept, where it says another number', () => {
+    expect(kept({ method: 'measured', valueCm: 5, asTyped: { unit: 'in', low: '4' } })).toEqual({
+      method: 'measured',
+      valueCm: 5,
+    });
+  });
+});

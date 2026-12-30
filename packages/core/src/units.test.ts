@@ -1,25 +1,44 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  aboutLength,
   cmToInches,
   cToF,
+  formatArea,
   formatAreaAcres,
+  formatDepth,
+  formatDistance,
   formatDistanceMiles,
+  formatHeight,
   formatPrecipInches,
+  formatRain,
+  formatSnow,
+  formatTemperature,
   formatTemperatureF,
   formatThicknessInches,
+  formatWind,
   formatWindMph,
   fToC,
   inchesToCm,
+  isUnits,
   kmToMiles,
   kphToMph,
+  lakeAreaWords,
+  lakeLength,
+  longDistance,
   metersToFeet,
   metersToMiles,
+  metricWalk,
   mmToInches,
   mphToKph,
+  numberTyped,
   roundTo,
   sqMetersToAcres,
   sqMetersToSqFeet,
+  temperatureRange,
+  UNITS,
+  UNITS_LABELS,
+  unitsOf,
 } from './units';
 
 describe('temperature', () => {
@@ -83,6 +102,78 @@ describe('formatters', () => {
   });
 });
 
+describe('a person’s units (D558)', () => {
+  it('are what they picked, and US for anyone who hasn’t or isn’t signed in', () => {
+    expect(unitsOf({ units: 'metric' })).toBe('metric');
+    expect(unitsOf({})).toBe('us');
+    expect(unitsOf(null)).toBe('us');
+    expect(unitsOf(undefined)).toBe('us');
+  });
+
+  it('are only the two, however one was stored', () => {
+    expect(UNITS.every(isUnits)).toBe(true);
+    for (const value of ['imperial', '', undefined, null, 1]) expect(isUnits(value)).toBe(false);
+    expect(Object.keys(UNITS_LABELS)).toEqual([...UNITS]);
+  });
+});
+
+describe('the rounding table (D560)', () => {
+  it.each([
+    ['temperature', formatTemperature(-6.4), '20°F', formatTemperature(-6.4, 'metric'), '-6°C'],
+    ['no minus zero', formatTemperature(-17.9), '0°F', formatTemperature(-0.3, 'metric'), '0°C'],
+    ['wind', formatWind(13), '8 mph', formatWind(13.4, 'metric'), '13 km/h'],
+    ['snow', formatSnow(8.2), '3.2″', formatSnow(8.2, 'metric'), '8 cm'],
+    ['a little snow', formatSnow(0.5), '0.2″', formatSnow(0.54, 'metric'), '0.5 cm'],
+    ['rain', formatRain(4.6), '0.18″', formatRain(4.6, 'metric'), '5 mm'],
+    ['a little rain', formatRain(0.5), '0.02″', formatRain(0.5, 'metric'), '0.5 mm'],
+    ['distance', formatDistance(4000), '2.5 mi', formatDistance(4040, 'metric'), '4 km'],
+    ['a deep lake', formatDepth(28), '92 ft', formatDepth(28.4, 'metric'), '28 m'],
+    ['a shallow one', formatDepth(4.57), '15 ft', formatDepth(4.57, 'metric'), '4.6 m'],
+    ['height', formatHeight(318), '1,043 ft', formatHeight(1318, 'metric'), '1,318 m'],
+    ['area', formatArea(487_600), '120.5 acres', formatArea(487_600, 'metric'), '48.8 hectares'],
+    ['one', formatArea(4046.8564224), '1 acre', formatArea(10_000, 'metric'), '1 hectare'],
+    ['a run', longDistance(4000), '2.5 miles', longDistance(4000, 'metric'), '4 kilometers'],
+    [
+      'a long one',
+      longDistance(33_000),
+      '21 miles',
+      longDistance(33_400, 'metric'),
+      '33 kilometers',
+    ],
+    ['one more', longDistance(1609.344), '1 mile', longDistance(1000, 'metric'), '1 kilometer'],
+  ])('%s', (_what, us, wantUs, metric, wantMetric) => {
+    expect(us).toBe(wantUs);
+    expect(metric).toBe(wantMetric);
+  });
+
+  it('says something eyed on the ice as a person would', () => {
+    expect([3, 30, 350, 800, 805, 1610, 4000].map((m) => aboutLength(m))).toEqual([
+      '10 ft',
+      '100 ft',
+      '1,150 ft',
+      '2,600 ft',
+      '0.5 miles',
+      '1 mile',
+      '2.5 miles',
+    ]);
+    expect([3, 33, 340, 974, 975, 4000].map((m) => aboutLength(m, 'metric'))).toEqual([
+      '3 m',
+      '35 m',
+      '350 m',
+      '950 m',
+      '1 kilometer',
+      '4 kilometers',
+    ]);
+  });
+
+  it('says a range of temperatures where a minus can be read', () => {
+    expect(temperatureRange(19, 24, '°F')).toBe('19–24°F');
+    expect(temperatureRange(-7, -2, '°C')).toBe('-7 to -2°C');
+    expect(temperatureRange(-7, 2, '°C')).toBe('-7 to 2°C');
+    expect(temperatureRange(3, 3, '°C')).toBe('3°C');
+  });
+});
+
 describe('conversion round-trips (property)', () => {
   const finite = fc.double({ min: -1e6, max: 1e6, noNaN: true, noDefaultInfinity: true });
 
@@ -108,5 +199,44 @@ describe('conversion round-trips (property)', () => {
         expect(mphToKph(kphToMph(kph))).toBeCloseTo(kph, 6);
       }),
     );
+  });
+});
+
+describe('a walk in metric', () => {
+  it('goes in ten-meter steps to a kilometer, then in tenths of one', () => {
+    expect([3, 483, 994, 995, 1100].map(metricWalk)).toEqual([
+      '10 m',
+      '480 m',
+      '990 m',
+      '1.0 km',
+      '1.1 km',
+    ]);
+  });
+});
+
+describe('a number typed in a box', () => {
+  it('takes a decimal comma and any minus, and nothing that isn’t one number', () => {
+    expect(['7,5', '7.5', ' 7 ', '-3,5', '−4', ',5', '7,'].map(numberTyped)).toEqual([
+      7.5, 7.5, 7, -3.5, -4, 0.5, 7,
+    ]);
+    for (const none of ['', ' ', '-', ',', '.', 'x', '1,2,3', '3-4', '1e999'])
+      expect(numberTyped(none)).toBeNull();
+  });
+});
+
+describe('how big a lake is', () => {
+  it('is whole acres and never none, or hectares to a tenth while there are few', () => {
+    expect(lakeAreaWords(4_625_557)).toBe('1,143 acres');
+    expect(lakeAreaWords(100)).toBe('1 acre');
+    expect(lakeAreaWords(4_625_557, 'metric')).toBe('463 hectares');
+    expect(lakeAreaWords(12_000, 'metric')).toBe('1.2 hectares');
+    expect(lakeAreaWords(10_000, 'metric')).toBe('1 hectare');
+    expect(lakeAreaWords(100, 'metric')).toBe('0.1 hectares');
+  });
+
+  it('is a tenth of a mile or a kilometer long, and whole past a hundred', () => {
+    expect(lakeLength(39_911)).toBe('24.8 mi');
+    expect(lakeLength(39_911, 'metric')).toBe('39.9 km');
+    expect(lakeLength(200_000, 'metric')).toBe('200 km');
   });
 });

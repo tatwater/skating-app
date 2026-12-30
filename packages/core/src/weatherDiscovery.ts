@@ -42,6 +42,7 @@ import { formatRelativeTime } from './feed';
 import type { FeedFilters } from './feedFilters';
 import type { LatLng } from './geometry';
 import { waterBodyClassLabel } from './types';
+import type { Units } from './units';
 import { weatherCellFor } from './weatherCell';
 import { dayMsToLocalDate, monthDayLabel } from './weatherDay';
 import { bodyWeatherAnchor } from './weatherScope';
@@ -294,8 +295,12 @@ export const ONE_SAMPLE_CAVEAT =
  * Compose the render-ready body card. Pure; `now` is injected so the relative label is deterministic
  * and stays live on the client, exactly as `buildFeedCardView` does for a report.
  */
-export function buildBodyResultView(data: BodyResultData, now: number): BodyResultView {
-  const headline = describeColdChain(data.chain) ?? '';
+export function buildBodyResultView(
+  data: BodyResultData,
+  now: number,
+  units: Units = 'us',
+): BodyResultView {
+  const headline = describeColdChain(data.chain, units) ?? '';
   const isBay = data.place.kind === 'subArea';
   // The bay leads when the reading is from one (the same rule as a report card on a bay); the lake
   // and its class and state follow. Absent segments are dropped rather than left as a gap.
@@ -370,10 +375,11 @@ export function interleaveLatest<R>(
 export function describeWeatherFilter(
   filters: Pick<FeedFilters, 'weather' | 'radiusMinutes'>,
   asOfDayMs: number | null | undefined,
+  units: Units = 'us',
 ): string {
   const w = filters.weather;
   if (!w) return '';
-  const knob = `${w.minNights}+ night${w.minNights === 1 ? '' : 's'} below ${thresholdLabel(w.thresholdF)}${w.noSnowSince ? ', no snow since' : ''}`;
+  const knob = `${w.minNights}+ night${w.minNights === 1 ? '' : 's'} below ${thresholdLabel(w.thresholdF, units)}${w.noSnowSince ? ', no snow since' : ''}`;
   const radius =
     filters.radiusMinutes !== undefined ? ` · within ${filters.radiusMinutes} min` : '';
   const asOf = asOfDayMs ? ` · ${asOfLabel(asOfDayMs)}` : '';

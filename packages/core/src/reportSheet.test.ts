@@ -20,11 +20,13 @@ import {
   sectionSummary,
   selectedChips,
   selectedValues,
+  sheetAudienceReason,
   sheetGaps,
   sheetReducer,
   sheetSightingKey,
   toReportInput,
 } from './reportSheet';
+import { formatThickness } from './thicknessShown';
 
 const OPENED = Date.UTC(2026, 0, 10, 21, 12);
 const TZ = 'America/New_York';
@@ -668,6 +670,7 @@ import {
   hasUnreadThickness,
   PASSED_VERDICTS,
   sheetFromReport,
+  THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   type TypedThickness,
   thicknessBandKey,
@@ -1179,5 +1182,53 @@ describe('more than one place for a located chip (Greptile P2 on #82)', () => {
       s = sheetReducer(s, { type: 'deselect', field: 'sightings', key });
     }
     expect(toReportInput(s).sightings).toBeUndefined();
+  });
+});
+
+describe('for somebody who reads and types in centimeters (D558)', () => {
+  it('has the same five buttons, each said as the reading it makes is', () => {
+    for (const band of THICKNESS_BANDS) {
+      const said = formatThickness(thicknessBandReading(band), 'metric');
+      const label = THICKNESS_BAND_LABELS.metric[band];
+      expect(band === 'under_2' ? `0–${label.replace('Under ', '')}` : label).toBe(said);
+    }
+  });
+
+  it('says the summary and the held audience in their units, and posts the same report', () => {
+    const s = run([
+      {
+        type: 'select',
+        field: 'thickness',
+        key: 'reading:1',
+        value: { method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '4' } },
+      },
+    ]);
+    expect(sectionSummary(s, 'thickness', 'UTC', 'metric')).toBe('4 cm (measured)');
+    expect(sectionSummary(s, 'thickness', 'UTC')).toBe('1.5″ (measured)');
+    expect(sheetAudienceReason(s, 'metric')).toContain('5 cm or less');
+    expect(sheetAudienceReason(s)).toContain('under 2″');
+    expect(toReportInput(s).iceThickness?.readings).toEqual([
+      { method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '4' } },
+    ]);
+  });
+
+  it('reads a waiting box in the units it was typed in', () => {
+    const typed: TypedThickness = {
+      mode: 'range',
+      method: 'measured',
+      value: '',
+      min: '8',
+      max: '4 in',
+      pokes: '',
+    };
+    const sheet = (units?: 'metric') =>
+      sheetReducer(emptySheet(0, 'wb1'), {
+        type: 'typeThickness',
+        key: 'reading:1',
+        typed: { ...typed, ...(units ? { units } : {}) },
+      });
+    // 8 inches to 4 runs backward; 8 cm to 4 inches doesn't.
+    expect(hasUnreadThickness(sheet())).toBe(true);
+    expect(hasUnreadThickness(sheet('metric'))).toBe(false);
   });
 });

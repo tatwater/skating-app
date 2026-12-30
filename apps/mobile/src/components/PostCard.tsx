@@ -2,6 +2,7 @@ import { buildPostCardView, type PostCardData } from '@skating/core';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
 import { Text, View, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { legCredit, postCredit, withCredit } from '../lib/watchSkates';
 import { FeedCard } from './FeedCard';
 import { BlockedChip } from './SafetyControls';
@@ -27,7 +28,7 @@ export function PostCard({
   now: number;
   onOpenReport: (reportId: string) => void;
 }) {
-  const view = buildPostCardView(data, now);
+  const view = buildPostCardView(data, now, useUnits());
   const [expanded, setExpanded] = useState(false);
   const first = data.reports[0];
   if (!view.hasHeader && first) {

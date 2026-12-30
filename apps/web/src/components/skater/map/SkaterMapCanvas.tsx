@@ -1,6 +1,7 @@
 import { isRegionOffscreen } from '@skating/core';
 import { useNavigate, useRouter } from '@tanstack/react-router';
 import type * as maplibregl from 'maplibre-gl';
+import { useUnits } from '@/lib/units';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapModeBar } from '@/components/kit/map-controls';
@@ -149,6 +150,7 @@ function setInteractions(map: maplibregl.Map, interactions: MapInteractions) {
 }
 
 export default function SkaterMapCanvas() {
+  const units = useUnits();
   const navigate = useNavigate();
   const router = useRouter();
   const specs = useSkaterMapStore((s) => s.specs);
@@ -616,14 +618,14 @@ export default function SkaterMapCanvas() {
       const lines = (found.find((f) => f.l.layer === CONTOUR_LAYER_ID)?.props ??
         []) as Partial<ContourFeatureProperties>[];
       if (lines.length === 0) return;
-      const credit = contourCreditOf(lines);
+      const credit = contourCreditOf(lines, units);
       if (useSkaterMapStore.getState().contourCredit !== credit) {
         useSkaterMapStore.getState().setContourCredit(credit);
       }
     };
     // `sourcedata` for this source, not `idle`, which never fires after a late source (A06b).
     return onContourData(map, read);
-  }, [depthOn, contourKey, liveMap]);
+  }, [depthOn, contourKey, liveMap, units]);
 
   // Under drawn depth the lake takes the shallowest band's fill: the ground the band polygons lie
   // on, or — for a lake with contour lines and no polygons — what makes the rings read as depth.

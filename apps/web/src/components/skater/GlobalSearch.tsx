@@ -7,6 +7,7 @@ import type { FunctionReturnType } from 'convex/server';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { bucketQueryLength, type SearchOpenSurface, useAnalytics } from '@/lib/analytics';
+import { useUnits } from '@/lib/units';
 import { useChromeStore } from '@/stores/chromeStore';
 import { type RecentPick, useSearchStore } from '@/stores/searchStore';
 import { useSignedInArgs } from '../../lib/signedInArgs';
@@ -138,6 +139,7 @@ export function GlobalSearch({
   /** `phone`: the phone's field and full-screen results (board 9.6), recorded as surface `phone`. */
   layout?: 'bar' | 'phone';
 } = {}) {
+  const units = useUnits();
   const router = useRouter();
   const { capture } = useAnalytics();
   const { open, onOpenChange } = useChromeOverlay('search');
@@ -182,7 +184,7 @@ export function GlobalSearch({
   const fresh: SearchGroup[] | null = showRecents
     ? buildRecentGroup(sent, resolvePicks(sent, recentRows), cards ?? [], now)
     : settled
-      ? buildResultGroups(term, water ?? [], skaters ?? [], cards ?? [], now)
+      ? buildResultGroups(term, water ?? [], skaters ?? [], cards ?? [], now, undefined, units)
       : null;
 
   // Stale while loading: the last answer stays up until the next one lands, so the plate never

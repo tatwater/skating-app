@@ -2,14 +2,17 @@ import {
   areaPath,
   arrowPoints,
   COMPASS_POINTS_16,
+  formatWind,
   MIN_FETCH_CLAUSE_M,
   mostExposedSector,
+  mpsToKph,
   spokenDirection,
   WIND_ARROW_REFERENCE_MPS,
   windExposureSummary,
   windRoseCaption,
   windRoseChartModel,
 } from '@skating/core';
+import { useUnits } from '@/lib/units';
 
 /**
  * The wind-exposure section of a lake page (A07a-3) — a 16-sector rose plus the sentences that say
@@ -48,6 +51,7 @@ export function WindExposure({
    */
   scope?: 'body' | 'subArea';
 }) {
+  const units = useUnits();
   const model = windRoseChartModel({
     rose: body.windRose ?? [],
     meanWindMps: body.meanWindMps,
@@ -63,10 +67,7 @@ export function WindExposure({
     mostExposedSector: mostExposedSector(body.windRose, body.fetchProfileM)?.sector ?? null,
     minFetchClauseM: MIN_FETCH_CLAUSE_M,
     spokenDirection,
-    formatMiles: (meters) => {
-      const miles = meters / 1609.344;
-      return `${miles < 10 ? miles.toFixed(1) : Math.round(miles)}`;
-    },
+    units,
   });
 
   const prose = summary?.sentences.join(' ') ?? '';
@@ -147,7 +148,8 @@ export function WindExposure({
       {/* A legend is not optional with two encodings: without it the arrows read as decoration. */}
       <p className="text-muted-foreground text-xs">
         Shaded area: how often winter wind blows from each direction. Arrows: how hard it blows,
-        against a {Math.round(WIND_ARROW_REFERENCE_MPS * 2.23694)} mph scale shared by every lake.
+        against a {formatWind(mpsToKph(WIND_ARROW_REFERENCE_MPS), units)} scale shared by every
+        lake.
         {model.emphasizedSector !== null ? ' The solid arrow marks the most exposed shore.' : ''}
       </p>
       {/* The over-claim, said on every body (A09 kickoff call 6): the corpus median is a tenth of one
@@ -181,7 +183,7 @@ export function WindExposure({
                     {point}
                   </th>
                   <td>{Math.round((body.windRose?.[sector] ?? 0) * 100)}%</td>
-                  <td>{typeof mps === 'number' ? `${Math.round(mps * 2.23694)} mph` : '—'}</td>
+                  <td>{typeof mps === 'number' ? formatWind(mpsToKph(mps), units) : '—'}</td>
                 </tr>
               );
             })}

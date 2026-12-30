@@ -75,6 +75,22 @@ describe('the header facts', () => {
     expect(elevationFact(Number.NaN)).toBeNull();
   });
 
+  it('reads them all in metric for somebody who does', () => {
+    const lake = {
+      surfaceAreaSqM: 1143 * ACRE,
+      meanDepthM: 31 * FT,
+      maxDepthM: 79 * FT,
+      meanDepthSource: 'state_agency',
+      maxDepthSource: 'state_agency',
+      elevationM: 748 * FT,
+    } as never;
+    expect(lakeFacts(lake, 'metric').map((f) => `${f.value} ${f.unit}`)).toEqual([
+      '463 ha',
+      '9.4 / 24 m',
+      '228 m',
+    ]);
+  });
+
   it('orders the row area, depth, elevation, skipping what is missing', () => {
     expect(
       lakeFacts({ surfaceAreaSqM: 47 * ACRE, elevationM: 300 * FT }).map((f) => f.kicker),
@@ -279,6 +295,13 @@ describe('About', () => {
     expect(axisLine(0)).toBe('north to south');
     expect(axisLine(45)).toBe('northeast to southwest');
     expect(axisLine(90)).toBe('east to west');
+  });
+
+  it('lists the shape in kilometers', () => {
+    expect(shapeRows({ shorelineM: 18_346, shortAxisM: 1287 }, 'metric')).toEqual([
+      { term: 'Shoreline', value: '18.3 km' },
+      { term: 'Width', value: '1.3 km at its widest' },
+    ]);
   });
 
   it('lists the shape in miles', () => {

@@ -3,6 +3,7 @@ import { faStar } from '@fortawesome/sharp-solid-svg-icons';
 import { buildFeedCardView, type FeedCardData } from '@skating/core';
 import { Image, ScrollView } from 'react-native';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
+import { useUnits } from '../lib/unitsStore';
 import { recordedOn, withCredit } from '../lib/watchSkates';
 import { BodySilhouette } from './BodySilhouette';
 import { Badge } from './detailUi';
@@ -41,7 +42,7 @@ export function FeedCard({
    */
   legCredit?: string | undefined;
 }) {
-  const card = buildFeedCardView(data, now);
+  const card = buildFeedCardView(data, now, useUnits());
   const chips = card.chips.slice(0, MAX_CHIPS);
   const theme = useTheme();
 

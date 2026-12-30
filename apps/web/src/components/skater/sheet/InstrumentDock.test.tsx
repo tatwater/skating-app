@@ -80,6 +80,8 @@ describe('the scale’s words', () => {
     expect(scaleWords(160.9344)).toBe('0.1 mi');
     expect(scaleWords(804.672)).toBe('0.5 mi');
     expect(scaleWords(1609.344)).toBe('1 mi');
+    expect(scaleWords(200, 'metric')).toBe('200 m');
+    expect(scaleWords(1000, 'metric')).toBe('1 km');
   });
 });
 
