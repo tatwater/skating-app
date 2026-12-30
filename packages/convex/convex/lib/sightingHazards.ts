@@ -15,6 +15,7 @@
  */
 
 import {
+  type BBox,
   bboxIntersects,
   DUPLICATE_MATCH_METERS,
   describeSighting,
@@ -30,19 +31,19 @@ import {
   polygonBBox,
   REPORT_MAX_CHIPS_PER_FIELD,
   type SaidSame,
+  SIGHTING_HAZARD_TYPE,
   type SightingGeometryContext,
   seasonOf,
   sightingHazardShape,
   sightingKey,
-  surfaceAreaSqM,
 } from '@skating/core';
 import { v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { HAZARD_MAX_PER_REPORT, insertHazard, isUserVisibleHazard, toShape } from '../hazards';
+import { HAZARD_MAX_PER_REPORT, insertHazard, isUserVisibleHazard } from '../hazards';
 import { hazardWithdrawRefusal, withdrawHazard } from '../hazardWithdrawal';
-import { resolveHazardSurvivor } from './hazardMerge';
+import { resolveHazardSurvivor, storedShapeOf } from './hazardMerge';
 import { PINS_READ } from './reportPins';
 
 /** `ReportInput.sameAs` at the wire. A string for an id, as `putInId` is: one that names nothing is ignored. */
@@ -50,15 +51,9 @@ export const saidSame = v.array(v.object({ sighting: v.string(), hazardId: v.str
 
 type DrawnHazard = { type: Doc<'hazards'>['type']; shape: HazardShape };
 
-/** A hazard sent with a Report, or one on the map already, in the shape it is stored as (`toShape`). */
-export function drawnHazardOf(h: {
-  type: Doc<'hazards'>['type'];
-  geometryKind: Doc<'hazards'>['geometryKind'];
-  geometry: unknown;
-  radiusMeters?: number;
-  bufferMeters?: number;
-}): DrawnHazard {
-  return { type: h.type, shape: toShape(h) };
+/** A hazard on the map, as it was drawn. */
+export function drawnHazardOf(h: Doc<'hazards'>): DrawnHazard {
+  return { type: h.type, shape: storedShapeOf(h) };
 }
 
 /** The sightings an edit adds — the ones the stored row did not already say, where and all. */
@@ -162,7 +157,12 @@ async function geometryFor(
  */
 function pinOf(sighting: LocatedSighting, geometry: SightingGeometryContext): DrawnHazard | null {
   const derived = sightingHazardShape(sighting, geometry);
-  return derived && hazardOnWater(derived.shape, geometry.outline) !== null ? derived : null;
+  if (derived === null) return null;
+  // A side of the lake was cut from its water.
+  if (derived.shape.geometryKind === 'polygon' && sighting.where?.subAreaId === undefined) {
+    return derived;
+  }
+  return hazardOnWater(derived.shape, geometry.outline) !== null ? derived : null;
 }
 
 /** Is it still a hazard on this lake's map: not hidden, nor cleared, nor moved to another? */
@@ -175,6 +175,12 @@ const mappedHazardOf = (h: Doc<'hazards'>): MappedHazard => ({
     ? { shown: h.clippedFootprint as unknown as Polygon | MultiPolygon }
     : {}),
 });
+
+/**
+ * The most times one question lays a sighting over a hazard. Past it nothing more is asked, and what isn't
+ * asked about is a hazard of its own: a lake crowded enough to reach it costs a question, not a warning.
+ */
+const COMPARED_MAX = 30;
 
 /**
  * **For each sighting that would make a pin where a hazard of its kind already is, the hazard to ask
@@ -190,15 +196,7 @@ export async function hazardsToAskAbout(
   now: number,
 ): Promise<{ sighting: string; hazardId: Id<'hazards'> }[]> {
   if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return [];
-  const { geometry } = await geometryFor(ctx, body, sightings);
-  const pins = sightings.flatMap((sighting) => {
-    const pin = pinOf(sighting, geometry);
-    if (pin === null) return [];
-    // As far out as a tap still counts as on a drawing: what lies past it isn't measured at all.
-    const near = expandBBox(polygonBBox(hazardFootprint(pin.shape)), DUPLICATE_MATCH_METERS);
-    return [{ key: sightingKey(sighting), pin, near }];
-  });
-  if (pins.length === 0) return [];
+  const kinds = new Set(sightings.map((s) => SIGHTING_HAZARD_TYPE[s.type]));
   const up = (
     await ctx.db
       .query('hazards')
@@ -206,37 +204,60 @@ export async function hazardsToAskAbout(
         q.eq('waterBodyId', body._id).eq('status', 'active'),
       )
       .collect()
-  ).filter((h) => isUserVisibleHazard(h) && isInSeason(h.firstReportedAt, seasonOf(now)));
+  ).filter(
+    (h) =>
+      kinds.has(h.type) && isUserVisibleHazard(h) && isInSeason(h.firstReportedAt, seasonOf(now)),
+  );
+  // Before any shape is worked out, which is the slow part: most lakes have nothing to ask about.
+  const theirs = up.filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined);
+  const possible = sightings.filter((s) =>
+    theirs.some((h) => h.type === SIGHTING_HAZARD_TYPE[s.type]),
+  );
+  if (possible.length === 0) return [];
+  const { geometry } = await geometryFor(ctx, body, possible);
+  const pins = possible.flatMap((sighting) => {
+    const pin = pinOf(sighting, geometry);
+    if (pin === null) return [];
+    return [{ key: sightingKey(sighting), pin, box: polygonBBox(hazardFootprint(pin.shape)) }];
+  });
   // The ones they drew, as the Report's own pins are told from its sightings' (`pinsDrawnIn`).
   const drawn = up.filter((h) => own.has(h._id) && h.fromSighting === undefined).map(drawnHazardOf);
-  const others = up
-    .filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined)
-    .filter((h) =>
-      pins.some(({ pin, near }) => pin.type === h.type && bboxIntersects(near, h.bbox)),
-    )
-    .map((h) => ({ id: h._id, bbox: h.bbox, size: sizeOf(h), hazard: mappedHazardOf(h) }))
-    .sort((a, b) => a.size - b.size);
+  const others = theirs.sort((a, b) => spread(a) - spread(b));
   const asked = new Map<string, Id<'hazards'>>();
-  for (const { key, pin, near } of pins) {
+  let left = COMPARED_MAX;
+  for (const { key, pin, box } of pins) {
     if (asked.has(key) || drawnCoversDerived(pin, drawn)) continue;
     // Smallest first, so the rest needn't be looked at once one is.
-    const first = others.find(
-      (h) => bboxIntersects(near, h.bbox) && mayBeSameHazard(pin, h.hazard),
-    );
-    if (first) asked.set(key, first.id);
+    for (const other of others) {
+      if (left === 0) break;
+      if (other.type !== pin.type || !couldBeOf(other.bbox, pin, box)) continue;
+      left--;
+      if (!mayBeSameHazard(pin, mappedHazardOf(other))) continue;
+      asked.set(key, other._id);
+      break;
+    }
   }
   return [...asked].map(([sighting, hazardId]) => ({ sighting, hazardId }));
 }
 
-/** How much ice a hazard covers, in square meters; one that can't be measured is asked about last. */
-function sizeOf(hazard: Doc<'hazards'>): number {
-  const { shape, shown } = mappedHazardOf(hazard);
-  try {
-    return surfaceAreaSqM(shown ?? hazardFootprint(shape));
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
+/**
+ * Is a hazard's box one that a sighting's could be of, before either is measured? A tap counts from as far
+ * off as `mayBeSameHazard` lets it; a part of the lake has to be in it whole, give or take as much.
+ */
+function couldBeOf(hazard: BBox, pin: DrawnHazard, box: BBox): boolean {
+  const reach = expandBBox(hazard, DUPLICATE_MATCH_METERS);
+  if (pin.shape.geometryKind === 'point_radius') return bboxIntersects(reach, box);
+  return (
+    reach.minLat <= box.minLat &&
+    reach.maxLat >= box.maxLat &&
+    reach.minLng <= box.minLng &&
+    reach.maxLng >= box.maxLng
+  );
 }
+
+/** How much of the map a hazard takes up, to put the smallest first. */
+const spread = ({ bbox }: Doc<'hazards'>): number =>
+  (bbox.maxLat - bbox.minLat) * (bbox.maxLng - bbox.minLng);
 
 /**
  * The hazards the author said their sightings are, by the sighting's key. Only one that's still up here

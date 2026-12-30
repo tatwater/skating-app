@@ -37,7 +37,7 @@ import {
   storableShape,
 } from './hazardGeometry';
 import type { PartitionSector } from './lakeParts';
-import { sectorFrame, sectorPolygon } from './sectorGeometry';
+import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
 
@@ -271,14 +271,56 @@ function simplifyGeometry(
   return parts.length > 0 ? { type: 'MultiPolygon', coordinates: parts } : null;
 }
 
-/** The partition wedge of an area (a body or a bay), or `null` when its outline has no usable frame. */
-function wedgeOf(
-  area: Polygon | MultiPolygon,
-  sector: PartitionSector,
-  interiorPoint?: LatLng,
-): Polygon | MultiPolygon | null {
-  const frame = sectorFrame(area, interiorPoint);
-  return frame ? sectorPolygon(frame, area, sector) : null;
+/** What's been worked out for one lake's sightings: the frame of each area named, and each named part's shape. */
+interface NamedParts {
+  frames: Map<string, SectorFrame | null>;
+  shapes: Map<string, HazardShape | null>;
+}
+
+const named = new WeakMap<SightingGeometryContext, NamedParts>();
+
+/**
+ * The shape of a part of the lake said by name (a wedge, a bay, a bay's wedge), or `null` for none. Worked
+ * out once for each `ctx`: cutting a part out of a long shoreline is most of what a Report costs the
+ * server, and one that says *open* and *skim* for every side of the lake names nine parts, not eighteen.
+ */
+function namedPartShape(where: Where, ctx: SightingGeometryContext): HazardShape | null {
+  const bayId = where.subAreaId;
+  const bay = bayId !== undefined ? ctx.bays?.[bayId] : undefined;
+  if (bayId !== undefined && !bay) return null; // a bay this body does not know
+  // Past `whereNamesPinShape`, no partition wedge means the bay whole: `head` and `mouth` wait on
+  // the chord editor's mouth line (A09), and a bay is the honest superset of either.
+  const sector =
+    where.sector !== undefined && PARTITION.has(where.sector)
+      ? (where.sector as PartitionSector)
+      : null;
+  let known = named.get(ctx);
+  if (!known) {
+    known = { frames: new Map(), shapes: new Map() };
+    named.set(ctx, known);
+  }
+  const areaKey = bayId ?? '';
+  const key = JSON.stringify([areaKey, sector]);
+  const had = known.shapes.get(key);
+  if (had !== undefined) return had;
+  const area = bay ?? ctx.outline;
+  let part: Polygon | MultiPolygon | null = bay ?? null;
+  if (sector !== null) {
+    let frame = known.frames.get(areaKey);
+    if (frame === undefined) {
+      frame = sectorFrame(area, bay ? undefined : ctx.interiorPoint);
+      known.frames.set(areaKey, frame);
+    }
+    part = frame ? sectorPolygon(frame, area, sector) : null;
+  }
+  const fitted = part ? fitToVertexCap(part) : null;
+  // A wedge that barely grazes the water is still where it was seen, and the server files it as the
+  // band it draws as. One it can file nothing for stays a line on the card: a refusal there would
+  // refuse the whole Report.
+  const shape: HazardShape | null = fitted ? { geometryKind: 'polygon', geometry: fitted } : null;
+  const made = shape && storableShape(shape) !== null ? shape : null;
+  known.shapes.set(key, made);
+  return made;
 }
 
 /**
@@ -302,27 +344,8 @@ export function sightingHazardShape(
       },
     };
   }
-  const bay = where.subAreaId !== undefined ? ctx.bays?.[where.subAreaId] : undefined;
-  if (where.subAreaId !== undefined && !bay) return null; // a bay this body does not know
-  const sector =
-    where.sector !== undefined && PARTITION.has(where.sector)
-      ? (where.sector as PartitionSector)
-      : null;
-  // Past `whereNamesPinShape`, no partition wedge means the bay whole: `head` and `mouth` wait on
-  // the chord editor's mouth line (A09), and a bay is the honest superset of either.
-  const area =
-    sector === null
-      ? (bay ?? null)
-      : bay
-        ? wedgeOf(bay, sector)
-        : wedgeOf(ctx.outline, sector, ctx.interiorPoint);
-  const fitted = area ? fitToVertexCap(area) : null;
-  if (!fitted) return null;
-  // A wedge that barely grazes the water is still where it was seen, and the server files it as the
-  // band it draws as. One it can file nothing for stays a line on the card: a refusal there would
-  // refuse the whole Report.
-  const shape: HazardShape = { geometryKind: 'polygon', geometry: fitted };
-  return storableShape(shape) === null ? null : { type, shape };
+  const shape = namedPartShape(where, ctx);
+  return shape && { type, shape };
 }
 
 /**
@@ -389,8 +412,8 @@ export function mayBeSameHazard(
   const { type, shape, shown } = hazard;
   if (type !== derived.type) return false;
   try {
-    const cover = shown ?? hazardFootprint(shape);
     if (tappedAt(derived.shape, shape)) return true;
+    const cover = shown ?? hazardFootprint(shape);
     if (tappedAt(derived.shape, { geometryKind: 'polygon', geometry: cover })) return true;
     const seen = hazardFootprint(derived.shape);
     // Laying one over the other is slow, and a busy lake has many: a spot they saw that isn't in it is

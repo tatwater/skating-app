@@ -50,8 +50,11 @@ export async function resolveHazardSurvivor(
   return hazard?.mergedIntoHazardId !== undefined ? null : hazard;
 }
 
-/** The shape a hazard row was authored as — what the footprint math reads. */
-function shapeOf(hazard: Doc<'hazards'>): HazardShape {
+/**
+ * The shape a hazard row was authored as — what the footprint math reads. As it's stored, and not through
+ * `toShape`, whose checks were made as it was filed and take a long one longer than anything read of it.
+ */
+export function storedShapeOf(hazard: Doc<'hazards'>): HazardShape {
   return {
     geometryKind: hazard.geometryKind,
     geometry: hazard.geometry as HazardShape['geometry'],
@@ -87,7 +90,7 @@ export async function refreshMergedFootprint(
     .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', survivor._id))
     .collect();
 
-  const own = shapeOf(survivor);
+  const own = storedShapeOf(survivor);
   if (chain.length === 0) {
     // Nothing folded in any more (an unmerge emptied the chain): back to the pin's own footprint,
     // which is what `insertHazard` would have stored — a clip only when it actually removes area.
@@ -141,7 +144,7 @@ export function drawnFootprintOf(hazard: Doc<'hazards'>): Polygon | MultiPolygon
     id: hazard._id,
     type: hazard.type,
     firstReportedAt: hazard.firstReportedAt,
-    ...shapeOf(hazard),
+    ...storedShapeOf(hazard),
   });
 }
 

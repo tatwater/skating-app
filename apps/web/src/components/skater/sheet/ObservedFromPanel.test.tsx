@@ -236,6 +236,14 @@ describe('is that the one you mean?', () => {
     expect(screen.getByRole('group', { name: /Is that the one you mean/ })).toBeInTheDocument();
   });
 
+  it('one that couldn’t be asked leaves the report as it was, and the sighting a hazard of its own', () => {
+    fakes.queries.set('sightingMatches:toAskAbout', new Error('Function execution timed out'));
+    const get = renderPanel([seen()], { body });
+    expect(screen.queryByRole('group', { name: /Is that the one you mean/ })).toBeNull();
+    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+    expect(toReportInput(get().sheet)).not.toHaveProperty('sameAs');
+  });
+
   it('says a new hazard goes on the map only while one will', () => {
     asks({ sighting: KEY, hazardId: 'h1' });
     renderPanel([seen()], { body });
@@ -274,5 +282,6 @@ describe('is that the one you mean?', () => {
         posted: 'r1',
       },
     );
+    expect(fakes.unstableQueries).toBe(0);
   });
 });

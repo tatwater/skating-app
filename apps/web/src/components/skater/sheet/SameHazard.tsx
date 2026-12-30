@@ -1,5 +1,4 @@
 import { api } from '@skating/convex/api';
-import type { Id } from '@skating/convex/dataModel';
 import {
   bundledIds,
   describeSighting,
@@ -14,8 +13,10 @@ import {
   sheetSightingKey,
   sightingsMakePins,
 } from '@skating/core';
-import { useQuery } from 'convex/react';
-import { useSignedInArgs } from '@/lib/signedInArgs';
+import { type RequestForQueries, useQueries } from 'convex/react';
+import type { FunctionReturnType } from 'convex/server';
+import { useMemo } from 'react';
+import { useSignedInQueries } from '@/lib/signedInArgs';
 import { useHeldRead } from '@/lib/useHeldRead';
 import { dayInSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
@@ -85,31 +86,42 @@ function placesOf(sheet: ReportSheetState, body: SheetBody | null): LocatedSight
     });
 }
 
+type Asked = FunctionReturnType<typeof api.sightingMatches.toAskAbout>;
+
 function useSameHazardQuestions(
   report: SheetReport,
   body: SheetBody | null,
   editing: boolean,
 ): SameHazardQuestion[] {
   const sightings = placesOf(report.sheet, body);
-  const skip = body === null || sightings.length === 0;
-  const read = useQuery(
-    api.sightingMatches.toAskAbout,
-    useSignedInArgs(
-      skip
-        ? 'skip'
+  const waterBodyId = sightings.length === 0 ? undefined : body?.waterBodyId;
+  // By what they say, or each render would subscribe again.
+  const asks = JSON.stringify({
+    sightings,
+    own: [...report.sheet.scalars.hazardIds, ...bundledIds(report)],
+    ...(editing ? { posted: report.id } : {}),
+  });
+  const queries = useMemo(
+    (): RequestForQueries =>
+      waterBodyId === undefined
+        ? {}
         : {
-            waterBodyId: body.waterBodyId as Id<'waterBodies'>,
-            sightings,
-            own: [...report.sheet.scalars.hazardIds, ...bundledIds(report)],
-            ...(editing ? { posted: report.id } : {}),
+            asked: {
+              query: api.sightingMatches.toAskAbout,
+              args: { waterBodyId, ...JSON.parse(asks) },
+            },
           },
-    ),
+    [waterBodyId, asks],
   );
+  // With `useQueries`, whose errors are values: a question that couldn't be asked is one they weren't
+  // asked, and theirs goes up as its own. It mustn't take the report down with it.
+  const answer: Asked | Error | undefined = useQueries(useSignedInQueries(queries)).asked;
+  const read = answer instanceof Error ? [] : answer;
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
   const up = (id: string | null | undefined) => body?.hazards.find((h) => h.id === id);
   // Held while a new sighting is asked about, or each one added would take the questions away and back.
-  const asked = new Map(
-    (useHeldRead(read, skip) ?? []).map(({ sighting, hazardId }) => [sighting, hazardId as string]),
+  const asked = new Map<string, string>(
+    (useHeldRead(read, waterBodyId === undefined) ?? []).map((q) => [q.sighting, q.hazardId]),
   );
   return selectedValues(report.sheet, 'sightings').flatMap((s) => {
     const sighting = sheetSightingKey(s);

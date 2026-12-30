@@ -16,7 +16,7 @@ import {
   type T,
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 
 /**
  * **Whose hazard is whose** (D3): what one skater says is never word of another's hazard unless they said
@@ -141,6 +141,25 @@ describe('is that the one you mean?', () => {
         own: [],
       }),
     ).toEqual([]);
+  });
+
+  test('stops looking on a crowded lake, and what it didn’t ask about has its own mark', async () => {
+    const { t, lake, owner, author, reader } = await world();
+    const half = await create(owner, lake, HALF);
+    const near = await create(owner, lake, lead({ radiusMeters: 10 }, 60));
+    // Each near enough to be looked at, and none of them it.
+    const crowd = (n: number) =>
+      t.run(async (ctx) => {
+        const { _id, _creationTime, ...row } = (await ctx.db.get(near)) as Doc<'hazards'>;
+        for (let i = 0; i < n; i++) await ctx.db.insert('hazards', row);
+      });
+    await crowd(28);
+    expect(await ask(author, lake, [sighting(0)])).toMatchObject([{ hazardId: half }]);
+    await crowd(1);
+    expect(await ask(author, lake, [sighting(0)])).toEqual([]);
+    const count = (await listed(reader, lake)).length;
+    await post(author, lake, { ...PLAIN, sightings: [sighting(0)] });
+    expect(await listed(reader, lake)).toHaveLength(count + 1);
   });
 
   test('not where they drew it in this report, nor of what an edited one said already', async () => {

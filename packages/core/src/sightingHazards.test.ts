@@ -179,6 +179,23 @@ describe('sightingHazardShape (D210) — the pin a located open or skim sighting
     expect(sightingHazardShape({ type: 'open', where: { subAreaId: 'gone' } }, withBay)).toBeNull();
   });
 
+  it('works each part out once for a lake, and no differently for the ones asked before it', () => {
+    const bay = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx)?.shape
+      .geometry as Polygon;
+    const lake = { ...ctx, bays: { bay, cove: bay } };
+    const wheres = ['N', 'S', 'middle'].flatMap((sector) =>
+      [undefined, 'bay', 'cove'].map((subAreaId) => ({
+        sector: sector as 'N',
+        ...(subAreaId ? { subAreaId } : {}),
+      })),
+    );
+    for (const where of [...wheres, { subAreaId: 'bay' }]) {
+      const open = sightingHazardShape({ type: 'open', where }, lake);
+      expect(sightingHazardShape({ type: 'skim', where }, lake)?.shape).toBe(open?.shape);
+      expect(open).toEqual(sightingHazardShape({ type: 'open', where }, { ...lake }));
+    }
+  });
+
   it('derives nothing where no shape is named, or the state is not a hazard', () => {
     expect(sightingHazardShape({ type: 'open' }, ctx)).toBeNull(); // the whole lake's state
     expect(sightingHazardShape({ type: 'open', where: { sector: 'near_shore' } }, ctx)).toBeNull();
