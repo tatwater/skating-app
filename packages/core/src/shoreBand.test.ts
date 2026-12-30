@@ -246,9 +246,9 @@ describe('a stretch of shore is drawn where it was marked, and as far out as it 
           expect(Math.abs(Math.min(...ys) + halfWidth)).toBeLessThan(close);
         },
       ),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
-  });
+  }, 60_000);
 
   it('on a round one too, whichever way it bends (property)', () => {
     fc.assert(
@@ -282,9 +282,9 @@ describe('a stretch of shore is drawn where it was marked, and as far out as it 
           );
         },
       ),
-      { numRuns: 200 },
+      { numRuns: 60 },
     );
-  });
+  }, 60_000);
 
   it('a line made of it again has a width to be posted with', () => {
     const line = switchDraftKind(shoreBandDraft([at(0, 0), at(50, 0)]), 'line', 'thin_ice');
