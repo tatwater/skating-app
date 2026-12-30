@@ -34,6 +34,13 @@ export type Handle =
   /** A spot's edge, which sets how far across it is. */
   | { role: 'size' };
 
+/**
+ * How near a ridge or a crack a crossing is put, or let go of, to go on its line, px on screen: well past
+ * what a finger covers, and the same for a mouse. The one setting for it. What's drawn of a wide one counts
+ * as well, however close in the map is (`onCrossable`), and zooming in is how to put one beside it.
+ */
+export const CROSSING_SNAP_PX = 36;
+
 /** The smallest and largest a spot can be pulled to, meters out from its middle: its own steps' ends. */
 export const SPOT_RADIUS_RANGE_M = { min: 5, max: 400 } as const;
 

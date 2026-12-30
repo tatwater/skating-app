@@ -6,11 +6,11 @@ import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { Kbd } from '@/components/kit/kbd';
 import { MapModeBar } from '@/components/kit/map-controls';
-import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { CrossingOffer } from '../actions/CrossingOffer';
 import { DrawingEditor } from '../actions/DrawingEditor';
+import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import { chooseType, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
@@ -18,7 +18,6 @@ import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
-import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
@@ -248,11 +247,10 @@ export function HazardMapSheet({
     }),
     [body, frameOn],
   );
-  const coarse = useCoarsePointer();
   const onPick = (coord: LatLng) => {
     if (!mapState?.capturing || glMap === null) return;
     const { pxPerMeter } = mapProjection(glMap);
-    mapState.onCapture(coord, (coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX) / pxPerMeter);
+    mapState.onCapture(coord, CROSSING_SNAP_PX / pxPerMeter);
   };
   const name = body?.name ?? '';
 

@@ -18,8 +18,13 @@ import { cn } from '@/lib/utils';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
-import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from '../sheet/instrumentPick';
-import { canClose, type Handle, SPOT_RADIUS_RANGE_M, sidesOf } from './drawingEdit';
+import {
+  CROSSING_SNAP_PX,
+  canClose,
+  type Handle,
+  SPOT_RADIUS_RANGE_M,
+  sidesOf,
+} from './drawingEdit';
 import { drawnPoints, drawnSize, isClosedArea, isDense, sizeCopy } from './hazardFlowModel';
 
 /**
@@ -42,8 +47,16 @@ export interface DrawingEdits {
   hold: (handle: Handle, to: LatLng, from: LatLng) => void;
   /** It's been put back where it was. */
   drop: () => void;
-  /** It was let go here. `more` when it's the same press going on: a held arrow key. */
-  move: (handle: Handle, to: LatLng, from: LatLng, how?: { more?: boolean }) => void;
+  /**
+   * It was let go here, as sure as `reachMeters` when a hand did it. `more` when it's the same press going
+   * on: a held arrow key.
+   */
+  move: (
+    handle: Handle,
+    to: LatLng,
+    from: LatLng,
+    how?: { more?: boolean; reachMeters?: number },
+  ) => void;
   /** A spot, a size up or down. `more` as for a move. */
   resize: (direction: 1 | -1, how?: { more?: boolean }) => void;
   remove: (index: number) => void;
@@ -155,6 +168,8 @@ function Handles({
     return () => window.removeEventListener('pointerdown', away, true);
   }, [chosen]);
 
+  /** How far on the ground a crossing put here may be off the ridge it's meant for. */
+  const snapMeters = CROSSING_SNAP_PX / projection.pxPerMeter;
   const toCoord = (clientX: number, clientY: number): LatLng => {
     const frame = map.getContainer().getBoundingClientRect();
     const [lng, lat] = projection.fromXY([clientX - frame.left, clientY - frame.top]);
@@ -185,7 +200,7 @@ function Handles({
     if (h === null || h.pointerId !== e.pointerId) return;
     if (h.dragging) {
       dragged.current = true;
-      edits.move(...answer(h, e));
+      edits.move(...answer(h, e), { reachMeters: snapMeters });
       if (shaped && h.handle.role === 'point') setSelected(h.handle.index);
       if (h.handle.role === 'between') setSelected(h.handle.index + 1);
     }
@@ -299,8 +314,7 @@ function Handles({
         }
         if (byHand && draft.placing) {
           if (e.detail === 1) {
-            const reachPx = reach === 'coarse' ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX;
-            edits.tap(toCoord(e.clientX, e.clientY), reachPx / projection.pxPerMeter);
+            edits.tap(toCoord(e.clientX, e.clientY), snapMeters);
           }
           return;
         }

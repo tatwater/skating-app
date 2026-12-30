@@ -43,8 +43,43 @@ function crossables(
         geometryKind: h.geometryKind,
         geometry: h.geometry as Geometry,
         ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
+        ...(h.bufferMeters !== undefined ? { bufferMeters: h.bufferMeters } : {}),
       },
     }));
+}
+
+/**
+ * A crossing is on the ridge or crack it crosses: put down beside one, or dragged there and let go, it goes
+ * on it. The drawing's own ways to be changed, with that done to them; a nudge from the keyboard is as it's
+ * asked for, or one could never be moved off.
+ */
+export function useOnRidge(
+  draft: HazardDraft | null,
+  drawing: Pick<ReturnType<typeof useDrawing>, 'place' | 'edits'>,
+  hazards: () => readonly CrossableHazard[],
+) {
+  const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
+  const crossedAt = (at: LatLng, reachMeters: number) =>
+    crossing ? onCrossable(at, hazards(), reachMeters) : null;
+  const place = (coord: LatLng, reachMeters = 0) =>
+    drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
+  const latest = useRef({ place, crossedAt });
+  latest.current = { place, crossedAt };
+  const own = drawing.edits;
+  const edits = useMemo<DrawingEdits>(
+    () => ({
+      ...own,
+      // A tap on a handle is a tap on the map under it.
+      tap: (...args) => latest.current.place(...args),
+      move: (handle, to, from, how) => {
+        const reach = handle.role === 'point' ? how?.reachMeters : undefined;
+        const on = reach === undefined ? null : latest.current.crossedAt(to, reach);
+        own.move(handle, on?.at ?? to, from, how);
+      },
+    }),
+    [own],
+  );
+  return { place, edits, crossedAt };
 }
 
 /** The bays there are to name, largest first, as they're listed. */
@@ -144,19 +179,7 @@ export function usePlacing({
     () => (draft === null ? null : bayOf(draft, named, polygon)),
     [draft, named, polygon],
   );
-  // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
-  const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
-  const crossedAt = (at: LatLng, reachMeters: number) =>
-    crossing ? onCrossable(at, crossables(liveHazards), reachMeters) : null;
-  const place = (coord: LatLng, reachMeters = 0) =>
-    drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
-  // A tap on a handle is a tap on the map under it, and goes on the ridge as one does.
-  const latestPlace = useRef(place);
-  latestPlace.current = place;
-  const edits = useMemo<DrawingEdits>(
-    () => ({ ...drawing.edits, tap: (...args) => latestPlace.current(...args) }),
-    [drawing.edits],
-  );
+  const { place, edits, crossedAt } = useOnRidge(draft, drawing, () => crossables(liveHazards));
 
   const map = useHazardMap({
     bodyId: waterBodyId,

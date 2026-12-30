@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { DrawingEditor } from './DrawingEditor';
+import { CROSSING_SNAP_PX } from './drawingEdit';
 import {
   applyMapClick,
   chooseDrawKind,
@@ -262,9 +263,9 @@ describe('a tap while the map is listening', () => {
     tap(screen.getByRole('slider', { name: 'How big it is' }), 330, 300);
     const [where, reach] = tapped.mock.lastCall as [LatLng, number];
     expect([Math.round(xy(where).x), Math.round(xy(where).y)]).toEqual([330, 300]);
-    // Fourteen px of a map a meter or so to the px.
-    expect(reach).toBeGreaterThan(10);
-    expect(reach).toBeLessThan(18);
+    // The setting's px, on a map a little under a meter to each.
+    expect(reach).toBeGreaterThan(CROSSING_SNAP_PX * 0.7);
+    expect(reach).toBeLessThan(CROSSING_SNAP_PX * 1.2);
   });
 
   it('on the first corner closes it, though a corner beside it has the handle on top', () => {

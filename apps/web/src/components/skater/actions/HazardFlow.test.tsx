@@ -204,6 +204,29 @@ describe('a crossing', () => {
     expect(screen.getByText('Placed in Shaker Bay.')).toBeInTheDocument();
   });
 
+  it('dragged beside it goes on it as well, and a nudge from the keyboard doesn’t', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => state()?.onCapture({ lat: 43.635, lng: -72.15 }, 10));
+    const [from, to] = [
+      { lat: 43.635, lng: -72.15 },
+      { lat: 43.6302, lng: -72.151 },
+    ];
+    const point = { role: 'point', index: 0 } as const;
+    act(() => state()?.drawing?.edits.move(point, to, from));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.6302, 6),
+      lng: expect.closeTo(-72.151, 6),
+    });
+    act(() => state()?.drawing?.edits.move(point, to, from, { reachMeters: 30 }));
+    expect(spot().coord).toEqual({
+      lat: expect.closeTo(43.63, 6),
+      lng: expect.closeTo(-72.151, 6),
+    });
+    expect(screen.getByText('Placed on the pressure ridge.')).toBeInTheDocument();
+  });
+
   it('goes on the ridge itself where another hazard is marked on the same spot', async () => {
     // The two marks stand side by side there, neither of them on the line.
     const lead = {

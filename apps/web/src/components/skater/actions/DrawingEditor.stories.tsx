@@ -1,5 +1,5 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { LatLng } from '@skating/core';
+import { type CrossableHazard, type LatLng, onCrossable } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
@@ -26,7 +26,9 @@ import { InsetCard, PanelColumn } from '../panels/InsetCard';
 import { StoryRouter } from '../panels/storyRouter';
 import { InstrumentDock } from '../sheet/InstrumentDock';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
+import { mapProjection } from '../sheet/instrumentProjection';
 import { DrawingEditor } from './DrawingEditor';
+import { CROSSING_SNAP_PX } from './drawingEdit';
 import {
   applyMapClick,
   chooseDrawKind,
@@ -36,6 +38,7 @@ import {
 } from './hazardFlowModel';
 import { useDrawing } from './useDrawing';
 import { draftOverlay } from './useHazardMap';
+import { useOnRidge } from './usePlacing';
 
 /**
  * A hazard being drawn and changed, over a real MapLibre on plain ground: only the real thing says
@@ -76,11 +79,16 @@ const BLOCK = [
 let live: MapLibreMap | null = null;
 let draft: HazardDraft = fresh;
 
+const NONE: readonly CrossableHazard[] = [];
+
 function Drawing({
   initial,
   inForm = false,
+  up = NONE,
 }: {
   initial: HazardDraft;
+  /** The ridges already on the map, for a crossing to go on. */
+  up?: readonly CrossableHazard[];
   /** With all the form lays over its map, and the map's own double click and double tap on. */
   inForm?: boolean;
 }) {
@@ -95,8 +103,9 @@ function Drawing({
     },
     polygon: LAKE,
   });
-  const place = useRef(drawing.place);
-  place.current = drawing.place;
+  const onRidge = useOnRidge(now, drawing, () => up);
+  const place = useRef(onRidge.place);
+  place.current = onRidge.place;
   useEffect(() => {
     draft = initial;
     const made = new MapLibreMap({
@@ -106,17 +115,34 @@ function Drawing({
       doubleClickZoom: inForm,
       style: {
         version: 8,
-        sources: { lake: { type: 'geojson', data: LAKE } },
+        sources: {
+          lake: { type: 'geojson', data: LAKE },
+          up: {
+            type: 'geojson',
+            data: {
+              type: 'FeatureCollection',
+              features: up.map(({ shape }) => ({
+                type: 'Feature',
+                properties: {},
+                geometry: shape.geometry,
+              })),
+            },
+          },
+        },
         layers: [
           { id: 'ground', type: 'background', paint: { 'background-color': '#eceae4' } },
           { id: 'lake', type: 'fill', source: 'lake', paint: { 'fill-color': '#cfe3ef' } },
+          { id: 'up', type: 'line', source: 'up', paint: { 'line-color': '#b3412f' } },
         ],
       },
     });
     leaveControls(made, () => true);
     made.on('click', (e) => {
       if (onOpenMap(made, e.originalEvent) && e.originalEvent.detail <= 1)
-        place.current({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+        place.current(
+          { lat: e.lngLat.lat, lng: e.lngLat.lng },
+          CROSSING_SNAP_PX / mapProjection(made).pxPerMeter,
+        );
     });
     made.on('load', () => {
       live = made;
@@ -126,7 +152,7 @@ function Drawing({
       live = null;
       made.remove();
     };
-  }, [initial, inForm]);
+  }, [initial, inForm, up]);
   const shown = drawing.shown ?? now;
   const overlay = draftOverlay(shown.shape, shown.hazardType, drawing.held ? null : LAKE);
   const features = overlay?.data.features.filter((f) => f.geometry.type !== 'Point') ?? [];
@@ -141,7 +167,7 @@ function Drawing({
           marks={{ pins: [], hazards: [], photos: [] }}
           draft={{ type: 'FeatureCollection', features }}
         />
-        <DrawingEditor map={map} draft={shown} edits={drawing.edits} />
+        <DrawingEditor map={map} draft={shown} edits={onRidge.edits} />
         {inForm ? (
           <>
             <MapModeBar mode="Changing a line">Drag a point to move it.</MapModeBar>
@@ -226,6 +252,29 @@ export const FingerDrags: Story = {
     await expect(draft.placing).toBe(false);
   },
 };
+
+/** A drag with the mouse, from whatever is on top there. It isn't the browser's, so there's none to capture. */
+async function mouseDrag(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const el = must(document.elementFromPoint(from.x, from.y)) as HTMLElement;
+  el.setPointerCapture = () => {};
+  const send = (on: EventTarget, type: string, { x, y }: { x: number; y: number }) =>
+    on.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        pointerId: 7,
+        pointerType: 'mouse',
+        isPrimary: true,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  send(el, 'pointerdown', from);
+  for (const point of fingerPath(from, to)) {
+    send(window, 'pointermove', point);
+    await new Promise(requestAnimationFrame);
+  }
+  send(window, 'pointerup', to);
+}
 
 /** Tapping corners in, one right beside another, and closing it on its first. */
 export const FingerCorners: Story = {
@@ -431,5 +480,63 @@ export const OverAPhonesCard: Story = {
     await wait(400);
     watching = false;
     await expect(strayed).toBeLessThan(1);
+  },
+};
+
+const RIDGE_UP: CrossableHazard[] = [
+  {
+    id: 'ridge',
+    type: 'pressure_ridge',
+    shape: {
+      geometryKind: 'line',
+      geometry: { type: 'LineString', coordinates: RIDGE.map((p) => [p.lng, p.lat]) },
+    },
+  },
+];
+const crossing = chooseType(fresh, 'ridge_crossing');
+const crossed: HazardDraft = {
+  ...applyMapClick(crossing, { lat: 43.6318, lng: -72.1497 }, LAKE),
+  placing: false,
+};
+/** How far off the ridge as it's drawn a crossing stands, px. */
+const offTheRidge = (map: MapLibreMap) => {
+  const at = must(drawnPoints(draft)[0]);
+  const on = must(onCrossable(at, RIDGE_UP, 5_000)).at;
+  const [a, b] = [map.project([at.lng, at.lat]), map.project([on.lng, on.lat])];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+};
+
+/** A crossing tapped near the ridge it's across goes on its line, and one tapped well off it stays there. */
+export const ACrossingTapped: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={crossing} up={RIDGE_UP} />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await waitFor(() => must(live), { timeout: 10_000 });
+    const map = must(live);
+    const middleOfIt = must(RIDGE[1]);
+    const { x, y } = map.project([middleOfIt.lng, middleOfIt.lat]);
+    await realFinger()([{ x, y: y - 30 }]);
+    await waitFor(() => expect(drawnPoints(draft)).toHaveLength(1));
+    await expect(offTheRidge(map)).toBeLessThan(1);
+  },
+};
+
+/** Dragged there and let go is the same as tapped there, for a finger and for a mouse; further off, it stays. */
+export const ACrossingDragged: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={crossed} up={RIDGE_UP} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, at, xy } = await ready(canvasElement);
+    const ridge = xy(must(RIDGE[1]));
+    await expect(offTheRidge(map)).toBeGreaterThan(CROSSING_SNAP_PX);
+    await realFinger()(fingerPath(at('The spot'), { x: ridge.x, y: ridge.y - 28 }));
+    await waitFor(() => expect(offTheRidge(map)).toBeLessThan(1));
+    await realFinger()(fingerPath(at('The spot'), { x: ridge.x, y: ridge.y + 90 }));
+    await waitFor(() => expect(offTheRidge(map)).toBeGreaterThan(CROSSING_SNAP_PX));
+    // The same with a mouse.
+    await mouseDrag(at('The spot'), { x: ridge.x, y: ridge.y + 30 });
+    await waitFor(() => expect(offTheRidge(map)).toBeLessThan(1));
   },
 };
