@@ -313,8 +313,17 @@ export const TheDay: Story = {
 };
 
 /** Two answers with long names, both whole and both within the question (D2). */
-const leaveStory = (editing: boolean): Story => ({
-  render: () => <LeaveDialog open editing={editing} sent={false} onKeep={fn()} onLeave={fn()} />,
+const leaveStory = (editing: boolean, hazardsChanged = false): Story => ({
+  render: () => (
+    <LeaveDialog
+      open
+      editing={editing}
+      hazardsChanged={hazardsChanged}
+      sent={false}
+      onKeep={fn()}
+      onLeave={fn()}
+    />
+  ),
   play: async () => {
     await phoneScreen(320, 568);
     const dialog = await waitFor(() => slot('leave-dialog'));
@@ -333,6 +342,7 @@ const leaveStory = (editing: boolean): Story => ({
 });
 export const Leave = leaveStory(false);
 export const LeaveAnEdit = leaveStory(true);
+export const LeaveAnEditWithAHazardAdded = leaveStory(true, true);
 
 /** Every answer of a question is inside it, whole, and tall enough for a finger where there is one. */
 async function answersFit(size: [number, number], dialog: string, answers: readonly string[]) {

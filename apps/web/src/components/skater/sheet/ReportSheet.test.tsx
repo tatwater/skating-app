@@ -1439,6 +1439,22 @@ describe('the restore’s notices and the edit (5.28–5.30)', () => {
     expect(exits.onDiscard).toHaveBeenCalled();
   });
 
+  it('left part way with a hazard added or taken back, says that one stays', async () => {
+    const post = withLake(openSheet());
+    setSheet({
+      ...post,
+      dirty: true,
+      mode: { kind: 'edit', reportId: 'r1' },
+      reports: post.reports.map((r) => ({ ...r, hazardsChanged: true as const })),
+    });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Leave without saving?' });
+    expect(asked).toHaveTextContent('Your unsaved changes to the report will be gone.');
+    expect(asked).toHaveTextContent('The hazards you added or took back stay that way.');
+    expect(asked).not.toHaveTextContent('stays as it was');
+  });
+
   it('saves an edit and hands over the report', async () => {
     h.save.mockResolvedValue('r1');
     setSheet({ ...withEnd(withLake(openSheet())), mode: { kind: 'edit', reportId: 'r1' } });

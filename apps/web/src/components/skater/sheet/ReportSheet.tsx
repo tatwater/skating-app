@@ -823,6 +823,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         editing={editing}
         sent={sent}
         pinsOut={pinsOut}
+        hazardsChanged={post.reports.some((r) => r.hazardsChanged)}
         container={container}
         onKeep={() => setDiscarding(false)}
         onLeave={() => {
@@ -837,13 +838,14 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
 /**
  * 5.31: *Leave without posting?* — Leave or Keep writing. Shared by Cancel and by the host's blocker
  * (Back, a link) when leaving would lose the draft. An edit was posted long ago: what it can lose is
- * its changes, and it says the report itself is untouched.
+ * its changes, and it says what isn't: the report itself, or a hazard already added or taken back.
  */
 export function LeaveDialog({
   open,
   editing = false,
   sent,
   pinsOut = false,
+  hazardsChanged = false,
   container,
   onKeep,
   onLeave,
@@ -851,6 +853,8 @@ export function LeaveDialog({
   open: boolean;
   editing?: boolean;
   sent: boolean;
+  /** An edit that added a hazard or took one back: those went through as they were made. */
+  hazardsChanged?: boolean;
   /** A failed send put this post's open water or thin ice on the map already (B07). */
   pinsOut?: boolean;
   /** The sheet's frame: over the sheet the question has to open inside it, or it sits behind. */
@@ -872,9 +876,16 @@ export function LeaveDialog({
         {sent
           ? SENT_LEAVE_WORDS
           : editing
-            ? 'Your changes will be gone. The report stays as it was.'
+            ? hazardsChanged
+              ? 'Your unsaved changes to the report will be gone.'
+              : 'Your changes will be gone. The report stays as it was.'
             : 'What you wrote here will be gone.'}
       </p>
+      {editing && hazardsChanged ? (
+        <p className="m-0 mt-2 text-row text-fg1">
+          The hazards you added or took back stay that way. Those happened as soon as you did them.
+        </p>
+      ) : null}
       {pinsOut ? <p className="m-0 mt-2 text-row text-fg1">{DELETE_WITH_PINS_WORDS}</p> : null}
     </LeaveQuestion>
   );

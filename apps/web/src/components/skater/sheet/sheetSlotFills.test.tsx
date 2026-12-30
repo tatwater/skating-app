@@ -475,6 +475,7 @@ describe('StackedHazard (5.10.1)', () => {
     act(() => carryHazard(reportId, 'h1'));
     render(<SheetProbe onSheet={(p) => (sheet = p)} />);
     expect((sheet as PostSheet | null)?.reports[0]?.sheet.scalars.hazardIds).toEqual(['h1']);
+    expect((sheet as PostSheet | null)?.reports[0]?.hazardsChanged).toBe(true);
     expect(onFiled).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(2);
     // Filed, and the sheet stays to ask who got across it: what a filing takes with it (a photo's own

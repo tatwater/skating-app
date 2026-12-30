@@ -634,6 +634,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           <LeaveDialog
             open={leaveAsked && !keepable && sheet !== null}
             editing={sheet?.mode.kind === 'edit'}
+            hazardsChanged={sheet?.reports.some((r) => r.hazardsChanged) ?? false}
             {...outlasting}
             container={container}
             onKeep={() => blocker.reset?.()}

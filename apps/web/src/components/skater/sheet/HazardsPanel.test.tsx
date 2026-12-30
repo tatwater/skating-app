@@ -19,6 +19,7 @@ import {
 } from '@/stores/hazardDraftStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
+import { SHEET_HAZARD_WORDS } from './SheetHazards';
 import type { SheetBody, SheetHazard } from './useSheetBody';
 
 vi.mock('convex/react', () => convexReact);
@@ -130,6 +131,7 @@ function renderPanel(
   return {
     verdicts: () => latest?.sheet.scalars.passedVerdicts ?? {},
     hazardIds: () => latest?.sheet.scalars.hazardIds,
+    report: () => latest,
     mode: () => mode,
   };
 }
@@ -246,6 +248,7 @@ describe('the hazards it has put on the map', () => {
     renderPanel(bodyWith([]), { hazardIds: ['h7'] });
     expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todayTake it back']);
     expect(screen.getByText('On the map already')).toBeInTheDocument();
+    expect(screen.getByText(SHEET_HAZARD_WORDS.writing)).toBeInTheDocument();
   });
 
   it('takes one back, and the report lets go of it', async () => {
@@ -254,6 +257,7 @@ describe('the hazards it has put on the map', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
     await removeIt();
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
+    expect(p.report()?.hazardsChanged).toBe(true);
     expect(fakes.mutations.get('hazardWithdrawal:withdraw')).toHaveBeenCalledWith({
       hazardId: 'h7',
     });
@@ -265,6 +269,8 @@ describe('the hazards it has put on the map', () => {
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
     expect(rows()).toHaveLength(1);
+    // Not done here, so nothing leaving this would have to say.
+    expect(p.report()?.hazardsChanged).toBeUndefined();
   });
 
   it('refused, it stays on the report, and the reason is a toast', async () => {
@@ -298,6 +304,7 @@ describe('the hazards it has put on the map', () => {
       args: { reportId: 'rep-1' },
     });
     expect(screen.getByText('In this report')).toBeInTheDocument();
+    expect(screen.getByText(SHEET_HAZARD_WORDS.editing)).toBeInTheDocument();
     expect(rows()).toEqual([
       'Open water / leadNorth Cove · Reported today',
       'Thin iceNorth Cove · Reported today · RetiredTake it back',

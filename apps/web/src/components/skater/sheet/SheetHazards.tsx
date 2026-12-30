@@ -44,7 +44,7 @@ export function SheetHazards({
       hazards={(editing ? filed : own?.hazards) ?? []}
       editing={editing}
       now={Date.now()}
-      onTakenBack={(id) => setReport((r) => letGoOf(r, [id]))}
+      onTakenBack={(id) => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
     />
   );
 }
@@ -63,6 +63,12 @@ function letGoOf(report: SheetReport, gone: readonly string[]): SheetReport {
   };
 }
 
+export const SHEET_HAZARD_WORDS = {
+  writing: 'Everyone can see these on the map now, ahead of your report.',
+  editing:
+    'Everyone can see these on the map now. Adding one or taking one back happens right away, not when you save.',
+};
+
 export function SheetHazardsView({
   hazards,
   editing,
@@ -78,9 +84,11 @@ export function SheetHazardsView({
   if (hazards.length === 0) return null;
   return (
     <div data-slot="sheet-hazards" className="flex flex-col gap-(--space-1)">
-      <SubLabel tip="Hazards go on the map as soon as you post them, ahead of the report. Everyone can see these now.">
-        {editing ? 'In this report' : 'On the map already'}
-      </SubLabel>
+      <SubLabel>{editing ? 'In this report' : 'On the map already'}</SubLabel>
+      {/* On the page, not in a tip: who can see them isn't something to have to find out. */}
+      <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+        {editing ? SHEET_HAZARD_WORDS.editing : SHEET_HAZARD_WORDS.writing}
+      </p>
       <ul className="m-0 flex list-none flex-col p-0">
         {hazards.map((hazard) => {
           const line = reportHazardLine(hazard, now);

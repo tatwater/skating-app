@@ -105,6 +105,11 @@ export interface SheetReport {
    */
   sentPins?: SentPin[];
   sentPinIds?: string[];
+  /**
+   * A hazard was added or taken back while this was open. That's done, whatever becomes of an edit: so
+   * leaving one says it stays, where it says the rest goes.
+   */
+  hazardsChanged?: true;
 }
 
 /** What a file's track answered on the Report, so taking it off takes only that. */
