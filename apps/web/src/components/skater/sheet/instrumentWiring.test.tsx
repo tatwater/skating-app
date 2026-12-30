@@ -15,7 +15,10 @@ vi.mock('@/lib/mapCanvas', () => ({
   MAP_CONTAINER_CLASS: 'size-full',
   useMapCanvas: (options: { onLoad: (map: unknown) => void }) => {
     if (h.map === null) {
+      const inside = document.createElement('div');
       h.map = {
+        getContainer: () => inside,
+        getCanvasContainer: () => inside,
         addSource: () => {},
         addLayer: () => {},
         getSource: () => ({ setData: () => {} }),

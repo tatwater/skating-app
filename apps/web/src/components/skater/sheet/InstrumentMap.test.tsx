@@ -1,9 +1,10 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { InstrumentMap } from './InstrumentMap';
 
 vi.mock('./InstrumentMapCanvas', () => ({
-  default: () => <div data-testid="canvas" />,
+  default: ({ children }: { children?: ReactNode }) => <div data-testid="canvas">{children}</div>,
 }));
 
 const EMPTY_INPUT = { polygon: null, pins: [], hazards: [], photos: [] };
@@ -20,14 +21,15 @@ describe('InstrumentMap', () => {
     expect(screen.queryByRole('list', { name: 'Map key' })).toBeNull();
   });
 
-  it('keys the kinds its input draws, and steps the key back in a sub-mode', () => {
+  it('keys the kinds its input draws, inside the map, and steps the key back in a sub-mode', async () => {
     const input = {
       ...EMPTY_INPUT,
       pins: [{ id: 'l1', coord: { lat: 43.6, lng: -72.1 }, name: 'Lot', kind: 'parking' as const }],
       photos: [{ id: 'ph', coord: { lat: 43.6, lng: -72.1 } }],
     };
     const { rerender } = render(<InstrumentMap input={input} label="Mascoma Lake" />);
-    const key = screen.getByRole('list', { name: 'Map key' });
+    const key = await screen.findByRole('list', { name: 'Map key' });
+    expect(screen.getByTestId('canvas')).toContainElement(key);
     expect(key).toHaveTextContent('LotPhoto');
     expect(key).not.toHaveClass('opacity-30');
     rerender(<InstrumentMap input={input} label="Mascoma Lake" keyDim />);
