@@ -268,6 +268,19 @@ describe('sightingKey', () => {
     ];
     expect(new Set(keys).size).toBe(4);
   });
+
+  it('goes by where a point is, not by what the map calls it now', () => {
+    const at = (lat: number, over = {}) =>
+      sightingKey({
+        type: 'open',
+        where: { point: { coord: { lat, lng: -72 }, radiusMeters: 75, ...over } },
+      });
+    const named = at(44, { name: 'near Apple Island', landmarkId: 'lm1', byName: true });
+    expect(at(44, { name: 'near Pear Island' })).toBe(named);
+    expect(at(44)).toBe(named);
+    expect(at(44.01)).not.toBe(named);
+    expect(at(44, { radiusMeters: 150 })).not.toBe(named);
+  });
 });
 
 describe('drawnCoversDerived — a drawn pin stands in for a derived one only when it covers it (Greptile P1 on #82)', () => {

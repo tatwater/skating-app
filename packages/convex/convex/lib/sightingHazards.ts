@@ -51,9 +51,10 @@ export function addedSightings(
 }
 
 /**
- * The author's own pins on this Report, in the shapes they were drawn, for `drawnCoversDerived`. Only what
- * still warns: one taken back, hidden or cleared stands in for nothing, and one folded into another does
- * while that one is up.
+ * The author's own pins on this Report, in the shapes they were drawn, for `drawnCoversDerived`. Not the
+ * ones its other answers made: each of those goes with its own answer, and would leave this one's place
+ * with no warning on it. Only what still warns: one taken back, hidden or cleared stands in for nothing,
+ * and one folded into another does while that one is up.
  */
 export async function pinsDrawnIn(
   ctx: MutationCtx,
@@ -66,6 +67,7 @@ export async function pinsDrawnIn(
   const drawn: DrawnHazard[] = [];
   for (const pin of pins) {
     if (pin.createdByUserId !== report.authorId || pin.moderationStatus !== 'visible') continue;
+    if (pin.fromSighting !== undefined) continue;
     const shown = await resolveHazardSurvivor(ctx, pin._id);
     if (isUserVisibleHazard(shown) && shown.status === 'active') drawn.push(drawnHazardOf(pin));
   }

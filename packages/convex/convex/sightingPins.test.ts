@@ -148,6 +148,31 @@ describe('an answer taken off in an edit', () => {
     expect(await onMap(reader, lake)).toEqual([id]);
   });
 
+  test('kept, it keeps its pin though the map calls the spot something else now', async () => {
+    const { t, lake, author, reader } = await world();
+    const called = (name: string) => {
+      const { type, where } = openAt(0);
+      return { type, where: { point: { ...where.point, name } } };
+    };
+    const { reportId, id } = await answered(t, author, lake, {
+      sightings: [called('near Apple Island')],
+    });
+    await edit(author, reportId, { ...PLAIN, sightings: [called('near Pear Island')] });
+    expect(await onMap(reader, lake)).toEqual([id]);
+  });
+
+  test('leaves a warning at a spot another answer still names', async () => {
+    const { t, author, reader } = await world();
+    const lake = await seedLake(t, 'Round Pond', { interiorPoint: { lat: 0.5, lng: 0.5 } });
+    const middle = { type: 'open' as const, where: { sector: 'middle' as const } };
+    const { reportId } = await answered(t, author, lake, { sightings: [middle] });
+    await edit(author, reportId, { ...PLAIN, sightings: [middle, openAt(0)] });
+    await edit(author, reportId, { ...PLAIN, sightings: [openAt(0)] });
+    const up = await onMap(reader, lake);
+    expect(up).toHaveLength(1);
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual(up);
+  });
+
   test('stays up once somebody else has said it’s there, and the report still has it', async () => {
     const { t, lake, author, reader } = await world();
     const { reportId, id } = await answered(t, author, lake);

@@ -89,11 +89,15 @@ export function sightingPinKeys(
 
 /**
  * What a sighting says, as one key: its kind and its place, whatever order the place's parts come in (a
- * stored row's come back sorted). Two that share it are the same answer, and a pin carries the one it was
- * made for (`hazards.fromSighting`), so taking the answer off a report finds its pin.
+ * stored row's come back sorted). A point is where they put it, not what the map calls the spot: a
+ * landmark a moderator has renamed or taken away since leaves the same answer. Two that share it are the
+ * same answer, and a pin carries the one it was made for (`hazards.fromSighting`), so taking the answer
+ * off a report finds its pin.
  */
 export function sightingKey(sighting: { type: Sighting; where?: Where }): string {
-  const text = JSON.stringify([sighting.type, sorted(sighting.where ?? null)]);
+  const { point, ...place } = sighting.where ?? {};
+  const spot = point && { coord: point.coord, radiusMeters: point.radiusMeters };
+  const text = JSON.stringify([sighting.type, sorted({ ...place, point: spot })]);
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
 }
 
@@ -335,9 +339,9 @@ function tappedAt(derived: HazardShape, drawn: HazardShape): boolean {
 
 /**
  * Did the author already draw this — a pin of the same type that a tapped point lands on
- * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching (Greptile P1 on #82): a small pin inside a reported wedge is a
- * finer claim about *part* of it, and skipping the wedge for it would leave the rest of what they
- * reported unwarned. Both are written then, and auto-merge folds touching pins into one whose
+ * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching
+ * (Greptile P1 on #82): a small pin inside a reported wedge is a finer claim about *part* of it, and
+ * skipping the wedge for it would leave the rest of what they reported unwarned. Both are written then, and auto-merge folds touching pins into one whose
  * footprint is the union, so two pins for one lead still ends as one without losing warned area.
  * Fails open: a footprint or clipper failure reads as "not covered", and the derived pin is written.
  */
