@@ -4,11 +4,14 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { DevBanner } from '../DevBanner';
 import { expectNoSidewaysScroll } from '../kit/storyKit';
+import { CodeFlow } from '../skater/auth/CodeFlow';
+import { fakeAuthClient, fakeAuthMethods, fakePhoneClient } from '../skater/auth/storyFrame';
 import { SkaterPair } from '../skater/storySupport';
 import { PublicHome } from './PublicHome';
 import { AboutBody, DeleteAccountBody, PrivacyBody, SupportBody, TermsBody } from './PublicPages';
 import { PRIVACY_BLOCKS } from './privacyNotice';
 import { CREDITS, DEV_BANNER, FOOTER, HOME, STAGE } from './publicWords';
+import { StageAuth, StageLink } from './stage/auth/StageAuth';
 import { SignedOutStage } from './stage/SignedOutStage';
 import { stageStateAt } from './stage/stageState';
 
@@ -273,6 +276,61 @@ export const FormSlotSideways: Story = {
   play: async ({ canvasElement }) => formFits(canvasElement, { x: 50, width: 424 }),
 };
 
+/** How many rings mark the focused element: an outline that can be seen, and a shadow. */
+function rings(el: Element): number {
+  const style = getComputedStyle(el);
+  const outlined =
+    style.outlineStyle !== 'none' &&
+    Number.parseFloat(style.outlineWidth) > 0 &&
+    !/^rgba\(.*, 0\)$|\/ 0\)$/.test(style.outlineColor);
+  return Number(outlined) + Number(style.boxShadow !== 'none');
+}
+
+/** Tabs from one end of the stage to the other: each link and button met has one ring, never two. */
+async function oneRingEach(root: HTMLElement, least: number) {
+  const stage = stageOf(root);
+  const seen = new Map<Element, number>();
+  (document.activeElement as HTMLElement | null)?.blur();
+  for (let i = 0; i < 60; i++) {
+    await userEvent.tab();
+    const on = document.activeElement;
+    if (!on || seen.has(on) || !stage.contains(on)) break;
+    // A field shows focus on its own edge, not with a ring.
+    if (on.matches('a, button')) seen.set(on, rings(on));
+  }
+  await expect(seen.size).toBeGreaterThanOrEqual(least);
+  for (const [el, count] of seen) await expect(count, el.textContent ?? '').toBe(1);
+}
+
+/** The real form in the real stage: the two draw focus their own ways, and only one may show. */
+export const FormFocus: Story = {
+  globals: at('wide'),
+  render: () => (
+    <Stage start="/sign-in">
+      <StageAuth>
+        <CodeFlow
+          mode="sign-in"
+          client={fakeAuthClient()}
+          phone={fakePhoneClient()}
+          methods={fakeAuthMethods()}
+          otherLink={<StageLink link={<a href="#story" />}>Create an account</StageLink>}
+        />
+      </StageAuth>
+    </Stage>
+  ),
+  play: async ({ canvasElement }) => {
+    const form = within(within(canvasElement).getByRole('main'));
+    await waitFor(() => expect(form.getByRole('textbox', { name: /^Email/ })).toHaveFocus());
+    // The logo, two ways in or more, the other page's link, the footer's five.
+    await oneRingEach(canvasElement, 9);
+  },
+};
+export const HomeFocus: Story = {
+  globals: at('wide'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => oneRingEach(canvasElement, 8),
+};
+
 // ---- the reading pages -----------------------------------------------------------------------------
 
 const reading = (path: string, signedIn = false): NonNullable<Story['render']> =>
@@ -302,6 +360,12 @@ export const PrivacyPhone: Story = {
   globals: at('phone'),
   render: reading('/privacy', true),
   play: async ({ canvasElement }) => reads(canvasElement, 'Privacy notice'),
+};
+/** The notice's own links, and the support address's, which has the app's classes too. */
+export const PrivacyFocus: Story = {
+  globals: at('wide'),
+  render: reading('/privacy'),
+  play: async ({ canvasElement }) => oneRingEach(canvasElement, 12),
 };
 export const PrivacySideways: Story = {
   globals: at('sideways'),

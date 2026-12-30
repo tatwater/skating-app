@@ -509,10 +509,20 @@
   height: auto;
 }
 
-.stage a:focus-visible,
-.stage button:focus-visible {
+/* The stage's own controls, by name: a form or an offline screen standing on it brings its own ring. */
+.logo:focus-visible,
+.wayIn:focus-visible,
+.footLink:focus-visible,
+.creditsTrigger:focus-visible,
+.join:focus-visible,
+.prose a:focus-visible {
   outline: 2px solid #8fd3ee;
   outline-offset: 3px;
+}
+
+/* A link shared with the app's own screens has the app's ring as well; here it's this one. */
+.prose a:focus-visible {
+  box-shadow: none;
 }
 
 .wayIn {
