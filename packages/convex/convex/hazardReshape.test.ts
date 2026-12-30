@@ -668,6 +668,8 @@ describe('a crossing is its ridge’s', () => {
     await expect(w.draw(w.other, crossingArgs(w.ridge))).rejects.toThrow(
       literally(CROSSING_RIDGE_GONE_WORDS),
     );
+    // Put well away from where it was, it's no crossing of that one.
+    await w.draw(w.other, crossingArgs(w.ridge, 300));
     const elsewhere = await seedLake(w.t, 'Other Pond');
     const theirs = await w.other.as.mutation(api.hazards.create, {
       waterBodyId: elsewhere,
@@ -749,6 +751,23 @@ describe('a crossing is its ridge’s', () => {
     expect(await w.onMap()).toEqual([]);
   });
 
+  test('taking one back says how many crossings go with it, whoever marked them, to its author', async () => {
+    const w = await crossed();
+    const on = (hazardId: HazardId, who = w.author) =>
+      who.as.query(api.hazardWithdrawal.crossingsOn, { hazardId });
+    expect(await on(w.ridge)).toBe(1);
+    await w.draw(w.other, crossingArgs(w.ridge, 1));
+    expect(await on(w.ridge)).toBe(2);
+    expect(await on(w.ridge, w.other)).toBe(0);
+    expect(await w.t.query(api.hazardWithdrawal.crossingsOn, { hazardId: w.ridge })).toBe(0);
+    // Nothing stands on a crossing, and nothing's said of one that's off the map or past its time.
+    expect(await on(w.crossing)).toBe(0);
+    vi.setSystemTime(NOW + 73 * HOUR);
+    expect(await on(w.ridge)).toBe(0);
+    await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.ridge });
+    expect(await on(w.ridge)).toBe(0);
+  });
+
   test('but not a crossing of yours somebody has stood by, which stays on record, unseen', async () => {
     const w = await crossed();
     await w.vote(w.crossing, w.other, 'still_there');
@@ -825,7 +844,7 @@ describe('a crossing is its ridge’s', () => {
       expect(await w.onMap()).toEqual([w.ridge]);
     });
 
-    test('a crossing past its time is nobody’s to move', async () => {
+    test('one past its time goes too, so it can’t come back off the line, and isn’t counted', async () => {
       const w = await world();
       const ridge = await w.draw(w.author, ridgeArgs());
       const crossing = await w.draw(w.author, {
@@ -833,12 +852,12 @@ describe('a crossing is its ridge’s', () => {
         seenAt: NOW - 71 * HOUR,
       });
       vi.setSystemTime(NOW + 2 * HOUR);
-      const before = await w.row(crossing);
       expect(await w.offer(ridge)).toMatchObject({ crossings: [] });
-      expect(await w.reshape(ridge, line(500))).toMatchObject({
-        crossings: { moved: 0, removed: 0 },
-      });
-      expect(await w.row(crossing)).toEqual(before);
+      const none = { crossings: { moved: 0, removed: 0 } };
+      expect(await w.reshape(ridge, line(50))).toMatchObject(none);
+      expect(await where(w, crossing)).toEqual([200, 50]);
+      expect(await w.reshape(ridge, line(500))).toMatchObject(none);
+      expect((await w.row(crossing)).authorDeletedAt).toBeDefined();
     });
 
     test('however it’s redrawn, no crossing of theirs is left standing off it', async () => {

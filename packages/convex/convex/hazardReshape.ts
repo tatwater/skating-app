@@ -130,6 +130,12 @@ async function joinedWithAnother(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise
   return mark?.members.some((m) => m.createdByUserId !== hazard.createdByUserId) ?? false;
 }
 
+/** Is this crossing on the map, for its author to see move? */
+const isShown = (crossing: Doc<'hazards'>, now: number): boolean =>
+  crossing.status === 'active' &&
+  crossing.moderationStatus === 'visible' &&
+  !isPassageExpired(crossing.type, crossing.lastConfirmedAt, now);
+
 /** Everything the server knows of a hazard that core's rule asks, its author's crossings on it included. */
 async function reshapeFacts(
   ctx: QueryCtx,
@@ -157,13 +163,7 @@ async function reshapeFacts(
     joined: await joinedWithAnother(ctx, hazard),
     moderated,
     crowded: more,
-    // One that's past its time has nobody reading it: it stays as it was.
-    crossings: crossings.filter(
-      (crossing) =>
-        crossing.status === 'active' &&
-        crossing.moderationStatus === 'visible' &&
-        !isPassageExpired(crossing.type, crossing.lastConfirmedAt, now),
-    ),
+    crossings,
   };
 }
 
@@ -204,7 +204,9 @@ export const offer = query({
       until: reshapeUntil(hazard.createdAt),
       drawing: drawnShapeOf(hazard),
       basedOn: hazard.reshapedAt ?? null,
-      crossings: facts.crossings.map((crossing) => markOf(drawnShapeOf(crossing))),
+      crossings: facts.crossings
+        .filter((crossing) => isShown(crossing, now))
+        .map((crossing) => markOf(drawnShapeOf(crossing))),
       ...(hazard.crossesHazardId !== undefined ? { crossesHazardId: hazard.crossesHazardId } : {}),
     };
   },
@@ -265,7 +267,9 @@ export interface CrossingsFollowed {
 /**
  * The author's own crossings, after their ridge has moved: each goes to the nearest place on the new line,
  * or comes off the map where the line went too far off to be what they crossed ({@link CROSSING_REACH_M}).
- * It's never put anywhere they didn't say, and never left behind on ice with no ridge drawn there.
+ * It's never put anywhere they didn't say, and never left behind on ice with no ridge drawn there. One
+ * past its time goes too, since somebody crossing there would bring it back, and isn't counted: nobody
+ * has it in front of them.
  */
 async function followRidge(
   ctx: MutationCtx,
@@ -280,12 +284,13 @@ async function followRidge(
     const was = drawnShapeOf(crossing);
     const at = crossingOnto(markOf(was), ridgeOf(ridge, line));
     const placed = at === null ? null : placedOrNull(standingAt(was, crossing.type, at), body);
+    const one = isShown(crossing, now) ? 1 : 0;
     if (placed === null) {
       await withdrawHazard(ctx, crossing, now);
-      followed.removed++;
+      followed.removed += one;
     } else if (!sameDrawing(drawnShapeOf(placed), was)) {
       await redraw(ctx, crossing, placed, ridge._id, now);
-      followed.moved++;
+      followed.moved += one;
     }
   }
   return followed;

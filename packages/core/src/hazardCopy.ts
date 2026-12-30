@@ -282,6 +282,20 @@ export function expiredCrossingNote(): string {
   return 'Nobody has reported getting across here in over three days, so this suggested crossing has aged off the map. It is not a report that the ridge has closed — just that nobody has looked. If you cross here, say so and it comes back.';
 }
 
+/**
+ * A crossing off the map: past its time, or because what it was marked on has come off (D546), which says
+ * nothing of the ice either way.
+ */
+export function crossingOffMapNote({ ridgeGone }: { ridgeGone?: boolean }): string {
+  return ridgeGone
+    ? 'What this crossing was marked on has come off the map, so the crossing has too. That doesn’t mean there’s nothing there now, or that anyone can still get across.'
+    : expiredCrossingNote();
+}
+
+/** The same, as the mark beside its name. */
+export const crossingOffMapBadge = ({ ridgeGone }: { ridgeGone?: boolean }): string =>
+  ridgeGone ? 'Off the map' : 'Aged off the map';
+
 /** The on-ice soft prompt for an unconfirmed hazard. Its answer *is* the confirmation (D54). */
 export function confirmRequestPrompt(type: HazardType): string {
   return `Someone flagged ${hazardTypeLabel(type).toLowerCase()} near here — can you see it?`;

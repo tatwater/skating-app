@@ -19,6 +19,7 @@ import {
   crossingOnto,
   type HazardShape,
   hazardBbox,
+  isPassageExpired,
   isPassageMarker,
   type LatLng,
 } from '@skating/core';
@@ -64,9 +65,9 @@ export function drawnShapeOf(
 
 /**
  * The ridge a crossing drawn as `shape` is tied to, given the one its author marked it on: that ridge, or
- * the one it's been folded into. Refused in words when it has come off the map since they looked: put up
- * anyway, it would be the crossing left standing alone. Too far off to be on it, or never something anyone
- * crosses, it's a crossing of its own and tied to nothing.
+ * the one it's been folded into. Too far off to be on it, or never something anyone crosses, it's a
+ * crossing of its own and tied to nothing. Refused in words when what it's on has come off the map since
+ * they looked: put up anyway, it would be the crossing left standing alone.
  */
 export async function tieFor(
   ctx: QueryCtx,
@@ -75,11 +76,10 @@ export async function tieFor(
 ): Promise<Id<'hazards'> | undefined> {
   if (crossing.crossesHazardId === undefined || !isPassageMarker(crossing.type)) return undefined;
   const ridge = await resolveHazardSurvivor(ctx, crossing.crossesHazardId);
-  if (ridge !== null && crossedName(ridge.type) === null) return undefined;
+  if (ridge !== null && crossingOnto(markOf(shape), ridgeOf(ridge, drawnShapeOf(ridge))) === null)
+    return undefined;
   if (ridge === null || !holds(ridge, crossing)) throw new ConvexError(CROSSING_RIDGE_GONE_WORDS);
-  return crossingOnto(markOf(shape), ridgeOf(ridge, drawnShapeOf(ridge))) === null
-    ? undefined
-    : ridge._id;
+  return ridge._id;
 }
 
 /** Has another skater marked where they got across this? Not one they've since taken back. */
@@ -95,6 +95,26 @@ export async function othersCross(ctx: QueryCtx, ridge: Doc<'hazards'>): Promise
     )
     .first();
   return theirs !== null;
+}
+
+/**
+ * How many crossings come off the map with this ridge, whoever marked them: past {@link CROSSINGS_FOLLOWED}
+ * it's only ever said as "more than one".
+ */
+export async function crossingsShownOn(
+  ctx: QueryCtx,
+  ridge: Doc<'hazards'>,
+  now: number,
+): Promise<number> {
+  if (crossedName(ridge.type) === null) return 0;
+  const rows = await ctx.db
+    .query('hazards')
+    .withIndex('by_crosses', (q) => q.eq('crossesHazardId', ridge._id))
+    .filter((q) =>
+      q.and(q.eq(q.field('moderationStatus'), 'visible'), q.eq(q.field('status'), 'active')),
+    )
+    .take(CROSSINGS_FOLLOWED);
+  return rows.filter((row) => !isPassageExpired(row.type, row.lastConfirmedAt, now)).length;
 }
 
 /**

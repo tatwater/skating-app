@@ -8,6 +8,8 @@ import {
   confirmerSummary,
   confirmRequestPrompt,
   consensusSummary,
+  crossingOffMapBadge,
+  crossingOffMapNote,
   duplicateNudge,
   evidenceClause,
   expiredCrossingNote,
@@ -542,6 +544,21 @@ describe('hazardDayRefusal', () => {
       expect(words).not.toMatch(/§|D\d|safe/);
     }
     expect(hazardDayRefusal('Report not found')).toBeNull();
+  });
+});
+
+describe('a crossing off the map', () => {
+  it('with what it was on says so, and claims nothing of the ice', () => {
+    const note = crossingOffMapNote({ ridgeGone: true });
+    expect(note).toMatch(/come off the map/);
+    expect(note).toMatch(/doesn’t mean there’s nothing there/);
+    expect(note).not.toMatch(/comes back|say so/);
+    expect(crossingOffMapBadge({ ridgeGone: true })).toBe('Off the map');
+  });
+
+  it('past its time says that nobody has looked', () => {
+    expect(crossingOffMapNote({})).toBe(expiredCrossingNote());
+    expect(crossingOffMapBadge({})).toBe('Aged off the map');
   });
 });
 

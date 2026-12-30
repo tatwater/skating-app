@@ -27,13 +27,13 @@
 
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
-import { type MutationCtx, mutation, type QueryCtx } from './_generated/server';
+import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
 import { writeAudit } from './lib/audit';
-import { requireProfile } from './lib/auth';
+import { currentContributor, requireProfile } from './lib/auth';
 import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { syncPassTasks } from './lib/corpusPass';
-import { ownCrossings } from './lib/crossingTies';
+import { crossingsShownOn, ownCrossings } from './lib/crossingTies';
 import { refreshClockOf } from './lib/eraseClock';
 import { ReadBudget } from './lib/readBudget';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
@@ -169,6 +169,21 @@ export async function withdrawHazard(
     await withdrawHazard(ctx, crossing, now);
   }
 }
+
+/**
+ * How many crossings would come off the map with a hazard the reader posted, for the question they're
+ * asked first. None for anyone else, or once it's off already.
+ */
+export const crossingsOn = query({
+  args: { hazardId: v.id('hazards') },
+  handler: async (ctx, { hazardId }): Promise<number> => {
+    const profile = await currentContributor(ctx);
+    const hazard = profile === null ? null : await ctx.db.get(hazardId);
+    if (!profile || !hazard || hazard.createdByUserId !== profile._id) return 0;
+    if (hazard.moderationStatus !== 'visible' || hazard.status !== 'active') return 0;
+    return crossingsShownOn(ctx, hazard, Date.now());
+  },
+});
 
 /** The author withdraws their own hazard: gone from the map as if never posted. Idempotent. */
 export const withdraw = mutation({
