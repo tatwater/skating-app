@@ -494,6 +494,12 @@ describe('postSheetOnWeb', () => {
         {
           ...first,
           sheet: [
+            {
+              type: 'select' as const,
+              field: 'observedFrom' as const,
+              key: 'on_ice',
+              value: 'on_ice',
+            },
             { type: 'select' as const, field: 'sightings' as const, key: 'open', value: cove },
             {
               type: 'answerSame' as const,
