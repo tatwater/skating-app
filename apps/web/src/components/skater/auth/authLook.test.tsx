@@ -16,7 +16,7 @@ vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: vi.fn
 
 /**
  * **With no look provided, every shared part of the sign-in cards draws what it drew before the
- * signed-out pages had one** (D527), markup and class names alike. The snapshots were written from
+ * signed-out pages had one** (D537), markup and class names alike. The snapshots were written from
  * the code as it stood before the look existed, so a difference here is a signed-in screen that
  * changed: the settings, the profile dialogs, onboarding, the way back from a provider. Update one
  * only when that screen is meant to change.

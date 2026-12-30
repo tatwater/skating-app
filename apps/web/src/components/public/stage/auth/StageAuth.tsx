@@ -17,7 +17,7 @@ import {
 import styles from './stageAuth.module.css';
 
 /**
- * **The way in, standing on the signed-out picture** (D527): what `/sign-in` and `/sign-up` draw
+ * **The way in, standing on the signed-out picture** (D537): what `/sign-in` and `/sign-up` draw
  * inside the stage. It is the form's column and nothing else, as wide as whatever holds it; the
  * picture, the header, the footer and the page's `<main>` are the stage's.
  *

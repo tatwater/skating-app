@@ -17,7 +17,7 @@ import { readingTitle, type StageState, stageStateAt } from './stageState';
 const LONG_TITLE = 9;
 
 /**
- * **The one stage every signed-out page stands on** (D527): the hills around Mascoma Lake, and a
+ * **The one stage every signed-out page stands on** (D537): the hills around Mascoma Lake, and a
  * camera that moves across them between the home page or the way in and a reading page. Mounted by
  * the gate around the routes' page and kept from one address to the next, so the picture never loads
  * twice and a move can start from wherever the last one had got to.

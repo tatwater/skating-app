@@ -15149,7 +15149,7 @@ the lake and keeps the answers is planned next (founder, 2026-12-29).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
 
-## D527 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
+## D537 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
 
 **Decided 2026-12-29 (founder).** The home page, the way in and the reading pages stand on one picture of
 the hills around Mascoma Lake. Going to a reading page moves the camera across it: to the right on a wide

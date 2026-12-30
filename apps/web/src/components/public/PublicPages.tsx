@@ -11,7 +11,7 @@ import { ABOUT, CREDITS, DELETE_ACCOUNT, SUPPORT } from './publicWords';
 import s from './stage/stage.module.css';
 
 /**
- * The public reading pages' words (B07 §7.1, D527), props only: anyone can open them, signed in or
+ * The public reading pages' words (B07 §7.1, D537), props only: anyone can open them, signed in or
  * out, and on any step of the way in (`lib/authZone`'s open paths), because they are how someone
  * finds out what we keep, how to reach a person, and how to leave.
  *

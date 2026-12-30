@@ -5,7 +5,7 @@ import { SignUpFlow } from '../components/skater/auth/SignUpFlow';
 
 /**
  * Sign-up (D26), a custom flow (B03 §1.6, 8.4) standing on the signed-out stage, which draws the
- * picture around it (D527). It creates the Clerk account only; once the session is active the
+ * picture around it (D537). It creates the Clerk account only; once the session is active the
  * `AuthGate` routes the still unprovisioned user to onboarding.
  */
 export const Route = createFileRoute('/sign-up')({ component: SignUpPage });

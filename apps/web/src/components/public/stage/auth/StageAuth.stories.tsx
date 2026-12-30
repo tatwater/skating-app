@@ -34,7 +34,7 @@ const SIGN_UP = {
 } as const;
 
 /**
- * **The way in, on the signed-out picture** (D527): every step of `/sign-in` and `/sign-up`, wide and
+ * **The way in, on the signed-out picture** (D537): every step of `/sign-in` and `/sign-up`, wide and
  * on a phone. The root is in light mode throughout, since the form has to stay dark whatever the
  * theme says.
  */

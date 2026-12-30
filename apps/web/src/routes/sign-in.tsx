@@ -5,7 +5,7 @@ import { SignInFlow } from '../components/skater/auth/SignInFlow';
 
 /**
  * Sign-in (D26), a custom flow (B03 §1.6, 8.1–8.3) standing on the signed-out stage, which draws the
- * picture around it (D527). On success the `AuthGate` takes over: a provisioned user lands in the
+ * picture around it (D537). On success the `AuthGate` takes over: a provisioned user lands in the
  * app, a new one goes to onboarding.
  */
 export const Route = createFileRoute('/sign-in')({ component: SignInPage });

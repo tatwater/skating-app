@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * **The way in's stylesheet can't reach a signed-in page** (D527), skater or staff: every selector in
+ * **The way in's stylesheet can't reach a signed-in page** (D537), skater or staff: every selector in
  * it starts at one of the module's own classes, and only the two routes hand those classes out.
  */
 const SRC = join(process.cwd(), 'src');
