@@ -1,14 +1,16 @@
 import { cmToInches, inchesToCm } from './units';
 
 /**
- * **What a person typed for a thickness, as a number.** A tape measure is read in fractions, so
- * `3 1/2`, `3-1/2`, `3½` and `3/4` are as much a number here as `3.5` is, with or without the inch
- * mark; `9 cm` is taken as centimeters and stored as them.
+ * **What a person typed for a thickness, as a number or a range.** A tape measure is read in
+ * fractions, so `3 1/2`, `3-1/2`, `3½` and `3/4` are as much a number here as `3.5` is, with or
+ * without the inch mark; `9 cm` is taken as centimeters and stored as them. Several spots are told as
+ * a range, `3-4` or `3 to 4`, and a floor as `4+`, `at least 4` or `4 or more`.
  *
  * It reads only what can be meant one way. Anything else is `unread` rather than guessed at, since a
  * thickness that came out different from the one typed is worse than none (D3): `11/2` is as likely a
- * dropped space as five and a half, `3-4` is a range, `3,5` could be either, and an exponent or a sign
- * is a slip. More than three figures before the point isn't lake ice in inches or in centimeters.
+ * dropped space as five and a half, `4-3` is a slip in one end or the other, `3,5` could be either,
+ * and an exponent or a sign is a slip. More than three figures before the point isn't lake ice in
+ * inches or in centimeters.
  */
 export type ThicknessEntry =
   | { kind: 'empty' }
@@ -19,7 +21,14 @@ export type ThicknessEntry =
       /** Typed as the plain number it is, so there is nothing to say back. */
       plain: boolean;
     }
+  /** Two ends, or the lower one alone: *at least*. */
+  | { kind: 'range'; min: ThicknessEnd; max?: ThicknessEnd }
   | { kind: 'unread' };
+
+export interface ThicknessEnd {
+  cm: number;
+  inches: number;
+}
 
 /** Each its own number, never by Unicode's own folding: that turns `3½` into `31⁄2`. */
 const GLYPHS: Readonly<Record<string, number>> = {
@@ -55,17 +64,75 @@ function figureIn(text: string): number | null {
   return Number(fraction[1] ?? 0) + top / bottom;
 }
 
+type Unit = 'in' | 'cm';
+
+/** A figure and the unit written after it, if one was. */
+function measureIn(text: string): { figure: number; unit?: Unit } | null {
+  const unit = UNIT.exec(text);
+  const figure = figureIn(unit ? text.slice(0, unit.index) : text);
+  if (figure === null) return null;
+  return unit === null ? { figure } : { figure, unit: unit[2] !== undefined ? 'cm' : 'in' };
+}
+
+/** A figure with no unit is inches, which is what the box asks for. */
+const endOf = (figure: number, unit: Unit = 'in'): ThicknessEnd =>
+  unit === 'cm'
+    ? { cm: figure, inches: cmToInches(figure) }
+    : { cm: inchesToCm(figure), inches: figure };
+
+/** What stands between the two ends of a range. */
+const BETWEEN = /[-–—]|to/gi;
+
+/**
+ * Two ends, whichever hyphen parts them: `3-3-1/2` is three to three and a half. A mark or a unit
+ * after either end is both ends', and two that differ are no range anyone meant.
+ */
+function rangeIn(text: string): ThicknessEntry | null {
+  const found: ThicknessEntry[] = [];
+  for (const between of text.matchAll(BETWEEN)) {
+    const before = text.slice(0, between.index);
+    // The *to* in *into* is no range's.
+    if (/^to$/i.test(between[0]) && /[a-z]$/i.test(before)) continue;
+    const low = measureIn(before.trim());
+    const high = measureIn(text.slice(between.index + between[0].length).trim());
+    if (low === null || high === null) continue;
+    if (low.unit !== undefined && high.unit !== undefined && low.unit !== high.unit) continue;
+    if (low.figure > high.figure) continue;
+    const unit = low.unit ?? high.unit;
+    const [min, max] = [endOf(low.figure, unit), endOf(high.figure, unit)];
+    // From three to three is three.
+    found.push(
+      low.figure === high.figure
+        ? { kind: 'read', ...min, plain: false }
+        : { kind: 'range', min, max },
+    );
+  }
+  return found.length === 1 ? (found[0] as ThicknessEntry) : null;
+}
+
+const AT_LEAST = /^at\s+least\s+(.+)$/i;
+/** `4+`, `4 or more`, with the unit before it or after: `4 in or more`, `4+ in`. */
+const OR_MORE = /^(.+?)(?:\s*\+|\s+or\s+more)\s*([a-z."″”']*)$/i;
+
+/** A floor with nothing over it, said once: `at least 4+` is a slip. */
+function floorIn(text: string): ThicknessEntry | null {
+  const more = OR_MORE.exec(text);
+  const said = AT_LEAST.exec(text)?.[1] ?? (more && `${more[1]} ${more[2]}`.trim());
+  const measure = said ? measureIn(said) : null;
+  return measure && { kind: 'range', min: endOf(measure.figure, measure.unit) };
+}
+
 export function readThicknessEntry(typed: string): ThicknessEntry {
   const text = typed.trim();
   if (text === '') return { kind: 'empty' };
-  const unit = UNIT.exec(text);
-  const figure = figureIn(unit ? text.slice(0, unit.index) : text);
-  if (figure === null) return { kind: 'unread' };
-  const inCm = unit?.[2] !== undefined;
-  return {
-    kind: 'read',
-    cm: inCm ? figure : inchesToCm(figure),
-    inches: inCm ? cmToInches(figure) : figure,
-    plain: unit === null && DECIMAL.test(text),
-  };
+  // A number first: `3-1/2` is three and a half, not three to a half, and `2 + 1/2` is no floor.
+  const measure = measureIn(text);
+  if (measure !== null) {
+    return {
+      kind: 'read',
+      ...endOf(measure.figure, measure.unit),
+      plain: measure.unit === undefined && DECIMAL.test(text),
+    };
+  }
+  return floorIn(text) ?? rangeIn(text) ?? { kind: 'unread' };
 }

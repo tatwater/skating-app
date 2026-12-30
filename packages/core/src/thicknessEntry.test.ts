@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { formatThicknessCm } from './reportView';
 import { readThicknessEntry } from './thicknessEntry';
-import { inchesToCm } from './units';
+import { cmToInches, inchesToCm, roundTo } from './units';
 
 const inches = (text: string) => {
   const entry = readThicknessEntry(text);
@@ -36,12 +37,39 @@ describe('readThicknessEntry', () => {
     '11/2',
     '21/2',
     '2/2',
-    // A range has its own two boxes.
-    '3-4',
-    '3–4',
-    '3 to 4',
-    '1/2-3/4',
+    // A range the wrong way round: one end is a slip, and nothing says which.
+    '4-3',
+    '4 to 3',
     '3 - 1/2',
+    '1–3/4',
+    '1-1/2-3/4',
+    // More ends than two, or a range and a floor at once.
+    '3-4-5',
+    '3--4',
+    '3-4+',
+    'at least 3-4',
+    'at least 4+',
+    'at least 4 or more',
+    '4+ or more',
+    '3 to 4 to 5',
+    // Two units, or one end that isn't a thickness.
+    '3 in - 9 cm',
+    '3 into 4',
+    '3-4 mm',
+    '11/2-3',
+    '3-1234',
+    '-3-4',
+    // Half way through typing one.
+    '3-',
+    '3 to',
+    '3 to 4 1/',
+    'at least',
+    '+',
+    'or more',
+    '4 or mor',
+    '3+1',
+    '2 + 1/',
+    '4 in + in',
     // Half way through typing one.
     '3 1',
     '3 1/',
@@ -74,6 +102,82 @@ describe('readThicknessEntry', () => {
     '٣',
   ])('does not guess at %s', (text) => {
     expect(readThicknessEntry(text)).toEqual({ kind: 'unread' });
+  });
+
+  it.each([
+    ['3-4', 3, 4],
+    ['3–4', 3, 4],
+    ['3—4', 3, 4],
+    ['3 - 4', 3, 4],
+    ['3 to 4', 3, 4],
+    ['3 TO 4', 3, 4],
+    ['3to4', 3, 4],
+    ['3-4"', 3, 4],
+    ['3"-4"', 3, 4],
+    ['3" to 4', 3, 4],
+    ['3 to 4 inches', 3, 4],
+    ['3 in to 4 in', 3, 4],
+    ['3–4″', 3, 4],
+    ['3 1/2 - 4', 3.5, 4],
+    ['3 1/2-4', 3.5, 4],
+    ['3-1/2-4', 3.5, 4],
+    ['3-3 1/2', 3, 3.5],
+    ['3-3-1/2', 3, 3.5],
+    ['3½-4½', 3.5, 4.5],
+    ['1/2-3/4', 0.5, 0.75],
+    ['0-2', 0, 2],
+    ['2.5-3.75', 2.5, 3.75],
+  ])('reads %s as a range from %d to %d inches', (text, low, high) => {
+    expect(readThicknessEntry(text)).toEqual({
+      kind: 'range',
+      min: { inches: low, cm: inchesToCm(low) },
+      max: { inches: high, cm: inchesToCm(high) },
+    });
+  });
+
+  it.each([
+    ['4+', 4],
+    ['4 +', 4],
+    ['4"+', 4],
+    ['4+"', 4],
+    ['4″+', 4],
+    ['4+ in', 4],
+    ['4 in+', 4],
+    ['at least 4', 4],
+    ['At least 4 inches', 4],
+    ['at least 3-1/2', 3.5],
+    ['4 or more', 4],
+    ['4 in or more', 4],
+    ['4 or more inches', 4],
+    ['3 1/2+', 3.5],
+  ])('reads %s as at least %d inches', (text, low) => {
+    expect(readThicknessEntry(text)).toEqual({
+      kind: 'range',
+      min: { inches: low, cm: inchesToCm(low) },
+    });
+  });
+
+  it('takes a unit on either end as both ends’, and centimeters as centimeters', () => {
+    for (const text of ['8-10 cm', '8 cm to 10 cm', '8 cm - 10']) {
+      expect(readThicknessEntry(text)).toEqual({
+        kind: 'range',
+        min: { cm: 8, inches: cmToInches(8) },
+        max: { cm: 10, inches: cmToInches(10) },
+      });
+    }
+    expect(readThicknessEntry('8+ cm')).toEqual({
+      kind: 'range',
+      min: { cm: 8, inches: cmToInches(8) },
+    });
+  });
+
+  it('reads a range from a number to itself as the number', () => {
+    expect(readThicknessEntry('3-3')).toEqual({
+      kind: 'read',
+      inches: 3,
+      cm: inchesToCm(3),
+      plain: false,
+    });
   });
 
   it('has nothing to say about an empty box', () => {
@@ -130,13 +234,69 @@ describe('readThicknessEntry', () => {
     );
   });
 
-  it('reads any text as a size it could spell, or not at all', () => {
-    const typed = fc.oneof(
-      fc.string(),
-      fc
-        .array(fc.constantFrom(...'0123456789./-+ ½¾"cmine'.split('')), { maxLength: 9 })
-        .map((c) => c.join('')),
+  const typed = fc.oneof(
+    fc.string(),
+    fc
+      .array(fc.constantFrom(...'0123456789./-+ ½¾"cmine'.split('')), { maxLength: 9 })
+      .map((c) => c.join('')),
+    fc
+      .array(
+        fc
+          .constantFrom('3', '4', '12', '.5', '1/2', '½', '-', '–', ' to ', ' ', '+', 'at least ')
+          .chain((bit) => fc.constantFrom(bit, bit, bit, ' or more', '"', ' cm')),
+        { maxLength: 7 },
+      )
+      .map((c) => c.join('')),
+  );
+
+  it('reads back what a reading is written as', () => {
+    const hundredths = fc.integer({ min: 0, max: 99_999 }).map((n) => n / 100);
+    const same = (cm: number | undefined, inchesSaid: number) =>
+      expect(roundTo(cmToInches(cm as number), 2)).toBe(inchesSaid);
+    fc.assert(
+      fc.property(hundredths, hundredths, (a, b) => {
+        const [low, high] = [Math.min(a, b), Math.max(a, b)];
+        const method = 'measured' as const;
+        const words = (r: object) => formatThicknessCm({ method, ...r }, 2) as string;
+        const value = readThicknessEntry(words({ valueCm: inchesToCm(low) }));
+        const floor = readThicknessEntry(words({ minCm: inchesToCm(low) }));
+        const range = readThicknessEntry(
+          words({ minCm: inchesToCm(low), maxCm: inchesToCm(high) }),
+        );
+        if (value.kind !== 'read' || floor.kind !== 'range') throw new Error('not read back');
+        same(value.cm, low);
+        same(floor.min.cm, low);
+        expect(floor.max).toBeUndefined();
+        if (low === high) {
+          expect(range.kind).toBe('read');
+          return;
+        }
+        if (range.kind !== 'range') throw new Error('not read back');
+        same(range.min.cm, low);
+        same(range.max?.cm, high);
+      }),
     );
+  });
+
+  it('never reads a range upside down, nor an end that isn’t a size', () => {
+    fc.assert(
+      fc.property(typed, (text) => {
+        const entry = readThicknessEntry(text);
+        if (entry.kind !== 'range') return;
+        expect(Number.isFinite(entry.min.cm)).toBe(true);
+        expect(entry.min.cm).toBeGreaterThanOrEqual(0);
+        if (entry.max === undefined) {
+          expect(text).toMatch(/\+|at least|or more/);
+        } else {
+          expect(Number.isFinite(entry.max.cm)).toBe(true);
+          expect(entry.max.cm).toBeGreaterThan(entry.min.cm);
+        }
+      }),
+      { numRuns: 5000 },
+    );
+  });
+
+  it('reads any text as a size it could spell, or not at all', () => {
     fc.assert(
       fc.property(typed, (text) => {
         const entry = readThicknessEntry(text);
