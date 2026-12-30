@@ -45,7 +45,10 @@ const POPOVER_PLATE =
   'rounded-container border border-solid border-line2 bg-panel shadow-plate font-(family-name:--family-sans) text-fg outline-none';
 
 type PopoverContentProps = PopoverPrimitive.Popup.Props &
-  Pick<PopoverPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'> &
+  Pick<
+    PopoverPrimitive.Positioner.Props,
+    'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'
+  > &
   Pick<PopoverPrimitive.Portal.Props, 'container'> & {
     /** The screen-reader close's name. */
     closeLabel?: string;
@@ -58,6 +61,8 @@ function PopoverContent({
   sideOffset = 6,
   align = 'start',
   alignOffset = 0,
+  // What it hangs off when nothing opened it but a press on a map.
+  anchor,
   container,
   closeLabel = 'Close',
   children,
@@ -68,6 +73,7 @@ function PopoverContent({
       <PopoverPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
+        {...(anchor !== undefined ? { anchor } : {})}
         side={side}
         sideOffset={sideOffset}
         // Over sheets and viewers too: a popover belongs to whatever opened it.

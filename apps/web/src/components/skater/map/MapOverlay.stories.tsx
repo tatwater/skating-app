@@ -3,15 +3,19 @@ import type { SilhouetteData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { MapModeBar, MapPane, MapZoom } from '@/components/kit/map-controls';
 import { MapKey } from '@/components/kit/map-key';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
 import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
+import { HazardChooser } from './HazardChooser';
+import { HAZARD_NUDGE_MAX_M } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
+import type { HazardMarkModel } from './mapDerive';
+import { pressOpened } from './openedPress';
 
 /**
  * What lies over the map, over a real MapLibre: a plain ground with no tiles, and MapLibre's own
@@ -37,6 +41,7 @@ const PUT_INS = [{ id: 'p', lng: -72, lat: 44.8, name: 'Shakoma Beach' }];
 
 const openHazard = fn();
 const openPutIn = fn();
+const chooseHazard = fn();
 const pressMap = fn();
 const zoomIn = fn();
 let live: MapLibreMap | null = null;
@@ -89,6 +94,7 @@ const OverARealMap = () => (
             putIns={PUT_INS}
             hazards={HAZARDS}
             onOpenHazard={openHazard}
+            onChooseHazard={chooseHazard}
             onOpenPutIn={openPutIn}
           />
         )}
@@ -383,6 +389,7 @@ function OpensAPage() {
               setPages((n) => n + 1);
               map.easeTo({ center: [START.center[0] + 1.2, START.center[1]], duration: 150 });
             }}
+            onChooseHazard={chooseHazard}
           />
         )
       }
@@ -417,6 +424,180 @@ export const DoubleTapOnANeighbor: Story = {
     await realFinger()([middle(pin('b'))]);
     await waitFor(() => expect(openHazard).toHaveBeenLastCalledWith('b'));
     await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
+const YESTERDAY = Date.UTC(2026, 11, 29, 17);
+const seen = (at: number) => ({
+  createdAt: at,
+  firstReportedAt: at,
+  lastConfirmedAt: at,
+  stillThere: 0,
+});
+/** Three of them within a dozen meters, and one that is a lake's length away. */
+const CLOSE: HazardMarkModel[] = [
+  { id: 'lead', hazardType: 'open_water', geometryKind: 'line', lng: -72, lat: 44 },
+  {
+    id: 'ridge',
+    hazardType: 'pressure_ridge',
+    geometryKind: 'line',
+    lng: -71.99993,
+    lat: 44.00004,
+  },
+  { id: 'spot', hazardType: 'thin_ice', geometryKind: 'point_radius', lng: -71.99986, lat: 44 },
+  { id: 'b', hazardType: 'open_water', geometryKind: 'polygon', lng: -71.4, lat: 44 },
+].map((h, i) => ({
+  ...h,
+  tone: 'danger',
+  provisional: true,
+  seen: seen(YESTERDAY - i * 3_600_000),
+}));
+
+/** The map's own two halves of it: one mark for several, and the list it opens. */
+function CloseTogether() {
+  const [open, setOpen] = useState<string | null>(null);
+  const [choice, setChoice] = useState<{
+    ids: readonly string[];
+    at: { x: number; y: number };
+  } | null>(null);
+  return (
+    <RealMap
+      over={(map) => (
+        <>
+          {map && (
+            <MapMarksLayer
+              map={map}
+              labels={[]}
+              putIns={[]}
+              hazards={CLOSE}
+              selectedHazardId={open}
+              onOpenHazard={(id) => {
+                openHazard(id);
+                setOpen(id);
+              }}
+              onChooseHazard={(ids, at) => {
+                chooseHazard(ids);
+                setChoice({ ids, at });
+              }}
+            />
+          )}
+          {choice && (
+            <HazardChooser
+              hazards={CLOSE.filter((h) => choice.ids.includes(h.id))}
+              at={choice.at}
+              openId={open}
+              now={YESTERDAY + 86_400_000}
+              onChoose={(id, press) => {
+                pressOpened(press, () => null);
+                setChoice(null);
+                openHazard(id);
+                setOpen(id);
+              }}
+              onClose={() => setChoice(null)}
+            />
+          )}
+        </>
+      )}
+    />
+  );
+}
+
+const M_PER_DEG = 111_320;
+/** How far each drawn mark's middle is from the hazard it's for, in meters on the ground. */
+function offBy(root: HTMLElement, map: MapLibreMap) {
+  const frame = map.getContainer().getBoundingClientRect();
+  return [...root.querySelectorAll<HTMLElement>('[data-slot="hazard"]:not([hidden])')].map((el) => {
+    const h = must(CLOSE.find((one) => one.id === el.dataset.pin));
+    const { x, y } = middle(el);
+    const at = map.unproject([x - frame.left, y - frame.top]);
+    return Math.hypot(
+      (at.lng - h.lng) * M_PER_DEG * Math.cos((h.lat * Math.PI) / 180),
+      (at.lat - h.lat) * M_PER_DEG,
+    );
+  });
+}
+
+/**
+ * Hazards too close to stand apart are one mark that says how many, on the ice it's about, at every zoom;
+ * a press asks which, and closer in each has its own.
+ */
+export const OneMarkForSeveral: Story = {
+  render: () => <CloseTogether />,
+  play: async ({ canvasElement, step }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    const choices = () => document.querySelectorAll<HTMLElement>('[data-choice]');
+    const shown = () => canvasElement.querySelectorAll('[data-slot="hazard"]:not([hidden])').length;
+    chooseHazard.mockClear();
+
+    await step('one mark, out here', async () => {
+      await expect(shown()).toBe(2);
+      await expect(pin('lead')).toHaveAccessibleName(/^3 hazards here: /);
+      await expect(pin('spot')).not.toBeVisible();
+    });
+    await step('a double tap asks once, and leaves the question up', async () => {
+      await reset(TAP_APART);
+      const at = middle(pin('lead'));
+      await realFinger()([at]);
+      await realFinger()([at]);
+      await waitFor(() => expect(choices()).toHaveLength(3));
+      await wait(TAP_APART);
+      await expect(choices()).toHaveLength(3);
+      await expect(chooseHazard).toHaveBeenCalledOnce();
+      await expect(openHazard).not.toHaveBeenCalled();
+      await expect(map.getZoom()).toBe(START.zoom);
+    });
+    await step('each of the three can be opened, and is marked where it is', async () => {
+      for (const id of ['spot', 'ridge', 'lead']) {
+        if (choices().length === 0) {
+          await wait(1300);
+          const mark = must(
+            canvasElement.querySelector('[data-slot="hazard"][aria-haspopup="dialog"]'),
+          );
+          await realFinger()([middle(mark)]);
+          await waitFor(() => expect(choices()).toHaveLength(3));
+          await wait(1300);
+        }
+        const row = must([...choices()].find((el) => el.dataset.choice === id));
+        await realFinger()([middle(row)]);
+        await waitFor(() => expect(openHazard).toHaveBeenLastCalledWith(id));
+        await waitFor(() => expect(choices()).toHaveLength(0));
+        // The one mark is the open hazard's now, over its own ice.
+        await waitFor(() => expect(pin(id)).toHaveAttribute('aria-current', 'true'));
+      }
+    });
+    await step('no mark is ever off its hazard, all the way in', async () => {
+      const counts: number[] = [];
+      for (let zoom = START.zoom; zoom <= 21; zoom += 0.5) {
+        map.jumpTo({ center: START.center, zoom });
+        // Sub-pixel layout is worth a little on the ground, and next to nothing closer in.
+        const pixel = 78_271 / 2 ** zoom;
+        await waitFor(() => {
+          for (const off of offBy(canvasElement, map))
+            expect(off).toBeLessThanOrEqual(HAZARD_NUDGE_MAX_M + pixel);
+        });
+        counts.push(canvasElement.querySelectorAll('[data-slot="hazard"]:not([hidden])').length);
+      }
+      await expect(counts[0]).toBe(2);
+      await expect(counts.at(-1)).toBe(4);
+    });
+  },
+};
+
+/** The same with a mouse. */
+export const OneMarkForSeveralByMouse: Story = {
+  render: () => <CloseTogether />,
+  play: async ({ canvasElement }) => {
+    const { pin } = await ready(canvasElement);
+    await userEvent.click(pin('lead'));
+    const list = await waitFor(() => must(document.querySelector('[data-slot="hazard-chooser"]')));
+    await expect(list).toHaveTextContent('3 hazards here');
+    await expect(list).toHaveTextContent('A spot');
+    await wait(1300);
+    await userEvent.click(must(document.querySelector('[data-choice="ridge"]')));
+    await waitFor(() => expect(openHazard).toHaveBeenCalledExactlyOnceWith('ridge'));
+    await expect(pin('ridge')).toBeVisible();
+    await expect(pin('ridge')).toHaveAttribute('aria-current', 'true');
   },
 };
 
