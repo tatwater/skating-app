@@ -1092,7 +1092,8 @@ see.*
 
 #### Deferred
 - ⚪ **The phone app's launch** — early 2027; Phase B02 keeps that scope (its plan is unpushed)
-- ⚪ **The founder's home page design** — B07-3 ships a placeholder; his design thread replaces it
+- 🟢 **The founder's home page design** — B07-3 shipped a placeholder; every signed-out page has its own look now, built 2026-12-30 (D537). Not yet tried on a real phone
+- ⚪ **More for the signed-out pages** — other lakes, one per visitor and only those with depth contours; the last report's age and the hazard count under the lake's name; a slow flyover (the founder, 2026-12-29: after launch)
 - ⚪ **The lawyer's review** of the notice and terms — no longer gates the web launch (D468); Ma174 rides with it. The privacy notice's *We never read activities or data from Strava*, left as it is on 2026-12-21, joins the lines that want the lawyer's read (the register's *A lawyer*). So does a record the notice doesn't mention, left out of it on 2026-12-22: the time a person last used *Sign out everywhere else*, kept so their other devices can check at once (D500; in the export, erased with the account)
 - ⚪ **The Inbox seed's clear leaves rows behind** — `inboxSeed:clear` left `bodyWeatherCells` rows for the sample lakes it deleted, and a put-in naming a deleted sample bay in `subAreaId`; deleted and unset by hand on dev before the snapshot (the runbook's step 2.3). The clear should remove both itself, before the next refresh re-files the seed
 - ⚪ **Map labels on pull request previews and Storybook** — the tile bucket's CORS allows only the real sites and `http://localhost:3000`, so a preview's address and Storybook's draw the map without lettering (the runbook's step 5.4)

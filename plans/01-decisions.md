@@ -15213,3 +15213,42 @@ other way was to count it as measured, which would claim a measurement nobody ty
 **Why:** a false reason beside a right caution teaches people to ignore both.
 
 **Related:** D3, D502, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.14.
+
+## D537 — The signed-out pages share one stage, always dark, and nothing signed in changes (B07)
+
+**Decided 2026-12-29 (founder).** The home page, the way in and the reading pages stand on one picture of
+the hills around Mascoma Lake. Going to a reading page moves the camera across it: to the right on a wide
+screen, down on a phone.
+
+**Why:** the placeholder home page said what Gli is without showing any of it. One picture that stays put
+makes six pages read as one place, and a phone has no room beside the land for a column of text, so there
+the camera moves the way the page scrolls.
+
+**What it holds to:**
+
+- *Always dark*, whatever the theme setting: the picture has no daylight version.
+- *Its styles can't reach a signed-in page*, skater or staff. They live in the CSS modules under
+  `components/public/stage`, held there by a guard, and a part the stage shares with the app keeps the app's look unless the stage asks.
+- *A signed-in reader of a public page* (the privacy notice, say) sees the public page, with the map a
+  press away.
+- *One lake at launch.* Rotating lakes, only among those with depth contours, live details, and a flyover
+  come after.
+
+**The move.** `p` runs from 0 (home, or the way in) to 1 (a reading page). Units are the design's pixels,
+1440 × 900 wide and 390 × 844 tall. Words are nearer than the land, so they travel farther.
+
+| Layer | Wide, at `p` = 1 | Tall, at `p` = 1 |
+| --- | --- | --- |
+| Land, with the lake's label | left 760 | right 85, up 440 |
+| Home's words and their shade | left 1060 | up 700 |
+| Page and its shade | in from 1060 right | in from 700 below |
+
+It takes about 950 ms and can turn around partway. Between two reading pages the land is still. A page
+opened by its address starts where it belongs, and reduced motion moves nothing.
+
+**Cost:** one picture, about 190 or 530 KB on a wide screen and 390 KB on a phone, fetched only by a page
+that stands on the stage. Every page of the app also carries the stage's code and styles, about 12 KB
+compressed: loading them late would risk a flash on a visitor's first paint.
+
+**Related:** D3, D34, D238, B07 §7.1. The design is in Paper, *Gli • Web App • Review 4*, page *Flight ·
+Public site and controls*.

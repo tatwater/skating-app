@@ -1,9 +1,6 @@
 import { CODE_STEP_WORDS, NOTHING_CAME } from '@skating/core';
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAnalytics } from '../../../lib/analytics';
-import { Button } from '../../kit/button';
-import { Input } from '../../kit/input';
-import { OrSplit } from '../settings/SettingsParts';
 import { AuthField, NEED_INPUT } from './AuthField';
 import {
   type AuthFailure,
@@ -15,6 +12,8 @@ import {
   failureWords,
   isPlausibleEmail,
 } from './authFlow';
+import { useAuthLook } from './authLook';
+import { AuthButton, AuthInput, AuthSplit } from './authParts';
 import { CODE_LENGTH } from './CodeInput';
 import {
   CodeField,
@@ -132,7 +131,7 @@ export const PHONE_AT_SIGN_UP =
  * state only: never the URL, never a store, never an event.
  *
  * **A phone number** (`phone`, the sign-in card's) makes the first field take either: what's typed
- * picks the channel, the button says *Text me a code* for a number, and the code step names only
+ * picks the channel, the button says it will text one for a number, and the code step names only
  * its last four digits. The number is held like the address, in state alone; an event says only
  * that the method was `phone`.
  *
@@ -177,6 +176,8 @@ export function CodeFlow({
 }) {
   const analytics = useAnalytics();
   const copy = COPY[mode];
+  const look = useAuthLook();
+  const strong = look?.classes.strong ?? 'font-medium text-fg1';
 
   const [step, setStep] = useState<'email' | 'code'>('email');
   // The channel the code under way went by: fixed at the send, so the code step can't change it.
@@ -413,19 +414,23 @@ export function CodeFlow({
         <SystemCardHead kicker={copy.kicker} step="1 / 2" title={copy.title}>
           {goingTo && (
             <>
-              <b className="font-medium text-fg1">{goingToLine(mode, goingTo)}</b>{' '}
+              <b className={look?.classes.notice ?? strong}>{goingToLine(mode, goingTo)}</b>{' '}
             </>
           )}
-          {phone && copy.lede_phone ? copy.lede_phone : copy.lede}
+          {phone && copy.lede_phone
+            ? copy.lede_phone
+            : mode === 'sign-up' && look
+              ? look.words.signUpLede
+              : copy.lede}
         </SystemCardHead>
-        <OrSplit
+        <AuthSplit
           above={
             <form
               noValidate
               // Never the way it is sent, but a browser that sent it itself would put the address in
               // the URL without this.
               method="post"
-              className="flex flex-col gap-[1.375rem]"
+              className={look?.classes.form ?? 'flex flex-col gap-[1.375rem]'}
               onSubmit={(e) => {
                 e.preventDefault();
                 void onSend();
@@ -443,7 +448,7 @@ export function CodeFlow({
                         : null
                 }
               >
-                <Input
+                <AuthInput
                   ref={emailRef}
                   // One field for either: `username` is the autofill hint for a sign-in identifier, and
                   // a text field takes a number's brackets and spaces as typed.
@@ -478,7 +483,7 @@ export function CodeFlow({
                 />
               </AuthField>
               {formLine}
-              <Button
+              <AuthButton
                 type="submit"
                 variant="primary"
                 disabled={!sendable || busy === 'send' || methodBusy !== null}
@@ -486,9 +491,11 @@ export function CodeFlow({
                 className={MAIN_BUTTON}
               >
                 <MarkedWords lastUsed={codeLastUsed}>
-                  {offered === 'phone' ? 'Text me a code' : 'Email me a code'}
+                  {offered === 'phone'
+                    ? (look?.words.sendText ?? 'Text me a code')
+                    : (look?.words.sendEmail ?? 'Email me a code')}
                 </MarkedWords>
-              </Button>
+              </AuthButton>
             </form>
           }
           below={
@@ -523,13 +530,12 @@ export function CodeFlow({
     >
       {texted ? (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your texts">
-          {CODE_STEP_WORDS['sign-in-text'].before}{' '}
-          <b className="font-medium text-fg1">{phoneTail(texted)}</b>{' '}
+          {CODE_STEP_WORDS['sign-in-text'].before} <b className={strong}>{phoneTail(texted)}</b>{' '}
           {CODE_STEP_WORDS['sign-in-text'].after} It works for 10 minutes.
         </SystemCardHead>
       ) : (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your email">
-          {CODE_STEP_WORDS[mode].before} <b className="font-medium text-fg1">{trimmed}</b>{' '}
+          {CODE_STEP_WORDS[mode].before} <b className={strong}>{trimmed}</b>{' '}
           {CODE_STEP_WORDS[mode].after} It works for 10 minutes.
         </SystemCardHead>
       )}
@@ -558,14 +564,14 @@ export function CodeFlow({
         </CodeSubmit>
       </form>
       <CodeStepActions>
-        <Button
+        <AuthButton
           size="sm"
           className="w-full min-w-0"
           disabled={busy === 'verify'}
           onClick={onDifferentEmail}
         >
           {channel === 'phone' ? 'Use a different number' : 'Use a different email'}
-        </Button>
+        </AuthButton>
         <ResendButton
           cooldown={cooldown}
           disabled={busy === 'verify'}

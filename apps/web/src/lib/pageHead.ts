@@ -19,7 +19,10 @@ export interface SiteFacts {
 }
 
 /** The share card, 1200 × 630, in `public/`. */
-export const SHARE_IMAGE = '/og-image.png';
+export const SHARE_IMAGE = '/og-image.jpg';
+/** What the card shows, for someone who has it read to them. */
+export const SHARE_IMAGE_ALT =
+  'Find wild ice. Maps, imagery, weather, and reports for tour skating. A lake lit blue among dark contoured hills.';
 
 /** The site facts the root route's loader put on its match, from any route's `head`. */
 export function siteFacts(matches: ReadonlyArray<{ loaderData?: unknown }>): SiteFacts {
@@ -59,10 +62,13 @@ export function siteMeta(facts: SiteFacts): Meta[] {
   return [
     { property: 'og:type', content: 'website' },
     { property: 'og:site_name', content: 'Gli' },
+    { property: 'og:image:type', content: 'image/jpeg' },
     { property: 'og:image:width', content: '1200' },
     { property: 'og:image:height', content: '630' },
+    { property: 'og:image:alt', content: SHARE_IMAGE_ALT },
     { name: 'twitter:card', content: 'summary_large_image' },
     { name: 'twitter:image', content: `${facts.origin}${SHARE_IMAGE}` },
+    { name: 'twitter:image:alt', content: SHARE_IMAGE_ALT },
     ...(isProductionTier(facts.tier) ? [] : [{ name: 'robots', content: 'noindex, nofollow' }]),
   ];
 }

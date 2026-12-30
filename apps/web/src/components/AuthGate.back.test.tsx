@@ -1,6 +1,6 @@
 import { TERMS } from '@skating/core';
 import { createMemoryHistory, type RouterHistory } from '@tanstack/react-router';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,7 +65,8 @@ describe('Back, after the gate sent someone on', () => {
     expect(at()).toBe('/sign-in');
     act(() => history().back());
     expect(at()).toBe('/about');
-    expect(screen.getByText('page')).toBeInTheDocument();
+    // In the page itself: the one being left is still sliding away beside it, out of reach.
+    expect(within(screen.getByRole('main')).getByText('page')).toBeInTheDocument();
   });
 
   it('never lands on sign-in once signed in', () => {

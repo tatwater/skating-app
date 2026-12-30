@@ -1,6 +1,6 @@
 import { lazyRouteComponent } from '@tanstack/react-router';
 
-import { readBootZoneFromCookie } from './boot';
+import { likelySignedIn } from './likelySignedIn';
 
 /**
  * **The skater app's code, loaded only for someone signed in** (B07 §7.1). `/` is the map for a
@@ -32,17 +32,6 @@ export function warmSkater(): void {
   // `preload` is dropped once loaded; a failed load is the render's to report.
   void SkaterLayout.preload?.()?.catch(() => {});
   void ExplorePage.preload?.()?.catch(() => {});
-}
-
-/**
- * Whether this browser is probably signed in, from the cookies alone: the boot cookie's last zone
- * (anything but `auth`), or Clerk's `__client_uat`, a sign-in time that is `0` when signed out.
- */
-export function likelySignedIn(cookies: string): boolean {
-  const zone = readBootZoneFromCookie(cookies);
-  if (zone !== null) return zone !== 'auth';
-  const uat = cookies.match(/(?:^|;\s*)__client_uat=(\d+)/)?.[1];
-  return uat !== undefined && Number(uat) > 0;
 }
 
 if (typeof document !== 'undefined' && likelySignedIn(document.cookie)) warmSkater();

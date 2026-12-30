@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
 import { MailLinked } from './MailLinked';
-import { PROSE, TEXT_LINK } from './PublicFrame';
+import { PROSE, TEXT_LINK } from './textStyles';
 
 /**
  * A legal document as core reads it (`parseMarkdown`), drawn with our own elements: no HTML from
