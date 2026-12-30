@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
@@ -179,6 +180,8 @@ export function HazardFlow({
   const deletePhoto = useMutation(api.photos.remove);
   const removeBlob = useMutation(api.photos.removeBlob);
   const [error, setError] = useState<string | null>(null);
+  // Draws a form left open again each minute, so what it says of the time stays true.
+  useMinuteNow();
   const [submitting, setSubmitting] = useState(false);
   const [nudge, setNudge] = useState<NudgeView | null>(null);
   const [discarding, setDiscarding] = useState(false);
@@ -207,8 +210,12 @@ export function HazardFlow({
     if (current?.waterBodyId !== waterBodyId) return;
     const next = change(current);
     // The nudge was asked about the place as it stood: moved or drawn over, it's asked again at Post.
-    const moved = current.nearbyHazardId !== null && next.shape !== current.shape;
-    useHazardDraftStore.getState().setDraft(moved ? dropNudge(next) : next);
+    // So is one answered *a different one* whose send failed: that was said of the old place.
+    const moved = next.shape !== current.shape;
+    const asked = current.nearbyHazardId !== null || current.dismissedDuplicateOf !== null;
+    useHazardDraftStore
+      .getState()
+      .setDraft(moved && asked ? dropNudge({ ...next, dismissedDuplicateOf: null }) : next);
   };
 
   // Every way out runs once, whichever got there first.
@@ -286,11 +293,15 @@ export function HazardFlow({
   // One in a report goes by the report's day, asked there.
   const asksWhen = !stacked && reportSeenAt === undefined;
   const unanswered = seenAtToSend(undefined, draft.startedAt, now);
-  const seenAt = asksWhen ? seenAtToSend(draft.seen, draft.startedAt, now) : reportSeenAt;
+  /** Asked again as it's sent: a form can be left open for hours with nothing drawing it again. */
+  const seenAsOf = (at: number) =>
+    asksWhen ? seenAtToSend(draft.seen, draft.startedAt, at) : reportSeenAt;
+  const seenAt = seenAsOf(now);
   const seenRefused = asksWhen ? seenRefusal(seenAt, now) : null;
 
   const file = async (current: HazardDraft, shape: HazardShape, dismissed: string | null) => {
     const type = current.hazardType as HazardType;
+    const seenAt = seenAsOf(Date.now());
     setSubmitting(true);
     setError(null);
     try {
@@ -391,6 +402,7 @@ export function HazardFlow({
     const hazardId = draft.nearbyHazardId;
     const confirmingDraftId = draft.draftId;
     if (hazardId === null) return;
+    const seenAt = seenAsOf(Date.now());
     if (onStillThere !== undefined) {
       onStillThere(hazardId);
       capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });

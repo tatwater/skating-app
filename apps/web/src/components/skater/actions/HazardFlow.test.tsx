@@ -423,6 +423,16 @@ describe('the nearby nudge (3.8)', () => {
     expect(create.mock.calls[0]?.[0]).toMatchObject({ dismissedDuplicateOf: 'h_old' });
   });
 
+  it('called different, then moved after the send failed, it’s asked again', async () => {
+    fakes.mutations.set('hazards:create', vi.fn().mockRejectedValue(new Error('offline')));
+    await raise();
+    fireEvent.click(screen.getByRole('button', { name: 'It’s a different one: post thin ice' }));
+    await screen.findByRole('alert');
+    fireEvent.click(await screen.findByRole('button', { name: 'Bigger' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    expect(await screen.findByText(/There is already/)).toBeInTheDocument();
+  });
+
   it('gone back from, or its place changed, it’s asked again at Post', async () => {
     const create = vi.fn().mockResolvedValue('h_new');
     fakes.mutations.set('hazards:create', create);
@@ -932,6 +942,13 @@ describe('when it was seen, for one of its own', () => {
     act(() => useHazardDraftStore.getState().updateDraft({ startedAt }));
     expect(screen.getByText(/^You started this /)).toBeInTheDocument();
     expect((await sent()).seenAt).toBe(startedAt);
+  });
+
+  it('a form left open goes up as seen when it was begun, though nothing drew it again', async () => {
+    mount();
+    await draw();
+    vi.setSystemTime(BOARD_NOON + 3 * HOUR);
+    expect((await sent()).seenAt).toBe(BOARD_NOON);
   });
 
   it('confirming the one already there is as of that day too', async () => {
