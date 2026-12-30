@@ -155,6 +155,7 @@ describe('who it is for, with nothing over 2″', () => {
     expect(screen.getByRole('region', { name: THIN_ICE_QUESTIONS.title })).toBeInTheDocument();
     // Taking the thicker reading away leaves only thin ice, and holds it again.
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0] as HTMLElement);
+    click('Remove reading');
     expect(sheetAudience(s.sheet())).toBe('experienced_only');
   });
 
@@ -291,6 +292,7 @@ describe('the nudges under the note', () => {
     expect(s.sheet().scalars.notes).toBe('About 1.5" by the ramp');
     // Taken off the sheet and another given instead, "added" would be about a reading that is gone.
     click('Remove');
+    click('Remove reading');
     click('Under 2"');
     expect(screen.queryByText(NUDGE_ADDED)).toBeNull();
   });
@@ -301,6 +303,7 @@ describe('the nudges under the note', () => {
     rest();
     expect(screen.queryByText(thinFigureNudge(1.5))).toBeNull();
     click('Remove');
+    click('Remove reading');
     expect(screen.getByText(thinFigureNudge(1.5))).toBeInTheDocument();
     click(NUDGE_DISMISS.figure);
     expect(screen.queryByText(thinFigureNudge(1.5))).toBeNull();
