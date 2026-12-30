@@ -232,6 +232,7 @@ const SAME_SPOT_METERS = 15;
  */
 export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[] {
   const marks: HazardMarkModel[] = [];
+  const spots: LatLngLike[][] = [];
   for (const feature of fc.features) {
     const props = feature.properties ?? {};
     const geometry = feature.geometry;
@@ -250,18 +251,24 @@ export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[
       tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
       provisional: props.provisional === true,
       ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
-      ...besideOthers(marks, at),
+      ...besideOthers(spots, at),
     });
   }
   return marks;
 }
 
-/** Which place along a mark takes, counting from the first mark on its spot; nothing when it's alone. */
-function besideOthers(marks: readonly HazardMarkModel[], at: LatLngLike): { beside?: number } {
+/**
+ * Which place along a mark takes among those on its spot, first come; nothing when it's the first. A spot
+ * reaches as far as its marks do: one close to any of them would cover the rest from further out.
+ */
+function besideOthers(spots: LatLngLike[][], at: LatLngLike): { beside?: number } {
   const onSpot = (m: LatLngLike) => haversineMeters(m, at) < SAME_SPOT_METERS;
-  const first = marks.findIndex((m) => m.beside === undefined && onSpot(m));
-  if (first === -1) return {};
-  return { beside: marks.filter((m, i) => i === first || (m.beside && onSpot(m))).length };
+  const spot = spots.find((marks) => marks.some(onSpot));
+  if (spot === undefined) {
+    spots.push([at]);
+    return {};
+  }
+  return { beside: spot.push(at) - 1 };
 }
 
 /** The space a hazard mark takes, halo and selection brackets included — what a label must keep off. */

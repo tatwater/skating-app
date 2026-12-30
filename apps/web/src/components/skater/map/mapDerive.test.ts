@@ -280,6 +280,20 @@ describe('hazardMarksFrom', () => {
     expect(marks[1]).not.toHaveProperty('memberIds');
   });
 
+  it('stands every mark on a spot apart, though its two ends are farther from each other', () => {
+    // Fourteen meters west and east of the first: 28 from one another.
+    const step = 14 / (111_320 * Math.cos((43 * Math.PI) / 180));
+    const marks = hazardMarksFrom({
+      type: 'FeatureCollection',
+      features: [-72, -72 - step, -72 + step].map((lng, i) => ({
+        type: 'Feature' as const,
+        geometry: square(lng, 43),
+        properties: { hazardId: `h${i}`, hazardType: 'open_water' },
+      })),
+    });
+    expect(marks.map((m) => m.beside)).toEqual([undefined, 1, 2]);
+  });
+
   it('boxes a mark with its halo and brackets', () => {
     expect(markObstacle(100, 50)).toEqual({ left: 84, top: 34, right: 116, bottom: 66 });
   });
