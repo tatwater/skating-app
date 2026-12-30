@@ -16,6 +16,7 @@ import {
   SHORE_BAND_MIN_LENGTH_M,
   SHORE_BAND_TYPES,
   shoreBandRefusalText,
+  shorePointNear,
 } from './shoreBand';
 import { HAZARD_TYPES } from './types';
 
@@ -493,5 +494,35 @@ describe('SHORE_BAND_TYPES', () => {
     // offering the wrong geometry, confidently.
     expect(offersShoreBand('pressure_ridge')).toBe(false);
     expect(offersShoreBand('drilled_hole')).toBe(false);
+  });
+});
+
+describe('shorePointNear', () => {
+  it('is on the shore itself, wherever near it the tap was', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 63 }),
+        fc.double({ min: -90, max: 90, noNaN: true }),
+        (i, offMeters) => {
+          const on = ringPoint(OUTER, i);
+          const tap = { lat: on.lat + offMeters / 111_320, lng: on.lng };
+          const at = shorePointNear(LAKE_WITH_ISLAND, tap);
+          expect(at).not.toBeNull();
+          const shore = at as LatLng;
+          // On the ring to within the projection's rounding, and no further off than where it began.
+          expect(haversineMeters(shore, tap)).toBeLessThanOrEqual(Math.abs(offMeters) + 1);
+          expect(shorePointNear(LAKE_WITH_ISLAND, shore)?.lat).toBeCloseTo(shore.lat, 6);
+        },
+      ),
+    );
+  });
+
+  it('is an island’s shore as much as the lake’s, and nowhere far from any', () => {
+    expect(shorePointNear(LAKE_WITH_ISLAND, ringPoint(ISLAND, 3))).toEqual({
+      lat: expect.closeTo(ringPoint(ISLAND, 3).lat, 7),
+      lng: expect.closeTo(ringPoint(ISLAND, 3).lng, 7),
+    });
+    expect(shorePointNear(SIMPLE_LAKE, CENTER)).toBeNull();
+    expect(shorePointNear({ type: 'Polygon', coordinates: [] }, CENTER)).toBeNull();
   });
 });

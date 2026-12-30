@@ -1,4 +1,5 @@
 import { isPassageMarker, type LatLng } from '@skating/core';
+import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -7,6 +8,7 @@ import { Kbd } from '@/components/kit/kbd';
 import { MapModeBar } from '@/components/kit/map-controls';
 import { cn } from '@/lib/utils';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
+import { DrawingEditor } from '../actions/DrawingEditor';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { InstrumentMap } from './InstrumentMap';
@@ -80,10 +82,15 @@ export function HazardSheetFrame({
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [mapState, setMapState] = useState<HazardFlowMapState | null>(null);
-  const instrument = useMemo(
-    () => ({ map: glMap, loaded: glMap !== null, onMapState: setMapState }),
-    [glMap],
-  );
+  const instrument = useMemo(() => ({ onMapState: setMapState }), []);
+
+  // Two quick taps while the map is listening are two points, however near: never one, and a zoom.
+  const capturing = mapState?.capturing === true;
+  useEffect(() => {
+    if (glMap === null || !capturing) return;
+    glMap.doubleClickZoom.disable();
+    return () => glMap.doubleClickZoom.enable();
+  }, [glMap, capturing]);
 
   // Stacked, this sheet's map replaces the report's while it's open: two GL contexts, never three.
   useEffect(() => (stacked ? holdInstrument() : undefined), [stacked]);
@@ -160,6 +167,7 @@ export function HazardSheetFrame({
                 input={input}
                 onPick={onPick}
                 onMap={setGlMap}
+                aim={mapState?.capturing === true}
                 label={`${name}: where the hazard is`}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
@@ -168,8 +176,9 @@ export function HazardSheetFrame({
                   mode={null}
                   silhouette={null}
                   marks={input}
-                  draft={mapState?.draft?.data ?? null}
+                  draft={mapState?.draft ? footprintsOf(mapState.draft.data) : null}
                 />
+                {mapState?.drawing ? <DrawingEditor map={glMap} {...mapState.drawing} /> : null}
                 {mapState?.mode ? (
                   <MapModeBar
                     mode={mapState.mode.mode}
@@ -208,6 +217,11 @@ export function HazardSheetFrame({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** The draft's shading alone: its points are the handles' to draw. */
+function footprintsOf(data: FeatureCollection): FeatureCollection {
+  return { ...data, features: data.features.filter((f) => f.geometry.type !== 'Point') };
 }
 
 /**

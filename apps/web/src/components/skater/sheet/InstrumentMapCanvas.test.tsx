@@ -1,4 +1,4 @@
-import { render, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { Polygon } from 'geojson';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import InstrumentMapCanvas, { INSTRUMENT_SOURCES } from './InstrumentMapCanvas';
@@ -14,11 +14,13 @@ class FakeMap {
   layers: string[] = [];
   handlers = new Map<string, (e: unknown) => void>();
   fitBounds = vi.fn();
-  canvas = document.createElement('canvas');
+  keyboard = { enable: vi.fn(), disable: vi.fn() };
+  canvas = Object.assign(document.createElement('canvas'), { tabIndex: 0 });
   inside = document.createElement('div');
   getCanvas = () => this.canvas;
   getCanvasContainer = () => this.inside;
   getContainer = () => this.inside;
+  getCenter = () => ({ lat: 43.66, lng: -72.16 });
   addSource(id: string, spec: { data: unknown }) {
     this.sources.set(id, spec.data);
   }
@@ -105,6 +107,39 @@ describe('the instrument’s map', () => {
     // The key is inside the map now, so a press on it comes here too, and is no place on the lake.
     press(h.map?.inside);
     expect(onPick).toHaveBeenCalledOnce();
+  });
+
+  it('takes a double click as one spot, not two on top of each other', () => {
+    const onPick = vi.fn();
+    render(<InstrumentMapCanvas input={input} onPick={onPick} />);
+    for (const detail of [1, 2])
+      h.map?.handlers.get('click')?.({
+        lngLat: { lat: 43.65, lng: -72.15 },
+        originalEvent: { target: h.map.canvas, detail },
+      });
+    expect(onPick).toHaveBeenCalledOnce();
+  });
+
+  it('marks its middle on Enter for someone with no pointer, and only while it wants a spot', () => {
+    const onPick = vi.fn();
+    const { rerender } = render(<InstrumentMapCanvas input={input} onPick={onPick} />);
+    const map = h.map as FakeMap;
+    map.inside.append(map.canvas);
+    document.body.append(map.inside);
+    const cross = () => screen.queryByText(/Enter marks the cross/);
+    act(() => map.canvas.focus());
+    expect(cross()).toBeNull();
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    expect(onPick).not.toHaveBeenCalled();
+    rerender(<InstrumentMapCanvas input={input} onPick={onPick} aim />);
+    expect(cross()).toBeInTheDocument();
+    fireEvent.keyDown(map.canvas, { key: 'ArrowLeft' });
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    fireEvent.keyDown(map.canvas, { key: 'Enter', repeat: true });
+    expect(onPick).toHaveBeenCalledExactlyOnceWith({ lat: 43.66, lng: -72.16 });
+    act(() => map.canvas.blur());
+    expect(cross()).toBeNull();
+    map.inside.remove();
   });
 
   it('holds what lies over it inside the map, where a drag that begins on it is heard', () => {

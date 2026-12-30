@@ -14,7 +14,6 @@ import { type Mode, SkaterPair } from '../storySupport';
 import { BountyView, type BountyViewProps } from './BountyPane';
 import { HazardFlowView } from './HazardFlowView';
 import {
-  applyAreaRing,
   applyMapClick,
   chooseDrawKind,
   chooseType,
@@ -23,11 +22,11 @@ import {
   resize,
   startDraft,
   stopPlacing,
-  undoPlacement,
 } from './hazardFlowModel';
 import { ImageryView } from './ImageryPane';
 import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
+import { useDrawing } from './useDrawing';
 
 /**
  * The Explore actions (row 3: boards 3.1–3.15) on the skater surface, dark and light. The panes are
@@ -62,12 +61,15 @@ const DRAFTS: Record<string, HazardDraft> = {
     { lat: 43.6292, lng: -72.1497 },
     { lat: 43.62985, lng: -72.14641 },
   ].reduce((d, c) => applyMapClick(d, c, POLY), chooseType(fresh, 'pressure_ridge')),
-  area: applyAreaRing(chooseDrawKind(chooseType(fresh, 'thin_ice'), 'area'), [
+  area: [
     { lat: 43.61347, lng: -72.13242 },
     { lat: 43.61275, lng: -72.12847 },
     { lat: 43.60966, lng: -72.1293 },
     { lat: 43.61049, lng: -72.13325 },
-  ]),
+  ].reduce(
+    (d, c) => applyMapClick(d, c, POLY),
+    chooseDrawKind(chooseType(fresh, 'thin_ice'), 'area'),
+  ),
   shore: applyMapClick(chooseDrawKind(chooseType(fresh, 'open_water'), 'shore'), shore(0.1), POLY),
 };
 DRAFTS.details = {
@@ -143,7 +145,8 @@ function HazardStory({
   lostPhotos?: number;
 }) {
   const [draft, setDraft] = useState(initial);
-  const change = (f: (d: HazardDraft) => HazardDraft) => setDraft((d) => f(d));
+  const change = (f: (d: HazardDraft) => HazardDraft) => setDraft(f(draft));
+  const drawing = useDrawing({ draft, apply: change, polygon: POLY });
   return (
     <SidebarFrame label="Mascoma Lake">
       <ActionPane act="hazard" backTo="Mascoma Lake" onBack={fn()} autoFocus={false}>
@@ -163,11 +166,14 @@ function HazardStory({
           container={container}
           onChooseType={(t) => change((d) => chooseType(d, t))}
           onClearType={() => change(clearType)}
-          onChooseDrawKind={(k) => change((d) => chooseDrawKind(d, k))}
-          onStopPlacing={() => change(stopPlacing)}
-          onUndo={() => change(undoPlacement)}
-          onFlipShore={() => change((d) => flipShore(d, POLY))}
-          onResize={(dir) => change((d) => resize(d, dir, POLY))}
+          undoable={drawing.undoable}
+          redoable={drawing.redoable}
+          onChooseDrawKind={(k) => drawing.draw((d) => chooseDrawKind(d, k))}
+          onStopPlacing={() => drawing.draw(stopPlacing)}
+          onUndo={drawing.undo}
+          onRedo={drawing.redo}
+          onFlipShore={() => drawing.draw((d) => flipShore(d, POLY))}
+          onResize={(dir) => drawing.draw((d) => resize(d, dir, POLY))}
           onNoteChange={(note) => change((d) => ({ ...d, note }))}
           onAddPhotos={fn()}
           onRemovePhoto={fn()}
@@ -224,14 +230,14 @@ export const HazardPlacingASpot: Story = {
   },
 };
 
-/** 3.3 / 3.4 — Tracing a line: Undo point and Done while the map listens. */
+/** 3.3 / 3.4 — Tracing a line: Undo, Redo and Done while the map listens. */
 export const HazardTracingALine: Story = {
   render: () =>
     pair((_mode, c) => <HazardStory initial={DRAFTS.line as HazardDraft} container={c} />),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
     await expect(q.getByText('Traced with 3 points.')).toBeVisible();
-    q.getByRole('button', { name: 'Undo point' }).focus();
+    q.getByRole('button', { name: 'Undo' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(q.getByText('Traced with 2 points.')).toBeVisible();
     q.getByRole('button', { name: 'Done' }).focus();
@@ -243,17 +249,20 @@ export const HazardTracingALine: Story = {
   },
 };
 
-/** 3.5 — Drawing an area: four corners, any of them draggable on the map, then Done. */
+/** 3.5 — Drawing an area: four corners, then Done, and each of them is there to drag. */
 export const HazardDrawingAnArea: Story = {
   render: () =>
     pair((_mode, c) => <HazardStory initial={DRAFTS.area as HazardDraft} container={c} />),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
     await expect(q.getByText('Drawn with 4 corners.')).toBeVisible();
-    await expect(q.queryByRole('button', { name: 'Undo point' })).toBeNull();
     q.getByRole('button', { name: 'Done' }).focus();
     await userEvent.keyboard('{Enter}');
-    await expect(q.getByRole('button', { name: 'Adjust corners' })).toBeVisible();
+    await expect(q.getByText(/^Drag a corner to move it/)).toBeVisible();
+    // Closing it was a step like any other.
+    q.getByRole('button', { name: 'Undo' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(q.getByRole('button', { name: 'Done' })).toBeVisible();
   },
 };
 

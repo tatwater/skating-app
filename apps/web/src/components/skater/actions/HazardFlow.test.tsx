@@ -1,3 +1,4 @@
+import { HAZARD_OFF_WATER_WORDS } from '@skating/core';
 import {
   createBrowserHistory,
   createRootRoute,
@@ -7,7 +8,6 @@ import {
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
-import type * as maplibregl from 'maplibre-gl';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -17,22 +17,6 @@ import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 
 import { activeMapHandlers, publishMapInstance } from '../map/useMapSpec';
 import { convexReact, fakes, resetFakes } from '../testMocks';
-
-const draw = vi.hoisted(() => ({
-  control: {
-    startDrawing: vi.fn(),
-    startEditing: vi.fn(),
-    undoCorner: vi.fn(),
-    stopDrawing: vi.fn(),
-    setPolygon: vi.fn(),
-    clear: vi.fn(),
-    destroy: vi.fn(),
-  },
-  onChange: null as null | ((p: GeoJSON.Polygon | null) => void),
-  onCorners: null as null | ((corners: GeoJSON.Position[]) => void),
-  onFinish: null as null | (() => void),
-  fail: false,
-}));
 
 const auth = vi.hoisted(() => ({
   isLoaded: true,
@@ -44,15 +28,6 @@ vi.mock('convex/react', () => convexReact);
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
-}));
-vi.mock('@/lib/polygonDraw', () => ({
-  createPolygonDraw: vi.fn(async (_map: unknown, options: Omit<typeof draw, 'control'>) => {
-    if (draw.fail) throw new Error('chunk');
-    draw.onChange = options.onChange;
-    draw.onCorners = options.onCorners;
-    draw.onFinish = options.onFinish;
-    return draw.control;
-  }),
 }));
 const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('../../kit/toast', async (load) => ({
@@ -70,6 +45,7 @@ import { BackToCloseProvider, backStackOf } from '@/lib/useBackToClose';
 
 import { HazardFlow } from './HazardFlow';
 import { CROSSING_TOO_OLD } from './hazardFlowModel';
+import { SHORE_TOO_FAR_WORDS } from './useDrawing';
 import type { HazardFlowMapState } from './useHazardMap';
 
 /** The skater layout's binding, which the flow waits on. */
@@ -91,6 +67,13 @@ const LAKE = {
   body: { _id: 'mascoma', name: 'Mascoma Lake', polygon: { type: 'Polygon', coordinates: [RING] } },
 };
 
+/** Three corners of an area on it, lng/lat. */
+const CORNERS: [number, number][] = [
+  [-72.1524, 43.6335],
+  [-72.1485, 43.6328],
+  [-72.1493, 43.6297],
+];
+
 const initialDraftStore = useHazardDraftStore.getState();
 
 beforeEach(() => {
@@ -111,11 +94,6 @@ beforeEach(() => {
   Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'me' });
   fakes.queries.set('waterBodies:get', LAKE);
   fakes.queries.set('hazards:listForBody', []);
-  draw.onChange = null;
-  draw.onCorners = null;
-  draw.onFinish = null;
-  draw.fail = false;
-  for (const fn of Object.values(draw.control)) fn.mockClear();
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:preview');
   globalThis.URL.revokeObjectURL = vi.fn();
 });
@@ -140,14 +118,13 @@ function mount(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
 function mountFramed(props: Partial<Parameters<typeof HazardFlow>[0]> = {}) {
   let state: HazardFlowMapState | null = null;
   const instrument = {
-    map: null,
-    loaded: false,
     onMapState: (next: HazardFlowMapState | null) => {
       state = next;
     },
   };
   return {
     ...mount({ instrument, ...props }),
+    state: () => state,
     tap: (lat: number, lng: number) => act(() => state?.onCapture({ lat, lng })),
     close: () => act(() => state?.onLeave()),
   };
@@ -444,13 +421,13 @@ describe('the other ways to draw', () => {
   it('a line: clicks append, undo steps back, Done leaves by a click', async () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
-    expect(screen.getByRole('button', { name: 'Undo point' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
     capture(43.628, -72.153);
     capture(43.629, -72.149);
     capture(43.6298, -72.146);
     expect(screen.getByText('Traced with 3 points.')).toBeInTheDocument();
     expect(flowSpec()?.mode?.step).toBe('3 points');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo point' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(screen.getByText('Traced with 2 points.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(flowSpec()?.mode).toBeNull();
@@ -458,35 +435,128 @@ describe('the other ways to draw', () => {
     expect(flowSpec()?.mode?.mode).toBe('Tracing a line');
   });
 
-  it('an area: the drawing tool owns the map, its corners land, Done takes it off', async () => {
-    const map = {} as maplibregl.Map;
-    act(() => publishMapInstance(map, true));
+  it('an area: each click is a corner, Done closes it, and a step back opens it again', async () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-    // The map's own click stands down: terra-draw has it.
-    expect(flowSpec()?.interactions.click).toBe('none');
-    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
-    act(() =>
-      draw.onChange?.({
-        type: 'Polygon',
-        coordinates: [
-          [
-            [-72.1524, 43.6335],
-            [-72.1485, 43.6328],
-            [-72.1493, 43.6297],
-            [-72.1524, 43.6335],
-          ],
-        ],
-      }),
-    );
-    expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+    expect(flowSpec()?.interactions.click).toBe('capture');
+    for (const [lng, lat] of CORNERS) capture(lat, lng);
+    // A fourth right beside the first is a corner too: nothing closes an area but closing it.
+    capture(43.6336, -72.1524);
+    expect(screen.getByText('Drawn with 4 corners.')).toBeInTheDocument();
+    expect(flowSpec()?.mode?.step).toBe('4 corners');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(draw.control.destroy).toHaveBeenCalled();
-    // Adjusting hands the corners back for dragging.
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
-    await waitFor(() => expect(draw.control.startEditing).toHaveBeenCalled());
-    expect(draw.control.setPolygon).toHaveBeenCalled();
+    expect(flowSpec()?.interactions.click).toBe('none');
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(flowSpec()?.interactions.click).toBe('capture');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    expect(screen.getByText('Drawn with 4 corners.')).toBeInTheDocument();
+  });
+
+  it('Ctrl+Z steps back in the drawing, and leaves a note’s own to the note', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    capture(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Bigger' }));
+    const radius = () => useHazardDraftStore.getState().draft?.shape;
+    const bigger = radius();
+    const note = screen.getByRole('textbox', { name: 'Anything worth adding?' });
+    fireEvent.keyDown(note, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'z' });
+    expect(radius()).toEqual(bigger);
+    fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+    expect(radius()).not.toEqual(bigger);
+    fireEvent.keyDown(document.body, { key: 'Z', metaKey: true, shiftKey: true });
+    expect(radius()).toEqual(bigger);
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    // Back to nothing on the map, which is listening for it again, and no further.
+    expect(radius()).toMatchObject({ coord: null });
+    expect(flowSpec()?.interactions.click).toBe('capture');
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+    expect(radius()).toMatchObject({ coord: { lat: 43.63, lng: -72.15 } });
+  });
+
+  it('another type starts the steps over: a ridge can’t step back into a shoreline', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Along the shore' }));
+    capture(43.62, -72.16);
+    capture(43.62, -72.14);
+    fireEvent.click(screen.getByRole('button', { name: 'Pick a different type' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pressure ridge' }));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  });
+
+  it('what a handle does is the drawing’s next step, and what it’s doing is only shown', async () => {
+    const { tap, state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    tap(43.63, -72.15);
+    const drawn = () => state()?.drawing;
+    const [from, to] = [
+      { lat: 43.63, lng: -72.15 },
+      { lat: 43.631, lng: -72.149 },
+    ];
+    act(() => drawn()?.edits.hold({ role: 'point', index: 0 }, to, from));
+    expect(drawn()?.draft.shape).toMatchObject({ coord: to });
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ coord: from });
+    act(() => drawn()?.edits.drop());
+    expect(drawn()?.draft.shape).toMatchObject({ coord: from });
+    act(() => drawn()?.edits.move({ role: 'point', index: 0 }, to, from));
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ coord: to });
+    // Off the lake it isn't taken, and says so.
+    act(() => drawn()?.edits.move({ role: 'point', index: 0 }, { lat: 43.7, lng: -72.15 }, to));
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ coord: to });
+    expect(toasts.toast).toHaveBeenLastCalledWith({ title: HAZARD_OFF_WATER_WORDS });
+    act(() => drawn()?.edits.hold({ role: 'size' }, { lat: 43.633, lng: -72.149 }, to));
+    expect(drawn()?.draft.shape).toMatchObject({ radiusMeters: expect.closeTo(222, 0) });
+    act(() => drawn()?.edits.move({ role: 'size' }, { lat: 43.632, lng: -72.149 }, to));
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({
+      radiusMeters: expect.closeTo(111, 0),
+    });
+    act(() => drawn()?.edits.resize(-1));
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ radiusMeters: 100 });
+    for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ coord: from });
+  });
+
+  it('a held arrow key is one step, and an end of shore dropped far out isn’t taken', async () => {
+    const { tap, state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Along the shore' }));
+    tap(43.62, -72.16);
+    // The first end is there to see while the second is picked.
+    expect(state()?.drawing?.draft.shore?.taps).toHaveLength(1);
+    tap(43.62, -72.15);
+    const edits = () => state()?.drawing?.edits;
+    const end = { role: 'point', index: 1 } as const;
+    const at = (lng: number) => ({ lat: 43.62, lng });
+    act(() => edits()?.move(end, at(-72.149), at(-72.15), { more: false }));
+    act(() => edits()?.move(end, at(-72.148), at(-72.149), { more: true }));
+    act(() => edits()?.move(end, at(-72.147), at(-72.148), { more: true }));
+    expect(useHazardDraftStore.getState().draft?.shore?.taps[1]?.lng).toBeCloseTo(-72.147, 6);
+    act(() => edits()?.move(end, { lat: 43.63, lng: -72.15 }, at(-72.147)));
+    expect(toasts.toast).toHaveBeenLastCalledWith({ title: SHORE_TOO_FAR_WORDS });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(useHazardDraftStore.getState().draft?.shore?.taps[1]?.lng).toBeCloseTo(-72.15, 6);
+  });
+
+  it('a line of its last corner removed goes back to being drawn', async () => {
+    const { tap, state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    tap(43.63, -72.15);
+    act(() => state()?.drawing?.edits.tap({ lat: 43.631, lng: -72.15 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    act(() => state()?.drawing?.edits.remove(0));
+    expect(state()?.capturing).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
+    for (const [lng, lat] of CORNERS) tap(lat, lng);
+    act(() => state()?.drawing?.edits.close());
+    expect(state()).toMatchObject({ capturing: false, mode: null });
   });
 
   // Over the browser's own history, whichever way the pointer points: Back is Back on a laptop too.
@@ -503,7 +573,6 @@ describe('the other ways to draw', () => {
       );
       const history = createBrowserHistory();
       const router = createRouter({ routeTree: createRootRoute({ component }), history });
-      act(() => publishMapInstance({} as maplibregl.Map, true));
       render(<RouterProvider router={router as never} />);
       const held = () => (window.history.state as { overlayEntry?: boolean }).overlayEntry === true;
       // The person's own: `history.back()` is the app's.
@@ -511,25 +580,19 @@ describe('the other ways to draw', () => {
 
       fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
       fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-      await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
-      act(() =>
-        draw.onCorners?.([
-          [-72.1524, 43.6335],
-          [-72.1485, 43.6328],
-          [-72.1493, 43.6297],
-        ]),
-      );
+      for (const [lng, lat] of CORNERS) capture(lat, lng);
       await waitFor(() => expect(held()).toBe(true));
       await back();
-      await waitFor(() => expect(draw.control.destroy).toHaveBeenCalled());
-      expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false });
+      await waitFor(() =>
+        expect(useHazardDraftStore.getState().draft).toMatchObject({ placing: false }),
+      );
       expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
       expect(window.location.search).toBe('?act=hazard');
-      // Adjusting is the same map, listening again.
-      fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
+      // A step back opens it again, and that's the map listening again.
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
       await waitFor(() => expect(held()).toBe(true));
       await back();
-      expect(await screen.findByRole('button', { name: 'Adjust corners' })).toBeInTheDocument();
+      expect(await screen.findByText(/^Drag a corner to move it/)).toBeInTheDocument();
       expect(window.location.search).toBe('?act=hazard');
       expect(onClose).not.toHaveBeenCalled();
       // With nothing on top, Back is the page before.
@@ -542,22 +605,11 @@ describe('the other ways to draw', () => {
   }
 
   it('an area left with two corners down comes back with them, and carries on', async () => {
-    act(() => publishMapInstance({} as maplibregl.Map, true));
     const { onClose } = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalledWith([]));
-    const corners = [
-      [-72.1524, 43.6335],
-      [-72.1485, 43.6328],
-    ];
-    expect(screen.getByRole('button', { name: 'Undo corner' })).toBeDisabled();
-    act(() => draw.onCorners?.(corners));
-    // The tool's own corner, so the tool's to take back.
-    fireEvent.click(screen.getByRole('button', { name: 'Undo corner' }));
-    expect(draw.control.undoCorner).toHaveBeenCalledOnce();
-    // Taking the tool off empties it, which is nobody's edit.
-    draw.control.destroy.mockImplementationOnce(() => draw.onChange?.(null));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    for (const [lng, lat] of CORNERS.slice(0, 2)) capture(lat, lng);
     act(() => activeMapHandlers().onExitMode?.());
     expect(onClose).not.toHaveBeenCalled();
     cleanup();
@@ -566,62 +618,19 @@ describe('the other ways to draw', () => {
       await screen.findByText('Drawn with 2 corners — an area needs at least three.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
+    // The steps didn't come back with it, so its last corner is the step to take.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Keep drawing' }));
-    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenLastCalledWith(corners));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getByText(/^Drawn with 1 corner/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     // The third, then Done: the ring closes itself.
-    act(() => draw.onCorners?.([...corners, [-72.1493, 43.6297]]));
+    const [lng, lat] = CORNERS[2] as [number, number];
+    capture(lat, lng);
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Post thin ice' })).not.toHaveAttribute(
       'aria-disabled',
     );
-  });
-
-  it('a closed area’s corners are live at once, and handing them back loses none', async () => {
-    act(() => publishMapInstance({} as maplibregl.Map, true));
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-    await waitFor(() => expect(draw.control.startDrawing).toHaveBeenCalled());
-    const ring = [
-      [-72.1524, 43.6335],
-      [-72.1485, 43.6328],
-      [-72.1493, 43.6297],
-      [-72.1524, 43.6335],
-    ];
-    act(() => {
-      draw.onFinish?.();
-      draw.onChange?.({ type: 'Polygon', coordinates: [ring] });
-      // A drag finishes too, and the editor is already on.
-      draw.onFinish?.();
-    });
-    expect(draw.control.startEditing).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Undo corner' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    // The tool is emptied before it takes the ring.
-    draw.control.setPolygon.mockImplementationOnce(() => draw.onChange?.(null));
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust corners' }));
-    await waitFor(() => expect(draw.control.setPolygon).toHaveBeenCalled());
-    expect(screen.getByText('Drawn with 3 corners.')).toBeInTheDocument();
-  });
-
-  it('an area finished before its tool loads takes the tool down as it arrives', async () => {
-    act(() => publishMapInstance({} as maplibregl.Map, true));
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => expect(draw.control.destroy).toHaveBeenCalled());
-    expect(draw.control.startDrawing).not.toHaveBeenCalled();
-  });
-
-  it('an area tool that fails to load leaves the other ways working', async () => {
-    draw.fail = true;
-    act(() => publishMapInstance({} as maplibregl.Map, true));
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
-    fireEvent.click(screen.getByRole('button', { name: 'An area' }));
-    fireEvent.click(screen.getByRole('button', { name: 'A spot' }));
-    expect(flowSpec()?.mode?.mode).toBe('Placing a spot');
   });
 
   it('along the shore: two clicks, then the toggle flips between the two ways round', async () => {
@@ -748,11 +757,7 @@ describe('leaving', () => {
         <DialogContent>
           <DialogTitle>Report a hazard</DialogTitle>
           <Binding />
-          <HazardFlow
-            waterBodyId="mascoma"
-            instrument={{ map: null, loaded: false, onMapState: IGNORE }}
-            onClose={vi.fn()}
-          />
+          <HazardFlow waterBodyId="mascoma" instrument={{ onMapState: IGNORE }} onClose={vi.fn()} />
         </DialogContent>
       </Dialog>,
     );
@@ -940,7 +945,7 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     fakes.mutations.set('hazards:create', create);
     const { onClose, unmount } = mount({
       stacked: true,
-      instrument: { map: null, loaded: false, onMapState },
+      instrument: { onMapState },
       onDone,
     });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
@@ -968,8 +973,6 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     function Host() {
       const [, setState] = useState<HazardFlowMapState | null>(null);
       const [instrument] = useState(() => ({
-        map: null,
-        loaded: false,
         onMapState: (state: HazardFlowMapState | null) => {
           told();
           // The loop this guards against never ends, and would take the test run with it.
@@ -1008,7 +1011,7 @@ describe('stacked inside the report sheet (5.10.1)', () => {
       dismissedDuplicateOf: null,
       stackedInReport: false,
     });
-    mount({ stacked: true, instrument: { map: null, loaded: false, onMapState: vi.fn() } });
+    mount({ stacked: true, instrument: { onMapState: vi.fn() } });
     await screen.findByRole('heading', { name: 'What did you see?' });
     expect(useHazardDraftStore.getState().draft?.stackedInReport).toBe(true);
   });

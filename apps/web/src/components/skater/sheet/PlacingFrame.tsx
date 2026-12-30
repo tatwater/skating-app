@@ -284,6 +284,7 @@ export function PlacingFrameView({
                 });
               }}
               onMap={setGlMap}
+              aim={!look}
               label={`${name}: ${asks.question}`}
               className="absolute inset-0"
             >

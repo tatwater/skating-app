@@ -47,6 +47,7 @@ const h = vi.hoisted(() => ({
   toast: vi.fn(),
   body: null as unknown,
   captured: vi.fn(),
+  doubleClickZoom: { enable: vi.fn(), disable: vi.fn() },
 }));
 
 vi.mock('@sentry/tanstackstart-react', async (original) => ({
@@ -105,6 +106,7 @@ vi.mock('./InstrumentMap', async () => {
           getCenter: () => ({ lng: 0, lat: 0 }),
           on: () => {},
           off: () => {},
+          doubleClickZoom: h.doubleClickZoom,
         });
       }, [onMap]);
       return (
@@ -201,8 +203,7 @@ describe('HazardSheetFrame', () => {
     onExitMode: () => void;
     onLeave: () => void;
   };
-  const instrumentOf = () =>
-    h.flow?.instrument as { onMapState: (s: MapState | null) => void; loaded: boolean };
+  const instrumentOf = () => h.flow?.instrument as { onMapState: (s: MapState | null) => void };
 
   it('stands as a sheet: the lake on the left, J’s flow on the right, its map state drawn', async () => {
     const onClose = vi.fn();
@@ -212,8 +213,6 @@ describe('HazardSheetFrame', () => {
     expect(within(dialog).getByText('hazard questions')).toBeInTheDocument();
     expect(dialog).toHaveClass(...SHEET_FRAME.split(' '));
     expect(h.flow).toMatchObject({ waterBodyId: 'mascoma', stacked: false, onClose });
-    await waitFor(() => expect(instrumentOf().loaded).toBe(true));
-
     const onCapture = vi.fn();
     const onExitMode = vi.fn();
     const onLeave = vi.fn();
@@ -226,6 +225,7 @@ describe('HazardSheetFrame', () => {
             type: 'FeatureCollection',
             features: [
               { type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties: {} },
+              { type: 'Feature', geometry: POLY, properties: {} },
             ],
           },
         },
@@ -236,7 +236,11 @@ describe('HazardSheetFrame', () => {
       }),
     );
     expect(screen.getByText('Placing a spot')).toBeInTheDocument();
-    expect(document.querySelector('[data-slot="instrument-draft"] circle')).not.toBeNull();
+    // The shading, and none of the points: those are the drawing's own handles.
+    expect(document.querySelector('[data-slot="instrument-draft"] path')).not.toBeNull();
+    expect(document.querySelector('[data-slot="instrument-draft"] circle')).toBeNull();
+    // Two quick taps are two points while it listens, and never a zoom.
+    expect(h.doubleClickZoom.disable).toHaveBeenCalledOnce();
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));
     expect(onCapture).toHaveBeenCalledWith({ lat: 43.65, lng: -72.15 });
 

@@ -336,6 +336,15 @@ function bandRing(arc: readonly LatLng[], halfWidthMeters: number): LatLng[] | n
 }
 
 /**
+ * Where a tap stands on the shore, for its mark: the nearest point of it, or `null` when the tap is
+ * further out than a band would take ({@link SHORE_BAND_MAX_TAP_DISTANCE_M}).
+ */
+export function shorePointNear(body: Polygon | MultiPolygon, tap: LatLng): LatLng | null {
+  const hit = nearestShorePoint(boundaryRings(body), tap);
+  return hit === null || hit.distanceMeters > SHORE_BAND_MAX_TAP_DISTANCE_M ? null : hit.point;
+}
+
+/**
  * Two taps near a shore → the band of ice along it, or why not.
  *
  * `theOtherWay` picks the longer arc round the ring (Decision 4). The shorter one is right almost

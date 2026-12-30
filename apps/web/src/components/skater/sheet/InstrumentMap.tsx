@@ -21,6 +21,7 @@ export function InstrumentMap({
   input,
   onPick,
   onMap,
+  aim = false,
   suspended = false,
   keyDim = false,
   label,
@@ -31,6 +32,8 @@ export function InstrumentMap({
   onPick?: (coord: LatLng) => void;
   /** The live map, for what draws over it (the sub-modes' overlay). */
   onMap?: (map: maplibregl.Map | null) => void;
+  /** The map wants a spot: Enter on it marks its middle, for someone with no pointer. */
+  aim?: boolean;
   /** A stacked sheet holds the GL slot (`instrumentLease`): no canvas until it gives it back. */
   suspended?: boolean;
   /** A sub-mode has the map: the key steps back. */
@@ -54,6 +57,7 @@ export function InstrumentMap({
         <Suspense fallback={null}>
           <InstrumentMapCanvas
             input={input}
+            aim={aim}
             {...(onPick !== undefined ? { onPick } : {})}
             {...(onMap !== undefined ? { onMap } : {})}
           >

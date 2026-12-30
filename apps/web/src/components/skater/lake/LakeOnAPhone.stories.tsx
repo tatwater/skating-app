@@ -422,7 +422,10 @@ function Hazard({ onClose }: { onClose: () => void }) {
             onClearType={() => change(clearType)}
             onChooseDrawKind={(k) => change((d) => chooseDrawKind(d, k))}
             onStopPlacing={() => change(stopPlacing)}
+            undoable
+            redoable={false}
             onUndo={() => change(undoPlacement)}
+            onRedo={fn()}
             onFlipShore={fn()}
             onResize={(dir) => change((d) => resize(d, dir, POLY))}
             onNoteChange={(note) => change((d) => ({ ...d, note }))}
@@ -468,7 +471,7 @@ export const HazardForm: Story = {
     await tap(() => body.getByRole('button', { name: 'The map' }));
     await tap(() => body.getByRole('button', { name: 'The map' }));
     await expect(slot('hazard-where')).toHaveTextContent('Traced with 2 points.');
-    await tap(() => within(foot()).getByRole('button', { name: 'Undo point' }));
+    await tap(() => within(foot()).getByRole('button', { name: 'Undo' }));
     await expect(slot('hazard-where')).toHaveTextContent('1 point');
     await tap(() => body.getByRole('button', { name: 'The map' }));
     await tap(() => within(foot()).getByRole('button', { name: 'Done' }));

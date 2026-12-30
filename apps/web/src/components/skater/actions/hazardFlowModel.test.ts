@@ -13,8 +13,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
   aboutFeet,
-  applyAreaCorners,
-  applyAreaRing,
+  adjustLine,
   applyMapClick,
   chooseDrawKind,
   chooseType,
@@ -23,6 +22,7 @@ import {
   drawKindOf,
   drawKindsFor,
   flipShore,
+  isFull,
   isOffLake,
   mapModeFor,
   postBlocker,
@@ -56,6 +56,9 @@ const LAKE = ring(24);
 const POLY = polygonOf(LAKE);
 
 const base = startDraft('mascoma', false);
+/** The corners tapped in turn. */
+const tapped = (draft: HazardDraft, corners: LatLng[]) =>
+  corners.reduce((d, c) => applyMapClick(d, c, null), draft);
 const at = (lat: number, lng: number): LatLng => ({ lat, lng });
 
 describe('choosing what you saw (3.1)', () => {
@@ -182,23 +185,36 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     expect(chooseDrawKind(d, 'line').placing).toBe(true);
   });
 
-  it('an area belongs to the drawing tool: map clicks pass it by, its ring lands as corners', () => {
+  it('an area takes a corner a click, wherever each lands, and only Done closes it', () => {
     let d = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
-    expect(mapModeFor(d)?.line).toBe('Click each corner, then the first one again');
-    expect(applyMapClick(d, at(43.61, -72.13), POLY)).toBe(d);
+    expect(mapModeFor(d)?.line).toBe('Click each corner, then Done');
     expect(replaceLabel(stopPlacing(d))).toBe('Draw on map');
-    d = applyAreaRing(d, [at(43.6135, -72.1324), at(43.6128, -72.1285), at(43.6097, -72.1293)]);
-    expect(whereLine(d)).toBe('Drawn with 3 corners.');
-    expect(mapModeFor(d)?.step).toBe('3 corners');
-    expect(replaceLabel(stopPlacing(d))).toBe('Adjust corners');
-    expect(applyAreaRing(d, null).shape).toMatchObject({ vertices: [] });
-    expect(whereLine(applyAreaRing(d, [at(43.61, -72.13)]))).toBe(
-      'Drawn with 1 corner — an area needs at least three.',
-    );
-    // Not an area: the ring is someone else's.
-    const line = chooseType(base, 'pressure_ridge');
-    expect(applyAreaRing(line, [])).toBe(line);
-    expect(undoPlacement(d)).toBe(d);
+    // The fourth is a step from the first, and the fifth a step from the fourth: corners, both.
+    const first = at(43.6135, -72.1324);
+    const beside = at(43.6134, -72.1325);
+    d = tapped(d, [first, at(43.6128, -72.1285), at(43.6097, -72.1293), beside]);
+    d = tapped(d, [at(43.61348, -72.13248)]);
+    expect(whereLine(d)).toBe('Drawn with 5 corners.');
+    expect(mapModeFor(d)).toMatchObject({
+      line: 'Click the next corner, or the first one to close it',
+      step: '5 corners',
+    });
+    expect(d).toMatchObject({ placing: true, ringOpen: true });
+    const done = stopPlacing(d);
+    expect(done).toMatchObject({ placing: false, ringOpen: false });
+    // Its corners are there to move, so there's nothing to go back to the map for.
+    expect(replaceLabel(done)).toBeNull();
+    expect(chooseDrawKind(done, 'area').placing).toBe(false);
+  });
+
+  it('a hazard holds as many points as the server takes, and no more', () => {
+    const full = Array.from({ length: 499 }, (_, i) => at(43.62 + i * 1e-5, -72.15));
+    const line = tapped(chooseType(base, 'pressure_ridge'), full);
+    expect(isFull(line)).toBe(true);
+    expect(shapeOf(line)).not.toBeNull();
+    expect(applyMapClick(line, at(43.63, -72.14), POLY)).toBe(line);
+    const area = tapped(chooseDrawKind(chooseType(base, 'thin_ice'), 'area'), full);
+    expect(applyMapClick(area, at(43.63, -72.14), POLY)).toBe(area);
   });
 
   it('the shore takes two clicks, derives, and stops', () => {
@@ -301,7 +317,7 @@ describe('the screen’s order', () => {
     const line = chooseType(base, 'pressure_ridge');
     expect(mapModeFor(line, 'tap')?.line).toBe('Tap along it, then Done');
     expect(mapModeFor(chooseDrawKind(line, 'area'), 'tap')?.line).toBe(
-      'Tap each corner, then the first one again',
+      'Tap each corner, then Done',
     );
     expect(mapModeFor(chooseDrawKind(line, 'spot'), 'tap')?.line).toBe('Tap where it is');
     const shore = chooseDrawKind(chooseType(base, 'open_water'), 'shore');
@@ -414,13 +430,13 @@ describe('property: a drawn area is closed and never self-intersecting', () => {
     lat: fc.double({ min: 43.6, max: 43.66, noNaN: true }),
     lng: fc.double({ min: -72.2, max: -72.1, noNaN: true }),
   });
-  it('for any corners the area tool hands back, the postable shape is a closed simple ring or nothing', () => {
+  it('for any corners tapped, the postable shape is a closed simple ring or nothing', () => {
     fc.assert(
       fc.property(
         fc.array(arbCoord, { minLength: 0, maxLength: 9 }),
         fc.constantFrom(...HAZARD_TYPES),
         (corners, type) => {
-          const d = applyAreaRing(chooseDrawKind(chooseType(base, type), 'area'), corners);
+          const d = tapped(chooseDrawKind(chooseType(base, type), 'area'), corners);
           const shape = shapeOf(d);
           if (shape === null) return;
           expect(shape.geometry.type).toBe('Polygon');
@@ -452,7 +468,7 @@ describe('an area half drawn', () => {
   const [a, b, c] = [at(43.63, -72.15), at(43.631, -72.15), at(43.631, -72.149)];
 
   it('two corners are two corners: Post sleeps, and the drawing carries on from them', () => {
-    const d = stopPlacing(applyAreaCorners(area, [a, b]));
+    const d = stopPlacing(tapped(area, [a, b]));
     expect(whereLine(d)).toBe('Drawn with 2 corners — an area needs at least three.');
     expect(postBlocker(d)).toBe('Place it on the map first');
     expect(replaceLabel(d)).toBe('Keep drawing');
@@ -464,20 +480,16 @@ describe('an area half drawn', () => {
   });
 
   it('three corners, then Done, closes it: Post wakes, and the corners can be dragged', () => {
-    const open = applyAreaCorners(area, [a, b, c]);
-    expect(mapModeFor(open)?.line).toBe('Click the next corner, or Done');
+    const open = tapped(area, [a, b, c]);
     const done = stopPlacing(open);
     expect(done).toMatchObject({ step: 'details', ringOpen: false });
     expect(postBlocker(done)).toBeNull();
-    expect(replaceLabel(done)).toBe('Adjust corners');
-    expect(mapModeFor(chooseDrawKind(done, 'area'))?.line).toBe(
-      'Drag any corner to adjust, then Done',
-    );
+    expect(adjustLine(done)).toBe('Drag a corner to move it, or the middle of a side to add one.');
   });
 
   it('corners along a line are no area: it says so, and is drawn again from nothing', () => {
-    const d = stopPlacing(applyAreaCorners(area, [a, b, at(43.632, -72.15)]));
-    expect(postBlocker(d)).toBe('That doesn’t close into an area. Draw it again');
+    const d = stopPlacing(tapped(area, [a, b, at(43.632, -72.15)]));
+    expect(postBlocker(d)).toMatch(/^That doesn’t make an area/);
     expect(replaceLabel(d)).toBe('Draw it again');
     expect(chooseDrawKind(d, 'area')).toMatchObject({ placing: true, shape: { vertices: [] } });
   });
@@ -511,7 +523,8 @@ describe('property: what can wake Post', () => {
     fc.assert(
       fc.property(corners, fc.boolean(), (points, open) => {
         const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
-        const d = stopPlacing((open ? applyAreaCorners : applyAreaRing)(area, points));
+        const drawn = tapped(area, points);
+        const d = open ? drawn : stopPlacing(drawn);
         if (postBlocker(d) === null) {
           expect(apart(points)).toBeGreaterThanOrEqual(3);
           expect(hasGround(points)).toBe(true);
@@ -524,7 +537,7 @@ describe('property: what can wake Post', () => {
     fc.assert(
       fc.property(fc.tuple(corner, corner, corner), (points) => {
         const area = chooseDrawKind(chooseType(base, 'thin_ice'), 'area');
-        const d = stopPlacing(applyAreaCorners(area, points));
+        const d = stopPlacing(tapped(area, points));
         expect(postBlocker(d) === null).toBe(hasGround(points));
       }),
     );

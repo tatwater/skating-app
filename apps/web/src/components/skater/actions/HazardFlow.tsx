@@ -3,11 +3,9 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   duplicateNudge,
   findDuplicateCandidate,
-  HAZARD_OFF_WATER_WORDS,
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
-  type LatLng,
   photosLeftOutWords,
   relativeWhen,
   SERVER_TROUBLE_WORDS,
@@ -23,13 +21,9 @@ import { useChromeStore } from '@/stores/chromeStore';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
-import { forgetRefusedSpot, sayRefusedSpot } from '../refusedSpot';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
-  applyAreaCorners,
-  applyAreaRing,
-  applyMapClick,
   type BodyPolygon,
   chooseDrawKind,
   chooseType,
@@ -43,9 +37,9 @@ import {
   startDraft,
   stepOf,
   stopPlacing,
-  undoPlacement,
 } from './hazardFlowModel';
 import { photoIdOf, uploadHazardPhotos, usePhotoPreviews } from './hazardPhotos';
+import { useDrawing } from './useDrawing';
 import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazardMap';
 
 /** How a flow ended, for a host that carries on from it (the report sheet, 5.10.1). */
@@ -137,6 +131,30 @@ function usePutDownOnEscape(drawing: boolean, putDown: () => void): void {
   }, [drawing]);
 }
 
+/** Is the person typing? Then Ctrl+Z is about their words, and the field's own. */
+const isTyping = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('input, textarea, [contenteditable]') !== null;
+
+/** Ctrl+Z and Ctrl+Shift+Z (⌘ on a Mac, and Ctrl+Y): a step back and forward in the drawing. */
+function useUndoKeys(on: boolean, steps: { undo: () => void; redo: () => void }): void {
+  const latest = useRef(steps);
+  latest.current = steps;
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented) return;
+      const key = event.key.toLowerCase();
+      if ((key !== 'z' && key !== 'y') || isTyping(event.target)) return;
+      if (useChromeStore.getState().overlay !== null) return;
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) latest.current.redo();
+      else latest.current.undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [on]);
+}
+
 /**
  * Report a hazard (boards 3.1–3.8), connected: the draft store, the lake's outline for the shore
  * pick, the live hazards for the nearby nudge, `hazards.create`, and the map.
@@ -195,6 +213,9 @@ export function HazardFlow({
       useHazardDraftStore.getState().setDraft(change(current));
   };
 
+  const drawing = useDrawing({ draft, apply, polygon });
+  const { draw } = drawing;
+
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
   const leave = () => {
@@ -231,23 +252,14 @@ export function HazardFlow({
   const map = useHazardMap({
     bodyId: waterBodyId,
     ...(subAreaId !== undefined ? { subAreaId } : {}),
-    draft: ready ? draft : null,
+    draft: ready ? drawing.shown : null,
     ...(instrument !== undefined ? { instrument } : {}),
-    outline: polygon,
-    onCapture: (coord: LatLng) => {
-      let taken = true;
-      apply((d) => {
-        const next = applyMapClick(d, coord, polygon);
-        taken = next !== d || !d.placing;
-        return next;
-      });
-      // A spot off the lake isn't taken: the map goes on listening for one that's on it.
-      if (taken) forgetRefusedSpot();
-      else sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
-    },
-    onAreaRing: (ring) => apply((d) => applyAreaRing(d, ring)),
-    onAreaCorners: (corners) => apply((d) => applyAreaCorners(d, corners)),
-    onExit: () => apply(stopPlacing),
+    // A handle still held is drawn untrimmed: cutting it to a large lake's shore takes longer than a
+    // pointer takes to move again.
+    outline: drawing.held ? null : polygon,
+    edits: drawing.edits,
+    onCapture: drawing.place,
+    onExit: () => draw(stopPlacing),
     onLeave: leave,
   });
 
@@ -255,10 +267,17 @@ export function HazardFlow({
   // on top, and the hazard under it isn't what the press was about. What's drawn stays.
   useBackToClose({
     open: ready && draft.placing,
-    onClose: () => apply(stopPlacing),
+    onClose: () => draw(stopPlacing),
     enabled: true,
   });
-  usePutDownOnEscape(ready && draft.placing && !discarding, () => apply(stopPlacing));
+  // A point still held is what Esc puts back first (`DrawingEditor`).
+  usePutDownOnEscape(ready && draft.placing && !discarding && !drawing.held, () =>
+    draw(stopPlacing),
+  );
+  useUndoKeys(ready && !discarding && !submitting, {
+    undo: () => drawing.undoable && drawing.undo(),
+    redo: () => drawing.redoable && drawing.redo(),
+  });
 
   if (!ready) {
     return instrument === undefined ? (
@@ -420,13 +439,21 @@ export function HazardFlow({
         error={error}
         submitting={submitting}
         {...(container !== undefined ? { container } : {})}
-        onChooseType={(type) => apply((d) => chooseType(d, type))}
+        undoable={drawing.undoable}
+        redoable={drawing.redoable}
+        onChooseType={(type) => {
+          // The steps back are the drawing's as this type: a ridge never steps back into the shape of a
+          // shoreline.
+          drawing.forget();
+          apply((d) => chooseType(d, type));
+        }}
         onClearType={() => apply(clearType)}
-        onChooseDrawKind={(kind) => apply((d) => chooseDrawKind(d, kind))}
-        onStopPlacing={() => apply(stopPlacing)}
-        onUndo={() => (draft.drawKind === 'area' ? map.undoCorner() : apply(undoPlacement))}
-        onFlipShore={() => apply((d) => flipShore(d, polygon))}
-        onResize={(direction) => apply((d) => resize(d, direction, polygon))}
+        onChooseDrawKind={(kind) => draw((d) => chooseDrawKind(d, kind))}
+        onStopPlacing={() => draw(stopPlacing)}
+        onUndo={drawing.undo}
+        onRedo={drawing.redo}
+        onFlipShore={() => draw((d) => flipShore(d, polygon))}
+        onResize={(direction) => draw((d) => resize(d, direction, polygon))}
         onNoteChange={(note) => apply((d) => ({ ...d, note }))}
         onAddPhotos={(files) => store.setPhotoFiles([...photoFiles, ...files])}
         onRemovePhoto={(id) => store.setPhotoFiles(photoFiles.filter((f) => photoIdOf(f) !== id))}

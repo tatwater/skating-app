@@ -631,7 +631,10 @@ export const HazardStacked: Story = {
                 onClearType={fn()}
                 onChooseDrawKind={fn()}
                 onStopPlacing={fn()}
+                undoable={false}
+                redoable={false}
                 onUndo={fn()}
+                onRedo={fn()}
                 onFlipShore={fn()}
                 onResize={fn()}
                 onNoteChange={fn()}
@@ -670,7 +673,10 @@ const flowHandlers = () => ({
   onClearType: fn(),
   onChooseDrawKind: fn(),
   onStopPlacing: fn(),
+  undoable: false,
+  redoable: false,
   onUndo: fn(),
+  onRedo: fn(),
   onFlipShore: fn(),
   onResize: fn(),
   onNoteChange: fn(),

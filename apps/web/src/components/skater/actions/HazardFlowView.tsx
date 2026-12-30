@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faArrowRotateLeft,
+  faArrowRotateRight,
   faCamera,
   faCheck,
   faChevronDown,
@@ -42,6 +43,7 @@ import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 import { useSheetPhone } from '../sheet/sheetLayout';
 import { INK_PRIMARY } from '../styles';
 import {
+  adjustLine,
   DRAW_KIND_LABELS,
   drawKindsFor,
   postBlocker,
@@ -101,7 +103,11 @@ export interface HazardFlowViewProps {
   onClearType: () => void;
   onChooseDrawKind: (kind: HazardDrawKind) => void;
   onStopPlacing: () => void;
+  /** Is there a step in the drawing to take back, and one to put back? */
+  undoable: boolean;
+  redoable: boolean;
   onUndo: () => void;
+  onRedo: () => void;
   onFlipShore: () => void;
   onResize: (direction: 1 | -1) => void;
   onNoteChange: (note: string) => void;
@@ -305,9 +311,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
           placing && !drawing && '*:opacity-50',
         )}
       >
-        {drawing && (
-          <DrawingButtons draft={draft} onUndo={props.onUndo} onDone={props.onStopPlacing} />
-        )}
+        {drawing && <DrawingButtons {...props} />}
         {held !== null && !drawing && (
           // Why Post is asleep, said out loud where there's no hover to ask it with.
           <p
@@ -518,16 +522,16 @@ function WhereBody({
   offLake,
   container,
   onChooseDrawKind,
-  onStopPlacing,
-  onUndo,
   onFlipShore,
   drawingInFoot,
+  ...rest
 }: HazardFlowViewProps & {
   /** The foot has Undo and Done (a phone, drawing). */
   drawingInFoot: boolean;
 }) {
   const kinds = drawKindsFor(draft.hazardType);
   const replace = replaceLabel(draft);
+  const adjust = adjustLine(draft);
   const press = useCoarsePointer() ? 'tap' : 'click';
   const tip = container !== undefined ? { container } : {};
   return (
@@ -571,9 +575,7 @@ function WhereBody({
           {whereLine(draft, press, offLake)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
-          {!drawingInFoot && (
-            <DrawingButtons draft={draft} onUndo={onUndo} onDone={onStopPlacing} />
-          )}
+          {!drawingInFoot && <DrawingButtons draft={draft} {...rest} />}
           {draft.drawKind === 'shore' && draft.shore && draft.shore.taps.length === 2 && (
             <Tooltip>
               <TooltipTrigger
@@ -595,6 +597,11 @@ function WhereBody({
           )}
         </div>
       </div>
+      {adjust !== null && (
+        <p data-slot="hazard-adjust" className="m-0 text-assist text-fg3 [text-wrap:pretty]">
+          {adjust}
+        </p>
+      )}
       {draft.shore?.refusal && (
         <Note tone="warn" role="alert">
           {shoreBandRefusalText(draft.shore.refusal)}
@@ -605,38 +612,55 @@ function WhereBody({
 }
 
 /**
- * What a line or an area is drawn with, while it's being drawn: take a point back, or finish. An area
- * that has closed has no last corner: its corners are dragged instead.
+ * What anything is drawn with: a step back, a step forward, and *Done* while a line or an area is still
+ * taking points. The steps stay once it's drawn, for as long as there's one to take.
  */
 function DrawingButtons({
   draft,
+  undoable,
+  redoable,
   onUndo,
-  onDone,
-}: {
-  draft: HazardDraft;
-  onUndo: () => void;
-  onDone: () => void;
-}) {
-  if (!draft.placing || (draft.drawKind !== 'line' && draft.drawKind !== 'area')) return null;
-  const { shape } = draft;
-  const none = shape === null || shape.geometryKind === 'point_radius' || !shape.vertices.length;
+  onRedo,
+  onStopPlacing,
+}: Pick<
+  HazardFlowViewProps,
+  'draft' | 'undoable' | 'redoable' | 'onUndo' | 'onRedo' | 'onStopPlacing'
+>) {
+  const drawing = draft.placing && (draft.drawKind === 'line' || draft.drawKind === 'area');
+  if (!drawing && !undoable && !redoable) return null;
   return (
     <>
-      {(draft.drawKind === 'line' || none || draft.ringOpen) && (
-        <Button size="sm" data-attr="hazard-undo" disabled={none} onClick={onUndo}>
-          <FontAwesomeIcon icon={faArrowRotateLeft} aria-hidden="true" />
-          {draft.drawKind === 'line' ? 'Undo point' : 'Undo corner'}
-        </Button>
-      )}
       <Button
         size="sm"
-        variant="primary"
-        className={cn(INK_PRIMARY, 'ms-auto')}
-        data-attr="hazard-done"
-        onClick={onDone}
+        data-attr="hazard-undo"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        disabled={!undoable}
+        onClick={onUndo}
       >
-        Done
+        <FontAwesomeIcon icon={faArrowRotateLeft} aria-hidden="true" />
+        Undo
       </Button>
+      <Button
+        size="sm"
+        data-attr="hazard-redo"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+        disabled={!redoable}
+        onClick={onRedo}
+      >
+        <FontAwesomeIcon icon={faArrowRotateRight} aria-hidden="true" />
+        Redo
+      </Button>
+      {drawing && (
+        <Button
+          size="sm"
+          variant="primary"
+          className={cn(INK_PRIMARY, 'ms-auto')}
+          data-attr="hazard-done"
+          onClick={onStopPlacing}
+        >
+          Done
+        </Button>
+      )}
     </>
   );
 }

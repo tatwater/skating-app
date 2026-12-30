@@ -1,7 +1,7 @@
 import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
@@ -40,12 +40,15 @@ export default function InstrumentMapCanvas({
   input,
   onPick,
   onMap,
+  aim = false,
   children,
 }: {
   input: InstrumentInput;
   onPick?: (coord: LatLng) => void;
   /** The live map once it has loaded, and `null` when it goes — for what draws over it (K). */
   onMap?: (map: maplibregl.Map | null) => void;
+  /** The map wants a spot, so Enter on it answers with its middle, which a cross marks. */
+  aim?: boolean;
   /** Drawn inside the map (`MapOverlay`), so a drag, a wheel or a pinch that begins on it is the map's. */
   children?: ReactNode;
 }) {
@@ -92,6 +95,8 @@ export default function InstrumentMapCanvas({
       map.on('click', (e: maplibregl.MapMouseEvent) => {
         // A press on what lies over the map is no answer to *where*.
         if (!onOpenMap(map, e.originalEvent)) return;
+        // The second half of a double click is the first one again: one spot, not two on top of each other.
+        if (e.originalEvent.detail > 1) return;
         onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
       });
     },
@@ -126,7 +131,70 @@ export default function InstrumentMapCanvas({
   return (
     <>
       <div ref={containerRef} data-slot="instrument-canvas" className={MAP_CONTAINER_CLASS} />
-      <MapOverlay map={liveMap()}>{children}</MapOverlay>
+      <MapOverlay map={liveMap()}>
+        {aim ? (
+          <Aim map={liveMap()} onMark={(at) => onPickRef.current?.({ lat: at.lat, lng: at.lng })} />
+        ) : null}
+        {children}
+      </MapOverlay>
     </>
+  );
+}
+
+/**
+ * Placing without a pointer: with the keyboard on the map its arrows move it, a cross marks its middle,
+ * and Enter puts the spot there. Drawn only while the map has the keyboard, since a mouse has its own
+ * cursor and a finger its own spot.
+ */
+function Aim({
+  map,
+  onMark,
+}: {
+  map: maplibregl.Map | null;
+  onMark: (at: maplibregl.LngLat) => void;
+}) {
+  const [shown, setShown] = useState(false);
+  const mark = useRef(onMark);
+  mark.current = onMark;
+  useEffect(() => {
+    if (map === null) return;
+    const canvas = map.getCanvas();
+    const sync = () => setShown(canvas.matches(':focus-visible'));
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat) return;
+      e.preventDefault();
+      mark.current(map.getCenter());
+    };
+    sync();
+    canvas.addEventListener('focus', sync);
+    canvas.addEventListener('blur', sync);
+    canvas.addEventListener('keydown', onKey);
+    return () => {
+      canvas.removeEventListener('focus', sync);
+      canvas.removeEventListener('blur', sync);
+      canvas.removeEventListener('keydown', onKey);
+    };
+  }, [map]);
+  if (!shown) return null;
+  return (
+    <div
+      data-slot="map-aim"
+      className="pointer-events-none absolute inset-0 z-(--z-map-control) grid place-items-center"
+    >
+      <svg aria-hidden="true" width={28} height={28} viewBox="-14 -14 28 28" className="fill-none">
+        <path
+          d="M0 -13V-4M0 4V13M-13 0H-4M4 0H13"
+          className="stroke-(--map-ground)"
+          strokeWidth={5}
+        />
+        <path d="M0 -13V-4M0 4V13M-13 0H-4M4 0H13" className="stroke-fg" strokeWidth={2} />
+      </svg>
+      <span
+        role="status"
+        className="absolute top-[calc(50%+1.5rem)] rounded-control bg-map-plate px-(--space-2) py-(--space-1) text-assist text-fg inset-ring inset-ring-line2"
+      >
+        Arrow keys move the map. Enter marks the cross.
+      </span>
+    </div>
   );
 }

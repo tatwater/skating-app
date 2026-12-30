@@ -235,6 +235,7 @@ export function InstrumentPane({
             input={input}
             onPick={onPick}
             onMap={setGlMap}
+            aim={mode !== null && mode.kind !== 'look'}
             suspended={held}
             keyDim={mode !== null}
             label={`${name}, with your put-in and any photos you placed`}
