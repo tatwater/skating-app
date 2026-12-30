@@ -4,12 +4,13 @@
  * This is where the lifecycle actually turns, and the asymmetry baked into it is the whole point:
  *
  *   still_there    → resets the decay clock, counts toward confirmation (1 → promotes to a real alert)
- *   healing_unsafe → annotates the pin and KEEPS it up, counts toward nothing
- *   fully_healed   → the only verdict that moves toward removal (2 → archives, never deletes)
+ *   healing_unsafe → resets the clock too, annotates the pin and KEEPS it up, counts toward nothing
+ *   fully_healed   → moves toward removal (2 → archives, never deletes), and leaves the clock alone
+ *   never_existed  → the same (D65)
  *
  * Confirming is *harder* to use destructively than constructively on purpose. A wrong "still here"
- * costs someone a detour; a wrong "all clear" can kill someone (D3). The author's own vote refreshes
- * the clock but counts toward neither threshold, so one person can't both plant a pin and promote it
+ * costs someone a detour; a wrong "all clear" can kill someone (D3). The author seeing it again
+ * restarts the clock but counts toward neither threshold, so one person can't both plant a pin and promote it
  * into a warning for everyone else on that ice (D54).
  *
  * All the actual state math lives in `@skating/core`'s `deriveHazardLifecycle`, property-tested there —
@@ -25,6 +26,7 @@ import {
   hazardLifecyclePhase,
   isMinor,
   isPassageMarker,
+  saysStillPresent,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
@@ -34,6 +36,7 @@ import { requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
+import { hazardVotes, lastSawIt } from './lib/hazardVotes';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
 import { signedOut } from './lib/signedIn';
@@ -108,6 +111,13 @@ export const confirm = mutation({
           ...(atCoord ? { atCoord } : {}),
           via,
           createdAt: at,
+          stillThereAt: saysStillPresent(verdict) ? undefined : lastSawIt(existing),
+        });
+      } else if (saysStillPresent(verdict) && !saysStillPresent(existing.verdict)) {
+        // They have since said it's gone, and that stands. But they did see it then, which the clock
+        // counts: the same two looks, sent up in the other order, would have.
+        await ctx.db.patch(existing._id, {
+          stillThereAt: Math.max(existing.stillThereAt ?? at, at),
         });
       }
       firstContribution = false;
@@ -260,16 +270,8 @@ async function recomputeLifecycle(
   hazard: Doc<'hazards'>,
   voterId: Id<'profiles'>,
 ): Promise<HazardVoteRecord[]> {
-  const votes = await ctx.db
-    .query('hazardConfirmations')
-    .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
-    .collect();
-  const records: HazardVoteRecord[] = votes.map((v) => ({
-    userId: v.userId,
-    verdict: v.verdict,
-    at: v.createdAt,
-  }));
-  const next = deriveHazardLifecycle(records, {
+  const records = await hazardVotes(ctx, hazard._id);
+  const derived = deriveHazardLifecycle(records, {
     authorId: hazard.createdByUserId,
     createdAt: hazard.firstReportedAt,
     priorStatus: hazard.status,
@@ -277,6 +279,13 @@ async function recomputeLifecycle(
     // below-threshold "gone" vote is conservative disclosure or an invitation to ignore a warning.
     isPassage: isPassageMarker(hazard.type),
   });
+  // No answer moves the clock back. The one row it could is an old one, whose skater said "still there"
+  // and then "gone" before the vote kept both (`stillThereAt`): one more "gone" there must not drop the
+  // warning to the day it was first posted.
+  const next = {
+    ...derived,
+    lastConfirmedAt: Math.max(derived.lastConfirmedAt, hazard.lastConfirmedAt),
+  };
 
   // A confirmation that advances the decay clock (`lastConfirmedAt`) invalidates the stored weather
   // multiplier (Phase 10 / D56): the decay cron computed `decayMultiplier`/`snowHidden` over the *old*
@@ -388,7 +397,7 @@ async function maybeFlagNeverExisted(
 }
 
 /** One vote as the drawer reads it: who cast it only for a signed-in reader (B07-2). */
-export type ConfirmationView = Omit<Doc<'hazardConfirmations'>, 'userId'> & {
+export type ConfirmationView = Omit<Doc<'hazardConfirmations'>, 'userId' | 'stillThereAt'> & {
   userId?: Id<'profiles'>;
   isAuthor: boolean;
   displayName?: string;
@@ -414,7 +423,7 @@ export type ConfirmationView = Omit<Doc<'hazardConfirmations'>, 'userId'> & {
  * among the confirmers: `confirmCount` excludes the author by construction (D54 — vouching for your
  * own report isn't independent evidence), so a client that names every `still_there` voter can print
  * more names than the count it prints them under, and print the reporter as their own corroborator one
- * line below "reported by" them. Flagged rather than dropped: the vote is real, it refreshed the
+ * line below "reported by" them. Flagged rather than dropped: the vote is real, it can restart the
  * clock, and a moderator reading the history should see it.
  */
 export const listForHazard = query({
@@ -427,10 +436,12 @@ export const listForHazard = query({
     // then list the *tombstone's* confirmers under the survivor's count, two numbers about two
     // different pins sitting one line apart. `confirm` resolves the same way, so this is simply where
     // those votes now live.
-    const votes = await ctx.db
+    const rows = await ctx.db
       .query('hazardConfirmations')
       .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
       .collect();
+    // Each skater's current answer is what the drawer lists; what they said before it is the clock's.
+    const votes = rows.map(({ stillThereAt: _, ...vote }) => vote);
     // One profile read per distinct confirmer, cached — a hazard the community is actively
     // maintaining is exactly the one with the most votes, so this must not be a read per *vote*.
     // A signed-out caller gets every vote, without who cast it: no name, no profile id (B07-2).

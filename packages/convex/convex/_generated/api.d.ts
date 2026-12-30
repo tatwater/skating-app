@@ -207,6 +207,7 @@ import type * as lib_groupMail from "../lib/groupMail.js";
 import type * as lib_groupShares from "../lib/groupShares.js";
 import type * as lib_hazardMerge from "../lib/hazardMerge.js";
 import type * as lib_hazardValidators from "../lib/hazardValidators.js";
+import type * as lib_hazardVotes from "../lib/hazardVotes.js";
 import type * as lib_hudMail from "../lib/hudMail.js";
 import type * as lib_imageryPump from "../lib/imageryPump.js";
 import type * as lib_inboxFlags from "../lib/inboxFlags.js";
@@ -618,6 +619,7 @@ declare const fullApi: ApiFromModules<{
   "lib/hazardValidators": typeof lib_hazardValidators;
   "lib/hudMail": typeof lib_hudMail;
   "lib/imageryPump": typeof lib_imageryPump;
+  "lib/hazardVotes": typeof lib_hazardVotes;
   "lib/inboxFlags": typeof lib_inboxFlags;
   "lib/inboxItems": typeof lib_inboxItems;
   "lib/inboxMapBounds": typeof lib_inboxMapBounds;

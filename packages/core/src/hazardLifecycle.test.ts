@@ -6,12 +6,14 @@ import {
   DEFAULT_CONFIRM_THRESHOLD,
   DEFAULT_REMOVAL_THRESHOLD,
   deriveHazardLifecycle,
+  HAZARD_VERDICTS,
   type HazardLifecycleState,
   type HazardVerdict,
   type HazardVoteRecord,
   initialLifecycleState,
   isProvisional,
   PASSAGE_CONFIRM_THRESHOLD,
+  saysStillPresent,
   shouldArchive,
 } from './hazardLifecycle';
 
@@ -113,6 +115,12 @@ describe('applyConfirmation — fully_healed', () => {
     expect(two.status).toBe('archived');
   });
 
+  it('leaves the clock where it was, however many say so', () => {
+    const one = applyConfirmation(initialLifecycleState(T0), 'fully_healed', T0 + 9 * HOUR);
+    expect(one.lastConfirmedAt).toBe(T0);
+    expect(applyConfirmation(one, 'never_existed', T0 + 20 * HOUR).lastConfirmedAt).toBe(T0);
+  });
+
   it('honors a tuned removal threshold', () => {
     let state = initialLifecycleState(T0);
     for (let i = 0; i < 3; i++) {
@@ -145,11 +153,13 @@ describe('author self-confirmation (D54)', () => {
     expect(state.status).toBe('active');
   });
 
-  it('still refreshes the decay clock — the author genuinely looked', () => {
-    expect(
-      applyConfirmation(initialLifecycleState(T0), 'still_there', T0 + 3 * HOUR, { isAuthor: true })
-        .lastConfirmedAt,
-    ).toBe(T0 + 3 * HOUR);
+  it('restarts the decay clock when they see it again, and not when they say it is gone', () => {
+    const said = (verdict: HazardVerdict) =>
+      applyConfirmation(initialLifecycleState(T0), verdict, T0 + 3 * HOUR, { isAuthor: true })
+        .lastConfirmedAt;
+    expect(said('still_there')).toBe(T0 + 3 * HOUR);
+    expect(said('fully_healed')).toBe(T0);
+    expect(said('never_existed')).toBe(T0);
   });
 });
 
@@ -165,10 +175,11 @@ describe('lifecycle invariants (property)', () => {
     );
   });
 
-  // The clock is monotonic: a confirmation moves it to `max(existing, at)`, never backward. A late
-  // offline "still here" observed hours before an online vote already refreshed it must not age a pin
-  // that was verified minutes ago — adding an observation can never make a hazard look *less* observed.
-  it('advances the clock to max(existing, at) and never backward', () => {
+  // The clock is how long since somebody last saw it. A sighting moves it to `max(existing, at)`, never
+  // backward: a late offline "still here" observed hours before an online vote already refreshed it must
+  // not age a pin that was verified minutes ago. "It's gone" is nobody seeing it, so it moves the clock
+  // neither way: not fresh again, and not faded faster on one person's word (founder, 2026-12-28).
+  it('a sighting advances the clock to max(existing, at); an answer that it is gone never moves it', () => {
     fc.assert(
       fc.property(
         arbState,
@@ -177,7 +188,9 @@ describe('lifecycle invariants (property)', () => {
         fc.integer({ min: T0 - 2000 * HOUR, max: T0 + 2000 * HOUR }),
         (state, verdict, isAuthor, at) => {
           const next = applyConfirmation(state, verdict, at, { isAuthor });
-          expect(next.lastConfirmedAt).toBe(Math.max(state.lastConfirmedAt, at));
+          expect(next.lastConfirmedAt).toBe(
+            saysStillPresent(verdict) ? Math.max(state.lastConfirmedAt, at) : state.lastConfirmedAt,
+          );
           expect(next.lastConfirmedAt).toBeGreaterThanOrEqual(state.lastConfirmedAt);
         },
       ),
@@ -253,11 +266,52 @@ describe('deriveHazardLifecycle', () => {
     );
     expect(state.confirmCount).toBe(0);
     expect(state.goneCount).toBe(0);
-    // ...but the author's observation still refreshes the clock.
-    expect(state.lastConfirmedAt).toBe(T0 + HOUR);
+    // ...but seeing it again still restarted the clock, and saying it's gone since did not.
+    expect(state.lastConfirmedAt).toBe(T0);
   });
 
-  it('takes lastConfirmedAt as the max over all votes and creation, never backward', () => {
+  it('dates the clock by the newest sighting among any answers, in any order (property)', () => {
+    const arbVote: fc.Arbitrary<HazardVoteRecord> = fc.record(
+      {
+        userId: fc.constantFrom(AUTHOR, 'a', 'b', 'c'),
+        verdict: arbVerdict,
+        at: fc.integer({ min: CREATED - 50 * HOUR, max: T0 }),
+        stillThereAt: fc.integer({ min: CREATED - 50 * HOUR, max: T0 }),
+      },
+      { requiredKeys: ['userId', 'verdict', 'at'] },
+    );
+    fc.assert(
+      fc.property(fc.array(arbVote, { maxLength: 8 }), arbVote, (votes, extra) => {
+        const { lastConfirmedAt } = deriveHazardLifecycle(votes, opts);
+        const sightings = votes.flatMap((v) =>
+          saysStillPresent(v.verdict)
+            ? [v.at]
+            : v.stillThereAt === undefined
+              ? []
+              : [v.stillThereAt],
+        );
+        expect(lastConfirmedAt).toBe(Math.max(CREATED, ...sightings));
+        expect(deriveHazardLifecycle([...votes].reverse(), opts).lastConfirmedAt).toBe(
+          lastConfirmedAt,
+        );
+        // One more "gone", whoever says it and whenever: the clock is exactly where it was.
+        for (const verdict of ['fully_healed', 'never_existed'] as const) {
+          const gone = { userId: extra.userId, at: extra.at, verdict };
+          expect(deriveHazardLifecycle([...votes, gone], opts).lastConfirmedAt).toBe(
+            lastConfirmedAt,
+          );
+        }
+      }),
+    );
+  });
+
+  it("keeps a skater's earlier sighting once their answer becomes gone", () => {
+    const changed = { ...vote('a', 'fully_healed', T0), stillThereAt: T0 - 5 * HOUR };
+    const state = deriveHazardLifecycle([changed], opts);
+    expect(state).toMatchObject({ lastConfirmedAt: T0 - 5 * HOUR, confirmCount: 0, goneCount: 1 });
+  });
+
+  it('takes lastConfirmedAt as the max over all sightings and creation, never backward', () => {
     const state = deriveHazardLifecycle(
       [vote('a', 'still_there', T0 - 50 * HOUR), vote('b', 'still_there', T0 - 10 * HOUR)],
       opts,
@@ -296,6 +350,12 @@ describe('deriveHazardLifecycle', () => {
   it('is idempotent — re-deriving the same votes yields the same state', () => {
     const votes = [vote('a', 'still_there', T0), vote('b', 'fully_healed', T0 - HOUR)];
     expect(deriveHazardLifecycle(votes, opts)).toEqual(deriveHazardLifecycle([...votes], opts));
+  });
+});
+
+describe('saysStillPresent', () => {
+  it('splits the four answers into seeing it and not', () => {
+    expect(HAZARD_VERDICTS.filter(saysStillPresent)).toEqual(['still_there', 'healing_unsafe']);
   });
 });
 

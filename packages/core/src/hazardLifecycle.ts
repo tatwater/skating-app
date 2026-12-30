@@ -7,8 +7,9 @@
  * without that being counted as a clearance:
  *
  *   still_there    → resets the decay clock, counts toward confirmation
- *   healing_unsafe → annotates the pin, KEEPS it on the map, counts toward NOTHING
- *   fully_healed   → the ONLY verdict that moves a hazard toward removal
+ *   healing_unsafe → resets the clock too, annotates the pin, KEEPS it on the map, counts toward NOTHING
+ *   fully_healed   → moves a hazard toward removal, and leaves the clock where it was
+ *   never_existed  → the same (D65)
  *
  * Removal archives (never hard-deletes) so a hazard can resurface on re-report (D15).
  *
@@ -44,6 +45,22 @@ export const HAZARD_VERDICTS = [
  * reaches every exhaustive `switch` *and* every loop that iterates the vocabulary.
  */
 export type HazardVerdict = (typeof HAZARD_VERDICTS)[number];
+
+/**
+ * Does this answer say the hazard was there to be seen? Only these restart its clock: the clock is how
+ * long since somebody last saw it, and "it's gone" is somebody not seeing it (founder, 2026-12-28).
+ * Exhaustive on purpose, so a new verdict has to answer the question to compile.
+ */
+export function saysStillPresent(verdict: HazardVerdict): boolean {
+  switch (verdict) {
+    case 'still_there':
+    case 'healing_unsafe':
+      return true;
+    case 'fully_healed':
+    case 'never_existed':
+      return false;
+  }
+}
 
 /**
  * The annotation on a pin, derived from the votes.
@@ -85,7 +102,7 @@ export const DEFAULT_CONFIRM_THRESHOLD = 1;
  * How many independent confirmations a **suggested crossing** needs before it stops reading as one
  * skater's suggestion (D64) — double the bar above, which is what "more corroboration" means.
  *
- * Any `still_there` vote still resets the clock, so one person *can* keep a crossing alive; two are
+ * Any `still_there` vote resets the clock, so one person *can* keep a crossing alive; two are
  * needed before the marker is corroborated. The asymmetry is the same one as the expiry: this is the
  * only pin in the app that says *you can go this way*.
  */
@@ -150,13 +167,19 @@ export function applyConfirmation(
    */
   const annotate = (goneCount: number, otherwise: HazardHealingState): HazardHealingState =>
     isPassage && goneCount >= 1 && goneCount < removalThreshold ? 'disputed' : otherwise;
-  // The author vouching for their own report is not independent evidence (D54). It still refreshes the
-  // decay clock — they were genuinely there and looked — it just can't promote or remove the pin.
+  // The author vouching for their own report is not independent evidence (D54). Seeing it again still
+  // restarts the clock, as anyone's does; it just can't promote or remove the pin.
   const counts = !isAuthor;
   // Adding an observation must never make a hazard look *less* observed. A "still here" cast at 06:00
   // that flushes at 10:05 — after an online confirm already refreshed the clock to 10:00 — must not
   // drag `lastConfirmedAt` backward and fade a pin that was verified minutes ago. Monotonic by force.
-  const lastConfirmedAt = Math.max(state.lastConfirmedAt, at);
+  //
+  // And an answer that it's gone leaves the clock exactly where it was: not restarted, which would show
+  // a hazard somebody looked for and didn't find as freshly seen, and not hurried either, since one
+  // person's word must never fade a warning faster (D3).
+  const lastConfirmedAt = saysStillPresent(verdict)
+    ? Math.max(state.lastConfirmedAt, at)
+    : state.lastConfirmedAt;
 
   switch (verdict) {
     case 'still_there':
@@ -205,12 +228,22 @@ export interface HazardVoteRecord {
   verdict: HazardVerdict;
   /** Epoch ms the skater observed it (the clamped `observedAt`). */
   at: number;
+  /**
+   * When this skater last said it was there, once their answer has become "gone". One skater holds one
+   * vote, so without it a changed answer would take their earlier sighting off the clock.
+   */
+  stillThereAt?: number;
+}
+
+/** When this vote's skater last said it was there, or `undefined` when they never have. */
+function lastSeenIn(vote: HazardVoteRecord): number | undefined {
+  return saysStillPresent(vote.verdict) ? vote.at : vote.stillThereAt;
 }
 
 export interface DeriveHazardLifecycleOptions {
-  /** The hazard's author — their votes refresh the clock but never move a threshold (D54). */
+  /** The hazard's author — seeing it again restarts the clock but never moves a threshold (D54). */
   authorId: string;
-  /** Hazard creation time (epoch ms) — the floor for `lastConfirmedAt` when there are no later votes. */
+  /** When it was first seen (epoch ms) — the floor for `lastConfirmedAt` with no later sighting. */
   createdAt: number;
   /**
    * The hazard's current status. Archival is a ratchet: once the community has archived a hazard, one
@@ -244,7 +277,8 @@ export interface DeriveHazardLifecycleOptions {
  *  - `healingState` reflects the single most recent vote *overall* (author included — a healing note is
  *    information, not a threshold) — **except** on a passage marker below the removal threshold, where
  *    a standing "gone" vote makes it `disputed` regardless of what was said most recently (D64).
- *  - `lastConfirmedAt` is the max of creation time and every vote's `at` — monotonic, author included.
+ *  - `lastConfirmedAt` is the newest time anyone said it was there ({@link saysStillPresent}), author
+ *    included, or creation time if that is later. A "gone" answer is not in it, however new.
  *  - `status` archives at the threshold and never un-archives (see `priorStatus`).
  */
 export function deriveHazardLifecycle(
@@ -261,20 +295,20 @@ export function deriveHazardLifecycle(
 
   // Reduce to each user's most recent vote.
   const latestByUser = new Map<string, HazardVoteRecord>();
+  let lastConfirmedAt = createdAt;
   for (const vote of votes) {
+    // Every sighting, not only each user's latest word: a later "gone" doesn't unsee an earlier one.
+    lastConfirmedAt = Math.max(lastConfirmedAt, lastSeenIn(vote) ?? createdAt);
     const prior = latestByUser.get(vote.userId);
     if (!prior || vote.at >= prior.at) latestByUser.set(vote.userId, vote);
   }
 
   let confirmCount = 0;
   let goneCount = 0;
-  let lastConfirmedAt = createdAt;
   let mostRecent: HazardVoteRecord | undefined;
   for (const vote of latestByUser.values()) {
-    lastConfirmedAt = Math.max(lastConfirmedAt, vote.at);
     if (!mostRecent || vote.at >= mostRecent.at) mostRecent = vote;
-    // The author's own vote refreshes the clock (handled above) but is not independent evidence, so it
-    // moves neither threshold.
+    // The author's own vote is not independent evidence, so it moves neither threshold.
     if (vote.userId === authorId) continue;
     if (vote.verdict === 'still_there') confirmCount += 1;
     // Pooled, as in `applyConfirmation`: "it healed" and "it was never here" agree about now (D65).

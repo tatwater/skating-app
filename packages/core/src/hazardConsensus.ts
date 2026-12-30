@@ -26,7 +26,7 @@
  * hazards are unaffected by any of this — and that equivalence is a property test.
  */
 
-import type { HazardVerdict } from './hazardLifecycle';
+import { type HazardVerdict, saysStillPresent } from './hazardLifecycle';
 
 /** One member of a cluster, reduced to what consensus reads. */
 export interface ConsensusMember {
@@ -53,7 +53,7 @@ export interface HazardConsensus {
    * the provisional/confirmed distinction are evaluated against, in place of the row's `confirmCount`.
    */
   confirmCount: number;
-  /** The newest observation anywhere in the cluster — the freshness clock, in place of the row's. */
+  /** The newest sighting anywhere in the cluster — the freshness clock, in place of the row's. */
   lastConfirmedAt: number;
   /**
    * Every member of the cluster, in canonical order (earliest sighting first). A single id means
@@ -116,15 +116,16 @@ export function clusterConsensus(
   /** Users who drew a member. */
   const authors = new Set(members.map((m) => m.createdByUserId));
 
-  // The clock is the newest observation anywhere in the cluster, and it starts from the newest stored
+  // The clock is the newest sighting anywhere in the cluster, and it starts from the newest stored
   // `lastConfirmedAt` — which already folds in each member's own creation time and its author's own
-  // votes, so a duplicate drawn today refreshes the whole cluster without any special case.
+  // votes, so a duplicate drawn today refreshes the whole cluster without any special case. A "gone"
+  // answer is no sighting, so it leaves this clock alone just as it leaves its own pin's.
   let lastConfirmedAt = Number.NEGATIVE_INFINITY;
   for (const member of members) {
     lastConfirmedAt = Math.max(lastConfirmedAt, member.lastConfirmedAt);
   }
   for (const vote of latest.values()) {
-    lastConfirmedAt = Math.max(lastConfirmedAt, vote.at);
+    if (saysStillPresent(vote.verdict)) lastConfirmedAt = Math.max(lastConfirmedAt, vote.at);
     if (vote.verdict === 'still_there') confirmers.add(vote.userId);
   }
 

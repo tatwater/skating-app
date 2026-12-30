@@ -4079,7 +4079,8 @@ export default defineSchema({
     // cleared it" (D3).
     promotedToFeatureId: v.optional(v.id('bodyFeatures')),
     firstReportedAt: v.number(),
-    lastConfirmedAt: v.number(), // drives the per-type freshness decay (D15/D52)
+    // The newest sighting, never an "it's gone": drives the per-type freshness decay (D15/D52).
+    lastConfirmedAt: v.number(),
     confirmCount: v.number(), // "still here" confirms; excludes the author's own (D54 confirm-gate)
     // "It's gone" verdicts: `fully_healed` **and** `never_existed`, which pool because they agree
     // about the present and the map shows the present (D65). This comment said `fully_healed` only,
@@ -4216,6 +4217,12 @@ export default defineSchema({
     // The recurrence pass needs "how many distinct users currently say this was never real", and read
     // it by collecting every vote on the hazard and reducing — which on a contested pin is a large,
     // unbounded read to answer a question about a handful of rows. Capping that read was worse than
+    /**
+     * When this person last said it was there, kept once their answer becomes "it's gone". The row is
+     * patched in place, so without it their earlier sighting would drop off the hazard's clock and one
+     * changed answer would fade the warning faster.
+     */
+    stillThereAt: v.optional(v.number()),
     // the read: because the row above is patched in place rather than stacked, a row's `verdict` *is*
     // its user's current verdict, so a truncated slice does not give a stale answer, it gives a
     // **wrong** one — decisive votes simply outside the prefix, silently admitting a hazard the
