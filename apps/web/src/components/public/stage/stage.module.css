@@ -35,6 +35,8 @@
   --rise: max(700 * var(--g), 100cqh - 200 * var(--g));
 
   --move: 950ms cubic-bezier(0.65, 0, 0.35, 1);
+  /* How long the entrance's second half waits, at most (`entrance.ts`). */
+  --wait: 5000ms;
   --left-at: 0px;
 
   /* The app's own tokens, dark whatever the theme says, so a part shared with the app reads here
@@ -333,6 +335,20 @@
   height: 100%;
 }
 
+/* The dark the land comes up out of, thinnest over the lake. Only an entrance draws it. */
+.dusk {
+  --lake-at: 60.4% 60.7%;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at var(--lake-at),
+    rgb(9 14 18 / 0.1) 0,
+    rgb(9 14 18 / 0.86) calc(300 * var(--k)),
+    rgb(9 14 18 / 0.94) 100%
+  );
+  opacity: 0;
+}
+
 .stage[data-state="reading"] .land,
 .stage[data-state="reading"] .mark {
   transform: translate3d(calc(100cqw - 405 * var(--k)), calc(-440 * var(--k)), 0);
@@ -412,10 +428,14 @@
 }
 
 .lake {
-  --m: clamp(0.9px, var(--k), 1.5px);
+  /* The name's size: with the window, between what can be read and what stays a label. Its place is in
+     the land's own pixels (`LakeMark.tsx`), so however the two compare it's clear of the water. */
+  --m: clamp(0.92px, var(--k), 1.15px);
+  /* The rings lie on the ice and grow with it, to a point. */
+  --r: clamp(0.85px, var(--k), 1.3px);
   position: absolute;
-  top: calc(607.1 * var(--k));
-  left: calc(296 * var(--k));
+  top: calc(var(--y) * var(--k));
+  left: calc(var(--x) * var(--k));
 }
 
 .lakeWide {
@@ -431,30 +451,47 @@
   }
 }
 
-.scope {
+.ripple {
   position: absolute;
-  top: calc(-32 * var(--m));
-  left: calc(-32 * var(--m));
-  width: calc(76 * var(--m));
-  height: calc(76 * var(--m));
+  top: calc(-24 * var(--r));
+  left: calc(-24 * var(--r));
+  width: calc(48 * var(--r));
+  height: calc(48 * var(--r));
+}
+
+.pointer {
+  position: absolute;
+  top: -0.5px;
+  left: 0;
+  width: calc(var(--run) * var(--k));
+  height: 1px;
+  transform: rotate(var(--turn));
+  transform-origin: 0 50%;
+}
+
+.line {
+  display: block;
+  height: 100%;
+  background: rgb(242 248 250 / 0.8);
+  transform-origin: 0 50%;
 }
 
 .lakeName {
   position: absolute;
-  top: calc(31 * var(--m));
-  left: calc(42 * var(--m));
+  top: calc(var(--dy) * var(--k));
+  left: calc(var(--dx) * var(--k));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: calc(5 * var(--m));
+  gap: calc(4 * var(--m));
   white-space: nowrap;
 }
 
 .badge {
   display: flex;
   align-items: center;
-  height: calc(22 * var(--m));
-  padding: 0 calc(8 * var(--m));
+  height: calc(21 * var(--m));
+  padding: 0 calc(7 * var(--m));
   background: var(--ink);
   box-shadow: 0 0 18px rgb(182 223 241 / 0.28);
   color: #0a1319;
@@ -467,7 +504,7 @@
 .town {
   font-family: var(--family-mono);
   font-size: calc(11 * var(--m));
-  line-height: calc(20 * var(--m));
+  line-height: calc(16 * var(--m));
   text-shadow:
     0 0 3px #05090c,
     0 0 7px #05090c,
@@ -754,6 +791,10 @@
   align-items: flex-start;
 }
 
+.headline span {
+  display: inline-block;
+}
+
 .headline {
   margin: 0;
   color: var(--ink);
@@ -786,30 +827,59 @@
   width: 0.75rem;
   height: 0.75rem;
   border: 0 solid var(--muted);
+  /* They pass over the button's own corners, which are the button's to press. */
+  pointer-events: none;
+  transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
 .brackets i:nth-of-type(1) {
+  --out-x: -1;
+  --out-y: -1;
   top: 0;
   left: 0;
   border-width: 1px 0 0 1px;
 }
 
 .brackets i:nth-of-type(2) {
+  --out-x: 1;
+  --out-y: -1;
   top: 0;
   right: 0;
   border-width: 1px 1px 0 0;
 }
 
 .brackets i:nth-of-type(3) {
+  --out-x: -1;
+  --out-y: 1;
   bottom: 0;
   left: 0;
   border-width: 0 0 1px 1px;
 }
 
 .brackets i:nth-of-type(4) {
+  --out-x: 1;
+  --out-y: 1;
   right: 0;
   bottom: 0;
   border-width: 0 1px 1px 0;
+}
+
+/* Reached for, the corners open outward; pressed, they close on the button. */
+.brackets .join:focus-visible ~ i {
+  border-color: var(--ink);
+  transform: translate(calc(var(--out-x) * 0.375rem), calc(var(--out-y) * 0.375rem));
+}
+
+/* Not on a touchscreen, where a tap would leave them open. */
+@media (hover: hover) {
+  .brackets .join:hover ~ i {
+    border-color: var(--ink);
+    transform: translate(calc(var(--out-x) * 0.375rem), calc(var(--out-y) * 0.375rem));
+  }
+}
+
+.brackets .join:active ~ i {
+  transform: none;
 }
 
 .join {
@@ -817,19 +887,19 @@
   align-items: center;
   justify-content: space-between;
   box-sizing: border-box;
-  min-height: calc(60 * var(--t));
-  padding: 0 calc(20 * var(--t));
+  min-height: calc(50 * var(--t));
+  padding: 0 calc(17 * var(--t));
   background: var(--ink);
   color: var(--deep);
   font-weight: 500;
-  font-size: calc(19 * var(--t));
+  font-size: calc(17 * var(--t));
   text-decoration: none;
 }
 
 .join svg {
   flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .join:hover {
@@ -1121,9 +1191,9 @@
   font-size: 0.85em;
 }
 
-/* Words that arrive on a stage already up fade in. */
-.stage[data-fresh] .hero,
-.stage[data-fresh] .prose {
+/* Words that arrive on a stage already up fade in; a copy of the ones leaving is already there. */
+.stage[data-fresh] .live .hero,
+.stage[data-fresh] .text > :not([data-slot="stage-leaving"]) .prose {
   animation: arrive 280ms;
 }
 
@@ -1203,6 +1273,10 @@
     height: calc(900 * var(--k));
   }
 
+  .dusk {
+    --lake-at: 47.2% 53.7%;
+  }
+
   .stage[data-state="reading"] .land,
   .stage[data-state="reading"] .mark {
     transform: translate3d(calc(-760 * var(--k)), calc((100cqh - 900 * var(--k)) / 2), 0);
@@ -1246,42 +1320,12 @@
     opacity: 1;
   }
 
-  .lake {
-    /* Never so large that the name runs off the window's right edge. */
-    --m: min(clamp(0.8px, var(--k), 1.5px), (401 * var(--k) - 1rem) / 250);
-    top: calc(483.1 * var(--k));
-    left: calc(1038.8 * var(--k));
-  }
-
   .lakeWide {
     display: block;
   }
 
   .lakeTall {
     display: none;
-  }
-
-  .scope {
-    top: calc(-48 * var(--m));
-    left: calc(-48 * var(--m));
-    width: calc(138 * var(--m));
-    height: calc(138 * var(--m));
-  }
-
-  .lakeName {
-    top: calc(74 * var(--m));
-    left: calc(88 * var(--m));
-    gap: calc(7 * var(--m));
-  }
-
-  .badge {
-    height: calc(29 * var(--m));
-    padding: 0 calc(10 * var(--m));
-    font-size: calc(16 * var(--m));
-  }
-
-  .town {
-    font-size: calc(13 * var(--m));
   }
 
   .logo img {
@@ -1378,15 +1422,17 @@
     line-height: 1.5;
   }
 
+  /* The button stops growing before the words do: on a large monitor it's still a button. */
   .brackets {
-    width: max(20rem, 372 * var(--g));
+    --b: min(var(--g), 1.2px);
+    width: max(16.5rem, 292 * var(--b));
     margin-top: max(1rem, 40 * var(--g));
   }
 
   .join {
-    min-height: max(3.25rem, 68 * var(--g));
-    padding: 0 max(1.125rem, 26 * var(--g));
-    font-size: max(1.0625rem, 21 * var(--g));
+    min-height: max(3rem, 52 * var(--b));
+    padding: 0 max(1rem, 19 * var(--b));
+    font-size: max(1.0625rem, 18 * var(--b));
   }
 
   .caution {
@@ -1628,9 +1674,149 @@
     transition: none;
   }
 
-  .stage[data-fresh] .hero,
-  .stage[data-fresh] .prose {
+  .brackets i {
+    transition: none;
+  }
+
+  .stage[data-fresh] .live .hero,
+  .stage[data-fresh] .text > :not([data-slot="stage-leaving"]) .prose {
     animation: none;
+  }
+}
+
+/* ---- the entrance ---------------------------------------------------------------------------- */
+
+/* Once per load. The words come up a line at a time; then the hills come up out of the dark around the
+   lake, and its label is drawn from the dot out. That half waits for the picture: `entrance.ts` skips
+   what's left of `--wait` when it's here, and without it the wait runs out by itself. Each thing ends
+   where its own rule puts it (`backwards`, no last frame), so when this is taken away nothing moves.
+   Someone who asked for less motion, and a printer, get the page as it stands. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .stage[data-entrance]:not([data-fresh]) .live .headline span,
+  .stage[data-entrance]:not([data-fresh]) .live .lede,
+  .stage[data-entrance]:not([data-fresh]) .live .brackets,
+  .stage[data-entrance]:not([data-fresh]) .live .caution {
+    animation: rise 700ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .headline span:nth-child(2) {
+    animation-delay: 80ms;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .headline span:nth-child(3) {
+    animation-delay: 160ms;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .lede {
+    animation-delay: 260ms;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .brackets {
+    animation-delay: 360ms;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .caution {
+    animation-delay: 460ms;
+  }
+
+  .stage[data-entrance]:not([data-fresh]) .live .brackets i {
+    animation: close-in 600ms cubic-bezier(0.16, 1, 0.3, 1) 700ms backwards;
+  }
+
+  /* About the dot, so the lake grows still rather than sliding. */
+  .stage[data-entrance] .land picture {
+    display: block;
+    height: 100%;
+    transform-origin: 60.4% 60.7%;
+    animation: settle 1700ms cubic-bezier(0.16, 1, 0.3, 1) var(--wait) backwards;
+  }
+
+  .stage[data-entrance] .dusk {
+    animation: lift 1500ms cubic-bezier(0.4, 0, 0.3, 1) var(--wait) backwards;
+  }
+
+  .stage[data-entrance] .ripple > ellipse {
+    animation: spread 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 500ms) backwards;
+  }
+
+  .stage[data-entrance] .ripple g ellipse {
+    animation: spread 900ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 600ms) backwards;
+  }
+
+  .stage[data-entrance] .ripple g:nth-of-type(2) ellipse {
+    animation-delay: calc(var(--wait) + 740ms);
+  }
+
+  .stage[data-entrance] .ripple g:nth-of-type(3) ellipse {
+    animation-delay: calc(var(--wait) + 880ms);
+  }
+
+  .stage[data-entrance] .line {
+    animation: draw 450ms cubic-bezier(0.65, 0, 0.35, 1) calc(var(--wait) + 800ms) backwards;
+  }
+
+  .stage[data-entrance] .badge {
+    animation: unroll 450ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 1200ms) backwards;
+  }
+
+  .stage[data-entrance] .town {
+    animation: arrive 400ms ease-out calc(var(--wait) + 1400ms) backwards;
+  }
+}
+
+@media screen and (min-width: 40rem) and (min-aspect-ratio: 1 / 1) {
+  .stage[data-entrance] .land picture {
+    transform-origin: 47.2% 53.7%;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 1.25rem, 0);
+  }
+}
+
+@keyframes close-in {
+  from {
+    opacity: 0;
+    transform: translate(calc(var(--out-x) * 1rem), calc(var(--out-y) * 1rem));
+  }
+}
+
+@keyframes settle {
+  from {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes lift {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes spread {
+  from {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Past its edges at the end, so the glow around the name isn't cut and then let go. */
+@keyframes unroll {
+  from {
+    clip-path: inset(-20px calc(100% + 20px) -20px -20px);
+  }
+
+  to {
+    clip-path: inset(-20px);
   }
 }
 

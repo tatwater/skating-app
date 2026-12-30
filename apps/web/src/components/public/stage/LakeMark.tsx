@@ -1,72 +1,83 @@
+import type { CSSProperties } from 'react';
+
 import { STAGE } from '../publicWords';
 import s from './stage.module.css';
 
 /**
- * **The lake's label**: a scope lying on the ice at Mascoma's center of mass, and a line from its dot
- * to the name.
+ * **The lake's label**: a dot on the ice at Mascoma's center of mass with rings spreading from it, and
+ * a line from the dot to the name.
  *
- * The scope is drawn on the ground plane, then put through the picture's own camera, so its ticks run
- * with the map grid on the water and its arrow is at true north. The name faces us. Every number is
- * the board's (`marker` in `boards.cjs`); the two layouts draw it at two sizes, and CSS shows one.
+ * **Where it goes is measured in the picture's own units, and how large it is isn't.** The name's top
+ * left corner is pinned to a place on the land (`name`) with no lake to its right or below, however
+ * far you go, so it's clear of the water in every window, whatever size its words are. The story
+ * *Label clears the lake* holds that against the picture itself. The line passes under the islands.
+ *
+ * The two layouts show two pictures, so each has its own places; CSS shows one.
  */
 
 /** How far the picture's camera is tipped: a circle on the ice is this much as tall as it is wide. */
 const PITCH = 0.71;
-/** Which way true north runs in the picture, in radians off straight up. */
-const NORTH = 1.29;
 
-const SIZES = {
-  wide: { center: 48, run: 88, radius: 23, dot: 5.5, line: 1.5 },
-  tall: { center: 32, run: 42, radius: 15, dot: 4, line: 1.2 },
+/** In board pixels of each layout's picture: 2200 × 900 wide, 490 × 1000 tall. */
+export const LAKE_PLACES = {
+  wide: { dot: { x: 1038.8, y: 483.1 }, name: { x: 1094, y: 568 } },
+  tall: { dot: { x: 296, y: 607.1 }, name: { x: 328, y: 656 } },
 } as const;
 
-/** The scope's drawing at one size: its box, the four ticks and the arrow on the north one. */
-export function scope(layout: keyof typeof SIZES) {
-  const { center: c, run, radius: r, ...rest } = SIZES[layout];
-  const [sin, cos] = [Math.sin(NORTH), Math.cos(NORTH)];
-  /** Where a point `east` and `north` of the mark, on the ice, lands on the screen. */
-  const at = (east: number, north: number) =>
-    `${(c + east * cos + north * sin).toFixed(2)} ${(c + PITCH * (east * sin - north * cos)).toFixed(2)}`;
-  const ticks = [
-    [1, 0],
-    [-1, 0],
-    [0, -1],
-    [0, 1],
-  ] as const;
-  return {
-    ...rest,
-    center: c,
-    radius: r,
-    end: c + run,
-    box: c + run + 2,
-    ticks: ticks
-      .map(([e, n]) => `M${at(e * r * 0.72, n * r * 0.72)}L${at(e * r * 1.36, n * r * 1.36)}`)
-      .join(''),
-    arrow: `M${at(0, r * 1.95)}L${at(r * 0.3, r * 1.3)}L${at(0, r * 1.44)}L${at(-r * 0.3, r * 1.3)}Z`,
-  };
-}
+/** Half as wide as the drawing, the outermost ring and its line inside it. */
+const HALF = 24;
+const DOT = 2.75;
+/**
+ * From the dot out: each ring's radius, and how much of the light is left in it. Even the last is
+ * brighter than the depth lines it crosses, or it reads as one of them.
+ */
+const RINGS = [
+  { radius: 7, light: 1 },
+  { radius: 14, light: 0.88 },
+  { radius: 22, light: 0.74 },
+] as const;
 
-function Mark({ layout, className }: { layout: keyof typeof SIZES; className?: string }) {
-  const { center: c, radius, dot, line, end, box, ticks, arrow } = scope(layout);
+function Mark({ layout, className }: { layout: keyof typeof LAKE_PLACES; className?: string }) {
+  const { dot, name } = LAKE_PLACES[layout];
+  const [dx, dy] = [name.x - dot.x, name.y - dot.y];
+  const places = {
+    '--x': dot.x,
+    '--y': dot.y,
+    '--dx': dx,
+    '--dy': dy,
+    '--run': Math.hypot(dx, dy).toFixed(2),
+    '--turn': `${Math.atan2(dy, dx).toFixed(4)}rad`,
+  } as CSSProperties;
   return (
-    <div className={`${s.lake} ${className ?? ''}`}>
-      <svg aria-hidden="true" className={s.scope} viewBox={`0 0 ${box} ${box}`} fill="none">
-        <ellipse
-          cx={c}
-          cy={c}
-          rx={radius}
-          ry={radius * PITCH}
-          fill="#0B1C28"
-          fillOpacity={0.22}
-          stroke="#F2F8FA"
-          strokeWidth={line}
-        />
-        <path d={ticks} stroke="#F2F8FA" strokeWidth={line} />
-        <path d={arrow} fill="#FFFFFF" />
-        <ellipse cx={c} cy={c} rx={dot} ry={dot * PITCH} fill="#FFFFFF" />
-        <path d={`M${c} ${c}L${end} ${end}`} stroke="#F2F8FA" strokeWidth={1.2} />
+    <div
+      data-slot="lake-mark"
+      data-layout={layout}
+      className={`${s.lake} ${className ?? ''}`}
+      style={places}
+    >
+      <div className={s.pointer}>
+        <div className={s.line} />
+      </div>
+      <svg
+        aria-hidden="true"
+        className={s.ripple}
+        viewBox={`${-HALF} ${-HALF} ${2 * HALF} ${2 * HALF}`}
+        fill="none"
+      >
+        {RINGS.map(({ radius, light }) => (
+          <g key={radius} opacity={light}>
+            <ellipse
+              rx={radius}
+              ry={radius * PITCH}
+              stroke="#FFFFFF"
+              strokeWidth={1.25}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        ))}
+        <ellipse rx={DOT} ry={DOT * PITCH} fill="#FFFFFF" />
       </svg>
-      <div className={s.lakeName}>
+      <div data-slot="lake-name" className={s.lakeName}>
         <span className={s.badge}>{STAGE.lake}</span>
         <span className={s.town}>{STAGE.town}</span>
       </div>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CREDITS, FOOTER, HOME, STAGE } from '../publicWords';
 import { SETTLE_MS, stillOf } from './cameraMove';
-import { scope } from './LakeMark';
+import { forgetEntrance, WAIT_MS } from './entrance';
 import { SignedOutStage } from './SignedOutStage';
 import { scrollStep } from './stageKeys';
 
@@ -556,25 +556,112 @@ describe('without a router', () => {
   });
 });
 
-describe('the lake’s mark', () => {
-  it('lies on the ice at both sizes: four ticks, one arrow, inside its box', () => {
-    for (const layout of ['wide', 'tall'] as const) {
-      const mark = scope(layout);
-      expect(mark.ticks.match(/M/g)).toHaveLength(4);
-      const points = [...mark.arrow.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [
-        Number(m[1]),
-        Number(m[2]),
-      ]);
-      expect(points).toHaveLength(4);
-      for (const [x = -1, y = -1] of points) {
-        expect(x).toBeGreaterThan(0);
-        expect(x).toBeLessThan(mark.box);
-        expect(y).toBeGreaterThan(0);
-        expect(y).toBeLessThan(mark.box);
-      }
-      // True north runs to the right of the picture, a little up.
-      expect(points[0]?.[0]).toBeGreaterThan(mark.center);
-      expect(points[0]?.[1]).toBeLessThan(mark.center);
-    }
+describe('the entrance', () => {
+  const picture = (complete: boolean) =>
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(complete);
+  const land = () => stage().querySelector('picture img') as HTMLImageElement;
+
+  /** The browser's animations, which jsdom has none of: one of the words', one that waits. */
+  function animations() {
+    const ends: (() => void)[] = [];
+    const animation = (delay: number, currentTime: number) => ({
+      currentTime,
+      effect: { getTiming: () => ({ delay }) },
+      finished: new Promise<void>((done) => ends.push(done)),
+    });
+    const words = animation(260, 40);
+    const label = animation(WAIT_MS + 500, 40);
+    HTMLElement.prototype.getAnimations = () => [words, label] as unknown as Animation[];
+    return { words, label, end: () => act(async () => ends[1]?.()) };
+  }
+
+  beforeEach(forgetEntrance);
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+  });
+
+  it('waits for the picture, skips the rest of the wait when it’s here, and is gone when it’s done', async () => {
+    const { words, label, end } = animations();
+    picture(false);
+    render(at('/'));
+    expect(stage()).toHaveAttribute('data-entrance');
+    expect(label.currentTime).toBe(40);
+    fireEvent.load(land());
+    expect(label.currentTime).toBe(WAIT_MS);
+    // The words waited for nothing, and aren't hurried.
+    expect(words.currentTime).toBe(40);
+    expect(stage()).toHaveAttribute('data-entrance');
+    await end();
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('never sends one that started without the picture back to its beginning', () => {
+    const { label } = animations();
+    picture(false);
+    render(at('/'));
+    label.currentTime = WAIT_MS + 900;
+    fireEvent.load(land());
+    expect(label.currentTime).toBe(WAIT_MS + 900);
+  });
+
+  it('goes at once when the picture got here before the code did', () => {
+    const { label } = animations();
+    picture(true);
+    render(at('/sign-in'));
+    expect(label.currentTime).toBe(WAIT_MS);
+  });
+
+  it('doesn’t keep the lake’s name back for a picture that never comes', () => {
+    const { label } = animations();
+    picture(false);
+    render(at('/'));
+    fireEvent.error(land());
+    expect(label.currentTime).toBe(WAIT_MS);
+  });
+
+  it('is over when the wait has run out, though the picture neither came nor failed', async () => {
+    const { end } = animations();
+    picture(false);
+    render(at('/'));
+    expect(stage()).toHaveAttribute('data-entrance');
+    await end();
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('is over at once where nothing moves', async () => {
+    picture(true);
+    render(at('/'));
+    await waitFor(() => expect(stage()).not.toHaveAttribute('data-entrance'));
+  });
+
+  it('happens once: not for a stage that stands again later in the same load', async () => {
+    picture(true);
+    render(at('/')).unmount();
+    render(at('/'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('is never a reading page’s, nor played on the way home from one', () => {
+    picture(true);
+    const { rerender } = render(at('/support'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+    rerender(at('/'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('isn’t taken along to a reading page by someone who left before the picture came', () => {
+    animations();
+    picture(false);
+    const { rerender } = render(at('/'));
+    rerender(at('/privacy'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('finishes as the camera moves when it was already under way', () => {
+    animations();
+    picture(true);
+    const { rerender } = render(at('/'));
+    rerender(at('/privacy'));
+    expect(stage()).toHaveAttribute('data-entrance');
   });
 });
