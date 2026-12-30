@@ -52,6 +52,16 @@ export async function alertsOfReport(
   return standing.sort((a, b) => a._creationTime - b._creationTime);
 }
 
+/**
+ * The author's one line, as Edit opens on it. It goes with every condition, but one a moderator pinned
+ * keeps the words it was pinned with, so the line is read off the others while there are any.
+ */
+export function accessNoteOf(alerts: readonly Doc<'accessAlerts'>[]): string | undefined {
+  const conditions = alerts.filter((alert) => isAccessCondition(alert.reason));
+  const theirs = conditions.filter((alert) => alert.status !== 'official');
+  return (theirs.length > 0 ? theirs : conditions).find((alert) => alert.note)?.note;
+}
+
 const seenOn = (report: Pick<Doc<'reports'>, 'skateEndTime'>, now: number) =>
   Math.min(report.skateEndTime, now);
 
@@ -128,7 +138,7 @@ const targetOf = (alert: Pick<Doc<'accessAlerts'>, 'putInId' | 'parkingAreaId' |
  * is all of it as the author left it, or absent from a sheet that didn't ask, and then only the day moves.
  *
  * What is no longer said is taken off, what is newly said goes up dated by the report, and a line that was
- * changed is changed. Two lines are never rewritten: one a moderator pinned, since those are the words they
+ * changed is changed. One left as Edit opened on it changes nobody's words. Two lines are never rewritten: one a moderator pinned, since those are the words they
  * stood behind, and one someone has flagged, which is taken back whole and filed again, so what was flagged
  * is still there to be read. Nobody is told of any of it.
  */
@@ -152,6 +162,7 @@ export async function followReportAccess(
   const tooLong = tooLongMessage('The line for the next skater', note, ACCESS_ALERT_NOTE_MAX_CHARS);
   if (tooLong !== null) throw new ConvexError(tooLong);
 
+  const sameNote = note === accessNoteOf(standing);
   const wanted = new Map(
     access.conditions.flatMap((reason) => {
       const target = accessConditionTarget(reason, report);
@@ -163,7 +174,7 @@ export async function followReportAccess(
     // A blocker is never the sheet's to file, so it's never the sheet's to take off.
     if (!isAccessCondition(alert.reason)) await followDay(ctx, alert, at, now);
     else if (!wanted.has(key)) await takeOff(ctx, alert, now);
-    else if (alert.note === note || alert.status === 'official') {
+    else if (sameNote || alert.note === note || alert.status === 'official') {
       wanted.delete(key);
       await followDay(ctx, alert, at, now);
     } else if (await hasOpenFlag(ctx, 'accessAlert', alert._id)) await takeOff(ctx, alert, now);

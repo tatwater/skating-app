@@ -1453,14 +1453,16 @@ Nothing has to run after it ships.
   name and state, and a town typed for another lake of the same name doesn't hide it.
 - The report's own reads took its first 32 alerts and then dropped those taken back, so a report edited often would
   have lost what still stood. The index skips them now.
+- A report corrected to a day after someone confirmed what it found ran on their older word, and could have come down
+  weeks early. The clock runs from whichever is later.
 - What was found at a launch the author keeps off the report is still public under the lake's *Getting there*, with no
   name on it, as it was before.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
 now shows, in its own words.
 
-**Not tried:** any of it in a signed-in app or on a device. The new pieces were looked at in Storybook. On a real
-phone, look at the row of end times in the evening, and at the lake offered at the lake.
+**Not tried:** any of it in a signed-in app or on a device. The note about a moved track and the accident, in the sheet
+and on a report, were looked at in Storybook; the rest has only its tests. On a real phone, look at the row of end times in the evening, and at the lake offered at the lake.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

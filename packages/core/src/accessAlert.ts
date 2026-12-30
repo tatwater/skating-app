@@ -267,6 +267,8 @@ export function accessAlertIsLive(alert: AccessAlertRecord, nowMs: number): bool
  * 3. **Otherwise the newest confirmation resets the clock.** A confirmation is evidence gathered
  *    *now*, so the TTL runs from the observation rather than from the original assertion — which is
  *    what lets a genuinely long closure stay up through a winter without anybody re-authoring it.
+ *    One older than the assertion itself resets nothing: a report corrected to a later day saw it
+ *    after them (D538).
  */
 export function deriveAccessAlertLifecycle(
   alert: AccessAlertRecord,
@@ -321,7 +323,7 @@ export function deriveAccessAlertLifecycle(
     };
   }
 
-  const base = lastConfirmedAt ?? alert.createdAt;
+  const base = Math.max(lastConfirmedAt ?? alert.createdAt, alert.createdAt);
   return {
     status: alert.status === 'expired' && lastConfirmedAt === undefined ? 'expired' : 'active',
     expiresAt: accessAlertExpiryFor(base, seasonEndMs),

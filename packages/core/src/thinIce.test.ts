@@ -26,6 +26,7 @@ import {
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_POINTS,
   THIN_ICE_QUESTIONS,
+  type ThinIce,
   thicknessReadingLine,
   thicknessTestedLine,
   thinAudienceReason,
@@ -631,12 +632,40 @@ describe('a figure somebody else gave them (D539)', () => {
     ...over,
   });
 
-  it('warns of thin ice as any other does: whose it was makes it no thicker', () => {
-    expect(thinIceOf({ readings: [told({ valueCm: inchesToCm(1.5) })] })).toEqual(
-      thinIceOf({ readings: [inches(1.5)] }),
+  const thinOf = (...readings: ThicknessReadingInput[]) => thinIceOf({ readings }) as ThinIce;
+
+  it('warns of thin ice as any other does, and says whose it was', () => {
+    const thin = thinOf(told({ valueCm: inchesToCm(1.5) }));
+    expect(thin).toEqual({ ...thinOf(inches(1.5)), found: '1.5″ (told by someone else)' });
+    expect(thinIceLead(thin)).toBe('Thin ice reported: 1.5″ (told by someone else).');
+    expect(thinIceMark(thin)).toBe('Thin ice: 1.5″, secondhand');
+    const gaveWay = thinOf(told({ supportable: false }));
+    expect(gaveWay.found).toBe('a spot that didn’t hold (told by someone else)');
+    expect(thinIceMark(gaveWay)).toBe('Thin ice: didn’t hold, secondhand');
+  });
+
+  it('gives way to the author’s own, of two that say the same', () => {
+    const theirs = told({ valueCm: inchesToCm(1.5) });
+    for (const readings of [
+      [theirs, inches(1.5)],
+      [inches(1.5), theirs],
+    ])
+      expect(thinOf(...readings).found).toBe('1.5″');
+    const mine: ThicknessReadingInput = { method: 'estimated', supportable: false };
+    for (const readings of [
+      [told({ supportable: false }), mine],
+      [mine, told({ supportable: false })],
+    ])
+      expect(thinOf(...readings).found).toBe('a spot that didn’t hold');
+  });
+
+  it('is what they were told, not what they found, where it sets who the report is for', () => {
+    const theirs = told({ valueCm: inchesToCm(1) });
+    expect(thinAudienceReason({ readings: [theirs] }, undefined)).toMatch(
+      /^The thinnest you were told of was under 2″, so/,
     );
-    expect(thinIceOf({ readings: [told({ supportable: false })] })?.found).toBe(
-      'a spot that didn’t hold',
+    expect(thinAudienceReason({ readings: [theirs, inches(1.5)] }, undefined)).toMatch(
+      /^The thinnest you found was under 2″, so/,
     );
   });
 

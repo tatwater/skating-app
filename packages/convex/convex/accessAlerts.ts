@@ -86,7 +86,7 @@ import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { alertsOfReport } from './lib/reportAccess';
+import { accessNoteOf, alertsOfReport } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -1063,7 +1063,7 @@ export const forReportEdit = query({
     const viewer = await getCurrentProfile(ctx);
     if (report === null || viewer?._id !== report.authorId) return null;
     const alerts = await alertsOfReport(ctx, reportId);
-    const note = alerts.find((alert) => alert.note !== undefined)?.note;
+    const note = accessNoteOf(alerts);
     return {
       conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessCondition))],
       ...(note !== undefined ? { note } : {}),

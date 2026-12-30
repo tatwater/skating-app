@@ -1556,6 +1556,23 @@ describe('what a report found at its lot (D197)', () => {
       });
     });
 
+    test('moved past what somebody said of it, it runs from the later day, and keeps their word', async () => {
+      const { t, reader, putInId, file, edit } = await editable();
+      const id = await file('plank_needed', putInId);
+      await edit({ skateEndTime: NOW - 20 * DAY_MS });
+      await reader.as.mutation(api.accessAlerts.vote, {
+        accessAlertId: id,
+        verdict: 'still_blocked',
+        observedAt: NOW - 15 * DAY_MS,
+      });
+      await edit({ skateEndTime: NOW - DAY_MS });
+      expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
+        status: 'active',
+        confirmCount: 1,
+        expiresAt: NOW - DAY_MS + ACCESS_ALERT_TTL_MS,
+      });
+    });
+
     test('one a mistaken day had run out comes back with the right one, and the other way about', async () => {
       const { t, putInId, file, edit } = await editable();
       const id = await file('plank_needed', putInId);
@@ -1675,6 +1692,16 @@ describe('what a report found at its lot (D197)', () => {
         status: 'official',
         note: 'Park by the hall',
         createdAt: NOW - DAY_MS,
+      });
+      expect((await t.run((ctx) => ctx.db.get(icy)))?.note).toBe('Something else');
+      // Edit opens on the words they can change, and saving them back changes nobody's.
+      expect(await seeded()).toEqual({
+        conditions: ['plank_needed', 'icy_lot'],
+        note: 'Something else',
+      });
+      await edit({
+        access: { conditions: ['icy_lot', 'walk_in'], note: 'Something else' },
+        skateEndTime: NOW - DAY_MS,
       });
       expect((await t.run((ctx) => ctx.db.get(icy)))?.note).toBe('Something else');
 

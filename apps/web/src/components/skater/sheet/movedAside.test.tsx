@@ -32,6 +32,9 @@ const NOW = Date.UTC(2027, 0, 16, 18);
 const ZONE = 'America/New_York';
 const mascoma = { waterBodyId: 'mascoma', name: 'Mascoma Lake' };
 const crystal = { waterBodyId: 'crystal', name: 'Crystal Lake' };
+/** The day an instant is on where these tests run, which is whose day the photos are said to be from. */
+const day = (ms: number) =>
+  new Date(ms).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 let n = 0;
 const mint = () => `id-${n++}`;
 
@@ -121,7 +124,7 @@ describe('photos from another day', () => {
     add(photo('a', NOW - DAY - HOUR), photo('b', NOW - DAY - 2 * HOUR));
     expect(sheet().reports).toHaveLength(2);
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Those photos are from Friday, January 15, so they have their own report.',
+      `Those photos are from ${day(NOW - DAY - HOUR)}, so they have their own report.`,
     );
     // Friday's tab comes first, so the author's is the second.
     press('Put them on report 2');
@@ -153,7 +156,7 @@ describe('photos from another day', () => {
     add(photo('today', NOW - 2 * HOUR), photo('a', NOW - DAY));
     expect(photosOn(home)).toEqual(['today']);
     expect(screen.getByRole('status')).toHaveTextContent(
-      '1 of those photos is from Friday, January 15, so it has its own report.',
+      `1 of those photos is from ${day(NOW - DAY)}, so it has its own report.`,
     );
     press('Go to report 1');
     const started = sheet().reports.find((r) => r.id !== home)?.id;

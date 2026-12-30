@@ -15382,6 +15382,8 @@ the plank and the icy lot stayed on the old day, where *Edit* could show them an
   posted report says whose it is. One press goes back to the looked-up weather.
 - **What was found at the launch or the lot moves with the day**, its clock worked out again. What other skaters have
   said of it since holds. *Edit* opens on what was picked, to add to or take off.
+- **The line is changed only where they changed it.** A pinned one keeps the words it was pinned with, so the lines can
+  differ, and saving Edit as it opened writes none over another.
 - **Taking one off takes it back**, where its author could have from the lake's page. One a moderator pinned, or that
   is over, only leaves the report. Its line, changed after someone flagged it, is filed again and not rewritten.
 - **An edit that couldn't read what was filed leaves it alone**, and says so. One from the phone, which doesn't show
@@ -15403,7 +15405,8 @@ people would have called it measured.
 - ***Told by someone else* is a third way of knowing** (`told`), beside measured and estimated, and the report says it
   wherever it shows the number.
 - **It is never a measured reading**: no points for one, no part in the ice model's calibration.
-- **A thin one warns, holds the audience and alerts** as any other does (D502).
+- **A thin one warns, holds the audience and alerts** as any other does (D502), and the warning says whose number it
+  is. On a card that is one word: "Thin ice: 1.5″, secondhand". Of two that say the same, the author's own is named.
 - **Only on a number that is typed.** The quick bands stay one press and mean an estimate. Reading a report's own text
   doesn't use it.
 

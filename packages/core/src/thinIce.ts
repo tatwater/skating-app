@@ -22,7 +22,12 @@
  * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
  */
 
-import { formatThicknessCm, formatThicknessReading, type ThicknessReading } from './reportView';
+import {
+  formatThicknessCm,
+  formatThicknessReading,
+  THICKNESS_METHOD_LABELS,
+  type ThicknessReading,
+} from './reportView';
 import { SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
 import { cmToInches } from './units';
 import { describeWhere, type Where, whereCoversBody } from './where';
@@ -62,13 +67,17 @@ export interface ThinIce {
   underTwo: boolean;
   /** Under two, and no reading was thicker ({@link isThicker}): what holds the audience and the alerts. */
   throughout: boolean;
-  /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`. */
+  /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`, and whose
+   *  number it is when it isn't the author's own: `1.5″ (told by someone else)` (D539). */
   found: string;
 }
 
 /** What {@link ThinIce.found} says for a spot that gave way with no figure, and its short form for a mark. */
 const GAVE_WAY = 'a spot that didn’t hold';
 const GAVE_WAY_SHORT = 'didn’t hold';
+/** The same of a figure or a spot somebody else gave them. */
+const TOLD = ` (${THICKNESS_METHOD_LABELS.told})`;
+const TOLD_SHORT = ', secondhand';
 
 /** How the thinnest figure reads: `1.5″`, `under 2″` for a range from zero, `at least 1″`, `1–3″`. */
 function figureWords(reading: ThicknessReading): string {
@@ -90,9 +99,11 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
   const readings = iceThickness?.readings ?? [];
   let thinnest: { reading: ThicknessReading; inches: number } | undefined;
   let pokes: number | undefined;
-  let gaveWay = false;
+  // Of two that say the same, the author's own is the one named.
+  let gaveWay: 'own' | 'told' | undefined;
   for (const reading of readings) {
-    if (reading.supportable === false) gaveWay = true;
+    const told = reading.method === 'told';
+    if (reading.supportable === false && gaveWay !== 'own') gaveWay = told ? 'told' : 'own';
     // A poke test's inches are a guess; its count is what was found, so its guess never leads.
     if (fewPokes(reading)) {
       pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
@@ -100,18 +111,22 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
     }
     const inches = lowestInches(reading);
     if (inches !== undefined && inches <= THIN_ICE_INCHES) {
-      if (thinnest === undefined || inches < thinnest.inches) thinnest = { reading, inches };
+      const closer =
+        thinnest === undefined ||
+        inches < thinnest.inches ||
+        (inches === thinnest.inches && thinnest.reading.method === 'told');
+      if (closer) thinnest = { reading, inches };
     }
   }
-  if (thinnest === undefined && pokes === undefined && !gaveWay) return null;
+  if (thinnest === undefined && pokes === undefined && gaveWay === undefined) return null;
   const found =
     thinnest !== undefined
-      ? figureWords(thinnest.reading)
+      ? `${figureWords(thinnest.reading)}${thinnest.reading.method === 'told' ? TOLD : ''}`
       : pokes !== undefined
         ? pokes === 0
           ? 'through without a poke'
           : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
-        : GAVE_WAY;
+        : `${GAVE_WAY}${gaveWay === 'told' ? TOLD : ''}`;
   // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
   const underTwo =
     pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);
@@ -171,7 +186,9 @@ export function thinAudienceReason(
   );
   const known = under.some((r) => r.valueCm !== undefined || r.maxCm !== undefined);
   const found = known
-    ? 'The thinnest you found was under 2″'
+    ? under.every((r) => r.method === 'told')
+      ? 'The thinnest you were told of was under 2″'
+      : 'The thinnest you found was under 2″'
     : under.length > 0
       ? `${thin.found.charAt(0).toUpperCase()}${thin.found.slice(1)} could still be under 2″`
       : `It went ${thin.found}`;
@@ -346,9 +363,12 @@ export const THIN_ICE_LINE =
 export const THIN_ICE_MORE = 'Why it matters';
 /** The mark on a card or a list row, where there is no room for the line. */
 export const THIN_ICE_MARK = 'Thin ice';
-/** The mark in full, short enough for one line of a narrow card: `Thin ice: 1.5″`, `Thin ice: didn’t hold`. */
+/**
+ * The mark in full, short enough for one line of a narrow card: `Thin ice: 1.5″`, `Thin ice: didn’t
+ * hold`, `Thin ice: 1.5″, secondhand`.
+ */
 export const thinIceMark = (thin: ThinIce): string =>
-  `${THIN_ICE_MARK}: ${thin.found === GAVE_WAY ? GAVE_WAY_SHORT : thin.found}`;
+  `${THIN_ICE_MARK}: ${thin.found.replace(GAVE_WAY, GAVE_WAY_SHORT).replace(TOLD, TOLD_SHORT)}`;
 
 export const THIN_ICE_TITLE = 'Skating on thin ice';
 export const THIN_ICE_POINTS: readonly { heading: string; body: string }[] = [
