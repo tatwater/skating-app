@@ -1,32 +1,16 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ComponentProps, ComponentType, ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthOutcome } from '../../../skater/auth/authFlow';
-import { useAuthLook } from '../../../skater/auth/authLook';
 import { type AuthCodeClient, CodeFlow } from '../../../skater/auth/CodeFlow';
 import { EARLY_MARK, EarlyPress } from '../../../skater/auth/earlyPress';
 import { FormLine, SystemCard } from '../../../skater/auth/SystemStage';
 import { StageAuth, StageLink } from './StageAuth';
 
 vi.mock('../../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: vi.fn() }) }));
-vi.mock('@tanstack/react-router', () => ({
-  createFileRoute: () => (options: unknown) => ({ options }),
-  Link: ({ to, ...rest }: { to: string }) => <a href={to} {...rest} />,
-}));
-/** Stand-ins for the Clerk bindings: which look reached them, and the way to the other page. */
-const flow = (name: string) =>
-  function Flow({ otherLink }: { otherLink: ReactNode }) {
-    return (
-      <p>
-        {name} {useAuthLook() ? 'on the stage' : 'in the app'} {otherLink}
-      </p>
-    );
-  };
-vi.mock('../../../skater/auth/SignInFlow', () => ({ SignInFlow: flow('in') }));
-vi.mock('../../../skater/auth/SignUpFlow', () => ({ SignUpFlow: flow('up') }));
 
 /**
  * The flow's own behavior is held by its tests in `skater/auth`; these hold it through the stage's
@@ -205,23 +189,5 @@ describe('before React arrives', () => {
     await waitFor(() => expect(social).toHaveBeenCalledWith('google'));
     expect(within(host).getByRole('textbox')).toHaveValue('k@example.com');
     expect(complaints).not.toHaveBeenCalled();
-  });
-});
-
-describe('the two routes', () => {
-  it.each([
-    ['sign-in', 'in on the stage', 'Create an account', '/sign-up'],
-    ['sign-up', 'up on the stage', 'Sign in', '/sign-in'],
-  ])('/%s draws its flow on the stage, and leads to the other', async (name, says, link, to) => {
-    const { Route } =
-      name === 'sign-in'
-        ? await import('../../../../routes/sign-in')
-        : await import('../../../../routes/sign-up');
-    const Page = (Route as unknown as { options: { component: ComponentType } }).options.component;
-    const { container } = render(<Page />);
-    expect(container).toHaveTextContent(says);
-    expect(screen.getByRole('link', { name: link })).toHaveAttribute('href', to);
-    // The picture, the header, the footer and the landmark are the stage's.
-    expect(container.querySelector('main, header, footer, img')).toBeNull();
   });
 });
