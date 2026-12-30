@@ -1547,6 +1547,35 @@ both forms use it. Changing one that's up keeps its own draft, so it can't take 
 - Two quick clicks a few pixels off a handle zoomed the map. Right beside one they don't; clear of them all they do.
 - Backing out of the crossing asked to discard "this hazard" just after the ridge had gone up. It asks about the
   crossing, and says the ridge is on the map.
+- The form counted the crossings that would come off by distance alone, and the save also takes off one that would end
+  up on land. Both now ask the same function.
+
+**The biggest save, on a throwaway backend (2026-12-30).** A local, anonymous Convex with the real limits, never dev. The
+lake was made to be the hardest one a save can meet: an outline of 10,755 corners with 27 islands, 14 bays, 300 other
+hazards up, and the full 1,000 patterns of past hazards. The ridge was 4.8 km long and at the 500-point cap, with 25 of
+its author's crossings, the most one save moves.
+
+| | Limit | Save the moved ridge | Take the ridge back |
+| --- | --- | --- | --- |
+| **Documents read** | 32,000 | 1,622 | 2,387 |
+| **Index ranges** | 4,096 | 114 | 243 |
+| **Documents written** | 16,000 | 55 | 158 |
+| **Read** | 16.8 MB | 3.7 MB | 5.1 MB |
+| **Written** | 16.8 MB | 0.3 MB | 0.35 MB |
+| **Time** | 1 s | 0.24 to 0.58 s | 0.08 to 0.19 s |
+
+The times are the backend's own, on a laptop busy with other work. The save's are 27 saves in a row under the real 1 s
+limit, on three shores (a corner every 5, 15 and 30 m) and from 60 m off the shore to 15 m. All 27 went through.
+
+- **It didn't start there.** The save read the lake's bays once for the ridge and again for each crossing, and with 14
+  detailed bays it read past 16.8 MB and failed. It reads them once now, and a test holds that lake.
+- **Near a detailed shore it took up to a second**, and twice went over. Cutting the ridge at the shore was tried against
+  the whole outline when a cut-down piece of it would do, and the overlap was worked out twice. Posting a hazard cuts it
+  the same way, so posting gets the same help; it wasn't timed again after the change.
+- **One past each edge is refused in our words, with nothing changed:** a 26th crossing (the ridge can't be moved, and
+  can still be taken back), another skater's crossing (one, and 200), and a 1,001st pattern (neither).
+- With 26 crossings, taking the ridge back takes 25 with it. The last stays on record, and is off the map with the ridge.
+- No limit of ours was lowered.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
 
