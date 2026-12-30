@@ -348,6 +348,41 @@ describe('a pin something has happened to', () => {
   });
 });
 
+describe('a hazard put on the map from the ice, in a report finished later', () => {
+  test('was seen by the time it went up, however long they skated after', async () => {
+    const { t, lake, author } = await world();
+    const drawn = await drop(author, lake, { drawnInReport: KEY });
+    const spot = await drop(author, lake, { wentThroughAt: NOW }, 5_000);
+    vi.setSystemTime(NOW + 4 * HOUR);
+    const reportId = await post(author, lake, {
+      accident: WENT_IN,
+      idempotencyKey: KEY,
+      skateEndTime: NOW + 4 * HOUR,
+      attachHazardIds: [drawn, spot],
+    });
+    for (const id of [drawn, spot]) expect(await dates(t, id)).toEqual([JUST_NOW, JUST_NOW]);
+    expect((await pinOf(t, spot)).wentThroughAt).toEqual(JUST_NOW);
+    // Earlier than that, it goes along as any other does.
+    await edit(author, reportId, { accident: WENT_IN, skateEndTime: NOW - HOUR });
+    for (const id of [drawn, spot]) expect(await dates(t, id)).toEqual([NOW - HOUR, NOW - HOUR]);
+  });
+});
+
+describe('a hazard drawn in a report before its author lost hazard posting', () => {
+  test('stays on the map, and the report posts without it', async () => {
+    const { t, lake, author } = await world();
+    const drawn = await drop(author, lake, { drawnInReport: KEY });
+    await t.run((ctx) => ctx.db.patch(author.id, { canPostHazards: false }));
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      idempotencyKey: KEY,
+      attachHazardIds: [drawn],
+    });
+    expect((await reportOf(t, reportId)).hazardIdsCreated).toEqual([]);
+    expect((await pinOf(t, drawn)).originReportId).toBeUndefined();
+  });
+});
+
 describe('a day refused for a hazard', () => {
   test('changes nothing else the edit said: not the lot, the words, the pins or the history', async () => {
     const { t, lake, author } = await world();

@@ -31,16 +31,23 @@ export type DatingReport = Pick<
 > & { accident?: Pick<NonNullable<Doc<'reports'>['accident']>, 'at'> };
 
 /** Was this pin made in this report, rather than out on the ice and added to it? */
-const madeIn = (
+export const madeIn = (
   pin: Pick<Doc<'hazards'>, 'drawnInReport'>,
   report: Pick<Doc<'reports'>, '_id' | 'idempotencyKey'>,
 ): boolean =>
   pin.drawnInReport !== undefined &&
   (pin.drawnInReport === report._id || pin.drawnInReport === report.idempotencyKey);
 
-/** When a pin of this report's was seen: for the spot someone went in, when they did. */
+/** When a report says a pin of its own was seen: for the spot someone went in, when they did. */
 const seenOn = (report: DatingReport, marked: boolean): number =>
   (marked ? report.accident?.at : undefined) ?? report.skateEndTime;
+
+/**
+ * That time, held to when the pin went up: one put on the map from the ice was seen by then, however long
+ * they skated after, and never looks more lately seen than it was.
+ */
+const seenBy = (pin: Doc<'hazards'>, report: DatingReport, marked: boolean, now: number): number =>
+  Math.min(seenOn(report, marked), Math.floor(pin._creationTime), now);
 
 /**
  * After a report is written, or edited from `was`: every pin it made says when it says. The mark that
@@ -68,7 +75,7 @@ export async function followReport(
     const wasMarked = pin.wentThroughAt !== undefined && told;
     if (!wasMarked && !madeIn(pin, report)) continue;
     const marked = wasMarked && report.accident !== undefined;
-    const at = Math.min(seenOn(report, marked), now);
+    const at = seenBy(pin, report, marked, now);
     const patch: Partial<Doc<'hazards'>> = {};
     if (wasMarked) {
       // Still the report's once its mark has gone, so it goes on following.

@@ -244,7 +244,8 @@ Fading starts from when a hazard was **seen** (`firstReportedAt`), never from wh
   as that when it arrives, however old that is. A crossing that waited past its 72 hours arrives
   expired.
 - **Made in a report** (drawn in the sheet, or from its open water or thin ice answers): when the
-  report says they got off the ice.
+  report says they got off the ice, or when it went on the map if that was earlier: one put up from the ice was
+  seen by then.
 - **Where someone went through**: when it happened, if the report says, else when they got off.
 
 The last two **follow the report** (`packages/convex/convex/lib/reportPins.ts`): a hazard drawn in

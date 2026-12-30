@@ -404,7 +404,8 @@ async function sentSightingPins(
  *   here too.
  * - **Past the Report's room**: the pins go last, so a hazard the author added later never fails
  *   as "too many" for pins nobody sees in the sheet. What fits goes; the rest stays up unattached.
- * - **Every one, when the author may no longer post hazards** (restricted after the pins went): the
+ * - **Every one, and every hazard drawn in the Report, when the author may no longer post hazards**
+ *   (restricted after they went up; the sheet has nothing to untick for either): the
  *   Report posts without them rather than failing for good. The pins already up are untouched; a
  *   moderator's restriction is not this write's to act on.
  */
@@ -430,6 +431,7 @@ async function sentPinsToAttach(
   const prefix = `${reportKey}:pin:`;
   const kept: Id<'hazards'>[] = [];
   const pins: Id<'hazards'>[] = [];
+  const drawnHere = new Set<string>();
   for (const id of args.attach) {
     if (current.has(id)) {
       pins.push(id);
@@ -440,9 +442,10 @@ async function sentPinsToAttach(
       hazard?.createdByUserId === args.authorId &&
       hazard.idempotencyKey?.startsWith(prefix) === true;
     if (!ownPin) kept.push(id);
+    if (hazard?.drawnInReport === reportKey) drawnHere.add(id);
     // An own pin under a key no sighting has now is gone with its sighting: left off.
   }
-  if (!args.mayPostHazards) return kept;
+  if (!args.mayPostHazards) return kept.filter((id) => !drawnHere.has(id));
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
