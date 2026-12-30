@@ -179,6 +179,26 @@ export function realFinger(): RealFinger {
   return press;
 }
 
+/** Two presses in one place, `apart` ms from the first lifting to the second landing. */
+export type RealPair = (
+  at: { x: number; y: number },
+  how: { by: 'mouse' | 'finger'; apart: number; hold?: number },
+) => Promise<void>;
+
+declare global {
+  var __kitRealPair: RealPair | undefined;
+}
+
+/** A real double press, for a story that tests how quick two may be. By a finger, after `phoneScreen()`. */
+export function realPair(): RealPair {
+  const pair = globalThis.__kitRealPair;
+  /* v8 ignore next 3 */
+  if (pair === undefined) {
+    throw new Error('This story presses twice; it runs under the story tests only.');
+  }
+  return pair;
+}
+
 /** A finger's way from one point to another, in even steps. */
 export function fingerPath(
   from: { x: number; y: number },
