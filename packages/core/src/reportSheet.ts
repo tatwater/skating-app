@@ -59,7 +59,7 @@ import {
   toLocatedChip,
 } from './reportFields';
 import { humanizeEnum } from './reportView';
-import type { ThicknessBoxes, ThicknessMode } from './thicknessEntry';
+import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
   audienceChoices,
   audienceFor,
@@ -80,7 +80,6 @@ import type {
   SnowImpediment,
   Suitability,
   SurfaceTag,
-  ThicknessMethod,
   ThicknessScope,
 } from './types';
 import { cmToInches, inchesToCm } from './units';
@@ -215,14 +214,12 @@ export function confirmableVerdict(
 }
 
 /**
- * A thickness reading's boxes as they stand while one of them holds text nobody could read, or a range
- * that runs backward. The text isn't a figure, so no chip has it; this keeps it through a draft, for its
- * author to put right. It never leaves the sheet: `toReportInput` doesn't read it.
+ * A thickness reading's boxes as they stand while they hold something the reading doesn't: text nobody
+ * could read or a range that runs backward, which *Post* waits on, or a number out of sight behind
+ * another way of entering it (`thicknessWaiting`). No chip has it, so this keeps it through a draft. It
+ * never leaves the sheet: `toReportInput` doesn't read it.
  */
-export interface TypedThickness extends ThicknessBoxes {
-  mode: ThicknessMode;
-  method: ThicknessMethod;
-  pokes: string;
+export interface TypedThickness extends TypedBoxes {
   /** Its place, while the reading has no chip to hold one. */
   where?: Where;
 }
@@ -276,7 +273,7 @@ export interface ReportSheetState {
    * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
    */
   endDayMs?: number;
-  /** By the reading's key: only the ones with something unread (`TypedThickness`). *Post* waits on them. */
+  /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
   typedThickness?: Record<string, TypedThickness>;
 }
 
@@ -411,7 +408,7 @@ export type SheetAction =
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
   /** The day of an end time not given yet (`endDayMs`); without `ms`, no day either. */
   | { type: 'pickEndDay'; ms?: number }
-  /** A reading's boxes hold something unread; without `typed`, they no longer do. */
+  /** A reading's boxes hold something it doesn't say; without `typed`, they no longer do. */
   | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
@@ -688,9 +685,12 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
   }
 }
 
-/** Does a thickness box on this sheet hold something that isn't on the report? *Post* waits on it. */
+/**
+ * Does a thickness box on this sheet hold something that can't be read? *Post* waits on it, and not on
+ * one that only waits out of sight (`thicknessWaiting`).
+ */
 export function hasUnreadThickness(state: ReportSheetState): boolean {
-  return Object.keys(state.typedThickness ?? {}).length > 0;
+  return Object.values(state.typedThickness ?? {}).some((t) => thicknessBoxesUnread(t.mode, t));
 }
 
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────

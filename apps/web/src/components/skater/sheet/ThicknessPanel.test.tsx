@@ -1,5 +1,6 @@
 import {
   emptySheet,
+  hasUnreadThickness,
   inchesToCm,
   ONE_NUMBER_EACH,
   RANGE_BACKWARD,
@@ -17,7 +18,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import { ADD_SPOT, readingLabel, SPOT_PLACE_HINT, ThicknessPanel } from './ThicknessPanel';
+import {
+  ADD_SPOT,
+  readingLabel,
+  SPOT_MODE,
+  SPOT_PLACE_HINT,
+  ThicknessPanel,
+} from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { whereClickOnWater } from './WhereCards';
 
@@ -118,6 +125,8 @@ function renderPanel({
       return renderPanel({ kept: JSON.parse(JSON.stringify(latest?.sheet)) as ReportSheetState });
     },
     typed: () => latest?.sheet.typedThickness,
+    sheet: () => latest?.sheet as ReportSheetState,
+    unmount,
     scope: () => latest?.sheet.scalars.thicknessScope,
     mode,
     whereMode,
@@ -639,6 +648,55 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     expect(screen.getByLabelText('Thickness in inches')).toHaveValue('');
   });
 
+  const method = (name: 'measured' | 'estimated') =>
+    screen
+      .getByRole('button', { name: THICKNESS_METHOD_LABELS[name] })
+      .getAttribute('aria-pressed');
+
+  it('keeps a measured number measured through Pokes and back, folded or kept in between', () => {
+    for (const leave of [false, true]) {
+      const p = renderPanel();
+      click('+ A measurement');
+      type('Thickness in inches', '4');
+      click('Pokes');
+      expect(p.readings()).toEqual([{ method: 'poke', valueCm: inchesToCm(4) }]);
+      const now = leave ? p.reopen() : p;
+      click('A number');
+      expect(method('measured')).toBe('true');
+      expect(now.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
+      expect(now.typed()).toBeUndefined();
+      now.unmount();
+    }
+  });
+
+  it('keeps an estimate an estimate, and never calls a guess beside the pokes measured', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click(THICKNESS_METHOD_LABELS.estimated);
+    click('Pokes');
+    click('A range');
+    expect(method('estimated')).toBe('true');
+    click(THICKNESS_METHOD_LABELS.measured);
+    click('Pokes');
+    type('Your guess, in inches', '5');
+    click('A number');
+    expect(method('estimated')).toBe('true');
+    expect(p.readings()).toEqual([{ method: 'estimated', valueCm: inchesToCm(5) }]);
+  });
+
+  it('opens a stored poke test’s guess as an estimate, and one with no guess ready to measure', () => {
+    const { unmount } = renderPanel({
+      start: [{ method: 'poke', pokeCount: 4, valueCm: inchesToCm(3) }],
+    });
+    click('A number');
+    expect(method('estimated')).toBe('true');
+    unmount();
+    renderPanel({ start: [{ method: 'poke', pokeCount: 4 }] });
+    click('A number');
+    expect(method('measured')).toBe('true');
+  });
+
   it('asks for one number in each of a range’s boxes', () => {
     const p = renderPanel();
     click('+ A measurement');
@@ -786,6 +844,73 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
     expect(p.readings()).toEqual([{ method: 'estimated', supportable: true }]);
     p.reopen();
     expect(screen.getByLabelText('Your guess, in inches')).toHaveValue('3 or so');
+  });
+
+  const WAITS = /^The 4″ you typed isn’t on your report now/;
+
+  it('has a number behind an empty range back, off the report and out of Post’s way', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    const again = p.reopen();
+    expect(screen.getByRole('button', { name: "Didn't check" })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('');
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    expect(again.readings()).toEqual([]);
+    expect(hasUnreadThickness(again.sheet())).toBe(false);
+    click('A number');
+    expect(box()).toHaveValue('4');
+    expect(again.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
+    expect(again.typed()).toBeUndefined();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('lets go of the waiting number once the range is typed', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    type('At least, in inches', '3');
+    expect(p.typed()).toBeUndefined();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('has the number behind No number and the count behind a figure back too', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click(SPOT_MODE);
+    click('Held me');
+    const again = p.reopen();
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    expect(again.readings()).toEqual([{ method: 'estimated', supportable: true }]);
+    click('Pokes');
+    type('Pokes to go through', '6');
+    click('A number');
+    const third = again.reopen();
+    expect(third.readings()).toEqual([
+      { method: 'measured', valueCm: inchesToCm(4), supportable: true },
+    ]);
+    click('Pokes');
+    expect(screen.getByLabelText('Pokes to go through')).toHaveValue('6');
+  });
+
+  it('takes the waiting number along when the other button reopens the editor', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    click(ADD_SPOT);
+    expect(p.readings()).toEqual([]);
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    click('+ A measurement');
+    expect(box()).toHaveValue('4');
+    expect(p.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
   });
 
   it('lets go of the text with its reading, and on Didn’t check', () => {

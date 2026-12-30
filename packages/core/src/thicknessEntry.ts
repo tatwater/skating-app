@@ -1,5 +1,6 @@
 import type { ThicknessReadingInput } from './report';
 import { formatThicknessCm } from './reportView';
+import type { ThicknessMethod } from './types';
 import { cmToInches, inchesToCm, roundTo } from './units';
 
 /**
@@ -220,6 +221,40 @@ export function carryThicknessBoxes(
 
 /** How a reading is being entered: one box, two, a poke count with a guess, or no figure at all. */
 export type ThicknessMode = 'single' | 'range' | 'poke' | 'spot';
+
+/** A reading's boxes, in full: which are shown, and what each holds. */
+export interface TypedBoxes extends ThicknessBoxes {
+  mode: ThicknessMode;
+  /** What the number is; while *Pokes* is open, what it was before. */
+  method: ThicknessMethod;
+  pokes: string;
+}
+
+const filled = (box: string) => box.trim() !== '';
+
+/**
+ * Do the boxes hold something the reading they make doesn't, with nothing wrong in it: a number behind
+ * *A range* left empty or *No number*, a count behind a figure, that the number under *Pokes* was
+ * measured? Kept with a draft, or going back would find it gone.
+ */
+export function thicknessWaiting({ mode, method, value, min, max, pokes }: TypedBoxes): boolean {
+  if (mode === 'poke') return method === 'measured' && filled(value);
+  if (filled(pokes)) return true;
+  if (mode === 'spot') return [value, min, max].some(filled);
+  return mode === 'range' && filled(value) && !filled(min) && !filled(max);
+}
+
+/** Said while a thickness they typed is out of sight and off the report; `null` when none is. */
+export function thicknessWaitingWords(boxes: TypedBoxes): string | null {
+  if (boxes.mode !== 'spot' && boxes.mode !== 'range') return null;
+  const entry = thicknessWaiting({ ...boxes, pokes: '' }) && readThicknessEntry(boxes.value);
+  if (!entry || (entry.kind !== 'read' && entry.kind !== 'range')) return null;
+  const figure =
+    entry.kind === 'read'
+      ? { valueCm: entry.cm }
+      : { minCm: entry.min.cm, ...(entry.max ? { maxCm: entry.max.cm } : {}) };
+  return `The ${formatThicknessCm({ method: 'measured', ...figure }, 2)} you typed isn’t on your report now. It’s still here if you go back.`;
+}
 
 /** What the two boxes say, between them, when the range in them runs backward. */
 export const RANGE_BACKWARD =

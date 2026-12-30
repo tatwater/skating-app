@@ -20,6 +20,7 @@ import {
   audienceOptions,
   audienceReason,
   bandActions,
+  draftGuess,
   draftInMode,
   draftUnread,
   forgetUnread,
@@ -304,6 +305,19 @@ describe('a reading being typed', () => {
     expect(readingFromDraft(draftInMode(opened, 'single'))).toEqual(readingFromDraft(number));
     // A spot has no box to take anything from.
     expect(draftInMode(draftInMode(range, 'spot'), 'range')).toMatchObject({ min: '3', max: '4' });
+  });
+
+  it('keeps a measured number measured through Pokes and back, and a guess a guess', () => {
+    const typed = { ...empty, value: '4' };
+    const poked = draftInMode(typed, 'poke');
+    expect(readingFromDraft(poked)).toEqual({ method: 'poke', valueCm: cm(4) });
+    expect(readingFromDraft(draftInMode(poked, 'single')).method).toBe('measured');
+    const guessed = { ...poked, ...draftGuess('5') };
+    expect(readingFromDraft(guessed).method).toBe('poke');
+    expect(readingFromDraft(draftInMode(guessed, 'single'))).toEqual({
+      method: 'estimated',
+      valueCm: cm(5),
+    });
   });
 
   it('keeps text it can’t read while its editor is away, and lets go once it’s read or removed', () => {

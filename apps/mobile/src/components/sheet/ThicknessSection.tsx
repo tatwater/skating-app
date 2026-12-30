@@ -14,6 +14,7 @@ import { type ReactNode, useRef, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
+  draftGuess,
   draftInMode,
   draftUnread,
   forgetUnread,
@@ -369,7 +370,7 @@ function ReadingEditor({
             beside
             placeholder="your guess, in"
             value={draft.value}
-            onChange={(value) => edit({ value })}
+            onChange={(value) => edit(draftGuess(value))}
             ranges
           />
         </XStack>

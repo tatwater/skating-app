@@ -752,6 +752,17 @@ describe('a thickness nobody could read (`typedThickness`)', () => {
     expect(sheetReducer(left, { type: 'typeThickness', key: 'reading:1' })).toEqual(blank);
     expect(sheetReducer(blank, { type: 'typeThickness', key: 'reading:1' })).toBe(blank);
   });
+
+  it('holds *Post* only while it can’t be read, not while a number waits out of sight', () => {
+    const waiting: TypedThickness = { ...typed, mode: 'range', value: '4' };
+    const sheet = sheetReducer(emptySheet(0, 'wb1'), {
+      type: 'typeThickness',
+      key: 'reading:1',
+      typed: waiting,
+    });
+    expect(hasUnreadThickness(sheet)).toBe(false);
+    expect(toReportInput(sheet).iceThickness).toBeUndefined();
+  });
 });
 
 describe('the quick thickness row (D195)', () => {

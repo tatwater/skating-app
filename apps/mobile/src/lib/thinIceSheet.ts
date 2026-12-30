@@ -146,6 +146,9 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
   };
 }
 
+/** The number beside a poke count, typed: a guess, so it's never called measured under *A number* after. */
+export const draftGuess = (value: string): Partial<ReadingDraft> => ({ value, method: 'poke' });
+
 /** Another way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
 export function draftInMode(draft: ReadingDraft, mode: ReadingMode): ReadingDraft {
   if (draft.mode === 'spot') return { ...draft, mode };
