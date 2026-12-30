@@ -83,15 +83,13 @@ export const answerKeys = (report: Pick<Doc<'reports'>, '_id' | 'idempotencyKey'
 
 /**
  * After an edit moves a report's day: the answers it gave about other hazards say the new one, as its own
- * hazards do (`followReport`). Never later than the answer was sent, since whoever gave it had seen it by
- * then: the post went up before any of them.
+ * hazards do (`followReport`). Never later than the answer was sent (`answeredAt`), since whoever gave it
+ * had seen it by then. That isn't when the report went up: an answer can go ahead of it, or be added in an
+ * edit long after.
  */
 export async function followAnswers(
   ctx: MutationCtx,
-  report: Pick<
-    Doc<'reports'>,
-    '_id' | 'authorId' | 'idempotencyKey' | 'reportTime' | 'skateEndTime'
-  >,
+  report: Pick<Doc<'reports'>, '_id' | 'authorId' | 'idempotencyKey' | 'skateEndTime'>,
   was: Pick<Doc<'reports'>, 'skateEndTime'>,
   now: number,
 ): Promise<void> {
@@ -105,8 +103,8 @@ export async function followAnswers(
       )
       .take(REPORT_ANSWERS_READ);
     for (const vote of votes) {
-      const sentBy = Math.max(vote.createdAt, report.reportTime);
-      await redateVote(ctx, vote, Math.min(report.skateEndTime, sentBy, now));
+      const sentAt = vote.answeredAt ?? vote.createdAt;
+      await redateVote(ctx, vote, Math.min(report.skateEndTime, sentAt, now));
     }
   }
 }

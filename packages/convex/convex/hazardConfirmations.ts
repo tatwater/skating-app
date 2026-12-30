@@ -115,6 +115,8 @@ export const confirm = mutation({
       existing = await findUserVote(ctx, targetId, profile._id);
       hazard = (await ctx.db.get(targetId)) ?? hazard;
     }
+    // The look this report gave before, which what it says now replaces.
+    const replaced = existing && again ? lastSawIt(existing) : undefined;
     let firstContribution: boolean;
     if (existing) {
       // This skater already has a vote on this hazard: refresh it, unless what they say now is about
@@ -122,10 +124,9 @@ export const confirm = mutation({
       // newer look stands, words and time: Thursday's answer dated Saturday would be one nobody gave.
       if (at >= existing.createdAt) {
         // What they'd said before it, for a clock that can't be read off this answer alone: one that says
-        // it's gone, or one whose report can still be dated earlier. A report's own last word on it isn't
-        // another sighting.
-        const before =
-          again && saysStillPresent(verdict) ? existing.stillThereAt : lastSawIt(existing);
+        // it's gone, or one whose report can still be dated earlier. What this same report said last isn't
+        // another sighting: it's the answer being put right.
+        const before = again ? existing.stillThereAt : lastSawIt(existing);
         const keep =
           !saysStillPresent(verdict) ||
           fromReport !== undefined ||
@@ -137,6 +138,7 @@ export const confirm = mutation({
           createdAt: at,
           stillThereAt: keep ? before : undefined,
           fromReport,
+          answeredAt: fromReport !== undefined ? now : undefined,
         });
       } else if (saysStillPresent(verdict) && !saysStillPresent(existing.verdict)) {
         // They have since said it's gone, and that stands. But they did see it then, which the clock
@@ -154,12 +156,12 @@ export const confirm = mutation({
         ...(atCoord ? { atCoord } : {}),
         via,
         createdAt: at,
-        ...(fromReport !== undefined ? { fromReport } : {}),
+        ...(fromReport !== undefined ? { fromReport, answeredAt: now } : {}),
       });
       firstContribution = true;
     }
 
-    const votes = await recomputeLifecycle(ctx, hazard, profile._id);
+    const votes = await recomputeLifecycle(ctx, hazard, profile._id, replaced);
     await maybeFlagNeverExisted(ctx, hazard, votes, profile._id);
 
     // Boost-only reputation (D50). Awarded once per user per hazard — on their first vote, not on every
@@ -306,6 +308,8 @@ async function recomputeLifecycle(
   ctx: MutationCtx,
   hazard: Doc<'hazards'>,
   voterId: Id<'profiles'>,
+  /** The look a report gave and has now put right: the clock goes back if that was all that held it. */
+  replaced?: number,
 ): Promise<HazardVoteRecord[]> {
   const records = await hazardVotes(ctx, hazard._id);
   const derived = deriveHazardLifecycle(records, {
@@ -316,12 +320,15 @@ async function recomputeLifecycle(
     // below-threshold "gone" vote is conservative disclosure or an invitation to ignore a warning.
     isPassage: isPassageMarker(hazard.type),
   });
-  // No answer moves the clock back. The one row it could is an old one, whose skater said "still there"
+  // No answer moves the clock back, but one put right in its own report. The one other row it could is an old one, whose skater said "still there"
   // and then "gone" before the vote kept both (`stillThereAt`): one more "gone" there must not drop the
   // warning to the day it was first posted.
   const next = {
     ...derived,
-    lastConfirmedAt: Math.max(derived.lastConfirmedAt, hazard.lastConfirmedAt),
+    lastConfirmedAt:
+      hazard.lastConfirmedAt === replaced
+        ? derived.lastConfirmedAt
+        : Math.max(derived.lastConfirmedAt, hazard.lastConfirmedAt),
   };
 
   // A confirmation that advances the decay clock (`lastConfirmedAt`) invalidates the stored weather
@@ -436,7 +443,7 @@ async function maybeFlagNeverExisted(
 /** One vote as the drawer reads it: who cast it only for a signed-in reader (B07-2). */
 export type ConfirmationView = Omit<
   Doc<'hazardConfirmations'>,
-  'userId' | 'stillThereAt' | 'fromReport'
+  'userId' | 'stillThereAt' | 'fromReport' | 'answeredAt'
 > & {
   userId?: Id<'profiles'>;
   isAuthor: boolean;
@@ -481,7 +488,9 @@ export const listForHazard = query({
       .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
       .collect();
     // Each skater's current answer is what the drawer lists; what they said before it is the clock's.
-    const votes = rows.map(({ stillThereAt: _, fromReport: _in, ...vote }) => vote);
+    const votes = rows.map(
+      ({ stillThereAt: _, fromReport: _in, answeredAt: _at, ...vote }) => vote,
+    );
     // One profile read per distinct confirmer, cached — a hazard the community is actively
     // maintaining is exactly the one with the most votes, so this must not be a read per *vote*.
     // A signed-out caller gets every vote, without who cast it: no name, no profile id (B07-2).

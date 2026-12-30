@@ -98,9 +98,54 @@ describe('an answer given in a report', () => {
     await say(author, id, 'still_there', NOW - 5 * HOUR, reportId);
     vi.setSystemTime(NOW + 8 * HOUR);
     await edit(author, reportId, { skateEndTime: NOW + 7 * HOUR });
-    // Seen by the time the report went up, not by when they now say they came off.
-    expect(await clock(t, id)).toBeGreaterThanOrEqual(NOW - 5 * HOUR);
-    expect(await clock(t, id)).toBeLessThan(NOW + HOUR);
+    expect(await clock(t, id)).toBeCloseTo(NOW, -2);
+  });
+
+  test('goes by when it was itself sent, not by when the report went up', async () => {
+    const { t, lake, author, id } = await world();
+    // Ahead of a report that took hours to go up.
+    await say(author, id, 'still_there', NOW - HOUR, KEY);
+    vi.setSystemTime(NOW + 8 * HOUR);
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      idempotencyKey: KEY,
+      skateEndTime: NOW - HOUR,
+    });
+    await edit(author, reportId, { skateEndTime: NOW + 7 * HOUR });
+    expect(await clock(t, id)).toBeCloseTo(NOW, -2);
+
+    // And one added days later, in an edit, about a day since the report first went up.
+    vi.setSystemTime(NOW + 3 * DAY);
+    await edit(author, reportId, { skateEndTime: NOW + 2 * DAY });
+    await say(author, id, 'still_there', NOW + 2 * DAY, reportId);
+    await edit(author, reportId, { skateEndTime: NOW + 2 * DAY + HOUR });
+    expect(await clock(t, id)).toBe(NOW + 2 * DAY + HOUR);
+  });
+
+  test('changed to gone, leaves no sighting behind for a day it then turns out not to be', async () => {
+    const { t, lake, author, other, id } = await world();
+    const reportId = await post(author, lake, PLAIN);
+    await say(author, id, 'still_there', OFF_ICE, reportId);
+    await say(author, id, 'fully_healed', OFF_ICE, reportId);
+    // Only what they gave comes back, and the warning stays up.
+    expect(await pinOf(t, id)).toMatchObject({ lastConfirmedAt: SEEN, status: 'active' });
+    await edit(author, reportId, { skateEndTime: NOW - 4 * DAY });
+    expect(await clock(t, id)).toBe(SEEN);
+
+    // A look somebody else had, or that they gave outside the report, holds.
+    await say(other, id, 'still_there', NOW - 2 * DAY);
+    await say(author, id, 'still_there', NOW - 4 * DAY, reportId);
+    await say(author, id, 'fully_healed', NOW - 4 * DAY, reportId);
+    expect(await clock(t, id)).toBe(NOW - 2 * DAY);
+  });
+
+  test('changed to gone, still keeps the look they gave before the report', async () => {
+    const { t, lake, author, id } = await world();
+    await say(author, id, 'still_there', NOW - 3 * DAY);
+    const reportId = await post(author, lake, PLAIN);
+    await say(author, id, 'still_there', OFF_ICE, reportId);
+    await say(author, id, 'fully_healed', OFF_ICE, reportId);
+    expect(await clock(t, id)).toBe(NOW - 3 * DAY);
   });
 
   test('takes back only the freshness it gave: another skater’s look, and the first, hold', async () => {
@@ -198,5 +243,6 @@ describe('an answer given in a report', () => {
     const [vote] = await other.as.query(api.hazardConfirmations.listForHazard, { hazardId: id });
     expect(vote).toBeDefined();
     expect(vote).not.toHaveProperty('fromReport');
+    expect(vote).not.toHaveProperty('answeredAt');
   });
 });

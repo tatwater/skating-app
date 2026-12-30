@@ -4235,6 +4235,11 @@ export default defineSchema({
      * anywhere else. The sender's word, so read only together with who sent it.
      */
     fromReport: v.optional(v.string()),
+    /**
+     * When an answer from a report was sent, by the server's clock. `createdAt` is the day they say they
+     * saw it, and an edit can move that: never past this, since they had seen it by then.
+     */
+    answeredAt: v.optional(v.number()),
   })
     .index('by_from_report_and_user', ['fromReport', 'userId'])
     .index('by_hazard', ['hazardId'])

@@ -1343,8 +1343,8 @@ double tap on *Done*, and a drag from the key in the report's map.
 ### 8.15 Which hazard is which, and which report it came with
 
 The second usability session's worst findings about hazards, built overnight on 2026-12-30 for the web and the server.
-Two new optional fields, with nothing to migrate: `hazards.fromSighting`, and `hazardConfirmations.fromReport` with an
-index of its own (`by_from_report_and_user`, only ever read by exact values). The founder hasn't ruled on
+Three new optional fields, with nothing to migrate: `hazards.fromSighting`, and on `hazardConfirmations` `answeredAt`
+and `fromReport`, with an index of its own (`by_from_report_and_user`, only ever read by exact values). The founder hasn't ruled on
 D527 to D531; they are the builder's calls.
 
 **On the map.**
