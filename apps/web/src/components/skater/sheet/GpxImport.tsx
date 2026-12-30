@@ -57,7 +57,9 @@ export function ingestMessage(error: unknown): string {
  * The track lands on the Report: the activity linked, and the lake, the day and the times seeded
  * where the sheet is blank — never over what the author already answered. The times are the
  * track's own (`gps`), so the ruler draws them exactly; the lake is the one the server resolved.
- * A defaulted end (a phone's "now") is not an answer, so the track's times replace it.
+ * A defaulted end (a phone's "now") is not an answer, so the track's times replace it. The Report
+ * remembers the track's lake, which it then keeps (`lakeIsTracks`): unless it's a skate with no track
+ * (`tracked`), whose lake is only the nearest one.
  */
 export function seedFromTrack(
   post: PostSheet,
@@ -65,12 +67,16 @@ export function seedFromTrack(
   activityId: string,
   plan: { startTime: number; endTime: number },
   lake: { waterBodyId: string; name: string } | null,
+  tracked = true,
 ): PostSheet {
   let next = updateReport(post, reportId, (r) => ({ ...r, activityId }));
   const report = next.reports.find((r) => r.id === reportId);
   if (report === undefined) return post;
-  if (lake !== null && report.sheet.waterBodyId === undefined)
-    next = setReportBody(next, reportId, lake);
+  if (lake !== null) {
+    if (report.sheet.waterBodyId === undefined) next = setReportBody(next, reportId, lake);
+    if (tracked)
+      next = updateReport(next, reportId, (r) => ({ ...r, trackBodyId: lake.waterBodyId }));
+  }
   return updateReport(next, reportId, (r) => {
     if (authoredEndMs(r) !== undefined) return r;
     let sheet = sheetReducer(r.sheet, {

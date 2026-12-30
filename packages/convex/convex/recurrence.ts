@@ -134,7 +134,7 @@ export const startRecurrenceRun = internalMutation({
  *
  * Read off `by_first_reported`, which is the index this pass justified: `by_water_body` is
  * creation-ordered and `by_water_body_status` is per body, so neither can answer "every hazard first
- * reported inside these four winters". `firstReportedAt` is the season clock nobody can move (D63),
+ * reported inside these four winters". `firstReportedAt` is the season clock nobody else can move (D63),
  * which is the only clock a cross-season record may agree with.
  */
 export const discoverBodies = internalMutation({

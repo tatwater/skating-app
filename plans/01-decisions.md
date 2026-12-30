@@ -1859,7 +1859,7 @@ so they are never named by construction.
 Two amendments from the review pass (2026-07-28), both about *who* the list may contain and *how* it
 renders:
 
-- **The hazard's own author is never among the confirmers.** Their vote refreshes the decay clock but
+- **The hazard's own author is never among the confirmers.** Their vote refreshes the decay clock (when it says the hazard is still there, D518) but
   counts toward no threshold (D54), so naming them printed more names than the count they sat under —
   and printed the reporter as their own corroborator one line below "reported by" them. The vote is
   flagged rather than dropped: a moderator reading the history should still see it.
@@ -14991,14 +14991,13 @@ seen on Thursday and written down on Sunday read as today's.
 **Why:** freshness is how the map says how much to trust a pin (D3). One that claims a look nobody took today is
 wrong in the direction that matters.
 
-**Cost:** a hazard keeps the day it was posted with. Drawn before the end time is picked, it is dated now; and a
-report whose day changes later doesn't take its hazards along. A backdated pin can be the earlier of two that
-merge, and then it's the one that stays, with the other's words and photos folded under it.
+**Cost:** a backdated pin can be the earlier of two that merge, and then it's the one that stays, with the other's
+words and photos folded under it.
 
-**Not covered:** the spot where someone went through (D503) says the right day but still fades from the day it was
-posted, on both apps, as a hazard queued on the phone does.
+*(Changed 2026-12-29, D519: a hazard kept the day it was posted with, and the spot where someone went through and
+the phone's queued hazards faded from the posting. They follow the report now, and fade from when they were seen.)*
 
-**Related:** D3, D54, D64, D80, D199, D210, D503, [`phase-B03`](./phases/B03-skater-web.md) §8.12.
+**Related:** D3, D54, D64, D80, D199, D210, D503, D519, [`phase-B03`](./phases/B03-skater-web.md) §8.12.
 
 ## D516 — An author takes their own hazard back from its page (B03, B04; puts a button on D248's ruling 7)
 
@@ -15042,3 +15041,110 @@ way, and can't make a pinch of two fingers it never saw.
 **Cost:** a theme change builds another map, and a keyboard's place on the dock can be lost with the old one.
 
 **Related:** D507, [`phase-B03`](./phases/B03-skater-web.md) §8.12.
+
+## D518 — A hazard's clock is when it was last seen, and "it's gone" doesn't move it (B03; amends D15, D54)
+
+**Decided (2026-12-28, the founder's ruling):** any answer about a hazard restarted its clock, *Fully healed*
+included, so a hazard somebody looked for and didn't find read as freshly seen. Asked about it, the founder:
+"a 'fully healed' answer by anybody should advance the decay, not reset it".
+
+- **Only seeing it restarts the clock**: *Still there*, and *Healing, still unsafe*. *Fully healed* and *Nothing
+  here* count toward taking it down, as they did, and leave the clock where it was. One rule for everyone, the
+  author included (`saysStillPresent` in core, which a new answer has to be added to before it compiles).
+- **Nor do they hurry it.** One person's word never fades a warning faster (D3). Two still take it off the map.
+- **A changed answer keeps the earlier look.** A skater holds one answer per hazard, so *Still there* on Thursday
+  and *Fully healed* on Saturday would have lost Thursday. The answer remembers it
+  (`hazardConfirmations.stillThereAt`), in whichever order the two arrive.
+
+**Why:** freshness says how long since anyone saw the thing. Somebody not seeing it isn't that.
+
+**Cost:** no backfill. A hazard a "gone" answer had already refreshed keeps that time until it's seen again.
+
+**Related:** D3, D15, D54, D65, D80, [`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md),
+[`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D519 — A report's hazards follow its day (B03; amends D515, D503)
+
+**Decided (2026-12-28, the founder's ruling):** D515 dated a hazard by the report it was told in, once. A day
+corrected afterwards left the hazard on the wrong one.
+
+- **What a report made, it dates**: the hazards drawn in it, the pins its *open water* and *thin ice* answers
+  make, and the spot where someone went through. That is written on the pin (`hazards.drawnInReport`: the
+  report's id, or its key while it's being written), at posting and on every edit.
+- **By when they got off the ice**, or for the spot, when it happened if the report says. One put on the map
+  before that, from the ice, was seen by the time it went up, and is dated by then.
+- **Only its own date moves.** The clock is worked out again from it and every look since. Nobody's answer is
+  lost and nobody is told.
+- **These don't move:** someone else's hazard, one's own marked out on the ice and added to the report later, one
+  taken back or cleared, and those of reports posted before this. A lake's permanent features are a moderator's
+  and were never a report's. The founder on the older reports: "no real reports exist yet".
+- **It can't move further than a hazard could be posted**: a week back from the day the report was posted, not
+  from today, so an old report can still be put right; never the future; and never a crossing off the map by its
+  date alone (D64). The whole edit is refused, in a toast, and nothing it said lands.
+- **What waited on a phone for a signal fades from when it was marked**, however long that was. A crossing that
+  waited past its three days arrives expired.
+- **A hazard outlives the draft it was drawn in.** It is on the map from the moment it's drawn. Changing the lake
+  or throwing the draft away says so, and the next report has its own key, so the hazard is never part of it.
+- **An author who can't post hazards any more still posts their report**, without the ones drawn in it.
+
+**Why:** the same as D515's. A date the author has corrected is the better evidence.
+
+**Cost:** a hazard's first-seen date can move, where only its author's report moves it. The season clock (D63)
+stays one nobody else can touch.
+
+**Related:** D63, D64, D503, D515, D516, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D520 — A thickness box reads a range and a floor, and a number wins over both (B03; extends D195)
+
+**Decided (2026-12-28):** people sample several spots and write *3-4*. The box dropped it. The founder asked how
+it might be supported, or whether to insist on one number.
+
+- **The one box takes a range or a floor as typed**: `3-4`, `3 to 4`, `3-3 1/2`, `4+`, `at least 4`, `4 or more`,
+  in inches or centimeters. It says back what it took, and stores it in the two ends a range already had.
+- **A number is tried first.** `3-1/2` is three and a half, never three to a half. `0-1/2` is nothing to a half.
+- **What could be meant two ways isn't guessed at**: the larger end first, two units, three numbers, `11/2`. It
+  is said to be unread at the box, and holds *Post*.
+- **Several spots can still be several readings**, each with its place. The group email and *Edit* name it.
+- **A phone's number keypad stays** (founder, 2026-12-29: "ideally people will enter simple numbers"). It has no
+  hyphen or slash, so there a range is typed in *A range*'s two boxes.
+
+**Why:** a thickness that comes out different from the one typed is worse than none (D3).
+
+**Cost:** none stored: a range typed as one is the range the two boxes made.
+
+**Related:** D3, D195, D502, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D521 — A report keeps the lot they parked at, and withholds it and the launch together (B03; extends D197, Phase 04 #7)
+
+**Decided (2026-12-28):** a lot picked with no condition ticked was forgotten. The founder: "might as well make
+it easy".
+
+- **`reports.parkingAreaId`** is the lot, whether or not anything was said of it. The report page names it when
+  nothing else there does.
+- **It never costs the report anything.** One the lake doesn't list, or that has gone, is left off, not refused.
+  On an edit, saying nothing keeps it, `null` takes it off, and one hidden since stays.
+- **A put-in kept private keeps back the lot and which launch it was**, from everyone but the author and staff.
+  The launch's id was still being sent, and looking it up gives the place the switch promised to withhold.
+
+**Cost:** the lot is on the report page and in *Edit*. The group email and feed cards don't say it.
+
+**Related:** D197, D508, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D522 — A track's lake can't be changed, and lakes are told apart by their towns (B03; extends D511)
+
+**Decided (2026-12-28):** the sheet let someone move a report off the lake their GPS track was on, and picking
+among four lakes of one name was a guess.
+
+- **The lake a report's track is on isn't a choice.** There is no *Change lake*, and the sheet says why. In a post
+  about several lakes, a report can still be taken off whole.
+- **Not locked:** a lake picked by hand, one whose track is on no lake we know, a watch's skate that came with no
+  track, and a draft saved before this.
+- **Changing a lake asks first** when there's anything to lose, and says what goes and what stays.
+- **A lake says its towns and state** where it's picked and once it has been, from the facts already on file.
+
+**Why:** a track is evidence of where someone was, and a report beside it on another lake contradicts it.
+
+**Cost:** a post whose only report took the wrong GPX file has to be started again. A *Remove track* that unlocks
+the lake and keeps the answers is planned next (founder, 2026-12-29).
+
+**Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.

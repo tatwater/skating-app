@@ -60,6 +60,7 @@ const FIELDS: { key: string; label: string; claim: boolean }[] = [
   { key: 'conditions', label: 'Weather', claim: false },
   { key: 'point', label: 'Where on the lake', claim: false },
   { key: 'putInId', label: 'Put-in', claim: false },
+  { key: 'parkingAreaId', label: 'Parking lot', claim: false },
   { key: 'showPutIn', label: 'Put-in shown', claim: false },
   { key: 'photoIds', label: 'Photos', claim: false },
 ];

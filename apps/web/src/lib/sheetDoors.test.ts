@@ -84,6 +84,7 @@ describe('openWebDoor', () => {
               photoIds: [],
               hazardIdsCreated: [],
               point: { lat: 43.9, lng: -72.1 },
+              parkingAreaId: 'lot-1',
               notes: 'Glass.',
             }
           : { postId: 'post-1', title: 'Morey', body: 'Words.' };
@@ -95,6 +96,7 @@ describe('openWebDoor', () => {
     expect(post?.mode).toMatchObject({ held: { iceTypes: 1, notes: 6 } });
     expect(post?.title).toBe('Morey');
     expect(post?.reports[0]?.sheet.scalars.notes).toBe('Glass.');
+    expect(post?.reports[0]?.sheet.scalars.parkingAreaId).toBe('lot-1');
   });
 
   it('an edit door carries what the author said about being out on thin ice', async () => {

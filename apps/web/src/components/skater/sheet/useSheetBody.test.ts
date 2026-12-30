@@ -24,9 +24,15 @@ const POLY = {
 function answerAll() {
   fakes.queries.set('waterBodies:get', {
     available: true,
-    body: { name: 'Mascoma Lake', polygon: POLY, interiorPoint: { lat: 43.65, lng: -72.15 } },
+    body: {
+      name: 'Mascoma Lake',
+      polygon: POLY,
+      interiorPoint: { lat: 43.65, lng: -72.15 },
+      states: ['NH'],
+    },
   });
   fakes.queries.set('waterBodies:timeZone', 'America/New_York');
+  fakes.queries.set('waterBodies:townsOf', ['Enfield', 'Lebanon']);
   fakes.queries.set('subAreas:listForBody', [
     { _id: 'north', name: 'Mascoma North' },
     { _id: 'gone', name: 'Old bay', removed: true },
@@ -86,6 +92,7 @@ describe('useSheetBody', () => {
     expect(body).not.toBeNull();
     if (body === null) return;
     expect(body.name).toBe('Mascoma Lake');
+    expect(body.place).toEqual({ towns: 'Enfield and Lebanon', states: 'NH' });
     expect(body.polygon).toEqual(POLY);
     expect(body.frame).not.toBeNull();
     expect(body.silhouette?.origin).toEqual(body.frame?.origin);

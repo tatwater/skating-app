@@ -145,6 +145,15 @@ export function setReportBody(
   });
 }
 
+/**
+ * Is the Report on the lake its track is on? Then the lake isn't a choice, and it isn't changed: only
+ * the Report as a whole can be taken off a Post. A track on no lake we know leaves the lake to be
+ * picked, and picked again.
+ */
+export function lakeIsTracks(report: SheetReport): boolean {
+  return report.trackBodyId !== undefined && report.trackBodyId === report.sheet.waterBodyId;
+}
+
 /** The lakes a Post is about, by name, in the order its tabs have them. */
 export function lakesOf(post: PostSheet): string[] {
   const names = new Map<string, string>();

@@ -240,6 +240,31 @@ describe('toPostDraft / postSheetFromDraft — the round trip', () => {
     expect(queued.reports[0]?.hazardRefs).toEqual([{ localId: 'q1' }]);
   });
 
+  it('takes the hazards drawn from it, beside the ones it was asked about, each once', () => {
+    let post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const id = post.reports[0]?.id as string;
+    const draw = (hazardIds: string[]) =>
+      updateReport(post, id, (r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'hazardIds', value: hazardIds }),
+      }));
+    post = draw(['drawn-1', 'h1']);
+    post = updateReport(post, id, (r) => ({ ...r, bundleCandidateIds: ['h1', 'h2'] }));
+    const refs = (p: typeof post) => toPostDraft(p, 'draft', NOW).reports[0]?.hazardRefs;
+    expect(refs(post)).toEqual([{ hazardId: 'h1' }, { hazardId: 'h2' }, { hazardId: 'drawn-1' }]);
+    // Reopened, before the ones to ask about load: what it saved, and the one drawn since.
+    const reopened = postSheetFromDraft(toPostDraft(post, 'draft', NOW), NOW);
+    if (!reopened) throw new Error('the draft did not reopen');
+    post = reopened;
+    post = draw(['drawn-1', 'h1', 'drawn-2']);
+    expect(refs(post)).toEqual([
+      { hazardId: 'h1' },
+      { hazardId: 'h2' },
+      { hazardId: 'drawn-1' },
+      { hazardId: 'drawn-2' },
+    ]);
+  });
+
   it('saves a body-less capture by its coord, and labels the lake it cannot name', () => {
     const post = filled(openPostSheet('body', { coord: { lat: 43.9, lng: -72.1 } }, NOW, mint));
     const draft = toPostDraft(post, 'draft', NOW);

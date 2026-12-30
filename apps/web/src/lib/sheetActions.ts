@@ -395,8 +395,8 @@ function toCreateArgs(input: CreateInput) {
 export async function saveSheetEditOnWeb(
   convex: ConvexReactClient,
   post: PostSheet,
-  /** Pins this edit put on the map, for the Report to take (D503); one it has already is no change. */
-  attachHazardIds: readonly string[] = [],
+  /** The spots this edit put on the map (D503), for the Report to take with the hazards drawn from it. */
+  spots: readonly string[] = [],
 ): Promise<string> {
   if (post.mode.kind !== 'edit') throw new Error('Not an edit');
   const reportId = post.mode.reportId as Id<'reports'>;
@@ -459,6 +459,8 @@ export async function saveSheetEditOnWeb(
       );
     }
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
+    // One it has already is no change.
+    const attachHazardIds = [...new Set([...spots, ...report.sheet.scalars.hazardIds])];
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of
     // either lands neither, and the sheet's "couldn't save" is always true of the whole edit.
     await convex.mutation(api.reports.update, {

@@ -93,7 +93,7 @@ describe('PhoneInstrumentStrip', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(onChange).toHaveBeenCalled();
   });
 
@@ -106,10 +106,20 @@ describe('PhoneInstrumentStrip', () => {
       />,
     );
     expect(screen.getByRole('heading', { name: 'Crystal Lake' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change lake' })).toBeNull();
     expect(screen.getByRole('region', { name: 'The lake and the day' }).className).toContain(
       'opacity-50',
     );
+  });
+
+  it('says which town and state the lake is in, once known', () => {
+    const { rerender } = render(
+      <PhoneInstrumentStrip report={report()} body={body} inert={false} />,
+    );
+    expect(document.querySelector('[data-slot="lake-place"]')).toBeEmptyDOMElement();
+    const place = { towns: 'Enfield and Lebanon', states: 'NH' };
+    rerender(<PhoneInstrumentStrip report={report()} body={{ ...body, place }} inert={false} />);
+    expect(screen.getByText('Enfield and Lebanon, NH')).toBeInTheDocument();
   });
 
   it('falls back to "This lake"', () => {

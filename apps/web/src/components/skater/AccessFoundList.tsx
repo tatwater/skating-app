@@ -1,12 +1,15 @@
 import type { AccessFound } from './accessFound';
 
-/** What a report's author found getting on, place by place, then their own line about it. */
+/** What a report's author found getting on, place by place, where else they parked, then their own line. */
 export function AccessFoundList({
   found,
   notes,
+  parked = null,
 }: {
   found: readonly AccessFound[];
   notes: readonly string[];
+  /** The lot they parked at and said nothing more of (`parkedLine`). */
+  parked?: string | null;
 }) {
   return (
     <div data-slot="access-found" className="flex flex-col gap-(--space-1_5)">
@@ -17,6 +20,7 @@ export function AccessFoundList({
             <span className="text-fg2">{place}:</span> {words}
           </li>
         ))}
+        {parked !== null && <li className="text-assist text-fg1">{parked}</li>}
       </ul>
       {notes.map((note) => (
         <p key={note} className="m-0 text-assist whitespace-pre-wrap text-fg1">

@@ -1019,6 +1019,22 @@ describe('where someone went through (D503)', () => {
     expect(find('posts:create')).toHaveLength(0);
   });
 
+  it('a hazard drawn from the sheet goes with its report, on a post or an edit', async () => {
+    const drawn = (post: PostSheet): PostSheet => ({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'hazardIds', value: ['h-7'] }),
+      })),
+    });
+    const { client, find } = recorder({ 'posts:create': posted });
+    await postSheetOnWeb(client, drawn(filled()), NOW);
+    expect(sentReport(find)?.attachHazardIds).toEqual(['h-7']);
+    const edited: PostSheet = { ...drawn(filled()), mode: { kind: 'edit', reportId: 'rep-1' } };
+    await saveSheetEditOnWeb(client, edited, ['h-1', 'h-7']);
+    expect(find('reports:update')[0]?.args).toMatchObject({ attachHazardIds: ['h-1', 'h-7'] });
+  });
+
   it('an edit hands the report the pin it put up, and takes the section off when it’s gone', async () => {
     const edit = (post: PostSheet): PostSheet => ({
       ...post,

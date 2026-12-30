@@ -27,7 +27,6 @@ import type { ChipInput, Snow } from './reportFields';
 import {
   describeSnow,
   formatConditions,
-  formatThicknessReading,
   humanizeEnum,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -347,7 +346,7 @@ function chipFact(
  * author's words throughout, never ours about the ice (D3).
  *
  * On thin ice (D502) the thickness also says how much was tested and where, and a row says how the
- * author went about it. A report with no thin ice reads exactly as it did before the warning.
+ * author went about it. A report with no thin ice says neither.
  */
 export function groupShareFacts(
   words: ShareReportWords,
@@ -372,9 +371,9 @@ export function groupShareFacts(
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
   push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
   const thin = thinIceOf(words.iceThickness) !== null;
-  // On thin ice each reading says where it was: which spot gave way is the thing to know.
+  // Each reading says where it was, as the report does: 3 to 4 at the south end isn't the whole lake's.
   const readings = (words.iceThickness?.readings ?? [])
-    .map((r) => (thin ? thicknessReadingLine(r, bayNames) : formatThicknessReading(r)))
+    .map((r) => thicknessReadingLine(r, bayNames))
     .filter((r): r is string => r !== null);
   if (readings.length > 0) {
     const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;

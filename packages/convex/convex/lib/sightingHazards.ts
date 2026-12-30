@@ -62,6 +62,8 @@ export async function deriveSightingHazards(
     /** The Report that said them; absent for a Post's pins filed on their own (`posts.fileSightingPins`). */
     reportId?: Id<'reports'>;
     now: number;
+    /** The key of the Report they're for, when it isn't posted yet: it dates them once it is. */
+    drawnInReport?: string;
     /** When they were seen: the Report's end time. The pins are dated, and fade, from then. */
     seenAt?: number;
     budget?: number;
@@ -146,6 +148,7 @@ export async function deriveSightingHazards(
           : {}),
         description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
         ...(args.seenAt !== undefined ? { seenAt: args.seenAt } : {}),
+        ...(args.drawnInReport !== undefined ? { drawnInReport: args.drawnInReport } : {}),
         ...(key !== undefined ? { idempotencyKey: key } : {}),
       },
       args.authorId,

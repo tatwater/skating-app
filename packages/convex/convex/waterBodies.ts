@@ -118,7 +118,14 @@ import {
 } from './lib/audit';
 import { requireCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { markGeoStale, outlineStamp, refreshPinnedFacts } from './lib/bodyGeo';
+import {
+  geoFactsOf,
+  markGeoStale,
+  outlineStamp,
+  placesOf,
+  refreshPinnedFacts,
+  townRowsOf,
+} from './lib/bodyGeo';
 import { queueLibraryRefresh, stampChanged } from './lib/bodyLibrary';
 import { bodyNamesRow, setNamesAllowance } from './lib/bodyNames';
 import { syncWaterBodyShapeDiff } from './lib/bodyShapes';
@@ -5881,6 +5888,31 @@ export const timeZone = query({
 });
 
 /**
+ * The towns a lake lies in, each name once, from its stored geometry facts: no boundary is read.
+ * Empty where they were never computed.
+ */
+async function townNamesFor(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<string[]> {
+  const rows = townRowsOf(placesOf(await geoFactsOf(ctx, waterBodyId))) ?? [];
+  return [...new Set(rows.map((town) => town.name))];
+}
+
+/**
+ * **The towns a lake is in**, so the report sheet can say which of two lakes of one name was picked.
+ * Its own query and not a field on `get`, as `timeZone` is: only the sheet asks. Follows a merge to
+ * the survivor; empty for an unlisted lake, or one whose towns aren't on file.
+ */
+export const townsOf = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (ctx, { waterBodyId }): Promise<string[]> => {
+    let body = await ctx.db.get(waterBodyId);
+    for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
+      body = await ctx.db.get(body.mergedIntoId);
+    }
+    return body && isListed(body) ? townNamesFor(ctx, body._id) : [];
+  },
+});
+
+/**
  * Moderator: set a body's `curatedBoost` (D49), recompute `displayScore` + `minVisibleZoom`, re-insert
  * its cell rows so the new zoom prominence takes effect, and write a `moderationActions` row.
  * (D37, refined 2026-07-23: curation is a moderator content lever, not admin-only.)
@@ -8567,6 +8599,11 @@ export const searchByName = query({
      * searching a lake with named bays would silently return fewer lakes than it was asked for.
      */
     bodiesOnly: v.optional(v.boolean()),
+    /**
+     * Say the towns each hit is in (`SearchHit.towns`). Asked for by a box where picking the wrong
+     * one of two namesakes matters: it reads one more document a hit.
+     */
+    towns: v.optional(v.boolean()),
   },
   handler: (ctx, args) => searchByNameImpl(ctx, args),
 });
@@ -8604,11 +8641,16 @@ function otherNames(name: string, names: readonly string[]): string[] {
  *
  * What fills the page, and in what order, is `rankSearchHits`' call. Documents read at most, for a
  * page of `max`: `4 * max` bodies, `ACTIVE_NAME_ROWS` library rows and the `max` bodies they name,
- * `SURVIVOR_READS`, and `4 * max` bays with a parent each.
+ * `SURVIVOR_READS`, and `4 * max` bays with a parent each; with `towns`, one more a hit.
  */
 export async function searchByNameImpl(
   ctx: QueryCtx,
-  { query, limit, bodiesOnly }: { query: string; limit?: number; bodiesOnly?: boolean },
+  {
+    query,
+    limit,
+    bodiesOnly,
+    towns,
+  }: { query: string; limit?: number; bodiesOnly?: boolean; towns?: boolean },
 ): Promise<SearchHit[]> {
   {
     const term = query.trim();
@@ -8690,8 +8732,12 @@ export async function searchByNameImpl(
       shown.set(body._id, result);
     }
 
-    return rankSearchHits(results, subAreaHits, term, max).map((hit) =>
+    const page = rankSearchHits(results, subAreaHits, term, max).map((hit) =>
       withMatchedAlias(hit, term),
+    );
+    if (!towns) return page;
+    return Promise.all(
+      page.map(async (hit) => ({ ...hit, towns: await townNamesFor(ctx, hit.waterBodyId) })),
     );
   }
 }
@@ -8868,10 +8914,13 @@ type SearchHit = {
   bbox: Doc<'waterBodies'>['bbox'];
   states: string[];
   /**
+   * The towns the lake is in (a bay hit's are its lake's), only when asked for: a document a hit that
+   * most boxes shouldn't pay for on every keystroke. Empty where they aren't on file.
+   */
+  towns?: string[];
+  /**
    * The row's own water area, m² (B03 §11: "Reservoir · NH · 1,143 acres") — the bay's for a bay
-   * hit. Absent on a body whose area was never measured. There is no town here: a body row carries
-   * its states but no town, and resolving one per hit per keystroke is a boundary-polygon read the
-   * search box shouldn't pay for.
+   * hit. Absent on a body whose area was never measured.
    */
   surfaceAreaSqM?: number;
 };

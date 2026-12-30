@@ -333,25 +333,53 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   bay, and on a phone. *Planned:* the founder's next pass on dev.
 - **2026-12-29 · found by** the build of B03 §8.12 — **a hazard keeps the day it was posted with** (D515).
   Drawn before the report's end time is picked, which on a laptop starts empty, it is dated now; and changing
-  the report's day later doesn't move its hazards. *Not yet planned.*
+  the report's day later doesn't move its hazards. *Built 2026-12-29 (D519).*
 - **2026-12-29 · found by** the same build — **the spot where someone went through** says the day it happened
   but fades from the day it was posted, on both apps, and so does any hazard the phone sends from its offline
-  queue. *Not yet planned.*
+  queue. *Built 2026-12-29 (D519).*
 - **2026-12-29 · found by** the same build — **the phone's report sheet** still drops a thickness typed as a
   fraction (`thinIceSheet.ts`), changes only the end when the day changes (`EndTimeSection.tsx`), dates a
   hazard by when it was drawn, not by the report, and shows no parking lot conditions on a report. Its hazard page has no way to
-  take one back. *Not yet planned.*
+  take one back. *The first two built 2026-12-29 (D520 and B03 §8.13); a hazard told by a report's own answers is
+  dated by it too (D519). The rest isn't planned.*
 - **2026-12-29 · found by** the same build — **a parking lot picked with no condition ticked** isn't stored, so
-  neither the report nor *Edit* can say which lot it was. Storing it needs a field on the report. *Not yet
-  planned.*
+  neither the report nor *Edit* can say which lot it was. Storing it needs a field on the report. *Built
+  2026-12-29 (D521).*
 - **2026-12-29 · found by** the same build — **text a thickness box couldn't read** is on the screen and not in
   the draft, so going to another lake's tab loses it and *Post* can't know. A count of pokes that isn't a plain
   number is still dropped without a word. *Not yet planned.*
 - **2026-12-29 · found by** the same build — **an author's own *Fully healed*** doesn't count toward removing
-  their hazard, but it does refresh it, so the pin they called healed reads as newly seen. *Not yet planned.*
+  their hazard, but it does refresh it, so the pin they called healed reads as newly seen. *Built 2026-12-29, for
+  everyone's (D518).*
 - **2026-12-29 · found by** the same build — **a hazard unticked in a reopened draft** can come back ticked when
   the end time changes, on both apps: the list is asked for again, and the draft's saved choices are applied to
   it a second time. *Not yet planned.*
+- **2026-12-29 · owed from** the build of B03 §8.13 — nobody has seen the phone's changed screens on a device: the
+  thickness boxes, and the day and time picker on Android. *Planned:* the founder's next phone pass.
+- **2026-12-29 · asked for by** the founder, on what B03 §8.13 left (D522) — **Remove track**. The lake a GPS track
+  is on is locked, so on a post with one report a wrong GPX file leaves starting again, or adding a second report
+  and taking the first off. It should let go of the track, unlock the lake and keep the answers. *Planned:* a pull
+  request of its own.
+- **2026-12-29 · found by** the build of B03 §8.13 — **the phone's lake picker** still tells two lakes of one name
+  apart by state alone, and its report sheet lets a report move off its track's lake. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **the phone's *Mark one here*** makes a hazard of its own, not tied to
+  the report it was opened from, so it is dated by the tap and doesn't follow the report's day. *Not yet planned.*
+- **2026-12-29 · settled by** the founder — a phone's number keypad has no hyphen or slash, so *3-4* and *3 1/2*
+  can't be typed on one, on the web or in the app. The keypad stays: *A range* is a tap away, and most people
+  enter a plain number (D520).
+- **2026-12-29 · found by** the same build — **the report sheet's other refusals** still show as a line in the
+  sheet, where every refusal should be a toast (D268). *Not yet planned.*
+- **2026-12-29 · found by** the same build — **a hazard drawn while editing a report** goes up as it's drawn, and
+  leaving without saving doesn't say that it stays. It isn't tied to the report until it's saved. *Not yet
+  planned.*
+- **2026-12-29 · found by** the same build — **a moderator's history of a report** shows a thickness without the
+  place it was taken. *Not yet planned.*
+- **2026-12-29 · found by** the same build — **where they parked** is on the report's page and in *Edit*, and not
+  in the group email or on a feed card. *Not yet planned.*
+- **2026-12-29 · accepted with** the same build — what it left as it was: hazards of reports posted before it don't
+  follow an edited day; one a "gone" answer had refreshed keeps that time until it's seen again; a crossing that
+  waited offline past three days arrives expired; and a draft saved before it, with a track, can still change its
+  lake (D518, D519, D522).
 
 ---
 

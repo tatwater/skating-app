@@ -56,12 +56,14 @@ export function InstrumentMap({
             input={input}
             {...(onPick !== undefined ? { onPick } : {})}
             {...(onMap !== undefined ? { onMap } : {})}
-          />
+          >
+            {/* One finger slides it along itself where it's longer than the map (`leaveControls`). */}
+            <MapKey kinds={instrumentKeyKinds(input)} dim={keyDim} className="touch-pan-x" />
+          </InstrumentMapCanvas>
         </Suspense>
       )}
+      {/* No canvas, no marks while the GL slot is lent out — so no key either: it goes with the map. */}
       {children}
-      {/* No canvas, no marks while the GL slot is lent out — so no key either. */}
-      {suspended ? null : <MapKey kinds={instrumentKeyKinds(input)} dim={keyDim} />}
     </MapPane>
   );
 }

@@ -35,7 +35,7 @@ import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions'
 import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
-import { accessFound } from '../accessFound';
+import { accessFound, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
@@ -285,7 +285,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     thinIceContext: thinIceContextLine(report.thinIceContext),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
-    access: access ? { found: accessFound(access), notes: access.notes } : null,
+    access: access
+      ? { found: accessFound(access), notes: access.notes, parked: parkedLine(access) }
+      : null,
     ...(report.notes !== undefined ? { notes: report.notes } : {}),
     siblings: (post?.siblings ?? []).map((s) => ({
       ...s,

@@ -493,6 +493,21 @@ describe('toReportInput / sheetGaps (D189)', () => {
     expect(sheetGaps(base)).toEqual(['observation']);
     const withHazard = sheetReducer(base, { type: 'setScalar', key: 'hazardIds', value: ['h1'] });
     expect(sheetGaps(withHazard)).toEqual([]);
+    // A typed range is something seen. A lot is where they parked, which says nothing of the ice.
+    const withRange = run(
+      [
+        {
+          type: 'select',
+          field: 'thickness',
+          key: 'r1',
+          value: { method: 'measured', minCm: 7.62, maxCm: 10.16 },
+        },
+      ],
+      base,
+    );
+    expect(sheetGaps(withRange)).toEqual([]);
+    const withLot = sheetReducer(base, { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' });
+    expect(sheetGaps(withLot)).toEqual(['observation']);
   });
 
   it('thickness readings and the scope serialize together', () => {
@@ -576,7 +591,7 @@ describe('sections', () => {
         type: 'select',
         field: 'thickness',
         key: 'r1',
-        value: { method: 'measured', valueCm: 10.16 },
+        value: { method: 'measured', minCm: 7.62, maxCm: 10.16, where: { sector: 'S' } },
       },
       { type: 'setScalar', key: 'hazardIds', value: ['h1'] },
       { type: 'answerPassed', hazardId: 'h2', verdict: 'still_there' },
@@ -600,7 +615,7 @@ describe('sections', () => {
     expect(sectionSummary(s, 'snow', TZ)).toBe(
       'Snow: lanes · didnt matter · drifts avoidable · plowed path',
     );
-    expect(sectionSummary(s, 'thickness', TZ)).toBe('4″ (measured)');
+    expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
     expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 confirmed');
     expect(sectionSummary(s, 'access', TZ)).toBe('Put-in chosen · Plank needed');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
@@ -783,6 +798,18 @@ describe('sheetFromReport (the edit door, §4.1)', () => {
     hazardIds: ['hz1'],
   };
 
+  it('reopens an estimated range with a place as the reading it is, not as the quick row', () => {
+    const placed = {
+      method: 'estimated' as const,
+      minCm: 7.62,
+      maxCm: 10.16,
+      where: { sector: 'S' as const },
+    };
+    const s = sheetFromReport({ ...stored, iceThickness: { readings: [placed] } }, OPENED);
+    expect(s.fields.thickness.chips.map((c) => c.key)).toEqual(['reading:1']);
+    expect(toReportInput(s).iceThickness?.readings).toEqual([placed]);
+  });
+
   it('seeds every value solid and the author’s, keeps duplicate located chips, and round-trips', () => {
     const s = sheetFromReport(stored, OPENED);
     expect(s.openedAtMs).toBe(OPENED);
@@ -909,6 +936,36 @@ describe('the access and weather scalars serialize (A10-3)', () => {
     ]);
     expect(toReportInput(shown).showPutIn).toBeUndefined();
     expect(toReportInput(shown).conditions).toBeUndefined();
+  });
+});
+
+describe('the lot they parked at', () => {
+  it('travels with no condition ticked, and says so in the folded section', () => {
+    const s = run([{ type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' }]);
+    expect(toReportInput(s).parkingAreaId).toBe('lot-1');
+    expect(sectionFilled(s, 'access')).toBe(true);
+    expect(sectionSummary(s, 'access', TZ)).toBe('Parking chosen');
+  });
+
+  it('is said to be taken off once it is un-chosen, and never mentioned when it wasn’t asked', () => {
+    const seeded = sheetFromReport({ skateEndTime: OPENED, parkingAreaId: 'lot-1' }, OPENED);
+    expect(toReportInput(seeded).parkingAreaId).toBe('lot-1');
+    const off = sheetReducer(seeded, {
+      type: 'setScalar',
+      key: 'parkingAreaId',
+      value: undefined,
+    });
+    expect(toReportInput(off).parkingAreaId).toBeNull();
+    expect(toReportInput(run([]))).not.toHaveProperty('parkingAreaId');
+    const parked = (parkingAreaId: string | null) => {
+      const result = validateReportInput(
+        { waterBodyId: 'wb1', skateEndTime: OPENED, parkingAreaId },
+        { now: OPENED },
+      );
+      return result.ok ? result.normalized.parkingAreaId : 'refused';
+    };
+    expect(parked('lot-1')).toBe('lot-1');
+    expect(parked(null)).toBeUndefined();
   });
 });
 

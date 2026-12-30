@@ -7,11 +7,13 @@
 import {
   ACCIDENT_QUESTIONS,
   type ChipTier,
+  carryThicknessBoxes,
   cmToInches,
   inchesToCm,
   promiseIn,
   promiseNudge,
   type ReportSheetState,
+  readThicknessEntry,
   roundTo,
   type SheetAction,
   SUITABILITIES,
@@ -29,6 +31,8 @@ import {
   type ThinIceReach,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxText,
+  thicknessTyped,
   thinFigureIn,
   thinFigureNudge,
 } from '@skating/core';
@@ -130,7 +134,8 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
   return {
     mode,
     method: r.method,
-    value: inches(r.valueCm),
+    // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
+    value: mode === 'range' ? '' : thicknessBoxText(r),
     min: inches(r.minCm),
     max: inches(r.maxCm),
     pokes: r.pokeCount === undefined ? '' : String(r.pokeCount),
@@ -138,7 +143,53 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
   };
 }
 
+/** Another way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
+export function draftInMode(draft: ReadingDraft, mode: ReadingMode): ReadingDraft {
+  if (draft.mode === 'spot') return { ...draft, mode };
+  return { ...draft, ...carryThicknessBoxes(draft, draft.mode === 'range' ? 'two' : 'one'), mode };
+}
+
+/**
+ * What's typed in a reading that can't be read yet, by report and reading. The sheet stores readings,
+ * and this isn't one, so folding the section or going on to the next one would lose the text and leave
+ * *Post* refused over an empty box.
+ */
+const unreadDrafts = new Map<string, ReadingDraft>();
+
+export function keepUnread(id: string, draft: ReadingDraft): void {
+  if (draftUnread(draft)) unreadDrafts.set(id, draft);
+  else unreadDrafts.delete(id);
+}
+/** A reading removed, or a new one under a key another had. */
+export function forgetUnread(id: string): void {
+  unreadDrafts.delete(id);
+}
+/** The draft its editor opens on: the text it was left with, or the reading's own. */
+export function openDraft(id: string, r: ThicknessReadingInput, mode?: ReadingMode): ReadingDraft {
+  return unreadDrafts.get(id) ?? readingDraftOf(r, mode);
+}
+
 const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
+
+/** What the one box says: a number, or a range or a floor (`3-4`, `4+`). */
+function figureOf(typed: string): Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'> {
+  const entry = readThicknessEntry(typed);
+  if (entry.kind === 'read') return { valueCm: entry.cm };
+  if (entry.kind !== 'range') return {};
+  return { minCm: entry.min.cm, ...(entry.max ? { maxCm: entry.max.cm } : {}) };
+}
+
+/** One end of a range, a number of its own. */
+function endOf(typed: string): number | undefined {
+  const entry = readThicknessEntry(typed);
+  return entry.kind === 'read' ? entry.cm : undefined;
+}
+
+/** Is there text in one of the boxes on screen that isn't a thickness? */
+export function draftUnread({ mode, value, min, max }: ReadingDraft): boolean {
+  if (mode === 'range') return [min, max].some((v) => thicknessTyped(v, false).unread);
+  return mode !== 'spot' && thicknessTyped(value, true).unread;
+}
 
 /**
  * *Held me* or *Didn't hold me*, tapped. The chosen one tapped again is taken back, unless it is all
@@ -168,32 +219,36 @@ export function saysSomething(r: ThicknessReadingInput): boolean {
  *
  * With no figure and no count, *held* or *didn't hold* stands alone, and that is an `estimated`
  * reading whatever the method chip says (D502): a *measured* one with no number is refused at *Post*.
+ *
+ * Text that can't be read as a thickness makes it exactly that one, so *Post* waits for it to be put
+ * right instead of the report going without it.
  */
 export function readingFromDraft(
   draft: ReadingDraft,
   kept: Pick<ThicknessReadingInput, 'where' | 'coord' | 'note'> = {},
 ): ThicknessReadingInput {
   const { mode, held } = draft;
-  const v = num(draft.value);
-  const lo = num(draft.min);
-  const hi = num(draft.max);
+  const unread = draftUnread(draft);
+  const lo = endOf(draft.min);
+  const hi = endOf(draft.max);
   const count = num(draft.pokes);
-  // A number in the single mode, and the poke mode's guess: the validator takes a `valueCm` beside a
-  // count, never beside a range. Else whatever range the reading carries.
-  const single = mode === 'single' || (mode === 'poke' && v !== undefined);
   const figure =
-    mode === 'spot'
+    mode === 'spot' || unread
       ? {}
       : {
-          ...(single && v !== undefined ? { valueCm: inchesToCm(v) } : {}),
-          // *At most* alone is a range from zero: a top with no floor is refused as no range.
-          ...(!single && (lo ?? hi) !== undefined ? { minCm: inchesToCm(lo ?? 0) } : {}),
-          ...(!single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
+          ...(mode !== 'range'
+            ? figureOf(draft.value)
+            : {
+                // *At most* alone is a range from zero: a top with no floor is refused as no range.
+                ...((lo ?? hi) !== undefined ? { minCm: lo ?? 0 } : {}),
+                ...(hi !== undefined ? { maxCm: hi } : {}),
+              }),
           ...(mode === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
         };
   const heldAlone = Object.keys(figure).length === 0 && held !== undefined;
-  const method: ThicknessMethod =
-    heldAlone || mode === 'spot'
+  const method: ThicknessMethod = unread
+    ? 'measured'
+    : heldAlone || mode === 'spot'
       ? 'estimated'
       : mode === 'poke'
         ? 'poke'

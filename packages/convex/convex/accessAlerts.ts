@@ -79,6 +79,7 @@ import {
   ACCESS_REASONS,
 } from './lib/enums';
 import { authorRetracted, refreshClockOf, refreshEraseClock } from './lib/eraseClock';
+import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
@@ -890,21 +891,6 @@ async function liveAlertsByParkingArea(
   return pages.flat();
 }
 
-/** Whether a lot is (still) associated with a body — the target, not the alert's column, decides. */
-async function lotServesBody(
-  ctx: QueryCtx,
-  parkingAreaId: Id<'parkingAreas'>,
-  waterBodyId: Id<'waterBodies'>,
-): Promise<boolean> {
-  const link = await ctx.db
-    .query('parkingAreaBodies')
-    .withIndex('by_parking_area_water_body', (q) =>
-      q.eq('parkingAreaId', parkingAreaId).eq('waterBodyId', waterBodyId),
-    )
-    .unique();
-  return link !== null;
-}
-
 /**
  * Whether this alert annotates this body, as `loadLiveAlertsForBody` shows it — the one rule, so the
  * viewer's own-alerts read can't name an alert the shared read hides. A lot's alert counts on every
@@ -1029,6 +1015,9 @@ export interface ReportAccessView {
   places: { name: string; reasons: string[] }[];
   /** The author's own lines, each once: one line goes with every condition of a report. */
   notes: string[];
+  /** The lot they parked at, where `places` doesn't name it. Only that they parked there: they said
+   *  nothing of what it was like. `null` for one with no name. */
+  parkedAt?: { name: string | null };
 }
 
 /** Past any report's: the sheet files one row a condition, and there are about half a dozen. */
@@ -1036,7 +1025,7 @@ const MAX_ALERTS_PER_REPORT = 32;
 
 /**
  * What a report says about getting on the ice there: the conditions its author picked for the launch
- * or the lot (D197). They live on as alerts, voted on and expired under Getting there; here they are
+ * or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
  * part of what one person saw on one day, so an expired one, or one since cleared, still reads. A
  * retracted one was withdrawn and doesn't.
  *
@@ -1057,7 +1046,13 @@ export const forReport = query({
         .withIndex('by_report', (q) => q.eq('reportId', reportId))
         .take(MAX_ALERTS_PER_REPORT)
     ).filter((alert) => alert.status !== 'retracted');
-    if (alerts.length === 0) return null;
+    const lot =
+      report.parkingAreaId === undefined ||
+      alerts.some((alert) => alert.parkingAreaId === report.parkingAreaId)
+        ? null
+        : await ctx.db.get(report.parkingAreaId);
+    const parked = lot?.status === 'visible';
+    if (alerts.length === 0 && !parked) return null;
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
@@ -1068,6 +1063,7 @@ export const forReport = query({
     return {
       places: [...places.values()],
       notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
+      ...(parked ? { parkedAt: { name: lot.name?.trim() || null } } : {}),
     };
   },
 });

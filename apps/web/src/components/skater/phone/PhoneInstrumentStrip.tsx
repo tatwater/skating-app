@@ -7,6 +7,7 @@ import { BodySilhouette } from '../../BodySilhouette';
 import { Button } from '../../kit/button';
 import { dayLabel } from '../panels/panelTime';
 import { AddTrack } from '../sheet/AddTrack';
+import { LakePlaceLine } from '../sheet/LakePlaceLine';
 import type { SheetBody } from '../sheet/useSheetBody';
 import { useSkateWeather, useSkateWindowHours } from '../sheet/useSkateWeather';
 import { PhoneWeather } from '../sheet/WeatherBand';
@@ -29,7 +30,8 @@ export function PhoneInstrumentStrip({
   body: SheetBody | null;
   /** Posting, or a sent Post: shown, not offered. */
   inert: boolean;
-  /** Change the lake (the one Report's): asks first, as the desktop tab's × does. */
+  /** Change the lake (the one Report's): asks first, as the desktop tab's × does. Not given for a
+   * lake that can't be. */
   onChange?: () => void;
   now?: number;
 }) {
@@ -66,16 +68,18 @@ export function PhoneInstrumentStrip({
           )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-(--space-1_5)">
-          <span className="flex items-center gap-(--space-2)">
-            <h2 className="m-0 line-clamp-2 min-w-0 flex-1 text-[1rem] leading-tight font-semibold tracking-head text-fg uppercase">
-              {name}
-            </h2>
+          <h2 className="m-0 line-clamp-2 min-w-0 text-[1rem] leading-tight font-semibold tracking-head text-fg uppercase">
+            {name}
+          </h2>
+          {/* The button goes under a long place, never into the name's room. */}
+          <div className="flex flex-wrap items-center gap-x-(--space-3) gap-y-(--space-2)">
+            <LakePlaceLine report={report} body={body} className="empty:hidden" />
             {onChange !== undefined && (
               <Button size="xs" data-attr="phone-instrument-change" onClick={onChange}>
-                Change
+                Change lake
               </Button>
             )}
-          </span>
+          </div>
           <span
             data-slot="phone-instrument-when"
             className="font-(family-name:--family-mono) text-mono-sm text-fg1"

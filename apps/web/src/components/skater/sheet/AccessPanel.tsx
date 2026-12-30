@@ -49,6 +49,7 @@ const NAMED_PUT_INS = 4;
  * Then the conditions — a plank, a muddy launch, an icy lot — as chips against the chosen put-in or
  * lot, riding A06d's decaying, corroborated alerts with this Report as provenance (D197), and a
  * one-line note. Never blockers: the chips here say what to bring, not that the launch is closed.
+ * The lot itself goes on the report either way: nobody has to say it was clear for it to be kept.
  *
  * **On a phone** there is no lake beside the questions, so the chips say where each launch and lot is
  * when two are named alike, and *Choose on the map* opens the lake over the sheet (`PlacingFrame`).
@@ -294,7 +295,8 @@ export function AccessPanel({ report, body, dispatch, gaps, editing, timeZone }:
           What did you find there?
         </SubLabel>
         {editing ? (
-          filed && (
+          filed &&
+          filedFound.length > 0 && (
             <>
               <AccessFoundList found={filedFound} notes={filed.notes} />
               <SheetHint>

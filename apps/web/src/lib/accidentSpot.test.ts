@@ -15,7 +15,6 @@ import {
   fileSpotWithReport,
   hasSpotToSend,
   placeSpot,
-  spotIsOut,
   spotOf,
   spotTime,
   withFiledSpots,
@@ -63,8 +62,6 @@ describe('the spot on the sheet', () => {
     expect(spotOf(dropUnsentSpot(placeSpot(bare, HERE, mint)))).toBeUndefined();
     const out = withSpot(bare, { coord: HERE, key: 'k-seen', hazardId: 'h1' });
     expect(dropUnsentSpot(out)).toBe(out);
-    expect(spotIsOut({ reports: [out] })).toBe(true);
-    expect(spotIsOut({ reports: [bare] })).toBe(false);
   });
 
   it('goes out only while the section is on the report', () => {

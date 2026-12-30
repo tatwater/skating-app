@@ -4,6 +4,7 @@ import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
+import { lakeIsTracks } from './sheetModel';
 import { markSkateSheetOpened } from './skateSheetOpened';
 import {
   openSkateDoor,
@@ -104,6 +105,10 @@ describe('withWatchSkate', () => {
     const next = withWatchSkate(post, id, skate({ track: null }), 'Mascoma Lake');
     expect(next.reports[0]?.sheet.waterBodyId).toBe('mascoma');
     expect(sheetTracks().act1).toBeUndefined();
+    // The lake is only the nearest one, so it can still be changed. One a track is on can't.
+    expect(lakeIsTracks(next.reports[0] as never)).toBe(false);
+    const tracked = withWatchSkate(post, id, skate(), 'Mascoma Lake');
+    expect(lakeIsTracks(tracked.reports[0] as never)).toBe(true);
   });
 
   it('leaves the lake to be picked when its name can’t be read', () => {

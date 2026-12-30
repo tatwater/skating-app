@@ -120,6 +120,15 @@ describe('clusterConsensus', () => {
     expect(consensus.get('a')?.lastConfirmedAt).toBe(9_000);
   });
 
+  it('a "gone" on any pin leaves the whole cluster’s clock where it was', () => {
+    const members = [member('a', 'alex', 0, 1_000), member('b', 'kim', 0, 2_000)];
+    const clock = (verdict: ConsensusVote['verdict']) =>
+      clusterConsensus(members, [vote('a', 'sam', verdict, 9_000)]).get('b')?.lastConfirmedAt;
+    expect(clock('fully_healed')).toBe(2_000);
+    expect(clock('never_existed')).toBe(2_000);
+    expect(clock('healing_unsafe')).toBe(9_000);
+  });
+
   it('is monotone — pooling never reports fewer witnesses than the row already had (property)', () => {
     // The safety-relevant direction. Pooling may only ever make a hazard louder: a cluster that
     // reported *less* corroboration than one of its rows would quietly de-escalate a live warning.

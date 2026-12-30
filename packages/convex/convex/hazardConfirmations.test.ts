@@ -433,6 +433,100 @@ describe('fully_healed', () => {
   });
 });
 
+describe('an answer that it’s gone leaves the clock alone', () => {
+  const HOUR = 60 * 60 * 1000;
+  type Said = 'still_there' | 'healing_unsafe' | 'fully_healed' | 'never_existed';
+
+  /** A pin first seen four days ago and last seen two days ago, with weather already worked out for it. */
+  async function aged() {
+    const { t, author, hazardId, waterBodyId } = await setup();
+    const now = Date.now();
+    const seen = now - 48 * HOUR;
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 96 * HOUR,
+        lastConfirmedAt: now - 96 * HOUR,
+      }),
+    );
+    const other = await seedUser(t, 'other');
+    const say = (who: { as: typeof author.as }, verdict: Said, observedAt = now) =>
+      who.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, observedAt, ...VIA });
+    await say(other, 'still_there', seen);
+    await t.run((ctx) => ctx.db.patch(hazardId, { decayMultiplier: 1.4, weatherAdjustedAt: now }));
+    const pin = async () => {
+      const row = await t.run((ctx) => ctx.db.get(hazardId));
+      if (row === null) throw new Error('hazard vanished');
+      return row;
+    };
+    return { t, author, other, hazardId, waterBodyId, now, seen, say, pin };
+  }
+
+  test.each(['fully_healed', 'never_existed'] as const)(
+    '%s, whoever says it: the fading it had carries on',
+    async (verdict) => {
+      const { t, author, say, pin, seen, waterBodyId } = await aged();
+      const freshness = async () =>
+        (await author.as.query(api.hazards.listForBody, { waterBodyId }))[0]?.freshness;
+      const before = await freshness();
+      expect(before).not.toBe('fresh');
+      await say(author, verdict);
+      expect(await pin()).toMatchObject({ lastConfirmedAt: seen, goneCount: 0, status: 'active' });
+      await say(await seedUser(t, 'visitor'), verdict);
+      expect(await pin()).toMatchObject({
+        lastConfirmedAt: seen,
+        goneCount: 1,
+        status: 'active',
+        decayMultiplier: 1.4,
+      });
+      expect(await freshness()).toBe(before);
+      // Two independent answers still take it off the map, exactly as before.
+      await say(await seedUser(t, 'second'), verdict);
+      expect((await pin()).status).toBe('archived');
+    },
+  );
+
+  test('one who saw it and then says it’s gone doesn’t take their own sighting back', async () => {
+    const { say, other, pin, seen, now, t, author, hazardId } = await aged();
+    await say(other, 'fully_healed');
+    expect(await pin()).toMatchObject({ lastConfirmedAt: seen, confirmCount: 0, goneCount: 1 });
+    // Said again, a different way: the sighting is still there under it.
+    await say(other, 'never_existed');
+    expect((await pin()).lastConfirmedAt).toBe(seen);
+    // What it was before is the clock's, not the drawer's.
+    const [shown] = await author.as.query(api.hazardConfirmations.listForHazard, { hazardId });
+    expect(shown).toMatchObject({ verdict: 'never_existed' });
+    expect(shown).not.toHaveProperty('stillThereAt');
+    const [anonymous] = await t.query(api.hazardConfirmations.listForHazard, { hazardId });
+    expect(anonymous).not.toHaveProperty('stillThereAt');
+    // Seen again: a sighting now, like any other.
+    await say(other, 'healing_unsafe', now);
+    expect((await pin()).lastConfirmedAt).toBe(now);
+  });
+
+  test('a "still there" sent up late counts for the clock under the newer "gone"', async () => {
+    const { t, say, pin, now } = await aged();
+    const visitor = await seedUser(t, 'visitor');
+    await say(visitor, 'fully_healed', now - HOUR);
+    await say(visitor, 'still_there', now - 10 * HOUR);
+    expect(await pin()).toMatchObject({ lastConfirmedAt: now - 10 * HOUR, goneCount: 1 });
+    // One about an earlier look still takes nothing away.
+    await say(visitor, 'healing_unsafe', now - 30 * HOUR);
+    expect((await pin()).lastConfirmedAt).toBe(now - 10 * HOUR);
+  });
+
+  test('a vote from before both were kept never sets the warning back', async () => {
+    const { say, other, pin, seen, t } = await aged();
+    await say(other, 'fully_healed');
+    // As the old code left it: the answer replaced, the sighting under it gone.
+    await t.run(async (ctx) => {
+      for (const vote of await ctx.db.query('hazardConfirmations').collect())
+        await ctx.db.patch(vote._id, { stillThereAt: undefined });
+    });
+    await say(await seedUser(t, 'visitor'), 'never_existed');
+    expect((await pin()).lastConfirmedAt).toBe(seen);
+  });
+});
+
 describe('the author cannot move their own hazard', () => {
   // One person must not be able to both plant a pin and promote it into a warning for everyone else
   // on that ice (D54).

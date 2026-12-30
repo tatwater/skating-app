@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
+import { type LakePlace, lakePlace } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
@@ -65,7 +66,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
   }, [open]);
   const hits = useQuery(
     api.waterBodies.searchByName,
-    open ? { query: term, limit: MAX_ROWS } : 'skip',
+    open ? { query: term, limit: MAX_ROWS, towns: true } : 'skip',
   );
   const rows = (hits ?? []).slice(0, MAX_ROWS);
   // Until the search catches up with the field, the rows up are for what was typed before: they stay
@@ -148,7 +149,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                     <ResultWords
                       name={hit.name}
                       lake={hit.kind === 'subArea' ? hit.parentName : undefined}
-                      states={hit.states}
+                      place={lakePlace(hit.towns ?? [], hit.states)}
                     />
                   </button>
                 </li>
@@ -166,31 +167,47 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
 }
 
 /**
- * A result's words, on one line however long its names: a bay's and its lake's shorten together, and
- * the state never does, since it is what tells two lakes of one name apart.
+ * A result's words, on one line however long its names: the lake's, a bay's and the towns' shorten
+ * together, and the state never does. The place is what tells two lakes of one name apart.
  */
 function ResultWords({
   name,
   lake,
-  states,
+  place,
 }: {
   name: string;
   /** A bay's lake. */
   lake: string | undefined;
-  states: readonly string[];
+  place: LakePlace;
 }) {
+  const { towns, states } = place;
   return (
     <>
       <span className="min-w-0 truncate font-medium">{name}</span>
       {lake !== undefined ? (
         <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
       ) : null}
-      {states.length > 0 ? (
+      {towns !== null ? (
         <span
-          className={cn('flex-none text-assist text-fg3', lake !== undefined && '-ml-(--space-1)')}
+          className={cn(
+            'min-w-0 truncate text-assist text-fg3',
+            lake !== undefined && '-ml-(--space-1)',
+          )}
         >
           {lake !== undefined ? '· ' : ''}
-          {states.join(', ')}
+          {towns}
+        </span>
+      ) : null}
+      {states !== '' ? (
+        <span
+          className={cn(
+            'flex-none text-assist whitespace-pre text-fg3',
+            // Right behind the town, or after the bay's lake.
+            towns !== null ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
+          )}
+        >
+          {towns !== null ? ', ' : lake !== undefined ? '· ' : ''}
+          {states}
         </span>
       ) : null}
     </>

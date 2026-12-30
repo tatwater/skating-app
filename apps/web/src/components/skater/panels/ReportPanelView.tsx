@@ -54,8 +54,8 @@ export interface ReportPanelData {
   thinIceContext: string | null;
   snow: string | null;
   conditions: ReadonlyArray<{ label: string; value: string }>;
-  /** What they found at the launch or the lot; `null` when they said nothing about it. */
-  access: { found: AccessFound[]; notes: string[] } | null;
+  /** What they found at the launch or the lot, and where they parked; `null` with neither. */
+  access: { found: AccessFound[]; notes: string[]; parked?: string | null } | null;
   notes?: string;
   /** The other lakes of the same post, in the author's order. */
   siblings: ReadonlyArray<{ reportId: string; bodyName: string }>;
@@ -189,7 +189,7 @@ export function ReportPanelView({
         )}
         {data.access !== null && (
           <CardSection label="Getting there">
-            <AccessFoundList found={data.access.found} notes={data.access.notes} />
+            <AccessFoundList {...data.access} />
           </CardSection>
         )}
         {weather}

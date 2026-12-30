@@ -85,6 +85,8 @@ export interface HazardFlowProps {
    * hazard is dated and fades from then. Absent, it was seen now.
    */
   seenAt?: number;
+  /** The report it's drawn in, as `hazards.create` names it: that report dates it from then on. */
+  drawnInReport?: string;
   /** A portal container for the tooltips (the host sheet's, or a story's themed quad). */
   container?: HTMLElement | null;
 }
@@ -147,6 +149,7 @@ export function HazardFlow({
   onClose,
   onDone,
   seenAt,
+  drawnInReport,
   container,
 }: HazardFlowProps) {
   const { capture } = useAnalytics();
@@ -285,6 +288,7 @@ export function HazardFlow({
         ...(current.note.trim() ? { description: current.note.trim() } : {}),
         ...(photoIds.length > 0 ? { photoIds } : {}),
         ...(seenAt !== undefined ? { seenAt } : {}),
+        ...(drawnInReport !== undefined ? { drawnInReport } : {}),
         ...(dismissed ? { dismissedDuplicateOf: dismissed as Id<'hazards'> } : {}),
       });
       // The type, the primitive and how many photos — never the note, never the geometry (D240).

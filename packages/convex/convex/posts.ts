@@ -236,6 +236,7 @@ export const fileSightingPins = mutation({
       drawn,
       authorId: profile._id,
       now,
+      drawnInReport: args.idempotencyKey,
       ...(args.skateEndTime !== undefined ? { seenAt: args.skateEndTime } : {}),
       budget: HAZARD_MAX_PER_REPORT - coveredBy.length - filedBefore,
       // The lake is held: it wakes once, and its card is recomputed once, below.

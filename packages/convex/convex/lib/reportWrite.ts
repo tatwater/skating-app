@@ -78,19 +78,21 @@ import { enqueueReportNotifications } from '../notifications';
 import { resolveReportSubAreas, stampCandidates } from '../subAreas';
 import { noteAccident } from './accidentAlerts';
 import { syncAccidentNotice } from './accidentNotices';
-import { claimFoldedMarks, followAccident } from './accidentPins';
 import { assertCanPostHazards, assertCanPostReports, requireContributor } from './auth';
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
 import { bumpContributionCount } from './contributionCounts';
 import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
+import { assertKeyLength } from './idempotencyKeys';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
 import { countLimit, takeLimit } from './limits';
 import { isListed } from './listing';
+import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
 import { refreshPostSearchText } from './postSync';
+import { claimFolded, followReport, PINS_READ } from './reportPins';
 import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
@@ -156,6 +158,9 @@ export const reportContent = {
   // A string at the wire, like core's `ReportInput`, so both clients pass the input through as it
   // is; `assertPutInOfBody` normalizes it and refuses anything that is not this body's launch.
   putInId: v.optional(v.string()),
+  // The lot they parked at. On an edit, absent leaves the stored one (an older app doesn't know it is
+  // there) and `null` takes it off. One the lake doesn't list is left off, never refused (`lotOfBody`).
+  parkingAreaId: v.optional(v.union(v.string(), v.null())),
   photoIds: v.optional(v.array(v.id('photos'))),
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
   // marker (keeps the coarse `place` label). Default (undefined) shows it.
@@ -184,6 +189,7 @@ export function toReportInput(
     notes?: string;
     point?: { lat: number; lng: number };
     putInId?: string;
+    parkingAreaId?: string | null;
   },
   waterBodyId: string,
 ): ReportInput {
@@ -208,6 +214,7 @@ export function toReportInput(
     notes: args.notes,
     point: args.point,
     putInId: args.putInId,
+    parkingAreaId: args.parkingAreaId,
   };
 }
 
@@ -397,7 +404,8 @@ async function sentSightingPins(
  *   here too.
  * - **Past the Report's room**: the pins go last, so a hazard the author added later never fails
  *   as "too many" for pins nobody sees in the sheet. What fits goes; the rest stays up unattached.
- * - **Every one, when the author may no longer post hazards** (restricted after the pins went): the
+ * - **Every one, and every hazard drawn in the Report, when the author may no longer post hazards**
+ *   (restricted after they went up; the sheet has nothing to untick for either): the
  *   Report posts without them rather than failing for good. The pins already up are untouched; a
  *   moderator's restriction is not this write's to act on.
  */
@@ -435,14 +443,27 @@ async function sentPinsToAttach(
     if (!ownPin) kept.push(id);
     // An own pin under a key no sighting has now is gone with its sighting: left off.
   }
-  if (!args.mayPostHazards) return kept;
+  if (!args.mayPostHazards) {
+    const drawn = await Promise.all(kept.map((id) => drawnHere(ctx, id, args.authorId, reportKey)));
+    return kept.filter((_, i) => !drawn[i]);
+  }
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
-/** An idempotency key is a UUID, with a short suffix at most; a longer one isn't a key any client mints. */
-export const IDEMPOTENCY_KEY_MAX_CHARS = 200;
-function assertKeyLength(key: string): void {
-  if (key.length > IDEMPOTENCY_KEY_MAX_CHARS) throw new ConvexError('Idempotency key too long');
+/** Is this a hazard the author drew in this Report, or the pin one of those was folded into? */
+async function drawnHere(
+  ctx: MutationCtx,
+  id: Id<'hazards'>,
+  authorId: Id<'profiles'>,
+  reportKey: string,
+): Promise<boolean> {
+  const folded = await ctx.db
+    .query('hazards')
+    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', id))
+    .take(PINS_READ);
+  return [await ctx.db.get(id), ...folded].some(
+    (pin) => pin?.createdByUserId === authorId && pin.drawnInReport === reportKey,
+  );
 }
 
 /**
@@ -455,7 +476,10 @@ function assertKeyLength(key: string): void {
 export async function attachHazardsOnEdit(
   ctx: MutationCtx,
   profile: Doc<'profiles'>,
-  report: Pick<Doc<'reports'>, '_id' | 'waterBodyId' | 'hazardIdsCreated'>,
+  report: Pick<
+    Doc<'reports'>,
+    '_id' | 'authorId' | 'waterBodyId' | 'hazardIdsCreated' | 'idempotencyKey'
+  >,
   ids: readonly Id<'hazards'>[],
 ): Promise<Id<'hazards'>[]> {
   // Bounded before any id is read, as a create's list is (B07).
@@ -480,11 +504,7 @@ export async function attachHazardsOnEdit(
     report.waterBodyId,
   );
   // All of them: a pin dropped just now can have been folded into one the Report already has.
-  await claimFoldedMarks(ctx, sent, {
-    _id: report._id,
-    authorId: profile._id,
-    waterBodyId: report.waterBodyId,
-  });
+  await claimFolded(ctx, sent, report);
   return attached;
 }
 
@@ -589,6 +609,8 @@ export async function createReportRow(
   // body centroid) against the `adminAreas` boundaries — so the feed reads `{town/county, state}`
   // directly with no per-read geocode. Absent when the point is outside the imported region.
   const putInId = await assertPutInOfBody(ctx, n.putInId, body._id);
+  const parkingAreaId =
+    n.parkingAreaId === undefined ? undefined : await lotOfBody(ctx, n.parkingAreaId, body._id);
   const placed = placedPutIn(n.point, putInId, body);
   const point = placed ?? body.centroid;
   const place = await resolvePlaceForCoord(ctx, point);
@@ -637,6 +659,7 @@ export async function createReportRow(
     ...(args.activityId !== undefined ? { activityId: args.activityId } : {}),
     postId,
     ...(putInId !== undefined ? { putInId } : {}),
+    ...(parkingAreaId !== undefined ? { parkingAreaId } : {}),
     ...(n.skateEndPrecision !== undefined ? { skateEndPrecision: n.skateEndPrecision } : {}),
     ...(n.observedFrom !== undefined ? { observedFrom: n.observedFrom } : {}),
     ...(n.sightings !== undefined ? { sightings: n.sightings } : {}),
@@ -673,8 +696,8 @@ export async function createReportRow(
   // at a tombstone; and it is deduped, because two hazards drawn in one report can be judged the same
   // thing, in which case the report created one hazard and should say so.
   const createdHazardIds: Id<'hazards'>[] = [];
-  // A pin drawn here that marks where someone went through says when the report says (D503), and nothing
-  // without the section: the mark is the report's word.
+  // A pin drawn here that marks where someone went through is dated by when it happened, mark and all
+  // (D503), and carries no mark without the section: the mark is the report's word.
   const wentThroughAt = n.accident === undefined ? undefined : (n.accident.at ?? n.skateEndTime);
   for (const { wentThroughAt: marked, ...hazard } of args.hazards ?? []) {
     const hazardId = await insertHazard(
@@ -683,8 +706,9 @@ export async function createReportRow(
         ...hazard,
         waterBodyId: body._id,
         // Seen that day, whenever the Report is written.
-        seenAt: n.skateEndTime,
-        ...(marked !== undefined && wentThroughAt !== undefined ? { wentThroughAt } : {}),
+        ...(marked !== undefined && wentThroughAt !== undefined
+          ? { seenAt: wentThroughAt, wentThroughAt }
+          : { seenAt: n.skateEndTime }),
       },
       profile._id,
       now,
@@ -701,13 +725,26 @@ export async function createReportRow(
     profile._id,
     body._id,
   );
-  // A pin already on the map takes the report's time too, now it belongs to one (D503).
-  await claimFoldedMarks(ctx, attachHazardIds, {
+  // One made in this Report that is already on the map takes its time, now it is posted.
+  const key = args.idempotencyKey === undefined ? {} : { idempotencyKey: args.idempotencyKey };
+  const foldedOfItsOwn = await claimFolded(ctx, attachHazardIds, {
     _id: reportId,
     authorId: profile._id,
     waterBodyId: body._id,
+    ...key,
   });
-  if (n.accident !== undefined) await followAccident(ctx, reportId, wentThroughAt, now);
+  await followReport(
+    ctx,
+    {
+      _id: reportId,
+      reportTime: now,
+      skateEndTime: n.skateEndTime,
+      ...(n.accident !== undefined ? { accident: { at: n.accident.at } } : {}),
+      ...key,
+    },
+    undefined,
+    now,
+  );
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
@@ -827,7 +864,8 @@ export async function createReportRow(
     await ctx.scheduler.runAfter(0, internal.contradictions.settleContradictions, { reportId });
   }
 
-  return { reportId, hazardCount: hazardIdsCreated.length, inserted };
+  // A hazard drawn here counts as something they saw even where someone else's pin draws it now.
+  return { reportId, hazardCount: hazardIdsCreated.length + foldedOfItsOwn, inserted };
 }
 
 /**

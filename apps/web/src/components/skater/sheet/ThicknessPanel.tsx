@@ -1,4 +1,5 @@
 import {
+  carryThicknessBoxes,
   cmToInches,
   describeWhere,
   formatThicknessReading,
@@ -10,11 +11,14 @@ import {
   THICKNESS_METHOD_LABELS,
   THICKNESS_METHODS,
   type ThicknessBand,
+  type ThicknessEntry,
   type ThicknessMethod,
   type ThicknessReadingInput,
   type ThicknessScope,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxText,
+  thicknessTyped,
   type Where,
 } from '@skating/core';
 import { useId, useRef, useState } from 'react';
@@ -347,9 +351,19 @@ function modeOf(r: ThicknessReadingInput): Mode {
 const inches = (cm: number | undefined) =>
   cm === undefined ? '' : String(roundTo(cmToInches(cm), 2));
 
+type Figure = Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'>;
+
+/** What the one box says, a number or a range or a floor; `undefined` when it says none of them. */
+function figureIn(entry: ThicknessEntry): Figure | undefined {
+  if (entry.kind === 'read') return { valueCm: entry.cm };
+  if (entry.kind !== 'range') return undefined;
+  return { minCm: entry.min.cm, ...(entry.max ? { maxCm: entry.max.cm } : {}) };
+}
+
 /**
  * One reading, as the skater enters it: inches (a number or a range, either end optional — a lower
- * bound is "at least"), the method, a poke count, the word. Emits a whole reading on every change
+ * bound is "at least"), the method, a poke count, the word. The one box takes a range as well, typed
+ * as people type it (`3-4`, `4+`), and it's stored as the two boxes would store it. Emits a whole reading on every change
  * so the chip's value is always what is on screen; a fresh editor emits once it has anything, and
  * takes it back (`onEmpty`) when the last of it is cleared.
  *
@@ -379,7 +393,8 @@ function ReadingEditor({
   const [method, setMethod] = useState<ThicknessMethod>(
     spot || onlyHeld(reading) ? 'measured' : reading.method,
   );
-  const [value, setValue] = useState(inches(reading.valueCm));
+  // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
+  const [value, setValue] = useState(modeOf(reading) === 'range' ? '' : thicknessBoxText(reading));
   const [min, setMin] = useState(inches(reading.minCm));
   const [max, setMax] = useState(inches(reading.maxCm));
   const [pokes, setPokes] = useState(
@@ -394,6 +409,14 @@ function ReadingEditor({
     if (stored !== undefined && typed === inches(stored)) return stored;
     const entry = readThicknessEntry(typed);
     return entry.kind === 'read' ? entry.cm : undefined;
+  };
+  const figureOf = (typed: string): Figure | undefined => {
+    if (typed.trim() === '') return undefined;
+    if (typed !== thicknessBoxText(opened)) return figureIn(readThicknessEntry(typed));
+    const { valueCm, minCm, maxCm } = opened;
+    return valueCm !== undefined
+      ? { valueCm }
+      : { ...(minCm !== undefined ? { minCm } : {}), ...(maxCm !== undefined ? { maxCm } : {}) };
   };
   const countIn = (typed: string) =>
     typed.trim() === '' || !Number.isFinite(Number(typed)) ? undefined : Number(typed);
@@ -413,29 +436,26 @@ function ReadingEditor({
     disarmResend();
     const m = over.mode ?? mode;
     const meth = over.method ?? (m === 'poke' ? 'poke' : method === 'poke' ? 'estimated' : method);
-    const v = cmIn(over.value ?? value, opened.valueCm);
+    // The one box and the two are never on screen together, so only the ones that are get a say.
+    const alone = m === 'range' || m === 'spot' ? undefined : figureOf(over.value ?? value);
     const lo = cmIn(over.min ?? min, opened.minCm);
     const hi = cmIn(over.max ?? max, opened.maxCm);
     const count = countIn(over.pokes ?? pokes);
     const word = 'supportable' in over ? over.supportable : supportable;
-    const single = m === 'single' || (m === 'poke' && v !== undefined);
+    // *At most* alone is a range from zero: a top with no floor is refused as no range.
+    const figure: Figure | undefined =
+      m === 'range' && (lo !== undefined || hi !== undefined)
+        ? { minCm: lo ?? 0, ...(hi !== undefined ? { maxCm: hi } : {}) }
+        : alone;
     const hasFigure =
-      m !== 'spot' &&
-      ((single && v !== undefined) ||
-        (!single && (lo !== undefined || hi !== undefined)) ||
-        (meth === 'poke' && count !== undefined));
+      m !== 'spot' && (figure !== undefined || (meth === 'poke' && count !== undefined));
     if (fresh && !hasFigure && word === undefined) {
       onEmpty?.();
       return;
     }
     const next: ThicknessReadingInput = {
       method: hasFigure || word === undefined ? meth : 'estimated',
-      // A number in the single mode, and the poke mode's guess — the validator takes a `valueCm`
-      // beside a count, never beside a range — else whatever range the reading carries.
-      ...(single && v !== undefined ? { valueCm: v } : {}),
-      // *At most* alone is a range from zero: a top with no floor is refused as no range.
-      ...(hasFigure && !single && (lo ?? hi) !== undefined ? { minCm: lo ?? 0 } : {}),
-      ...(hasFigure && !single && hi !== undefined ? { maxCm: hi } : {}),
+      ...figure,
       ...(meth === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
       ...(word !== undefined ? { supportable: word } : {}),
       // What the reading carries that these fields don't edit.
@@ -444,6 +464,18 @@ function ReadingEditor({
       ...(reading.note !== undefined ? { note: reading.note } : {}),
     };
     onChange(next);
+  };
+  /** The other way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
+  const moveTo = (m: Mode) => {
+    setMode(m);
+    if (m === 'poke') setMethod('poke');
+    else if (method === 'poke') setMethod('estimated');
+    if (mode === 'spot') return build({ mode: m });
+    const boxes = carryThicknessBoxes({ value, min, max }, mode === 'range' ? 'two' : 'one');
+    setValue(boxes.value);
+    setMin(boxes.min);
+    setMax(boxes.max);
+    build({ mode: m, ...boxes });
   };
 
   return (
@@ -455,12 +487,7 @@ function ReadingEditor({
             compact
             label={MODE_LABELS[m]}
             {...(mode === m ? { tier: 'solid' as const } : {})}
-            onClick={() => {
-              setMode(m);
-              if (m === 'poke') setMethod('poke');
-              else if (method === 'poke') setMethod('estimated');
-              build({ mode: m });
-            }}
+            onClick={() => moveTo(m)}
           />
         ))}
         <span className="flex-1" />
@@ -474,7 +501,7 @@ function ReadingEditor({
           placeholder="inches"
           label="Thickness in inches"
           value={value}
-          alone
+          ranges
           onChange={(next) => {
             setValue(next);
             build({ value: next });
@@ -487,6 +514,7 @@ function ReadingEditor({
             label="At least, in inches"
             value={min}
             onChange={(next) => {
+              setValue('');
               setMin(next);
               build({ min: next });
             }}
@@ -497,6 +525,7 @@ function ReadingEditor({
             label="At most, in inches"
             value={max}
             onChange={(next) => {
+              setValue('');
               setMax(next);
               build({ max: next });
             }}
@@ -519,6 +548,7 @@ function ReadingEditor({
             placeholder="your guess, in"
             label="Your guess, in inches"
             value={value}
+            ranges
             onChange={(next) => {
               setValue(next);
               build({ value: next });
@@ -557,10 +587,6 @@ function ReadingEditor({
   );
 }
 
-export const UNREAD_THICKNESS =
-  'We couldn’t read that as a thickness, so it isn’t on your report yet. Try inches, like 3.5 or 3 1/2.';
-const UNREAD_ALONE = ' For two numbers, use “A range”.';
-
 /** What *Post* says while one of the boxes holds something unread. */
 export const UNREAD_THICKNESS_POST =
   'One of your thicknesses isn’t one we could read. Fix it or clear it, then try again.';
@@ -581,20 +607,19 @@ function InchesInput({
   value,
   onChange,
   className,
-  alone = false,
+  ranges = false,
 }: {
   label: string;
   placeholder: string;
   value: string;
   onChange: (next: string) => void;
   className?: string;
-  /** The one box of its kind, where two numbers may be a range that went in the wrong place. */
-  alone?: boolean;
+  /** The one box for the figure, so a range or a floor may be typed in it. */
+  ranges?: boolean;
 }) {
   const id = useId();
   const [left, setLeft] = useState(false);
-  const entry = readThicknessEntry(value);
-  const unread = entry.kind === 'unread';
+  const { unread, says } = thicknessTyped(value, ranges);
   const told = unread && left;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -608,19 +633,16 @@ function InchesInput({
         {...(unread ? { 'data-unread-thickness': '' } : {})}
         {...(told ? { 'aria-invalid': true, 'aria-describedby': id } : {})}
         onChange={(e) => {
-          if (readThicknessEntry(e.target.value).kind !== 'unread') setLeft(false);
+          if (!thicknessTyped(e.target.value, ranges).unread) setLeft(false);
           onChange(e.target.value);
         }}
         onBlur={() => setLeft(true)}
       />
       <div id={id} role="status" className="empty:hidden">
         {told ? (
-          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
-            {UNREAD_THICKNESS}
-            {alone ? UNREAD_ALONE : ''}
-          </p>
-        ) : entry.kind === 'read' && !entry.plain ? (
-          <SheetHint>That’s {roundTo(entry.inches, 2)}″.</SheetHint>
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">{says}</p>
+        ) : !unread && says !== null ? (
+          <SheetHint>{says}</SheetHint>
         ) : null}
       </div>
     </div>

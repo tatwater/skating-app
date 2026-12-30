@@ -1,7 +1,8 @@
 import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
@@ -39,11 +40,14 @@ export default function InstrumentMapCanvas({
   input,
   onPick,
   onMap,
+  children,
 }: {
   input: InstrumentInput;
   onPick?: (coord: LatLng) => void;
   /** The live map once it has loaded, and `null` when it goes — for what draws over it (K). */
   onMap?: (map: maplibregl.Map | null) => void;
+  /** Drawn inside the map (`MapOverlay`), so a drag, a wheel or a pinch that begins on it is the map's. */
+  children?: ReactNode;
 }) {
   const { resolvedTheme } = useTheme();
   const flavor = resolvedTheme === 'light' ? MAP_FLAVORS.light : MAP_FLAVORS.dark;
@@ -84,9 +88,12 @@ export default function InstrumentMapCanvas({
         source: INSTRUMENT_SOURCES.track,
         paint: { 'line-color': palette.track, 'line-width': 2, 'line-dasharray': [2, 2] },
       });
-      map.on('click', (e: maplibregl.MapMouseEvent) =>
-        onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng }),
-      );
+      leaveControls(map, () => true);
+      map.on('click', (e: maplibregl.MapMouseEvent) => {
+        // A press on what lies over the map is no answer to *where*.
+        if (!onOpenMap(map, e.originalEvent)) return;
+        onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
+      });
     },
   });
 
@@ -116,5 +123,10 @@ export default function InstrumentMapCanvas({
     map.fitBounds(bounds, { padding: FIT_PADDING, animate: false });
   }, [liveMap, boundsKey]);
 
-  return <div ref={containerRef} data-slot="instrument-canvas" className={MAP_CONTAINER_CLASS} />;
+  return (
+    <>
+      <div ref={containerRef} data-slot="instrument-canvas" className={MAP_CONTAINER_CLASS} />
+      <MapOverlay map={liveMap()}>{children}</MapOverlay>
+    </>
+  );
 }

@@ -64,11 +64,6 @@ export function dropUnsentSpot(report: SheetReport): SheetReport {
   return spot === undefined || spot.hazardId !== undefined ? report : withSpot(report, undefined);
 }
 
-/** Is any Report's spot on the map already? Leaving without posting doesn't take it down. */
-export function spotIsOut(post: Pick<PostSheet, 'reports'>): boolean {
-  return post.reports.some((r) => spotOf(r)?.hazardId !== undefined);
-}
-
 /**
  * The keys of spots not known to be on the map. The server is asked about them (`hazards.filedUnder`): one
  * may be there, sent before a reload or with its answer lost.

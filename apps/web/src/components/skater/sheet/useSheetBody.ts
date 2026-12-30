@@ -3,7 +3,9 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   type FeedCardData,
   type HazardType,
+  type LakePlace,
   type LatLng,
+  lakePlace,
   type PassableHazard,
   type SectorFrame,
   type SheetLandmark,
@@ -40,6 +42,8 @@ export interface SheetHazard extends PassableHazard {
 export interface SheetBody {
   waterBodyId: string;
   name: string;
+  /** Its towns and states, to tell it from another of its name; absent until known. */
+  place?: LakePlace;
   polygon: Polygon | MultiPolygon | null;
   /** The outline for the map, with the wedge apex — `null` until the polygon is known. */
   silhouette: SilhouetteData | null;
@@ -73,6 +77,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   // The lake's own zone (D478), from its own query: only the sheet subscribes, never a lake page.
   const lakeZone = useQuery(
     api.waterBodies.timeZone,
+    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
+  // Its towns, the same way.
+  const towns = useQuery(
+    api.waterBodies.townsOf,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
   const bays = useQuery(
@@ -131,6 +140,9 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     return {
       waterBodyId,
       name: body?.name ?? '',
+      ...(body !== null && towns !== undefined
+        ? { place: lakePlace(towns, body.states ?? []) }
+        : {}),
       polygon,
       silhouette,
       frame,
@@ -153,7 +165,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
     };
-  }, [waterBodyId, bodyResult, bays, landmarkRows, access, hazardRows, recent, timeZone]);
+  }, [waterBodyId, bodyResult, towns, bays, landmarkRows, access, hazardRows, recent, timeZone]);
   // The outline, for the photo pool's location rules (A10-7): recorded the moment it lands.
   const polygon = result?.polygon ?? null;
   useEffect(() => {

@@ -87,6 +87,7 @@ import {
   unmergeHazard,
 } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS, HAZARD_TYPES_VALIDATOR } from './lib/hazardValidators';
+import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
 import { assertOwnedPhotos, shownPhotoIds } from './lib/photoAccess';
@@ -140,9 +141,10 @@ export const hazardCreateArgs = {
    * On-ice capture time (Phase 09a offline / D55). A hazard flagged from the ice is stamped when it was
    * *captured*, not when its offline draft finally flushes — otherwise a hazard captured mid-skate but
    * flushed after the skater leaves the ice reads as "reported after the skate ended" and the D55
-   * auto-bundle (`listBundleCandidates`, keyed on `firstReportedAt`) silently drops it. Clamped to the
-   * server clock so a skewed device can't stamp a hazard in the future. Omitted by online callers, for
-   * whom capture and create are the same instant.
+   * auto-bundle (`listBundleCandidates`, keyed on `firstReportedAt`) silently drops it. Its fading starts
+   * then too (founder, 2026-12-28): a pin that waited two days for a signal is two days old. Clamped to
+   * the server clock so a skewed device can't stamp a hazard in the future, and never refused for its age.
+   * Omitted by online callers, for whom capture and create are the same instant.
    */
   capturedAt: v.optional(v.number()),
   /**
@@ -152,6 +154,11 @@ export const hazardCreateArgs = {
    * that's when it was written down.
    */
   seenAt: v.optional(v.number()),
+  /**
+   * The report it's drawn in: the key of one still being written, the id of one being edited. Once that
+   * report takes the pin it dates it, then and on every edit (`lib/reportPins`).
+   */
+  drawnInReport: v.optional(v.string()),
   /**
    * The pin the draw-time nudge offered, which this skater said was a *different* hazard (D80).
    * Stored so auto-merge can't overrule them a second later — see the schema comment.
@@ -226,6 +233,7 @@ export async function insertHazard(
     capturedAt?: number;
     /** Taken as it is, never past now: what a client sends is asked first (`assertSeenAt`). */
     seenAt?: number;
+    drawnInReport?: string;
     dismissedDuplicateOf?: Id<'hazards'>;
   },
   authorId: Id<'profiles'>,
@@ -262,11 +270,14 @@ export async function insertHazard(
   const footprint = hazardFootprint(shape);
   const clippedFootprint = clipFootprintToBody(footprint, body.polygon as Polygon | MultiPolygon);
 
-  // Capture time for an offline-flushed hazard, else now — clamped to the server clock (mirrors the
-  // `observedAt` handling for confirmations) so an offline draft that flushes after the skate ends is
-  // still stamped inside the skate window for the D55 auto-bundle.
-  const seenAt = Math.min(args.seenAt ?? args.capturedAt ?? now, now);
-  const lifecycle = initialLifecycleState(args.seenAt === undefined ? now : seenAt);
+  // When it was seen: the report's day, or the capture time of one that waited for a signal, else now.
+  // Clamped to the server clock (mirrors the `observedAt` handling for confirmations), so it is stamped
+  // inside the skate window for the D55 auto-bundle, and it fades from then however late it arrives. A
+  // phone whose clock gives no time at all still files its warning, seen now.
+  const sent = args.seenAt ?? args.capturedAt ?? now;
+  const seenAt = Number.isFinite(sent) ? Math.min(sent, now) : now;
+  const lifecycle = initialLifecycleState(seenAt);
+  const drawnInReport = originReportId ?? args.drawnInReport;
   // Never on a suggested crossing: the mark is what makes a pin confirmed from the start (D503), and a
   // crossing is the one pin that says you can go this way (D64).
   const wentThroughAt = isPassageMarker(args.type)
@@ -296,6 +307,7 @@ export async function insertHazard(
       ? { dismissedDuplicateOf: args.dismissedDuplicateOf }
       : {}),
     ...(originReportId !== undefined ? { originReportId } : {}),
+    ...(drawnInReport !== undefined ? { drawnInReport } : {}),
     ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
     ...(args.description !== undefined ? { description: args.description } : {}),
     photoIds,
@@ -356,6 +368,7 @@ export const create = mutation({
     // Granular posting permission (D57): a moderator can restrict hazard posting alone (finer than a ban).
     assertCanPostHazards(profile);
     assertSeenAt(args.seenAt, now);
+    if (args.drawnInReport !== undefined) assertKeyLength(args.drawnInReport);
     const hazardId = await insertHazard(ctx, args, profile._id, now);
     // Auto-merge runs here, in the same mutation (D80, layer 4). Any later and there is a window in
     // which the map shows two pins for one ridge, which is the state it exists to remove. Returns the
@@ -404,7 +417,7 @@ async function listedFor(ctx: QueryCtx, views: HazardView[]): Promise<HazardList
 }
 
 /** A hazard as the map and drawers consume it — with freshness/provisional derived server-side. */
-export interface HazardView extends Doc<'hazards'> {
+export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport'> {
   freshness: ReturnType<typeof deriveHazardFreshness>;
   provisional: boolean;
   /**
@@ -474,7 +487,7 @@ function toView(
   /** The mark that someone went through here (`shownPinMarks`); absent shows none, whatever is stored. */
   mark?: PinMark,
 ): HazardView {
-  const { wentThroughAt: _stored, ...row } = hazard;
+  const { wentThroughAt: _stored, drawnInReport: _madeIn, ...row } = hazard;
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
@@ -652,7 +665,7 @@ export const listForBody = query({
      * **A hazard's season is its `firstReportedAt`** (kickoff decision 1), which is the *opposite*
      * field from the one everything else about a hazard reads. Freshness, the redaction sweep and the
      * confirm loop all use `lastConfirmedAt`, because they ask "is anyone still maintaining this?".
-     * A season asks "when was this first seen?", and it has to be a clock **nobody can move**: aged on
+     * A season asks "when was this first seen?", and it has to be a clock **nobody else can move**: aged on
      * `lastConfirmedAt`, one skater confirming a March ridge in November would carry it across the
      * boundary with no operator in the loop, quietly re-answering the question the pre-first-ice
      * promotion pass exists to ask. The boundary is hard on purpose; `bodyFeatures` promotion (D53) is

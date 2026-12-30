@@ -138,6 +138,7 @@ export async function openDoor(
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
         point: report.point,
         ...(report.putInId !== undefined ? { putInId: report.putInId } : {}),
+        ...(report.parkingAreaId !== undefined ? { parkingAreaId: report.parkingAreaId } : {}),
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
         photoIds: report.photoIds,
         hazardIds: report.hazardIdsCreated,

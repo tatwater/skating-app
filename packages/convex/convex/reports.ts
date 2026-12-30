@@ -53,8 +53,7 @@ import { internalMutation, mutation, type QueryCtx, query } from './_generated/s
 import { resolvePlaceForCoord } from './adminAreas';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
 import { noteAccident, noteTurnedGrave } from './lib/accidentAlerts';
-import { accidentHappenedAt, promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
-import { followAccident } from './lib/accidentPins';
+import { promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
 import { getCurrentProfile, hasCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -68,6 +67,7 @@ import {
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
+import { lotOfBody } from './lib/lots';
 import {
   assertOwnedPhotos,
   photoVisible,
@@ -76,6 +76,7 @@ import {
 } from './lib/photoAccess';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
+import { followReport } from './lib/reportPins';
 import { syncReportSubAreas } from './lib/reportSubAreas';
 import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
 import {
@@ -715,6 +716,13 @@ export const update = mutation({
     // the location label with it. `place` is cleared to undefined when the new point resolves nowhere.
     const body = await ctx.db.get(existing.waterBodyId);
     const putInId = await assertPutInOfBody(ctx, n.putInId, existing.waterBodyId);
+    // The lot it already names stays as it is, one a moderator has hidden since included.
+    const parkingAreaId =
+      args.parkingAreaId === undefined || args.parkingAreaId === existing.parkingAreaId
+        ? existing.parkingAreaId
+        : n.parkingAreaId === undefined
+          ? undefined
+          : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
     // The sheet re-sends the point it was seeded with, the lake's default included, so a point is
     // newly placed only when it moved; a placed one stays placed.
     const moved =
@@ -770,6 +778,7 @@ export const update = mutation({
       // Last-write-wins like the pin it names: the sheet re-sends the put-in it shows, and clearing
       // the put-in is an edit like any other.
       putInId,
+      parkingAreaId,
       skateEndTime: n.skateEndTime,
       skateStartTime: n.skateStartTime,
       place,
@@ -868,13 +877,13 @@ export const update = mutation({
     const hazardIds = [...new Set([...existing.hazardIdsCreated, ...attached])];
     if (attached.length > 0) await ctx.db.patch(args.reportId, { hazardIdsCreated: hazardIds });
 
-    // Its pins say when it says, and lose the mark with the section (D503); a section the edit adds is
-    // told like one posted with the Report. Nothing else an edit does tells anyone.
+    // The pins it made say when it says, and the mark goes with the section (D503).
     const edited = await ctx.db.get(args.reportId);
+    if (edited) await followReport(ctx, edited, existing, now);
+    // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
+    // anyone.
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {
       const addedNow = existing.accident === undefined;
-      const at = edited.accident === undefined ? undefined : accidentHappenedAt(edited);
-      await followAccident(ctx, edited._id, at, now);
       await syncAccidentNotice(ctx, edited, addedNow, now);
       if (addedNow) await noteAccident(ctx, edited, profile, body, now);
       else await noteTurnedGrave(ctx, edited, profile, body);

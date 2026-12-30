@@ -1303,6 +1303,43 @@ already expired; *Post* now says so.
 **Only a real phone can prove:** a pinch with both fingers on marks, a double tap on a put-in, a long press beside
 a mark, and a double tap on *Done* while drawing a line.
 
+### 8.13 The second round: what the first left
+
+The founder went through what §8.12 had left and answered it (2026-12-28 and 29). One PR on the web, the server
+and the phone. Three new optional fields, with no index and nothing to migrate: `reports.parkingAreaId`,
+`hazards.drawnInReport` and `hazardConfirmations.stillThereAt`.
+
+**Hazards.**
+- An answer that one is gone doesn't make it look freshly seen, and doesn't hurry it either (D518).
+- The ones a report made follow its day, on a post and on an edit, and so does the spot where someone went
+  through. What waited on a phone fades from when it was marked (D519).
+- A day they can't have is a toast on *Post* and on *Save changes* (D268), and nothing else in that edit lands.
+- *Post* goes by when a finger landed, against when *Post* was drawn. §8.12's 600 ms counted from when the tap
+  was handled, and in a slowed phone browser 4 double taps in 13 still got through.
+- In the report's and the hazard form's own maps, a drag that begins on the key moves the map (D517).
+
+**The report.**
+- A thickness box reads `3-4` and `4+` (D520), and what's typed goes along between *A number*, *A range* and
+  *Pokes*, read or not. The group email and *Edit* say where a reading was taken.
+- The parking lot is kept (D521). A put-in kept private no longer sends which launch it was.
+- The lake a track is on can't be changed, and lakes say their towns (D522).
+
+**The phone** reads fractions and ranges, keeps text it can't read until it's put right, and moves the start with
+the day, in the picker's two steps on Android.
+
+**What the build found.**
+- Dating a hazard by when they got off the ice made one put up at eleven look seen at three. It takes the earlier.
+- An author who lost hazard posting after drawing one had a report that could never post: its own hazards attach
+  by themselves, with nothing to untick.
+- Choosing another lake, or discarding, said nothing of a hazard already on the map. Both do now. The phone's
+  words said there was no way to take one down, which D516 had ended.
+- Reading an unreadable end of a range as blank stored half a range nobody typed.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app, or the phone's screens on a device. On a real phone, look at the
+double tap on *Done*, and a drag from the key in the report's map.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

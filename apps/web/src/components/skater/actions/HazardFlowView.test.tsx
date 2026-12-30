@@ -1,6 +1,6 @@
 import { limitRefusal } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { EMPTY_HAZARD_DRAFT, type HazardDraft } from '@/stores/hazardDraftStore';
 
@@ -145,27 +145,72 @@ describe('on a phone (B10)', () => {
     expect(screen.queryByRole('button', { name: /^Post/ })).toBeNull();
   });
 
-  it('doesn’t take the second half of a double tap on Done as a press on Post', () => {
-    phone();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(5_000);
-    try {
+  describe('when Post takes Done’s place', () => {
+    const SHOWN = 5_000;
+    let clock: MockInstance<typeof performance.now>;
+    let frame: FrameRequestCallback | null = null;
+    beforeEach(() => {
+      clock = vi.spyOn(performance, 'now').mockReturnValue(SHOWN - 700);
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => {
+        frame = draw;
+        return 1;
+      });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+    /** Asked for before `SHOWN`, on a page too busy to draw it until then. */
+    const swap = () => {
+      phone();
       const p = props(tracing);
       const { rerender } = render(<HazardFlowView {...p} />);
-      const drawn = { ...p.draft, placing: false, shape: LINE };
-      rerender(<HazardFlowView {...p} draft={drawn} />);
+      rerender(<HazardFlowView {...p} draft={{ ...p.draft, placing: false, shape: LINE }} />);
       const post = foot().getByRole('button', { name: 'Post pressure ridge' });
-      clock.mockReturnValue(5_090);
-      fireEvent.click(post);
+      return { p, post };
+    };
+    const draw = () => {
+      clock.mockReturnValue(SHOWN);
+      frame?.(SHOWN);
+    };
+    const at = (type: string, timeStamp: number, detail = 1) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, detail });
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+      return event;
+    };
+    const tap = (el: HTMLElement, landed: number) => {
+      fireEvent(el, at('pointerdown', landed));
+      fireEvent(el, at('click', landed + 80));
+    };
+
+    it('a finger that landed before Post was there to read never posts, however late it’s heard', () => {
+      const { p, post } = swap();
+      // Heard before Post is even drawn, and then long after, when the page catches up.
+      tap(post, SHOWN - 500);
+      draw();
+      clock.mockReturnValue(SHOWN + 20 * POST_SETTLE_MS);
+      for (const landed of [SHOWN - 600, SHOWN - 1, SHOWN + 90, SHOWN + POST_SETTLE_MS - 1])
+        tap(post, landed);
+      // Down on what was there before, and up on Post.
+      fireEvent(document.body, at('pointerdown', SHOWN - 40));
+      fireEvent(post, at('click', SHOWN + POST_SETTLE_MS + 100));
       expect(p.onPost).not.toHaveBeenCalled();
       // Never disabled: a keyboard and a screen reader can land on it from the start.
       expect(post).toBeEnabled();
       expect(post).not.toHaveAttribute('aria-disabled', 'true');
-      clock.mockReturnValue(5_000 + POST_SETTLE_MS);
-      fireEvent.click(post);
+      tap(post, SHOWN + POST_SETTLE_MS);
       expect(p.onPost).toHaveBeenCalledOnce();
-    } finally {
-      clock.mockRestore();
-    }
+    });
+
+    it('takes a key at once, and a press with no finger seen by its own time', () => {
+      const { p, post } = swap();
+      draw();
+      fireEvent(post, at('click', SHOWN + 90));
+      expect(p.onPost).not.toHaveBeenCalled();
+      fireEvent(post, at('click', SHOWN + 95, 0));
+      expect(p.onPost).toHaveBeenCalledOnce();
+      fireEvent(post, at('click', SHOWN + POST_SETTLE_MS));
+      expect(p.onPost).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('takes the first press on Post when nothing was swapped for it', () => {

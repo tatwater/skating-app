@@ -137,10 +137,12 @@ export async function redactPutIn(
   loadedBody?: Doc<'waterBodies'> | null,
 ): Promise<Doc<'reports'>> {
   if (report.showPutIn !== false || canSeePutIn(viewer, report)) return report;
+  // The launch's id is its place to anyone who looks it up, and the lot says where as plainly.
+  const { putInId: _launch, parkingAreaId: _lot, ...rest } = report;
   const body = loadedBody !== undefined ? loadedBody : await ctx.db.get(report.waterBodyId);
-  if (body === null) return report;
-  // Only the launch: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
-  return { ...report, point: defaultSampleAnchor(body) };
+  if (body === null) return rest;
+  // Only getting there: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
+  return { ...rest, point: defaultSampleAnchor(body) };
 }
 
 /**

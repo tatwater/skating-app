@@ -7,16 +7,21 @@ import {
   type ThicknessReadingInput,
   type ThicknessScope,
   thicknessBandOfKey,
+  thicknessTyped,
   type Where,
 } from '@skating/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
+  draftInMode,
+  draftUnread,
+  forgetUnread,
+  keepUnread,
+  openDraft,
   pickedBand,
   type ReadingDraft,
   type ReadingMode,
-  readingDraftOf,
   readingFromDraft,
   saysSomething,
 } from '../../lib/thinIceSheet';
@@ -63,10 +68,17 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   };
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
   if (adding) addingWhere.current = adding.value.where;
+  const unreadId = (key: string) => `${report.id}:${key}`;
   const add = (as: ReadingMode) => {
+    const key = nextKey();
+    forgetUnread(unreadId(key));
     addingWhere.current = undefined;
     setAddingAs(as);
-    setAddingKey(nextKey());
+    setAddingKey(key);
+  };
+  const remove = (key: string) => {
+    forgetUnread(unreadId(key));
+    dispatch({ type: 'deselect', field: 'thickness', key });
   };
 
   return (
@@ -142,6 +154,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         return (
           <ReadingCard key={chip.key}>
             <ReadingEditor
+              unreadId={unreadId(chip.key)}
               reading={r}
               onChange={(next) => {
                 if (next)
@@ -151,7 +164,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
             <ReadingFoot
               where={r.where}
               onWhere={() => setWhereFor(whereFor === chip.key ? null : chip.key)}
-              onRemove={() => dispatch({ type: 'deselect', field: 'thickness', key: chip.key })}
+              onRemove={() => remove(chip.key)}
             />
             {whereFor === chip.key ? (
               <WherePicker
@@ -170,6 +183,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
         <ReadingCard>
           <ReadingEditor
             key={`${addingKey}:${addingAs}`}
+            unreadId={unreadId(addingKey)}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke.
             reading={
               adding?.value ?? {
@@ -193,7 +207,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
               ? { onWhere: () => setWhereFor(whereFor === addingKey ? null : addingKey) }
               : {})}
             onRemove={() => {
-              if (adding) dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
+              if (adding) remove(addingKey);
               setAddingKey(null);
             }}
           />
@@ -282,22 +296,27 @@ const MODE_LABELS: Record<ReadingMode, string> = {
  * emits `null` while there is nothing in it, so a cleared number never stays behind in the report.
  */
 function ReadingEditor({
+  unreadId,
   reading,
   onChange,
   fresh,
 }: {
+  /** Where text it can't read yet is kept (`keepUnread`): the editor goes when the section folds. */
+  unreadId: string;
   reading: ThicknessReadingInput;
   onChange: (next: ThicknessReadingInput | null) => void;
   /** The reading being added, and how it starts. */
   fresh?: ReadingMode;
 }) {
-  const [draft, setDraft] = useState<ReadingDraft>(() => readingDraftOf(reading, fresh));
+  const [draft, setDraft] = useState<ReadingDraft>(() => openDraft(unreadId, reading, fresh));
   const { mode, method } = draft;
   const edit = (over: Partial<ReadingDraft>) => {
     const next = { ...draft, ...over };
     setDraft(next);
+    keepUnread(unreadId, next);
     const built = readingFromDraft(next, reading);
-    onChange(fresh !== undefined && !saysSomething(built) ? null : built);
+    const nothing = !saysSomething(built) && !draftUnread(next);
+    onChange(fresh !== undefined && nothing ? null : built);
   };
 
   return (
@@ -309,36 +328,31 @@ function ReadingEditor({
             compact
             label={MODE_LABELS[m]}
             tier={mode === m ? 'solid' : undefined}
-            onPress={() => edit({ mode: m })}
+            onPress={() => edit(draftInMode(draft, m))}
           />
         ))}
       </XStack>
       {mode === 'single' ? (
-        <Input
-          keyboardType="decimal-pad"
-          inputMode="decimal"
+        <InchesInput
           placeholder="inches"
           value={draft.value}
-          onChangeText={(value) => edit({ value })}
+          onChange={(value) => edit({ value })}
+          ranges
         />
       ) : mode === 'range' ? (
         <XStack gap="2" alignItems="center">
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="at least"
             value={draft.min}
-            onChangeText={(min) => edit({ min })}
+            onChange={(min) => edit({ min, value: '' })}
           />
           <Text color="foregroundMuted">–</Text>
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="at most"
             value={draft.max}
-            onChangeText={(max) => edit({ max })}
+            onChange={(max) => edit({ max, value: '' })}
           />
         </XStack>
       ) : mode === 'poke' ? (
@@ -351,13 +365,12 @@ function ReadingEditor({
             value={draft.pokes}
             onChangeText={(pokes) => edit({ pokes })}
           />
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="your guess, in"
             value={draft.value}
-            onChangeText={(value) => edit({ value })}
+            onChange={(value) => edit({ value })}
+            ranges
           />
         </XStack>
       ) : null}
@@ -380,6 +393,52 @@ function ReadingEditor({
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>
       ) : null}
+    </YStack>
+  );
+}
+
+/**
+ * A box for inches. Under it, what a fraction or a range was taken to mean; and, once they've left the
+ * box, that the text in it isn't a thickness.
+ */
+function InchesInput({
+  placeholder,
+  value,
+  onChange,
+  ranges = false,
+  beside = false,
+}: {
+  placeholder: string;
+  value: string;
+  onChange: (next: string) => void;
+  /** The one box for the figure, so a range or a floor may be typed in it. */
+  ranges?: boolean;
+  /** Sharing its row with another box. */
+  beside?: boolean;
+}) {
+  const { unread, says } = thicknessTyped(value, ranges);
+  // Text it opens on was left there already.
+  const [left, setLeft] = useState(unread);
+  return (
+    <YStack gap="1" {...(beside ? { flex: 1 } : {})}>
+      <Input
+        keyboardType="decimal-pad"
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={value}
+        onChangeText={(next) => {
+          if (!thicknessTyped(next, ranges).unread) setLeft(false);
+          onChange(next);
+        }}
+        onBlur={() => setLeft(true)}
+      />
+      {says === null || (unread && !left) ? null : unread ? (
+        <Text color="danger" fontSize={12}>
+          {says}
+        </Text>
+      ) : (
+        <SheetHint>{says}</SheetHint>
+      )}
     </YStack>
   );
 }

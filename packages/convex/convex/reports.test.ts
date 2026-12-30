@@ -551,14 +551,17 @@ describe('reports.create', () => {
       const view = await asUser.query(api.hazards.get, { hazardId: pin?._id as Id<'hazards'> });
       expect(view).toMatchObject({ status: 'active' });
       expect(view?.freshness).not.toBe('fresh');
-      // An edit is never held to the week, so neither is what it adds.
+      // An edit is never held to the week, so neither is what it adds. (One that would move a pin it
+      // has already is: `reportPins.test.ts`.)
       const skateEndTime = now - 20 * 86_400_000;
+      const bare = await asUser.mutation(api.reports.create, { ...base, waterBodyId: id });
       await asUser.mutation(api.reports.update, {
         ...base,
         skateEndTime,
-        reportId,
-        sightings: [south, { type: 'skim', where: { sector: 'N' } }],
+        reportId: bare,
+        sightings: [{ type: 'skim', where: { sector: 'N' } }],
       });
+      expect(reportId).not.toBe(bare);
       const added = (await hazardsOf(t)).find((h) => h.type === 'thin_ice');
       expect(added).toMatchObject({
         firstReportedAt: skateEndTime,
@@ -837,6 +840,93 @@ describe('reports.putInId — the known put-in the pin snapped to (A10 §7.1 / D
     const report = await t.run((ctx) => ctx.db.get(reportId));
     expect(report).toMatchObject({ waterBodyId: id });
     expect(report?.putInId).toBeUndefined();
+  });
+});
+
+describe('reports.parkingAreaId — the lot they parked at, whatever they said of it', () => {
+  async function atALot(served: 'its lake' | 'another too' | 'another only' = 'its lake') {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const other = await seedBody(t, 'osm/2');
+    const lotOn = (bodies: Id<'waterBodies'>[], status: 'visible' | 'hidden' = 'visible') =>
+      t.run(async (ctx) => {
+        const lot = await ctx.db.insert('parkingAreas', {
+          coord: { lat: 0.9, lng: 0.5 },
+          name: 'Church lot',
+          amenities: [],
+          source: 'osm' as const,
+          status,
+          createdAt: Date.now(),
+        });
+        for (const waterBodyId of bodies)
+          await ctx.db.insert('parkingAreaBodies', {
+            parkingAreaId: lot,
+            waterBodyId,
+            inferred: false,
+            createdAt: Date.now(),
+          });
+        return lot;
+      });
+    const lot = await lotOn(
+      served === 'its lake' ? [id] : served === 'another too' ? [other.id, id] : [other.id],
+    );
+    const asUser = await seedUser(t, 'clerk_a');
+    const words = { ...OBSERVED, skateEndTime: Date.now() - 60_000 };
+    const create = (parkingAreaId: string | null) =>
+      asUser.mutation(api.reports.create, { ...words, waterBodyId: id, parkingAreaId });
+    const update = (reportId: Id<'reports'>, content: { parkingAreaId?: string | null } = {}) =>
+      asUser.mutation(api.reports.update, { ...words, reportId, ...content });
+    const stored = async (reportId: Id<'reports'>) =>
+      (await t.run((ctx) => ctx.db.get(reportId)))?.parkingAreaId;
+    return { t, id, lot, lotOn, create, update, stored };
+  }
+
+  test('is kept with nothing said of it, on a lot that serves several lakes too', async () => {
+    for (const served of ['its lake', 'another too'] as const) {
+      const { create, stored, lot } = await atALot(served);
+      expect(await stored(await create(lot))).toBe(lot);
+    }
+  });
+
+  test('costs the report nothing when the lake doesn’t list the lot, or there is none', async () => {
+    const { t, id, create, stored, lotOn } = await atALot();
+    const gone = await lotOn([id]);
+    await t.run((ctx) => ctx.db.delete(gone));
+    const elsewhere = await atALot('another only');
+    expect(await elsewhere.stored(await elsewhere.create(elsewhere.lot))).toBeUndefined();
+    for (const sent of [await lotOn([id], 'hidden'), gone, 'not-a-lot', null])
+      expect(await stored(await create(sent))).toBeUndefined();
+  });
+
+  test('an edit changes it or takes it off, and one that doesn’t mention it leaves it', async () => {
+    const { t, id, create, update, stored, lot, lotOn } = await atALot();
+    const second = await lotOn([id]);
+    const reportId = await create(lot);
+    await update(reportId);
+    expect(await stored(reportId)).toBe(lot);
+    await update(reportId, { parkingAreaId: second });
+    expect(await stored(reportId)).toBe(second);
+    // A lot a moderator has hidden since is still where they parked.
+    await t.run((ctx) => ctx.db.patch(second, { status: 'hidden' }));
+    await update(reportId, { parkingAreaId: second });
+    expect(await stored(reportId)).toBe(second);
+    await update(reportId, { parkingAreaId: null });
+    expect(await stored(reportId)).toBeUndefined();
+    // And what it was is in the history a moderator reads.
+    const before = await t.run((ctx) => ctx.db.query('contentRevisions').collect());
+    expect(before.map((r) => r.snapshot.parkingAreaId)).toEqual([lot, lot, second, second]);
+  });
+
+  test('is kept back with the put-in, from everyone but the author and staff', async () => {
+    const { t, create, lot } = await atALot();
+    const reportId = await create(lot);
+    const seenBy = (as: Pick<typeof t, 'query'>) => as.query(api.reports.get, { reportId });
+    const reader = await seedUser(t, 'clerk_reader');
+    const author = t.withIdentity({ subject: 'clerk_a' });
+    expect((await seenBy(reader))?.parkingAreaId).toBe(lot);
+    await t.run((ctx) => ctx.db.patch(reportId, { showPutIn: false }));
+    expect(await seenBy(reader)).not.toHaveProperty('parkingAreaId');
+    expect((await seenBy(author))?.parkingAreaId).toBe(lot);
   });
 });
 
@@ -1241,11 +1331,22 @@ describe('reports.get (single, moderation-checked)', () => {
     const { id } = await seedBody(t);
     const asAuthor = await seedUser(t, 'clerk_author');
     const launch = { lat: 0.9, lng: 0 }; // on the shore, far from the anchor
+    const putInId = await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: id,
+        coord: launch,
+        name: 'Town ramp',
+        source: 'osm',
+        status: 'visible',
+        createdAt: SKATE_TIME,
+      }),
+    );
     const reportId = await asAuthor.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
       point: launch,
+      putInId,
       showPutIn: false,
     });
     const asOther = await seedUser(t, 'clerk_other');
@@ -1270,6 +1371,13 @@ describe('reports.get (single, moderation-checked)', () => {
     // The author and a moderator see the real point.
     expect((await asAuthor.query(api.reports.get, { reportId }))?.point).toEqual(launch);
     expect((await asMod.query(api.reports.get, { reportId }))?.point).toEqual(launch);
+    // The launch's id would name the spot as well as the point does, so it goes with it.
+    expect(served).not.toHaveProperty('putInId');
+    expect(await t.withIdentity(READER).query(api.reports.get, { reportId })).not.toHaveProperty(
+      'putInId',
+    );
+    for (const as of [asAuthor, asMod])
+      expect((await as.query(api.reports.get, { reportId }))?.putInId).toBe(putInId);
     // The row is untouched — hide a marker, never scrub a location.
     expect((await t.run((ctx) => ctx.db.get(reportId)))?.point).toEqual(launch);
 
@@ -1279,6 +1387,7 @@ describe('reports.get (single, moderation-checked)', () => {
       paginationOpts: { numItems: 10, cursor: null },
     });
     expect(listed.page.map((r) => r.point)).not.toContainEqual(launch);
+    expect(listed.page[0]).not.toHaveProperty('putInId');
     expect(listed.page).toHaveLength(1);
     const profile = await asOther.query(api.profiles.getPublicProfile, {
       username: 'clerk_author',
@@ -1294,8 +1403,12 @@ describe('reports.get (single, moderation-checked)', () => {
       waterBodyId: id,
       skateEndTime: SKATE_TIME - 60_000,
       point: launch,
+      putInId,
     });
-    expect((await asOther.query(api.reports.get, { reportId: shown }))?.point).toEqual(launch);
+    expect(await asOther.query(api.reports.get, { reportId: shown })).toMatchObject({
+      point: launch,
+      putInId,
+    });
   });
 
   test('hides a moderation-hidden report from everyone', async () => {

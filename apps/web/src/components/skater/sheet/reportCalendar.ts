@@ -18,7 +18,6 @@ import {
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
   freshnessRefusal,
-  instantForClockAtOrBefore,
   WHEN_CHIP_COUNT,
   zonedInstantOnDayOf,
   zonedMinuteOfDay,
@@ -58,7 +57,6 @@ function weekday(ms: number, timeZone: string): number {
 }
 
 const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 
 /** Is any end time on `[startMs, endMs)` inside the D199 window at `now`? */
 export function dayIsLive(startMs: number, endMs: number, nowMs: number): boolean {
@@ -100,11 +98,6 @@ export function calendarCaption(days: readonly CalendarDay[], timeZone: string):
   const a = format(first.startMs + 12 * 3600_000);
   const b = format(last.startMs + 12 * 3600_000);
   return a === b ? a : `${a.split(' ')[0]} – ${b}`;
-}
-
-/** The day `ms` falls on, as a calendar cell's start (local midnight). */
-export function dayStartOf(ms: number, timeZone: string): number {
-  return zonedInstantOnDayOf(ms, 0, timeZone);
 }
 
 /** Whole local days from the day containing `fromMs` to the day containing `toMs`. */
@@ -176,32 +169,6 @@ export function endOnDay(
   if (edge !== null && moved < edge + EDGE_GRACE_MS)
     return firstTimesOn(dayStartMs, edge, timeZone, 1)[0] as number;
   return Math.min(moved, latestEnd(nowMs));
-}
-
-/**
- * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
- * along: the same clock reading, last night's for a skate that ran past midnight. Where the end could
- * not keep its own reading (the oldest day, or today before that time), the skate keeps its length
- * instead. An end moved within its day leaves the start where the author put it.
- */
-export function startWithEnd(
-  startMs: number,
-  fromEndMs: number | undefined,
-  toEndMs: number,
-  timeZone: string,
-): number {
-  const before = (fromEndMs ?? toEndMs) - startMs;
-  const aSkate = before > 0 && before < DAY_MS;
-  if (fromEndMs === undefined) {
-    if (aSkate || dayStartOf(startMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
-  } else {
-    if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
-    const keptClock = zonedMinuteOfDay(fromEndMs, timeZone) === zonedMinuteOfDay(toEndMs, timeZone);
-    if (!keptClock && aSkate) return toEndMs - before;
-  }
-  // Strictly before: a skate of no minutes is none.
-  const clock = zonedMinuteOfDay(startMs, timeZone);
-  return instantForClockAtOrBefore(toEndMs - MINUTE_MS, clock, timeZone);
 }
 
 /**

@@ -466,9 +466,9 @@ export function postHasPinsOut(draft: Pick<PostDraft, 'reports'>): boolean {
   return state.onMap + state.stranded > 0;
 }
 
-/** How a hazard comes off the map while the app has no way to take one down (B07). */
+/** How a hazard comes off the map: its author's own button, which only the web has (D516), or us. */
 const HOW_A_PIN_COMES_OFF =
-  "There's no way to take a hazard down in the app yet, so if it shouldn't be there, write to us from Support and we'll take it off.";
+  "If it shouldn't be there, you can take it back from its own page on skate.report, or write to us from Support and we'll take it off.";
 
 /**
  * What the sheet and *Waiting to send* say where a sighting whose pin already went was changed or
@@ -477,7 +477,7 @@ const HOW_A_PIN_COMES_OFF =
 export const STRANDED_PIN_WORDS = `You'd already put open water or thin ice from this report on the map, and changing it here won't move or remove that pin — it stays up under your name. ${HOW_A_PIN_COMES_OFF}`;
 
 /** What deleting a Post whose pins are on the map says before it deletes (B07). */
-export const DELETE_WITH_PINS_WORDS = `Open water or thin ice from this post is already on the map under your name, and deleting the post won't take it down. ${HOW_A_PIN_COMES_OFF}`;
+export const DELETE_WITH_PINS_WORDS = `Open water, thin ice or a hazard you marked for this post is already on the map under your name, and deleting the post won't take it down. ${HOW_A_PIN_COMES_OFF}`;
 
 /** Whether the open water or thin ice a Post marked is on the map, from its state (B07, D3). */
 export function pinStateWords(state: PinState): string | null {

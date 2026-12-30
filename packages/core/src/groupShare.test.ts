@@ -288,17 +288,35 @@ describe('a report on thin ice', () => {
     ]);
   });
 
-  test('with no thin ice, the facts are what they were before the warning', () => {
+  test('with no thin ice, neither how much was tested nor the approach is said', () => {
     expect(
       groupShareFacts({
         iceThickness: {
-          readings: [{ valueCm: 12.7, method: 'measured', where: { sector: 'N' } }],
+          readings: [{ valueCm: 12.7, method: 'measured' }],
           scope: 'everywhere_tested',
         },
         // Never stored without a thin reading; if one were, it still says nothing here.
         thinIceContext: { reach: 'skated_it' },
       }),
     ).toEqual([{ label: 'Thickness', value: '5″ (measured)' }]);
+  });
+
+  test('a range at one end of the lake says which end, thin or not', () => {
+    expect(
+      groupShareFacts(
+        {
+          iceThickness: {
+            readings: [
+              { minCm: 7.62, maxCm: 10.16, method: 'measured', where: { sector: 'S' } },
+              { minCm: 10.16, method: 'estimated', where: { subAreaId: 'bay1' } },
+            ],
+          },
+        },
+        { bay1: 'Loon Cove' },
+      ),
+    ).toEqual([
+      { label: 'Thickness', value: '3–4″ (measured), south end\n4″+ (estimated), Loon Cove' },
+    ]);
   });
 });
 

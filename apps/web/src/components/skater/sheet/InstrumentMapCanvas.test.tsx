@@ -14,6 +14,11 @@ class FakeMap {
   layers: string[] = [];
   handlers = new Map<string, (e: unknown) => void>();
   fitBounds = vi.fn();
+  canvas = document.createElement('canvas');
+  inside = document.createElement('div');
+  getCanvas = () => this.canvas;
+  getCanvasContainer = () => this.inside;
+  getContainer = () => this.inside;
   addSource(id: string, spec: { data: unknown }) {
     this.sources.set(id, spec.data);
   }
@@ -90,8 +95,26 @@ describe('the instrument’s map', () => {
   it('hands a click back as a coordinate', () => {
     const onPick = vi.fn();
     render(<InstrumentMapCanvas input={input} onPick={onPick} />);
-    h.map?.handlers.get('click')?.({ lngLat: { lat: 43.65, lng: -72.15 } });
-    expect(onPick).toHaveBeenCalledWith({ lat: 43.65, lng: -72.15 });
+    const press = (target: Element | undefined) =>
+      h.map?.handlers.get('click')?.({
+        lngLat: { lat: 43.65, lng: -72.15 },
+        originalEvent: { target },
+      });
+    press(h.map?.canvas);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith({ lat: 43.65, lng: -72.15 });
+    // The key is inside the map now, so a press on it comes here too, and is no place on the lake.
+    press(h.map?.inside);
+    expect(onPick).toHaveBeenCalledOnce();
+  });
+
+  it('holds what lies over it inside the map, where a drag that begins on it is heard', () => {
+    render(
+      <InstrumentMapCanvas input={input}>
+        <p>Map key</p>
+      </InstrumentMapCanvas>,
+    );
+    expect(h.map?.inside).toHaveTextContent('Map key');
+    expect(h.map?.handlers.has('touchstart')).toBe(true);
   });
 
   it('waits for the map before drawing', () => {

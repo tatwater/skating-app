@@ -21,8 +21,13 @@ import {
   audienceOptions,
   audienceReason,
   bandActions,
+  draftInMode,
+  draftUnread,
+  forgetUnread,
+  keepUnread,
   type NoteNudgeKind,
   noteNudges,
+  openDraft,
   pickedBand,
   type ReadingDraft,
   readingDraftOf,
@@ -213,6 +218,50 @@ describe('a reading being typed', () => {
     expect(saysSomething(readingFromDraft({ ...empty, held: true }))).toBe(true);
   });
 
+  it('reads a fraction, a range and a floor in the one box', () => {
+    expect(readingFromDraft({ ...empty, value: '3 1/2' })).toEqual({
+      method: 'measured',
+      valueCm: cm(3.5),
+    });
+    expect(readingFromDraft({ ...empty, value: '9 cm' }).valueCm).toBe(9);
+    const range = readingFromDraft({ ...empty, value: '3-4' });
+    expect(range).toEqual({ method: 'measured', minCm: cm(3), maxCm: cm(4) });
+    expect(readingFromDraft({ ...empty, value: '4+' })).toEqual({
+      method: 'measured',
+      minCm: cm(4),
+    });
+    // A guess beside a count may be one too, and each end of a range may be a fraction.
+    const poke = readingFromDraft({ ...empty, mode: 'poke', pokes: '2', value: '3-4' });
+    expect(poke).toEqual({ method: 'poke', pokeCount: 2, minCm: cm(3), maxCm: cm(4) });
+    for (const reading of [range, poke]) expect(isValidThicknessReading(reading)).toBe(true);
+    expect(readingFromDraft({ ...empty, mode: 'range', min: '3 1/2', max: '4' })).toEqual({
+      method: 'measured',
+      minCm: cm(3.5),
+      maxCm: cm(4),
+    });
+  });
+
+  it('holds the post for text that is no thickness, held or not', () => {
+    const drafts: ReadingDraft[] = [
+      { ...empty, value: '11/2' },
+      { ...empty, method: 'estimated', value: '4-3', held: true },
+      { ...empty, mode: 'poke', pokes: '2', value: 'two' },
+      // One of the two boxes is one end, never a range of its own.
+      { ...empty, mode: 'range', min: '3-4', max: '5' },
+      { ...empty, mode: 'range', min: '3', max: 'x' },
+    ];
+    for (const draft of drafts) {
+      expect(draftUnread(draft)).toBe(true);
+      expect(isValidThicknessReading(readingFromDraft(draft))).toBe(false);
+    }
+    // Text left in a box that isn't on screen holds nothing.
+    expect(draftUnread({ ...empty, mode: 'spot', value: 'x' })).toBe(false);
+    expect(draftUnread({ ...empty, mode: 'range', value: 'x' })).toBe(false);
+    expect(draftUnread({ ...empty, value: 'x', mode: 'single' })).toBe(true);
+    expect(draftUnread({ ...empty, min: 'x', value: '3' })).toBe(false);
+    expect(draftUnread(empty)).toBe(false);
+  });
+
   it('opens again the way it was left', () => {
     const readings: [ThicknessReadingInput, string][] = [
       [{ method: 'measured', valueCm: cm(1.5), supportable: true }, 'single'],
@@ -228,6 +277,43 @@ describe('a reading being typed', () => {
       expect(readingFromDraft(readingDraftOf(reading))).toEqual(reading);
     }
     expect(readingDraftOf({ method: 'measured' }, 'spot').mode).toBe('spot');
+  });
+
+  it('shows the range guessed beside a poke count, and drops it once it is cleared', () => {
+    const reading = { method: 'poke', pokeCount: 5, minCm: cm(3), maxCm: cm(4) } as const;
+    const draft = readingDraftOf(reading);
+    expect(draft.value).toBe('3–4');
+    expect(readingFromDraft(draft)).toEqual(reading);
+    expect(readingFromDraft({ ...draft, value: '' })).toEqual({ method: 'poke', pokeCount: 5 });
+  });
+
+  it('takes a range along to the two boxes and back', () => {
+    const typed = { ...readingDraftOf({ method: 'measured' }), value: '3-4' };
+    const range = draftInMode(typed, 'range');
+    expect(range).toMatchObject({ mode: 'range', min: '3', max: '4' });
+    expect(readingFromDraft(range)).toEqual(readingFromDraft(typed));
+    expect(draftInMode(range, 'single').value).toBe('3–4');
+    // One number is neither end of a range, and is still there to go back to.
+    const number = { ...typed, value: '4' };
+    const opened = draftInMode(number, 'range');
+    expect(opened).toMatchObject({ min: '', max: '' });
+    expect(readingFromDraft(draftInMode(opened, 'single'))).toEqual(readingFromDraft(number));
+    // A spot has no box to take anything from.
+    expect(draftInMode(draftInMode(range, 'spot'), 'range')).toMatchObject({ min: '3', max: '4' });
+  });
+
+  it('keeps text it can’t read while its editor is away, and lets go once it’s read or removed', () => {
+    const reading: ThicknessReadingInput = { method: 'measured' };
+    const typed = { ...readingDraftOf(reading), value: '4-3' };
+    keepUnread('r1:reading:1', typed);
+    expect(openDraft('r1:reading:1', reading)).toEqual(typed);
+    // Another report's reading of the same key is another reading.
+    expect(openDraft('r2:reading:1', reading).value).toBe('');
+    keepUnread('r1:reading:1', { ...typed, value: '3' });
+    expect(openDraft('r1:reading:1', reading).value).toBe('');
+    keepUnread('r1:reading:1', typed);
+    forgetUnread('r1:reading:1');
+    expect(openDraft('r1:reading:1', reading).value).toBe('');
   });
 });
 

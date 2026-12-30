@@ -771,7 +771,7 @@ describe('a report', () => {
     );
 
     // Its pin says someone went through there, which is the Report's to say (D503).
-    await t.run((ctx) => ctx.db.patch(hazardId, { wentThroughAt: T0 }));
+    await t.run((ctx) => ctx.db.patch(hazardId, { wentThroughAt: T0, drawnInReport: gone }));
 
     await author.as.mutation(api.reports.remove, { reportId: gone });
     advance(31 * DAY);
@@ -793,6 +793,7 @@ describe('a report', () => {
     expect(hazard).toMatchObject({ status: 'active', moderationStatus: 'visible' });
     expect(hazard?.originReportId).toBeUndefined();
     expect(hazard?.wentThroughAt).toBeUndefined();
+    expect(hazard?.drawnInReport).toBeUndefined();
     expect(await t.query(api.hazards.get, { hazardId })).not.toBeNull();
     // The recording is the author's private recording again: unlinked, and not prompted for.
     expect(await get(t, activityId)).toMatchObject({ promptState: 'dismissed' });

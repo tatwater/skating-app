@@ -312,6 +312,18 @@ export const STALE_HAZARD_MESSAGE =
   'Hazards can be posted up to a week after you saw them. Check when your report says you got off the ice.';
 export const FUTURE_HAZARD_MESSAGE =
   'That would date the hazard in the future. Check when your report says you got off the ice.';
+/** A report's day moved to where a crossing drawn in it would be off the map (`isPassageExpired`). */
+export const CROSSING_PAST_MESSAGE =
+  'Crossings come off the map after three days, and that day would put yours past it. Check when your report says you got off the ice, or take the crossing back from its own page first.';
+
+/**
+ * A refusal of the day a report gives its hazards, or `null` for any other: its own words, without the
+ * lake a Post with two of them puts in front. Each is said as a toast.
+ */
+export function hazardDayRefusal(message: string): string | null {
+  const words = [STALE_HAZARD_MESSAGE, FUTURE_HAZARD_MESSAGE, CROSSING_PAST_MESSAGE];
+  return words.find((w) => message.endsWith(w)) ?? null;
+}
 
 /**
  * "3 days ago" / "yesterday" / "less than an hour ago" — the relative phrasing the nudge reads in.
