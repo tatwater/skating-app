@@ -298,7 +298,8 @@ describe('placing (3.2–3.6): a sub-mode is left by a click', () => {
     d = applyMapClick(d, LAKE[5] as LatLng, POLY);
     expect(d.placing).toBe(false);
     expect(whereLine(d)).toMatch(/^Following about [\d,]+ ft of shoreline\.$/);
-    expect(shapeOf(d)).not.toBeNull();
+    // Drawn and posted as wide as it says, with nothing added past where it was marked.
+    expect(shapeOf(d)).toMatchObject({ geometryKind: 'polygon', bufferMeters: 0 });
     expect(replaceLabel(d)).toBe('Pick a different stretch');
     // A third click (after re-arming) starts the pick again.
     const again = applyMapClick({ ...d, placing: true }, LAKE[9] as LatLng, POLY);

@@ -35,6 +35,23 @@ describe('owner binding', () => {
     expect(useHazardDraftStore.getState().draft).toEqual(DRAFT);
   });
 
+  it('a stretch of shore kept from when it was drawn past its ends comes back ending where marked', () => {
+    const corners = [
+      { lat: 44, lng: -72 },
+      { lat: 44, lng: -71.999 },
+      { lat: 44.001, lng: -71.999 },
+    ];
+    const shape = { geometryKind: 'polygon', vertices: corners, bufferMeters: 10 } as const;
+    const kept = (drawKind: 'shore' | 'area') => {
+      const draft: HazardDraft = { ...DRAFT, drawKind, shape };
+      localStorage.setItem('gli-hazard-draft', JSON.stringify({ owner: 'user_a', draft }));
+      return readPersistedDraft(localStorage, 'user_a')?.shape;
+    };
+    expect(kept('shore')).toEqual({ ...shape, bufferMeters: 0 });
+    // An area's width is its author's.
+    expect(kept('area')).toEqual(shape);
+  });
+
   it("discards another account's stored draft, storage included", () => {
     localStorage.setItem('gli-hazard-draft', JSON.stringify({ owner: 'user_a', draft: DRAFT }));
     useHazardDraftStore.getState().bindOwner('user_b');

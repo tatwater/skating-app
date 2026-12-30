@@ -28,6 +28,7 @@ import intersect from '@turf/intersect';
 import { truncate } from '@turf/truncate';
 import type { Feature, MultiPolygon, Polygon, Position } from 'geojson';
 import { haversineMeters, type LatLng, polygonUnion, simplifyPath } from './geometry';
+import type { HazardDraft } from './hazardDraft';
 import { HAZARD_MAX_VERTICES } from './hazardGeometry';
 
 /**
@@ -50,6 +51,20 @@ export const SHORE_BAND_MAX_TAP_DISTANCE_M = 500;
  * on the same `HAZARD_BUFFER_STEPS_M` ladder, so the control is the same pair of −/+ buttons.
  */
 export const SHORE_BAND_DEFAULT_HALF_WIDTH_M = 25;
+
+/**
+ * What a shore band is grown by when it's drawn: nothing. Its half-width already says how far out the
+ * trouble goes, and its ends are where somebody put them. The type's own margin on top ran 33 ft past
+ * each end, so a stretch of 18 ft was drawn 84 ft long, and as much further out than the form said.
+ */
+export const SHORE_BAND_BUFFER_M = 0;
+
+/** A derived band's ring as the draft both clients draw and post; no corners when it was refused. */
+export const shoreBandDraft = (vertices: LatLng[]): HazardDraft => ({
+  geometryKind: 'polygon',
+  vertices,
+  bufferMeters: SHORE_BAND_BUFFER_M,
+});
 
 /**
  * The shortest stretch of shore worth a band, in meters: about a boat length. Under it two taps are one
@@ -270,27 +285,36 @@ const rounded = <G extends Band>(shape: G): G => truncate(shape, { precision: 9 
  * somebody chose, on both ends. Each end is cut square, and the shore between keeps its full width, so
  * nothing within the half-width of the marked shore and between its ends is ever left out (D3). An end
  * that can't be cut cleanly stays round, which only marks more.
+ *
+ * `shore` is the arc before it was simplified, and each cut is square to that: a long corner-to-corner
+ * chord near an end swung the cut round, and ran one side of the band well past the mark.
  */
-function bandAlong(arc: readonly LatLng[], halfWidthMeters: number): Band | null {
+function bandAlong(
+  arc: readonly LatLng[],
+  shore: readonly LatLng[],
+  halfWidthMeters: number,
+): Band | null {
   const whole = widened(arc, halfWidthMeters);
   if (whole === null) return null;
   const reversed = [...arc].reverse();
+  const headingFrom = (path: readonly LatLng[]): LatLng =>
+    path[pastStart(path, halfWidthMeters) ?? path.length - 1] as LatLng;
+  const [onward, back] = [headingFrom(shore), headingFrom([...shore].reverse())];
   const reach = 2 * (pathLengthMeters(arc) + halfWidthMeters);
   const head = pastStart(arc, halfWidthMeters);
   const tail = pastStart(reversed, halfWidthMeters);
   if (head === null || tail === null || head > arc.length - 1 - tail) {
     // Shorter than it is wide: one piece, cut at both ends.
-    const last = arc[arc.length - 1] as LatLng;
-    const once = squared(whole, arc, last, reach) ?? whole;
-    return squared(once, reversed, arc[0] as LatLng, reach) ?? once;
+    const once = squared(whole, arc, onward, reach) ?? whole;
+    return squared(once, reversed, back, reach) ?? once;
   }
   const between = widened(arc.slice(head, arc.length - tail), halfWidthMeters);
-  const end = (from: readonly LatLng[], upTo: number): Band | null => {
+  const end = (from: readonly LatLng[], upTo: number, toward: LatLng): Band | null => {
     const piece = from.slice(0, upTo + 1);
     const round = widened(piece, halfWidthMeters);
-    return round && (squared(round, piece, piece[upTo] as LatLng, reach) ?? round);
+    return round && (squared(round, piece, toward, reach) ?? round);
   };
-  const pieces = [between, end(arc, head), end(reversed, tail)];
+  const pieces = [between, end(arc, head, onward), end(reversed, tail, back)];
   if (pieces.some((p) => p === null)) return whole;
   return polygonUnion(pieces as Band[]);
 }
@@ -305,22 +329,21 @@ function onePlainRing(band: Band | null): Position[] | null {
  * The arc's band as a ring, simplifying until it fits under `HAZARD_MAX_VERTICES`.
  *
  * The first attempt takes the arc **as it came off the shoreline**; only if that overruns the cap does
- * simplification start, at half the band's own half-width and doubling from there — keeping shoreline
- * detail finer than the uncertainty the band already declares is storing precision the hazard doesn't
- * have. It always converges: each doubling strictly loses vertices until only the two ends remain.
+ * simplification start, at a sixteenth of the band's own half-width and doubling from there, so the
+ * band leaves the shore by no more than it must to be stored. It always converges: each doubling strictly loses vertices until only the two ends remain.
  *
  * One simple ring or nothing. A band that came out in two lobes or grew a hole is a shape the skater
  * did not ask for, and Decision 3's "one geometry kind downstream" is only true if the odd cases are
  * refused rather than stored.
  */
 function bandRing(arc: readonly LatLng[], halfWidthMeters: number): LatLng[] | null {
-  let tolerance = Math.max(halfWidthMeters / 2, 1);
+  let tolerance = Math.max(halfWidthMeters / 16, 0.25);
   for (let attempt = 0; attempt < 16; attempt++) {
     const simplified = attempt === 0 ? arc : simplifyPath(arc, tolerance);
     let ring: Position[] | null;
     try {
       ring =
-        onePlainRing(bandAlong(simplified, halfWidthMeters)) ??
+        onePlainRing(bandAlong(simplified, arc, halfWidthMeters)) ??
         onePlainRing(widened(simplified, halfWidthMeters));
     } catch {
       return null;

@@ -135,8 +135,11 @@ export function switchDraftKind(
   // skater already tuned.
   const vertices =
     draft.geometryKind === 'point_radius' ? (draft.coord ? [draft.coord] : []) : draft.vertices;
+  // A shore band has no width of its own to carry, and a line without one can't be posted.
   const bufferMeters =
-    draft.geometryKind === 'point_radius' ? HAZARD_DEFAULT_BUFFER_M[type] : draft.bufferMeters;
+    draft.geometryKind === 'point_radius' || draft.bufferMeters <= 0
+      ? HAZARD_DEFAULT_BUFFER_M[type]
+      : draft.bufferMeters;
   return { geometryKind: kind, vertices, bufferMeters };
 }
 
