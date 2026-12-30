@@ -109,6 +109,7 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
       post,
       reportId: first(post).id,
       misfit: null,
+      before: first(post),
     });
   });
 
@@ -116,7 +117,7 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
     const post = onMascoma();
     const on = reportForTrack(post, first(post).id, track({ lake: crystal }), how);
     if (typeof on === 'string') throw new Error(on);
-    expect(on.misfit).toBe('lake');
+    expect(on).toMatchObject({ misfit: 'lake', before: null });
     expect(on.post.reports).toHaveLength(2);
     expect(on.post.reports[0]).toBe(first(post));
     expect(on.reportId).toBe(on.post.reports[1]?.id);
@@ -131,6 +132,7 @@ describe('the Report a track goes on (`reportForTrack`)', () => {
       post: two,
       reportId: blank.id,
       misfit: 'lake',
+      before: blank,
     });
     const on = reportForTrack(two, given, track({ lake: crystal }), {
       ...how,

@@ -634,7 +634,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           >
             <div className="relative flex min-h-0 flex-1 flex-col gap-(--space-5_5) overflow-y-auto px-(--space-6) pt-(--space-5) in-data-phone:overflow-visible in-data-phone:px-(--space-4)">
               <Notices sent={sent} photosLost={photosLost} photosNotKept={photosNotKept} />
-              <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
+              <div inert={posting || sent} className="empty:hidden">
+                <PhotoSorter post={post} activeId={active.id} onActivate={setActiveId} />
+              </div>
               <div
                 inert={posting || sent}
                 className={cn('flex flex-col gap-(--space-5_5)', (posting || sent) && 'opacity-50')}

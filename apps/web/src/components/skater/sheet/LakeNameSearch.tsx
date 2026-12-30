@@ -15,8 +15,8 @@ export const NAME_SEARCH_DEBOUNCE_MS = 200;
 const MAX_ROWS = 6;
 /** Every one the search will give, once the first few weren't it: most common names have fewer. */
 const ALL_ROWS = 20;
-/** The height of `MAX_ROWS` rows, one line each, held while there's something to look for. */
-const RESULTS_HEIGHT = 'min-h-[15.75rem]';
+/** The height of `MAX_ROWS` rows, one line each, and *Show more*, held while there's something to look for. */
+const RESULTS_HEIGHT = 'min-h-[17.875rem]';
 
 const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
 

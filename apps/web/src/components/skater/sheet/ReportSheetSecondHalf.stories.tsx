@@ -12,6 +12,7 @@ import { ConvexProvider, ConvexProviderWithAuth, ConvexReactClient } from 'conve
 import type { Polygon } from 'geojson';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { Button } from '@/components/kit/button';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
 import { setSheet, useSheet } from '@/lib/sheetStore';
 import { must } from '../../kit/storyKit';
@@ -28,7 +29,7 @@ import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
 import { InstrumentTitle } from './InstrumentPane';
 import type { InstrumentPin } from './instrumentFeatures';
-import { PhotoSortNote } from './PhotoSorter';
+import { MovedNote, TrackHomeWords } from './MovedNotes';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { SheetHazardsView } from './SheetHazards';
 import { SheetWords } from './SheetWords';
@@ -523,8 +524,8 @@ export const SortedIntoTabs: Story = {
     <SkaterPair height="10rem">
       {() => (
         <div className="w-[29.25rem] p-(--space-6)">
-          <PhotoSortNote
-            note="Your 8 photos were taken on three lakes over two days, so they start three reports, one per tab. A photo’s number is its tab."
+          <MovedNote
+            words="Your 8 photos were taken on three lakes over two days, so they start three reports, one per tab. A photo’s number is its tab."
             onDismiss={fn()}
           />
         </div>
@@ -537,6 +538,42 @@ export const SortedIntoTabs: Story = {
     await expect(getComputedStyle(note).borderRadius).toBe('0px');
     await userEvent.tab();
     await expect(document.activeElement?.getAttribute('aria-label')).toBe('Dismiss');
+  },
+};
+
+/** A track that started its own report: what putting it where it was given would change, and the press. */
+export const TrackOnItsOwnReport: Story = {
+  render: () => (
+    <SkaterPair height="16rem">
+      {() => (
+        <div className="w-[22rem] p-(--space-4)">
+          <MovedNote
+            quiet
+            words="That track is on Crystal Lake, so it has its own report."
+            onDismiss={fn()}
+          >
+            <TrackHomeWords
+              to="report 1"
+              changes={{ lake: 'Crystal Lake', times: true }}
+              goes="What was about Mascoma Lake goes: where you got on and where you parked."
+            />
+            <span className="flex flex-wrap gap-(--space-2) pt-(--space-1)">
+              <Button size="xs">Put it on report 1</Button>
+              <Button size="xs">Go to report 2</Button>
+            </span>
+          </MovedNote>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]')));
+    await expect(q.getByText(/it would move that report to Crystal Lake/)).toBeVisible();
+    // Narrow as it is, neither button runs under the dismiss: they go one over the other.
+    const [put, go, dismiss] = q.getAllByRole('button').map((b) => b.getBoundingClientRect());
+    for (const button of [must(put ?? null), must(go ?? null)]) {
+      await expect(button.right).toBeLessThanOrEqual(must(dismiss ?? null).left);
+    }
   },
 };
 

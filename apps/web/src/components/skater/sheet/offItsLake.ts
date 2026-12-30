@@ -126,13 +126,12 @@ function placedReadings(sheet: ReportSheetState): number {
 const list = new Intl.ListFormat('en-US');
 
 /**
- * What changing the lake does to this Report, before it's done: what comes along, then exactly what
- * was about places on the last lake and so goes. Only what's there is named.
+ * Exactly what is about places on this Report's lake, and so goes with it, readings that keep their
+ * number included; `null` when nothing is. Only what's there is named.
  */
-export function lakeChangeWords(report: SheetReport): string {
+export function placesThatGo(report: SheetReport): string | null {
   const { sheet } = report;
   const { scalars } = sheet;
-  const lake = report.bodyName ?? 'that lake';
   const conditions = selectedValues(sheet, 'accessConditions').length > 0;
   const parts = [...LOCATED].some((key) =>
     selectedValues(sheet, key as 'sightings').some((v) => v.where !== undefined),
@@ -149,17 +148,23 @@ export function lakeChangeWords(report: SheetReport): string {
     ...(report.photos.some((p) => p.placeOnMap) ? ['where your photos are on its map'] : []),
   ];
   const readings = placedReadings(sheet);
-  return [
-    'Your answers come with you: when you were out, how it was, the ice, your words, and your photos.',
-    goes.length > 0
-      ? `What was about ${lake} goes: ${list.format(goes)}.`
-      : `Nothing you’ve said is about a place on ${lake}, so nothing goes.`,
-    ...(readings > 0
-      ? [
-          readings === 1
-            ? 'The thickness you measured at a spot there keeps its number and loses the spot.'
-            : `The ${readings} thicknesses you measured at spots there keep their numbers and lose their spots.`,
-        ]
+  const words = [
+    ...(goes.length > 0
+      ? [`What was about ${report.bodyName ?? 'that lake'} goes: ${list.format(goes)}.`]
       : []),
-  ].join(' ');
+    ...(readings === 1
+      ? ['The thickness you measured at a spot there keeps its number and loses the spot.']
+      : readings > 1
+        ? [
+            `The ${readings} thicknesses you measured at spots there keep their numbers and lose their spots.`,
+          ]
+        : []),
+  ];
+  return words.length > 0 ? words.join(' ') : null;
+}
+
+/** What *Change lake* does to this Report, before it's done: what comes along, then what doesn't. */
+export function lakeChangeWords(report: SheetReport): string {
+  const nothing = `Nothing you’ve said is about a place on ${report.bodyName ?? 'that lake'}, so nothing goes.`;
+  return `Your answers come with you: when you were out, how it was, the ice, your words, and your photos. ${placesThatGo(report) ?? nothing}`;
 }
