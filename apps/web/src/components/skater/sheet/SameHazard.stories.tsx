@@ -47,7 +47,9 @@ export const One: Story = {
     const [first] = canvasElement.querySelectorAll<HTMLElement>('[data-slot="same-hazard"]');
     const q = within(first as HTMLElement);
     await expect(q.getByText(SAME_HAZARD_WORDS.unanswered)).toBeVisible();
-    // An answer changes the words and moves nothing they'd press next.
+    // An answer changes the words and moves nothing they'd press next. Its own font first: the one it
+    // stands in for wraps the question onto another line.
+    await document.fonts.ready;
     const no = q.getByRole('button', { name: SAME_HAZARD_WORDS.no });
     const top = no.getBoundingClientRect().top;
     await userEvent.click(q.getByRole('button', { name: SAME_HAZARD_WORDS.yes }));

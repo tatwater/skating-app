@@ -165,9 +165,16 @@ function pinOf(sighting: LocatedSighting, geometry: SightingGeometryContext): Dr
   return hazardOnWater(derived.shape, geometry.outline) !== null ? derived : null;
 }
 
-/** Is it still a hazard on this lake's map: not hidden, nor cleared, nor moved to another? */
-const isUpHere = (h: Doc<'hazards'> | null, body: Doc<'waterBodies'>): h is Doc<'hazards'> =>
-  isUserVisibleHazard(h) && h.status === 'active' && h.waterBodyId === body._id;
+/** Is it still a hazard on this lake's map: not hidden, nor cleared, nor moved to another, nor last winter's? */
+const isUpHere = (
+  h: Doc<'hazards'> | null,
+  body: Doc<'waterBodies'>,
+  now: number,
+): h is Doc<'hazards'> =>
+  isUserVisibleHazard(h) &&
+  h.status === 'active' &&
+  h.waterBodyId === body._id &&
+  isInSeason(h.firstReportedAt, seasonOf(now));
 
 const mappedHazardOf = (h: Doc<'hazards'>): MappedHazard => ({
   ...drawnHazardOf(h),
@@ -204,10 +211,7 @@ export async function hazardsToAskAbout(
         q.eq('waterBodyId', body._id).eq('status', 'active'),
       )
       .collect()
-  ).filter(
-    (h) =>
-      kinds.has(h.type) && isUserVisibleHazard(h) && isInSeason(h.firstReportedAt, seasonOf(now)),
-  );
+  ).filter((h) => kinds.has(h.type) && isUpHere(h, body, now));
   // Before any shape is worked out, which is the slow part: most lakes have nothing to ask about.
   const theirs = up.filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined);
   const possible = sightings.filter((s) =>
@@ -268,12 +272,13 @@ async function saidToBe(
   ctx: QueryCtx,
   body: Doc<'waterBodies'>,
   sameAs: readonly SaidSame[] | undefined,
+  now: number,
 ): Promise<Map<string, Doc<'hazards'>>> {
   const said = new Map<string, Doc<'hazards'>>();
   for (const { sighting, hazardId } of (sameAs ?? []).slice(0, REPORT_MAX_CHIPS_PER_FIELD)) {
     const id = ctx.db.normalizeId('hazards', hazardId);
     const hazard = id === null ? null : await resolveHazardSurvivor(ctx, id);
-    if (isUpHere(hazard, body)) said.set(sighting, hazard);
+    if (isUpHere(hazard, body, now)) said.set(sighting, hazard);
   }
   return said;
 }
@@ -318,7 +323,7 @@ export async function deriveSightingHazards(
   if (body.polygon.type !== 'Polygon' && body.polygon.type !== 'MultiPolygon') return [];
   const budget = Math.max(0, args.budget ?? HAZARD_MAX_PER_REPORT);
   const { geometry, bayNames } = await geometryFor(ctx, body, args.sightings);
-  const same = await saidToBe(ctx, body, args.sameAs);
+  const same = await saidToBe(ctx, body, args.sameAs, args.now);
   const out: Id<'hazards'>[] = [];
   let written = 0;
   /** Keys already filed in this pass: a sighting said twice is one pin, under one key. */

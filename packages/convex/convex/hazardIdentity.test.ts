@@ -208,9 +208,14 @@ describe('is that the one you mean?', () => {
     const away = await create(owner, elsewhere, lead());
     const cleared = await create(owner, lake, lead());
     await t.run((ctx) => ctx.db.patch(cleared, { status: 'archived' }));
-    for (const [i, hazardId] of [far, other, away, cleared, 'nonsense'].entries()) {
+    // Answered before the season turned over, and posted after: off the map since.
+    const lastWinter = await create(owner, lake, lead());
+    await t.run((ctx) => ctx.db.patch(lastWinter, { firstReportedAt: NOW - 400 * DAY }));
+    const said = [far, other, away, cleared, lastWinter, 'nonsense'];
+    for (const [i, hazardId] of said.entries()) {
       const east = -1000 * (i + 1);
-      const spot = hazardId === far ? sighting(800) : sighting(i === 4 ? east : i / 10);
+      const spot =
+        hazardId === far ? sighting(800) : sighting(hazardId === 'nonsense' ? east : i / 10);
       const count = (await listed(reader, lake)).length;
       await post(author, lake, {
         ...PLAIN,
