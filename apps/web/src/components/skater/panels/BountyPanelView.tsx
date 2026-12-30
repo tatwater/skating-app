@@ -27,6 +27,7 @@ export interface BountyWanter {
 export interface BountyCandidate {
   reportId: string;
   authorName: string;
+  authorImageUrl?: string | undefined;
   /** "Thu 3:15 PM". */
   when: string;
   /** "Good" — the author's claim. */
@@ -139,7 +140,7 @@ export function BountyPanelView({
                 data-slot="bounty-candidate"
                 className="flex items-center gap-(--space-3) border-0 border-b border-dotted border-line2 py-(--space-3) last:border-b-0"
               >
-                <Avatar name={c.authorName} />
+                <Avatar name={c.authorName} src={c.authorImageUrl} />
                 <span className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
                   <Link
                     to="/report/$id"

@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_NOW_NH } from '../../../test/boardNow';
+import { loadPhotosAtOnce, photosIn } from '../../../test/loadedPhotos';
 import type { HistoryEntry } from './HistoryPanel';
 import { HISTORY_ROWS } from './historyFixtures';
 
@@ -39,6 +40,19 @@ const rowOf = (text: string | RegExp) => {
 };
 
 describe('HistoryPanelView', () => {
+  describe('with photos', () => {
+    loadPhotosAtOnce();
+    it('draws the photo of whoever acted', () => {
+      const first = HISTORY_ROWS[0];
+      if (!first?.actor) throw new Error('no fixture actor');
+      const actor = { ...first.actor, profileImageUrl: 'https://img.example/t.jpg' };
+      const { container } = render(
+        <HistoryPanelView rows={[{ ...first, actor }]} now={BOARD_NOW_NH} onUndo={vi.fn()} />,
+      );
+      expect(photosIn(container)).toEqual(['https://img.example/t.jpg']);
+    });
+  });
+
   const draw = (onUndo = vi.fn()) =>
     render(
       <HistoryPanelView rows={HISTORY_ROWS} now={BOARD_NOW_NH} timeZone={NY} onUndo={onUndo} />,

@@ -350,7 +350,7 @@ function StatusNoteBlock({
               ) : unnamed ? (
                 w.by.name
               ) : (
-                <PersonLockup size="sm" name={w.by.name} />
+                <PersonLockup size="sm" name={w.by.name} src={w.by.src} />
               )}
               {w.by !== 'system' && w.by.via !== null && (
                 <>
