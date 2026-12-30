@@ -1470,6 +1470,9 @@ backend goes first:** the web asks queries it doesn't have yet.
 | **What a moderator sees** | one mark withdrawn, another posted | *Edit history*: when, from where to where, how far (D545) |
 | **A ridge taken back, hidden or healed** | its crossing stays up | its crossing leaves the map with it (D546) |
 | **A ridge moved** | — | its author's crossings go along, or come off where it left them (D547) |
+| **A crossing put near a ridge** | on it when tapped close; wherever it was dropped when dragged | on it either way, from a finger's width off (D536) |
+| **An answer on a crossing** | *Still crossable* | *I got across here* (D546) |
+| **Taking back what others confirmed** | offered, then refused | not offered, and the page says why (D543) |
 
 **One editor.** What *Report a hazard* knew about drawing on a lake came out of it (`usePlacing`, `HazardMapSheet`), and
 both forms use it. Changing one that's up keeps its own draft, so it can't take the place of a hazard half drawn.
@@ -1482,6 +1485,12 @@ both forms use it. Changing one that's up keeps its own draft, so it can't take 
   how many people that mark says saw it.
 - A crossing past its time comes back when somebody says they got across, so one goes along with its ridge even then.
 - The lake's list puts old marks behind a button, and would have hidden a ridge while showing its crossing.
+- Of two handles closer together than a finger, the one drawn last took every press. The nearest middle takes it now.
+- A small spot's size handle stands outside its edge, and pulled inward it made the spot bigger.
+- A line made a spot is its first point, which can be off the map in view: the map goes to it.
+- Two quick clicks a few pixels off a handle zoomed the map. Right beside one they don't; clear of them all they do.
+- Backing out of the crossing asked to discard "this hazard" just after the ridge had gone up. It asks about the
+  crossing, and says the ridge is on the map.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
 

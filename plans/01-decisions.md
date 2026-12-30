@@ -15415,8 +15415,9 @@ refused and a long one overran. A crossing was placed by guessing, on a map that
 - **Nothing between the ends is ever left out** (D3): the shore there keeps its full width, and an end that can't be
   cut cleanly stays round, which marks more.
 - **The maps a hazard is placed on draw what each hazard covers**, as the lake's page does.
-- **A crossing tapped beside a ridge, a heave or a wet crack goes onto it**, and the form says which. One that's
-  dragged stays where it's put, and so does one out of reach.
+- **A crossing tapped or let go beside a ridge, a heave or a wet crack goes onto it**, and the form says which. The
+  reach is the width the ridge is drawn, or 36 px where that's more (`CROSSING_SNAP_PX`): one setting for a mouse and
+  a finger. One further off stays where it's put. *(Dragged ones were left where they were until 2026-12-30.)*
 - **Posting one of those asks *Did you get across it?*** It says where someone crossed and when, never that anyone
   still can (D3). It isn't asked where the crossing would be off the map already (D64), and the crossing starts
   from when the ridge was seen, so one from yesterday doesn't go up as crossed just now (D531).
@@ -15538,6 +15539,8 @@ both. How is the builder's.
   long as it lists the crossing.
 - **A crossing can't be posted on a ridge that has gone** since they looked.
 - **Its page says why it's off**, and that this is no word on what's there now. It takes no answers.
+- **What's said on one is what the person did.** *Still crossable* was the app's word for the ice. It is *I got across
+  here*, and the line under it says that it never says anyone still can. The notes and notices follow it.
 - **One with no tie stands by itself**, as before: from the phone, or from before this. Nothing guesses at a tie for
   one already up: it leaves within 72 hours of the last person who said they got across.
 
