@@ -574,6 +574,38 @@ export const TapsInTheForms: Story = {
   },
 };
 
+/** The whole ring stays in sight when the screen changes size under it, until the map is moved by hand. */
+export const TheRingOnAScreenThatChanges: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    const ringIsWithin = (width: number, height: number) => {
+      const arcs = [...canvasElement.querySelectorAll('[data-sector]')];
+      expect(arcs.length).toBeGreaterThan(0);
+      const boxes = arcs.map((arc) => arc.getBoundingClientRect());
+      expect(Math.min(...boxes.flatMap((b) => [b.left, b.top]))).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...boxes.map((b) => b.right))).toBeLessThanOrEqual(width);
+      expect(Math.max(...boxes.map((b) => b.bottom))).toBeLessThanOrEqual(height);
+    };
+    for (const [width, height] of [
+      [1000, 900],
+      [390, 844],
+      [844, 390],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => ringIsWithin(width, height), { timeout: 10_000 });
+    }
+    // Moved by hand, it's where they put it.
+    const map = must(live);
+    map.jumpTo({ zoom: map.getZoom() + 1 });
+    const zoom = map.getZoom();
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(map.getContainer().clientWidth).toBe(390));
+    await wait(100);
+    await expect(map.getZoom()).toBe(zoom);
+  },
+};
+
 /** Two quick presses of a zoom button are two whole steps, and one after a wheel starts from there. */
 export const ZoomSteps: Story = {
   render: () => <TheFormsOverARealMap />,

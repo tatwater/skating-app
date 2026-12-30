@@ -50,15 +50,30 @@ export function ringCamera(
   return { center: silhouette.origin, zoom: zoom + Math.log2(target / far) };
 }
 
-/** While the where mode is open, the lake sits inside the ring; leaving, the camera comes back. */
+/**
+ * While the where mode is open, the lake sits inside the ring; leaving, the camera comes back. The ring
+ * goes round the lake, not the frame, so a frame that changes size (a phone turned on its side) is framed
+ * again, unless the person has moved the map since.
+ */
 function useRingFraming(map: OverlayMap | null, silhouette: SilhouetteData | null, on: boolean) {
   useEffect(() => {
     if (!on || map === null || silhouette === null || !map.getZoom || !map.jumpTo) return;
-    const before = { center: map.getCenter(), zoom: map.getZoom() };
-    const camera = ringCamera(mapProjection(map), silhouette, before.zoom);
-    if (camera === null) return;
-    map.jumpTo(camera);
+    const cameraNow = () => ({ center: map.getCenter(), zoom: map.getZoom?.() ?? 0 });
+    const before = cameraNow();
+    let framed: typeof before | null = null;
+    const frame = () => {
+      const now = cameraNow();
+      if (framed !== null && !sameCamera(framed, now)) return;
+      const camera = ringCamera(mapProjection(map), silhouette, now.zoom);
+      if (camera === null) return;
+      map.jumpTo?.(camera);
+      framed = cameraNow();
+    };
+    frame();
+    map.on('resize', frame);
     return () => {
+      map.off('resize', frame);
+      if (framed === null) return;
       // The map may already be gone (the sheet closing, a stacked sheet taking the slot).
       try {
         map.jumpTo?.(before);
@@ -68,6 +83,12 @@ function useRingFraming(map: OverlayMap | null, silhouette: SilhouetteData | nul
     };
   }, [map, silhouette, on]);
 }
+
+type Camera = { center: { lng: number; lat: number }; zoom: number };
+const sameCamera = (a: Camera, b: Camera) =>
+  Math.abs(a.zoom - b.zoom) < 1e-6 &&
+  Math.abs(a.center.lng - b.center.lng) < 1e-9 &&
+  Math.abs(a.center.lat - b.center.lat) < 1e-9;
 
 /** The camera as a projection, rebuilt whenever the map moves or the pane resizes. */
 export function useMapProjection(map: OverlayMap | null): Projection | null {

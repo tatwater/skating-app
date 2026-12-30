@@ -573,6 +573,44 @@ describe('the where mode frames the lake inside the ring', () => {
     expect(jumpTo).toHaveBeenLastCalledWith({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
   });
 
+  it('frames it again when the frame changes size, until they’ve moved the map', () => {
+    let camera = { center: { lng: -72.7, lat: 43.8 }, zoom: 12 };
+    const base = overlayMap();
+    const heard = new Set<() => void>();
+    const jumpTo = vi.fn((to: typeof camera) => {
+      camera = to;
+    });
+    const map = {
+      ...base,
+      getCenter: () => camera.center,
+      getZoom: () => camera.zoom,
+      jumpTo,
+      on: (type: string, listener: () => void) => type === 'resize' && heard.add(listener),
+      off: (_type: string, listener: () => void) => heard.delete(listener),
+    };
+    const { unmount } = render(
+      <InstrumentOverlay
+        map={map}
+        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        silhouette={SILHOUETTE}
+        marks={NO_MARKS}
+      />,
+    );
+    const resize = () =>
+      act(() => {
+        for (const listener of heard) listener();
+      });
+    expect(jumpTo).toHaveBeenCalledTimes(1);
+    resize();
+    expect(jumpTo).toHaveBeenCalledTimes(2);
+    camera = { ...camera, zoom: camera.zoom + 1 };
+    resize();
+    expect(jumpTo).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(heard.size).toBe(0);
+    expect(jumpTo).toHaveBeenLastCalledWith({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
+  });
+
   it('leaves a removed map alone, and frames nothing it can’t measure', () => {
     const jumpTo = vi
       .fn()
