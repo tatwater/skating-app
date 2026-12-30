@@ -105,6 +105,11 @@ describe('the instrument’s map', () => {
     // The key is inside the map now, so a press on it comes here too, and is no place on the lake.
     press(h.map?.inside);
     expect(onPick).toHaveBeenCalledOnce();
+    // Except on a mark, which is somewhere on the lake.
+    const marks = document.createElement('div');
+    marks.dataset.slot = 'instrument-marks';
+    press(marks.appendChild(document.createElement('span')));
+    expect(onPick).toHaveBeenCalledTimes(2);
   });
 
   it('holds what lies over it inside the map, where a drag that begins on it is heard', () => {

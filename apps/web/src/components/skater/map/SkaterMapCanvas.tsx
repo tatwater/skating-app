@@ -45,7 +45,7 @@ import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
-import { leaveControls, MapOverlay, onOpenMap } from './MapOverlay';
+import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
 import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
 import {
   hitProperty,
@@ -773,8 +773,8 @@ export default function SkaterMapCanvas() {
         <div ref={dockRef}>
           <MapDockControls
             controls={dock}
-            onZoomIn={() => mapRef.current?.zoomIn()}
-            onZoomOut={() => mapRef.current?.zoomOut()}
+            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1)}
+            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1)}
             atMaxZoom={zoomBounds.atMax}
             atMinZoom={zoomBounds.atMin}
             onLocate={locate}

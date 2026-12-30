@@ -608,6 +608,26 @@ describe('MapMarksLayer', () => {
       expect(elsewhere).not.toHaveBeenCalled();
     });
 
+    it('keeps the plate of the one it opened, whatever slid under the second press', () => {
+      const { a, b } = twice();
+      const finger = (x: number) => ({ pointerType: 'touch', clientX: x, clientY: 500 });
+      act(() => a.focus());
+      fireEvent.click(a, at(500));
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      expect(plate()).toHaveTextContent('Open water');
+      fireEvent.pointerEnter(b, finger(503));
+      fireEvent.pointerLeave(b, finger(503));
+      expect(plate()).toHaveTextContent('Open water');
+      // `fireEvent` says whether the press was left to the browser, which would focus the neighbor.
+      expect(fireEvent.mouseDown(b, at(503, 2))).toBe(false);
+      expect(a).toHaveFocus();
+      // One further off is a press of its own.
+      expect(fireEvent.mouseDown(b, at(700))).toBe(true);
+      fireEvent.pointerEnter(b, finger(700));
+      expect(plate()).toHaveTextContent('Pressure ridge');
+      fireEvent.pointerLeave(b, finger(700));
+    });
+
     it('but a press elsewhere, a key or a later one is its own', () => {
       const { onOpenHazard, elsewhere, a, b, over } = twice();
       const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
