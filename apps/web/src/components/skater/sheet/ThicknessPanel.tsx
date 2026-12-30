@@ -299,7 +299,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           <div
             key={chip.key}
             // Where *Post* goes when this is what it can't take (`firstGap`).
-            {...(readingFigure(r) === null ? { 'data-no-figure': '' } : {})}
+            {...(readingFigure(r) === null ? { 'data-to-fix': '' } : {})}
             className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5"
           >
             <ReadingEditor

@@ -19,6 +19,7 @@ import {
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
+  SIGHTING_NEEDS_VANTAGE_WORDS,
   SIGHTING_PIN_HINT,
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
@@ -280,6 +281,8 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
   };
   const activeKey = asking ? (activeCard ?? cards[0]?.id ?? null) : null;
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
+  // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
+  const unsaid = from === undefined && seen.length > 0;
   return (
     <SheetPanel
       id="section-seen"
@@ -295,15 +298,19 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
       }
       gap={gaps.has('observedFrom')}
     >
-      <ChipRow<'observedFrom', ObservedFrom>
-        sheet={sheet}
-        field="observedFrom"
-        options={OBSERVED_FROM}
-        label={(v) => OBSERVED_FROM_LABELS[v]}
-        onSelect={(v) => dispatch({ type: 'select', field: 'observedFrom', key: v, value: v })}
-        onDeselect={(key) => dispatch({ type: 'deselect', field: 'observedFrom', key })}
-      />
-      {from !== undefined ? (
+      {/* Where *Post* goes when what they saw can't be taken without it (`firstGap`). */}
+      <div {...(unsaid ? { 'data-to-fix': '' } : {})}>
+        <ChipRow<'observedFrom', ObservedFrom>
+          sheet={sheet}
+          field="observedFrom"
+          options={OBSERVED_FROM}
+          label={(v) => OBSERVED_FROM_LABELS[v]}
+          onSelect={(v) => dispatch({ type: 'select', field: 'observedFrom', key: v, value: v })}
+          onDeselect={(key) => dispatch({ type: 'deselect', field: 'observedFrom', key })}
+        />
+      </div>
+      {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
+      {from !== undefined || unsaid ? (
         <>
           <SubLabel
             {...(from === 'on_ice'
@@ -331,7 +338,9 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
               if (seen.every((c) => c.value.type === key)) setAsking(false);
             }}
           />
-          {refused ? <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint> : null}
+          {refused && !unsaid ? (
+            <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint>
+          ) : null}
           {sightingsMakePins(
             seen.map((c) => c.value),
             landmarkPointsOf(body),
@@ -340,7 +349,10 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
           ) : null}
           {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           {cards.length > 0 && !asking ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              {...(refused && !unsaid ? { 'data-to-fix': '' } : {})}
+              className="flex flex-wrap items-center gap-2"
+            >
               <SubLabel>Where?</SubLabel>
               <SheetChip
                 compact

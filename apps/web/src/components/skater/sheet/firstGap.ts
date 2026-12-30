@@ -14,10 +14,11 @@ function firstGap(sheet: ParentNode, photos: boolean): HTMLElement | null {
   const lake = sheet.querySelector<HTMLElement>('[data-attr="which-lake-search"]');
   if (lake !== null) return lake;
   const gap = sheet.querySelector('[data-gap]');
-  // Nothing missing: the box whose words are past their limit, or a thickness reading with no number.
+  // Nothing missing: the box whose words are past their limit, or an answer with
+  // something still to give: a reading's number, how something was seen.
   if (gap === null) {
-    const wrong = sheet.querySelector<HTMLElement>('[data-too-long], [data-no-figure]');
-    return wrong?.matches('[data-no-figure]')
+    const wrong = sheet.querySelector<HTMLElement>('[data-too-long], [data-to-fix]');
+    return wrong?.matches('[data-to-fix]')
       ? (wrong.querySelector<HTMLElement>('input') ?? wrong.querySelector<HTMLElement>('button'))
       : wrong;
   }

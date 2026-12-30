@@ -216,7 +216,7 @@ describe('ThicknessPanel', () => {
 
   it('marks a kept reading that has no number, which is where Post goes', () => {
     renderPanel({ start: [{ method: 'measured', valueCm: 10 }, { method: 'measured' }] });
-    const marked = document.querySelectorAll('[data-no-figure]');
+    const marked = document.querySelectorAll('[data-to-fix]');
     expect(marked).toHaveLength(1);
     expect(marked[0]?.querySelector('input')).toBe(
       screen.getAllByLabelText('Thickness in inches')[1],

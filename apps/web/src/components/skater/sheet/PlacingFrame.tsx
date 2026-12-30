@@ -1,4 +1,5 @@
 import {
+  type BBox,
   describeWhere,
   isPassageMarker,
   type LatLng,
@@ -48,6 +49,22 @@ const pendingOf = (mode: ConsoleMode): Pending => ({
   placed: mode.placed ?? null,
   where: mode.kind === 'where' ? mode.where : undefined,
 });
+
+/** Where the answer it opens with is: a spot, the lake at large for a part of it, or nothing yet. */
+function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake' | null {
+  const { placed, where } = pendingOf(mode);
+  if (where?.point !== undefined) return where.point.coord;
+  if (where?.sector !== undefined && where.subAreaId === undefined) return 'lake';
+  if (placed === null) return null;
+  if ('coord' in placed) return placed.coord;
+  const pin = [...(body?.putIns ?? []), ...(body?.parking ?? [])].find(
+    (p) => p.id === placed.pinId,
+  );
+  return pin?.coord ?? null;
+}
+
+const inBox = ({ lat, lng }: LatLng, b: BBox): boolean =>
+  lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
 
 /** Whether the map has been answered. How much of the lake, or which bay, is the chips' to say. */
 const picked = (mode: ConsoleMode, pending: Pending): boolean =>
@@ -184,7 +201,13 @@ export function PlacingFrameView({
   useSheetLayer(onClose);
 
   const drafted = draftOf !== undefined;
-  const bay = useBayBehind(body);
+  const behind = useBayBehind(body);
+  // On what was picked before, when that isn't in the bay; a new pick never moves the map.
+  const [openedOn] = useState(() => pickedPlace(mode, body));
+  const bay =
+    behind !== undefined && (openedOn === null || (openedOn !== 'lake' && inBox(openedOn, behind)))
+      ? behind
+      : undefined;
   const input = useMemo(
     () => ({
       ...marksFor(mode, pending, body, report, drafted),

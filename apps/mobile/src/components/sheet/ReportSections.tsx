@@ -18,6 +18,7 @@ import {
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
   SIGHTING_LABELS,
+  SIGHTING_NEEDS_VANTAGE_WORDS,
   SIGHTING_PIN_HINT,
   SIGHTING_WHERE_QUESTIONS,
   SIGHTINGS,
@@ -183,6 +184,8 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
     question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
   });
   const refused = seen.some((c) => !sightingAllowedFrom(from, c.value.where));
+  // Something seen, and how taken back or never said: still shown, or nothing says why *Post* won't.
+  const unsaid = from === undefined && seen.length > 0;
   const unanswered = cards.filter((c) => c.where === undefined).length;
   return (
     <SheetSection
@@ -206,7 +209,8 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
         onSelect={(v) => dispatch({ type: 'select', field: 'observedFrom', key: v, value: v })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'observedFrom', key })}
       />
-      {from !== undefined ? (
+      {unsaid ? <SheetHint>{SIGHTING_NEEDS_VANTAGE_WORDS}</SheetHint> : null}
+      {from !== undefined || unsaid ? (
         <>
           <SubLabel>
             {from === 'on_ice' ? 'What did you see but not skate?' : 'What did you see?'}
@@ -237,7 +241,9 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
               if (seen.every((c) => c.value.type === key)) setAsking(false);
             }}
           />
-          {refused ? <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint> : null}
+          {refused && !unsaid ? (
+            <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint>
+          ) : null}
           {sightingsMakePins(
             seen.map((c) => c.value),
             landmarkPointsOf(body),

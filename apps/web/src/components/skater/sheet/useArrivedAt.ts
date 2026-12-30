@@ -1,11 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 /**
  * When they came to the sheet: opened it, reloaded it, or came back to it from another tab, another app
  * or a locked phone. It's what *now* means there. Between those it holds still, so nothing on offer
  * moves under a finger; `reread` is for a press that has to mean this minute.
  */
-export function useArrivedAt(): [arrivedAt: number, reread: () => number] {
+export function useArrivedAt(): ArrivedAt {
+  const shared = useContext(ArrivedAtContext);
+  const own = useOwnArrivedAt();
+  return shared ?? own;
+}
+
+type ArrivedAt = [arrivedAt: number, reread: () => number];
+
+/**
+ * The sheet's one *now*, for everything in it that shows one: read again by a press in *When*, it has to
+ * move the ruler beside it too, or the time just given would sit past the ruler's end.
+ */
+const ArrivedAtContext = createContext<ArrivedAt | null>(null);
+export const ArrivedAtProvider = ArrivedAtContext.Provider;
+
+export function useOwnArrivedAt(): ArrivedAt {
   const [at, setAt] = useState(() => Date.now());
   const reread = useCallback(() => {
     const now = Date.now();

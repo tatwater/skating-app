@@ -570,7 +570,9 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
       continue;
     }
     // The times against each other: both are under *When*, so that is where it goes.
-    const trouble = skateWindowTrouble(input.skateStartTime, input.skateEndTime);
+    // A report already posted with the two at one minute can still be edited, as the validator lets it.
+    const asPosted = post.mode.kind === 'edit' && input.skateStartTime === input.skateEndTime;
+    const trouble = asPosted ? null : skateWindowTrouble(input.skateStartTime, input.skateEndTime);
     if (trouble !== null) {
       const message = SKATE_WINDOW_WORDS[trouble];
       out.push({ reportId: r.id, bodyName, gaps: ['endTime'], message });
@@ -585,7 +587,9 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
         ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
           ? { section: 'thickness' as const }
-          : {}),
+          : validation.errors.some((e) => e.field === 'sightings')
+            ? { section: 'observedFrom' as const }
+            : {}),
         message: reportErrorWords(validation.errors),
       });
       continue;

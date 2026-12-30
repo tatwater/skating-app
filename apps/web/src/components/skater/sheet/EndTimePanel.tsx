@@ -165,14 +165,16 @@ export function EndTimePanel({
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
   const offered = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
-  // The sheet's own guess has a chip while it stands, though *now* has moved on from it.
+  // The sheet's own guess has a chip while it stands, though *now* has moved on from it. It takes the
+  // earliest one's place, or in the evening the one between: the morning's is the only one that says it.
+  const makesRoom = offered.length - (row.overTheDay === undefined ? 1 : 2);
   const ladder =
     chosen !== undefined &&
     chip?.defaulted === true &&
     photoEnd === undefined &&
     !offered.some((c) => c.ms === chosen.ms)
       ? [
-          ...offered.slice(0, -1),
+          ...offered.filter((_, i) => i !== makesRoom),
           { ms: chosen.ms, precision: 'minute' as const, pinned: false },
         ].sort((a, b) => b.ms - a.ms)
       : offered;
@@ -502,6 +504,8 @@ function StartWindow({
             // took off one they had typed. *Reset*, or an emptied box, takes it off.
             onClick={() => {
               setUnread(null);
+              // One nobody could read isn't the length, and mustn't come back looking like it is.
+              if (start === undefined) setDurationStr('');
               setPicking((p) => (p === 'duration' ? 'none' : 'duration'));
             }}
           />

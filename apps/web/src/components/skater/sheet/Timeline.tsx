@@ -43,7 +43,13 @@ function leanApart(
   end: number | undefined,
   { within, edge }: { within: number; edge: number },
 ): [start: string, end: string] {
-  if (start === undefined || end === undefined || end - start > within) return ['0', '0'];
+  if (start === undefined || end === undefined) return ['0', '0'];
+  // A start past its end, kept while it's said to be wrong: the two have changed sides.
+  if (start > end) {
+    const [first, second] = leanApart(end, start, { within, edge });
+    return [second, first];
+  }
+  if (end - start > within) return ['0', '0'];
   if (start < edge) return ['0', '100%'];
   if (end > 1 - edge) return ['-100%', '0'];
   return ['-50%', '50%'];

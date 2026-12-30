@@ -10,6 +10,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { withSpot } from '@/lib/accidentSpot';
+import { withGuess } from './endGuess';
 import {
   answersGiven,
   lakeChangeWords,
@@ -92,7 +93,7 @@ const GIVEN: readonly Given[] = [
     on: by({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' }),
   },
   {
-    said: 'what you saw but didn’t skate',
+    said: 'what you saw',
     about: 'day',
     on: by({
       type: 'select',
@@ -152,10 +153,41 @@ const post = (r: SheetReport, over: Partial<PostSheet> = {}): PostSheet => ({
 });
 
 describe('what the lake’s question names', () => {
+  it('doesn’t name a time the sheet guessed', () => {
+    const guessed = withGuess(report(), NOW);
+    expect(answersGiven(guessed)).toEqual([]);
+    expect(lakeChangeWords(post(guessed), guessed)).toBe(
+      'There’s nothing on this report yet, so nothing goes.',
+    );
+    expect(reportRemovalWords(post(guessed), guessed)).toBe(
+      'You haven’t said anything about it yet. The rest of your post stays.',
+    );
+  });
+
+  it('says they didn’t skate it only of somebody on the ice', () => {
+    const saw: SheetAction = {
+      type: 'select',
+      field: 'sightings',
+      key: 'open',
+      value: { type: 'open' },
+    };
+    const from = (key: string): SheetAction => ({
+      type: 'select',
+      field: 'observedFrom',
+      key,
+      value: key,
+    });
+    expect(answersGiven(report(from('on_ice'), saw))).toEqual([
+      'how you saw it',
+      'what you saw but didn’t skate',
+    ]);
+    expect(answersGiven(report(from('shore'), saw))).toEqual(['how you saw it', 'what you saw']);
+  });
+
   it('names each thing given, on its own side, and nothing else, whatever was given', () => {
     fc.assert(
       fc.property(
-        fc.subarray([...GIVEN]),
+        fc.oneof(fc.subarray([...GIVEN]), fc.subarray(GIVEN.filter((g) => g.about === 'place'))),
         fc.boolean(),
         fc.boolean(),
         fc.boolean(),
@@ -166,16 +198,16 @@ describe('what the lake’s question names', () => {
             ...(track ? { activityId: 'a' } : {}),
           };
           const p = post(r, { title: words ? 'A good day' : '' });
-          const [comes = '', goes = ''] = lakeChangeWords(p, r).split(
-            /(?= What was about | Nothing )/,
-          );
+          const said = lakeChangeWords(p, r);
+          // Nothing but places given: the whole of it is what goes.
+          const [comes = '', goes = ''] = onlyPlaces(said)
+            ? ['', said]
+            : said.split(/(?= What was about | Nothing )/);
           const removed = reportRemovalWords(p, r);
           for (const g of GIVEN) {
             const there = given.includes(g);
-            expect(named(comes, g.said)).toBe(there && g.about === 'day' && !onlyPlaces(comes));
-            expect(named(onlyPlaces(comes) ? comes : goes, g.said)).toBe(
-              there && g.about === 'place',
-            );
+            expect(named(comes, g.said)).toBe(there && g.about === 'day');
+            expect(named(goes, g.said)).toBe(there && g.about === 'place');
             expect(named(removed, g.said)).toBe(there);
           }
           expect(named(comes, 'your words')).toBe(words);

@@ -1155,6 +1155,20 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('under a finger, coming back in the evening keeps the morning beside now and the guess', () => {
+    coarsePointer();
+    render(<Panel sunset={NOW + 3_600_000} />);
+    const guessed = clockOf(ends()[0] as number);
+    backAfter(4 * 3_600_000);
+    // The end's own chips come first; Started's follow.
+    const clocks = screen
+      .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+      .map((b) => b.textContent)
+      .slice(0, 4);
+    // The sun rose nine hours before it set here, so its morning is 7:00.
+    expect(clocks).toEqual(['3:52 PM · now', '12:30 PM', guessed, '7:00 AM']);
+  });
+
   it('on a desk, coming back brings later half hours, and still no "now"', () => {
     render(<Panel />);
     const first = () =>
@@ -1546,7 +1560,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
       );
     endAt(end);
     fireEvent.click(screen.getByRole('button', { name: 'How long' }));
-    const box = screen.getByLabelText('How long you were on the ice, in minutes');
+    let box = screen.getByLabelText('How long you were on the ice, in minutes');
     const typed = (value: string) => fireEvent.change(box, { target: { value } });
     typed('90');
     expect(box).toHaveValue('90');
@@ -1561,6 +1575,12 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(box).toHaveValue('9x');
     expect(box).toBeInvalid();
     expect(start()).toBeUndefined();
+    // Closed and opened again, it isn't back with nothing said of it.
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    box = screen.getByLabelText('How long you were on the ice, in minutes');
+    expect(box).toHaveValue('');
+    typed('9x');
     typed('');
     expect(box).toBeValid();
     typed('0');

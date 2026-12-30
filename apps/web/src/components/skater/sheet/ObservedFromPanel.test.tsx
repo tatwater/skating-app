@@ -3,6 +3,7 @@ import {
   type SheetAction,
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
+  SIGHTING_NEEDS_VANTAGE_WORDS,
   SIGHTING_PIN_HINT,
   selectedValues,
   sheetReducer,
@@ -83,6 +84,26 @@ describe('How did you see it?', () => {
     const again = post(get());
     expect(again.ok && again.normalized).not.toHaveProperty('observedFrom');
   });
+});
+
+it('how it was seen taken back leaves what was seen in view, and says what’s wanted', () => {
+  const get = renderPanel([
+    { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+    { type: 'select', field: 'sightings', key: 'open', value: { type: 'open' } },
+  ]);
+  expect(screen.queryByText(SIGHTING_NEEDS_VANTAGE_WORDS)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(screen.getByRole('button', { name: /Still open/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByText(SIGHTING_NEEDS_VANTAGE_WORDS)).toBeInTheDocument();
+  // *Post* leads to the answer that's missing.
+  expect(document.querySelector('[data-to-fix] button')).toHaveTextContent('On the ice');
+  expect(post(get()).ok).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(document.querySelector('[data-to-fix]')).toBeNull();
+  expect(post(get()).ok).toBe(true);
 });
 
 describe('What did you see? — located sightings (D210)', () => {

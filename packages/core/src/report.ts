@@ -322,6 +322,10 @@ const RANGE_UPSIDE_DOWN = 'minCm must be ≤ maxCm';
 const SIGHTING_NEEDS_VANTAGE =
   'needs to say how it was seen — on the ice, from shore, or secondhand';
 
+/** Its sentence, which the sheet says beside the question too. */
+export const SIGHTING_NEEDS_VANTAGE_WORDS =
+  'Say how you saw it: on the ice, from shore, or secondhand.';
+
 /** Did this validation fail on the future-skate-time rule? See `FUTURE_SKATE_TIME_MESSAGE`. */
 export function hasFutureSkateTimeError(errors: readonly ReportValidationError[]): boolean {
   return errors.some((e) => e.field === 'skateEndTime' && e.message === FUTURE_SKATE_TIME_MESSAGE);
@@ -378,7 +382,7 @@ function errorSentence({ field, message }: ReportValidationError): string {
     return 'The time someone went through should be within the day before you got off the ice.';
   if (field === 'sightings' && message === SIGHTING_FROM_ICE_MESSAGE) return sentence(message);
   if (field === 'sightings' && message === SIGHTING_NEEDS_VANTAGE)
-    return 'Say how you saw it: on the ice, from shore, or secondhand.';
+    return SIGHTING_NEEDS_VANTAGE_WORDS;
   const part = PART_WORDS[field.split(/[.[]/)[0] as string] ?? 'this report';
   return `Something about ${part} didn’t come through right. Check it and try again.`;
 }

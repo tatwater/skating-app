@@ -284,6 +284,13 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
   const trouble = skateWindowTrouble(start, end?.ms);
   const says = trouble !== null ? SKATE_WINDOW_WORDS[trouble] : error;
   const minutes = start !== undefined && end ? Math.round((end.ms - start) / 60_000) : undefined;
+  // What they typed while it's the length there is; one changed since reads as the chip beside it does.
+  const durationText =
+    start === undefined || Math.round(Number(durationStr)) === minutes
+      ? durationStr
+      : minutes !== undefined && minutes > 0
+        ? String(minutes)
+        : '';
   const duration =
     minutes !== undefined && minutes > 0
       ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
@@ -366,7 +373,7 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
           keyboardType="number-pad"
           inputMode="numeric"
           placeholder="minutes, e.g. 90"
-          value={durationStr}
+          value={durationText}
           onChangeText={(text) => {
             setDurationStr(text);
             if (text.trim() === '') {

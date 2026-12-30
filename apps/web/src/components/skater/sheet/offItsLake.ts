@@ -12,6 +12,7 @@ import {
   type Where,
 } from '@skating/core';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
+import { authoredEndMs } from './endGuess';
 
 /**
  * **A Report off its lake** (D540): what stays with the author when the lake was the wrong one, what
@@ -135,16 +136,24 @@ const only = (each: readonly (readonly [words: string, there: boolean])[]): stri
  * Each thing they've said that isn't about a place, in the sheet's order, as it's said back. Only what
  * they gave: a question nobody answered isn't named, nor one still standing on its default.
  */
-export function answersGiven({ sheet }: SheetReport): string[] {
+export function answersGiven(report: SheetReport): string[] {
+  const { sheet } = report;
   const { scalars } = sheet;
   const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
   return only([
     ['how it was', has('quality', 'suitability')],
     ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
-    ['what you saw but didn’t skate', has('sightings')],
+    [
+      selectedValues(sheet, 'observedFrom')[0] === 'on_ice'
+        ? 'what you saw but didn’t skate'
+        : 'what you saw',
+      has('sightings'),
+    ],
     [
       'when you were out',
-      has('endTime') || scalars.skateStartTime !== undefined || sheet.endDayMs !== undefined,
+      authoredEndMs(report) !== undefined ||
+        scalars.skateStartTime !== undefined ||
+        sheet.endDayMs !== undefined,
     ],
     ['the ice', has('iceTypes', 'surfaceTags')],
     [

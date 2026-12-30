@@ -19,6 +19,7 @@ import {
   type SheetReport,
   sectionsFilled,
   sheetThinIce,
+  skateWindowTrouble,
   unassignedPhotos,
   updateReport,
 } from '@skating/core';
@@ -111,6 +112,7 @@ import { UNREAD_THICKNESS_POST, unreadThickness } from './ThicknessPanel';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
+import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
@@ -161,9 +163,11 @@ export function ReportSheet(props: SheetProps) {
   // Phone (row 9): the instrument is a summary strip, and a question opens the map over the sheet.
   const phone = useSheetPhone();
   return (
-    <ConsoleModeProvider instrument={!phone}>
-      <Sheet {...props} />
-    </ConsoleModeProvider>
+    <ArrivedAtProvider value={useOwnArrivedAt()}>
+      <ConsoleModeProvider instrument={!phone}>
+        <Sheet {...props} />
+      </ConsoleModeProvider>
+    </ArrivedAtProvider>
   );
 }
 
@@ -1100,8 +1104,10 @@ function ReportTab({
         </span>
         {full && end !== undefined && report.sheet.waterBodyId !== undefined ? (
           <span className="font-(family-name:--family-mono) text-mono-sm text-fg2 max-lg:whitespace-nowrap">
-            {/* One after the end is no span, and is said under *When*. */}
-            {start !== undefined && end > start ? `${clock(start, end)}–` : ''}
+            {/* A start that can't stand beside the end is no span, and is said under *When*. */}
+            {start !== undefined && skateWindowTrouble(start, end) === null
+              ? `${clock(start, end)}–`
+              : ''}
             {clock(end)}
           </span>
         ) : null}
