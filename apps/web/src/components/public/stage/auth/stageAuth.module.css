@@ -1,0 +1,517 @@
+/**
+ * The way in, standing on the signed-out picture (D518): every size and color is the approved
+ * create-account board's (`boards.cjs`), and the later steps are drawn in the same terms.
+ *
+ * - **Its own colors, never the theme's.** The picture is always dark, so a theme token here would
+ *   turn dark-on-dark for someone whose app is light.
+ * - **Nothing here can reach another page.** Every selector starts at one of this module's own
+ *   classes (`stageAuthCss.test.ts`), and only the provider in `StageAuth.tsx` hands them out.
+ * - **It measures itself by its own column** (`@container stage-auth`), since the stage decides how
+ *   wide that is: 24rem and up is the wide board, under it the phone's.
+ */
+
+.column {
+  --ink: #f2f8fa;
+  --soft: #c5d1d8;
+  --muted: #a8bac3;
+  --sky: #b6dff1;
+  --night: #090e12;
+  --dark: #101d25;
+  --amber: #f4b740;
+  --edge: rgb(204 218 228 / 0.55);
+
+  /* The board's own ground for words on the picture (the lake's label): a dark halo, no box. On a
+     phone the form can run down over the lake itself. */
+  --halo: 0 0 2px #05090c, 0 0 3px #05090c, 0 0 5px #05090c, 0 0 8px #05090c, 0 0 14px #05090c;
+
+  /* What the kit's loader draws its cells with, on this ground whatever the theme. */
+  --fg2: var(--soft);
+  --line: rgb(204 218 228 / 0.25);
+
+  container: stage-auth / inline-size;
+  width: 100%;
+  color: var(--ink);
+  color-scheme: dark;
+  font-family: var(--family-sans);
+}
+
+/* The form, top to bottom. */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.head {
+  margin-bottom: 0.5rem;
+}
+
+.title {
+  margin: 0;
+  font-size: min(3.25rem, 15cqi);
+  font-weight: 200;
+  line-height: 1.115;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+
+.titleLong {
+  font-size: min(2.75rem, 12.5cqi);
+}
+
+.lede {
+  margin: 0.75rem 0 0;
+  color: var(--soft);
+  font-size: 1rem;
+  line-height: 1.625rem;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.notice {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.form,
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  min-width: 0;
+}
+
+.split {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.or::before,
+.or::after {
+  flex: 1;
+  height: 1px;
+  background: rgb(188 212 224 / 0.28);
+  content: "";
+}
+
+.methods {
+  min-width: 0;
+}
+
+.methodStack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  margin-top: 1.25rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  text-shadow: var(--halo);
+}
+
+/* A thumb tall (44px) without moving the line it sits on. */
+.link {
+  display: inline-block;
+  margin-block: -0.625rem;
+  padding-block: 0.625rem;
+  color: var(--sky);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  outline: 2px solid transparent;
+}
+
+.link:hover {
+  color: var(--ink);
+}
+
+.link:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--night),
+    0 0 0 4px var(--sky);
+}
+
+/* The field and the six slots. */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label {
+  margin-bottom: 0.4375rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+}
+
+.need {
+  margin-top: 0.5rem;
+  color: var(--amber);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.input,
+.slot {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 0;
+  background: rgb(9 14 18 / 0.6);
+  color: var(--ink);
+  outline: 1px solid transparent;
+  transition:
+    border-color 120ms ease,
+    outline-color 120ms ease;
+}
+
+/* Never under 16px, or an iPhone zooms the page in on focus. */
+.input {
+  height: 3.375rem;
+  padding: 0 1rem;
+  font-size: max(1.0625rem, 16px);
+  line-height: 1.625rem;
+}
+
+.input::placeholder {
+  color: #93a5af;
+  opacity: 1;
+}
+
+.slots {
+  display: flex;
+  gap: 0.125rem;
+}
+
+.slot {
+  position: relative;
+  height: 3.75rem;
+  padding: 0;
+  font-family: var(--family-mono);
+  font-size: 1.5rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.input:focus,
+.slot:focus {
+  z-index: 1;
+  border-color: var(--ink);
+  outline-color: var(--ink);
+}
+
+.input[data-invalid],
+.slot[data-invalid] {
+  border-color: var(--amber);
+}
+
+.input[data-invalid]:focus,
+.slot[data-invalid]:focus {
+  outline-color: var(--amber);
+}
+
+/* Safari draws a disabled field in its own fainter ink unless told otherwise. */
+.input[data-disabled],
+.slot[data-disabled] {
+  border-color: rgb(204 218 228 / 0.3);
+  color: var(--muted);
+  opacity: 1;
+  -webkit-text-fill-color: var(--muted);
+}
+
+/* The browser paints a filled-in field its own color; an inset shadow is what covers it. */
+.input:is(:autofill, :-webkit-autofill),
+.slot:is(:autofill, :-webkit-autofill) {
+  box-shadow: inset 0 0 0 100vmax #0f1a21;
+  caret-color: var(--ink);
+  -webkit-text-fill-color: var(--ink);
+}
+
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.mark {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.4375rem;
+  background: var(--amber);
+}
+
+/* The buttons: the white one with its arrow, and the outlined ones. */
+
+.primary,
+.outline {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: 0;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  outline: 2px solid transparent;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.primary {
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.375rem;
+  padding: 0.5rem 1.0625rem;
+  background: var(--ink);
+  color: var(--dark);
+  font-size: 1.0625rem;
+  line-height: 1.625rem;
+  text-align: left;
+}
+
+.outline {
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  border-color: rgb(204 218 228 / 0.42);
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  text-align: center;
+  text-shadow: var(--halo);
+}
+
+@media (hover: hover) {
+  .primary:hover {
+    background: #ffffff;
+  }
+
+  .outline:hover {
+    border-color: var(--ink);
+    background: rgb(214 236 247 / 0.1);
+  }
+}
+
+.primary:active {
+  background: var(--sky);
+}
+
+.outline:active,
+.outline[data-early-press] {
+  background: rgb(214 236 247 / 0.18);
+}
+
+.outline[data-early-press] {
+  cursor: progress;
+}
+
+/* A shadow rather than an outline, so *Last used* lies over it whole. */
+.primary:focus-visible,
+.outline:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--night),
+    0 0 0 4px var(--sky);
+}
+
+/* Off: stepped back, its words still past 4.5:1. */
+.primary[data-disabled] {
+  background: #9fb0ba;
+  cursor: default;
+}
+
+.outline[data-disabled] {
+  border-color: rgb(204 218 228 / 0.25);
+  background: transparent;
+  color: #93a5af;
+  cursor: default;
+}
+
+.outline[data-disabled] svg {
+  opacity: 0.6;
+}
+
+/* Under way isn't off: it keeps its face, and its spinner is the thing to look at. */
+.primary[aria-busy] {
+  background: var(--ink);
+  cursor: progress;
+}
+
+.outline[aria-busy] {
+  border-color: rgb(204 218 228 / 0.42);
+  cursor: progress;
+}
+
+.outline[aria-busy] svg {
+  opacity: 1;
+}
+
+.words {
+  min-width: 0;
+}
+
+/* Beside a mark only: a flex box would drop the space before the resend's countdown. */
+.words:has(> svg) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6875rem;
+}
+
+.arrow {
+  flex: none;
+}
+
+.primary[aria-busy] .words,
+.primary[aria-busy] .arrow,
+.outline[aria-busy] .words {
+  opacity: 0;
+}
+
+.spinner {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+
+.primary .spinner {
+  color: var(--dark);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: turn 1s linear infinite;
+  }
+}
+
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* *Last used*: on the button's top-right corner, straddling its edge, clear of the ring above. */
+.badge {
+  position: absolute;
+  top: -0.375rem;
+  right: 0.75rem;
+  z-index: 1;
+  box-sizing: border-box;
+  height: 1rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--muted);
+  background: var(--dark);
+  color: var(--ink);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 0.875rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The words run under the badge on a small phone: it rises, and the gap grows to hold it. */
+@container stage-auth (width < 21rem) {
+  .methodStack {
+    gap: 0.875rem;
+  }
+
+  .methodStack .badge {
+    top: -0.5625rem;
+  }
+}
+
+@container stage-auth (width >= 20rem) {
+  .slots {
+    gap: 0.5rem;
+  }
+}
+
+@container stage-auth (width >= 24rem) {
+  .head {
+    margin-bottom: 0.875rem;
+  }
+
+  .title {
+    font-size: 4.5rem;
+  }
+
+  .titleLong {
+    font-size: 3.5rem;
+  }
+
+  .lede {
+    font-size: 1.0625rem;
+  }
+
+  .split {
+    gap: 1.25rem;
+  }
+
+  .foot {
+    margin-top: 1.5rem;
+  }
+}
+
+/* A phone on its side: the title gives its height to the form. */
+@media (max-height: 30rem) {
+  .title,
+  .titleLong {
+    font-size: 2.5rem;
+  }
+
+  .head {
+    margin-bottom: 0;
+  }
+
+  .lede {
+    margin-top: 0.375rem;
+  }
+}
