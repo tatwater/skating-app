@@ -355,7 +355,8 @@ export function dismissBanner(session: AlertSession): AlertSession {
  * device. It arrives as `undefined` while loading and forever when offline, so until it answers we
  * fall back to the **offline cache** (drawer-viewed bodies only) — that's what keeps no-signal capture
  * resolving, and then on the lake the server last named **near here** (`lastNearbyBodyId`), so asking
- * again a hundred meters on doesn't take the lake away for the length of a request. Pure so the precedence is unit-tested rather than tangled into an effect.
+ * again a hundred meters on doesn't take the lake away for the length of a request. Pure so the
+ * precedence is unit-tested rather than tangled into an effect.
  */
 export function resolveOnIceBody(
   onlineBodyId: string | null | undefined,

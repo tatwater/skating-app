@@ -330,7 +330,8 @@ function onePlainRing(band: Band | null): Position[] | null {
  *
  * The first attempt takes the arc **as it came off the shoreline**; only if that overruns the cap does
  * simplification start, at a sixteenth of the band's own half-width and doubling from there, so the
- * band leaves the shore by no more than it must to be stored. It always converges: each doubling strictly loses vertices until only the two ends remain.
+ * band leaves the shore by no more than it must to be stored. It always converges: each doubling
+ * strictly loses vertices until only the two ends remain.
  *
  * One simple ring or nothing. A band that came out in two lobes or grew a hole is a shape the skater
  * did not ask for, and Decision 3's "one geometry kind downstream" is only true if the odd cases are
