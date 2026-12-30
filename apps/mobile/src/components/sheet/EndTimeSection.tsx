@@ -8,6 +8,7 @@ import {
   resolveSkateWindow,
   sectionSummary,
   selectedValues,
+  startWithEnd,
   timelineModel,
 } from '@skating/core';
 import { useEffect, useMemo, useState } from 'react';
@@ -81,13 +82,21 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
     );
   }, [chosen, dispatch, row, sheet.fields.endTime.touched, fromPhotos, accident]);
 
-  const choose = (ms: number) =>
+  /** An end on another day brings its start along, so the skate isn't left days long. */
+  const bringStart = (toEndMs: number) => {
+    if (startMs === undefined) return;
+    const value = startWithEnd(startMs, endMs, toEndMs, timeZone);
+    if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value });
+  };
+  const choose = (ms: number) => {
+    bringStart(ms);
     dispatch({
       type: 'select',
       field: 'endTime',
       key: 'chosen',
       value: { ms, precision: precisionForChoice(row, ms) },
     });
+  };
   const clockFormat = useMemo(
     () => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }),
     [timeZone],
@@ -164,7 +173,10 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
                 compact
                 label={`${formatSkateTime(fromPhotos.value.ms)} · your photos`}
                 tier={photosChosen ? 'solid' : 'ghost'}
-                onPress={() => dispatch({ type: 'select', field: 'endTime', key: 'photos' })}
+                onPress={() => {
+                  bringStart(fromPhotos.value.ms);
+                  dispatch({ type: 'select', field: 'endTime', key: 'photos' });
+                }}
               />
             </XStack>
           ) : fromPhotos ? (

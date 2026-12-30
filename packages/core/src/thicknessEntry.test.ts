@@ -1,7 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatThicknessCm } from './reportView';
-import { readThicknessEntry } from './thicknessEntry';
+import {
+  ONE_NUMBER_EACH,
+  readThicknessEntry,
+  thicknessTyped,
+  UNREAD_THICKNESS,
+} from './thicknessEntry';
 import { cmToInches, inchesToCm, roundTo } from './units';
 
 const inches = (text: string) => {
@@ -310,5 +315,25 @@ describe('readThicknessEntry', () => {
       }),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe('thicknessTyped', () => {
+  it('says back what the text was taken to mean, and nothing for a plain number or no text', () => {
+    expect(thicknessTyped('3 1/2', true)).toEqual({ unread: false, says: 'That’s 3.5″.' });
+    expect(thicknessTyped('3-4', true)).toEqual({ unread: false, says: 'That’s 3 to 4″.' });
+    expect(thicknessTyped('4+', true)).toEqual({ unread: false, says: 'That’s at least 4″.' });
+    for (const typed of ['3.5', '', '  ']) {
+      expect(thicknessTyped(typed, true)).toEqual({ unread: false, says: null });
+    }
+  });
+
+  it('says when it could not be read, and takes one number for either end of a range', () => {
+    expect(thicknessTyped('4-3', true)).toEqual({
+      unread: true,
+      says: expect.stringContaining('smaller number first'),
+    });
+    expect(thicknessTyped('11/2', false)).toEqual({ unread: true, says: UNREAD_THICKNESS });
+    expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
   });
 });

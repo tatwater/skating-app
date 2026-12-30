@@ -199,3 +199,34 @@ export function freshnessRefusal(skateEndTime: number, nowMs: number): Freshness
 export function precisionForChoice(row: EndTimeRow, ms: number): Exclude<SkateEndPrecision, 'gps'> {
   return row.chips.find((chip) => chip.ms === ms)?.precision ?? 'half_hour';
 }
+
+/** The day `ms` falls on as its first instant (local midnight). */
+export function dayStartOf(ms: number, timeZone: string): number {
+  return zonedInstantOnDayOf(ms, 0, timeZone);
+}
+
+/**
+ * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
+ * along: the same clock reading, last night's for a skate that ran past midnight. Where the end could
+ * not keep its own reading (the oldest day, or today before that time), the skate keeps its length
+ * instead. An end moved within its day leaves the start where the author put it.
+ */
+export function startWithEnd(
+  startMs: number,
+  fromEndMs: number | undefined,
+  toEndMs: number,
+  timeZone: string,
+): number {
+  const before = (fromEndMs ?? toEndMs) - startMs;
+  const aSkate = before > 0 && before < DAY_MS;
+  if (fromEndMs === undefined) {
+    if (aSkate || dayStartOf(startMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+  } else {
+    if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+    const keptClock = zonedMinuteOfDay(fromEndMs, timeZone) === zonedMinuteOfDay(toEndMs, timeZone);
+    if (!keptClock && aSkate) return toEndMs - before;
+  }
+  // Strictly before: a skate of no minutes is none.
+  const clock = zonedMinuteOfDay(startMs, timeZone);
+  return instantForClockAtOrBefore(toEndMs - MINUTE_MS, clock, timeZone);
+}

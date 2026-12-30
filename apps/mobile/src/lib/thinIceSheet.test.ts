@@ -21,6 +21,7 @@ import {
   audienceOptions,
   audienceReason,
   bandActions,
+  draftUnread,
   type NoteNudgeKind,
   noteNudges,
   pickedBand,
@@ -211,6 +212,50 @@ describe('a reading being typed', () => {
     expect(saysSomething(readingFromDraft({ ...empty, value: '0' }))).toBe(true);
     expect(saysSomething(readingFromDraft({ ...empty, mode: 'poke', pokes: '1' }))).toBe(true);
     expect(saysSomething(readingFromDraft({ ...empty, held: true }))).toBe(true);
+  });
+
+  it('reads a fraction, a range and a floor in the one box', () => {
+    expect(readingFromDraft({ ...empty, value: '3 1/2' })).toEqual({
+      method: 'measured',
+      valueCm: cm(3.5),
+    });
+    expect(readingFromDraft({ ...empty, value: '9 cm' }).valueCm).toBe(9);
+    const range = readingFromDraft({ ...empty, value: '3-4' });
+    expect(range).toEqual({ method: 'measured', minCm: cm(3), maxCm: cm(4) });
+    expect(readingFromDraft({ ...empty, value: '4+' })).toEqual({
+      method: 'measured',
+      minCm: cm(4),
+    });
+    // A guess beside a count may be one too, and each end of a range may be a fraction.
+    const poke = readingFromDraft({ ...empty, mode: 'poke', pokes: '2', value: '3-4' });
+    expect(poke).toEqual({ method: 'poke', pokeCount: 2, minCm: cm(3), maxCm: cm(4) });
+    for (const reading of [range, poke]) expect(isValidThicknessReading(reading)).toBe(true);
+    expect(readingFromDraft({ ...empty, mode: 'range', min: '3 1/2', max: '4' })).toEqual({
+      method: 'measured',
+      minCm: cm(3.5),
+      maxCm: cm(4),
+    });
+  });
+
+  it('holds the post for text that is no thickness, held or not', () => {
+    const drafts: ReadingDraft[] = [
+      { ...empty, value: '11/2' },
+      { ...empty, method: 'estimated', value: '4-3', held: true },
+      { ...empty, mode: 'poke', pokes: '2', value: 'two' },
+      // One of the two boxes is one end, never a range of its own.
+      { ...empty, mode: 'range', min: '3-4', max: '5' },
+      { ...empty, mode: 'range', min: '3', max: 'x' },
+    ];
+    for (const draft of drafts) {
+      expect(draftUnread(draft)).toBe(true);
+      expect(isValidThicknessReading(readingFromDraft(draft))).toBe(false);
+    }
+    // Text left in a box that isn't on screen holds nothing.
+    expect(draftUnread({ ...empty, mode: 'spot', value: 'x' })).toBe(false);
+    expect(draftUnread({ ...empty, mode: 'range', value: 'x' })).toBe(false);
+    expect(draftUnread({ ...empty, value: 'x', mode: 'single' })).toBe(true);
+    expect(draftUnread({ ...empty, min: 'x', value: '3' })).toBe(false);
+    expect(draftUnread(empty)).toBe(false);
   });
 
   it('opens again the way it was left', () => {

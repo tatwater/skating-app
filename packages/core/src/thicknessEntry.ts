@@ -1,4 +1,4 @@
-import { cmToInches, inchesToCm } from './units';
+import { cmToInches, inchesToCm, roundTo } from './units';
 
 /**
  * **What a person typed for a thickness, as a number or a range.** A tape measure is read in
@@ -135,4 +135,36 @@ export function readThicknessEntry(typed: string): ThicknessEntry {
     };
   }
   return floorIn(text) ?? rangeIn(text) ?? { kind: 'unread' };
+}
+
+export const UNREAD_THICKNESS =
+  'We couldn’t read that as a thickness, so it isn’t on your report yet. Try inches, like 3.5 or 3 1/2.';
+const UNREAD_RANGE = ' For a range, put the smaller number first, like 3-4.';
+/** A range typed into one of the two boxes that are one already. */
+export const ONE_NUMBER_EACH = 'One number in each box, please: this one isn’t on your report yet.';
+
+/** What the box took the text to mean, when that isn't the text itself. */
+function saidBack(entry: ThicknessEntry): string | null {
+  if (entry.kind === 'read') return entry.plain ? null : `That’s ${roundTo(entry.inches, 2)}″.`;
+  if (entry.kind !== 'range') return null;
+  const low = roundTo(entry.min.inches, 2);
+  return entry.max
+    ? `That’s ${low} to ${roundTo(entry.max.inches, 2)}″.`
+    : `That’s at least ${low}″.`;
+}
+
+/**
+ * What a thickness box says about the text in it: that it can't be read, or what it was taken to mean
+ * when that isn't the text itself. `ranges` is the one box for the figure, where a range or a floor may
+ * be typed; the two ends of a range are a number each.
+ */
+export function thicknessTyped(
+  typed: string,
+  ranges: boolean,
+): { unread: boolean; says: string | null } {
+  const entry = readThicknessEntry(typed);
+  if (entry.kind === 'range' && !ranges) return { unread: true, says: ONE_NUMBER_EACH };
+  if (entry.kind === 'unread')
+    return { unread: true, says: ranges ? `${UNREAD_THICKNESS}${UNREAD_RANGE}` : UNREAD_THICKNESS };
+  return { unread: false, says: saidBack(entry) };
 }

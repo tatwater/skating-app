@@ -1,4 +1,5 @@
 import {
+  dayStartOf,
   FUTURE_REPORT_MESSAGE,
   openPostSheet,
   type PostSheet,
@@ -28,7 +29,6 @@ import { GpxImportView, seedFromTrack } from './GpxImport';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
-import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';

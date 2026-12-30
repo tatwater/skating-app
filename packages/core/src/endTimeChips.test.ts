@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   DUSK_MARGIN_MS,
+  dayStartOf,
   END_TIME_LADDER_STEPS,
   endTimeRow,
   FRESHNESS_WINDOW_MS,
@@ -12,6 +13,7 @@ import {
   openedInDaylight,
   precisionForChoice,
   startTimeChips,
+  startWithEnd,
   WHEN_CHIP_COUNT,
 } from './endTimeChips';
 import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
@@ -276,5 +278,42 @@ describe('instantForClockAtOrBefore', () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('startWithEnd — the start goes with the day', () => {
+  const at = (day: number, hour: number, minute = 0) => Date.UTC(2027, 0, day, hour + 5, minute);
+
+  it('keeps both clock times when the end moves to another day', () => {
+    expect(startWithEnd(at(16, 10), at(16, 12), at(14, 12), TZ)).toBe(at(14, 10));
+    expect(startWithEnd(at(14, 10), at(14, 12), at(16, 12), TZ)).toBe(at(16, 10));
+  });
+
+  it('keeps a skate past midnight on the night before', () => {
+    expect(startWithEnd(at(15, 23), at(16, 1), at(13, 1), TZ)).toBe(at(12, 23));
+  });
+
+  it('keeps the length when the end could not keep its own time', () => {
+    expect(startWithEnd(at(16, 9), at(16, 11), at(9, 12, 30), TZ)).toBe(at(9, 10, 30));
+  });
+
+  it('leaves the start alone when the end moves within its day', () => {
+    expect(startWithEnd(at(16, 10), at(16, 12), at(16, 11), TZ)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 10), at(16, 12), at(16, 9), TZ)).toBe(at(16, 10));
+  });
+
+  it('puts right a start already left on another day', () => {
+    // The end was moved without it before: a skate of 50 hours.
+    expect(startWithEnd(at(14, 10), at(16, 12), at(15, 12), TZ)).toBe(at(15, 10));
+    // An end chosen afresh, with the start still on the day before last.
+    expect(startWithEnd(at(14, 10), undefined, at(16, 12), TZ)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 10), undefined, at(16, 12), TZ)).toBe(at(16, 10));
+    expect(startWithEnd(at(16, 23), undefined, at(17, 1), TZ)).toBe(at(16, 23));
+  });
+
+  it('leaves a skate past midnight alone when its end first lands on the next day', () => {
+    // The end is on another day than the start, and it is still one skate.
+    expect(dayStartOf(at(16, 23), TZ)).not.toBe(dayStartOf(at(17, 1), TZ));
+    expect(startWithEnd(at(16, 23), at(17, 1), at(17, 2), TZ)).toBe(at(16, 23));
   });
 });

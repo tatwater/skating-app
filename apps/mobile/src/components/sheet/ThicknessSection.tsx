@@ -7,12 +7,14 @@ import {
   type ThicknessReadingInput,
   type ThicknessScope,
   thicknessBandOfKey,
+  thicknessTyped,
   type Where,
 } from '@skating/core';
 import { type ReactNode, useRef, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
+  draftUnread,
   pickedBand,
   type ReadingDraft,
   type ReadingMode,
@@ -297,7 +299,8 @@ function ReadingEditor({
     const next = { ...draft, ...over };
     setDraft(next);
     const built = readingFromDraft(next, reading);
-    onChange(fresh !== undefined && !saysSomething(built) ? null : built);
+    const nothing = !saysSomething(built) && !draftUnread(next);
+    onChange(fresh !== undefined && nothing ? null : built);
   };
 
   return (
@@ -314,31 +317,26 @@ function ReadingEditor({
         ))}
       </XStack>
       {mode === 'single' ? (
-        <Input
-          keyboardType="decimal-pad"
-          inputMode="decimal"
+        <InchesInput
           placeholder="inches"
           value={draft.value}
-          onChangeText={(value) => edit({ value })}
+          onChange={(value) => edit({ value })}
+          ranges
         />
       ) : mode === 'range' ? (
         <XStack gap="2" alignItems="center">
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="at least"
             value={draft.min}
-            onChangeText={(min) => edit({ min })}
+            onChange={(min) => edit({ min })}
           />
           <Text color="foregroundMuted">–</Text>
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="at most"
             value={draft.max}
-            onChangeText={(max) => edit({ max })}
+            onChange={(max) => edit({ max })}
           />
         </XStack>
       ) : mode === 'poke' ? (
@@ -351,13 +349,12 @@ function ReadingEditor({
             value={draft.pokes}
             onChangeText={(pokes) => edit({ pokes })}
           />
-          <Input
-            flex={1}
-            keyboardType="decimal-pad"
-            inputMode="decimal"
+          <InchesInput
+            beside
             placeholder="your guess, in"
             value={draft.value}
-            onChangeText={(value) => edit({ value })}
+            onChange={(value) => edit({ value })}
+            ranges
           />
         </XStack>
       ) : null}
@@ -380,6 +377,51 @@ function ReadingEditor({
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>
       ) : null}
+    </YStack>
+  );
+}
+
+/**
+ * A box for inches. Under it, what a fraction or a range was taken to mean; and, once they've left the
+ * box, that the text in it isn't a thickness.
+ */
+function InchesInput({
+  placeholder,
+  value,
+  onChange,
+  ranges = false,
+  beside = false,
+}: {
+  placeholder: string;
+  value: string;
+  onChange: (next: string) => void;
+  /** The one box for the figure, so a range or a floor may be typed in it. */
+  ranges?: boolean;
+  /** Sharing its row with another box. */
+  beside?: boolean;
+}) {
+  const [left, setLeft] = useState(false);
+  const { unread, says } = thicknessTyped(value, ranges);
+  return (
+    <YStack gap="1" {...(beside ? { flex: 1 } : {})}>
+      <Input
+        keyboardType="decimal-pad"
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={value}
+        onChangeText={(next) => {
+          if (!thicknessTyped(next, ranges).unread) setLeft(false);
+          onChange(next);
+        }}
+        onBlur={() => setLeft(true)}
+      />
+      {says === null || (unread && !left) ? null : unread ? (
+        <Text color="danger" fontSize={12}>
+          {says}
+        </Text>
+      ) : (
+        <SheetHint>{says}</SheetHint>
+      )}
     </YStack>
   );
 }

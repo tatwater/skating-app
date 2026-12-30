@@ -1,6 +1,7 @@
 import {
   emptySheet,
   inchesToCm,
+  ONE_NUMBER_EACH,
   type SheetReport,
   sheetReducer,
   THICKNESS_BAND_LABELS,
@@ -8,19 +9,13 @@ import {
   THICKNESS_METHOD_LABELS,
   type ThicknessReadingInput,
   thicknessBandKey,
+  UNREAD_THICKNESS,
 } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import {
-  ADD_SPOT,
-  ONE_NUMBER_EACH,
-  readingLabel,
-  SPOT_PLACE_HINT,
-  ThicknessPanel,
-  UNREAD_THICKNESS,
-} from './ThicknessPanel';
+import { ADD_SPOT, readingLabel, SPOT_PLACE_HINT, ThicknessPanel } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { whereClickOnWater } from './WhereCards';
 

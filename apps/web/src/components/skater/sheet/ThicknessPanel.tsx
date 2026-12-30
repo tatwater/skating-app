@@ -17,6 +17,7 @@ import {
   type ThicknessScope,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessTyped,
   type Where,
 } from '@skating/core';
 import { useId, useRef, useState } from 'react';
@@ -598,12 +599,6 @@ function ReadingEditor({
   );
 }
 
-export const UNREAD_THICKNESS =
-  'We couldn’t read that as a thickness, so it isn’t on your report yet. Try inches, like 3.5 or 3 1/2.';
-const UNREAD_RANGE = ' For a range, put the smaller number first, like 3-4.';
-/** A range typed into one of the two boxes that are one already. */
-export const ONE_NUMBER_EACH = 'One number in each box, please: this one isn’t on your report yet.';
-
 /** What *Post* says while one of the boxes holds something unread. */
 export const UNREAD_THICKNESS_POST =
   'One of your thicknesses isn’t one we could read. Fix it or clear it, then try again.';
@@ -611,16 +606,6 @@ export const UNREAD_THICKNESS_POST =
 /** The first thickness box in there holding something that isn't a thickness, to go back to. */
 export function unreadThickness(within: ParentNode | null): HTMLInputElement | null {
   return within?.querySelector<HTMLInputElement>('[data-unread-thickness]') ?? null;
-}
-
-/** What the box took the text to mean, when that isn't the text itself. */
-function saidBack(entry: ThicknessEntry): string | null {
-  if (entry.kind === 'read') return entry.plain ? null : `That’s ${roundTo(entry.inches, 2)}″.`;
-  if (entry.kind !== 'range') return null;
-  const low = roundTo(entry.min.inches, 2);
-  return entry.max
-    ? `That’s ${low} to ${roundTo(entry.max.inches, 2)}″.`
-    : `That’s at least ${low}″.`;
 }
 
 /**
@@ -646,11 +631,8 @@ function InchesInput({
 }) {
   const id = useId();
   const [left, setLeft] = useState(false);
-  const entry = readThicknessEntry(value);
-  const isUnread = (e: ThicknessEntry) => e.kind === 'unread' || (e.kind === 'range' && !ranges);
-  const unread = isUnread(entry);
+  const { unread, says } = thicknessTyped(value, ranges);
   const told = unread && left;
-  const back = unread ? null : saidBack(entry);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
       <Input
@@ -663,19 +645,16 @@ function InchesInput({
         {...(unread ? { 'data-unread-thickness': '' } : {})}
         {...(told ? { 'aria-invalid': true, 'aria-describedby': id } : {})}
         onChange={(e) => {
-          if (!isUnread(readThicknessEntry(e.target.value))) setLeft(false);
+          if (!thicknessTyped(e.target.value, ranges).unread) setLeft(false);
           onChange(e.target.value);
         }}
         onBlur={() => setLeft(true)}
       />
       <div id={id} role="status" className="empty:hidden">
         {told ? (
-          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
-            {entry.kind === 'range' ? ONE_NUMBER_EACH : UNREAD_THICKNESS}
-            {ranges ? UNREAD_RANGE : ''}
-          </p>
-        ) : back !== null ? (
-          <SheetHint>{back}</SheetHint>
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">{says}</p>
+        ) : !unread && says !== null ? (
+          <SheetHint>{says}</SheetHint>
         ) : null}
       </div>
     </div>
