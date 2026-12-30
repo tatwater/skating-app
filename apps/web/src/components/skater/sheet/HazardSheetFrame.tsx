@@ -36,6 +36,8 @@ export interface HazardSheetFrameProps {
   seedPhotos?: readonly File[];
   /** When it was seen (`HazardFlow`'s `seenAt`): the report's end time, when stacked on one. */
   seenAt?: number;
+  /** The report it's drawn in (`HazardFlow`'s `drawnInReport`), when stacked on one. */
+  drawnInReport?: string;
 }
 
 /**
@@ -71,6 +73,7 @@ export function HazardSheetFrame({
   onDone,
   seedPhotos,
   seenAt,
+  drawnInReport,
 }: HazardSheetFrameProps) {
   const body = useSheetBody(waterBodyId);
   const phone = useSheetPhone();
@@ -199,6 +202,7 @@ export function HazardSheetFrame({
             onClose={onClose}
             {...(onDone !== undefined ? { onDone } : {})}
             {...(seenAt !== undefined ? { seenAt } : {})}
+            {...(drawnInReport !== undefined ? { drawnInReport } : {})}
           />
         </HazardSheetChrome>
       </DialogContent>

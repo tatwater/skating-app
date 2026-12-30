@@ -867,12 +867,12 @@ describe('a hazard drawn while writing up an earlier day', () => {
   it('is sent as seen when the report says, and one of its own as seen now', async () => {
     const create = vi.fn().mockResolvedValue('h_new');
     fakes.mutations.set('hazards:create', create);
-    const { unmount } = mount({ seenAt });
+    const { unmount } = mount({ seenAt, drawnInReport: 'report-key' });
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0]?.[0]).toMatchObject({ seenAt });
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ seenAt, drawnInReport: 'report-key' });
     unmount();
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
@@ -880,6 +880,7 @@ describe('a hazard drawn while writing up an earlier day', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1]?.[0]).not.toHaveProperty('seenAt');
+    expect(create.mock.calls[1]?.[0]).not.toHaveProperty('drawnInReport');
   });
 
   it('answers the one already there as of that day too', async () => {

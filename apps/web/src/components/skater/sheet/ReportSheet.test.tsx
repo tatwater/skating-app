@@ -3,12 +3,14 @@ import {
   ACCIDENT_QUESTIONS,
   ACCIDENT_WAIT,
   type AccidentInput,
+  CROSSING_PAST_MESSAGE,
   limitRefusal,
   movePhotoToReport,
   type PostDraft,
   type PostSheet,
   reportEndMs,
   type SheetReport,
+  STALE_HAZARD_MESSAGE,
   sheetReducer,
   WATCH_WORDS,
 } from '@skating/core';
@@ -1361,6 +1363,30 @@ describe('the rest of the paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith({ title: closed, tone: 'warn' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(exits.onDone).not.toHaveBeenCalled();
+  });
+
+  it('a day its hazards can’t have is a toast, on a post or an edit, never a line on the sheet', async () => {
+    const post = withEnd(withLake(openSheet()));
+    h.post.mockResolvedValue({
+      kind: 'refused',
+      message: `Mascoma Lake: ${CROSSING_PAST_MESSAGE}`,
+      draft: failed(post),
+    });
+    h.save.mockRejectedValue(new Error(STALE_HAZARD_MESSAGE));
+    for (const [mode, name, words] of [
+      [{ kind: 'create' }, 'Post', CROSSING_PAST_MESSAGE],
+      [{ kind: 'edit', reportId: 'r1' }, 'Save changes', STALE_HAZARD_MESSAGE],
+    ] as const) {
+      setSheet({ ...post, mode });
+      const { unmount } = render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+      fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+      fireEvent.click(screen.getByRole('button', { name }));
+      await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith({ title: words, tone: 'bad' }));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      unmount();
+    }
     expect(exits.onDone).not.toHaveBeenCalled();
   });
 

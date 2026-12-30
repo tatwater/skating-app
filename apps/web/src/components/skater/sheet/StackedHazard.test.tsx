@@ -45,6 +45,7 @@ vi.mock('./HazardSheetFrame', async () => {
       onDone,
       seedPhotos,
       seenAt,
+      drawnInReport,
     }: HazardSheetFrameProps) => {
       frame.seeds = seedPhotos;
       return (
@@ -64,6 +65,7 @@ vi.mock('./HazardSheetFrame', async () => {
             onClose={onClose}
             {...(onDone !== undefined ? { onDone } : {})}
             {...(seenAt !== undefined ? { seenAt } : {})}
+            {...(drawnInReport !== undefined ? { drawnInReport } : {})}
           />
         </div>
       );
@@ -149,7 +151,10 @@ async function halfAnswer() {
 }
 
 describe('a hazard drawn for a day already over', () => {
-  it('takes the end time of the report it was opened from', async () => {
+  it.each([
+    ['still being written, by its key', { kind: 'create' as const }],
+    ['up already, by its id', { kind: 'edit' as const, reportId: 'rep-9' }],
+  ])('takes the end time of the report it was opened from: one %s', async (_, mode) => {
     const endMs = Date.now() - 3 * 86_400_000;
     let id = 0;
     const post = openPostSheet(
@@ -158,14 +163,17 @@ describe('a hazard drawn for a day already over', () => {
       Date.now(),
       () => `id${id++}`,
     );
-    act(() => setSheet(post));
+    act(() => setSheet({ ...post, mode }));
     const create = vi.fn().mockResolvedValue('h1');
     fakes.mutations.set('hazards:create', create);
     render(<Opener reportId={post.reports[0]?.id ?? ''} />);
     await halfAnswer();
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(create.mock.calls[0]?.[0]).toMatchObject({ seenAt: endMs });
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      seenAt: endMs,
+      drawnInReport: mode.kind === 'edit' ? mode.reportId : post.reports[0]?.idempotencyKey,
+    });
     act(() => setSheet(null));
   });
 });

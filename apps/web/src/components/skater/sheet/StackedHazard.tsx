@@ -53,8 +53,12 @@ export function StackedHazard({
       : seedPhotos;
   });
   // What was seen that day was seen that day, however long after the report is written.
-  const report = useSheet()?.reports.find((r) => r.id === reportId);
+  const post = useSheet();
+  const report = post?.reports.find((r) => r.id === reportId);
   const seenAt = report === undefined ? undefined : reportEndMs(report);
+  // And if they change that day, the hazard goes with it: by the key the report will post under, or the
+  // id of one that's up already.
+  const drawnInReport = post?.mode.kind === 'edit' ? post.mode.reportId : report?.idempotencyKey;
   // Back shuts the sheet from outside the flow, which then can't know it was left: a Post still on its
   // way would come back saying the sheet is open.
   const goneBack = useRef(false);
@@ -79,6 +83,7 @@ export function StackedHazard({
       }}
       {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
       {...(seenAt !== undefined ? { seenAt } : {})}
+      {...(drawnInReport !== undefined ? { drawnInReport } : {})}
     />
   );
 }

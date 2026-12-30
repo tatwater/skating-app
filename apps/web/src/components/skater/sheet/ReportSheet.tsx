@@ -6,6 +6,7 @@ import {
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
   findPhoto,
+  hazardDayRefusal,
   isMinor,
   type PostSheet,
   postCreateSent,
@@ -343,9 +344,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         // sends it once the window clears, unless the author changes it (`useResendOnReconnect`).
         if (result.refusal !== undefined) toastRefusal(result.refusal);
         else {
-          // A watch maker's posting switch is the server's refusal, so it's a toast too (D268).
+          // A watch maker's posting switch is the server's refusal, so it's a toast too (D268); so is
+          // a day that a hazard drawn here can't have.
           const closed = watchPostingClosedWords(result.message);
+          const badDay = hazardDayRefusal(result.message);
           if (closed !== null) toast({ title: closed, tone: 'warn' });
+          else if (badDay !== null) toast({ title: badDay, tone: 'bad' });
           else setMessage(result.message);
         }
         return;
@@ -444,7 +448,10 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         exits.onDone(reportId);
       } catch (error) {
         if (toastLimitRefusal(error)) return;
-        setMessage(error instanceof Error ? error.message : String(error));
+        const words = error instanceof Error ? error.message : String(error);
+        const badDay = hazardDayRefusal(words);
+        if (badDay !== null) toast({ title: badDay, tone: 'bad' });
+        else setMessage(words);
       } finally {
         setSaving(false);
       }

@@ -407,7 +407,16 @@ export function toPostDraft(
 ): PostDraft {
   const reports: ReportDraft[] = post.reports.map((r) => {
     const prior = existing?.reports.find((p) => p.id === r.id);
-    const hazardRefs = bundledIds(r).map(hazardRefFor);
+    // The prompt's candidates come from the server; before they load a reopened draft keeps the refs it
+    // saved rather than saving none.
+    const bundled =
+      r.bundleCandidateIds.length === 0 && r.savedHazardRefs !== undefined
+        ? r.savedHazardRefs
+        : bundledIds(r).map(hazardRefFor);
+    // The ones drawn from this Report are on the map already, and never asked about: it takes them.
+    const drawn = r.sheet.scalars.hazardIds.filter(
+      (id) => !bundled.some((ref) => ref.hazardId === id),
+    );
     const report = createReportDraft({
       id: r.id,
       idempotencyKey: r.idempotencyKey,
@@ -422,12 +431,7 @@ export function toPostDraft(
         : r.activityId !== undefined
           ? { activityId: r.activityId }
           : {}),
-      // The prompt's candidates come from the server; before they load a reopened draft keeps
-      // the refs it saved rather than saving none.
-      hazardRefs:
-        r.bundleCandidateIds.length === 0 && r.savedHazardRefs !== undefined
-          ? r.savedHazardRefs
-          : hazardRefs,
+      hazardRefs: [...bundled, ...drawn.map(hazardRefFor)],
     });
     // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
     // the next send attaches those its sightings still have and pins nothing a second time. What is
