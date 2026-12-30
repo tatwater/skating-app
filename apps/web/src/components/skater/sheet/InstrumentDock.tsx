@@ -66,10 +66,10 @@ export function InstrumentDock({
   return (
     <>
       {here !== null ? <YouAreHere here={here} projection={projection} /> : null}
-      {/* Over the compass ring: an arc that slid under the pointer as the map zoomed took the press. */}
+      {/* Clear of the credits in the corner under it, and over the compass ring: an arc that slid under the pointer as the map zoomed took the press. */}
       <MapDock
         data-slot="instrument-dock"
-        className="pointer-events-none bottom-[calc(var(--space-7)+var(--map-foot-room,0px))] z-(--z-tip) items-end"
+        className="pointer-events-none bottom-[calc(var(--space-10)+var(--map-foot-room,0px))] z-(--z-tip) items-end"
       >
         <MapScaleBar dress="halo" metersPerPixel={1 / projection.pxPerMeter} format={scaleWords} />
         <div className="pointer-events-auto flex flex-col gap-(--space-2)">

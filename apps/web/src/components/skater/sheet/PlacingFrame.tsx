@@ -27,6 +27,7 @@ import { SheetChip } from './SheetChip';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
+import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 import { partsToOffer, patchPart, patchWhere } from './WherePicker';
 
@@ -183,9 +184,13 @@ export function PlacingFrameView({
   useSheetLayer(onClose);
 
   const drafted = draftOf !== undefined;
+  const bay = useBayBehind(body);
   const input = useMemo(
-    () => marksFor(mode, pending, body, report, drafted),
-    [mode, pending, body, report, drafted],
+    () => ({
+      ...marksFor(mode, pending, body, report, drafted),
+      ...(bay !== undefined ? { frame: bay } : {}),
+    }),
+    [mode, pending, body, report, drafted, bay],
   );
   // The same question as the sheet asked, answered here first: what a tap means stays one rule
   // (`pickOnInstrument`), and the report hears of it on Done.

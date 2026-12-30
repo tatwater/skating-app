@@ -33,6 +33,7 @@ import { LakePlaceLine } from './LakePlaceLine';
 import { placedSpots } from './placedSpots';
 import { ladderOnDay, offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
+import { useBayBehind } from './useBayBehind';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
@@ -142,9 +143,12 @@ export function InstrumentPane({
       : undefined;
   }, [mine, timedTracks, report.activityId]);
 
+  const bay = useBayBehind(body);
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
+      // A track may leave the bay, and it's the skate.
+      ...(bay !== undefined && track === undefined ? { frame: bay } : {}),
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       ...(sheet.scalars.putInId !== undefined || sheet.scalars.parkingAreaId !== undefined
         ? { chosenPinId: sheet.scalars.putInId ?? sheet.scalars.parkingAreaId }
@@ -167,7 +171,7 @@ export function InstrumentPane({
       // While a question has the map, only its own answer is on it.
       ...(mode === null ? { spots: placedSpots(sheet) } : {}),
     }),
-    [body, sheet, mode, report.photos, track],
+    [body, bay, sheet, mode, report.photos, track],
   );
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
