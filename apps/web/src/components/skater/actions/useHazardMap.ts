@@ -6,7 +6,13 @@ import { hazardDraftToFeatureCollection } from '@/lib/hazardMap';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
-import { defineMapSpec, type MapMode, type MapOverlay, type MapSpec } from '../map/mapSpec';
+import {
+  bodyFit,
+  defineMapSpec,
+  type MapMode,
+  type MapOverlay,
+  type MapSpec,
+} from '../map/mapSpec';
 import { useLatest, useMapSpec } from '../map/useMapSpec';
 import type { DrawingEdits } from './DrawingEditor';
 import { drawnPoints, isClosedArea, mapModeFor } from './hazardFlowModel';
@@ -91,7 +97,7 @@ export function hazardFlowSpec(
       requestLake: false,
       click: state.capturing ? 'capture' : 'none',
     },
-    fit: { kind: 'body', bodyId },
+    fit: bodyFit(bodyId, subAreaId),
     overlays: { draft: state.draft },
     mode: state.mode,
     dock: { zoom: true, layers: true, legend: true },

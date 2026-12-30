@@ -64,7 +64,6 @@ import {
   matchId,
   OVERLAY_SOURCES,
   SOURCES,
-  SUB_AREA_SCRIM_LAYER,
   SUB_AREA_SELECTED_LAYER,
   WATER_FILL_LAYER,
   WATER_HOVER_LAYER,
@@ -74,6 +73,7 @@ import {
 } from './mapLayers';
 import { mapPalette } from './mapPalette';
 import {
+  bodyFit,
   diffMapSpec,
   fitKey,
   type MapFit,
@@ -363,17 +363,6 @@ export default function SkaterMapCanvas() {
             ['!=', ['get', 'label'], true],
             matchId(op.focus?.subAreaId),
           ] as never);
-          map.setFilter(
-            SUB_AREA_SCRIM_LAYER,
-            (op.focus?.subAreaId
-              ? [
-                  'all',
-                  ['!=', ['get', 'label'], true],
-                  ['==', ['get', 'waterBodyId'], op.focus.bodyId],
-                  ['!=', ['get', '_id'], op.focus.subAreaId],
-                ]
-              : matchId(null)) as never,
-          );
           break;
         case 'layer':
           setVisibility(map, LAYER_GROUPS[op.layer], op.on);
@@ -406,7 +395,7 @@ export default function SkaterMapCanvas() {
   }, [spec, liveMap]);
 
   // A fit runs once its target is known: a body fit waits for the focus read.
-  const focusBody = data.focusBody;
+  const { focusBody, bayOnLake } = data;
   useEffect(() => {
     const map = liveMap();
     if (!map || !pendingFit) return;
@@ -419,7 +408,9 @@ export default function SkaterMapCanvas() {
     switch (pendingFit.kind) {
       case 'body': {
         if (!focusBody || specRef.current.focus?.bodyId !== pendingFit.bodyId) return;
-        map.fitBounds(boundsForBody(focusBody.bbox), { padding, animate });
+        const bay = bayOnLake(pendingFit.subAreaId);
+        if (bay === undefined) return;
+        map.fitBounds(boundsForBody((bay ?? focusBody).bbox), { padding, animate });
         break;
       }
       case 'bounds':
@@ -437,14 +428,15 @@ export default function SkaterMapCanvas() {
         map.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, animate });
         break;
     }
-    // A body's frame is kept under its survivor's id, which is what the view names it by next.
+    // A body's frame is kept under its survivor's id, which is what the view names it by next; and one
+    // asked of a bay that isn't there, as the lake's.
     lastFitKey.current =
       pendingFit.kind === 'body' && focusBody
-        ? fitKey({ kind: 'body', bodyId: focusBody._id })
+        ? fitKey(bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id))
         : key;
     movedByHand.current = false;
     setPendingFit(null);
-  }, [pendingFit, focusBody, liveMap, specRef]);
+  }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);
 
   // A phone's sheet can grow after the lake was framed over it (an alert arrives), or go as the phone
   // turns on its side: the lake is framed again, unless the skater has moved the map since.
@@ -519,7 +511,8 @@ export default function SkaterMapCanvas() {
   }, [data.water, setSource]);
   useEffect(() => {
     setSource(SOURCES.subAreas, data.subAreaFeatures);
-  }, [data.subAreaFeatures, setSource]);
+    setSource(SOURCES.bayScrim, data.bayScrim);
+  }, [data.subAreaFeatures, data.bayScrim, setSource]);
   useEffect(() => {
     setSource(SOURCES.hazards, data.hazardFeatures);
     setSource(SOURCES.bodyFeatures, data.bodyFeatureFeatures);

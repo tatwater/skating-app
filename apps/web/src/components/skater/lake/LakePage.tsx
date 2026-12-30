@@ -81,13 +81,17 @@ export function LakePage({ id, search }: { id: string; search: LakeSearch }) {
   const [shaded] = useState(() => useSkaterMapStore.getState().specs.view?.focus?.subAreaId);
   const baysPending = result === undefined || (body !== null && subAreas === undefined);
   const mapSub = liveSub ?? (baysPending && sub === shaded ? sub : undefined);
+  const askedSub = liveSub ?? (baysPending ? sub : undefined);
 
   const samples = useMemo(
     () => (tab === 'weather' && body ? weatherSamplesOverlay(body, subAreas, liveSub) : null),
     [tab, body, subAreas, liveSub],
   );
   useMapSpec(
-    useMemo(() => lakeMapSpec(mapId, mapSub, samples), [mapId, mapSub, samples]),
+    useMemo(
+      () => lakeMapSpec(mapId, mapSub, samples, askedSub),
+      [mapId, mapSub, samples, askedSub],
+    ),
     { onOpenImagery: () => nav.push(nav.with({ act: 'imagery' })) },
   );
 

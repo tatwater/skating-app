@@ -5,12 +5,13 @@
  * filter correctly is MapLibre's test to write; whether the style is valid is `mapLayers.test.ts`.
  */
 
+import { pointInPolygon } from '@skating/core';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-
 import { PHONE_QUERY } from '@/lib/usePhoneLayout';
+import { boundsForBody } from '@/lib/waterMap';
 import { BOARD_NOON } from '@/test/boardNow';
 
 // ── The fake map ──────────────────────────────────────────────────────────────────────────────
@@ -321,7 +322,9 @@ const { OutlineCache, OutlineFetcher } = await import('@/lib/outlineCache');
 const { useSkaterMapStore, DEFAULT_MAP_LAYERS, NO_OUTLINES } = await import(
   '@/stores/skaterMapStore'
 );
-const { exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import('./mapSpec');
+const { bodyFit, exploreMapSpec, lakeMapSpec, panelMapSpec, defineMapSpec } = await import(
+  './mapSpec'
+);
 const { fitPaddingFor, useMapCover } = await import('./mapCover');
 const { useMapSpec, usePanelLoadingSpec } = await import('./useMapSpec');
 const { PanelColumn } = await import('../panels/InsetCard');
@@ -625,10 +628,68 @@ describe('the spec, applied', () => {
     expect(map().flyTo).toHaveBeenCalledTimes(3);
   });
 
-  it('frames a bay: the rest of its lake under the scrim, the bay’s edge solid', async () => {
+  /** Mascoma's northern half, and a little bay in its southwest corner. */
+  const bayOf = (id: string, name: string, lat: number, d: number) => ({
+    _id: id,
+    waterBodyId: 'mascoma',
+    name,
+    polygon: ring(-72.15, lat, d),
+    bbox: { minLat: lat, minLng: -72.15, maxLat: lat + d, maxLng: -72.15 + d },
+    centroid: { lat: lat + d / 2, lng: -72.15 + d / 2 },
+    removed: false,
+  });
+  const NORTH = bayOf('north', 'North Bay', 43.61, 0.01);
+  const ECHO = bayOf('echo', 'Echo Bay', 43.6, 0.004);
+  const drawn = (source: string) =>
+    (map().sources.get(source) as GeoJSON.FeatureCollection).features;
+
+  it('marks the bay whose page it is, names it, and shades the rest of its lake', async () => {
+    // Too small to be drawn at this zoom: the viewport's read finds only the other one.
+    results.set('subAreas:listInViewport', [ECHO]);
+    results.set('subAreas:listForBody', [NORTH, ECHO]);
     await mount(lakeMapSpec('mascoma', 'north'));
-    expect(JSON.stringify(map().layers.get('sub-area-scrim')?.filter)).toContain('"north"');
     expect(JSON.stringify(map().layers.get('sub-area-selected')?.filter)).toContain('"north"');
+    const names = drawn('sub-areas').filter((f) => f.properties?.label === true);
+    expect(names.find((f) => f.properties?.name === 'North Bay')?.properties?.chosen).toBe(true);
+    const shaded = drawn('bay-scrim')[0]?.geometry as GeoJSON.Polygon;
+    // The other bay and the open water both, never the bay itself.
+    expect(pointInPolygon({ lat: 43.602, lng: -72.148 }, shaded)).toBe(true);
+    expect(pointInPolygon({ lat: 43.605, lng: -72.135 }, shaded)).toBe(true);
+    expect(pointInPolygon({ lat: 43.615, lng: -72.145 }, shaded)).toBe(false);
+  });
+
+  it('shades nothing on the lake’s own page', async () => {
+    results.set('subAreas:listForBody', [NORTH]);
+    await mount(lakeMapSpec('mascoma'));
+    expect(drawn('bay-scrim')).toEqual([]);
+    expect(queryArgs.get('subAreas:listForBody')).toBe('skip');
+  });
+
+  it('waits for the bay and frames it once, or its lake when there’s no such bay', async () => {
+    results.delete('subAreas:listForBody');
+    const asked = lakeMapSpec('mascoma', undefined, null, 'north');
+    const view = await mount(asked);
+    expect(map().fitBounds).not.toHaveBeenCalled();
+    results.set('subAreas:listForBody', [NORTH]);
+    view.rerender(<Harness spec={lakeMapSpec('mascoma', 'north')} />);
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    expect(map().fitBounds.mock.calls[0]?.[0]).toEqual(boundsForBody(NORTH.bbox));
+    view.rerender(<Harness spec={panelMapSpec('mascoma', { subAreaId: 'north' })} />);
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    // A link to one that's gone: the lake, and not again when the page learns the same.
+    results.set('subAreas:listForBody', [{ ...NORTH, _id: 'gone', removed: true }]);
+    view.rerender(<Harness spec={lakeMapSpec('mascoma', undefined, null, 'gone')} />);
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+    expect(map().fitBounds.mock.calls[1]?.[0]).toEqual(boundsForBody(MASCOMA.bbox));
+    view.rerender(<Harness spec={lakeMapSpec('mascoma')} />);
+    expect(map().fitBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it('frames the bay it was asked to frame, whichever is the one in hand', async () => {
+    results.set('subAreas:listForBody', [NORTH, ECHO]);
+    await mount(panelMapSpec('mascoma', { subAreaId: 'echo', fit: bodyFit('mascoma', 'north') }));
+    expect(map().fitBounds).toHaveBeenCalledOnce();
+    expect(map().fitBounds.mock.calls[0]?.[0]).toEqual(boundsForBody(NORTH.bbox));
   });
 
   it('turns interactions off, and puts a crosshair up for a capture', async () => {

@@ -25,7 +25,7 @@ import { useSkaterMapStore } from '@/stores/skaterMapStore';
 import { useFreezeUpFrame } from '../../useFreezeUpFrame';
 import { useFreezeUpSeam } from '../../useFreezeUpSeam';
 import { useFreezeUpTimeline } from '../../useFreezeUpTimeline';
-import { defineMapSpec } from '../map/mapSpec';
+import { bodyFit, defineMapSpec } from '../map/mapSpec';
 import { useMapInstance, useMapSpec } from '../map/useMapSpec';
 import { ImageryTimeline } from './ImageryTimeline';
 import {
@@ -200,7 +200,7 @@ export function imageryMapSpec(bodyId: string, subAreaId?: string) {
     id: 'imagery',
     focus: subAreaId === undefined ? { bodyId } : { bodyId, subAreaId },
     layers: { depth: false, places: true, putIns: true, labels: true, favorites: true },
-    fit: { kind: 'body', bodyId },
+    fit: bodyFit(bodyId, subAreaId),
     dock: { zoom: true, layers: true },
   });
 }

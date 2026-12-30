@@ -60,6 +60,8 @@ export const EMPTY_FEATURES: GeoJSON.FeatureCollection = {
 export const SOURCES = {
   water: 'water',
   subAreas: 'sub-areas',
+  /** The open bay's lake, less the bay. */
+  bayScrim: 'bay-scrim',
   landmarks: LANDMARK_SOURCE_ID,
   approach: APPROACH_SOURCE_ID,
   hazards: 'hazards',
@@ -152,6 +154,7 @@ export function skaterSources(contourArchiveUrl: string): Record<string, SourceS
   return {
     [SOURCES.water]: geojson(OSM_ATTRIBUTION),
     ...(contourArchiveUrl ? { [CONTOUR_SOURCE_ID]: contourSourceSpec(contourArchiveUrl) } : {}),
+    [SOURCES.bayScrim]: geojson(),
     [SOURCES.subAreas]: geojson(),
     [SOURCES.landmarks]: geojson(),
     [SOURCES.approach]: geojson(),
@@ -249,9 +252,16 @@ export function placeNameLayers(
         'text-rotation-alignment': 'viewport',
         'text-allow-overlap': false,
         'text-optional': true,
+        // The bay whose page this is keeps its name where two won't fit.
+        'symbol-sort-key': ['case', ['==', ['get', 'chosen'], true], 0, 1],
       },
       paint: {
-        'text-color': palette.places.label,
+        'text-color': [
+          'case',
+          ['==', ['get', 'chosen'], true],
+          palette.selected,
+          palette.places.label,
+        ],
         'text-halo-color': palette.places.halo,
         'text-halo-width': 1.5,
       },
@@ -383,12 +393,11 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       paint: { 'line-color': palette.selected, 'line-width': 1.6 },
     },
     // A framed bay (board 1.10): the rest of its lake recedes under the scrim, the bay's own edge is
-    // drawn solid. The bays partition their lake, so "every other bay of this lake" is "the rest".
+    // drawn solid.
     {
       id: SUB_AREA_SCRIM_LAYER,
       type: 'fill',
-      source: SOURCES.subAreas,
-      filter: MATCH_NONE as never,
+      source: SOURCES.bayScrim,
       paint: { 'fill-color': palette.scrim, 'fill-opacity': 0.75 },
     },
     {
