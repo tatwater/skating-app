@@ -2,8 +2,10 @@ import {
   emptySheet,
   NO_KNOWN_HAZARDS,
   openPostSheet,
+  type SheetAction,
   type SheetReport,
   sheetReducer,
+  sheetSightingKey,
 } from '@skating/core';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
@@ -76,6 +78,7 @@ function renderPanel(
     instrument?: boolean;
     hazardIds?: string[];
     passedVerdicts?: SheetReport['sheet']['scalars']['passedVerdicts'];
+    pre?: SheetAction[];
   } = {},
 ) {
   let latest: SheetReport | undefined;
@@ -86,7 +89,7 @@ function renderPanel(
   }
   function Wrapper() {
     const [report, setReport] = useState<SheetReport>(() => {
-      const sheet = emptySheet(NOW, 'wb1');
+      const sheet = (opts.pre ?? []).reduce(sheetReducer, emptySheet(NOW, 'wb1'));
       return {
         id: 'r1',
         idempotencyKey: 'k1',
@@ -356,8 +359,11 @@ describe('HazardsPanel', () => {
     expect(screen.getByRole('button', { name: 'Mark one here' })).toBeInTheDocument();
   });
 
-  // The map beside the sheet says which is which on a laptop; a phone has the words and the map.
-  it('on a phone, says where each one is, never how it is, and opens the lake on it', () => {
+  // Two of a kind read the same without it, on a laptop as on a phone.
+  it.each([
+    ['on a phone, opening the lake over the sheet', false],
+    ['on a laptop, on the map beside it', true],
+  ])('says where each one is, never how it is, and shows it: %s', (_, instrument) => {
     const p = renderPanel(
       {
         ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
@@ -372,7 +378,7 @@ describe('HazardsPanel', () => {
           },
         ],
       },
-      { instrument: false },
+      { instrument },
     );
     expect(document.querySelector('p.font-semibold')?.textContent).toBe(
       'Pressure ridge · near Shakoma Beach',
@@ -383,21 +389,18 @@ describe('HazardsPanel', () => {
     expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
   });
 
-  it('on a laptop, the map beside it is the answer: no words, no button', () => {
-    renderPanel({
-      ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
-      landmarks: [
-        {
-          _id: 'lm',
-          name: 'Shakoma Beach',
-          kind: 'beach',
-          point: { lat: 43.901, lng: -72.15 },
-          aliases: [],
-          prominence: 1,
-        },
+  it('lights the answer a sighting in this report gave, and theirs over it', () => {
+    const at = { type: 'open' as const, where: { sector: 'S' as const } };
+    const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), {
+      pre: [
+        { type: 'select', field: 'sightings', key: 'open', value: at },
+        { type: 'answerSame', sighting: sheetSightingKey(at) as string, hazardId: 'h1' },
       ],
     });
-    expect(document.querySelector('p.font-semibold')?.textContent).toBe('Pressure ridge');
-    expect(screen.queryByRole('button', { name: /See on map/ })).toBeNull();
+    const chip = (name: string) => screen.getByRole('button', { name });
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip('Healing, not safe'));
+    expect(chip('Still there')).toHaveAttribute('aria-pressed', 'false');
+    expect(p.verdicts()).toEqual({ h1: 'healing_unsafe' });
   });
 });
