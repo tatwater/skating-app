@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { MOVE_MS, SETTLE_MS } from './cameraMove';
-import { ENTRANCE_MS } from './entrance';
+import { WAIT_MS } from './entrance';
 import { TALL_LAND, WIDE_LAND_SIZES, WIDE_STAGE } from './stageLand';
 
 /**
@@ -75,18 +75,14 @@ describe('what the stylesheet and the code share', () => {
     expect(SETTLE_MS).toBeGreaterThan(MOVE_MS);
   });
 
-  it('is how long the entrance takes: the last thing in is in when it’s called over', () => {
-    const from = flat.indexOf('@media screen and (prefers-reduced-motion: no-preference)');
+  it('is how long the land’s half of the entrance waits, every part of it', () => {
+    expect(flat).toContain(`--wait: ${WAIT_MS}ms;`);
+    const from = flat.indexOf('/* About the dot');
     const rules = flat.slice(from, flat.indexOf('@keyframes rise'));
-    // A rule states its length, and its wait after the curve; a sibling's says only a longer wait.
-    let length = 0;
-    const ends = [...rules.matchAll(/animation: ([^;]+);|animation-delay: (\d+)ms/g)].map((m) => {
-      const [own = 0, wait = 0] = [...(m[1] ?? '').matchAll(/(\d+)ms/g)].map((t) => Number(t[1]));
-      if (m[1]) length = own;
-      return length + (m[2] ? Number(m[2]) : wait);
-    });
-    expect(ends.length).toBeGreaterThan(10);
-    expect(Math.max(...ends)).toBe(ENTRANCE_MS);
+    const timed = [...rules.matchAll(/animation(?:-delay)?: ([^;]+);/g)].map((m) => m[1] ?? '');
+    expect(timed.length).toBeGreaterThanOrEqual(8);
+    // One that didn't wait would play over a picture that isn't there.
+    expect(timed.filter((value) => !value.includes('var(--wait)'))).toEqual([]);
   });
 
   it('is where the wide layout starts, which is also where the wide picture does', () => {

@@ -35,6 +35,8 @@
   --rise: max(700 * var(--g), 100cqh - 200 * var(--g));
 
   --move: 950ms cubic-bezier(0.65, 0, 0.35, 1);
+  /* How long the entrance's second half waits, at most (`entrance.ts`). */
+  --wait: 5000ms;
   --left-at: 0px;
 
   /* The app's own tokens, dark whatever the theme says, so a part shared with the app reads here
@@ -825,6 +827,8 @@
   width: 0.75rem;
   height: 0.75rem;
   border: 0 solid var(--muted);
+  /* They pass over the button's own corners, which are the button's to press. */
+  pointer-events: none;
   transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 
@@ -1187,9 +1191,9 @@
   font-size: 0.85em;
 }
 
-/* Words that arrive on a stage already up fade in. */
+/* Words that arrive on a stage already up fade in; a copy of the ones leaving is already there. */
 .stage[data-fresh] .live .hero,
-.stage[data-fresh] .prose {
+.stage[data-fresh] .text > :not([data-slot="stage-leaving"]) .prose {
   animation: arrive 280ms;
 }
 
@@ -1675,17 +1679,18 @@
   }
 
   .stage[data-fresh] .live .hero,
-  .stage[data-fresh] .prose {
+  .stage[data-fresh] .text > :not([data-slot="stage-leaving"]) .prose {
     animation: none;
   }
 }
 
 /* ---- the entrance ---------------------------------------------------------------------------- */
 
-/* Once per load (`entrance.ts`). The words come up a line at a time; then the hills come up out of the
-   dark around the lake, and its label is drawn from the dot out. Each thing ends where its own rule
-   puts it (`backwards`, no last frame), so when this is taken away nothing moves. Someone who asked
-   for less motion, and a printer, get the page as it stands. */
+/* Once per load. The words come up a line at a time; then the hills come up out of the dark around the
+   lake, and its label is drawn from the dot out. That half waits for the picture: `entrance.ts` skips
+   what's left of `--wait` when it's here, and without it the wait runs out by itself. Each thing ends
+   where its own rule puts it (`backwards`, no last frame), so when this is taken away nothing moves.
+   Someone who asked for less motion, and a printer, get the page as it stands. */
 @media screen and (prefers-reduced-motion: no-preference) {
   .stage[data-entrance]:not([data-fresh]) .live .headline span,
   .stage[data-entrance]:not([data-fresh]) .live .lede,
@@ -1723,45 +1728,39 @@
     display: block;
     height: 100%;
     transform-origin: 60.4% 60.7%;
-    animation: settle 1700ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation: settle 1700ms cubic-bezier(0.16, 1, 0.3, 1) var(--wait) backwards;
   }
 
   .stage[data-entrance] .dusk {
-    animation: lift 1500ms cubic-bezier(0.4, 0, 0.3, 1) backwards;
+    animation: lift 1500ms cubic-bezier(0.4, 0, 0.3, 1) var(--wait) backwards;
   }
 
   .stage[data-entrance] .ripple > ellipse {
-    animation: spread 400ms cubic-bezier(0.16, 1, 0.3, 1) 500ms backwards;
+    animation: spread 400ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 500ms) backwards;
   }
 
   .stage[data-entrance] .ripple g ellipse {
-    animation: spread 900ms cubic-bezier(0.16, 1, 0.3, 1) 600ms backwards;
+    animation: spread 900ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 600ms) backwards;
   }
 
   .stage[data-entrance] .ripple g:nth-of-type(2) ellipse {
-    animation-delay: 740ms;
+    animation-delay: calc(var(--wait) + 740ms);
   }
 
   .stage[data-entrance] .ripple g:nth-of-type(3) ellipse {
-    animation-delay: 880ms;
+    animation-delay: calc(var(--wait) + 880ms);
   }
 
   .stage[data-entrance] .line {
-    animation: draw 450ms cubic-bezier(0.65, 0, 0.35, 1) 800ms backwards;
+    animation: draw 450ms cubic-bezier(0.65, 0, 0.35, 1) calc(var(--wait) + 800ms) backwards;
   }
 
   .stage[data-entrance] .badge {
-    animation: unroll 450ms cubic-bezier(0.16, 1, 0.3, 1) 1200ms backwards;
+    animation: unroll 450ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wait) + 1200ms) backwards;
   }
 
   .stage[data-entrance] .town {
-    animation: arrive 400ms ease-out 1400ms backwards;
-  }
-
-  .stage[data-entrance="held"] .land picture,
-  .stage[data-entrance="held"] .dusk,
-  .stage[data-entrance="held"] .mark * {
-    animation-play-state: paused;
+    animation: arrive 400ms ease-out calc(var(--wait) + 1400ms) backwards;
   }
 }
 
@@ -1813,7 +1812,7 @@
 /* Past its edges at the end, so the glow around the name isn't cut and then let go. */
 @keyframes unroll {
   from {
-    clip-path: inset(-20px 100% -20px -20px);
+    clip-path: inset(-20px calc(100% + 20px) -20px -20px);
   }
 
   to {

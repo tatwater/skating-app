@@ -15246,10 +15246,10 @@ the camera moves the way the page scrolls.
 It takes about 950 ms and can turn around partway. Between two reading pages the land is still. A page
 opened by its address starts where it belongs, and reduced motion moves nothing.
 
-**The entrance** (2026-12-30, founder's ask on trying it at full size). Once per load, when home or the
-way in is opened by its address: home's words come up line by line, the hills come up out of the dark
-around the lake, and the label is drawn from the dot out. It takes 1.8 s, and the land's half waits for
-the picture. The button can be pressed from the first frame. Reduced motion skips it, and a reading page
+**The entrance** (2026-12-30, founder's ask on trying it at full size). Once per load, the first time home
+or the way in is on show: home's words come up line by line, the hills come up out of the dark
+around the lake, and the label is drawn from the dot out. It takes 1.8 s, and the land's half waits up to
+5 s for the picture. The button can be pressed from the first frame. Reduced motion skips it, and a reading page
 never has one.
 
 **The lake's label is pinned to the land.** Its corner is a place in the picture with no lake to its right

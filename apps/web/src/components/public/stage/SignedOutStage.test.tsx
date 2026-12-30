@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CREDITS, FOOTER, HOME, STAGE } from '../publicWords';
 import { SETTLE_MS, stillOf } from './cameraMove';
-import { ENTRANCE_MS } from './entrance';
+import { forgetEntrance, WAIT_MS } from './entrance';
 import { SignedOutStage } from './SignedOutStage';
 import { scrollStep } from './stageKeys';
 
@@ -561,32 +561,75 @@ describe('the entrance', () => {
     vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(complete);
   const land = () => stage().querySelector('picture img') as HTMLImageElement;
 
-  it('waits for the picture, plays once, and is then gone', () => {
-    vi.useFakeTimers();
+  /** The browser's animations, which jsdom has none of: one of the words', one that waits. */
+  function animations() {
+    const ends: (() => void)[] = [];
+    const animation = (delay: number, currentTime: number) => ({
+      currentTime,
+      effect: { getTiming: () => ({ delay }) },
+      finished: new Promise<void>((done) => ends.push(done)),
+    });
+    const words = animation(260, 40);
+    const label = animation(WAIT_MS + 500, 40);
+    HTMLElement.prototype.getAnimations = () => [words, label] as unknown as Animation[];
+    return { words, label, end: () => act(async () => ends[1]?.()) };
+  }
+
+  beforeEach(forgetEntrance);
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+  });
+
+  it('waits for the picture, skips the rest of the wait when it’s here, and is gone when it’s done', async () => {
+    const { words, label, end } = animations();
     picture(false);
     render(at('/'));
-    expect(stage()).toHaveAttribute('data-entrance', 'held');
-    act(() => vi.advanceTimersByTime(10_000));
-    expect(stage()).toHaveAttribute('data-entrance', 'held');
+    expect(stage()).toHaveAttribute('data-entrance');
+    expect(label.currentTime).toBe(40);
     fireEvent.load(land());
-    expect(stage()).toHaveAttribute('data-entrance', 'play');
-    act(() => vi.advanceTimersByTime(ENTRANCE_MS));
-    expect(stage()).toHaveAttribute('data-entrance', 'play');
-    act(() => vi.advanceTimersByTime(100));
+    expect(label.currentTime).toBe(WAIT_MS);
+    // The words waited for nothing, and aren't hurried.
+    expect(words.currentTime).toBe(40);
+    expect(stage()).toHaveAttribute('data-entrance');
+    await end();
     expect(stage()).not.toHaveAttribute('data-entrance');
   });
 
-  it('plays at once when the picture got here before the code did', () => {
+  it('never sends one that started without the picture back to its beginning', () => {
+    const { label } = animations();
+    picture(false);
+    render(at('/'));
+    label.currentTime = WAIT_MS + 900;
+    fireEvent.load(land());
+    expect(label.currentTime).toBe(WAIT_MS + 900);
+  });
+
+  it('goes at once when the picture got here before the code did', () => {
+    const { label } = animations();
     picture(true);
     render(at('/sign-in'));
-    expect(stage()).toHaveAttribute('data-entrance', 'play');
+    expect(label.currentTime).toBe(WAIT_MS);
   });
 
   it('doesn’t keep the lake’s name back for a picture that never comes', () => {
+    const { label } = animations();
     picture(false);
     render(at('/'));
     fireEvent.error(land());
-    expect(stage()).toHaveAttribute('data-entrance', 'play');
+    expect(label.currentTime).toBe(WAIT_MS);
+  });
+
+  it('is over at once where nothing moves', async () => {
+    picture(true);
+    render(at('/'));
+    await waitFor(() => expect(stage()).not.toHaveAttribute('data-entrance'));
+  });
+
+  it('happens once: not for a stage that stands again later in the same load', async () => {
+    picture(true);
+    render(at('/')).unmount();
+    render(at('/'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
   });
 
   it('is never a reading page’s, nor played on the way home from one', () => {
@@ -597,12 +640,19 @@ describe('the entrance', () => {
     expect(stage()).not.toHaveAttribute('data-entrance');
   });
 
-  it('forgets its clock when the stage goes', () => {
-    vi.useFakeTimers();
+  it('isn’t taken along to a reading page by someone who left before the picture came', () => {
+    animations();
+    picture(false);
+    const { rerender } = render(at('/'));
+    rerender(at('/privacy'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('finishes as the camera moves when it was already under way', () => {
+    animations();
     picture(true);
-    const { unmount } = render(at('/'));
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-    unmount();
-    expect(vi.getTimerCount()).toBe(0);
+    const { rerender } = render(at('/'));
+    rerender(at('/privacy'));
+    expect(stage()).toHaveAttribute('data-entrance');
   });
 });

@@ -64,7 +64,7 @@ export function SignedOutStage({
   const [fresh, setFresh] = useState(false);
   if (!fresh && (path !== first.path || (first.ground && children !== undefined))) setFresh(true);
   const land = useRef<HTMLImageElement>(null);
-  const entrance = useEntrance(!reading, land);
+  const arriving = useEntrance(!reading, parts.stage, land);
 
   // A new page takes focus at its heading, unless something on it already has (a form's first field).
   const at = useRef<string | null>(null);
@@ -100,7 +100,7 @@ export function SignedOutStage({
         data-mode="dark"
         data-state={state}
         data-fresh={fresh ? '' : undefined}
-        data-entrance={entrance}
+        data-entrance={arriving ? '' : undefined}
         className={cn(s.stage, 'dark')}
       >
         <div

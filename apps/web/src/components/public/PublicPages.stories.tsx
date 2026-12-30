@@ -12,6 +12,7 @@ import { AboutBody, DeleteAccountBody, PrivacyBody, SupportBody, TermsBody } fro
 import { PRIVACY_BLOCKS } from './privacyNotice';
 import { CREDITS, DEV_BANNER, FOOTER, HOME, STAGE } from './publicWords';
 import { StageAuth, StageLink } from './stage/auth/StageAuth';
+import { forgetEntrance, WAIT_MS } from './stage/entrance';
 import { SignedOutStage } from './stage/SignedOutStage';
 import { stageStateAt } from './stage/stageState';
 
@@ -116,7 +117,6 @@ const stageOf = (root: HTMLElement) => {
 /** The entrance over with, so a page is measured where it stands and not on its way there. */
 async function arrived(root: HTMLElement) {
   const stage = stageOf(root);
-  await waitFor(() => expect(stage.dataset.entrance).not.toBe('held'), { timeout: 5000 });
   for (const animation of stage.getAnimations({ subtree: true }))
     if (animation instanceof CSSAnimation) animation.finish();
 }
@@ -251,6 +251,8 @@ async function labelClears(root: HTMLElement) {
   );
   const mark = name?.closest<HTMLElement>('[data-slot="lake-mark"]');
   if (!img || !name || !mark) throw new Error('no lake, or no name for it');
+  // The window has just been sized, and which picture it wants with it.
+  await waitFor(() => expect(img.complete && img.naturalWidth > 0).toBe(true), { timeout: 5000 });
   const land = img.getBoundingClientRect();
   const box = name.getBoundingClientRect();
   const corner = { x: (box.left - land.left) / land.width, y: (box.top - land.top) / land.height };
@@ -312,6 +314,31 @@ export const HomeButtonCorners: Story = {
     ]);
     join.blur();
     await expect(places()).toEqual(rest);
+  },
+};
+
+/** One entrance, held where it's half way: the picture is in, and each part has begun or is waiting. */
+export const Arriving: Story = {
+  globals: at('wide'),
+  beforeEach: forgetEntrance,
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => {
+    const stage = stageOf(canvasElement);
+    await waitFor(() => expect(stage.querySelector('img')?.complete).toBe(true), { timeout: 5000 });
+    const running = () =>
+      stage.getAnimations({ subtree: true }).filter((a) => a instanceof CSSAnimation);
+    await expect(running().length).toBeGreaterThan(10);
+    // The picture is here, so nothing is still sitting out the wait.
+    for (const animation of running()) {
+      const { delay = 0 } = animation.effect?.getTiming() ?? {};
+      if (Number(delay) >= WAIT_MS)
+        await expect(Number(animation.currentTime)).toBeGreaterThanOrEqual(WAIT_MS);
+    }
+    // The way in can be pressed from the start.
+    await expect(within(canvasElement).getByRole('link', { name: HOME.signUp })).toBeEnabled();
+    for (const animation of running()) animation.finish();
+    await waitFor(() => expect(stage).not.toHaveAttribute('data-entrance'));
+    await expect(running()).toEqual([]);
   },
 };
 
