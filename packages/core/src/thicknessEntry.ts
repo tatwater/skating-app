@@ -1,3 +1,5 @@
+import type { ThicknessReadingInput } from './report';
+import { formatThicknessCm } from './reportView';
 import { cmToInches, inchesToCm, roundTo } from './units';
 
 /**
@@ -55,6 +57,8 @@ const GLYPH = /^(?:(\d{1,3})(?:\s+and\s+|\s*\+\s*|\s*|-))?([¼½¾⅓⅔⅛⅜�
 /** The bare number in the text, or `null` when it isn't one. */
 function figureIn(text: string): number | null {
   if (DECIMAL.test(text)) return Number(text);
+  // Nobody writes a half as zero and a half: `0-1/2` is nothing to a half.
+  if (/^0+-/.test(text)) return null;
   const glyph = GLYPH.exec(text);
   if (glyph) return Number(glyph[1] ?? 0) + (GLYPHS[glyph[2] as string] as number);
   const fraction = FRACTION.exec(text);
@@ -167,4 +171,46 @@ export function thicknessTyped(
   if (entry.kind === 'unread')
     return { unread: true, says: ranges ? `${UNREAD_THICKNESS}${UNREAD_RANGE}` : UNREAD_THICKNESS };
   return { unread: false, says: saidBack(entry) };
+}
+
+/** A thickness as the one box holds it: `4`, `3–4`, `4+`. {@link readThicknessEntry} takes each back. */
+export const thicknessBoxText = (
+  figure: Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'>,
+): string => (formatThicknessCm({ method: 'measured', ...figure }, 2) ?? '').replace('″', '');
+
+/** What the boxes hold: the one for a number or a range, and the two ends' own. */
+export interface ThicknessBoxes {
+  value: string;
+  min: string;
+  max: string;
+}
+
+/**
+ * The boxes once their author goes from one way of entering it to the other, so what they typed goes
+ * along and nothing they had replaced or cleared comes back. Text that can't be read goes as it was
+ * typed, still to be put right: read as blank, it would leave half a range nobody typed.
+ */
+export function carryThicknessBoxes(
+  { value, min, max }: ThicknessBoxes,
+  from: 'one' | 'two',
+): ThicknessBoxes {
+  if (from === 'one') {
+    const entry = readThicknessEntry(value);
+    if (entry.kind === 'unread') return { value, min: value, max: '' };
+    if (entry.kind !== 'range') return { value, min: '', max: '' };
+    const end = (e: ThicknessEnd | undefined) => (e ? String(roundTo(e.inches, 2)) : '');
+    return { value, min: end(entry.min), max: end(entry.max) };
+  }
+  if ([min, max].some((end) => thicknessTyped(end, false).unread)) {
+    const typed = [min, max].map((end) => end.trim()).filter((end) => end !== '');
+    return { value: typed.join('–'), min, max };
+  }
+  const [low, high] = [min, max].map(readThicknessEntry);
+  if (low?.kind !== 'read' && high?.kind !== 'read') return { value: '', min, max };
+  // *At most* alone is a range from zero.
+  const both = {
+    minCm: low?.kind === 'read' ? low.cm : 0,
+    ...(high?.kind === 'read' ? { maxCm: high.cm } : {}),
+  };
+  return { value: thicknessBoxText(both), min, max };
 }

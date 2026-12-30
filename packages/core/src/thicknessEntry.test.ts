@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { formatThicknessCm } from './reportView';
 import {
+  carryThicknessBoxes,
   ONE_NUMBER_EACH,
   readThicknessEntry,
   thicknessTyped,
@@ -185,6 +186,16 @@ describe('readThicknessEntry', () => {
     });
   });
 
+  it('reads nothing to a half as that, not as a half', () => {
+    for (const text of ['0-1/2', '0-½', '0–1/2'])
+      expect(readThicknessEntry(text)).toMatchObject({
+        kind: 'range',
+        min: { inches: 0 },
+        max: { inches: 0.5 },
+      });
+    expect(inches('0 1/2')).toBe(0.5);
+  });
+
   it('has nothing to say about an empty box', () => {
     expect(readThicknessEntry('')).toEqual({ kind: 'empty' });
     expect(readThicknessEntry('  ')).toEqual({ kind: 'empty' });
@@ -335,5 +346,35 @@ describe('thicknessTyped', () => {
     });
     expect(thicknessTyped('11/2', false)).toEqual({ unread: true, says: UNREAD_THICKNESS });
     expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
+  });
+});
+
+describe('carryThicknessBoxes', () => {
+  const one = (value: string) => carryThicknessBoxes({ value, min: '7', max: '8' }, 'one');
+  const two = (min: string, max: string) => carryThicknessBoxes({ value: '9', min, max }, 'two');
+
+  it('takes what is typed along, and leaves nothing behind that was replaced or cleared', () => {
+    expect(one('3-4')).toMatchObject({ min: '3', max: '4' });
+    expect(one('4+')).toMatchObject({ min: '4', max: '' });
+    expect(one('5')).toEqual({ value: '5', min: '', max: '' });
+    expect(one('')).toEqual({ value: '', min: '', max: '' });
+    expect(two('3', '4').value).toBe('3–4');
+    expect(two('3 1/2', '').value).toBe('3.5+');
+    expect(two('', '6').value).toBe('0–6');
+    expect(two('', ' ').value).toBe('');
+  });
+
+  it('takes text it can’t read along as text, never as half a range nobody typed', () => {
+    expect(one('4-3')).toEqual({ value: '4-3', min: '4-3', max: '' });
+    for (const [min, max] of [
+      ['3-4', '5'],
+      ['3', 'about 4'],
+      ['x', ''],
+    ] as const) {
+      const { value } = two(min, max);
+      expect(thicknessTyped(value, true).unread).toBe(true);
+    }
+    // Alone in one end it was a range all along, and in the one box it is read as it.
+    expect(two('3-4', '').value).toBe('3-4');
   });
 });

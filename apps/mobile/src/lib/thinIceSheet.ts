@@ -7,6 +7,7 @@
 import {
   ACCIDENT_QUESTIONS,
   type ChipTier,
+  carryThicknessBoxes,
   cmToInches,
   inchesToCm,
   promiseIn,
@@ -30,6 +31,7 @@ import {
   type ThinIceReach,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxText,
   thicknessTyped,
   thinFigureIn,
   thinFigureNudge,
@@ -132,12 +134,39 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
   return {
     mode,
     method: r.method,
-    value: inches(r.valueCm),
+    // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
+    value: mode === 'range' ? '' : thicknessBoxText(r),
     min: inches(r.minCm),
     max: inches(r.maxCm),
     pokes: r.pokeCount === undefined ? '' : String(r.pokeCount),
     held: r.supportable,
   };
+}
+
+/** Another way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
+export function draftInMode(draft: ReadingDraft, mode: ReadingMode): ReadingDraft {
+  if (draft.mode === 'spot') return { ...draft, mode };
+  return { ...draft, ...carryThicknessBoxes(draft, draft.mode === 'range' ? 'two' : 'one'), mode };
+}
+
+/**
+ * What's typed in a reading that can't be read yet, by report and reading. The sheet stores readings,
+ * and this isn't one, so folding the section or going on to the next one would lose the text and leave
+ * *Post* refused over an empty box.
+ */
+const unreadDrafts = new Map<string, ReadingDraft>();
+
+export function keepUnread(id: string, draft: ReadingDraft): void {
+  if (draftUnread(draft)) unreadDrafts.set(id, draft);
+  else unreadDrafts.delete(id);
+}
+/** A reading removed, or a new one under a key another had. */
+export function forgetUnread(id: string): void {
+  unreadDrafts.delete(id);
+}
+/** The draft its editor opens on: the text it was left with, or the reading's own. */
+export function openDraft(id: string, r: ThicknessReadingInput, mode?: ReadingMode): ReadingDraft {
+  return unreadDrafts.get(id) ?? readingDraftOf(r, mode);
 }
 
 const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
@@ -203,14 +232,11 @@ export function readingFromDraft(
   const lo = endOf(draft.min);
   const hi = endOf(draft.max);
   const count = num(draft.pokes);
-  // The one box in the single mode, and the poke mode's guess. With no guess, whatever range the
-  // reading carries.
-  const one = mode === 'single' || (mode === 'poke' && draft.value.trim() !== '');
   const figure =
     mode === 'spot' || unread
       ? {}
       : {
-          ...(one
+          ...(mode !== 'range'
             ? figureOf(draft.value)
             : {
                 // *At most* alone is a range from zero: a top with no floor is refused as no range.

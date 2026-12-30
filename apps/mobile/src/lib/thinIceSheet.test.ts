@@ -21,9 +21,13 @@ import {
   audienceOptions,
   audienceReason,
   bandActions,
+  draftInMode,
   draftUnread,
+  forgetUnread,
+  keepUnread,
   type NoteNudgeKind,
   noteNudges,
+  openDraft,
   pickedBand,
   type ReadingDraft,
   readingDraftOf,
@@ -273,6 +277,38 @@ describe('a reading being typed', () => {
       expect(readingFromDraft(readingDraftOf(reading))).toEqual(reading);
     }
     expect(readingDraftOf({ method: 'measured' }, 'spot').mode).toBe('spot');
+  });
+
+  it('shows the range guessed beside a poke count, and drops it once it is cleared', () => {
+    const reading = { method: 'poke', pokeCount: 5, minCm: cm(3), maxCm: cm(4) } as const;
+    const draft = readingDraftOf(reading);
+    expect(draft.value).toBe('3–4');
+    expect(readingFromDraft(draft)).toEqual(reading);
+    expect(readingFromDraft({ ...draft, value: '' })).toEqual({ method: 'poke', pokeCount: 5 });
+  });
+
+  it('takes a range along to the two boxes and back', () => {
+    const typed = { ...readingDraftOf({ method: 'measured' }), value: '3-4' };
+    const range = draftInMode(typed, 'range');
+    expect(range).toMatchObject({ mode: 'range', min: '3', max: '4' });
+    expect(readingFromDraft(range)).toEqual(readingFromDraft(typed));
+    expect(draftInMode(range, 'single').value).toBe('3–4');
+    // A spot has no box to take anything from.
+    expect(draftInMode(draftInMode(range, 'spot'), 'range')).toMatchObject({ min: '3', max: '4' });
+  });
+
+  it('keeps text it can’t read while its editor is away, and lets go once it’s read or removed', () => {
+    const reading: ThicknessReadingInput = { method: 'measured' };
+    const typed = { ...readingDraftOf(reading), value: '4-3' };
+    keepUnread('r1:reading:1', typed);
+    expect(openDraft('r1:reading:1', reading)).toEqual(typed);
+    // Another report's reading of the same key is another reading.
+    expect(openDraft('r2:reading:1', reading).value).toBe('');
+    keepUnread('r1:reading:1', { ...typed, value: '3' });
+    expect(openDraft('r1:reading:1', reading).value).toBe('');
+    keepUnread('r1:reading:1', typed);
+    forgetUnread('r1:reading:1');
+    expect(openDraft('r1:reading:1', reading).value).toBe('');
   });
 });
 

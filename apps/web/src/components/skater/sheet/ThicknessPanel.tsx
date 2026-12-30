@@ -1,7 +1,7 @@
 import {
+  carryThicknessBoxes,
   cmToInches,
   describeWhere,
-  formatThicknessCm,
   formatThicknessReading,
   readThicknessEntry,
   roundTo,
@@ -17,6 +17,7 @@ import {
   type ThicknessScope,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxText,
   thicknessTyped,
   type Where,
 } from '@skating/core';
@@ -352,9 +353,6 @@ const inches = (cm: number | undefined) =>
 
 type Figure = Pick<ThicknessReadingInput, 'valueCm' | 'minCm' | 'maxCm'>;
 
-/** A reading's figure as the one box holds it: `4`, `3–4`, `4+`. The reader takes each back as it was. */
-const boxText = (r: ThicknessReadingInput) => (formatThicknessCm(r, 2) ?? '').replace('″', '');
-
 /** What the one box says, a number or a range or a floor; `undefined` when it says none of them. */
 function figureIn(entry: ThicknessEntry): Figure | undefined {
   if (entry.kind === 'read') return { valueCm: entry.cm };
@@ -396,7 +394,7 @@ function ReadingEditor({
     spot || onlyHeld(reading) ? 'measured' : reading.method,
   );
   // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
-  const [value, setValue] = useState(modeOf(reading) === 'range' ? '' : boxText(reading));
+  const [value, setValue] = useState(modeOf(reading) === 'range' ? '' : thicknessBoxText(reading));
   const [min, setMin] = useState(inches(reading.minCm));
   const [max, setMax] = useState(inches(reading.maxCm));
   const [pokes, setPokes] = useState(
@@ -414,7 +412,7 @@ function ReadingEditor({
   };
   const figureOf = (typed: string): Figure | undefined => {
     if (typed.trim() === '') return undefined;
-    if (typed !== boxText(opened)) return figureIn(readThicknessEntry(typed));
+    if (typed !== thicknessBoxText(opened)) return figureIn(readThicknessEntry(typed));
     const { valueCm, minCm, maxCm } = opened;
     return valueCm !== undefined
       ? { valueCm }
@@ -467,29 +465,17 @@ function ReadingEditor({
     };
     onChange(next);
   };
-  /** The other way of entering it, taking a range along: from the one box to the two, or back. */
+  /** The other way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
   const moveTo = (m: Mode) => {
     setMode(m);
     if (m === 'poke') setMethod('poke');
     else if (method === 'poke') setMethod('estimated');
-    if (m === 'range') {
-      const figure = figureOf(value);
-      if (figure?.minCm === undefined) return build({ mode: m });
-      const ends = { min: inches(figure.minCm), max: inches(figure.maxCm) };
-      setMin(ends.min);
-      setMax(ends.max);
-      return build({ mode: m, ...ends });
-    }
-    const lo = cmIn(min, opened.minCm);
-    const hi = cmIn(max, opened.maxCm);
-    if (mode !== 'range' || m === 'spot' || (lo ?? hi) === undefined) return build({ mode: m });
-    const both = boxText({
-      method: 'measured',
-      minCm: lo ?? 0,
-      ...(hi !== undefined ? { maxCm: hi } : {}),
-    });
-    setValue(both);
-    build({ mode: m, value: both });
+    if (mode === 'spot') return build({ mode: m });
+    const boxes = carryThicknessBoxes({ value, min, max }, mode === 'range' ? 'two' : 'one');
+    setValue(boxes.value);
+    setMin(boxes.min);
+    setMax(boxes.max);
+    build({ mode: m, ...boxes });
   };
 
   return (
