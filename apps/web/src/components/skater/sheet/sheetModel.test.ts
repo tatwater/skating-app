@@ -27,6 +27,7 @@ import {
   reportOnLake,
   savedState,
   setReportBody,
+  stillRefused,
   withLake,
   withoutNoLake,
 } from './sheetModel';
@@ -56,6 +57,23 @@ describe('refusals', () => {
     expect(needsAccidentWho(who, 'a')).toBe(true);
     expect(needsAccidentWho(who, 'b')).toBe(false);
     expect(gapsFor(who, 'a').size).toBe(0);
+  });
+
+  it('still say what still holds, in today’s words, and nothing new', () => {
+    const now = (reportId: string, gaps: ReportRefusal['gaps'], message = 'Now.') => ({
+      reportId,
+      gaps,
+      message,
+    });
+    expect(
+      stillRefused(refusals, [
+        now('', [], 'Say where a photo is from.'),
+        now('a', ['howWasIt']),
+        now('b', ['howWasIt']),
+      ]).map((r) => r.message),
+    ).toEqual(['Say where a photo is from.', 'Now.']);
+    expect(stillRefused(refusals, [now('a', ['endTime']), now('a', [])])).toEqual([]);
+    expect(stillRefused(refusals, [])).toEqual([]);
   });
 
   it('count every gap, and one for a refusal with none', () => {

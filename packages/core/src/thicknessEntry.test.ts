@@ -4,6 +4,7 @@ import { formatThicknessCm } from './reportView';
 import {
   carryThicknessBoxes,
   ONE_NUMBER_EACH,
+  rangeBackward,
   readThicknessEntry,
   thicknessBoxesUnread,
   thicknessTyped,
@@ -360,6 +361,29 @@ describe('thicknessBoxesUnread', () => {
     expect(thicknessBoxesUnread('range', { ...boxes, max: '4ish' })).toBe(true);
     expect(thicknessBoxesUnread('single', { ...boxes, value: '3-4' })).toBe(false);
     expect(thicknessBoxesUnread('range', { ...boxes, min: '3-4' })).toBe(true);
+  });
+
+  it('holds a range that runs backward, in whatever it was typed, and nothing half typed', () => {
+    expect(thicknessBoxesUnread('range', { value: '', min: '6 1/2', max: '4.5' })).toBe(true);
+    expect(thicknessBoxesUnread('single', { value: '5', min: '6 1/2', max: '4.5' })).toBe(false);
+    expect(rangeBackward({ min: '9 cm', max: '3' })).toBe(true);
+    expect(rangeBackward({ min: '7 cm', max: '3' })).toBe(false);
+    for (const [min, max] of [
+      ['4.5', '4 1/2'],
+      ['6', ''],
+      ['', '4'],
+      ['6', '4ish'],
+    ] as const)
+      expect(rangeBackward({ min, max })).toBe(false);
+  });
+
+  it('never lets a range be stored with its ends the wrong way around', () => {
+    const inch = fc.integer({ min: 0, max: 400 }).map((n) => n / 4);
+    fc.assert(
+      fc.property(inch, inch, (a, b) => {
+        expect(rangeBackward({ min: String(a), max: String(b) })).toBe(a > b);
+      }),
+    );
   });
 });
 

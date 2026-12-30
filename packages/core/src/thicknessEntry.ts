@@ -221,12 +221,28 @@ export function carryThicknessBoxes(
 /** How a reading is being entered: one box, two, a poke count with a guess, or no figure at all. */
 export type ThicknessMode = 'single' | 'range' | 'poke' | 'spot';
 
-/** Do the boxes that `mode` shows hold something that isn't a thickness? */
+/** What the two boxes say, between them, when the range in them runs backward. */
+export const RANGE_BACKWARD =
+  'The smaller number goes first, so this range isn’t on your report yet.';
+
+/**
+ * Do the two ends run backward, `6 1/2` to `4.5`? One of them is a slip, and there's no telling which,
+ * so it's asked about rather than turned around (D3), as `4-3` is in the one box.
+ */
+export function rangeBackward({ min, max }: Pick<ThicknessBoxes, 'min' | 'max'>): boolean {
+  const [low, high] = [readThicknessEntry(min), readThicknessEntry(max)];
+  return low.kind === 'read' && high.kind === 'read' && low.cm > high.cm;
+}
+
+/** Do the boxes that `mode` shows hold something that isn't a thickness, or a range that runs backward? */
 export function thicknessBoxesUnread(
   mode: ThicknessMode,
   { value, min, max }: ThicknessBoxes,
 ): boolean {
   if (mode === 'spot') return false;
-  if (mode === 'range') return [min, max].some((end) => thicknessTyped(end, false).unread);
+  if (mode === 'range')
+    return (
+      rangeBackward({ min, max }) || [min, max].some((end) => thicknessTyped(end, false).unread)
+    );
   return thicknessTyped(value, true).unread;
 }

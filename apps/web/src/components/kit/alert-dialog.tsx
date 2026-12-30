@@ -4,6 +4,7 @@ import {
   createContext,
   type KeyboardEvent,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -36,7 +37,8 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
  *   `AlertDialogReason` is the boxed field; the action `waits` (inert) until it holds something.
  * - **Never red at rest.** A `destructive` action rests like any outlined action. The first press
  *   *arms* it (red label and dots, "· again", and the foot says "Press again within 3 s"); only a
- *   second press inside the window acts. The window lapses back to rest on its own.
+ *   second press inside the window acts. The window lapses back to rest on its own, and the foot
+ *   says that nothing was done.
  * - **⌘⏎ (or Ctrl+⏎) confirms** from anywhere in the dialog — it presses the action, so a
  *   destructive one still takes two, and a waiting one takes none. A held key counts once — the
  *   chord anywhere in the dialog, ⏎ on the focused action — so holding either arms a destructive
@@ -48,11 +50,25 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
 /** How long an armed destructive action waits for its second press. */
 const ARM_WINDOW_MS = 3000;
 
-type ArmState = { armed: boolean; setArmed: (armed: boolean) => void };
+/** What the foot says once it has waited that long. */
+const LAPSED_NOTE = 'Nothing’s changed. Press twice to confirm.';
+
+type ArmState = {
+  armed: boolean;
+  setArmed: (armed: boolean) => void;
+  /** The last arming ran out with no second press. */
+  lapsed: boolean;
+  lapse: () => void;
+};
 // The default only serves an action rendered outside `AlertDialogContent` — a misuse, not a case
 // worth a test.
 /* v8 ignore next */
-const Arm = createContext<ArmState>({ armed: false, setArmed: () => {} });
+const Arm = createContext<ArmState>({
+  armed: false,
+  setArmed: () => {},
+  lapsed: false,
+  lapse: () => {},
+});
 
 /** ⌘⏎ or Ctrl+⏎: the dialog's confirm. */
 const isConfirmChord = (event: KeyboardEvent) =>
@@ -145,8 +161,18 @@ function AlertDialogContent({
  * into the next open, and a reopened dialog always starts at rest.
  */
 function ArmScope({ children }: { children: ReactNode }) {
-  const [armed, setArmed] = useState(false);
-  return <Arm.Provider value={{ armed, setArmed }}>{children}</Arm.Provider>;
+  const [arming, setArming] = useState<'rest' | 'armed' | 'lapsed'>('rest');
+  const setArmed = useCallback((armed: boolean) => {
+    // At rest already, it stays as it was: what a lapse says holds until the next press.
+    setArming((now) => (armed ? 'armed' : now === 'armed' ? 'rest' : now));
+  }, []);
+  const lapse = useCallback(() => setArming('lapsed'), []);
+  const armed = arming === 'armed';
+  return (
+    <Arm.Provider value={{ armed, setArmed, lapsed: arming === 'lapsed', lapse }}>
+      {children}
+    </Arm.Provider>
+  );
 }
 
 /** The head: the question, then what happens. Ruled from the body. */
@@ -186,10 +212,32 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
 /** The body: the reason, any extra fields, a refusal. Reserves its size while it loads. */
 const AlertDialogBody = DialogBody;
 
-/** The foot. While the action is armed, its note says how to finish. */
+/**
+ * The foot. While the action is armed, its note says how to finish, in the action's own red; once that
+ * runs out, that nothing was done. Both are read out: the button's own new words may not be.
+ */
 function AlertDialogFooter({ note, ...props }: DialogFooterProps) {
-  const { armed } = useContext(Arm);
-  return <DialogFooter note={armed ? 'Press again within 3 s' : note} {...props} />;
+  const { armed, lapsed } = useContext(Arm);
+  const says = armed ? 'Press again within 3 s' : lapsed ? LAPSED_NOTE : null;
+  return (
+    <>
+      <span data-slot="alert-dialog-said" aria-live="polite" className="sr-only">
+        {says}
+      </span>
+      <DialogFooter
+        note={
+          says === null ? (
+            note
+          ) : (
+            <span aria-hidden="true" className={cn('leading-snug', armed && 'text-bad')}>
+              {says}
+            </span>
+          )
+        }
+        {...props}
+      />
+    </>
+  );
 }
 
 /** Closes without acting. */
@@ -233,15 +281,15 @@ function AlertDialogAction({
   children,
   ...props
 }: AlertDialogActionProps) {
-  const { armed, setArmed } = useContext(Arm);
+  const { armed, setArmed, lapse } = useContext(Arm);
   const isArmed = destructive && armed;
   const inert = waiting || disabled === true;
 
   useEffect(() => {
     if (!isArmed) return;
-    const lapse = setTimeout(() => setArmed(false), armFor);
-    return () => clearTimeout(lapse);
-  }, [isArmed, armFor, setArmed]);
+    const timer = setTimeout(lapse, armFor);
+    return () => clearTimeout(timer);
+  }, [isArmed, armFor, lapse]);
 
   // Something it waits for went away (the reason was cleared): an armed press doesn't survive it.
   useEffect(() => {

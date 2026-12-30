@@ -2,6 +2,7 @@ import {
   emptySheet,
   inchesToCm,
   ONE_NUMBER_EACH,
+  RANGE_BACKWARD,
   type ReportSheetState,
   type SheetReport,
   sheetReducer,
@@ -646,6 +647,36 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     fireEvent.blur(screen.getByLabelText('At least, in inches'));
     expect(screen.getByText(ONE_NUMBER_EACH)).toBeInTheDocument();
     expect(p.readings()).toEqual([]);
+  });
+
+  it('says a range runs backward once they’ve left it, holds it, and keeps it for a draft', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('A range');
+    const [low, high] = ['At least, in inches', 'At most, in inches'];
+    type(low, '6 1/2');
+    fireEvent.blur(screen.getByLabelText(low));
+    expect(p.readings()).toMatchObject([{ minCm: inchesToCm(6.5) }]);
+    type(high, '4.5');
+    // Not while they're still in the box: it may be on its way to 45.
+    expect(screen.queryByText(RANGE_BACKWARD)).toBeNull();
+    expect(p.readings()).toEqual([]);
+    fireEvent.blur(screen.getByLabelText(high));
+    expect(screen.getByText(RANGE_BACKWARD)).toBeInTheDocument();
+    for (const name of [low, high]) {
+      expect(screen.getByLabelText(name)).toBeInvalid();
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription(RANGE_BACKWARD);
+    }
+
+    const again = p.reopen();
+    expect(screen.getByLabelText(low)).toHaveValue('6 1/2');
+    expect(screen.getByLabelText(high)).toHaveValue('4.5');
+    expect(screen.getByText(RANGE_BACKWARD)).toBeInTheDocument();
+    type(high, '8');
+    expect(screen.queryByText(RANGE_BACKWARD)).toBeNull();
+    expect(screen.getByLabelText(low)).toBeValid();
+    expect(again.readings()).toMatchObject([{ minCm: inchesToCm(6.5), maxCm: inchesToCm(8) }]);
+    expect(again.typed()).toBeUndefined();
   });
 
   it('shows a stored guess that is a range beside its pokes, and does not round it', () => {

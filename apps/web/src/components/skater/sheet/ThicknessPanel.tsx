@@ -4,6 +4,8 @@ import {
   describeWhere,
   formatThicknessReading,
   hasUnreadThickness,
+  RANGE_BACKWARD,
+  rangeBackward,
   readThicknessEntry,
   roundTo,
   sectionSummary,
@@ -561,29 +563,16 @@ function ReadingEditor({
           }}
         />
       ) : mode === 'range' ? (
-        <div className="flex max-w-80 items-start gap-2">
-          <InchesInput
-            placeholder="at least"
-            label="At least, in inches"
-            value={min}
-            onChange={(next) => {
-              setValue('');
-              setMin(next);
-              build({ min: next });
-            }}
-          />
-          <span className="flex h-10 items-center text-foreground-muted">–</span>
-          <InchesInput
-            placeholder="at most"
-            label="At most, in inches"
-            value={max}
-            onChange={(next) => {
-              setValue('');
-              setMax(next);
-              build({ max: next });
-            }}
-          />
-        </div>
+        <RangeInputs
+          min={min}
+          max={max}
+          onChange={(ends) => {
+            setValue('');
+            setMin(ends.min);
+            setMax(ends.max);
+            build(ends);
+          }}
+        />
       ) : mode === 'poke' ? (
         <div className="flex max-w-96 items-start gap-2">
           <Input
@@ -640,9 +629,9 @@ function ReadingEditor({
   );
 }
 
-/** What *Post* says while one of the boxes holds something unread. */
+/** What *Post* says while one of the boxes holds something unread, or a range that runs backward. */
 export const UNREAD_THICKNESS_POST =
-  'One of your thicknesses isn’t one we could read. Fix it or clear it, then try again.';
+  'One of your thicknesses needs another look. Fix it or clear it, then try again.';
 
 /** The folded section's line while one of its boxes holds something unread. */
 const UNREAD_FOLDED = 'One to fix';
@@ -650,6 +639,62 @@ const UNREAD_FOLDED = 'One to fix';
 /** The first thickness box in there holding something that isn't a thickness, to go back to. */
 export function unreadThickness(within: ParentNode | null): HTMLInputElement | null {
   return within?.querySelector<HTMLInputElement>('[data-unread-thickness]') ?? null;
+}
+
+/**
+ * A range's two ends. One that runs backward is said to, once they've left either box: nobody can say
+ * which end is the slip, so it's the pair's.
+ */
+function RangeInputs({
+  min,
+  max,
+  onChange,
+}: {
+  min: string;
+  max: string;
+  onChange: (ends: { min: string; max: string }) => void;
+}) {
+  const id = useId();
+  const backward = rangeBackward({ min, max });
+  // As a box's own: one that was here before the boxes were has been left once.
+  const [left, setLeft] = useState(backward);
+  const told = backward && left;
+  const change = (ends: { min: string; max: string }) => {
+    // Fine until this keystroke: they're typing it now.
+    if (!backward) setLeft(false);
+    onChange(ends);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears its boxes being left. */}
+      <div className="flex max-w-80 items-start gap-2" onBlur={() => setLeft(true)}>
+        <InchesInput
+          placeholder="at least"
+          label="At least, in inches"
+          value={min}
+          held={backward}
+          {...(told ? { saidBy: id } : {})}
+          onChange={(next) => change({ min: next, max })}
+        />
+        <span className="flex h-10 items-center text-foreground-muted">–</span>
+        <InchesInput
+          placeholder="at most"
+          label="At most, in inches"
+          value={max}
+          held={backward}
+          {...(told ? { saidBy: id } : {})}
+          onChange={(next) => change({ min, max: next })}
+        />
+      </div>
+      <div id={id} role="status" className="empty:hidden">
+        {told ? (
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
+            {RANGE_BACKWARD}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -664,6 +709,8 @@ function InchesInput({
   onChange,
   className,
   ranges = false,
+  held = false,
+  saidBy,
 }: {
   label: string;
   placeholder: string;
@@ -672,6 +719,10 @@ function InchesInput({
   className?: string;
   /** The one box for the figure, so a range or a floor may be typed in it. */
   ranges?: boolean;
+  /** Its number is fine and the range it's an end of isn't: that holds the *Post* too. */
+  held?: boolean;
+  /** Where that's said, once it is. */
+  saidBy?: string;
 }) {
   const id = useId();
   const { unread, says } = thicknessTyped(value, ranges);
@@ -687,8 +738,10 @@ function InchesInput({
         placeholder={placeholder}
         aria-label={label}
         value={value}
-        {...(unread ? { 'data-unread-thickness': '' } : {})}
-        {...(told ? { 'aria-invalid': true, 'aria-describedby': id } : {})}
+        {...(unread || held ? { 'data-unread-thickness': '' } : {})}
+        {...(told || saidBy !== undefined
+          ? { 'aria-invalid': true, 'aria-describedby': saidBy ?? id }
+          : {})}
         onChange={(e) => {
           if (!thicknessTyped(e.target.value, ranges).unread) setLeft(false);
           onChange(e.target.value);

@@ -51,6 +51,7 @@ import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
   dismissSheetPhotosLost,
+  getAuthorEdits,
   getSheetResend,
   type SheetSender,
   type SheetSendResult,
@@ -99,6 +100,7 @@ import {
   removeLake,
   savedState,
   setReportBody,
+  stillRefused,
   withoutNoLake,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
@@ -130,6 +132,17 @@ export interface ReportSheetExits {
 
 const SENT_COPY =
   'This post was sent, but the server hasn’t responded, so it may already be up. It’s saved on this device and sends itself again when the connection comes back. It can’t take changes until it has landed, but once it does you’ll be able to edit it from its page.';
+
+/** Words beside *Post*, and what makes them old: every box can be read, or the author changes something. */
+interface FootMessage {
+  words: string;
+  overWhen: 'read' | { editsPass: number };
+}
+
+const untilChanged = (words: string): FootMessage => ({
+  words,
+  overWhen: { editsPass: getAuthorEdits() },
+});
 
 /**
  * The New report sheet (B03 §5, boards 5.1–5.31): two panes over whatever page you came from. On
@@ -196,7 +209,25 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   /** The Report whose hazard they went back to finish. */
   const [finishingOn, setFinishingOn] = useState<string | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  /** What the last *Post* or photo came to, beside what `refusals` says; over once `overWhen` is. */
+  const [message, setMessage] = useState<FootMessage | null>(null);
+  // Said of the sheet as it was: once what it asked for is there, it isn't said anymore. The server's
+  // words can't be checked from here, so the author's next change ends those.
+  useEffect(() => {
+    setRefusals((said) =>
+      said.length === 0 ? said : stillRefused(said, postRefusals(post, Date.now())),
+    );
+    setMessage((said) => {
+      if (said === null) return said;
+      const over =
+        said.overWhen === 'read'
+          ? !post.reports.some((r) => hasUnreadThickness(r.sheet))
+          : getAuthorEdits() !== said.overWhen.editsPass;
+      return over ? null : said;
+    });
+  }, [post]);
+  const footMessage =
+    message?.words ?? (refusals.length > 0 ? refusalMessage(refusals, post.reports.length) : null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   // Taking the lake off the only Report goes back to *Quick start*: a change, and asked as one. Kept
@@ -352,7 +383,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
           const badDay = hazardDayRefusal(result.message);
           if (closed !== null) toast({ title: closed, tone: 'warn' });
           else if (badDay !== null) toast({ title: badDay, tone: 'bad' });
-          else setMessage(result.message);
+          else setMessage(untilChanged(result.message));
         }
         return;
       }
@@ -385,7 +416,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       ? undefined
       : [active, ...ordered].find((r) => r !== undefined && hasUnreadThickness(r.sheet));
     if (unread !== undefined) {
-      setMessage(UNREAD_THICKNESS_POST);
+      setMessage({ words: UNREAD_THICKNESS_POST, overWhen: 'read' });
       updateSheet(
         (p) =>
           updateReport(
@@ -406,7 +437,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     setRefusals(found);
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
-      setMessage(refusalMessage(found, post.reports.length));
       for (const r of post.reports) {
         const gaps = gapsFor(found, r.id);
         updateSheet((p) =>
@@ -458,7 +488,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         const words = error instanceof Error ? error.message : String(error);
         const badDay = hazardDayRefusal(words);
         if (badDay !== null) toast({ title: badDay, tone: 'bad' });
-        else setMessage(words);
+        else setMessage(untilChanged(words));
       } finally {
         setSaving(false);
       }
@@ -491,7 +521,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       addSheetPhotos(drafts, outlines);
       capture('report_photos_added', { source: 'device', count: drafts.length });
     } catch {
-      setMessage("Couldn't read one of those images — try a different file.");
+      setMessage(untilChanged("Couldn't read one of those images — try a different file."));
     } finally {
       setPhotosBusy(false);
     }
@@ -675,7 +705,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               posting={posting}
               waiting={filesOnTheWay}
               offline={offlineCreate}
-              message={message}
+              message={footMessage}
               onCancel={onDiscard}
               onPost={() => void onPost()}
             />

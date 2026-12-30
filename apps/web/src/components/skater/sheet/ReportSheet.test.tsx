@@ -676,6 +676,25 @@ describe('posting (5.23–5.27)', () => {
     expect(document.querySelectorAll('[data-cell="need"]').length).toBeGreaterThan(0);
   });
 
+  it('says only what it still needs as each is answered, and nothing once they all are', async () => {
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    const all = (await screen.findByRole('alert')).textContent;
+    // Folding a question answers nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(all as string);
+    const needed = screen.getAllByText('Needed').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    expect(screen.getByRole('alert').textContent).not.toBe(all);
+    expect(screen.getAllByText('Needed')).toHaveLength(needed - 1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Needed')).toBeNull();
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
   it('holds a Post over a thickness it couldn’t read, goes to it, and sends once it’s put right', async () => {
     h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
     setSheet(withEnd(withLake(openSheet())));
@@ -691,6 +710,11 @@ describe('posting (5.23–5.27)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(UNREAD_THICKNESS_POST);
     expect(box).toHaveFocus();
     expect(h.post).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: '3 1/2' } });
+    // Put right, it isn't still said, nor again while they type the next one.
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.change(box, { target: { value: '3 1/' } });
+    expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(box, { target: { value: '3 1/2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
@@ -1400,6 +1424,11 @@ describe('the rest of the paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server said no.');
     expect(h.capture).toHaveBeenCalledWith('report_post_retried', { offline: false });
+    // Said until they change something, which opening a question to look isn't.
+    fireEvent.click(screen.getByRole('button', { name: 'Snow' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it.each([

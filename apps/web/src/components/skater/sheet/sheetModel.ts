@@ -78,6 +78,26 @@ export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): S
   return set;
 }
 
+/**
+ * What a refused *Post* said that still holds, as it stands now: each Report's refusal while it wants
+ * one of the same things, in today's words, and nothing the *Post* never brought up. `standing` is
+ * what a *Post* would be refused for now (`postRefusals`).
+ */
+export function stillRefused(
+  said: readonly ReportRefusal[],
+  standing: readonly ReportRefusal[],
+): ReportRefusal[] {
+  return standing.filter((now) =>
+    said.some(
+      (was) =>
+        was.reportId === now.reportId &&
+        (was.gaps.length === 0
+          ? now.gaps.length === 0
+          : was.gaps.some((term) => now.gaps.includes(term))),
+    ),
+  );
+}
+
 /** Does a refusal need to know who went in (D503)? Its section isn't one of the counted ones. */
 export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: string): boolean {
   return refusals.some((r) => r.reportId === reportId && r.gaps.includes('accidentWho'));
