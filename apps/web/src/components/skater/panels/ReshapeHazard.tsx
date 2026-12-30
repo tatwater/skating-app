@@ -62,7 +62,8 @@ export function ReshapeHazard({
           hazardId={hazardId}
           waterBodyId={waterBodyId}
           type={type}
-          offer={opened}
+          // What's marked on it is as it is now, so what's said of it before a save is true.
+          offer={offer?.open ? { ...opened, crossings: offer.crossings } : opened}
           onClose={close}
         />
       )}

@@ -4070,7 +4070,7 @@ export default defineSchema({
      */
     crossesHazardId: v.optional(v.id('hazards')),
     /**
-     * When its author last moved or redrew it (D543), and the stamp a second screen's save is checked
+     * When its author last moved or redrew it, or put it on another ridge (D543), and the stamp a second screen's save is checked
      * against. Never read by anything that says how recently it was seen, and never served to a skater:
      * what it was before is in `contentRevisions`.
      */

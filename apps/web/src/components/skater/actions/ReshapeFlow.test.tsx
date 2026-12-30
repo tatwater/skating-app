@@ -185,6 +185,7 @@ describe('opened on a hazard that’s up', () => {
       },
       bufferMeters: 10,
       basedOn: 7,
+      crossings: [],
     });
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({

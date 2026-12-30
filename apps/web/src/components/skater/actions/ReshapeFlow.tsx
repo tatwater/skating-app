@@ -125,6 +125,7 @@ export function ReshapeFlow({
         ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
         ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
         basedOn: offer.basedOn,
+        crossings: offer.crossings,
         ...(placing.crossesHazardId !== null
           ? { crossesHazardId: placing.crossesHazardId as Id<'hazards'> }
           : {}),

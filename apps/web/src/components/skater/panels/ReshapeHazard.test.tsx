@@ -205,4 +205,22 @@ describe('the sheet it opens', () => {
       ),
     );
   });
+
+  it('a crossing marked on it meanwhile is spoken of before the save, and sent with it', async () => {
+    const mark = { lat: 43.63, lng: -72.15 };
+    const send = vi.fn().mockResolvedValue({ changed: true, crossings: { moved: 1, removed: 0 } });
+    fakes.mutations.set('hazardReshape:reshape', send);
+    offer(open());
+    const { rerender } = render(page());
+    const sheet = await edit();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Wider' }));
+    expect(within(sheet).queryByText(/The crossing you marked on it/)).toBeNull();
+    offer(open({ crossings: [mark] }));
+    rerender(page());
+    expect(within(sheet).getByText(/The crossing you marked on it goes along/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ crossings: [mark] })),
+    );
+  });
 });

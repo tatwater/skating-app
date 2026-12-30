@@ -1,5 +1,7 @@
 import {
+  CROSSING_NO_ANSWER_WORDS,
   CROSSING_RIDGE_GONE_WORDS,
+  CROSSINGS_CHANGED_WORDS,
   CROSSINGS_FOLLOWED,
   HAZARD_OFF_WATER_WORDS,
   HAZARD_VERDICTS,
@@ -920,6 +922,46 @@ describe('a crossing is its ridge’s', () => {
       expect(history.revisions).toHaveLength(1);
     });
 
+    test('waits for its author to have seen what becomes of one marked or moved since', async () => {
+      const w = await crossed();
+      const told = async () => {
+        const offer = await w.offer(w.ridge);
+        if (offer?.open !== true) throw new Error('closed');
+        return offer.crossings;
+      };
+      const opened = await told();
+      const second = await w.draw(w.author, {
+        ...crossingArgs(w.ridge),
+        geometry: { type: 'Point' as const, coordinates: [0.5 + 350 * M, 0.5] },
+      });
+      const before = await w.row(w.ridge);
+      const words = literally(CROSSINGS_CHANGED_WORDS);
+      await expect(w.reshape(w.ridge, line(300), { crossings: opened })).rejects.toThrow(words);
+      expect(await w.row(w.ridge)).toEqual(before);
+      const both = await told();
+      await w.reshape(second, {
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point' as const, coordinates: [0.5 + 300 * M, 0.5] },
+        radiusMeters: 8,
+      });
+      await expect(w.reshape(w.ridge, line(300), { crossings: both })).rejects.toThrow(words);
+      // Told of them as they are, the same save goes through.
+      expect(await w.reshape(w.ridge, line(300), { crossings: await told() })).toMatchObject({
+        crossings: { moved: 0, removed: 2 },
+      });
+    });
+
+    test('and doesn’t mind one that has gone since', async () => {
+      const w = await crossed();
+      const offer = await w.offer(w.ridge);
+      await w.author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: w.crossing });
+      expect(
+        await w.reshape(w.ridge, line(300), {
+          crossings: offer?.open === true ? offer.crossings : [],
+        }),
+      ).toEqual({ changed: true, crossings: { moved: 0, removed: 0 } });
+    });
+
     test('leaves one alone that’s still on it', async () => {
       const w = await crossed();
       const before = await w.row(w.crossing);
@@ -1042,7 +1084,11 @@ describe('a crossing is its ridge’s', () => {
     const before = await w.row(w.crossing);
     const save = () => w.reshape(w.crossing, shape, { crossesHazardId: w.ridge });
     expect(await save()).toEqual({ changed: true, crossings: { moved: 0, removed: 0 } });
-    expect(await w.row(w.crossing)).toEqual({ ...before, crossesHazardId: w.ridge });
+    expect(await w.row(w.crossing)).toEqual({
+      ...before,
+      crossesHazardId: w.ridge,
+      reshapedAt: expect.any(Number),
+    });
     // Nothing was redrawn, so there's nothing to look over, and twice is once.
     const history = await w.mod.as.query(api.contentRevisions.listForTarget, {
       targetType: 'hazard',
@@ -1050,6 +1096,47 @@ describe('a crossing is its ridge’s', () => {
     });
     expect(history.revisions).toEqual([]);
     expect(await save()).toMatchObject({ changed: false });
+  });
+
+  test('a second window doesn’t undo which ridge it was put on', async () => {
+    const w = await crossed();
+    const { type: _kind, ...shape } = crossingArgs(undefined);
+    await w.t.run((ctx) => ctx.db.patch(w.crossing, { crossesHazardId: undefined }));
+    await w.reshape(w.crossing, shape, { crossesHazardId: w.ridge });
+    const tied = await w.row(w.crossing);
+    const second = await w.draw(w.author, ridgeArgs(60));
+    await expect(
+      w.reshape(w.crossing, shape, { crossesHazardId: second, basedOn: null }),
+    ).rejects.toThrow(literally(RESHAPE_OVERTAKEN_WORDS));
+    expect(await w.row(w.crossing)).toEqual(tied);
+  });
+
+  test('off the map with its ridge it takes no answer, from anyone, until the ridge is back', async () => {
+    const w = await crossed('other');
+    const before = await w.row(w.crossing);
+    await w.t.run((ctx) => ctx.db.patch(w.ridge, { moderationStatus: 'hidden' }));
+    // A minute on, so an answer that got in would show on its clock.
+    vi.setSystemTime(NOW + MINUTE);
+    const told = () =>
+      w.t.run(async (ctx) => (await ctx.db.query('notificationQueue').collect()).length);
+    const tellsBefore = await told();
+    for (const verdict of HAZARD_VERDICTS)
+      await expect(w.vote(w.crossing, w.author, verdict)).rejects.toThrow(
+        literally(CROSSING_NO_ANSWER_WORDS),
+      );
+    expect(await w.row(w.crossing)).toEqual(before);
+    expect(await told()).toBe(tellsBefore);
+    await w.t.run((ctx) => ctx.db.patch(w.ridge, { moderationStatus: 'visible' }));
+    await w.vote(w.crossing, w.author, 'still_there');
+    expect((await w.row(w.crossing)).lastConfirmedAt).toBeGreaterThanOrEqual(NOW + MINUTE);
+  });
+
+  test('one only past its own time still does: getting across it brings it back', async () => {
+    const w = await crossed('other');
+    vi.setSystemTime(NOW + 73 * HOUR);
+    expect(await w.onMap()).toEqual([w.ridge]);
+    await w.vote(w.crossing, w.author, 'still_there');
+    expect(await w.onMap()).toEqual(expect.arrayContaining([w.ridge, w.crossing]));
   });
 });
 

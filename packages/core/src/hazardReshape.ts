@@ -103,6 +103,14 @@ export const CROSSING_REACH_M = 100;
 export const CROSSING_RIDGE_GONE_WORDS =
   'What you’re marking a crossing on has come off the map. If it’s still there, mark it again first, then the crossing.';
 
+/** Said to someone answering on a crossing that's off the map with its ridge. */
+export const CROSSING_NO_ANSWER_WORDS =
+  'What this crossing was marked on has come off the map, so the crossing has too. There’s nothing to answer on here now.';
+
+/** A crossing was marked on this, or moved, since the editor said what would become of them. */
+export const CROSSINGS_CHANGED_WORDS =
+  'A crossing you marked on this has changed since you opened it here. Have a look at what happens to it, then save again.';
+
 /** Nearer than this is the same place, meters: what's left of working a place out twice, and no more. */
 export const SAME_PLACE_M = 0.5;
 

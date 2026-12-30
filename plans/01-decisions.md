@@ -15510,7 +15510,8 @@ as new (D3).
 - **The kind can't change.** A kind fades at its own rate, so another kind is another hazard: take it back and mark it.
 - **It joins nothing.** Posting folds a drawing into one it lands on; a correction isn't absorbed into someone else's.
 - **It tells nobody.** Posting a hazard tells nobody either; what does is another skater's answer, which closes this.
-- **A save over a drawing it never showed is refused**: two windows can't undo each other.
+- **A save over a drawing it never showed is refused**: two windows can't undo each other. So is one that would
+  move or take off a crossing its author marked since and wasn't told about.
 - **Words made from a report's answer lose their place** (D210) once it has moved. What a person wrote stays.
 
 **Related:** D3, D52, D80, D210, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
@@ -15538,7 +15539,8 @@ both. How is the builder's.
 - **A ridge that only fades is still drawn**, and so is its crossing. The lake's list keeps the ridge in sight for as
   long as it lists the crossing.
 - **A crossing can't be posted on a ridge that has gone** since they looked.
-- **Its page says why it's off**, and that this is no word on what's there now. It takes no answers.
+- **Its page says why it's off**, and that this is no word on what's there now. It takes no answers,
+  one a phone kept until it had a signal included.
 - **What's said on one is what the person did.** *Still crossable* was the app's word for the ice. It is *I got across
   here*, and the line under it says that it never says anyone still can. The notes and notices follow it.
 - **One with no tie stands by itself**, as before: from the phone, or from before this. Nothing guesses at a tie for

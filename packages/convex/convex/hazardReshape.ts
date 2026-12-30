@@ -23,6 +23,7 @@
 
 import {
   CROSSING_REACH_M,
+  CROSSINGS_CHANGED_WORDS,
   clusterDuplicates,
   crossedName,
   crossingOnto,
@@ -68,7 +69,7 @@ import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
 import { hazardSnapshotOf, recordRevision } from './lib/revisions';
-import { geoJson, literals } from './lib/validators';
+import { geoJson, latLng, literals } from './lib/validators';
 
 /** A no to a new drawing: `closed` for good, `overtaken` until it's opened again (core's `reshapeEnded`). */
 function refusal(
@@ -236,6 +237,10 @@ function wordsAfterMove(
     : { description: `Seen, not skated: ${describeSighting({ type: sighting })}` };
 }
 
+/** The stamp of a save. Always later than the last, so two in one millisecond are still two. */
+const stampAfter = (hazard: Doc<'hazards'>, now: number): number =>
+  Math.max(now, (hazard.reshapedAt ?? 0) + 1);
+
 /** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
 async function redraw(
   ctx: MutationCtx,
@@ -263,8 +268,7 @@ async function redraw(
     subAreaName: bay?.subAreaName,
     crossesHazardId,
     ...wordsAfterMove(hazard, drawnShapeOf(placed)),
-    // Always later than the last, so two saves in one millisecond are still two.
-    reshapedAt: Math.max(now, (hazard.reshapedAt ?? 0) + 1),
+    reshapedAt: stampAfter(hazard, now),
   });
 }
 
@@ -341,6 +345,8 @@ export const reshape = mutation({
     basedOn: v.union(v.number(), v.null()),
     /** For a crossing: the ridge it's on now. Absent, it keeps the one it had while it's still on it. */
     crossesHazardId: v.optional(v.id('hazards')),
+    /** The crossings its author was told about (`offer`), where they stood. One that isn't here is news. */
+    crossings: v.optional(v.array(latLng)),
   },
   handler: async (ctx, args): Promise<{ changed: boolean; crossings: CrossingsFollowed }> => {
     const profile = await requireContributor(ctx);
@@ -381,6 +387,17 @@ export const reshape = mutation({
     if (why !== null) throw refusal('reshape_closed', RESHAPE_CLOSED_WORDS[why]);
     if (args.basedOn !== (hazard.reshapedAt ?? null))
       throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
+    // Marked or moved on another screen since: nothing comes off the map that they weren't told would. The
+    // editor has it by now and says so, and the same save goes through. One gone since isn't news.
+    const { crossings: told } = args;
+    if (
+      told !== undefined &&
+      facts.crossings
+        .filter((crossing) => isShown(crossing, now))
+        .map((crossing) => markOf(drawnShapeOf(crossing)))
+        .some((mark) => !told.some((at) => haversineMeters(at, mark) < SAME_PLACE_M))
+    )
+      throw new ConvexError(CROSSINGS_CHANGED_WORDS);
 
     // Once more for the words, where it can't be placed.
     const placed = same ?? placeDrawing(drawn, body);
@@ -392,8 +409,9 @@ export const reshape = mutation({
       drawnShapeOf(placed),
     );
     if (unmoved) {
-      // Nothing was redrawn, so there's nothing for a moderator to compare.
-      await ctx.db.patch(hazard._id, { crossesHazardId });
+      // Nothing was redrawn, so there's nothing for a moderator to compare. It's stamped all the same: a
+      // second window still has the ridge it was on.
+      await ctx.db.patch(hazard._id, { crossesHazardId, reshapedAt: stampAfter(hazard, now) });
       return { ...unchanged, changed: true };
     }
     await redraw(ctx, hazard, placed, crossesHazardId, now);
