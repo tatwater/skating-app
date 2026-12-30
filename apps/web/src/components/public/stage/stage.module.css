@@ -1,0 +1,1586 @@
+/*
+ * The signed-out stage: one stretch of land the camera moves across (plans/features/signed-out-pages.md).
+ *
+ * **Every selector here starts at a class of this module** (`packages/guards/src/stageStyles.test.ts`
+ * holds it to that), so nothing in this file can reach a signed-in page, skater or staff.
+ *
+ * Sizes are the boards': 1440 × 900 (the wide layout) and 390 × 844 (the tall one, for phones and
+ * portrait windows). Three lengths carry them to any window:
+ *   --k  one board pixel of the land, as large as it takes to cover the window
+ *   --g  one board pixel of everything set in type, as large as fits
+ *   --t  the same, never under the browser's own pixel, so words stay readable and grow with zoom
+ *
+ * The camera: `data-state` says where it stands (`home`, `auth`, `reading`), and each layer has one
+ * transition between its two places. The transitions exist only while `data-moving` is on, which the
+ * stage sets for the length of a move: a window being resized must not make the land swim after it.
+ * The `linear()` curves are `pose()`'s own ramps over an ease-in-out move (`stageMotion.test.ts`
+ * derives them again), one for going out to a reading page and one for coming back.
+ */
+
+.stage {
+  --ink: #f2f8fa;
+  --soft: #c5d1d8;
+  --muted: #a8bac3;
+  --sky: #b6dff1;
+  --night: #090e12;
+  --deep: #101d25;
+
+  --k: max(100cqw / 390, 100cqh / 844);
+  --g: min(100cqw / 390, 1.25px);
+  --t: max(0.0625rem, var(--g));
+  --edge: max(1rem, 22 * var(--g));
+  --head: calc(76 * var(--t));
+  --foot: calc(72 * var(--t));
+  /* How far the page waits below, and home's words go above. */
+  --rise: max(700 * var(--g), 100cqh - 200 * var(--g));
+
+  --move: 950ms cubic-bezier(0.65, 0, 0.35, 1);
+  --left-at: 0px;
+
+  /* The app's own tokens, dark whatever the theme says, so a part shared with the app reads here
+     (skater dark's values, which the same guard holds to the design package's). */
+  --bg: oklch(0.1149 0 0);
+  --panel: oklch(0.1591 0 0);
+  --raise: oklch(0.1957 0 0);
+  --line: oklch(0.252 0 0);
+  --line2: oklch(0.3407 0 0);
+  --fg: oklch(0.9761 0 0);
+  --fg1: oklch(0.8884 0 0);
+  --fg2: oklch(0.7252 0 0);
+  --fg3: oklch(0.6334 0 0);
+  --fg-disabled: oklch(0.3407 0 0);
+  --acc: oklch(0.8012 0.1334 215.49);
+  --acc-dim: oklch(0.5851 0.0977 215.16);
+  --warn: oklch(0.8128 0.1623 83.9);
+  --bad: oklch(0.6713 0.2164 22.08);
+  --inv-bg: oklch(0.9761 0 0);
+  --inv-fg: oklch(0.1149 0 0);
+  --acc-tint: oklch(0.8012 0.1334 215.49 / 0.05);
+  --acc-wash: oklch(0.8012 0.1334 215.49 / 0.1);
+  --acc-wash-strong: oklch(0.8012 0.1334 215.49 / 0.16);
+  --acc-glow: oklch(0.8012 0.1334 215.49 / 0.45);
+  --warn-tint: oklch(0.8128 0.1623 83.9 / 0.07);
+  --warn-wash: oklch(0.8128 0.1623 83.9 / 0.12);
+  --warn-line: oklch(0.8128 0.1623 83.9 / 0.32);
+  --bad-tint: oklch(0.6713 0.2164 22.08 / 0.06);
+  --bad-wash: oklch(0.6713 0.2164 22.08 / 0.12);
+  --bad-dim: oklch(0.6713 0.2164 22.08 / 0.42);
+  --lift-03: oklch(1 0 0 / 0.03);
+  --lift-05: oklch(1 0 0 / 0.05);
+  --lift-08: oklch(1 0 0 / 0.08);
+  --lift-12: oklch(1 0 0 / 0.12);
+  --lift-18: oklch(1 0 0 / 0.18);
+  --glow: oklch(1 0 0 / 0.4);
+  --shade: oklch(0 0 0 / 0.6);
+  --shade-strong: oklch(0 0 0 / 0.7);
+  --shade-deep: oklch(0 0 0 / 0.85);
+  --scrim: oklch(0 0 0 / 0.66);
+  --plate: oklch(0.1591 0 0 / 0.9);
+  --plate-solid: oklch(0.1591 0 0 / 0.96);
+  --acc-mark: oklch(0.8012 0.1334 215.49 / 0.24);
+  --warn-glow: oklch(0.8128 0.1623 83.9 / 0.45);
+  --bad-glow: oklch(0.6713 0.2164 22.08 / 0.45);
+  --star: oklch(0.8128 0.1623 83.9);
+  --box-shadow-focus: 0px 0px 0px 3px var(--bg), 0px 0px 0px 4px var(--fg);
+
+  position: relative;
+  isolation: isolate;
+  height: var(--app-h, 100dvh);
+  overflow: hidden;
+  container-type: size;
+  background: var(--night);
+  color: var(--ink);
+  color-scheme: dark;
+  font-family: var(--family-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* `linear()` is newer than the rest of this; without it the fades ease with the camera. */
+.stage {
+  --label-go: ease-in-out;
+  --label-back: ease-in-out;
+  --words-go: ease-in-out;
+  --words-back: ease-in-out;
+  --foot-go: ease-in-out;
+  --foot-back: ease-in-out;
+  --title-go: ease-in-out;
+  --title-back: ease-in-out;
+  --hush-go: ease-in-out;
+  --hush-back: ease-in-out;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .stage {
+    --label-go: linear(
+      0 0%,
+      0 4.4%,
+      0 8.9%,
+      0.002 13.3%,
+      0.012 17.8%,
+      0.043 22.2%,
+      0.12 26.6%,
+      0.272 31.1%,
+      0.518 35.5%,
+      0.819 40%,
+      1 44.4%,
+      1
+    );
+    --label-back: linear(
+      0,
+      0 55.6%,
+      0.181 60%,
+      0.482 64.5%,
+      0.728 68.9%,
+      0.88 73.4%,
+      0.957 77.8%,
+      0.988 82.2%,
+      0.998 86.7%,
+      1 91.1%,
+      1 95.6%,
+      1 100%
+    );
+    --words-go: linear(
+      0,
+      0 31.1%,
+      0.012 32.8%,
+      0.049 34.6%,
+      0.115 36.3%,
+      0.213 38.1%,
+      0.34 39.9%,
+      0.492 41.6%,
+      0.657 43.4%,
+      0.818 45.1%,
+      0.946 46.9%,
+      1 48.6%,
+      1
+    );
+    --words-back: linear(
+      0,
+      0 51.4%,
+      0.054 53.1%,
+      0.182 54.9%,
+      0.343 56.6%,
+      0.508 58.4%,
+      0.66 60.1%,
+      0.787 61.9%,
+      0.885 63.7%,
+      0.951 65.4%,
+      0.988 67.2%,
+      1 68.9%,
+      1
+    );
+    --foot-go: linear(
+      0 0%,
+      0 4.6%,
+      0 9.3%,
+      0.002 13.9%,
+      0.012 18.6%,
+      0.043 23.2%,
+      0.12 27.8%,
+      0.272 32.5%,
+      0.518 37.1%,
+      0.819 41.8%,
+      1 46.4%,
+      1
+    );
+    --foot-back: linear(
+      0,
+      0 53.6%,
+      0.181 58.2%,
+      0.482 62.9%,
+      0.728 67.5%,
+      0.88 72.2%,
+      0.957 76.8%,
+      0.988 81.4%,
+      0.998 86.1%,
+      1 90.7%,
+      1 95.4%,
+      1 100%
+    );
+    --title-go: linear(
+      0,
+      0 50%,
+      0.076 52.7%,
+      0.242 55.4%,
+      0.432 58%,
+      0.608 60.7%,
+      0.752 63.4%,
+      0.859 66.1%,
+      0.931 68.8%,
+      0.974 71.4%,
+      0.995 74.1%,
+      1 76.8%,
+      1
+    );
+    --title-back: linear(
+      0,
+      0 23.2%,
+      0.005 25.9%,
+      0.026 28.6%,
+      0.069 31.2%,
+      0.141 33.9%,
+      0.248 36.6%,
+      0.392 39.3%,
+      0.568 42%,
+      0.758 44.6%,
+      0.924 47.3%,
+      1 50%,
+      1
+    );
+    --hush-go: linear(
+      0,
+      0 46.4%,
+      0.159 51.8%,
+      0.462 57.1%,
+      0.716 62.5%,
+      0.874 67.8%,
+      0.955 73.2%,
+      0.988 78.6%,
+      0.998 83.9%,
+      1 89.3%,
+      1 94.6%,
+      1 100%
+    );
+    --hush-back: linear(
+      0 0%,
+      0 5.4%,
+      0 10.7%,
+      0.002 16.1%,
+      0.012 21.4%,
+      0.045 26.8%,
+      0.126 32.2%,
+      0.284 37.5%,
+      0.538 42.9%,
+      0.841 48.2%,
+      1 53.6%,
+      1
+    );
+  }
+}
+
+/* The one scroller, but for a reading page's column on the wide layout. */
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(168 186 195 / 0.35) transparent;
+}
+
+.flow {
+  position: relative;
+  min-height: 100%;
+  overflow: clip;
+}
+
+/* ---- the land ------------------------------------------------------------------------------- */
+
+/* Stays put while a tall form scrolls over it; on a phone's reading page it goes with the page. */
+.backdrop {
+  position: sticky;
+  top: 0;
+  z-index: 0;
+  height: 100cqh;
+  margin-bottom: -100cqh;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* The lake's name, on the same footing but over the shades, so they never gray it. */
+.backdrop.labels {
+  z-index: 3;
+}
+
+.stage[data-state="reading"] .backdrop {
+  position: absolute;
+  right: 0;
+  left: 0;
+  margin-bottom: 0;
+}
+
+.land,
+.mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate3d(calc(100cqw - 490 * var(--k)), calc(100cqh - 844 * var(--k)), 0);
+}
+
+.land {
+  width: calc(490 * var(--k));
+  height: calc(1000 * var(--k));
+}
+
+.land img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+}
+
+.stage[data-state="reading"] .land,
+.stage[data-state="reading"] .mark {
+  transform: translate3d(calc(100cqw - 405 * var(--k)), calc(-440 * var(--k)), 0);
+}
+
+.stage[data-moving] .land {
+  transition: transform var(--move);
+}
+
+.shadeTop {
+  display: none;
+}
+
+.shadeFoot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(154 * var(--t));
+  background: linear-gradient(
+    0deg,
+    rgb(9 14 18 / 0.94) 0%,
+    rgb(9 14 18 / 0.72) 45%,
+    rgb(9 14 18 / 0) 100%
+  );
+}
+
+.stage[data-state="reading"] .shadeFoot {
+  opacity: 0;
+}
+
+.stage[data-moving] .shadeFoot {
+  transition: opacity 950ms var(--foot-back);
+}
+
+.stage[data-moving][data-state="reading"] .shadeFoot {
+  transition-timing-function: var(--foot-go);
+}
+
+.hush {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: calc(260 * var(--t));
+  background: linear-gradient(180deg, rgb(9 14 18 / 0.66) 0%, rgb(9 14 18 / 0.4) 100%);
+  opacity: 0;
+}
+
+.stage[data-state="reading"] .hush {
+  opacity: 1;
+}
+
+.stage[data-moving] .hush {
+  transition: opacity 950ms var(--hush-back);
+}
+
+.stage[data-moving][data-state="reading"] .hush {
+  transition-timing-function: var(--hush-go);
+}
+
+/* ---- the lake's label ------------------------------------------------------------------------ */
+
+.stage[data-state="reading"] .mark,
+.stage[data-state="auth"] .mark {
+  opacity: 0;
+}
+
+.stage[data-moving] .mark {
+  transition:
+    transform var(--move),
+    opacity 950ms var(--label-back);
+}
+
+.stage[data-moving][data-state="reading"] .mark {
+  transition-timing-function: cubic-bezier(0.65, 0, 0.35, 1), var(--label-go);
+}
+
+.lake {
+  --m: clamp(0.9px, var(--k), 1.5px);
+  position: absolute;
+  top: calc(607.1 * var(--k));
+  left: calc(296 * var(--k));
+}
+
+.lakeWide {
+  display: none;
+}
+
+/* Where home's words come down as far as the lake, they have the room to themselves. */
+@container (max-height: 41rem) or (min-aspect-ratio: 31 / 40) or (
+  (max-width: 40rem) and (min-aspect-ratio: 59 / 100)
+) {
+  .lakeTall {
+    display: none;
+  }
+}
+
+.scope {
+  position: absolute;
+  top: calc(-32 * var(--m));
+  left: calc(-32 * var(--m));
+  width: calc(76 * var(--m));
+  height: calc(76 * var(--m));
+}
+
+.lakeName {
+  position: absolute;
+  top: calc(31 * var(--m));
+  left: calc(42 * var(--m));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(5 * var(--m));
+  white-space: nowrap;
+}
+
+.badge {
+  display: flex;
+  align-items: center;
+  height: calc(22 * var(--m));
+  padding: 0 calc(8 * var(--m));
+  background: var(--ink);
+  box-shadow: 0 0 18px rgb(182 223 241 / 0.28);
+  color: #0a1319;
+  font-weight: 600;
+  font-size: calc(12 * var(--m));
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.town {
+  font-family: var(--family-mono);
+  font-size: calc(11 * var(--m));
+  line-height: calc(20 * var(--m));
+  text-shadow:
+    0 0 3px #05090c,
+    0 0 7px #05090c,
+    0 0 14px #05090c;
+}
+
+/* ---- the header and footer ------------------------------------------------------------------- */
+
+.header {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--head);
+  padding: 0 var(--edge);
+  pointer-events: none;
+}
+
+.header a,
+.footer a,
+.footer button {
+  pointer-events: auto;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  /* A thumb's height around a small mark. */
+  min-height: 2.75rem;
+}
+
+.logo img {
+  display: block;
+  width: calc(62 * var(--t));
+  height: auto;
+}
+
+.stage a:focus-visible,
+.stage button:focus-visible {
+  outline: 2px solid #8fd3ee;
+  outline-offset: 3px;
+}
+
+.wayIn {
+  display: flex;
+  align-items: center;
+  height: calc(40 * var(--t));
+  padding: 0 calc(16 * var(--t));
+  border: 1px solid rgb(214 236 247 / 0.5);
+  background: rgb(9 14 18 / 0.45);
+  color: var(--ink);
+  font-weight: 500;
+  font-size: calc(15 * var(--t));
+  text-decoration: none;
+}
+
+.wayIn:hover {
+  border-color: var(--ink);
+  background: rgb(9 14 18 / 0.7);
+}
+
+.footer {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: flex-end;
+  height: var(--foot);
+  padding: 0 var(--edge) calc(2 * var(--t));
+  pointer-events: none;
+}
+
+.stage[data-state="reading"] .footer {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.stage[data-moving] .footer {
+  transition: opacity 950ms var(--foot-back);
+}
+
+.stage[data-moving][data-state="reading"] .footer {
+  transition:
+    opacity 950ms var(--foot-go),
+    visibility 0s 950ms;
+}
+
+.footLinks {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 calc(6 * var(--t));
+  color: var(--muted);
+  font-size: calc(13 * var(--t));
+  line-height: 1.5;
+}
+
+.footLinks > div {
+  display: contents;
+}
+
+.copyright {
+  display: none;
+}
+
+.footLink,
+.creditsTrigger {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.creditsTrigger {
+  gap: 0.5625rem;
+}
+
+.creditsTrigger svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+}
+
+.footLink:hover,
+.footLink[aria-current="page"],
+.creditsTrigger:hover,
+.creditsTrigger[data-popup-open] {
+  color: var(--ink);
+}
+
+/* ---- home's words, and the way in ------------------------------------------------------------ */
+
+.words {
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+  min-height: 100cqh;
+  padding-bottom: calc(var(--foot) + 1rem);
+}
+
+.stage[data-state="reading"] .words {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  opacity: 0;
+  transform: translate3d(0, calc(-1 * var(--rise)), 0);
+}
+
+.stage[data-moving] .words {
+  transition:
+    transform var(--move),
+    opacity 950ms var(--words-back);
+}
+
+.stage[data-moving][data-state="reading"] .words {
+  transition:
+    transform var(--move),
+    opacity 950ms var(--words-go),
+    visibility 0s 950ms;
+}
+
+/* The shade is as tall as the words it sits behind, and a little more. */
+.slot {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: calc(104 * var(--t)) var(--edge) 0;
+}
+
+.words[data-words="auth"] .slot {
+  padding-top: calc(100 * var(--t));
+}
+
+.stage[data-state="reading"] .slot {
+  margin-top: var(--left-at);
+}
+
+.wordsShade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: -1;
+  height: calc(100% + 152 * var(--t));
+  background: linear-gradient(
+    180deg,
+    rgb(9 14 18 / 0.93) 0%,
+    rgb(9 14 18 / 0.88) 58%,
+    rgb(9 14 18 / 0.45) 82%,
+    rgb(9 14 18 / 0) 100%
+  );
+}
+
+/* Behind a form the shade holds to the form's last line, however tall the form, then fades over the
+   lake: the board's own stops, measured from the foot of the column rather than the window. */
+.words[data-words="auth"] .wordsShade {
+  height: calc(100% + 249 * var(--t));
+  background:
+    linear-gradient(
+      180deg,
+      rgb(9 14 18 / 0.93) 0,
+      rgb(9 14 18 / 0.88) calc(325 * var(--t)),
+      rgb(9 14 18 / 0.45) calc(459 * var(--t)),
+      rgb(9 14 18 / 0) calc(560 * var(--t))
+    ),
+    linear-gradient(
+      180deg,
+      rgb(9 14 18 / 0.5) 0,
+      rgb(9 14 18 / 0.86) calc((100% - 249 * var(--t)) * 0.74),
+      rgb(9 14 18 / 0.8) calc(100% - 249 * var(--t)),
+      rgb(9 14 18 / 0.1) calc(100% - 118 * var(--t)),
+      rgb(9 14 18 / 0) 100%
+    );
+}
+
+/* On a tablet the words keep to the left, and the lake beside them needn't be dimmed for it. */
+@media (min-width: 40rem) and (max-aspect-ratio: 999 / 1000) {
+  .words[data-words="home"] .wordsShade {
+    mask: linear-gradient(90deg, #000 45%, rgb(0 0 0 / 0.35) 85%);
+  }
+}
+
+.live,
+.out {
+  max-width: calc(346 * var(--t));
+}
+
+.words[data-words="auth"] .live,
+.words[data-words="auth"] .out {
+  max-width: max(27rem, 346 * var(--t));
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.headline {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 200;
+  font-size: min(60 * var(--t), 15.4cqw);
+  line-height: 1.067;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  outline: none;
+}
+
+.lede {
+  max-width: 15.9em;
+  margin: calc(14 * var(--t)) 0 0;
+  color: var(--soft);
+  font-size: calc(17 * var(--t));
+  line-height: 1.53;
+}
+
+.brackets {
+  position: relative;
+  box-sizing: border-box;
+  width: calc(100% + 0.75rem);
+  margin: calc(24 * var(--t)) 0 0 -0.375rem;
+  padding: 0.375rem;
+}
+
+.brackets i {
+  position: absolute;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 0 solid var(--muted);
+}
+
+.brackets i:nth-of-type(1) {
+  top: 0;
+  left: 0;
+  border-width: 1px 0 0 1px;
+}
+
+.brackets i:nth-of-type(2) {
+  top: 0;
+  right: 0;
+  border-width: 1px 1px 0 0;
+}
+
+.brackets i:nth-of-type(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 1px 1px;
+}
+
+.brackets i:nth-of-type(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 1px 1px 0;
+}
+
+.join {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  min-height: calc(60 * var(--t));
+  padding: 0 calc(20 * var(--t));
+  background: var(--ink);
+  color: var(--deep);
+  font-weight: 500;
+  font-size: calc(19 * var(--t));
+  text-decoration: none;
+}
+
+.join svg {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.join:hover {
+  background: #fff;
+}
+
+.caution {
+  margin: calc(10 * var(--t)) 0 0;
+  color: var(--muted);
+  font-size: calc(14 * var(--t));
+  line-height: 1.5;
+}
+
+.caution span {
+  display: block;
+}
+
+/* ---- the reading pages ----------------------------------------------------------------------- */
+
+.title {
+  position: absolute;
+  /* The words' last line sits here, and a second line goes above it. */
+  top: calc(196 * var(--t));
+  right: var(--edge);
+  left: calc(var(--edge) - 2 * var(--g));
+  z-index: 4;
+  height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  visibility: hidden;
+  opacity: 0;
+  transform: translate3d(0, var(--rise), 0);
+  pointer-events: none;
+}
+
+.title h1 {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 200;
+  font-size: min(56 * var(--t), 14.4cqw);
+  line-height: 1.02;
+  letter-spacing: -0.054em;
+  text-wrap: balance;
+  outline: none;
+}
+
+.title h1[data-long] {
+  font-size: min(48 * var(--t), 12.4cqw);
+}
+
+.stage[data-state="reading"] .title {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+}
+
+/* Left part way down: what was on screen stays there while the page slides off. */
+.stage:not([data-state="reading"]) .title {
+  margin-top: var(--left-at);
+}
+
+.stage[data-moving] .title {
+  transition:
+    transform var(--move),
+    opacity 950ms var(--title-back),
+    visibility 0s 950ms;
+}
+
+.stage[data-moving][data-state="reading"] .title {
+  transition:
+    transform var(--move),
+    opacity 950ms var(--title-go);
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: clip;
+  visibility: hidden;
+  transform: translate3d(0, var(--rise), 0);
+}
+
+.stage[data-state="reading"] .page {
+  position: relative;
+  min-height: 100cqh;
+  visibility: visible;
+  transform: none;
+}
+
+.stage:not([data-state="reading"]) .page {
+  margin-top: var(--left-at);
+}
+
+.stage[data-moving] .page {
+  transition:
+    transform var(--move),
+    visibility 0s 950ms;
+}
+
+.stage[data-moving][data-state="reading"] .page {
+  transition: transform var(--move);
+}
+
+.pageShade {
+  position: absolute;
+  top: calc(70 * var(--t));
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(9 14 18 / 0) 0,
+    rgb(9 14 18 / 0.62) calc(90 * var(--t)),
+    rgb(9 14 18 / 0.96) calc(160 * var(--t)),
+    var(--night) calc(230 * var(--t))
+  );
+}
+
+.pageScroll {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100cqh;
+  padding: calc(224 * var(--t)) var(--edge) 0;
+}
+
+.pageFoot {
+  display: flex;
+  align-items: center;
+  min-height: calc(64 * var(--t));
+  margin: auto calc(-1 * var(--edge)) 0;
+  padding: 0 var(--edge);
+}
+
+.pageFoot .footLinks {
+  position: relative;
+}
+
+.pageFoot::before {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: calc(64 * var(--t));
+  border-top: 1px solid rgb(188 212 224 / 0.2);
+  content: "";
+  pointer-events: none;
+}
+
+.text {
+  max-width: 40rem;
+  padding-bottom: calc(44 * var(--t));
+}
+
+/* The reading pages' words: shared parts (the terms, the notice) are drawn with the app's classes,
+   and take the stage's look only in here. */
+.prose {
+  color: var(--soft);
+  font-size: calc(17 * var(--t));
+  line-height: 1.59;
+}
+
+.prose article,
+.prose section,
+.prose [data-slot="terms-text"] {
+  display: block;
+}
+
+.prose p,
+.prose li {
+  color: var(--soft);
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.prose p {
+  margin: 0 0 0.7em;
+}
+
+.prose ul {
+  display: block;
+  margin: 0 0 0.7em;
+  padding-left: 1.2em;
+  list-style: disc;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.prose li {
+  margin: 0 0 0.5em;
+}
+
+.prose li::marker {
+  color: var(--muted);
+}
+
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin: 1.24em 0 0.3em;
+  color: var(--ink);
+  font-weight: 500;
+  font-size: calc(21 * var(--t));
+  line-height: 1.4;
+  letter-spacing: -0.017em;
+  text-transform: none;
+  scroll-margin-top: 1.5rem;
+}
+
+.prose h3 {
+  font-size: 1.12em;
+}
+
+.prose h4 {
+  font-size: 1em;
+}
+
+.prose > :first-child,
+.prose article > :first-child,
+.prose [data-slot="terms-text"] > :first-child > h2 {
+  margin-top: 0;
+}
+
+.prose strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.prose em {
+  color: var(--ink);
+  font-style: normal;
+}
+
+.prose code {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.prose a {
+  color: var(--sky);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.prose a:hover {
+  color: var(--ink);
+}
+
+.prose .lead {
+  margin-bottom: 1.1em;
+  color: var(--ink);
+  font-size: calc(20 * var(--t));
+  line-height: 1.5;
+}
+
+.prose table {
+  width: 100%;
+  margin: 1em 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.prose th,
+.prose td {
+  padding: 0.45em 0;
+  border-bottom: 1px solid rgb(188 212 224 / 0.2);
+  color: var(--soft);
+  font-weight: 400;
+  text-align: left;
+}
+
+.prose th {
+  color: var(--muted);
+  font-size: 0.82em;
+}
+
+.prose th + th,
+.prose td + td {
+  width: 6.5rem;
+  text-align: right;
+}
+
+.prose .fine {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+/* Words that arrive on a stage already up fade in. */
+.stage[data-fresh] .hero,
+.stage[data-fresh] .prose {
+  animation: arrive 280ms;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- the offline screen, over everything ------------------------------------------------------ */
+
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: auto;
+}
+
+.cover:empty {
+  display: none;
+}
+
+/* ---- the wide layout ------------------------------------------------------------------------- */
+
+@media (min-width: 40rem) and (min-aspect-ratio: 1 / 1) {
+  .stage {
+    --k: max(100cqw / 1440, 100cqh / 900);
+    --g: min(100cqw / 1440, 100cqh / 900, 1.5px);
+    --edge: max(1.5rem, 72 * var(--g));
+    --head: max(3.5rem, 100 * var(--g));
+    --foot: max(3rem, 75 * var(--g));
+    /* The home words' shade ends, and the reading column's begins, this far across. */
+    --across: 73.62cqw;
+    --column: 47.92cqw;
+  }
+
+  @supports (transition-timing-function: linear(0, 1)) {
+    .stage {
+      --title-go: linear(
+        0,
+        0 50%,
+        0.181 55%,
+        0.482 60%,
+        0.728 65%,
+        0.88 70%,
+        0.957 75%,
+        0.988 80%,
+        0.998 85%,
+        1 90%,
+        1 95%,
+        1 100%
+      );
+      --title-back: linear(
+        0 0%,
+        0 5%,
+        0 10%,
+        0.002 15%,
+        0.012 20%,
+        0.043 25%,
+        0.12 30%,
+        0.272 35%,
+        0.518 40%,
+        0.819 45%,
+        1 50%,
+        1
+      );
+    }
+  }
+
+  .land,
+  .mark {
+    transform: translate3d(calc(100cqw - 1440 * var(--k)), calc((100cqh - 900 * var(--k)) / 2), 0);
+  }
+
+  .land {
+    width: calc(2200 * var(--k));
+    height: calc(900 * var(--k));
+  }
+
+  .stage[data-state="reading"] .land,
+  .stage[data-state="reading"] .mark {
+    transform: translate3d(calc(-760 * var(--k)), calc((100cqh - 900 * var(--k)) / 2), 0);
+  }
+
+  .shadeTop {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    display: block;
+    height: calc(1.7 * var(--head));
+    background: linear-gradient(180deg, rgb(9 14 18 / 0.72) 0%, rgb(9 14 18 / 0) 100%);
+  }
+
+  .shadeFoot {
+    height: calc(2.667 * var(--foot));
+    background: linear-gradient(
+      0deg,
+      rgb(9 14 18 / 0.86) 0%,
+      rgb(9 14 18 / 0.6) 40%,
+      rgb(9 14 18 / 0) 100%
+    );
+  }
+
+  .stage[data-state="reading"] .shadeFoot {
+    opacity: 1;
+  }
+
+  .hush {
+    height: 51.1cqh;
+    background: linear-gradient(
+      180deg,
+      rgb(9 14 18 / 0.74) 0%,
+      rgb(9 14 18 / 0.56) 52%,
+      rgb(9 14 18 / 0) 100%
+    );
+  }
+
+  .stage[data-state="auth"] .mark {
+    opacity: 1;
+  }
+
+  .lake {
+    /* Never so large that the name runs off the window's right edge. */
+    --m: min(clamp(0.8px, var(--k), 1.5px), (401 * var(--k) - 1rem) / 250);
+    top: calc(483.1 * var(--k));
+    left: calc(1038.8 * var(--k));
+  }
+
+  .lakeWide {
+    display: block;
+  }
+
+  .lakeTall {
+    display: none;
+  }
+
+  .scope {
+    top: calc(-48 * var(--m));
+    left: calc(-48 * var(--m));
+    width: calc(138 * var(--m));
+    height: calc(138 * var(--m));
+  }
+
+  .lakeName {
+    top: calc(74 * var(--m));
+    left: calc(88 * var(--m));
+    gap: calc(7 * var(--m));
+  }
+
+  .badge {
+    height: calc(29 * var(--m));
+    padding: 0 calc(10 * var(--m));
+    font-size: calc(16 * var(--m));
+  }
+
+  .town {
+    font-size: calc(13 * var(--m));
+  }
+
+  .logo img {
+    width: max(3.875rem, 82 * var(--g));
+  }
+
+  .wayIn {
+    height: max(2.5rem, 43 * var(--g));
+    padding: 0 max(1rem, 21 * var(--g));
+    font-size: max(0.9375rem, 15 * var(--g));
+  }
+
+  .footer {
+    align-items: center;
+    padding-bottom: 0;
+  }
+
+  .stage[data-state="reading"] .footer {
+    visibility: visible;
+    opacity: 1;
+  }
+
+  .stage[data-moving][data-state="reading"] .footer {
+    transition: none;
+  }
+
+  .footLinks {
+    font-size: max(0.875rem, 14 * var(--g));
+  }
+
+  .footLinks > div {
+    display: flex;
+    align-items: center;
+    gap: max(1.25rem, 32 * var(--g));
+  }
+
+  .copyright {
+    display: inline;
+    white-space: pre;
+  }
+
+  .stage[data-state="reading"] .words {
+    opacity: 1;
+    transform: translate3d(calc(-1 * var(--across)), 0, 0);
+  }
+
+  .slot,
+  .words[data-words="auth"] .slot {
+    position: static;
+    padding: max(var(--head) + 0.5rem, 246 * var(--g)) var(--edge) 0
+      calc(var(--edge) + 43 * var(--g));
+  }
+
+  .words[data-words="auth"] .slot {
+    padding-top: max(var(--head) + 0.5rem, 152 * var(--g));
+  }
+
+  .wordsShade,
+  .words[data-words="auth"] .wordsShade {
+    right: auto;
+    width: var(--across);
+    height: 100%;
+    background: linear-gradient(
+      90deg,
+      rgb(9 14 18 / 0.93) 0%,
+      rgb(9 14 18 / 0.9) 24%,
+      rgb(9 14 18 / 0.78) 44%,
+      rgb(9 14 18 / 0.5) 64%,
+      rgb(9 14 18 / 0.2) 83%,
+      rgb(9 14 18 / 0) 100%
+    );
+  }
+
+  .live,
+  .out {
+    max-width: none;
+  }
+
+  .words[data-words="auth"] .live,
+  .words[data-words="auth"] .out {
+    max-width: max(26.5rem, 424 * var(--g));
+  }
+
+  .headline {
+    margin-left: -0.071em;
+    font-size: max(2.75rem, 105.12 * var(--g));
+    line-height: 1.04;
+  }
+
+  .lede {
+    max-width: 23em;
+    margin-top: max(0.5rem, 20.7 * var(--g));
+    font-size: max(1.0625rem, 22 * var(--g));
+    line-height: 1.5;
+  }
+
+  .brackets {
+    width: max(20rem, 372 * var(--g));
+    margin-top: max(1rem, 40 * var(--g));
+  }
+
+  .join {
+    min-height: max(3.25rem, 68 * var(--g));
+    padding: 0 max(1.125rem, 26 * var(--g));
+    font-size: max(1.0625rem, 21 * var(--g));
+  }
+
+  .caution {
+    margin-top: max(0.5rem, 18 * var(--g));
+    font-size: max(0.875rem, 15 * var(--g));
+    line-height: 1.533;
+  }
+
+  .stage[data-state="reading"] .scroller {
+    overflow-y: hidden;
+  }
+
+  .stage[data-state="reading"] .flow {
+    height: 100%;
+  }
+
+  .title {
+    top: max(var(--head) + 0.5rem, 180 * var(--g));
+    right: calc(100cqw - var(--column) + 1rem);
+    left: calc(var(--edge) - 6 * var(--g));
+    display: block;
+    height: auto;
+    transform: translate3d(calc(90 * var(--g)), 0, 0);
+  }
+
+  .title h1,
+  .title h1[data-long] {
+    font-size: max(2.75rem, 92 * var(--g));
+    line-height: 1.02;
+    text-wrap: wrap;
+  }
+
+  .title h1 span {
+    display: block;
+  }
+
+  .stage[data-moving] .title {
+    transition:
+      transform 950ms var(--title-back),
+      opacity 950ms var(--title-back),
+      visibility 0s 950ms;
+  }
+
+  .stage[data-moving][data-state="reading"] .title {
+    transition:
+      transform 950ms var(--title-go),
+      opacity 950ms var(--title-go);
+  }
+
+  .page {
+    transform: translate3d(var(--across), 0, 0);
+  }
+
+  .stage[data-state="reading"] .page {
+    position: absolute;
+    min-height: 0;
+  }
+
+  .pageShade {
+    top: 0;
+    left: calc(100cqw - var(--across));
+    background: linear-gradient(
+      90deg,
+      rgb(9 14 18 / 0) 0%,
+      rgb(9 14 18 / 0.62) 14%,
+      rgb(9 14 18 / 0.87) 27%,
+      rgb(9 14 18 / 0.91) 100%
+    );
+  }
+
+  .pageScroll {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    padding: max(var(--head) + 0.5rem, 172 * var(--g)) var(--edge) 0 var(--column);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(168 186 195 / 0.35) transparent;
+    mask: linear-gradient(
+      transparent calc(0.8 * var(--head)),
+      #000 calc(1.5 * var(--head)),
+      #000 calc(100% - 1.6 * var(--foot)),
+      transparent calc(100% - 0.67 * var(--foot))
+    );
+  }
+
+  .pageFoot {
+    display: none;
+  }
+
+  .text {
+    max-width: max(40rem, 660 * var(--g));
+    padding-bottom: calc(1.75 * var(--foot));
+  }
+
+  .prose {
+    font-size: max(1.0625rem, 18 * var(--g));
+    line-height: 1.61;
+  }
+
+  .prose h2 {
+    font-size: max(1.3125rem, 24 * var(--g));
+    line-height: 1.333;
+  }
+
+  .prose h2,
+  .prose h3,
+  .prose h4 {
+    scroll-margin-top: calc(1.6 * var(--head));
+  }
+
+  .prose .lead {
+    font-size: max(1.25rem, 24 * var(--g));
+    line-height: 1.458;
+  }
+
+  .prose .lead span {
+    display: block;
+  }
+}
+
+/* The map credits: the app's own glass, in a portal outside the stage, so it brings its colors. */
+.credits {
+  width: 21.5rem;
+  max-width: calc(100vw - 2rem);
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #f5f7f8;
+  font-family: var(--family-sans);
+}
+
+.glass {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: rgb(33 44 53 / 0.58);
+  backdrop-filter: blur(13px) saturate(0.68);
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
+}
+
+.glass::after {
+  position: absolute;
+  inset: 0;
+  background: url("../../../assets/signed-out/grain.png");
+  opacity: 0.27;
+  content: "";
+}
+
+/* The rim, corner cut and all: the same shape, a pixel wide. */
+.rim {
+  position: absolute;
+  inset: 0;
+  background: rgb(191 215 226 / 0.34);
+  clip-path: polygon(
+    evenodd,
+    0 0,
+    calc(100% - 16px) 0,
+    100% 16px,
+    100% 100%,
+    0 100%,
+    0 0,
+    1px 1px,
+    1px calc(100% - 1px),
+    calc(100% - 1px) calc(100% - 1px),
+    calc(100% - 1px) 16.4px,
+    calc(100% - 16.4px) 1px,
+    1px 1px
+  );
+}
+
+.creditsBody {
+  position: relative;
+  padding: 0.8125rem 1.1875rem 1.0625rem;
+}
+
+.creditsTitle {
+  margin: 0;
+  color: #f5f7f8;
+  font-weight: 500;
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sources {
+  display: grid;
+  grid-template-columns: 5.125rem 1fr;
+  gap: 0.4375rem 0;
+  margin: 0.625rem 0 0;
+  padding-top: 0.6875rem;
+  border-top: 1px solid rgb(191 215 226 / 0.2);
+  line-height: 1.375rem;
+}
+
+.sources dt {
+  color: #b7c3cb;
+  font-weight: 500;
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.sources dd {
+  margin: 0;
+  color: #f5f7f8;
+  font-size: 0.9375rem;
+}
+
+.sources a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgb(191 215 226 / 0.5);
+  text-underline-offset: 3px;
+}
+
+.sources a:hover {
+  text-decoration-color: currentcolor;
+}
+
+.sources a:focus-visible {
+  outline: 2px solid #8fd3ee;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage[data-moving] .land,
+  .stage[data-moving] .mark,
+  .stage[data-moving] .shadeFoot,
+  .stage[data-moving] .hush,
+  .stage[data-moving] .words,
+  .stage[data-moving] .title,
+  .stage[data-moving] .page,
+  .stage[data-moving] .footer {
+    transition: none;
+  }
+
+  .stage[data-fresh] .hero,
+  .stage[data-fresh] .prose {
+    animation: none;
+  }
+}

@@ -30,17 +30,25 @@ export function PublicLink({
   href,
   onNavigate,
   className,
+  label,
+  current,
   children,
 }: {
   href: string;
   onNavigate?: Navigate;
   className?: string;
+  /** The link's name, where what it shows doesn't say it (the logo). */
+  label?: string;
+  /** This is the page being read. */
+  current?: boolean;
   children: ReactNode;
 }) {
   return (
     <a
       href={href}
       className={className}
+      aria-label={label}
+      aria-current={current ? 'page' : undefined}
       onClick={(event) => {
         if (!onNavigate || !isPlainLeftClick(event)) return;
         event.preventDefault();
@@ -179,25 +187,7 @@ export function PublicFrame({
   );
 }
 
-/** A public page's heading: the kicker over the display line, as the app's other pages set them. */
-export function PublicHeading({ kicker, title }: { kicker: string; title: string }) {
-  return (
-    <div className="mb-(--space-6) flex flex-col gap-heading">
-      <span className="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">
-        {kicker}
-      </span>
-      <h1 className="m-0 font-semibold text-disp text-fg uppercase leading-[1.1] tracking-disp">
-        {title}
-      </h1>
-    </div>
-  );
-}
-
 /** Running text on a public page: the body step, in the reading color. */
 export const PROSE = 'm-0 text-pretty text-body text-fg1 leading-body';
-
-/** A heading inside a public page. */
-export const PROSE_HEADING =
-  'm-0 mt-(--space-6) font-semibold text-fg text-kick uppercase leading-none tracking-kick';
 
 export { TEXT_LINK };

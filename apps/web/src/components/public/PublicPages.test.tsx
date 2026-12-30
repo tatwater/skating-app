@@ -1,5 +1,6 @@
 import type { MarkdownBlock } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SUPPORT_EMAIL } from '@/lib/links';
@@ -9,9 +10,24 @@ import { INK_PRIMARY } from '../skater/styles';
 import { MarkdownDocument } from './MarkdownDocument';
 import { PublicFrame, WAY_IN } from './PublicFrame';
 import { PublicHome } from './PublicHome';
-import { DeleteAccountView, PrivacyView, SupportView, TermsView } from './PublicPages';
+import { AboutBody, DeleteAccountBody, PrivacyBody, SupportBody, TermsBody } from './PublicPages';
 import { PRIVACY_BLOCKS } from './privacyNotice';
-import { DELETE_ACCOUNT, DEV_BANNER, FOOTER, HOME, SUPPORT } from './publicWords';
+import {
+  ABOUT,
+  DELETE_ACCOUNT,
+  DEV_BANNER,
+  FOOTER,
+  HOME,
+  PRIVACY_PAGE,
+  SUPPORT,
+  TERMS_PAGE,
+} from './publicWords';
+
+/** A page's words, on their own: the stage around them draws the title and the landmarks. */
+const words = (page: ReactNode) => {
+  const { container } = render(page);
+  return { text: container.textContent ?? '', ...within(container) };
+};
 
 describe('PublicFrame', () => {
   it('draws the way in as the skater app’s own primary, class for class', () => {
@@ -77,20 +93,27 @@ describe('PublicHome', () => {
     render(<PublicHome onNavigate={onNavigate} />);
     expect(screen.getByRole('heading', { level: 1, name: HOME.title })).toBeInTheDocument();
     expect(screen.getByText(HOME.lede)).toBeInTheDocument();
-    for (const line of HOME.caution) expect(screen.getByText(line)).toBeInTheDocument();
+    expect(screen.getByText(HOME.caution)).toBeInTheDocument();
     expect(screen.getByText(HOME.volunteer)).toBeInTheDocument();
-    const main = within(screen.getByRole('main'));
-    fireEvent.click(main.getByRole('link', { name: HOME.signUp }));
+    // One button; *Sign in* is the stage's header's.
+    const link = screen.getByRole('link');
+    expect(link).toHaveAccessibleName(HOME.signUp);
+    fireEvent.click(link);
     expect(onNavigate).toHaveBeenLastCalledWith('/sign-up');
-    fireEvent.click(main.getByRole('link', { name: HOME.signIn }));
-    expect(onNavigate).toHaveBeenLastCalledWith('/sign-in');
   });
 });
 
-describe('PrivacyView', () => {
-  it('is PRIVACY.md: its title, every section, and its own anchors landing', () => {
-    render(<PrivacyView blocks={PRIVACY_BLOCKS} signedIn={false} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Privacy notice' })).toBeInTheDocument();
+describe('PrivacyBody', () => {
+  it('is PRIVACY.md: every section, its own anchors landing, and the title the stage draws', () => {
+    render(<PrivacyBody blocks={PRIVACY_BLOCKS} />);
+    // The file's first line is the page's title, which the stage draws; here it isn't drawn twice.
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(PRIVACY_BLOCKS[0]).toMatchObject({
+      kind: 'heading',
+      level: 1,
+      inline: [{ kind: 'text', text: PRIVACY_PAGE.title }],
+    });
+    expect(PRIVACY_PAGE.titleLines.join(' ')).toBe(PRIVACY_PAGE.title);
     const sections = PRIVACY_BLOCKS.filter((b) => b.kind === 'heading' && b.level === 2);
     expect(sections.length).toBeGreaterThan(5);
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(sections.length);
@@ -102,9 +125,7 @@ describe('PrivacyView', () => {
   });
 
   it('makes every mention of the support address a link to write to it, the words unchanged', () => {
-    render(<PrivacyView blocks={PRIVACY_BLOCKS} signedIn={false} />);
-    const main = within(screen.getByRole('main'));
-    const text = screen.getByRole('main').textContent ?? '';
+    const { text, ...main } = words(<PrivacyBody blocks={PRIVACY_BLOCKS} />);
     const mentions = text.split(SUPPORT_EMAIL).length - 1;
     expect(mentions).toBeGreaterThan(1);
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
@@ -112,6 +133,14 @@ describe('PrivacyView', () => {
     for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
     // Bold stays bold: the link sits inside the document's own `<strong>`.
     expect(mails.some((a) => a.parentElement?.tagName === 'STRONG')).toBe(true);
+  });
+
+  it('drops nothing from a document that starts without a title', () => {
+    const blocks: MarkdownBlock[] = [
+      { kind: 'paragraph', inline: [{ kind: 'text', text: 'First words.' }] },
+    ];
+    render(<PrivacyBody blocks={blocks} />);
+    expect(screen.getByText('First words.')).toBeInTheDocument();
   });
 });
 
@@ -155,12 +184,12 @@ describe('MarkdownDocument', () => {
   });
 });
 
-describe('SupportView', () => {
+describe('SupportBody', () => {
   it('names one address, as a link to write to it, and points at deleting an account', () => {
     const onNavigate = vi.fn();
-    render(<SupportView signedIn={false} onNavigate={onNavigate} />);
-    expect(screen.getByRole('heading', { level: 1, name: SUPPORT.title })).toBeInTheDocument();
-    const main = within(screen.getByRole('main'));
+    const { text, ...main } = words(<SupportBody onNavigate={onNavigate} />);
+    // The same two sentences it always opened with, a line each.
+    expect(text.startsWith(SUPPORT.intro.join(' '))).toBe(true);
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
     expect(mails).toHaveLength(3);
     for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
@@ -171,18 +200,15 @@ describe('SupportView', () => {
     ).toHaveTextContent(SUPPORT.stuck);
     fireEvent.click(main.getByRole('link', { name: SUPPORT.data.link }));
     expect(onNavigate).toHaveBeenCalledWith('/delete-account');
-    const text = screen.getByRole('main').textContent ?? '';
     expect(text.match(/[^\s@]+@[^\s@]+\.[a-z]+/gi)?.every((a) => a === SUPPORT_EMAIL)).toBe(true);
   });
 });
 
-describe('DeleteAccountView', () => {
+describe('DeleteAccountBody', () => {
   it('says how, signed in or not, and what happens, with the notice’s section a click away', () => {
     const onNavigate = vi.fn();
-    render(<DeleteAccountView signedIn onNavigate={onNavigate} />);
-    expect(
-      screen.getByRole('heading', { level: 1, name: DELETE_ACCOUNT.title }),
-    ).toBeInTheDocument();
+    render(<DeleteAccountBody onNavigate={onNavigate} />);
+    expect(DELETE_ACCOUNT.titleLines.join(' ')).toBe(DELETE_ACCOUNT.title);
     expect(screen.getByText(DELETE_ACCOUNT.how)).toBeInTheDocument();
     const stuck = screen.getByText(/If you can’t get to Settings, or the app won’t let you/);
     expect(stuck).toHaveTextContent(DELETE_ACCOUNT.stuck);
@@ -190,11 +216,9 @@ describe('DeleteAccountView', () => {
       'href',
       `mailto:${SUPPORT_EMAIL}`,
     );
-    expect(
-      within(screen.getByRole('main'))
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual([...DELETE_ACCOUNT.what]);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      ...DELETE_ACCOUNT.what,
+    ]);
     fireEvent.click(screen.getByRole('link', { name: DELETE_ACCOUNT.more }));
     expect(onNavigate).toHaveBeenCalledWith('/privacy#retention-deletion-and-export');
     // The anchor it lands on is the notice's own heading.
@@ -204,21 +228,58 @@ describe('DeleteAccountView', () => {
   });
 });
 
-describe('TermsView', () => {
+describe('TermsBody', () => {
   it('is the terms the Terms step asks a new account to accept', () => {
-    render(<TermsView signedIn={false} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Terms of Use' })).toBeInTheDocument();
+    render(<TermsBody />);
+    expect(TERMS_PAGE.titleLines.join(' ')).toBe(TERMS_PAGE.title);
     expect(screen.getByText(/Gli is not a safety authority/i)).toBeInTheDocument();
   });
 
   it('makes the support address a link to write to it', () => {
-    render(<TermsView signedIn={false} />);
-    const main = within(screen.getByRole('main'));
-    const text = screen.getByRole('main').textContent ?? '';
+    const { text, ...main } = words(<TermsBody />);
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
     expect(mails.length).toBeGreaterThan(0);
     expect(mails).toHaveLength(text.split(SUPPORT_EMAIL).length - 1);
     for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+  });
+});
+
+describe('AboutBody', () => {
+  const COUNTS = [
+    { state: 'NH', stateName: 'New Hampshire', known: 2614, active: 412 },
+    { state: 'VT', stateName: 'Vermont', known: 1873, active: undefined },
+  ];
+
+  it('says what Gli is and whose call the ice is, with the license and an address to write to', () => {
+    const onNavigate = vi.fn();
+    render(<AboutBody counts={undefined} onNavigate={onNavigate} />);
+    expect(ABOUT.titleLines.join(' ')).toBe(FOOTER.about);
+    expect(screen.getByText(ABOUT.what)).toBeInTheDocument();
+    expect(screen.getByText(ABOUT.reports)).toBeInTheDocument();
+    expect(screen.getByText(ABOUT.license)).toBeInTheDocument();
+    const license = screen.getByRole('link', { name: new RegExp(ABOUT.licenseLink) });
+    expect(license).toHaveAttribute('target', '_blank');
+    expect(license).toHaveTextContent('(opens in a new tab)');
+    // Our own pages are a move across the stage, not a new tab.
+    fireEvent.click(screen.getByRole('link', { name: ABOUT.privacyLink }));
+    expect(onNavigate).toHaveBeenLastCalledWith('/privacy');
+    fireEvent.click(screen.getByRole('link', { name: ABOUT.termsLink }));
+    expect(onNavigate).toHaveBeenLastCalledWith('/terms');
+    expect(screen.getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${SUPPORT_EMAIL}`,
+    );
+    // The map's own words wait for its numbers, and the way to Settings is not a visitor's.
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('Contact support')).toBeNull();
+  });
+
+  it('counts each state’s lakes once they load, and shows a dash for a number it doesn’t have', () => {
+    const { rerender } = render(<AboutBody counts={COUNTS} />);
+    const rows = screen.getAllByRole('row').map((row) => row.textContent);
+    expect(rows).toEqual(['StateKnownActive', 'New Hampshire2,614412', 'Vermont1,873—']);
+    rerender(<AboutBody counts={[]} />);
+    expect(screen.queryByRole('table')).toBeNull();
   });
 });
 

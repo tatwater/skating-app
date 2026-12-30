@@ -12,6 +12,7 @@ import { AuthGate } from '../components/AuthGate';
 import { BackClosesOverlays } from '../components/BackClosesOverlays';
 import { DevBanner } from '../components/DevBanner';
 import { PAGE_HEAD } from '../components/public/publicWords';
+import { landPreloads } from '../components/public/stage/stageLand';
 import { RouteAnalytics } from '../components/RouteAnalytics';
 import { RoutePrefetch } from '../components/RoutePrefetch';
 import { CrashScreen } from '../components/skater/CrashScreen';
@@ -20,6 +21,7 @@ import { isProductionTier } from '../lib/deploymentTier';
 import { isConfigured } from '../lib/env';
 import '../lib/fontawesome';
 import { FONT_PRELOADS } from '../lib/fontPreloads';
+import { readLikelySignedIn } from '../lib/likelySignedIn';
 import { pageMeta, type SiteFacts, siteIcons, siteMeta } from '../lib/pageHead';
 import { loadSiteFacts } from '../lib/siteFacts';
 // Starts the skater app's code downloading at once when this browser is probably signed in.
@@ -43,7 +45,7 @@ const UNKNOWN_SITE: SiteFacts = { tier: 'unknown', origin: '' };
 export const Route = createRootRoute({
   loader: () => loadSiteFacts(),
   staleTime: Number.POSITIVE_INFINITY,
-  head: ({ loaderData }) => {
+  head: ({ loaderData, matches }) => {
     const facts = loaderData ?? UNKNOWN_SITE;
     return {
       meta: [
@@ -52,7 +54,13 @@ export const Route = createRootRoute({
         ...pageMeta(PAGE_HEAD.home, facts),
         ...siteMeta(facts),
       ],
-      links: [...siteIcons(facts.tier), ...FONT_PRELOADS, { rel: 'stylesheet', href: appCss }],
+      links: [
+        ...siteIcons(facts.tier),
+        ...FONT_PRELOADS,
+        // The signed-out stage's picture, on its pages only.
+        ...landPreloads(matches.at(-1)?.pathname ?? '', readLikelySignedIn()),
+        { rel: 'stylesheet', href: appCss },
+      ],
     };
   },
   shellComponent: RootDocument,

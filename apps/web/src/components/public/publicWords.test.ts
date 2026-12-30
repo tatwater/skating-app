@@ -2,9 +2,16 @@ import { D3_BANNED, D3_MUST_CATCH, d3Banned } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import { SUPPORT_EMAIL } from '@/lib/links';
+import { SHARE_IMAGE_ALT } from '@/lib/pageHead';
 
 import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from '../skater/panels/deleteWords';
 import * as WORDS from './publicWords';
+
+/** The two lines drawn into the share card. */
+const SHARE_CARD = [
+  'Find wild ice.',
+  'Maps, imagery, weather, and reports for tour skating',
+] as const;
 
 /** Every sentence the public pages, the dev banner and the delete confirmations say. */
 function sentences(): string[] {
@@ -15,8 +22,9 @@ function sentences(): string[] {
     else if (value && typeof value === 'object') for (const v of Object.values(value)) walk(v);
   };
   walk(WORDS);
-  // The share card's two lines are drawn into `public/og-image.png`; they're these two.
-  out.push(WORDS.HOME.title, 'Check the ice yourself, every time.');
+  // Said by what isn't in this module: the share card's picture (`public/og-image.jpg`), its two
+  // lines and its description.
+  out.push(...SHARE_CARD, SHARE_IMAGE_ALT);
   return [...new Set(out)];
 }
 
@@ -33,15 +41,21 @@ const REVIEWED: ReadonlyArray<{ words: RegExp; why: string; sentences: readonly 
     sentences: [
       WORDS.SITE_DESCRIPTION,
       WORDS.HOME.title,
-      'Check the ice yourself, every time.',
-      WORDS.HOME.caution[0],
-      WORDS.HOME.caution[1],
+      WORDS.HOME.caution,
+      WORDS.ABOUT.what,
+      WORDS.ABOUT.reports,
+      SHARE_IMAGE_ALT,
     ],
   },
   {
     words: /\bsafe(ly|ty)?\b/i,
     why: 'denied: nothing here can say it',
-    sentences: [WORDS.HOME.caution[1]],
+    sentences: [WORDS.ABOUT.reports],
+  },
+  {
+    words: /\bguarantee/i,
+    why: 'denied: a report is never one',
+    sentences: [WORDS.ABOUT.reports],
   },
   {
     words: /\bclear(ed|s)?\b/i,
@@ -78,8 +92,13 @@ describe('the public words and D3', () => {
   });
 
   it('remind people to check the ice themselves wherever they say what Gli is', () => {
-    expect(WORDS.HOME.caution.join(' ')).toMatch(/check the ice yourself/i);
+    expect(WORDS.HOME.caution).toMatch(/check the ice yourself/i);
     expect(WORDS.SITE_DESCRIPTION).toMatch(/check the ice yourself/i);
+  });
+
+  it('describe the share card by its own two lines', () => {
+    for (const line of SHARE_CARD) expect(SHARE_IMAGE_ALT).toContain(line);
+    expect(SHARE_CARD[0]).toBe(WORDS.HOME.title);
   });
 
   it('still mean something: the list catches every phrase it has to', () => {

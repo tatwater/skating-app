@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   facts: undefined as { tier: 'production' | 'dev' | 'unknown'; origin: string } | undefined,
+  likelySignedIn: false,
   loadSiteFacts: vi.fn(async () => ({ tier: 'production', origin: 'https://skate.report' })),
 }));
 
@@ -22,6 +23,7 @@ vi.mock('@tanstack/react-router', async (actual) => ({
 }));
 vi.mock('../lib/siteFacts', () => ({ loadSiteFacts: m.loadSiteFacts }));
 vi.mock('../lib/skaterChunks', () => ({}));
+vi.mock('../lib/likelySignedIn', () => ({ readLikelySignedIn: () => m.likelySignedIn }));
 vi.mock('../components/AppProviders', () => ({
   AppProviders: ({ children }: { children: ReactNode }) => children,
 }));
@@ -42,7 +44,10 @@ import { Route } from './__root';
 type RootOptions = {
   shellComponent: ComponentType<{ children: ReactNode }>;
   loader: () => Promise<unknown>;
-  head: (ctx: { loaderData: typeof m.facts }) => { meta: Array<Record<string, string>> };
+  head: (ctx: { loaderData: typeof m.facts; matches: Array<{ pathname: string }> }) => {
+    meta: Array<Record<string, string>>;
+    links: Array<Record<string, string>>;
+  };
 };
 const options = (Route as unknown as { options: RootOptions }).options;
 
@@ -57,7 +62,7 @@ function page(facts: typeof m.facts): string {
 }
 
 const robots = (facts: typeof m.facts) =>
-  options.head({ loaderData: facts }).meta.find((tag) => tag.name === 'robots');
+  options.head({ loaderData: facts, matches: [] }).meta.find((tag) => tag.name === 'robots');
 
 describe('the toast dock', () => {
   it('is mounted before the gate, whose first effect can have a toast to queue', () => {
@@ -91,5 +96,32 @@ describe('the root’s dev marking', () => {
   it('asks the server for its facts once, in the loader', async () => {
     await options.loader();
     expect(m.loadSiteFacts).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the signed-out picture', () => {
+  const pictures = (pathname: string, likelySignedIn = false) => {
+    m.likelySignedIn = likelySignedIn;
+    const { links } = options.head({
+      loaderData: undefined,
+      matches: [{ pathname: '/' }, { pathname }],
+    });
+    return links.filter((link) => link.rel === 'preload' && link.as === 'image');
+  };
+
+  it('is asked for in the head on a visitor’s pages, by the page’s own address', () => {
+    expect(pictures('/')).toHaveLength(2);
+    expect(pictures('/support')).toHaveLength(2);
+    expect(pictures('/water/abc')).toEqual([]);
+  });
+
+  it('is never asked for on a likely signed-in skater’s pages', () => {
+    for (const path of ['/', '/water/abc', '/about', '/admin'])
+      expect(pictures(path, true), path).toEqual([]);
+  });
+
+  it('asks for nothing before there’s a page', () => {
+    const { links } = options.head({ loaderData: undefined, matches: [] });
+    expect(links.filter((link) => link.as === 'image')).toEqual([]);
   });
 });
