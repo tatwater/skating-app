@@ -109,7 +109,10 @@ describe('with no look provided, today’s markup', () => {
     verifyCode: async () => ({ ok: false, failure: 'wrong_code' }),
     reset: async () => undefined,
   });
-  const drawn = (el: HTMLElement) => el.innerHTML.replaceAll('><', '>\n<');
+  // `data-touched` is left out: the field has it if it lost focus while the code was being checked,
+  // which is a matter of timing, and nothing is drawn by it.
+  const drawn = (el: HTMLElement) =>
+    el.innerHTML.replaceAll(' data-touched=""', '').replaceAll('><', '>\n<');
 
   it('the sign-in card, with every way in', () => {
     const { container } = render(
