@@ -414,3 +414,19 @@ it('nothing is drawn before there’s a map, and a drawing off the screen has no
   );
   expect(screen.queryByRole('button', { name: 'Move the whole line' })).toBeNull();
 });
+
+it('a drawing with too many points to tell apart has the one handle, for the whole of it', () => {
+  const round = Array.from({ length: 80 }, (_, i): [number, number] => [
+    300 + 200 * Math.cos((i / 80) * 2 * Math.PI),
+    300 + 200 * Math.sin((i / 80) * 2 * Math.PI),
+  ]);
+  const area = done(drawingArea([100, 100], [200, 100], [200, 200]));
+  const dense = {
+    ...area,
+    shape: { ...area.shape, vertices: round.map(([x, y]) => at(x, y)) },
+  } as HazardDraft;
+  render(<Host initial={dense} />);
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Move the whole area',
+  ]);
+});

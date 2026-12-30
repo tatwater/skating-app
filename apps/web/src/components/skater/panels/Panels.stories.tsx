@@ -23,6 +23,7 @@ import {
 } from './panelFixtures';
 import { RatingsRowView } from './RatingsRow';
 import { ReportPanelView } from './ReportPanelView';
+import { ReshapeHazardView } from './ReshapeHazard';
 import { StoryRouter } from './storyRouter';
 import { TakeBackHazardView } from './TakeBackHazard';
 import { WeatherSinceView } from './WeatherSince';
@@ -140,6 +141,7 @@ export const HazardYours: Story = {
                 'Seen Thursday, posted today by Sarah Berman · nobody else has confirmed it yet',
             }}
             onVerdict={() => {}}
+            reshape={<ReshapeHazardView why={null} onOpen={() => {}} />}
             takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
           />
         </Frame>
@@ -155,8 +157,28 @@ export const HazardYours: Story = {
       await expect(
         within(card).getByRole('button', { name: 'Take this hazard back' }),
       ).toBeVisible();
+      await expect(within(card).getByRole('button', { name: 'Move or redraw it' })).toBeVisible();
     }
   },
+};
+
+/** The same once somebody else has answered on it: where it is stays put, and why is said. */
+export const HazardYoursAnswered: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="80rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={thumbs(0)}>
+          <HazardPanelView
+            data={HAZARD_LEAD}
+            onVerdict={() => {}}
+            reshape={<ReshapeHazardView why="answered" onOpen={() => {}} />}
+            takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
+          />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
 };
 
 /** 2.3: thin ice off Black Point, "Fully healed" pressed — the second confirmation, in ice, not red. */

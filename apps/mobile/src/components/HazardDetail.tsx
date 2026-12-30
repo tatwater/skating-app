@@ -7,9 +7,10 @@ import {
   classifyFlushError,
   consensusSummary,
   createQueuedConfirmation,
+  crossingOffMapBadge,
+  crossingOffMapNote,
   disputedNote,
   evidenceClause,
-  expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
   flushErrorMessage,
   formatSeason,
@@ -242,7 +243,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         {hazard.healingState === 'disputed' ? <Badge>Disputed</Badge> : null}
         {hazard.healingState === 'healing_unsafe' ? <Badge>Reported healing</Badge> : null}
         {passage ? <Badge>Crossing point</Badge> : null}
-        {hazard.expired ? <Badge>Aged off the map</Badge> : null}
+        {hazard.expired ? <Badge>{crossingOffMapBadge(hazard)}</Badge> : null}
         {archived ? <Badge>Retired</Badge> : null}
       </XStack>
 
@@ -295,7 +296,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
           stronger statement: this pin is not merely faded, it has left the map. */}
       {hazard.expired ? (
         <Paragraph color="foregroundMuted" fontSize={13}>
-          {expiredCrossingNote()}
+          {crossingOffMapNote(hazard)}
         </Paragraph>
       ) : null}
 

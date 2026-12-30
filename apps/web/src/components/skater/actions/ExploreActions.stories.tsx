@@ -28,6 +28,8 @@ import {
 import { ImageryView } from './ImageryPane';
 import { buildImageryAxis, type ImageryUrlBand, selectedStopFor } from './imageryTicks';
 import { RequestLakeView } from './RequestLakeView';
+import { ReshapeFlowView } from './ReshapeFlowView';
+import { type CrossingsAfter, NOTHING_CHANGED } from './reshapeModel';
 import { useDrawing } from './useDrawing';
 import { WhenSeen } from './WhenSeen';
 
@@ -409,6 +411,99 @@ export const HazardDidYouGetAcross: Story = {
     await userEvent.click(q.getByRole('button', { name: 'Mark where someone crossed' }));
     await expect(onMark).toHaveBeenCalledOnce();
   },
+};
+
+/** A hazard that's up already, opened to be moved or redrawn. */
+function ReshapeStory({
+  initial,
+  container,
+  changed = true,
+  redrawOnly = false,
+  crossings = { along: 0, off: 0 },
+}: {
+  initial: HazardDraft;
+  container: HTMLElement | null;
+  changed?: boolean;
+  redrawOnly?: boolean;
+  crossings?: CrossingsAfter;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const drawing = useDrawing({ draft, apply: (f) => setDraft(f(draft)), polygon: POLY });
+  return (
+    <SidebarFrame label="Mascoma Lake">
+      <div className="p-(--space-4)">
+        <ReshapeFlowView
+          draft={draft}
+          redrawOnly={redrawOnly}
+          crossings={crossings}
+          blocker={
+            redrawOnly
+              ? 'Draw it on the map first'
+              : changed || drawing.undoable
+                ? null
+                : NOTHING_CHANGED
+          }
+          saving={false}
+          container={container}
+          undoable={drawing.undoable}
+          redoable={drawing.redoable}
+          onChooseDrawKind={(k) => drawing.draw((d) => chooseDrawKind(d, k))}
+          onStopPlacing={() => drawing.draw(stopPlacing)}
+          onUndo={drawing.undo}
+          onRedo={drawing.redo}
+          onFlipShore={() => drawing.draw((d) => flipShore(d, POLY))}
+          onResize={(dir) => drawing.draw((d) => resize(d, dir, POLY))}
+          onSave={fn()}
+          onCancel={fn()}
+        />
+      </div>
+    </SidebarFrame>
+  );
+}
+
+/** Its author moving or redrawing one that's up: where it is and how big, and nothing else asked. */
+export const HazardMoveOrRedraw: Story = {
+  render: () =>
+    pair((_mode, c) => (
+      <ReshapeStory
+        initial={stopPlacing(DRAFTS.line as HazardDraft)}
+        container={c}
+        changed={false}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    const q = within(darkQuad(canvasElement));
+    await expect(q.getByText('Pressure ridge')).toBeVisible();
+    const save = q.getByRole('button', { name: 'Save' });
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    q.getByRole('button', { name: 'Wider' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(q.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled');
+  },
+};
+
+/** The crossings its author marked on it, said before it's saved: one goes along, one is left too far. */
+export const HazardMoveWithCrossings: Story = {
+  render: () =>
+    pair((_mode, c) => (
+      <ReshapeStory
+        initial={stopPlacing(DRAFTS.line as HazardDraft)}
+        container={c}
+        crossings={{ along: 1, off: 1 }}
+      />
+    )),
+};
+
+/** One made of more than one piece, which is drawn again. */
+export const HazardRedrawOnly: Story = {
+  render: () =>
+    pair((_mode, c) => (
+      <ReshapeStory
+        initial={{ ...chooseDrawKind(chooseType(fresh, 'open_water'), 'area'), placing: false }}
+        container={c}
+        redrawOnly
+      />
+    )),
 };
 
 // ── Bounty (3.9–3.11) ─────────────────────────────────────────────────────────────────────────

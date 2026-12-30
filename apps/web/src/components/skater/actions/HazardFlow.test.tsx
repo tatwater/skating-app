@@ -232,6 +232,45 @@ describe('a crossing', () => {
     expect(spot().coord).toEqual({ lat: expect.closeTo(43.63, 6), lng: expect.closeTo(-72.15, 6) });
   });
 
+  it('goes up naming the ridge it’s on, and none when it’s on none (D546)', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    for (const [lat, reach, tie] of [
+      [43.6302, 30, { crossesHazardId: 'h_ridge' }],
+      [43.635, 10, {}],
+    ] as const) {
+      const { state, unmount } = mountFramed();
+      fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+      act(() => state()?.onCapture({ lat, lng: -72.15 }, reach));
+      fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      const sent = create.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect('crossesHazardId' in sent ? { crossesHazardId: sent.crossesHazardId } : {}).toEqual(
+        tie,
+      );
+      create.mockClear();
+      unmount();
+    }
+  });
+
+  it('marked on a ridge that has just gone up keeps to that one, wherever it’s put', async () => {
+    fakes.queries.set('hazards:listForBody', []);
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => {
+      const { draft, setDraft } = useHazardDraftStore.getState();
+      if (draft !== null) setDraft({ ...draft, crossesHazardId: 'h_just' });
+    });
+    act(() => state()?.onCapture({ lat: 43.63, lng: -72.15 }, 10));
+    fireEvent.click(screen.getByRole('button', { name: /^Post / }));
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    // How near it has to be is the server's to say.
+    expect(create.mock.calls[0]?.[0]).toMatchObject({ crossesHazardId: 'h_just' });
+  });
+
   it('is the only thing a ridge draws to it', async () => {
     fakes.queries.set('hazards:listForBody', [RIDGE]);
     const { state } = mountFramed();

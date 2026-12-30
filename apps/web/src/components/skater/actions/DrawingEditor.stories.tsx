@@ -6,13 +6,24 @@ import { Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
 
+import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { MapModeBar, MapPane } from '@/components/kit/map-controls';
 import { MAP_CONTAINER_CLASS } from '@/lib/mapCanvas';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
-import { fingerPath, must, phoneScreen, pinch, realFinger, realKeyboard } from '../../kit/storyKit';
+import {
+  fingerPath,
+  must,
+  phoneScreen,
+  pinch,
+  realFinger,
+  realKeyboard,
+  settled,
+} from '../../kit/storyKit';
 import { leaveControls, MapOverlay, onOpenMap } from '../map/MapOverlay';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
+import { InsetCard, PanelColumn } from '../panels/InsetCard';
+import { StoryRouter } from '../panels/storyRouter';
 import { InstrumentDock } from '../sheet/InstrumentDock';
 import { InstrumentOverlay } from '../sheet/InstrumentOverlay';
 import { DrawingEditor } from './DrawingEditor';
@@ -364,5 +375,58 @@ export const TapsAndPinches: Story = {
       await waitFor(() => expect(map.getZoom()).toBeGreaterThan(VIEW.zoom + 0.1));
     }
     await expect(drawnPoints(draft)).toEqual(RIDGE);
+  },
+};
+
+/**
+ * A hazard that's up, drawn again from its card on a phone: the card is a sheet a finger drags, and what
+ * opens from it is a map a finger drags too. Only the one on top is dragged.
+ */
+export const OverAPhonesCard: Story = {
+  tags: ['!dev'],
+  render: () => (
+    <StoryRouter>
+      <div className="relative h-dvh">
+        <PanelColumn behind={null}>
+          <InsetCard backTo="Mascoma Lake" onClose={() => {}} returnKey="story" label="Hazard">
+            <p>Pressure ridge</p>
+            <Dialog open>
+              <DialogContent size="viewer" className="inset-0">
+                <DialogTitle className="sr-only">Move or redraw it</DialogTitle>
+                <Drawing initial={drawnRidge} />
+              </DialogContent>
+            </Dialog>
+          </InsetCard>
+        </PanelColumn>
+      </div>
+    </StoryRouter>
+  ),
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const page = canvasElement.ownerDocument.body;
+    const { map, xy, at } = await ready(page);
+    const card = must(page.querySelector<HTMLElement>('[data-slot="phone-lake-drawer"]'));
+    // It comes up as the page does.
+    await settled(card);
+    const rest = card.getBoundingClientRect().top;
+    const still = map.getCenter();
+    /** The furthest the card has been from where it rests, while a finger was down. */
+    let strayed = 0;
+    let watching = true;
+    const watch = () => {
+      strayed = Math.max(strayed, Math.abs(card.getBoundingClientRect().top - rest));
+      if (watching) requestAnimationFrame(watch);
+    };
+    watch();
+    const from = at('Point 2 of 3');
+    const to = { x: from.x, y: from.y + 160 };
+    await realFinger()(fingerPath(from, to));
+    await waitFor(() => near(xy(must(drawnPoints(draft)[1])), to));
+    await expect(map.getCenter()).toEqual(still);
+    await realFinger()(fingerPath({ x: 60, y: 200 }, { x: 60, y: 420 }));
+    await waitFor(() => expect(map.getCenter().lat).toBeGreaterThan(still.lat + 0.0005));
+    await wait(400);
+    watching = false;
+    await expect(strayed).toBeLessThan(1);
   },
 };

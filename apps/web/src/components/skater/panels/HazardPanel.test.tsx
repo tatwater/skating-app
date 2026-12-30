@@ -606,6 +606,75 @@ describe('taking back your own hazard', () => {
   });
 });
 
+describe('a hazard its author can change (D543)', () => {
+  const mine = (over: Record<string, unknown> = {}) => {
+    seed(over);
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });
+    fakes.queries.set('hazardReshape:offer', { open: false, why: 'answered' });
+  };
+  const LINE = 'Someone else has answered on this one, so its shape stays put.';
+
+  it('says on its page how that stands, to its author and nobody else', async () => {
+    mine();
+    const { unmount } = renderPanel();
+    expect(await screen.findByText(LINE)).toBeInTheDocument();
+    unmount();
+    fakes.calls = [];
+    fakes.queries.set('profiles:current', { _id: 'u9', status: 'active', displayName: 'Kate' });
+    renderPanel();
+    await screen.findByRole('button', { name: /Nothing here — never was/ });
+    expect(screen.queryByText(LINE)).toBeNull();
+    expect(fakes.calls.map((c) => c.name)).not.toContain('hazardReshape:offer');
+  });
+
+  it('isn’t offered to an account on its way out', async () => {
+    mine();
+    fakes.queries.set('profiles:current', {
+      _id: 'u1',
+      status: 'active',
+      deletionRequestedAt: now,
+      displayName: 'Sarah',
+    });
+    renderPanel();
+    await screen.findByRole('dialog');
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it('a ridge with crossings marked on it says they go with it, asked only with the question', async () => {
+    mine({ type: 'pressure_ridge' });
+    fakes.queries.set('hazardWithdrawal:crossingsOn', 1);
+    const { unmount } = renderPanel();
+    const press = async () =>
+      userEvent.click(await screen.findByRole('button', { name: 'Take this hazard back' }));
+    await screen.findByRole('button', { name: 'Take this hazard back' });
+    expect(fakes.calls.map((c) => c.name)).not.toContain('hazardWithdrawal:crossingsOn');
+    await press();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Use this if you marked it by mistake. The crossing marked on it comes off the map with it.',
+    );
+    unmount();
+    fakes.queries.set('hazardWithdrawal:crossingsOn', 3);
+    renderPanel();
+    await press();
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'The crossings marked on it come off the map with it.',
+    );
+  });
+});
+
+describe('a crossing whose ridge is off the map (D546)', () => {
+  it('says so, says it’s no word on the ice, and takes no answers', async () => {
+    seed({ type: 'ridge_crossing', expired: true, ridgeGone: true });
+    renderPanel();
+    expect(await screen.findByText('Off the map')).toBeInTheDocument();
+    expect(screen.queryByText('Aged off the map')).toBeNull();
+    expect(
+      screen.getByText(/That doesn’t mean there’s nothing there now, or that anyone can still/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Been through here?' })).toBeNull();
+  });
+});
+
 describe('HazardPanelView', () => {
   const inCard = (node: React.ReactNode) => (
     <PanelColumn>

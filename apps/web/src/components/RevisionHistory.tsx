@@ -6,6 +6,16 @@ import { useRole } from '../lib/useRole';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 
+/** What keeps a history: a hazard's is where it was drawn (D545). */
+type RevisedType = 'post' | 'report' | 'hazard';
+
+/** The part of each that an edit can leave as it was. */
+const PART: Record<RevisedType, string> = {
+  post: "post's words",
+  report: "report's content",
+  hazard: "hazard's drawing",
+};
+
 /**
  * What an author changed (D205, A10-5) — the moderator's comparison, owed since A10-3.
  *
@@ -25,7 +35,7 @@ export function RevisionHistory({
   targetId,
   timeZone,
 }: {
-  targetType: 'post' | 'report';
+  targetType: RevisedType;
   targetId: string;
   /** The body's zone, so an end time in the history reads as the skater wrote it. */
   timeZone?: string;
@@ -47,7 +57,7 @@ export function RevisionHistory({
         <DialogContent className="max-h-[80vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
-              What the author changed{targetType === 'post' ? ' on this post' : ''}
+              What the author changed{targetType === 'report' ? '' : ` on this ${targetType}`}
             </DialogTitle>
           </DialogHeader>
           {open ? (
@@ -68,7 +78,7 @@ function HistoryBody({
   targetId,
   timeZone,
 }: {
-  targetType: 'post' | 'report';
+  targetType: RevisedType;
   targetId: string;
   timeZone?: string;
 }) {
@@ -96,7 +106,7 @@ function HistoryBody({
   );
 }
 
-function Step({ step, targetType }: { step: RevisionStep; targetType: 'post' | 'report' }) {
+function Step({ step, targetType }: { step: RevisionStep; targetType: RevisedType }) {
   return (
     <section className="rounded-lg border border-border p-3">
       <p className="font-mono text-foreground-muted text-xs uppercase tracking-widest">
@@ -106,7 +116,7 @@ function Step({ step, targetType }: { step: RevisionStep; targetType: 'post' | '
         // A revision with no visible change is a save that touched nothing the block carries —
         // worth showing as itself rather than as an empty row a moderator has to interpret.
         <p className="pt-2 text-foreground-muted text-sm">
-          Nothing in the {targetType === 'post' ? "post's words" : "report's content"} changed.
+          Nothing in the {PART[targetType]} changed.
         </p>
       ) : (
         <dl className="flex flex-col gap-2 pt-2">

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { EMPTY_HAZARD_DRAFT, type HazardDraft } from '@/stores/hazardDraftStore';
 
 import { SHEET_PHONE_QUERY } from '../sheet/sheetLayout';
-import { HazardFlowView, type HazardFlowViewProps, POST_SETTLE_MS } from './HazardFlowView';
+import { HazardFlowView, type HazardFlowViewProps } from './HazardFlowView';
+import { POST_SETTLE_MS } from './useMeantPress';
 
 vi.mock('../../photoPipeline', () => ({
   processPhoto: vi.fn(async (file: File) => ({ full: file, thumb: file })),

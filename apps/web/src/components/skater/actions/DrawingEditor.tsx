@@ -20,7 +20,7 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from '../sheet/instrumentPick';
 import { canClose, type Handle, SPOT_RADIUS_RANGE_M, sidesOf } from './drawingEdit';
-import { drawnPoints, drawnSize, isClosedArea, sizeCopy } from './hazardFlowModel';
+import { drawnPoints, drawnSize, isClosedArea, isDense, sizeCopy } from './hazardFlowModel';
 
 /**
  * The handles over a hazard being drawn: every point of it, the middle of each side, the whole of it,
@@ -419,7 +419,7 @@ function Handles({
           )}
         />
       ) : null}
-      {points.map((point, i) => (
+      {(isDense(draft) ? [] : points).map((point, i) => (
         <MapHandle
           // biome-ignore lint/suspicious/noArrayIndexKey: a drawing's points have no ids; their order is the drawing's.
           key={`point:${i}`}

@@ -99,6 +99,31 @@ describe('Known hazards', () => {
   });
 });
 
+it('an old ridge is in sight for as long as a crossing on it is (D546)', () => {
+  const crossing = { ...hazard('c', 'fresh'), type: 'ridge_crossing' as const };
+  const list = (crossesHazardId?: string) => (
+    <HazardListView
+      hazards={[
+        { ...crossing, ...(crossesHazardId !== undefined ? { crossesHazardId } : {}) },
+        hazard('ridge', 'stale'),
+        hazard('other', 'stale'),
+      ]}
+      features={[]}
+      now={now}
+      hrefFor={(id) => `/hazard/${id}`}
+      onOpen={() => {}}
+    />
+  );
+  const shown = () => screen.getAllByRole('link').map((row) => row.getAttribute('href'));
+  const { rerender } = render(list('ridge'));
+  expect(shown()).toEqual(['/hazard/c', '/hazard/ridge']);
+  // As sure as it was, and no surer.
+  expect(screen.getByText('Old report — unverified')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show 1 older marker' })).toBeInTheDocument();
+  rerender(list());
+  expect(shown()).toEqual(['/hazard/c']);
+});
+
 describe('the rows', () => {
   it('draws each report as the shared card, the bay and not the lake, no rule under the last', () => {
     const onOpen = vi.fn();

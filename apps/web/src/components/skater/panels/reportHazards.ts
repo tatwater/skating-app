@@ -1,5 +1,5 @@
 import type { api } from '@skating/convex/api';
-import { hazardTypeLabel } from '@skating/core';
+import { crossingOffMapBadge, hazardTypeLabel } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import { hazardWhen } from './panelTime';
@@ -27,7 +27,11 @@ export function reportHazardLine(hazard: ReportHazard, now: number): ReportHazar
     detail: [
       hazard.placeLine,
       hazardWhen(hazard, now),
-      hazard.retired ? 'Retired' : hazard.expired ? 'Aged off the map' : undefined,
+      hazard.retired
+        ? 'Retired'
+        : hazard.expired || hazard.ridgeGone
+          ? crossingOffMapBadge(hazard)
+          : undefined,
     ]
       .filter(Boolean)
       .join(' · '),

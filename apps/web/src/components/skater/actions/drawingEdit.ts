@@ -7,6 +7,7 @@ import {
   deriveShore,
   drawnPoints,
   isClosedArea,
+  isDense,
   isFull,
   settle,
   shapeOf,
@@ -44,7 +45,7 @@ const middleOf = (a: LatLng, b: LatLng): LatLng => ({
 /** The sides a point can be added to: `[index, where its handle stands]`. None on a spot or a shore. */
 export function sidesOf(draft: HazardDraft): { index: number; at: LatLng }[] {
   if (draft.drawKind !== 'line' && draft.drawKind !== 'area') return [];
-  if (isFull(draft)) return [];
+  if (isFull(draft) || isDense(draft)) return [];
   const points = drawnPoints(draft);
   return points.flatMap((from, index) => {
     const to = points[index + 1] ?? (isClosedArea(draft) ? points[0] : undefined);

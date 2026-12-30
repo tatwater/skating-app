@@ -239,6 +239,8 @@ export interface HazardRowInput {
   clusterConfirmCount?: number;
   clusterReporterCount?: number;
   clusterLastConfirmedAt?: number;
+  /** For a crossing: the ridge it's on. */
+  crossesHazardId?: string;
 }
 
 export interface HazardRowModel {

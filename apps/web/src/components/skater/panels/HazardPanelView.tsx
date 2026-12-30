@@ -99,6 +99,8 @@ export interface HazardPanelViewProps {
    * never was": an author's say on their own marker isn't counted, so that button did nothing.
    */
   takeBack?: ReactNode;
+  /** The author's way to move or redraw it, or why it stays as it is. */
+  reshape?: ReactNode;
   /** Moderator levers, below everything; they render nothing for anyone else. */
   moderator?: ReactNode;
 }
@@ -112,6 +114,7 @@ export function HazardPanelView({
   action,
   weather,
   takeBack,
+  reshape,
   moderator,
 }: HazardPanelViewProps) {
   const passage = isPassageMarker(data.type);
@@ -295,6 +298,7 @@ export function HazardPanelView({
           </fieldset>
         </>
       )}
+      {reshape}
       {takeBack}
       {moderator}
     </>
