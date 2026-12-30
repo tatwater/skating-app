@@ -1,0 +1,368 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`with no look provided, today’s markup > a field that is fine 1`] = `
+"<div data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)">
+<label id="base-ui-_R_3_" for="base-ui-_R_0_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled">Email address</label>
+<input id="base-ui-_R_0_" data-slot="input" type="email" class="w-full min-w-0 bg-transparent px-0 outline-none text-body leading-none font-regular text-fg placeholder:text-fg3 data-disabled:cursor-default data-disabled:text-fg-disabled h-btn border-0 border-b border-solid border-line2 rounded-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard [@media(hover:hover)]:hover:not-focus:not-data-invalid:not-aria-invalid:not-data-disabled:border-fg3 focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-invalid:border-bad data-invalid:focus:shadow-[0_1px_0_0_var(--bad)] aria-invalid:border-bad aria-invalid:focus:shadow-[0_1px_0_0_var(--bad)] data-disabled:border-line"/>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > a field that needs fixing 1`] = `
+"<div data-invalid="" data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)">
+<label data-invalid="" id="base-ui-_R_3_" for="base-ui-_R_0_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled">Email address</label>
+<input data-invalid="" id="base-ui-_R_0_" data-slot="input" type="email" aria-invalid="true" class="w-full min-w-0 bg-transparent px-0 outline-none text-body leading-none font-regular text-fg placeholder:text-fg3 data-disabled:cursor-default data-disabled:text-fg-disabled h-btn border-0 border-b border-solid border-line2 rounded-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard [@media(hover:hover)]:hover:not-focus:not-data-invalid:not-aria-invalid:not-data-disabled:border-fg3 focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-invalid:border-bad data-invalid:focus:shadow-[0_1px_0_0_var(--bad)] aria-invalid:border-bad aria-invalid:focus:shadow-[0_1px_0_0_var(--bad)] data-disabled:border-line"/>
+<div data-invalid="" id="base-ui-_R_7_" data-slot="field-error" role="alert" class="text-[0.8125rem] text-warn leading-[1.4]">Not an address.</div>
+<i>after</i>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > marked words 1`] = `
+"<span>Words<span class="sr-only">, last used</span>
+</span>
+<span data-slot="last-used" data-variant="outline" data-tone="default" class="inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-container text-kick leading-none uppercase px-[0.6em] font-(family-name:--family-sans) font-semibold tracking-label border border-solid border-line2 text-fg2 pointer-events-none absolute -top-[0.25rem] @max-[21rem]/methods:-top-[0.375rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled" aria-hidden="true">Last used</span>"
+`;
+
+exports[`with no look provided, today’s markup > the "or" rule 1`] = `
+"<div data-slot="or-split" class="flex min-w-0 flex-col gap-[0.625rem]">
+<i>a</i>
+<div data-slot="or-rule" class="flex items-center gap-(--space-3) text-assist text-fg3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
+<i>b</i>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the card and its head 1`] = `
+"<section data-slot="system-card" class="ph-no-capture w-full max-w-[27.5rem] border border-line2 border-solid bg-bg shadow-[0_18px_48px_var(--shade)]">
+<div class="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">
+<div class="flex flex-col gap-heading">
+<div class="flex items-center">
+<span class="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">Welcome</span>
+<span class="ml-auto font-(family-name:--family-mono) font-medium text-fg3 text-kick leading-none">1 / 2</span>
+</div>
+<h1 class="font-semibold text-disp text-fg uppercase leading-[1.1] tracking-disp">Title</h1>
+<p class="text-fg2 text-pretty text-row leading-body">The lede.</p>
+</div>
+<p role="alert" class="flex items-start gap-[0.625rem] text-[0.8125rem] text-fg1 leading-[1.45]">
+<i aria-hidden="true" class="mt-[0.3125rem] size-2 flex-none bg-warn">
+</i>
+<span>Something to fix</span>
+</p>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] max-[22rem]:px-[1.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&amp;&gt;[data-slot=foot-words]]:min-w-0 [&amp;&gt;[data-slot=foot-words]]:flex-[1_1_10rem]">
+<span data-slot="foot-words">Foot</span>
+</div>
+</section>"
+`;
+
+exports[`with no look provided, today’s markup > the code field 1`] = `
+"<div data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)">
+<label id="base-ui-_R_3_" for="base-ui-_R_0_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled">Code</label>
+<div data-filled="" role="group" data-slot="code-input" class="flex gap-[0.625rem]">
+<input data-filled="" data-length="6" id="base-ui-_R_0_" type="text" inputMode="numeric" autoComplete="one-time-code" autoCorrect="off" spellCheck="false" enterKeyHint="next" maxLength="6" tabindex="-1" pattern="\\d{1}" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="4"/>
+<input data-filled="" data-length="6" id="base-ui-_R_0_-2" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 2 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="1"/>
+<input data-length="6" id="base-ui-_R_0_-3" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="0" pattern="\\d{1}" aria-label="Digit 3 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value=""/>
+<input data-length="6" id="base-ui-_R_0_-4" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 4 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value=""/>
+<input data-length="6" id="base-ui-_R_0_-5" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 5 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value=""/>
+<input data-length="6" id="base-ui-_R_0_-6" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="done" tabindex="-1" pattern="\\d{1}" aria-label="Digit 6 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value=""/>
+</div>
+<input type="text" id="base-ui-_R_0_-hidden-input" autoComplete="one-time-code" inputMode="numeric" minLength="6" maxLength="6" pattern="\\d{6}" aria-hidden="true" tabindex="-1" style="clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0;padding:0;width:1px;height:1px;margin:0;position:fixed;top:0;left:0" value="41"/>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the code field, refused 1`] = `
+"<div data-invalid="" data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)">
+<label data-invalid="" id="base-ui-_R_3_" for="base-ui-_R_0_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled">Code</label>
+<div data-invalid="" data-filled="" data-complete="" role="group" data-slot="code-input" class="flex gap-[0.625rem]">
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_" type="text" inputMode="numeric" autoComplete="one-time-code" autoCorrect="off" spellCheck="false" enterKeyHint="next" maxLength="6" tabindex="-1" pattern="\\d{1}" aria-invalid="true" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="4"/>
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_-2" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-invalid="true" aria-label="Digit 2 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="1"/>
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_-3" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-invalid="true" aria-label="Digit 3 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="9"/>
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_-4" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-invalid="true" aria-label="Digit 4 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="2"/>
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_-5" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="next" tabindex="-1" pattern="\\d{1}" aria-invalid="true" aria-label="Digit 5 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="0"/>
+<input data-invalid="" data-filled="" data-complete="" data-length="6" id="base-ui-_R_0_-6" type="text" inputMode="numeric" autoComplete="off" autoCorrect="off" spellCheck="false" enterKeyHint="done" tabindex="0" pattern="\\d{1}" aria-invalid="true" aria-label="Digit 6 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" value="0"/>
+</div>
+<input aria-invalid="true" type="text" id="base-ui-_R_0_-hidden-input" autoComplete="one-time-code" inputMode="numeric" minLength="6" maxLength="6" pattern="\\d{6}" aria-hidden="true" tabindex="-1" style="clip-path:inset(50%);overflow:hidden;white-space:nowrap;border:0;padding:0;width:1px;height:1px;margin:0;position:fixed;top:0;left:0" value="419200"/>
+<div data-invalid="" id="base-ui-_R_7_" data-slot="field-error" role="alert" class="text-[0.8125rem] text-warn leading-[1.4]">That code doesn’t match.</div>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the code step’s buttons 1`] = `
+"<div class="flex min-w-0 flex-col gap-2">
+<button type="submit" tabindex="0" data-slot="button" data-variant="primary" data-size="default" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Sign in</span>
+</button>
+<button type="submit" data-disabled="" tabindex="0" aria-disabled="true" data-slot="button" data-variant="primary" data-size="default" aria-busy="true" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center opacity-0">Sign in</span>
+<span data-slot="spinner" aria-hidden="true" class="absolute inset-0 grid place-items-center text-fg2 in-data-armed:text-bad">
+<svg data-prefix="fasr" data-icon="spinner-third" class="svg-inline--fa fa-spinner-third h-[1.2em] motion-safe:animate-spin" role="img" viewBox="0 0 512 512" aria-hidden="true">
+<path fill="currentColor" d="M477.7 384C499.5 346.4 512 302.6 512 256 512 114.6 397.4 0 256 0l0 48c114.9 0 208 93.1 208 208 0 37.9-10.1 73.4-27.8 104l41.6 24z">
+</path>
+</svg>
+</span>
+</button>
+<button type="submit" data-disabled="" tabindex="0" disabled="" data-slot="button" data-variant="primary" data-size="default" data-attr="confirm" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Sign in</span>
+</button>
+<button type="button" data-disabled="" tabindex="0" disabled="" data-slot="button" data-variant="outline" data-size="sm" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-sm gap-[0.7em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm px-[min(1em,5vw)] w-full min-w-0">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Send a new code<!-- --> · <span class="tabular-nums">0:22</span>
+</span>
+</button>
+<button type="button" data-disabled="" tabindex="0" aria-disabled="true" data-slot="button" data-variant="outline" data-size="sm" aria-busy="true" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-sm gap-[0.7em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm px-[min(1em,5vw)] w-full min-w-0">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center opacity-0">Email a new code</span>
+<span data-slot="spinner" aria-hidden="true" class="absolute inset-0 grid place-items-center text-fg2 in-data-armed:text-bad">
+<svg data-prefix="fasr" data-icon="spinner-third" class="svg-inline--fa fa-spinner-third h-[1.2em] motion-safe:animate-spin" role="img" viewBox="0 0 512 512" aria-hidden="true">
+<path fill="currentColor" d="M477.7 384C499.5 346.4 512 302.6 512 256 512 114.6 397.4 0 256 0l0 48c114.9 0 208 93.1 208 208 0 37.9-10.1 73.4-27.8 104l41.6 24z">
+</path>
+</svg>
+</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="sm" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-sm gap-[0.7em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm px-[min(1em,5vw)] w-full min-w-0 mt-2">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Send a new code</span>
+</button>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the link chip 1`] = `
+"<a href="/x" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 inset-ring inset-ring-line2 text-fg font-medium tracking-label lit:bg-lift-08 pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-xs gap-[0.6em] text-kick leading-none font-semibold uppercase skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-xs px-[0.8em]">
+<span data-slot="label" class="inline-flex items-center gap-[inherit]">Sign in<span aria-hidden="true" class="-mr-[3px]">→</span>
+</span>
+</a>"
+`;
+
+exports[`with no look provided, today’s markup > the other ways in, one last used 1`] = `
+"<div data-slot="other-methods" class="@container/methods">
+<div class="flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]">
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-google" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18" data-slot="google-mark" class="flex-none">
+<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z">
+</path>
+<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z">
+</path>
+<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z">
+</path>
+<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z">
+</path>
+</svg>
+<span>Continue with Google</span>
+</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-apple" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" data-slot="apple-mark" class="flex-none">
+<path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701">
+</path>
+</svg>
+<span>Continue with Apple</span>
+</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-passkey" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg data-prefix="fasr" data-icon="key" class="svg-inline--fa fa-key" role="img" viewBox="0 0 512 512" aria-hidden="true">
+<path fill="currentColor" d="M315.7 302.4l-24.2-3.8c-11.1 11.1-23.6 23.6-37.4 37.4l-78.1 0 0 64-64 0 0 64-64 0 0-78.1 148.1-148.1 17.3-17.3-3.8-24.2c-1-6.6-1.6-13.4-1.6-20.3 0-70.7 57.3-128 128-128s128 57.3 128 128-57.3 128-128 128c-6.9 0-13.7-.6-20.3-1.6zM272 384l1.9 0c1.3-1.3 12.7-12.7 34.2-34.2 9.1 1.4 18.4 2.2 27.9 2.2 97.2 0 176-78.8 176-176S433.2 0 336 0 160 78.8 160 176c0 9.5 .7 18.8 2.2 27.9l-155.2 155.2-7 7 0 145.9 160 0 0-64 64 0 0-64 48 0zm96-208a32 32 0 1 0 0-64 32 32 0 1 0 0 64z">
+</path>
+</svg>
+<span>Sign in with a passkey<span class="sr-only">, last used</span>
+</span>
+<span data-slot="last-used" data-variant="outline" data-tone="default" class="inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-container text-kick leading-none uppercase px-[0.6em] font-(family-name:--family-sans) font-semibold tracking-label border border-solid border-line2 text-fg2 pointer-events-none absolute -top-[0.25rem] @max-[21rem]/methods:-top-[0.375rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled" aria-hidden="true">Last used</span>
+</span>
+</button>
+</div>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the other ways in, one under way 1`] = `
+"<div data-slot="other-methods" class="@container/methods">
+<div class="flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]">
+<button type="button" data-disabled="" tabindex="0" aria-disabled="true" data-slot="button" data-variant="outline" data-size="default" aria-busy="true" data-attr="sign-up-google" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center opacity-0">
+<svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18" data-slot="google-mark" class="flex-none">
+<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z">
+</path>
+<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z">
+</path>
+<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z">
+</path>
+<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z">
+</path>
+</svg>
+<span>Continue with Google</span>
+</span>
+<span data-slot="spinner" aria-hidden="true" class="absolute inset-0 grid place-items-center text-fg2 in-data-armed:text-bad">
+<svg data-prefix="fasr" data-icon="spinner-third" class="svg-inline--fa fa-spinner-third h-[1.2em] motion-safe:animate-spin" role="img" viewBox="0 0 512 512" aria-hidden="true">
+<path fill="currentColor" d="M477.7 384C499.5 346.4 512 302.6 512 256 512 114.6 397.4 0 256 0l0 48c114.9 0 208 93.1 208 208 0 37.9-10.1 73.4-27.8 104l41.6 24z">
+</path>
+</svg>
+</span>
+</button>
+<button type="button" data-disabled="" tabindex="0" disabled="" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-up-apple" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" data-slot="apple-mark" class="flex-none">
+<path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701">
+</path>
+</svg>
+<span>Continue with Apple</span>
+</span>
+</button>
+</div>
+</div>"
+`;
+
+exports[`with no look provided, today’s markup > the sign-in card, with every way in 1`] = `
+"<section data-slot="system-card" class="ph-no-capture w-full max-w-[27.5rem] border border-line2 border-solid bg-bg shadow-[0_18px_48px_var(--shade)]">
+<div class="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">
+<div class="flex flex-col gap-heading">
+<div class="flex items-center">
+<span class="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">Sign in</span>
+<span class="ml-auto font-(family-name:--family-mono) font-medium text-fg3 text-kick leading-none">1 / 2</span>
+</div>
+<h1 class="font-semibold text-disp text-fg uppercase leading-[1.1] tracking-disp">Sign in to Gli</h1>
+<p class="text-fg2 text-pretty text-row leading-body">
+<b class="font-medium text-fg1">Sign in or create an account to see this report.</b> We’ll send a six-digit code to your email or phone. Gli doesn’t use passwords.</p>
+</div>
+<div data-slot="or-split" class="flex min-w-0 flex-col gap-[0.625rem]">
+<form novalidate="" method="post" class="flex flex-col gap-[1.375rem]">
+<div data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)" data-focused="">
+<label id="base-ui-_r_1_" for="base-ui-_r_0_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled" data-focused="">Email or phone number</label>
+<input id="base-ui-_r_0_" data-slot="input" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" class="w-full min-w-0 bg-transparent px-0 outline-none text-body leading-none font-regular text-fg placeholder:text-fg3 data-disabled:cursor-default data-disabled:text-fg-disabled h-btn border-0 border-b border-solid border-line2 rounded-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard [@media(hover:hover)]:hover:not-focus:not-data-invalid:not-aria-invalid:not-data-disabled:border-fg3 focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:border-line data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" name="username" data-focused="" aria-labelledby="base-ui-_r_1_">
+</div>
+<p role="alert" class="flex items-start gap-[0.625rem] text-[0.8125rem] text-fg1 leading-[1.45]">
+<i aria-hidden="true" class="mt-[0.3125rem] size-2 flex-none bg-warn">
+</i>
+<span>That sign-in link didn’t work. Enter your email to get a code.</span>
+</p>
+<button type="submit" data-disabled="" tabindex="0" disabled="" data-slot="button" data-variant="primary" data-size="default" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<span>Email me a code<span class="sr-only">, last used</span>
+</span>
+<span data-slot="last-used" data-variant="outline" data-tone="default" class="inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-container text-kick leading-none uppercase px-[0.6em] font-(family-name:--family-sans) font-semibold tracking-label border border-solid border-line2 text-fg2 pointer-events-none absolute -top-[0.25rem] @max-[21rem]/methods:-top-[0.375rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled" aria-hidden="true">Last used</span>
+</span>
+</button>
+</form>
+<div data-slot="or-rule" class="flex items-center gap-(--space-3) text-assist text-fg3 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or</div>
+<div data-slot="other-methods" class="@container/methods">
+<div class="flex flex-col gap-[0.625rem] @max-[21rem]/methods:gap-[0.875rem]">
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-google" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18" data-slot="google-mark" class="flex-none">
+<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z">
+</path>
+<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z">
+</path>
+<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z">
+</path>
+<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z">
+</path>
+</svg>
+<span>Continue with Google</span>
+</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-apple" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" data-slot="apple-mark" class="flex-none">
+<path fill="currentColor" d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701">
+</path>
+</svg>
+<span>Continue with Apple</span>
+</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="default" data-attr="sign-in-passkey" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full data-early-press:cursor-progress data-early-press:bg-lift-12">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<svg data-prefix="fasr" data-icon="key" class="svg-inline--fa fa-key" role="img" viewBox="0 0 512 512" aria-hidden="true">
+<path fill="currentColor" d="M315.7 302.4l-24.2-3.8c-11.1 11.1-23.6 23.6-37.4 37.4l-78.1 0 0 64-64 0 0 64-64 0 0-78.1 148.1-148.1 17.3-17.3-3.8-24.2c-1-6.6-1.6-13.4-1.6-20.3 0-70.7 57.3-128 128-128s128 57.3 128 128-57.3 128-128 128c-6.9 0-13.7-.6-20.3-1.6zM272 384l1.9 0c1.3-1.3 12.7-12.7 34.2-34.2 9.1 1.4 18.4 2.2 27.9 2.2 97.2 0 176-78.8 176-176S433.2 0 336 0 160 78.8 160 176c0 9.5 .7 18.8 2.2 27.9l-155.2 155.2-7 7 0 145.9 160 0 0-64 64 0 0-64 48 0zm96-208a32 32 0 1 0 0-64 32 32 0 1 0 0 64z">
+</path>
+</svg>
+<span>Sign in with a passkey</span>
+</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] max-[22rem]:px-[1.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&amp;&gt;[data-slot=foot-words]]:min-w-0 [&amp;&gt;[data-slot=foot-words]]:flex-[1_1_10rem]">
+<span>New to Gli?</span>
+<a href="/sign-up">Create an account</a>
+</div>
+</section>"
+`;
+
+exports[`with no look provided, today’s markup > the sign-up card, then its code step, refused > email 1`] = `
+"<section data-slot="system-card" class="ph-no-capture w-full max-w-[27.5rem] border border-line2 border-solid bg-bg shadow-[0_18px_48px_var(--shade)]">
+<div class="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">
+<div class="flex flex-col gap-heading">
+<div class="flex items-center">
+<span class="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">Create an account</span>
+<span class="ml-auto font-(family-name:--family-mono) font-medium text-fg3 text-kick leading-none">1 / 2</span>
+</div>
+<h1 class="font-semibold text-disp text-fg uppercase leading-[1.1] tracking-disp">Join Gli</h1>
+<p class="text-fg2 text-pretty text-row leading-body">Start with your email. We’ll send a six-digit code to confirm it — Gli doesn’t use passwords.</p>
+</div>
+<div data-slot="or-split" class="flex min-w-0 flex-col gap-[0.625rem]">
+<form novalidate="" method="post" class="flex flex-col gap-[1.375rem]">
+<div data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)" data-focused="">
+<label id="base-ui-_r_6_" for="base-ui-_r_5_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled" data-focused="">Email address</label>
+<input id="base-ui-_r_5_" data-slot="input" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" class="w-full min-w-0 bg-transparent px-0 outline-none text-body leading-none font-regular text-fg placeholder:text-fg3 data-disabled:cursor-default data-disabled:text-fg-disabled h-btn border-0 border-b border-solid border-line2 rounded-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard [@media(hover:hover)]:hover:not-focus:not-data-invalid:not-aria-invalid:not-data-disabled:border-fg3 focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:border-line data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="email" name="email" data-focused="" aria-labelledby="base-ui-_r_6_">
+</div>
+<button type="submit" data-disabled="" tabindex="0" disabled="" data-slot="button" data-variant="primary" data-size="default" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">
+<span>Email me a code</span>
+</span>
+</button>
+</form>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] max-[22rem]:px-[1.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&amp;&gt;[data-slot=foot-words]]:min-w-0 [&amp;&gt;[data-slot=foot-words]]:flex-[1_1_10rem]">
+<span>Already have an account?</span>
+<a href="/sign-in">Sign in</a>
+</div>
+</section>"
+`;
+
+exports[`with no look provided, today’s markup > the sign-up card, then its code step, refused > refused 1`] = `
+"<section data-slot="system-card" class="ph-no-capture w-full max-w-[27.5rem] border border-line2 border-solid bg-bg shadow-[0_18px_48px_var(--shade)]">
+<div class="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">
+<div class="flex flex-col gap-heading">
+<div class="flex items-center">
+<span class="font-medium text-fg3 text-kick uppercase leading-none tracking-kick">Create an account</span>
+<span class="ml-auto font-(family-name:--family-mono) font-medium text-fg3 text-kick leading-none">2 / 2</span>
+</div>
+<h1 class="font-semibold text-disp text-fg uppercase leading-[1.1] tracking-disp">Check your email</h1>
+<p class="text-fg2 text-pretty text-row leading-body">If <b class="font-medium text-fg1">k@example.com</b> is new to Gli, a code is on its way. It works for 10 minutes.</p>
+</div>
+<form novalidate="" class="contents">
+<div data-slot="field" class="flex min-w-0 flex-col gap-(--space-1_5)" data-dirty="" data-filled="" data-invalid="" data-focused="">
+<label id="base-ui-_r_b_" for="base-ui-_r_a_" data-slot="field-label" class="text-kick leading-none font-medium tracking-kick text-fg3 uppercase data-disabled:text-fg-disabled" data-dirty="" data-filled="" data-invalid="" data-focused="">Code</label>
+<div role="group" data-slot="code-input" class="flex gap-[0.625rem]" aria-labelledby="base-ui-_r_b_" data-filled="" data-dirty="" data-complete="" data-invalid="" data-focused="" aria-describedby="base-ui-_r_g_">
+<input data-length="6" id="base-ui-_r_a_" inputmode="numeric" autocomplete="one-time-code" autocorrect="off" spellcheck="false" enterkeyhint="next" maxlength="6" tabindex="0" pattern="\\d{1}" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="4" aria-labelledby="base-ui-_r_b_" data-filled="" data-dirty="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+<input data-length="6" id="base-ui-_r_a_-2" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 2 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="1" data-dirty="" data-filled="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+<input data-length="6" id="base-ui-_r_a_-3" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 3 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="9" data-dirty="" data-filled="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+<input data-length="6" id="base-ui-_r_a_-4" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 4 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="2" data-dirty="" data-filled="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+<input data-length="6" id="base-ui-_r_a_-5" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="next" tabindex="-1" pattern="\\d{1}" aria-label="Digit 5 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="0" data-dirty="" data-filled="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+<input data-length="6" id="base-ui-_r_a_-6" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" tabindex="-1" pattern="\\d{1}" aria-label="Digit 6 of 6" class="h-[3.375rem] w-full min-w-0 rounded-none border-0 border-line2 border-b border-solid bg-transparent text-center font-(family-name:--family-mono) font-medium text-disp text-fg leading-none outline-none transition-[border-color,box-shadow] duration-(--duration-fast) ease-standard focus:border-fg focus:shadow-[0_1px_0_0_var(--fg)] data-disabled:text-fg-disabled data-invalid:border-warn aria-invalid:border-warn data-invalid:focus:shadow-[0_1px_0_0_var(--warn)] aria-invalid:focus:shadow-[0_1px_0_0_var(--warn)]" type="text" value="0" data-dirty="" data-filled="" data-complete="" data-invalid="" aria-invalid="true" data-focused="">
+</div>
+<input id="base-ui-_r_a_-hidden-input" autocomplete="one-time-code" inputmode="numeric" minlength="6" maxlength="6" pattern="\\d{6}" aria-hidden="true" tabindex="-1" style="clip-path: inset(50%); overflow: hidden; white-space: nowrap; border: 0px; padding: 0px; width: 1px; height: 1px; margin: 0px; position: fixed; top: 0px; left: 0px;" type="text" value="419200" aria-invalid="true" aria-describedby="base-ui-_r_g_">
+<div data-dirty="" data-invalid="" data-filled="" id="base-ui-_r_g_" data-slot="field-error" role="alert" class="text-[0.8125rem] text-warn leading-[1.4]" data-focused="">That code doesn’t match. Check it and try again, or send a new code.</div>
+</div>
+<button type="submit" tabindex="0" data-slot="button" data-variant="primary" data-size="default" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots bg-raise text-fg [--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:[--dot-opacity:0] gap-[0.8em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn px-[min(1.4em,5vw)] h-[max(2.625rem,var(--size-btn))] w-full" data-disabled="" disabled="">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Create account</span>
+</button>
+</form>
+<div class="flex min-w-0 flex-col gap-2">
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="sm" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-sm gap-[0.7em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm px-[min(1em,5vw)] w-full min-w-0">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Use a different email</span>
+</button>
+<button type="button" tabindex="0" data-slot="button" data-variant="outline" data-size="sm" class="group/button relative inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap select-none outline-none rounded-control font-(family-name:--family-sans) transition-[background-color,color,box-shadow] duration-(--duration-fast) ease-standard pressed:duration-(--duration-instant) focus-visible:shadow-focus data-disabled:cursor-default aria-busy:cursor-progress [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 corner-dots inset-ring inset-ring-line2 text-fg1 lit:bg-raise lit:text-fg lit:inset-ring-transparent lit:[--dot-opacity:1] lit:[--dot-glow:var(--glow)] pressed:bg-lift-12 data-disabled:text-fg-disabled data-disabled:inset-ring-line h-btn-sm gap-[0.7em] text-kick leading-none font-semibold uppercase tracking-head skater-narrow:min-h-fit skater-narrow:max-w-full skater-narrow:py-[0.4em] skater-narrow:text-center skater-narrow:leading-snug skater-narrow:whitespace-normal skater-narrow-moz:h-auto skater-narrow-moz:min-h-btn-sm px-[min(1em,5vw)] w-full min-w-0">
+<span data-slot="label" class="inline-flex items-center gap-[inherit] transition-opacity duration-(--duration-fast) ease-standard skater-narrow:flex-wrap skater-narrow:justify-center">Send a new code</span>
+</button>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] max-[22rem]:px-[1.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&amp;&gt;[data-slot=foot-words]]:min-w-0 [&amp;&gt;[data-slot=foot-words]]:flex-[1_1_10rem]">
+<span data-slot="foot-words">Nothing after a minute? Check your spam. If you already have an account, sign in.</span>
+<a href="/sign-in">Sign in</a>
+</div>
+</section>"
+`;
+
+exports[`with no look provided, today’s markup > the wide card, with no foot 1`] = `
+"<section data-slot="system-card" class="ph-no-capture w-full border border-line2 border-solid bg-bg shadow-[0_18px_48px_var(--shade)] max-w-[30rem]">
+<div class="flex flex-col gap-[1.375rem] px-[2.25rem] max-[22rem]:px-[1.25rem] py-[2rem]">Body</div>
+</section>"
+`;

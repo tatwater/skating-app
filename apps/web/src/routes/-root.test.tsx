@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The root route's dev marking by tier (B07 §5): the banner and `<html>`'s mark over a page of any
@@ -42,7 +42,10 @@ import { Route } from './__root';
 type RootOptions = {
   shellComponent: ComponentType<{ children: ReactNode }>;
   loader: () => Promise<unknown>;
-  head: (ctx: { loaderData: typeof m.facts }) => { meta: Array<Record<string, string>> };
+  head: (ctx: { loaderData: typeof m.facts; matches: Array<{ pathname: string }> }) => {
+    meta: Array<Record<string, string>>;
+    links: Array<Record<string, string>>;
+  };
 };
 const options = (Route as unknown as { options: RootOptions }).options;
 
@@ -57,7 +60,7 @@ function page(facts: typeof m.facts): string {
 }
 
 const robots = (facts: typeof m.facts) =>
-  options.head({ loaderData: facts }).meta.find((tag) => tag.name === 'robots');
+  options.head({ loaderData: facts, matches: [] }).meta.find((tag) => tag.name === 'robots');
 
 describe('the toast dock', () => {
   it('is mounted before the gate, whose first effect can have a toast to queue', () => {
@@ -91,5 +94,40 @@ describe('the root’s dev marking', () => {
   it('asks the server for its facts once, in the loader', async () => {
     await options.loader();
     expect(m.loadSiteFacts).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the signed-out picture', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const pictures = (pathname: string, cookie = '') => {
+    vi.stubGlobal('document', { cookie });
+    const { links } = options.head({
+      loaderData: undefined,
+      matches: [{ pathname: '/' }, { pathname }],
+    });
+    return links.filter((link) => link.rel === 'preload' && link.as === 'image');
+  };
+
+  it('is asked for in the head on a visitor’s pages, by the page’s own address', () => {
+    expect(pictures('/')).toHaveLength(2);
+    expect(pictures('/support')).toHaveLength(2);
+    expect(pictures('/water/abc')).toEqual([]);
+  });
+
+  it.each([
+    ['the zone it settled in last', 'gli-boot=app'],
+    ['Clerk', '__client_uat=1765000000'],
+    ['Clerk, over a last zone gone stale', 'gli-boot=auth; __client_uat=1765000000'],
+  ])('is never asked for on the app’s own pages for someone signed in, told by %s', (_, cookie) => {
+    for (const path of ['/', '/water/abc', '/about', '/terms', '/admin'])
+      expect(pictures(path, cookie), path).toEqual([]);
+    // A page the stage draws for everyone has it all the same.
+    expect(pictures('/privacy', cookie)).toHaveLength(2);
+  });
+
+  it('asks for nothing before there’s a page', () => {
+    const { links } = options.head({ loaderData: undefined, matches: [] });
+    expect(links.filter((link) => link.as === 'image')).toEqual([]);
   });
 });

@@ -1,10 +1,8 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router';
 
-import { DeleteAccountView } from '../components/public/PublicPages';
+import { DeleteAccountBody } from '../components/public/PublicPages';
 import { PAGE_HEAD } from '../components/public/publicWords';
-import { useEntryRoute } from '../lib/entryRouteContext';
 import { pageMeta, siteFacts } from '../lib/pageHead';
-import { signedInFor } from '../lib/publicPage';
 
 /**
  * `/delete-account` (B07 §7.1): how to delete an account, signed in or not, and what happens, as
@@ -16,12 +14,6 @@ export const Route = createFileRoute('/delete-account')({
 });
 
 function DeleteAccountRoute() {
-  const route = useEntryRoute();
   const router = useRouter();
-  return (
-    <DeleteAccountView
-      signedIn={signedInFor(route)}
-      onNavigate={(href) => router.history.push(href)}
-    />
-  );
+  return <DeleteAccountBody onNavigate={(href) => router.history.push(href)} />;
 }

@@ -3,6 +3,7 @@ import logoBlack from '@/assets/gli-black-duotone.svg';
 import logoWhite from '@/assets/gli-white-duotone.svg';
 import { cn } from '@/lib/utils';
 import { RegionBackdrop, RegionCredit } from '../RegionBackdrop';
+import { type SystemCardHeadProps, type SystemCardProps, useAuthLook } from './authLook';
 
 /**
  * A bare screen outside the skater shell (row 8): the region as the ground, the logo where the top
@@ -85,17 +86,10 @@ export function StageLogo({ className = 'h-[1.375rem]' }: { className?: string }
  * what you can press rounds. `ph-no-capture` because everything inside is someone's email, name, or
  * date of birth, and the flows report through typed events instead (D240).
  */
-export function SystemCard({
-  wide = false,
-  foot,
-  children,
-}: {
-  /** The profile form's width, for its three fields and the acknowledgment. */
-  wide?: boolean;
-  /** The card's last row, under a hairline. */
-  foot?: ReactNode;
-  children: ReactNode;
-}) {
+export function SystemCard(props: SystemCardProps) {
+  const look = useAuthLook();
+  if (look) return <look.Card {...props} />;
+  const { wide = false, foot, children } = props;
   return (
     <section
       data-slot="system-card"
@@ -120,19 +114,10 @@ export function SystemCard({
 }
 
 /** The card's heading: kicker (and a step count), the display line, the lede. */
-export function SystemCardHead({
-  kicker,
-  step,
-  title,
-  children,
-}: {
-  kicker: string;
-  /** "1 / 2", in mono, at the kicker row's right. */
-  step?: string;
-  title: string;
-  /** The lede. */
-  children: ReactNode;
-}) {
+export function SystemCardHead(props: SystemCardHeadProps) {
+  const look = useAuthLook();
+  if (look) return <look.Head {...props} />;
+  const { kicker, step, title, children } = props;
   return (
     <div className="flex flex-col gap-heading">
       <div className="flex items-center">
@@ -158,6 +143,8 @@ export function SystemCardHead({
  * ever appears after someone tried something.
  */
 export function FormLine({ children }: { children: ReactNode }) {
+  const look = useAuthLook();
+  if (look) return <look.Line>{children}</look.Line>;
   return (
     <p
       role="alert"

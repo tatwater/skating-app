@@ -1413,7 +1413,6 @@ export const About: Story = {
     <SkaterPair height="50rem">
       {() => (
         <AboutView
-          signedIn
           counts={[
             { state: 'ME', stateName: 'Maine', known: 5902, active: 341 },
             { state: 'NH', stateName: 'New Hampshire', known: 2614, active: 412 },
@@ -1451,23 +1450,6 @@ async function expectEmailLine(q: HTMLElement) {
   // Right after the links list.
   await expect(line.previousElementSibling?.tagName).toBe('UL');
 }
-
-/** 7.17: About, signed out — bare but for the logo and the way in. */
-export const AboutSignedOut: Story = {
-  args: {} as never,
-  render: () => (
-    <SkaterPair height="50rem">
-      {() => <AboutView signedIn={false} counts={[]} onNavigate={() => {}} />}
-    </SkaterPair>
-  ),
-  play: async ({ canvasElement }) => {
-    for (const q of quads(canvasElement)) {
-      await expect(within(q).getByRole('link', { name: 'Create an account' })).toBeInTheDocument();
-      await expect(within(q).queryByText('Help')).toBeNull();
-      await expectEmailLine(q);
-    }
-  },
-};
 
 /** The address field alone: what a failed lookup says. */
 export const AddressFailed: Story = {

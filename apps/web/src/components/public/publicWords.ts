@@ -19,32 +19,66 @@ export const SITE_DESCRIPTION =
   'Nordic skaters sharing what they found on the lakes and ponds they skated, on a map. Check the ice yourself, every time.';
 
 export const HOME = {
-  title: 'Skaters’ ice reports, on a map',
-  lede: 'Gli is a free map where Nordic skaters share what they found on the lakes and ponds they skated: what they saw, when they were there, and a few photos.',
-  caution: [
-    'Each report is one person’s look at one spot at one moment, and ice changes fast.',
-    'Nothing here can tell you a lake is safe. Check the ice yourself every time you go, and make your own call.',
-  ],
-  volunteer: 'Gli is run by volunteers and costs nothing to use.',
+  title: 'Find wild ice.',
+  lede: 'Explore lake maps, check satellite imagery and read reports from local skaters.',
   signIn: 'Sign in',
   signUp: 'Create an account',
+  volunteer: 'Free, and run by volunteers.',
+  caution: 'Always check the ice yourself.',
+} as const;
+
+/** The stage's own frame: the short links at its foot, and where the picture comes from. */
+export const STAGE = {
+  home: 'Gli, home',
+  owner: (year: number) => `Gli  © ${year}`,
+  privacy: 'Privacy',
+  terms: 'Terms',
+  support: 'Support',
+  about: 'About',
+  lake: 'Mascoma Lake',
+  town: 'Enfield, NH',
+} as const;
+
+/** Whose maps the hills, the lake bed and the shore were drawn from. */
+export const CREDITS = {
+  title: 'Map credits',
+  hills: { label: 'Hills', source: 'USGS 3DEP via Mapzen' },
+  depths: { label: 'Depths', source: 'NH GRANIT, shallows estimated' },
+  shores: { label: 'Shores', source: '© OpenStreetMap contributors' },
+  shoresHref: 'https://www.openstreetmap.org/copyright',
+  close: 'Close map credits',
+  newTab: '(opens in a new tab)',
+} as const;
+
+/** About Gli, signed in or out: the same words in the app's page and on the stage. */
+export const ABOUT = {
+  titleLines: ['About', 'Gli'],
+  what: 'A map-first, peer ice-reporting app for Nordic (wild) ice skating.',
+  reports:
+    'Reports are named peers’ observations at a specific time and place — never a guarantee that ice is safe. You alone decide whether to step on the ice.',
+  mapHeading: 'The map',
+  licenseHeading: 'License',
+  license:
+    'Licensed under AGPL-3.0, with an additional permission under section 7 of the GPLv3 (an App Store / Google Play distribution exception) so the app can ship on both stores.',
+  licenseLink: 'AGPL-3.0 license',
+  exceptionsLink: 'App Store / Play exception',
+  privacyLink: 'Privacy notice',
+  termsLink: 'Terms (interim)',
+  mapData: 'Basemap and water data © OpenStreetMap contributors.',
+  email: 'Questions or ideas? Email',
 } as const;
 
 export const FOOTER = {
   /** The footer's links, as a screen reader names the list. */
   navLabel: 'About Gli, policies and help',
-  terms: 'Terms of Use',
-  privacy: 'Privacy notice',
-  support: 'Support',
-  deleteAccount: 'Delete your account',
-  about: 'About Gli',
+  /** The header's way on, for someone signed in. */
   openMap: 'Open the map',
 } as const;
 
 export const SUPPORT = {
-  kicker: 'Support',
   title: 'Get help',
-  intro: `Write to us at ${SUPPORT_EMAIL}. A person reads what you send.`,
+  /** Two sentences, each on its own line where there's room. */
+  intro: [`Write to us at ${SUPPORT_EMAIL}.`, 'A person reads what you send.'],
   signedInHeading: 'If you can sign in',
   signedIn:
     'Open Settings and choose Contact support. Writing from the app tells us which account it’s about.',
@@ -60,8 +94,8 @@ export const SUPPORT = {
 } as const;
 
 export const DELETE_ACCOUNT = {
-  kicker: 'Your account',
   title: 'Delete your account',
+  titleLines: ['Delete your', 'account'],
   howHeading: 'How',
   how: 'Sign in, open Settings, choose Data and account, and press Delete my account.',
   stuck: `If you can’t get to Settings, or the app won’t let you, email ${SUPPORT_EMAIL} from your account’s address and ask us to delete it.`,
@@ -81,12 +115,14 @@ export const DELETE_ACCOUNT = {
 } as const;
 
 export const TERMS_PAGE = {
-  kicker: 'Terms',
   title: 'Terms of Use',
+  titleLines: ['Terms', 'of Use'],
 } as const;
 
 export const PRIVACY_PAGE = {
-  kicker: 'Privacy',
+  /** `PRIVACY.md`'s own first line; `PublicPages.test.tsx` holds the two together. */
+  title: 'Privacy notice',
+  titleLines: ['Privacy', 'notice'],
 } as const;
 
 /** The amber strip across every page of a deployment that isn't production. */

@@ -1,8 +1,9 @@
 import { type ReactNode, type Ref, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
-import { Button } from '../../kit/button';
 import { AuthField } from './AuthField';
 import { formatCooldown, RESEND_COOLDOWN_S } from './authFlow';
+import { useAuthLook } from './authLook';
+import { AuthButton } from './authParts';
 import { CODE_LENGTH, CodeInput } from './CodeInput';
 
 /**
@@ -71,7 +72,7 @@ export function CodeSubmit({
   'data-attr'?: string;
 }) {
   return (
-    <Button
+    <AuthButton
       type="submit"
       variant="primary"
       disabled={code.length !== CODE_LENGTH || code === refused}
@@ -80,7 +81,7 @@ export function CodeSubmit({
       {...props}
     >
       {children}
-    </Button>
+    </AuthButton>
   );
 }
 
@@ -89,7 +90,8 @@ export function CodeSubmit({
  * 2026-12-21): side by side, *Send a new code · 0:22* ran past a phone-width card's edge.
  */
 export function CodeStepActions({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 flex-col gap-2">{children}</div>;
+  const look = useAuthLook();
+  return <div className={look?.classes.actions ?? 'flex min-w-0 flex-col gap-2'}>{children}</div>;
 }
 
 /**
@@ -114,7 +116,7 @@ export function ResendButton({
   className?: string;
 }) {
   return (
-    <Button
+    <AuthButton
       size="sm"
       className={cn('w-full min-w-0', className)}
       disabled={cooldown > 0 || disabled}
@@ -122,7 +124,7 @@ export function ResendButton({
       onClick={onClick}
     >
       {resendLabel(cooldown, words)}
-    </Button>
+    </AuthButton>
   );
 }
 

@@ -25,8 +25,8 @@ const AUTH_PATHS: ReadonlySet<string> = new Set(['/sign-in', '/sign-up', '/sso-c
 export const OPEN_PATHS: ReadonlySet<string> = new Set(['/privacy', '/support', '/delete-account']);
 
 /**
- * What a signed-out visitor may also see: the home page (the placeholder that says what Gli is, in
- * place of the map), About, and the terms to read. Signed in, `/` is the map and `/terms` is the
+ * What a signed-out visitor may also see: the home page (what Gli is and the way in, where a
+ * skater has the map), About, and the terms to read. Signed in, `/` is the map and `/terms` is the
  * reading or, on the way in, the Terms step.
  */
 const PUBLIC_PATHS: ReadonlySet<string> = new Set(['/', '/about', '/terms']);
