@@ -9,6 +9,7 @@ import { v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { getCurrentProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { addedSightings, hazardsToAskAbout } from './lib/sightingHazards';
 import { signedOut } from './lib/signedIn';
@@ -34,8 +35,9 @@ export const toAskAbout = query({
     const reportId = args.posted === undefined ? null : ctx.db.normalizeId('reports', args.posted);
     const report = reportId === null ? null : await ctx.db.get(reportId);
     const said = normalizeSightings(args.sightings);
-    const fresh =
-      report?.moderationStatus === 'visible' ? addedSightings(report.sightings, said) : said;
+    // The caller's own: what somebody else's report says is that report's to read.
+    const mine = report !== null && report.authorId === (await getCurrentProfile(ctx))?._id;
+    const fresh = mine ? addedSightings(report.sightings, said) : said;
     const own = new Set(args.own.slice(0, HAZARD_MAX_PER_REPORT));
     return hazardsToAskAbout(ctx, body, fresh, own, Date.now());
   },

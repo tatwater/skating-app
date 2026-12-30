@@ -15,6 +15,7 @@ import {
   sightingsMakePins,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
+import { useSignedInArgs } from '@/lib/signedInArgs';
 import { dayInSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
@@ -91,14 +92,16 @@ function useSameHazardQuestions(
   const sightings = placesOf(report.sheet, body);
   const asked = useQuery(
     api.sightingMatches.toAskAbout,
-    body === null || sightings.length === 0
-      ? 'skip'
-      : {
-          waterBodyId: body.waterBodyId as Id<'waterBodies'>,
-          sightings,
-          own: [...report.sheet.scalars.hazardIds, ...bundledIds(report)],
-          ...(editing ? { posted: report.id } : {}),
-        },
+    useSignedInArgs(
+      body === null || sightings.length === 0
+        ? 'skip'
+        : {
+            waterBodyId: body.waterBodyId as Id<'waterBodies'>,
+            sightings,
+            own: [...report.sheet.scalars.hazardIds, ...bundledIds(report)],
+            ...(editing ? { posted: report.id } : {}),
+          },
+    ),
   );
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
   const said = new Map(

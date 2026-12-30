@@ -156,6 +156,9 @@ describe('is that the one you mean?', () => {
     ]);
     // One that names nothing is a new report's draft key.
     expect(await ask(author, lake, now, { posted: 'r2' })).toHaveLength(2);
+    // Nor is somebody else's report theirs to be told about.
+    const others = await post(owner, lake, { ...PLAIN, sightings: [sighting(-300)] });
+    expect(await ask(author, lake, now, { posted: others })).toHaveLength(2);
   });
 
   test('*yes* puts up no second pin, and is word of theirs only as the confirmation it comes with', async () => {
