@@ -41,6 +41,7 @@ import type { AccessConditionReason } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
+import type { LakeAxis } from './lakeParts';
 import {
   type MinimumSetTerm,
   minimumSetGaps,
@@ -1150,6 +1151,8 @@ export function sectionSummary(
   state: ReportSheetState,
   section: SheetSection,
   timeZone: string,
+  /** How the lake lies (`lakeAxis`), so a part is called here what its chip calls it. */
+  axisDeg?: LakeAxis,
 ): string {
   const s = state.scalars;
   // The time someone went in stands for the end nobody gave (D503), so the day it makes this report's is
@@ -1170,7 +1173,9 @@ export function sectionSummary(
     }
     case 'observedFrom': {
       const [from] = selectedValues(state, 'observedFrom');
-      const seen = selectedValues(state, 'sightings').map((chip) => describeSighting(chip));
+      const seen = selectedValues(state, 'sightings').map((chip) =>
+        describeSighting(chip, undefined, axisDeg),
+      );
       return [from && humanizeEnum(from), ...seen].filter(Boolean).join(' · ');
     }
     case 'endTime': {
@@ -1179,7 +1184,7 @@ export function sectionSummary(
     }
     case 'iceAndSurface':
       return [...selectedValues(state, 'iceTypes'), ...selectedValues(state, 'surfaceTags')]
-        .map((chip) => describeLocatedChip(chip))
+        .map((chip) => describeLocatedChip(chip, undefined, axisDeg))
         .join(' · ');
     case 'snow': {
       const [c] = selectedValues(state, 'snowCoverage');
@@ -1196,7 +1201,7 @@ export function sectionSummary(
     }
     case 'thickness':
       return selectedValues(state, 'thickness')
-        .map((r) => thicknessReadingLine(r))
+        .map((r) => thicknessReadingLine(r, undefined, axisDeg))
         .filter((x): x is string => x !== null)
         .join(' · ');
     case 'hazards': {

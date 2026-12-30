@@ -1,9 +1,13 @@
 import {
+  lakeAxis,
+  NEAR_SHORE_STROKE_PX,
   type Projection,
   ringsToPath,
   type SilhouetteData,
   sectorHighlightPath,
+  sectorLabel,
   type Where,
+  type WherePoint,
 } from '@skating/core';
 import type { Feature, FeatureCollection, Geometry, Position } from 'geojson';
 import { useEffect, useId, useState } from 'react';
@@ -20,7 +24,7 @@ import {
 } from './instrumentFeatures';
 import { instrumentRing, lakeReachPx } from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
-import { partsToOffer, patchPart, SECTOR_LABELS } from './WherePicker';
+import { partsToOffer, patchPart } from './WherePicker';
 
 /** What the overlay listens to on the map: the camera and the frame. */
 export interface OverlayMap extends ProjectingMap {
@@ -135,6 +139,7 @@ export function InstrumentOverlay({
   map,
   mode,
   silhouette,
+  nearShoreM,
   marks,
   draft,
   highlightPinId = null,
@@ -142,6 +147,8 @@ export function InstrumentOverlay({
   map: OverlayMap | null;
   mode: ConsoleMode | null;
   silhouette: SilhouetteData | null;
+  /** How far out *near shore* goes on this lake (`SectorFrame`). */
+  nearShoreM?: number;
   /** The launches and lots (and the chosen one), the hazards, the placed photos, the hand-set point. */
   marks: InstrumentMarksInput;
   draft?: FeatureCollection | null;
@@ -156,6 +163,7 @@ export function InstrumentOverlay({
   const putIn = mode?.kind === 'putIn' || mode?.kind === 'lot';
   const showDraft = draft !== undefined && draft !== null && draft.features.length > 0;
   const all = instrumentMarks(marks);
+  const spots = marks.spots ?? [];
   // *look* points at a hazard, which a chip beside the map never does.
   const pointed = mode?.kind === 'look' ? mode.hazardId : pointedPinId(all, highlightPinId);
   // One name at a time: a pointed pin takes the lockup from the chosen one, so two never collide.
@@ -169,7 +177,7 @@ export function InstrumentOverlay({
         mode={mode}
         pointed={pointed}
       />
-      {where !== null || named !== undefined || showDraft ? (
+      {where !== null || named !== undefined || showDraft || spots.length > 0 ? (
         <svg
           data-slot="instrument-overlay"
           aria-hidden
@@ -182,6 +190,7 @@ export function InstrumentOverlay({
             <WhereLayer
               projection={projection}
               silhouette={silhouette}
+              nearShoreM={nearShoreM}
               where={where.where}
               clipId={clipId}
               onSector={(sector) =>
@@ -191,7 +200,21 @@ export function InstrumentOverlay({
               }
             />
           ) : null}
-          {where?.where?.point ? <PlacedPoint projection={projection} where={where.where} /> : null}
+          {spots.map(({ id, said, point }) => (
+            <PlacedPoint
+              key={id}
+              projection={projection}
+              point={point}
+              words={point.name ? `${said}, ${point.name}` : said}
+            />
+          ))}
+          {where?.where?.point ? (
+            <PlacedPoint
+              projection={projection}
+              point={where.where.point}
+              words={where.where.point.name}
+            />
+          ) : null}
           {named !== undefined ? (
             <PinLockup
               projection={projection}
@@ -299,12 +322,14 @@ function InstrumentMarkGlyph({
 function WhereLayer({
   projection,
   silhouette,
+  nearShoreM = 0,
   where,
   clipId,
   onSector,
 }: {
   projection: Projection;
   silhouette: SilhouetteData;
+  nearShoreM: number | undefined;
   where: Where | undefined;
   clipId: string;
   onSector: (sector: NonNullable<Where['sector']>) => void;
@@ -313,7 +338,10 @@ function WhereLayer({
   const offered = partsToOffer({ silhouette });
   const outline = ringsToPath(silhouette.rings, projection);
   const sector = where?.sector;
-  const wash = sector ? sectorHighlightPath(silhouette, sector, projection) : null;
+  // In a bay the words are the bay's own north or shore, which the lake's isn't.
+  const inBay = where?.subAreaId !== undefined;
+  const wash = sector && !inBay ? sectorHighlightPath(silhouette, sector, projection) : null;
+  const axis = inBay ? undefined : lakeAxis(silhouette);
   return (
     <g data-slot="instrument-where">
       <defs>
@@ -325,6 +353,18 @@ function WhereLayer({
         <g clipPath={`url(#${clipId})`}>
           <path data-slot="instrument-wash" d={wash} fill="var(--acc-wash-strong)" />
         </g>
+      ) : null}
+      {sector === 'near_shore' && !inBay ? (
+        // Half of the stroke falls on land, where the clip takes it.
+        <path
+          data-slot="instrument-near-shore"
+          clipPath={`url(#${clipId})`}
+          d={outline}
+          fill="none"
+          stroke="var(--acc-wash-strong)"
+          strokeWidth={Math.max(NEAR_SHORE_STROKE_PX, 2 * nearShoreM * projection.pxPerMeter)}
+          strokeLinejoin="round"
+        />
       ) : null}
       {ring ? (
         <g data-slot="instrument-ring">
@@ -362,7 +402,13 @@ function WhereLayer({
                 >
                   {seg.sector}
                 </text>
-                {lit ? <SectorName ring={ring} sector={seg.sector} /> : null}
+                {lit ? (
+                  <SectorName
+                    ring={ring}
+                    sector={seg.sector}
+                    name={sectorLabel(seg.sector, axis)}
+                  />
+                ) : null}
               </g>
             );
           })}
@@ -379,9 +425,11 @@ const RING_BAND_PX = 12;
 function SectorName({
   ring,
   sector,
+  name,
 }: {
   ring: { cx: number; cy: number; r: number };
   sector: NonNullable<Where['sector']>;
+  name: string;
 }) {
   const bearing = COMPASS_BEARINGS[sector as keyof typeof COMPASS_BEARINGS];
   if (bearing === undefined) return null;
@@ -404,16 +452,22 @@ function SectorName({
       stroke="var(--bg)"
       strokeWidth={3}
     >
-      {SECTOR_LABELS[sector]}
+      {name}
     </text>
   );
 }
 
 const COMPASS_BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 
-function PlacedPoint({ projection, where }: { projection: Projection; where: Where }) {
-  const point = where.point;
-  if (!point) return null;
+function PlacedPoint({
+  projection,
+  point,
+  words,
+}: {
+  projection: Projection;
+  point: WherePoint;
+  words: string | undefined;
+}) {
   const [x, y] = projection.toXY([point.coord.lng, point.coord.lat]);
   const r =
     point.radiusMeters !== undefined ? Math.max(6, point.radiusMeters * projection.pxPerMeter) : 6;
@@ -421,7 +475,7 @@ function PlacedPoint({ projection, where }: { projection: Projection; where: Whe
     <g data-slot="instrument-point">
       <circle cx={x} cy={y} r={r} fill="var(--acc-wash)" stroke="var(--acc)" strokeWidth={1} />
       <circle cx={x} cy={y} r={3} fill="var(--acc)" />
-      {point.name ? (
+      {words ? (
         <text
           x={x + r + 6}
           y={y + 4}
@@ -433,7 +487,7 @@ function PlacedPoint({ projection, where }: { projection: Projection; where: Whe
           stroke="var(--bg)"
           strokeWidth={3}
         >
-          {point.name}
+          {words}
         </text>
       ) : null}
     </g>

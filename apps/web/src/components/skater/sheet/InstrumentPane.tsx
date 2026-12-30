@@ -30,6 +30,7 @@ import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
 import { LakePlaceLine } from './LakePlaceLine';
+import { placedSpots } from './placedSpots';
 import { ladderOnDay, offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
@@ -163,8 +164,10 @@ export function InstrumentPane({
       ...(body?.places ? { places: body.places } : {}),
       ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
+      // While a question has the map, only its own answer is on it.
+      ...(mode === null ? { spots: placedSpots(sheet) } : {}),
     }),
-    [body, sheet.scalars, mode, report.photos, track],
+    [body, sheet, mode, report.photos, track],
   );
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
@@ -256,6 +259,7 @@ export function InstrumentPane({
               map={held ? null : glMap}
               mode={mode}
               silhouette={body?.silhouette ?? null}
+              {...(body?.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
               marks={input}
               highlightPinId={highlightPinId}
             />

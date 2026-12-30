@@ -233,6 +233,8 @@ describe('the parts of a lake', () => {
   it('leaves out the ones this lake’s shape gives no one place to', () => {
     const names = parts();
     expect(names).toEqual(expect.arrayContaining(['South end', 'East side', 'Near shore']));
+    // It lies as wide as it is tall, so what's between two words is a side of it.
+    expect(names).toContain('Northwest side');
     expect(names).not.toContain('North end');
     expect(names).not.toContain('Middle');
   });

@@ -11,6 +11,7 @@ import {
   type LabelableLandmark,
   type LatLng,
   landmarkLabelFeatures,
+  type WherePoint,
 } from '@skating/core';
 import type { FeatureCollection, LineString, MultiPolygon, Polygon } from 'geojson';
 import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
@@ -32,6 +33,13 @@ export interface InstrumentHazard {
   healing?: boolean;
 }
 
+/** A spot on the lake the report says something of, and what. */
+export interface InstrumentSpot {
+  id: string;
+  said: string;
+  point: WherePoint;
+}
+
 export interface InstrumentInput {
   polygon: Polygon | MultiPolygon | null;
   pins: readonly InstrumentPin[];
@@ -42,6 +50,8 @@ export interface InstrumentInput {
   photos: readonly { id: string; coord: LatLng }[];
   /** `[lng, lat]` pairs of the linked track. */
   track?: readonly (readonly number[])[];
+  /** Where the report's ice, thicknesses and sightings were put on the map, each with its words. */
+  spots?: readonly InstrumentSpot[];
   /** A point the author set by hand (no put-in chosen). */
   point?: LatLng;
   /** The lake's own places, by name: the same names its page's map has. */
@@ -82,7 +92,7 @@ export function lakeFeatures(polygon: Polygon | MultiPolygon | null): FeatureCol
 /** The marks' share of the input: what `InstrumentMarks` draws. */
 export type InstrumentMarksInput = Pick<
   InstrumentInput,
-  'pins' | 'chosenPinId' | 'hazards' | 'photos' | 'point'
+  'pins' | 'chosenPinId' | 'hazards' | 'photos' | 'point' | 'spots'
 >;
 
 /** One mark on the instrument: a launch or lot, a hazard, a placed photo, or the hand-set point. */

@@ -5,6 +5,7 @@ import fc from 'fast-check';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { silhouetteRings } from './bodySilhouette';
+import horseshoe from './fixtures/horseshoe.json';
 import outlines from './fixtures/outlines.json';
 import { type LatLng, pointInPolygon } from './geometry';
 import {
@@ -14,6 +15,7 @@ import {
   offeredParts,
   PARTITION_SECTORS,
   type PartitionSector,
+  partNoun,
 } from './lakeParts';
 import { sectorAt, sectorFrame, sectorPolygon } from './sectorGeometry';
 import { COMPASS_SECTORS } from './types';
@@ -248,6 +250,51 @@ describe('the parts of a lake', () => {
   });
 });
 
+describe('what a part is called', () => {
+  const words = (axisDeg?: number | null) =>
+    COMPASS_SECTORS.map((s) => partNoun(s, axisDeg)).join(' ');
+
+  it('an end along the lake, a side across it, a corner between', () => {
+    //                          N    NE     E    SE     S   SW     W    NW
+    expect(words(0)).toBe('end corner side corner end corner side corner');
+    expect(words(90)).toBe('side corner end corner side corner end corner');
+    // One that runs northeast: its northwest is the whole of that long shore.
+    expect(words(45)).toBe('end end side side end end side side');
+    expect(words(135)).toBe('end side side end end side side end');
+    expect(words(null)).toBe('end side side side end side side side');
+  });
+
+  it('with no lake to go by, a word between two is only a part', () => {
+    expect(words()).toBe('end part side part end part side part');
+  });
+
+  it('is what’s shaded: a side runs the lake’s length, an end and a corner don’t (property)', () => {
+    fc.assert(
+      fc.property(anyLake, (geom) => {
+        const parts = lakeParts(geom);
+        if (!parts || parts.axisDeg === null) return;
+        const rad = (parts.axisDeg * Math.PI) / 180;
+        const reachOf = (points: Position[]) => {
+          const along = points.map(
+            ([lng, lat]) => (lng as number) * COS * Math.sin(rad) + (lat as number) * Math.cos(rad),
+          );
+          return Math.max(...along) - Math.min(...along);
+        };
+        const length = reachOf(pointsOf(geom));
+        for (const sector of COMPASS_SECTORS) {
+          const noun = partNoun(sector, parts.axisDeg);
+          const share = reachOf(pointsOf(parts.shapes[sector])) / length;
+          // On a lake that runs corner to corner, north is how far north it goes, not a part of a shore.
+          if (noun === 'side' && (COMPASS_SECTORS.indexOf(sector) * 45 - parts.axisDeg) % 90 === 0)
+            expect(share, sector).toBeGreaterThan(0.99);
+          if (noun === 'corner') expect(share, sector).toBeLessThan(0.5);
+        }
+      }),
+      { numRuns: 150 },
+    );
+  });
+});
+
 describe('the words worth offering', () => {
   it('offers all nine on every real lake', () => {
     for (const { polygon } of Object.values(
@@ -262,6 +309,23 @@ describe('the words worth offering', () => {
     expect(offered).not.toContain('N');
     expect(offered).not.toContain('middle');
     expect(offered).toEqual(expect.arrayContaining(['S', 'E', 'W', 'NE', 'NW']));
+  });
+
+  it('a real one, open to the south: no south, and no middle', () => {
+    const offered = offeredParts(horseshoe.polygon.coordinates);
+    expect(offered).toEqual(PARTITION_SECTORS.filter((s) => s !== 'S' && s !== 'middle'));
+  });
+
+  it('a lake that is a ring round its island has every side of it, and no middle', () => {
+    const around = (r: number) =>
+      Array.from({ length: 49 }, (_, i) => {
+        const a = (2 * Math.PI * (i % 48)) / 48;
+        return at(r * Math.cos(a), r * Math.sin(a));
+      });
+    const offered = offeredParts([around(4), around(2)]);
+    expect(offered).toEqual([...COMPASS_SECTORS]);
+    // One with a small island in the middle still has one.
+    expect(offeredParts([around(4), around(0.3)])).toContain('middle');
   });
 
   it('two basins joined by a narrow stretch keep their north, their south and their middle', () => {

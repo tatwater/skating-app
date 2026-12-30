@@ -1,4 +1,5 @@
 import {
+  lakeAxis,
   sectionSummary,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
@@ -86,7 +87,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
   return (
     <SheetSection
       label="Thickness"
-      summary={sectionSummary(sheet, 'thickness', timeZone)}
+      summary={sectionSummary(sheet, 'thickness', timeZone, lakeAxis(body?.silhouette))}
       collapsed={sheet.collapsed.thickness}
       onToggle={() =>
         dispatch({

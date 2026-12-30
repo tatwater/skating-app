@@ -4,6 +4,8 @@ import {
   describeWhere,
   formatThicknessReading,
   hasUnreadThickness,
+  type LakeAxis,
+  lakeAxis,
   RANGE_BACKWARD,
   rangeBackward,
   readThicknessEntry,
@@ -153,6 +155,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       : null;
   if (whereFor !== null && openKey === null) setWhereFor(null);
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
+  const axis = lakeAxis(body?.silhouette);
   /**
    * A reading's place: where the author measured (never a recommendation, D3). Closed, a chip that
    * names it; open, the same where card the ice and the sightings use, so the instrument takes the
@@ -187,7 +190,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         <SubLabel>{question}</SubLabel>
         <SheetChip
           compact
-          label={placeLabel(reading.where, bayNames)}
+          label={placeLabel(reading.where, bayNames, axis)}
           {...(reading.where ? { tier: 'solid' as const } : {})}
           onClick={() => setWhereFor(key)}
         />
@@ -198,7 +201,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   return (
     <SheetPanel
       label="Thickness"
-      summary={sectionSummary(sheet, 'thickness', timeZone)}
+      summary={sectionSummary(sheet, 'thickness', timeZone, axis)}
       collapsed={sheet.collapsed.thickness}
       onToggle={() =>
         dispatch({
@@ -381,17 +384,27 @@ const onlyHeld = (r: ThicknessReadingInput) =>
  */
 export function readingLabel(reading: ThicknessReadingInput): string {
   if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
+  const figure = readingFigure(reading);
+  return figure === null ? 'New measurement' : `${figure} measurement`;
+}
+
+/** What a reading came to and nothing else (*4.5″*, *3 pokes*, *Held*); `null` with nothing in it yet. */
+export function readingFigure(reading: ThicknessReadingInput): string | null {
+  if (onlyHeld(reading)) return reading.supportable ? 'Held' : 'Didn’t hold';
   const { supportable: _word, ...figure } = reading;
   const text = formatThicknessReading(figure);
-  if (text === null) return 'New measurement';
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
-  return `${text.endsWith(method) ? text.slice(0, -method.length) : text} measurement`;
+  return text?.endsWith(method) ? text.slice(0, -method.length) : text;
 }
 
 /** The closed chip: what was picked, in words, or the way to pick it. */
-function placeLabel(where: Where | undefined, bayNames: Readonly<Record<string, string>>): string {
+function placeLabel(
+  where: Where | undefined,
+  bayNames: Readonly<Record<string, string>>,
+  axis: LakeAxis,
+): string {
   if (where === undefined) return 'Choose on the lake';
-  const words = describeWhere(where, bayNames);
+  const words = describeWhere(where, bayNames, axis);
   if (words) return `${words[0]?.toUpperCase()}${words.slice(1)}`;
   return where.point ? 'A point on the lake' : 'Somewhere on the lake';
 }

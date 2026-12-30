@@ -2,7 +2,9 @@ import {
   describeWhere,
   isPassageMarker,
   type LatLng,
+  lakeAxis,
   type SheetReport,
+  sectorLabel,
   type Where,
 } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
@@ -26,7 +28,7 @@ import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
 import { type SheetBody, useSheetBody } from './useSheetBody';
-import { partsToOffer, patchPart, patchWhere, SECTOR_LABELS } from './WherePicker';
+import { partsToOffer, patchPart, patchWhere } from './WherePicker';
 
 /** What the map is asked for, and how to answer it. */
 const ASKS = {
@@ -52,6 +54,10 @@ const picked = (mode: ConsoleMode, pending: Pending): boolean =>
     ? pending.where?.sector !== undefined || pending.where?.point !== undefined
     : pending.placed !== null;
 
+/** How the lake lies, for its parts' names; in a bay they're the bay's, and it says nothing of those. */
+const partAxis = (where: Where | undefined, body: SheetBody | null) =>
+  where?.subAreaId === undefined ? lakeAxis(body?.silhouette) : undefined;
+
 const NO_PICK = 'Nothing picked yet';
 const SPOT_PICKED = 'Spot picked';
 
@@ -59,10 +65,14 @@ const SPOT_PICKED = 'Spot picked';
 function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null): string {
   if (!picked(mode, pending)) return NO_PICK;
   if (mode.kind === 'where') {
-    const words = describeWhere({
-      ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
-      ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
-    });
+    const words = describeWhere(
+      {
+        ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
+        ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
+      },
+      undefined,
+      partAxis(pending.where, body),
+    );
     return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : SPOT_PICKED;
   }
   const placed = pending.placed;
@@ -293,6 +303,7 @@ export function PlacingFrameView({
                 map={glMap}
                 mode={local}
                 silhouette={body.silhouette}
+                {...(body.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
                 marks={input}
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
               />
@@ -348,7 +359,7 @@ export function PlacingFrameView({
                   <SheetChip
                     key={sector}
                     compact
-                    label={SECTOR_LABELS[sector]}
+                    label={sectorLabel(sector, partAxis(pending.where, body))}
                     {...(pending.where?.sector === sector ? { tier: 'solid' as const } : {})}
                     onClick={() =>
                       setPending((p) => ({

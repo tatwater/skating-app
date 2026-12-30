@@ -4,6 +4,7 @@ import {
   humanizeEnum,
   ICE_TYPES,
   type IceType,
+  lakeAxis,
   landmarkPointsOf,
   OBSERVED_FROM,
   OBSERVED_FROM_LABELS,
@@ -272,7 +273,7 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
     <SheetPanel
       id="section-seen"
       label="How did you see it?"
-      summary={sectionSummary(sheet, 'observedFrom', timeZone)}
+      summary={sectionSummary(sheet, 'observedFrom', timeZone, lakeAxis(body?.silhouette))}
       collapsed={sheet.collapsed.observedFrom}
       onToggle={() =>
         dispatch({
@@ -463,7 +464,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
     <SheetPanel
       id="section-ice"
       label="Ice and surface"
-      summary={sectionSummary(sheet, 'iceAndSurface', timeZone)}
+      summary={sectionSummary(sheet, 'iceAndSurface', timeZone, lakeAxis(body?.silhouette))}
       collapsed={sheet.collapsed.iceAndSurface}
       onToggle={() =>
         dispatch({
