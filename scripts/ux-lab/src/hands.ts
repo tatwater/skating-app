@@ -15,6 +15,9 @@ export interface Gesture {
 }
 
 const FRAME_MS = 16;
+/** How long each press of a double tap stays down, and the longest gap a computer takes for one. */
+const TAP_MS = 40;
+const DOUBLE_CLICK_MS = 500;
 /** Two fingertips can't come closer than this, nor a hand spread much wider, in px from the middle. */
 const FINGERS_CLOSE = 14;
 const FINGERS_WIDE = 150;
@@ -62,7 +65,7 @@ export class Hands {
     return this.mouse('mouseMoved', x, y, false);
   }
 
-  async press([x, y]: Point, holdMs: number, clickCount = 1): Promise<void> {
+  async press([x, y]: Point, holdMs: number): Promise<void> {
     if (this.phone) {
       await this.touch('touchStart', [[x, y]]);
       await sleep(holdMs);
@@ -70,9 +73,43 @@ export class Hands {
       return;
     }
     await this.mouse('mouseMoved', x, y, false);
-    await this.mouse('mousePressed', x, y, true, clickCount);
+    await this.mouse('mousePressed', x, y, true);
     await sleep(holdMs);
-    await this.mouse('mouseReleased', x, y, false, clickCount);
+    await this.mouse('mouseReleased', x, y, false);
+  }
+
+  /**
+   * Two presses at a point, the second landing `gapMs` after the first. They are sent on the clock and
+   * only their answers waited for at the end, as a finger doesn't wait for the page: answered one by
+   * one, a slow page would stretch the gap by as long as it took. Answers the gap as it was sent.
+   */
+  async twice([x, y]: Point, gapMs: number): Promise<number> {
+    if (!this.phone) await this.hover([x, y]);
+    // A computer calls a slower second click a click of its own. For a finger the page decides.
+    const second = gapMs <= DOUBLE_CLICK_MS ? 2 : 1;
+    const down = (n: number) =>
+      this.phone ? this.touch('touchStart', [[x, y]]) : this.mouse('mousePressed', x, y, true, n);
+    const up = (n: number) =>
+      this.phone ? this.touch('touchEnd', []) : this.mouse('mouseReleased', x, y, false, n);
+    const from = Date.now();
+    let apart = 0;
+    const answers: Promise<unknown>[] = [];
+    const at = async (ms: number, send: () => Promise<unknown>) => {
+      await sleep(Math.max(0, from + ms - Date.now()));
+      const answer = send();
+      // Heard at the end; until then a page that went away must not bring the lab down.
+      answer.catch(() => {});
+      answers.push(answer);
+    };
+    await at(0, () => down(1));
+    await at(TAP_MS, () => up(1));
+    await at(gapMs, () => {
+      apart = Date.now() - from;
+      return down(second);
+    });
+    await at(gapMs + TAP_MS, () => up(second));
+    await Promise.all(answers);
+    return apart;
   }
 
   async longpress([x, y]: Point, ms: number): Promise<void> {

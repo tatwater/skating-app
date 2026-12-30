@@ -50,7 +50,8 @@ Options of `start`:
 | `--account 1`–`8` | Who is signed in. Refused while another run has the account. |
 | `--viewport phone` | 390×844, touch, Android Chrome, processor slowed four times. |
 | `--viewport desktop` | 1440×900, mouse and keyboard. |
-| `--geo 44.53,-73.21` | Where the device says it is. Without it, the location permission is denied. |
+| `--geo 44.53,-73.21` | Where the device says it is, with the permission already given. Without `--geo`, the permission is denied. |
+| `--geo prompt` | A device nobody has asked yet. The first step in which the app asks says so (`askedForLocation`), and the app is told no: there is nobody here to press Allow. |
 | `--scheme light` or `dark` | The device's own setting. Light if you don't say. |
 
 If `start` says nothing answers, the server isn't up. Tell whoever runs it; don't start another.
@@ -59,11 +60,15 @@ If `start` says nothing answers, the server isn't up. Tell whoever runs it; don'
 
 X and Y are screenshot pixels, counted from the top left. A screenshot is exactly the screen's size.
 
+Each step answers with one picture, and a tap goes where you aim it from the picture before. Commands
+chained in one shell line all aim from the same old picture, so they go blind: look before every tap that
+could post, discard or leave.
+
 | Command (after `lab RUN`) | |
 |---|---|
 | `look` | A new picture, touching nothing. |
 | `tap X Y` | One tap, or one click. `click` is the same. |
-| `doubletap X Y` | |
+| `doubletap X Y [--gap 130]` | Two presses, `--gap` ms from one to the next (60 to 30000). `pressesApartMs` in the answer says what it came to. Chrome takes two taps as a double up to about 400 ms apart on the phone and 500 on the desktop. |
 | `longpress X Y [--ms 900]` | No `--ms` or `--hold` may be over 30000. |
 | `hover X Y`, `rightclick X Y` | Desktop only. |
 | `drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]` | `--hold` presses and waits before it moves. |
@@ -76,7 +81,8 @@ X and Y are screenshot pixels, counted from the top left. A screenshot is exactl
 | `drop X Y PATH [PATH…]` | Drags files in from the computer and lets go at the point. Desktop only. |
 | `dialogs accept` or `dismiss` | How the browser's own yes-or-no boxes are answered from now on. |
 | `back`, `reload` | |
-| `open /PATH` | Goes straight to an address. A person rarely does. |
+| `open '/PATH'` | Goes straight to an address. A person rarely does. Keep the quotes: without them the shell takes the `?` and `&` of an address for itself. |
+| `close-tab` | Closes every tab but the app's own page. |
 | `wait MS` | |
 | `snapshot` | Saves the accessibility tree: what a screen reader is told. |
 | `targets` | Lists the press areas in view smaller than 44 by 44. |
@@ -106,9 +112,36 @@ X and Y are screenshot pixels, counted from the top left. A screenshot is exactl
 | `pageMagnified` | The whole page is magnified this many times, as by a pinch on something that isn't a map or a picture. It stays so until a pinch undoes it. |
 | `fingers` | A pinch had no room: one finger was off the thing at that point. Pinch nearer its middle. |
 | `dialog` | The browser's own box appeared: its words, and how it was answered. |
+| `leftApp` | Where the app tried to go outside itself. See below. |
+| `askedForLocation` | With `--geo prompt`: the app asked where the device is, in this step. |
+| `tabsOpen` | More than one tab is open, and the newest is in front. |
 | `error` | The command didn't run, or ran out of time. The reason follows, and the exit code is 1. After one that ran out of time, nothing else touches the page until its input has ended. |
 
 A picture is taken once the page has been quiet for a quarter of a second, or after three seconds.
+
+## It stays in the app
+
+The browser belongs to the app's own address and never leaves it. A tab or popup for anywhere else is
+closed, and a page sent anywhere else stays where it was, with what you entered. The step that did it says
+so and exits with 1:
+
+```json
+{"error":"This step tried to leave the app, for accounts.google.com/o/oauth2/v2/auth. The lab closed the tab it opened, and the step counts as refused. look before the next step.",
+ "leftApp":["accounts.google.com/o/oauth2/v2/auth"]}
+```
+
+- If it happened after a step had answered, the next one says it in `leftApp`, and isn't done if it would
+  have touched the page (*Since the last step the app tried to leave…*).
+- While the page in front isn't the app's, every step that touches a page is refused (*The page in front
+  isn't the app's…*). `look`, `wait`, `back`, `open` and `close-tab` still work.
+- A link to another program, an email say, opens nothing.
+- None of these count as the person's doing in the summary. A link that leads outside is still worth a
+  finding if the person would have wanted it.
+
+What may still be reached: the app's own pages in any tab; what those pages fetch for themselves (the
+backend, map files, Clerk); in a frame, only the sign-in form's bot check; and Clerk's two redirects that
+sign a test account in. `src/outside.ts` is the list. The outside sign-ins the app knows (`src/hosts.ts`)
+don't resolve at all.
 
 ## Files a tester may need
 
@@ -144,9 +177,14 @@ percentile and worst, and these counts:
 ## Is it the lab or the app?
 
 `lab start --run ID --control --viewport phone` (or `desktop`) opens a page of the lab's own, with nobody
-signed in and no server needed: a plain map, one pin inside it and one laid over it, and a place to drop
-files. It writes out the map's zoom, the page's magnification and what was dropped. When a gesture does
-something odd, try it there.
+signed in and no server needed: a plain map, one pin inside it and one laid over it, a place to drop files,
+a button that times taps, and every way out of the app there is. It writes out the map's zoom, the page's
+magnification and what was dropped. When a gesture does something odd, try it there. `open /still` there is
+a page that can't scroll and is slow to answer the wheel.
+
+After changing the lab itself, run `pnpm --filter @skating/ux-lab test:browser`: it drives that page with the
+lab's own commands, on both viewports, in about two to four minutes. CI doesn't run it, since it has only the
+smaller browser.
 
 ## What the lab can't tell you
 
@@ -155,6 +193,9 @@ something odd, try it there.
 - **Speed is a comparison, not a phone's.** Drawing is done without a graphics chip, and several runs at
   once slow each other. Compare steps with each other, and don't quote a number as a user's wait.
 - **One pixel per point.** Text and hairlines look rougher than on a phone.
+- **The page doesn't bounce.** Chrome on a Mac bounces a page scrolled past its end, and the lab's wheel
+  could leave it stuck there, drawn up to 75 px from where clicks landed. The lab turns the bounce off, so
+  what a trackpad or a phone does at the end of a page can't be judged here.
 - **Your own thinking time** is in `wallSeconds`. It isn't the app's.
 - Error reporting, analytics and Clerk's telemetry are blocked, so a run never shows up in them.
 

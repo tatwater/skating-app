@@ -30,11 +30,11 @@ import {
 } from './runs';
 import { type StepRecord, userInputsOf } from './summary';
 
-const HELP = `lab start --run <id> --account <1-8> --viewport phone|desktop [--geo lat,lng] [--scheme light|dark]
+const HELP = `lab start --run <id> --account <1-8> --viewport phone|desktop [--geo lat,lng|prompt] [--scheme light|dark]
 With LAB_RUN set, <run> can be left out: LAB_RUN=<id> lab look.
 lab <run> look                          a picture, touching nothing
 lab <run> tap X Y                       (click is the same)
-lab <run> doubletap X Y                 (doubleclick is the same)
+lab <run> doubletap X Y [--gap 130]     ms from one press to the next (doubleclick is the same)
 lab <run> longpress X Y [--ms 900]
 lab <run> hover X Y | rightclick X Y    desktop only
 lab <run> drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]
@@ -46,7 +46,8 @@ lab <run> key KEY                       Enter, Escape, Tab, Backspace, Meta+K �
 lab <run> files PATH [PATH…]            for the open file picker, or the next one
 lab <run> drop X Y PATH [PATH…]         files dragged in from the computer; desktop only
 lab <run> dialogs accept|dismiss        how the browser's own yes-or-no boxes are answered
-lab <run> back | reload | open /PATH | wait MS
+lab <run> back | reload | open '/PATH' | wait MS    quotes: a shell reads ? and & itself
+lab <run> close-tab                     closes every tab but the app's own page
 lab <run> snapshot                      the accessibility tree, to a file
 lab <run> targets                       press areas in view under 44 by 44
 lab <run> finish                        closes the browser, writes summary.json
@@ -114,6 +115,9 @@ async function start(args: string[]): Promise<void> {
     throw new Error('--viewport is phone or desktop.');
   const scheme = f.scheme ?? 'light';
   if (scheme !== 'light' && scheme !== 'dark') throw new Error('--scheme is light or dark.');
+  const where = f.geo === 'prompt' ? null : place(f.geo);
+  const geo =
+    f.geo === 'prompt' ? 'prompt' : where && { latitude: where.lat, longitude: where.lng };
   // In this process's name; the browser's process writes its own over it.
   const taken = (account: number): RunInfo => ({
     run,
@@ -124,7 +128,7 @@ async function start(args: string[]): Promise<void> {
   });
   if (f.control !== undefined) {
     const dir = claim(taken(0), true);
-    return launch(dir, { dir, run, account: 0, viewport, geo: null, scheme }, 'nobody');
+    return launch(dir, { dir, run, account: 0, viewport, geo, scheme }, 'nobody');
   }
   const wanted = f.account ?? caller.account;
   if (caller.account !== '' && wanted !== caller.account) {
@@ -136,7 +140,6 @@ async function start(args: string[]): Promise<void> {
     (a) => a.lab === Number(wanted),
   );
   if (!account) throw new Error('--account is 1 to 8.');
-  const geo = place(f.geo);
   await serverUp();
   const dir = claim(taken(account.lab), f['allow-shared'] !== undefined);
   const ticket = await signInTicket(account.clerkUserId).catch((err: Error) => {
@@ -150,7 +153,7 @@ async function start(args: string[]): Promise<void> {
     account: account.lab,
     clerkUserId: account.clerkUserId,
     viewport,
-    geo: geo && { latitude: geo.lat, longitude: geo.lng },
+    geo,
     scheme,
     ticket,
   };

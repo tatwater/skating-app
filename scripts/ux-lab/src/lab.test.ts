@@ -98,6 +98,16 @@ describe('what counts as the person’s doing', () => {
     expect(userInputsOf(steps)).toEqual({ total: 3, byKind: { tap: 2, drop: 1 } });
   });
 
+  it('leaves out a step the lab refused for leaving the app, and counts closing a tab', () => {
+    const steps = [
+      { kind: 'tap' },
+      { kind: 'tap', error: 'This step tried to leave the app, for accounts.google.com/.' },
+      { kind: 'type', error: 'The page in front isn’t the app’s (blank), so nothing was done.' },
+      { kind: 'close-tab' },
+    ];
+    expect(userInputsOf(steps)).toEqual({ total: 2, byKind: { tap: 1, 'close-tab': 1 } });
+  });
+
   it('leaves the first runs’ two figures as they were, beside the new ones', () => {
     const base = { at: '', args: [], shot: null, path: '/', settled: true, settleMs: 0 };
     const steps = ['start', 'look', 'tap', 'wait'].map((kind, step) => ({
@@ -150,7 +160,7 @@ describe('whose browser a command is for', () => {
   });
 
   it('can’t be confused by a run named for a command', () => {
-    for (const word of ['tap', 'finish', 'start', 'summary']) {
+    for (const word of ['tap', 'finish', 'start', 'summary', 'close-tab']) {
       expect(() => runs.runDir(word)).toThrow(/A run id/);
     }
   });
