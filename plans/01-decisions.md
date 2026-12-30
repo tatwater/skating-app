@@ -15169,6 +15169,21 @@ the camera moves the way the page scrolls.
 - *One lake at launch.* Rotating lakes, only among those with depth contours, live details, and a flyover
   come after.
 
-**Cost:** about 530 KB of picture on a large screen and 390 KB on a phone, fetched by visitors only.
+**The move.** `p` runs from 0 (home, or the way in) to 1 (a reading page). Units are the design's pixels,
+1440 × 900 wide and 390 × 844 tall. Words are nearer than the land, so they travel farther.
 
-**Related:** D3, D34, D238, B07 §7.1, [`features/signed-out-pages.md`](./features/signed-out-pages.md).
+| Layer | Wide, at `p` = 1 | Tall, at `p` = 1 |
+| --- | --- | --- |
+| Land, with the lake's label | left 760 | right 85, up 440 |
+| Home's words and their shade | left 1060 | up 700 |
+| Page and its shade | in from 1060 right | in from 700 below |
+
+It takes about 950 ms and can turn around partway. Between two reading pages the land is still. A page
+opened by its address starts where it belongs, and reduced motion moves nothing.
+
+**Cost:** one picture, about 190 or 530 KB on a wide screen and 390 KB on a phone, fetched only by a page
+that stands on the stage. Every page of the app also carries the stage's code and styles, about 12 KB
+compressed: loading them late would risk a flash on a visitor's first paint.
+
+**Related:** D3, D34, D238, B07 §7.1. The design is in Paper, *Gli • Web App • Review 4*, page *Flight ·
+Public site and controls*.
