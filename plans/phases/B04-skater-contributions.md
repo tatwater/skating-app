@@ -432,6 +432,30 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-30 · found by** the same build — **a hazard drawn in a report that is never posted** stays on the map,
   dated by the drawing. The sheet says so when it's thrown away (D519) and lists each with a take-back, and closing
   the tab says nothing. *Not yet planned.*
+- **2026-12-30 · found by** the build of B03 §8.17 — **the phone's report sheet**
+  can't say a thickness was *told by someone else*, though it shows one that was; *Edit* there leaves what was found
+  at the launch as it is, moving only its day; and a lake changed there doesn't say what goes with it (D538–D540).
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's accident part** doesn't ask what they had with them, and its
+  report doesn't link the spot. Gear given on the web is shown (D542). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's evening end times** are still the last hours of light, and
+  its lake search shows no lake they're standing at. Finding a lake by its town works there, since the search does it.
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the nearest lake isn't picked for a new report**, only offered, and only
+  where the browser already allows their location. *Not yet planned*: picking it would be a guess to check.
+- **2026-12-30 · found by** the same build — **the notes about a track or photos that moved** are forgotten by a reload,
+  though the reports themselves are kept (D541). *Not yet planned.*
+- **2026-12-30 · owed from** the same build — **for the January pictures to Garmin** (the founder's ruling, 2026-12-29).
+  A skate from the watch that doesn't fit the report being written has always started its own, with a toast. It now
+  also leaves a note on the sheet:
+  - One of "That track is on Lake Morey, so it has its own report.", "That track is from Friday, January 15, so it has
+    its own report.", "We couldn’t place that track on a lake, so it has its own report." and "That track has its own
+    report, for Lake Morey."
+  - Then "On report 1, it would move that report to Lake Morey and set its times. Your answers there stay.", with what
+    was about the old lake named after it, or "On report 1, its times would replace the ones you gave. Your other
+    answers there stay."
+  - Buttons: "Put it on report 1", "Go to report 2" and one to dismiss it.
+  - A posted report from the watch can also show "Got on at State launch", and a thickness "told by someone else".
 
 ---
 

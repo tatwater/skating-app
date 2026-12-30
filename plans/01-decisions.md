@@ -15370,3 +15370,92 @@ compressed: loading them late would risk a flash on a visitor's first paint.
 
 **Related:** D3, D34, D238, B07 §7.1. The design is in Paper, *Gli • Web App • Review 4*, page *Flight ·
 Public site and controls*.
+
+## D538 — What a report found of the day follows its day: the weather we looked up, and what was at the launch (B03; extends D519)
+
+**Decided (2026-12-30, the builder's call):** a report corrected from Thursday to Friday kept Thursday's rain, and
+the plank and the icy lot stayed on the old day, where *Edit* could show them and not change them.
+
+- **Weather we looked up belongs to an hour.** An edit to another hour drops it at once and looks the new one up.
+  Until that lands, or if it can't be had, the report says nothing of the weather. The same hour looks nothing up.
+- **Weather the skater gave is theirs.** It stays through any edit, the sheet's line calls it *What you gave*, and the
+  posted report says whose it is. One press goes back to the looked-up weather.
+- **What was found at the launch or the lot moves with the day**, its clock worked out again. What other skaters have
+  said of it since holds. *Edit* opens on what was picked, to add to or take off.
+- **Taking one off takes it back**, where its author could have from the lake's page. One a moderator pinned, or that
+  is over, only leaves the report. Its line, changed after someone flagged it, is filed again and not rewritten.
+- **An edit that couldn't read what was filed leaves it alone**, and says so. One from the phone, which doesn't show
+  these, moves their day and nothing else.
+- **The line for the next skater is never cut.** It has 280 characters, says the room left as it runs out, and holds
+  *Post* past that. It was cut at 160 without a word.
+
+**Why:** wrong weather beside a right thickness misleads whoever reads the two together, and saying nothing doesn't.
+
+**Cost:** for the few seconds a lookup takes, and for good when it fails, the edited report has no weather.
+
+**Related:** D3, D199, D519, D521, [`phase-B03`](./phases/B03-skater-web.md) §8.17.
+
+## D539 — A thickness somebody else gave you is said to be theirs (B03; extends D190)
+
+**Decided (2026-12-30, the builder's call):** passing on a fisher's four inches meant calling it an estimate, and most
+people would have called it measured.
+
+- ***Told by someone else* is a third way of knowing** (`told`), beside measured and estimated, and the report says it
+  wherever it shows the number.
+- **It is never a measured reading**: no points for one, no part in the ice model's calibration.
+- **A thin one warns, holds the audience and alerts** as any other does (D502).
+- **Only on a number that is typed.** The quick bands stay one press and mean an estimate. Reading a report's own text
+  doesn't use it.
+
+**Why:** how much a number is worth depends on who took it, and a reader can only weigh what they're told.
+
+**Related:** D3, D190, D195, D502, [`phase-B03`](./phases/B03-skater-web.md) §8.17.
+
+## D540 — A report off its lake keeps what was said of the day (B03; extends D522, D523)
+
+**Decided (2026-12-30, the builder's call):** *Change lake* opened an empty report. *Remove track* already kept the
+answers, so both now follow one rule (`offItsLake`).
+
+- **It stays unless it is about a place on the old lake.** When, how long, how it was, the ice, the words, the photos
+  and the weather they gave stay. The launch, the lot, what was found there, parts of the lake and answers about its
+  hazards go.
+- **A thickness measured at a spot keeps its number and loses the spot**, and is asked about again rather than said to
+  be from everywhere they tested.
+- **The question names exactly what goes**, and only what is there.
+
+**Why:** the common reason to change the lake is that the first was the wrong one of two with the same name.
+
+**Related:** D522, D523, [`phase-B03`](./phases/B03-skater-web.md) §8.17.
+
+## D541 — A track or photos that go to a report of their own say so, and one press puts them back (B03; extends D511)
+
+**Decided (2026-12-30, the builder's call):** a track from another lake or photos from another day still start their
+own report, but the only word of it was a toast. People filled in the wrong one.
+
+- **A note stays on the sheet until it's dismissed.** It says why, which report has the answers, and has two buttons:
+  put it on the report being written, or go to the new one.
+- **Putting a track back says first what it changes there**: the lake, the times, and what goes by D540.
+- **The new report goes when it was only that**, and stays when anything has been said on it since.
+- **It isn't offered** when that report already has a track, or when the two have grown apart.
+- **The sheet stays on the report being written** when its photos open another.
+
+**Cost:** the notes are this tab's, and a reload forgets them.
+
+**Related:** D511, D522, D540, [`phase-B03`](./phases/B03-skater-web.md) §8.17.
+
+## D542 — An accident report says where it happened and what they had with them (B03; amends D502, extends D503)
+
+**Decided (2026-12-30, the builder's call):** the spot was on the map as an ordinary hazard and nothing on the report
+said which one, and gear was only asked under 2 inches, so someone who went through and measured nothing couldn't say.
+
+- **"What happened" names the place and links to it.** The lake's map picks that mark out while the report is open,
+  and the others step back without going away. A spot no longer on the map is still named, and not picked out.
+- **What they had with them is asked with the accident**, by the words *Thickness* uses. It is one answer wherever it
+  is given, and is asked in one place at a time.
+- **So gear is kept with a thin reading or an accident** (`thinIceContextFor`). How far they went and whether they were
+  alone are still kept only with a thin reading.
+- **Who is told, when, and what every email says are unchanged**, and an edit to only these tells nobody.
+
+**Why:** what they carried and where they were is what the next person can use.
+
+**Related:** D3, D502, D503, D530, [`phase-B03`](./phases/B03-skater-web.md) §8.17.

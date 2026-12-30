@@ -1416,6 +1416,49 @@ that it's gone is told they were heard, and that the marker stays until another 
 **Not tried:** any of it in a signed-in app or on a phone. The new pieces were looked at in Storybook. On a real map,
 look at two marks a few meters apart, zoomed out and in.
 
+### 8.17 What the report says, kept true and kept whole
+
+The usability sessions' findings about what goes into a report and what it says once it's posted, built overnight on
+2026-12-30 for the web and the server. D538 to D542 are the builder's calls, for the founder to look over.
+`bodyLibraryRows` has two new optional fields, `towns` and `placeText`, and a second search index, `search_place`;
+a thickness has one more method, `told`. Nothing has to run after it ships.
+
+**The report.**
+- Looked-up weather follows the day and hour; weather the skater gave stays, and is said to be theirs (D538).
+- What was found at the launch follows the day, and can be changed in *Edit*. The line for the next skater is never
+  cut (D538).
+- The posted report leads with "Got on at State launch". When its author keeps the put-in off the report, nobody but
+  them and staff is sent it, by name or by id. Staff are told: "The skater keeps this off their report."
+- *Told by someone else* (D539).
+- Someone went through: the report says where, and asks what they had with them (D542).
+
+**The sheet.**
+- *Change lake* keeps the answers (D540). A track or photos that start their own report say so and can come back
+  (D541).
+- **Finding a lake**, in every search box: its name with its town or state, or its town alone. A state alone lists
+  nothing. Matches on the name come first. The sheet's list shows six, then up to twenty when asked.
+- **The lake they're standing at** is offered before anything is typed, only where the browser already allows their
+  location. It never asks, nothing is picked for them, and the position isn't kept.
+- **After sunset**, the end times on offer cover the day: the last half hour of light, late morning, one between, and
+  on a phone "now" as well. A phone then shows four times where the rule was three (founder, 2026-11-07): one must be
+  the morning, and "now" can't go without taking the guess away for good.
+
+**What the build found.**
+- A lookup already on its way for the old hour would have landed on the new one. It is checked against the report's
+  hour when it lands.
+- "Pleasant Lake NH" searched every word against the name, so it found nothing. A town can't be matched after the
+  search, since the search reads a fixed number of rows. It has to be in the index.
+- A row has its towns from its next refresh, which reaches every lake within about a week. Until then it is found by
+  name and state.
+- What was found at a launch the author keeps off the report is still public under the lake's *Getting there*, with no
+  name on it, as it was before.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
+now shows, in its own words.
+
+**Not tried:** any of it in a signed-in app or on a device. The new pieces were looked at in Storybook. On a real
+phone, look at the row of end times in the evening, and at the lake offered at the lake.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

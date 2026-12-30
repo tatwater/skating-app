@@ -3590,7 +3590,7 @@ export default defineSchema({
     /**
      * How the author was out there on ice under 2″ (D502): how far they went, what they had, whether
      * anyone was with them. Every part is optional, and it is kept only while the report carries the
-     * thin-ice warning (`validateReportInput`).
+     * thin-ice warning, or, for what they had, while someone went through (D542; `validateReportInput`).
      */
     thinIceContext: v.optional(thinIceContext),
     // Someone went through the ice (D503). Its `outcome` never reaches a reader who isn't the author or staff.
