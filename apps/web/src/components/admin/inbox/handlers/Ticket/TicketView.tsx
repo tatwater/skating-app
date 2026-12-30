@@ -332,6 +332,7 @@ function Entry({ entry, ...props }: TicketViewProps & { entry: ThreadEntry }) {
           data-slot="ticket-body"
           name={emailed ? <PersonName>{name}</PersonName> : name}
           face={emailed ? null : askerShown(item)}
+          faceSrc={item.person?.person.profileImageUrl}
           {...(emailed && { glyph: MAIL, kicker: W.inbound })}
           at={dayTime(entry.at, timeZone)}
           {...(excerpt !== null && {
@@ -382,6 +383,7 @@ function Message({ message, ...props }: TicketViewProps & { message: TicketMessa
       data-state={state?.kind}
       name={name}
       face={face}
+      faceSrc={message.author?.profileImageUrl}
       kicker={note ? W.note : W.reply}
       at={dayTime(message.createdAt, timeZone)}
       staff={note}
@@ -637,6 +639,7 @@ function ProfileBlock({
           <PersonLockup
             size="md"
             name={person.displayName}
+            src={person.profileImageUrl}
             {...(person.username !== '' && { handle: person.username })}
           />
         )}

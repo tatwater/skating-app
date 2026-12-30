@@ -78,6 +78,7 @@ function Person({ person, size = 'md' }: { person: MergePersonView | null; size?
   return (
     <PersonLockup
       name={person.name}
+      src={person.profileImageUrl}
       size={size}
       data-deleted={person.deleted ? '' : undefined}
       {...(person.handle !== null && size === 'md' && { handle: person.handle })}

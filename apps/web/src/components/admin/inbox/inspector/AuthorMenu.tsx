@@ -71,6 +71,8 @@ export function menuLevers(p: PersonRead, now: number): MenuLever[] {
 
 export type AuthorMenuViewProps = {
   name: string;
+  /** Their photo. */
+  src?: string | undefined;
   /** The levers; `'loading'` while the People read is on its way. */
   levers: readonly MenuLever[] | 'loading';
   onPick: (button: MenuLever['buttons'][number]) => void;
@@ -82,6 +84,7 @@ export type AuthorMenuViewProps = {
 /** The menu, drawn from props. */
 export function AuthorMenuView({
   name,
+  src,
   levers,
   onPick,
   peopleHref,
@@ -94,7 +97,7 @@ export function AuthorMenuView({
         data-slot="author-menu"
         render={
           <DropdownMenuTrigger render={<Button loading={busy} />}>
-            <PersonLockup name={name} />
+            <PersonLockup name={name} src={src} />
             <DropdownMenuCaret />
           </DropdownMenuTrigger>
         }
@@ -159,11 +162,13 @@ type Open =
 export function AuthorMenu({
   userId,
   name,
+  src,
   now,
   peopleHref = `/admin/people/${userId}`,
 }: {
   userId: string;
   name: string;
+  src?: string | undefined;
   now: number;
   peopleHref?: string;
 }) {
@@ -219,6 +224,7 @@ export function AuthorMenu({
     <>
       <AuthorMenuView
         name={name}
+        src={src}
         levers={levers}
         onPick={pick}
         peopleHref={peopleHref}

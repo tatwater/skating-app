@@ -157,7 +157,7 @@ function RemovalRow({ removal, merged }: { removal: Loadable<Removal | null>; me
         <span>{removal.when}</span>
         {removal.who !== null && (
           <span className="inline-flex items-center gap-(--space-2)">
-            <Avatar name={removal.who} size="sm" />
+            <Avatar name={removal.who} src={removal.whoSrc} size="sm" />
             {removal.who}
           </span>
         )}

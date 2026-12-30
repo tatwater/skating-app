@@ -244,7 +244,18 @@ export function PromotionInspector({
                 rows={[
                   ...(facts.by === null
                     ? []
-                    : [{ label: W.user, value: <PersonLockup name={facts.by} size="md" /> }]),
+                    : [
+                        {
+                          label: W.user,
+                          value: (
+                            <PersonLockup
+                              name={facts.by}
+                              src={item.reported.by?.profileImageUrl}
+                              size="md"
+                            />
+                          ),
+                        },
+                      ]),
                   { label: W.reported, value: facts.reported },
                   { label: W.confirmedFact, value: facts.confirmed },
                   ...(item.nearLandmark === null

@@ -173,13 +173,17 @@ export type CorpusListPage = {
   pending: boolean;
 };
 
-/** A person as a row or item names them: their profile and display name. */
-export type CorpusPersonRef = { userId: Id<'profiles'>; displayName: string };
+/** A person as a row or item names them: their profile, display name and photo. */
+export type CorpusPersonRef = {
+  userId: Id<'profiles'>;
+  displayName: string;
+  profileImageUrl?: string;
+};
 
 /** Who decided a task, when and what (the lock's facts). */
 export type CorpusDecidedState = {
   at: number;
-  by: { userId: Id<'profiles'>; displayName: string } | null;
+  by: CorpusPersonRef | null;
   decision: CorpusTaskDecision;
   actionId: Id<'moderationActions'>;
   byMe: boolean;

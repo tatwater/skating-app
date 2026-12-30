@@ -116,7 +116,7 @@ export function RefitViewer({
               </span>
             </div>
             <div className="flex min-w-0 items-center gap-(--space-3)">
-              <PersonLockup name={drewBy(item)} size="sm" />
+              <PersonLockup name={drewBy(item)} src={item.drew.by?.profileImageUrl} size="sm" />
               <span className="text-kick leading-none font-medium tracking-kick text-fg2 uppercase">
                 {W.drewIt(dayMonthYear(item.drew.at, timeZone))}
               </span>

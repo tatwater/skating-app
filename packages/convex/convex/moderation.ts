@@ -42,6 +42,7 @@ import {
   authorDeletedAtOf,
   authorDeletedRefusal,
 } from './lib/authorDeletion';
+import { photoOf } from './lib/authorView';
 import { recomputeBodySummary } from './lib/bodySummary';
 import {
   endVerdicts,
@@ -1459,7 +1460,7 @@ async function loadQueueUser(
     userId: p._id,
     username: p.username,
     displayName: p.displayName,
-    ...(p.profileImageUrl !== undefined ? { profileImageUrl: p.profileImageUrl } : {}),
+    ...photoOf(p),
   };
 }
 
