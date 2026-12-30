@@ -7,6 +7,7 @@ import {
   type ReportSheetState,
   type SheetReport,
   sheetReducer,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
@@ -156,6 +157,20 @@ describe('ThicknessPanel', () => {
     expect(p.chips()).toHaveLength(0);
     click("Didn't check");
     expect(p.chips()).toHaveLength(0);
+  });
+
+  it('says a band goes out as an estimate, where it is picked, and never of a measurement', () => {
+    const p = renderPanel();
+    expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();
+    click(THICKNESS_BAND_LABELS['3_4']);
+    click('Everywhere I tested');
+    expect(p.chips()[0]?.value.method).toBe('estimated');
+    expect(screen.getByText(THICKNESS_BAND_HINT)).toBeInTheDocument();
+    click(THICKNESS_BAND_LABELS['3_4']);
+    click('+ A measurement');
+    type('Thickness in inches', '3-4');
+    expect(p.readings()[0]?.method).toBe('measured');
+    expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();
   });
 
   it('records a measurement in inches, the method, and the skater’s own word', () => {

@@ -9,6 +9,7 @@ import {
   readThicknessEntry,
   roundTo,
   sectionSummary,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
@@ -267,6 +268,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           }
         />
       ) : null}
+      {band !== null ? <SheetHint>{THICKNESS_BAND_HINT}</SheetHint> : null}
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it

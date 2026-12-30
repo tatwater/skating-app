@@ -1,5 +1,6 @@
 import {
   sectionSummary,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
@@ -148,6 +149,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           }
         />
       ) : null}
+      {picked ? <SheetHint>{THICKNESS_BAND_HINT}</SheetHint> : null}
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it

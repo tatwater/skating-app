@@ -704,6 +704,13 @@ export function hasUnreadThickness(state: ReportSheetState): boolean {
 export const THICKNESS_BANDS = ['under_2', '2_3', '3_4', '4_6', '6_plus'] as const;
 export type ThicknessBand = (typeof THICKNESS_BANDS)[number];
 
+/**
+ * Said where a band is picked. It's stored as an estimate however well they checked: a button an inch or
+ * more wide isn't a measurement, and what is `measured` is what the ice models are checked against.
+ */
+export const THICKNESS_BAND_HINT =
+  'A range picked here goes out as an estimate. If you measured it, use “+ A measurement” instead.';
+
 export const THICKNESS_BAND_LABELS: Record<ThicknessBand, string> = {
   under_2: 'Under 2"',
   '2_3': '2–3"',
