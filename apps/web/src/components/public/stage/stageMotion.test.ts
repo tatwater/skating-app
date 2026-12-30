@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { MOVE_MS, SETTLE_MS } from './cameraMove';
+import { ENTRANCE_MS } from './entrance';
 import { TALL_LAND, WIDE_LAND_SIZES, WIDE_STAGE } from './stageLand';
 
 /**
@@ -66,10 +67,26 @@ describe('the stage’s fades', () => {
 describe('what the stylesheet and the code share', () => {
   it('is how long a move takes, and what leaves is kept until just after it', () => {
     expect(flat).toContain(`--move: ${MOVE_MS}ms cubic-bezier(0.65, 0, 0.35, 1)`);
-    const times = [...flat.matchAll(/(\d+)ms/g)].map((m) => Number(m[1]));
-    // The other length is the fade of words that arrive with no move.
-    expect(new Set(times)).toEqual(new Set([MOVE_MS, 280]));
+    const moves = [...flat.matchAll(/\.stage\[data-moving\][^{]*\{([^}]*)\}/g)].map(
+      (m) => m[1] ?? '',
+    );
+    const times = moves.flatMap((rule) => [...rule.matchAll(/(\d+)ms/g)].map((m) => Number(m[1])));
+    expect(new Set(times)).toEqual(new Set([MOVE_MS]));
     expect(SETTLE_MS).toBeGreaterThan(MOVE_MS);
+  });
+
+  it('is how long the entrance takes: the last thing in is in when it’s called over', () => {
+    const from = flat.indexOf('@media screen and (prefers-reduced-motion: no-preference)');
+    const rules = flat.slice(from, flat.indexOf('@keyframes rise'));
+    // A rule states its length, and its wait after the curve; a sibling's says only a longer wait.
+    let length = 0;
+    const ends = [...rules.matchAll(/animation: ([^;]+);|animation-delay: (\d+)ms/g)].map((m) => {
+      const [own = 0, wait = 0] = [...(m[1] ?? '').matchAll(/(\d+)ms/g)].map((t) => Number(t[1]));
+      if (m[1]) length = own;
+      return length + (m[2] ? Number(m[2]) : wait);
+    });
+    expect(ends.length).toBeGreaterThan(10);
+    expect(Math.max(...ends)).toBe(ENTRANCE_MS);
   });
 
   it('is where the wide layout starts, which is also where the wide picture does', () => {
@@ -92,5 +109,9 @@ describe('what the stylesheet and the code share', () => {
       (m[1] ?? '').split(/,(?![^(]*\))/).map((part) => part.trim().split(' ')[0]),
     );
     expect(new Set(moved)).toEqual(new Set(['transform', 'opacity', 'visibility', 'none']));
+    const frames = [...flat.matchAll(/@keyframes [\w-]+ \{((?: \w+ \{[^}]*\})+) \}/g)].flatMap(
+      (m) => [...(m[1] ?? '').matchAll(/([\w-]+):/g)].map((p) => p[1]),
+    );
+    expect(new Set(frames)).toEqual(new Set(['transform', 'opacity', 'clip-path']));
   });
 });

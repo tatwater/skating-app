@@ -15246,6 +15246,15 @@ the camera moves the way the page scrolls.
 It takes about 950 ms and can turn around partway. Between two reading pages the land is still. A page
 opened by its address starts where it belongs, and reduced motion moves nothing.
 
+**The entrance** (2026-12-30, founder's ask on trying it at full size). Once per load, when home or the
+way in is opened by its address: home's words come up line by line, the hills come up out of the dark
+around the lake, and the label is drawn from the dot out. It takes 1.8 s, and the land's half waits for
+the picture. The button can be pressed from the first frame. Reduced motion skips it, and a reading page
+never has one.
+
+**The lake's label is pinned to the land.** Its corner is a place in the picture with no lake to its right
+or below, so it clears the water in every window while its words stay a label's size.
+
 **Cost:** one picture, about 190 or 530 KB on a wide screen and 390 KB on a phone, fetched only by a page
 that stands on the stage. Every page of the app also carries the stage's code and styles, about 12 KB
 compressed: loading them late would risk a flash on a visitor's first paint.

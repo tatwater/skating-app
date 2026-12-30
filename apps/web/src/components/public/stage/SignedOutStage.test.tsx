@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CREDITS, FOOTER, HOME, STAGE } from '../publicWords';
 import { SETTLE_MS, stillOf } from './cameraMove';
-import { scope } from './LakeMark';
+import { ENTRANCE_MS } from './entrance';
 import { SignedOutStage } from './SignedOutStage';
 import { scrollStep } from './stageKeys';
 
@@ -556,25 +556,53 @@ describe('without a router', () => {
   });
 });
 
-describe('the lake’s mark', () => {
-  it('lies on the ice at both sizes: four ticks, one arrow, inside its box', () => {
-    for (const layout of ['wide', 'tall'] as const) {
-      const mark = scope(layout);
-      expect(mark.ticks.match(/M/g)).toHaveLength(4);
-      const points = [...mark.arrow.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [
-        Number(m[1]),
-        Number(m[2]),
-      ]);
-      expect(points).toHaveLength(4);
-      for (const [x = -1, y = -1] of points) {
-        expect(x).toBeGreaterThan(0);
-        expect(x).toBeLessThan(mark.box);
-        expect(y).toBeGreaterThan(0);
-        expect(y).toBeLessThan(mark.box);
-      }
-      // True north runs to the right of the picture, a little up.
-      expect(points[0]?.[0]).toBeGreaterThan(mark.center);
-      expect(points[0]?.[1]).toBeLessThan(mark.center);
-    }
+describe('the entrance', () => {
+  const picture = (complete: boolean) =>
+    vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(complete);
+  const land = () => stage().querySelector('picture img') as HTMLImageElement;
+
+  it('waits for the picture, plays once, and is then gone', () => {
+    vi.useFakeTimers();
+    picture(false);
+    render(at('/'));
+    expect(stage()).toHaveAttribute('data-entrance', 'held');
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(stage()).toHaveAttribute('data-entrance', 'held');
+    fireEvent.load(land());
+    expect(stage()).toHaveAttribute('data-entrance', 'play');
+    act(() => vi.advanceTimersByTime(ENTRANCE_MS));
+    expect(stage()).toHaveAttribute('data-entrance', 'play');
+    act(() => vi.advanceTimersByTime(100));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('plays at once when the picture got here before the code did', () => {
+    picture(true);
+    render(at('/sign-in'));
+    expect(stage()).toHaveAttribute('data-entrance', 'play');
+  });
+
+  it('doesn’t keep the lake’s name back for a picture that never comes', () => {
+    picture(false);
+    render(at('/'));
+    fireEvent.error(land());
+    expect(stage()).toHaveAttribute('data-entrance', 'play');
+  });
+
+  it('is never a reading page’s, nor played on the way home from one', () => {
+    picture(true);
+    const { rerender } = render(at('/support'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+    rerender(at('/'));
+    expect(stage()).not.toHaveAttribute('data-entrance');
+  });
+
+  it('forgets its clock when the stage goes', () => {
+    vi.useFakeTimers();
+    picture(true);
+    const { unmount } = render(at('/'));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

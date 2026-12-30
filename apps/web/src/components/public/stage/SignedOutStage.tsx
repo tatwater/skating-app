@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 import type { Navigate } from '../PublicLink';
 import { BeforeSwap, useCameraMove } from './cameraMove';
+import { useEntrance } from './entrance';
 import { LakeMark } from './LakeMark';
 import { useReadingPlace } from './readingPlace';
 import { StageHeader, StageLinks } from './StageChrome';
@@ -62,6 +63,8 @@ export function SignedOutStage({
   const [first] = useState({ path, ground: children === undefined });
   const [fresh, setFresh] = useState(false);
   if (!fresh && (path !== first.path || (first.ground && children !== undefined))) setFresh(true);
+  const land = useRef<HTMLImageElement>(null);
+  const entrance = useEntrance(!reading, land);
 
   // A new page takes focus at its heading, unless something on it already has (a form's first field).
   const at = useRef<string | null>(null);
@@ -97,6 +100,7 @@ export function SignedOutStage({
         data-mode="dark"
         data-state={state}
         data-fresh={fresh ? '' : undefined}
+        data-entrance={entrance}
         className={cn(s.stage, 'dark')}
       >
         <div
@@ -109,8 +113,9 @@ export function SignedOutStage({
               <div className={s.land}>
                 <picture>
                   <source media={WIDE_STAGE} srcSet={WIDE_LAND_SRCSET} sizes={WIDE_LAND_SIZES} />
-                  <img src={TALL_LAND} alt="" draggable={false} fetchPriority="high" />
+                  <img ref={land} src={TALL_LAND} alt="" draggable={false} fetchPriority="high" />
                 </picture>
+                <div className={s.dusk} />
               </div>
               <div className={s.shadeTop} />
               <div className={s.shadeFoot} />

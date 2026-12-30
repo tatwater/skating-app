@@ -34,6 +34,7 @@ const meta = {
         narrow: { name: 'Narrowest phone', styles: { width: '320px', height: '568px' } },
         sideways: { name: 'Phone on its side', styles: { width: '844px', height: '390px' } },
         zoomed: { name: 'A laptop at 200%', styles: { width: '720px', height: '450px' } },
+        monitor: { name: 'A large monitor', styles: { width: '2560px', height: '1440px' } },
       },
     },
   },
@@ -42,7 +43,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const at = (value: 'wide' | 'phone' | 'tiny' | 'narrow' | 'sideways' | 'zoomed') => ({
+const at = (value: 'wide' | 'phone' | 'tiny' | 'narrow' | 'sideways' | 'zoomed' | 'monitor') => ({
   viewport: { value, isRotated: false },
 });
 
@@ -112,9 +113,18 @@ const stageOf = (root: HTMLElement) => {
   return el;
 };
 
+/** The entrance over with, so a page is measured where it stands and not on its way there. */
+async function arrived(root: HTMLElement) {
+  const stage = stageOf(root);
+  await waitFor(() => expect(stage.dataset.entrance).not.toBe('held'), { timeout: 5000 });
+  for (const animation of stage.getAnimations({ subtree: true }))
+    if (animation instanceof CSSAnimation) animation.finish();
+}
+
 /** The page is there under its one heading, fills the window, and scrolls sideways nowhere. */
 async function fits(root: HTMLElement, heading: string) {
   const stage = stageOf(root);
+  await arrived(root);
   await expect(within(root).getByRole('heading', { level: 1 })).toHaveAccessibleName(heading);
   await expect(within(root).getByRole('heading', { level: 1 })).toBeVisible();
   const box = stage.getBoundingClientRect();
@@ -203,6 +213,105 @@ export const HomeZoomed: Story = {
     await home(canvasElement);
     const label = within(canvasElement).getAllByText(STAGE.lake)[0] as HTMLElement;
     await expect(label.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+  },
+};
+
+/** Where the lake is in the picture on show: its blue, in the picture's own pixels, 0 to 1. */
+async function lakeIn(img: HTMLImageElement) {
+  const picture = new Image();
+  picture.src = img.currentSrc;
+  await picture.decode();
+  const canvas = document.createElement('canvas');
+  const width = 1000;
+  const height = Math.round((width * picture.naturalHeight) / picture.naturalWidth);
+  Object.assign(canvas, { width, height });
+  const draw = canvas.getContext('2d', { willReadFrequently: true });
+  if (!draw) throw new Error('no canvas');
+  draw.drawImage(picture, 0, 0, width, height);
+  const { data } = draw.getImageData(0, 0, width, height);
+  const water: { x: number; y: number }[] = [];
+  for (let i = 0; i < data.length; i += 4) {
+    const [red = 0, blue = 0] = [data[i], data[i + 2]];
+    const at = i / 4;
+    if (blue > 110 && blue - red > 45)
+      water.push({ x: (at % width) / width, y: Math.floor(at / width) / height });
+  }
+  return water;
+}
+
+/**
+ * The label is clear of the water, and so it is in every window: no lake lies to the right of its
+ * corner and below it, and that corner is a place on the land, not a distance on the screen.
+ */
+async function labelClears(root: HTMLElement) {
+  await arrived(root);
+  const img = stageOf(root).querySelector<HTMLImageElement>('picture img');
+  const name = [...root.querySelectorAll<HTMLElement>('[data-slot="lake-name"]')].find(
+    (el) => el.getClientRects().length > 0,
+  );
+  const mark = name?.closest<HTMLElement>('[data-slot="lake-mark"]');
+  if (!img || !name || !mark) throw new Error('no lake, or no name for it');
+  const land = img.getBoundingClientRect();
+  const box = name.getBoundingClientRect();
+  const corner = { x: (box.left - land.left) / land.width, y: (box.top - land.top) / land.height };
+  const water = await lakeIn(img);
+  // It's the lake that was found: the dot is on it.
+  const dot = mark.getBoundingClientRect();
+  const on = { x: (dot.left - land.left) / land.width, y: (dot.top - land.top) / land.height };
+  await expect(water.some((w) => Math.hypot(w.x - on.x, w.y - on.y) < 0.004)).toBe(true);
+  // By a gap as well: a hundredth of the picture's width.
+  await expect(water.filter((w) => w.x > corner.x - 0.01 && w.y > corner.y - 0.01)).toEqual([]);
+  // A label's size, whatever the window's, and all of it on screen.
+  await expect(box.height).toBeLessThan(50);
+  await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+  await expect(box.bottom).toBeLessThan(
+    within(root).getByRole('contentinfo').getBoundingClientRect().top,
+  );
+}
+
+export const LabelClearsTheLake: Story = {
+  globals: at('wide'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => labelClears(canvasElement),
+};
+export const LabelClearsTheLakePhone: Story = {
+  globals: at('phone'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => labelClears(canvasElement),
+};
+export const LabelClearsTheLakeMonitor: Story = {
+  globals: at('monitor'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => labelClears(canvasElement),
+};
+
+/** Reached for, the button's corners move outward, each its own way, and back when it's let go. */
+export const HomeButtonCorners: Story = {
+  globals: at('wide'),
+  render: () => <Stage start="/" />,
+  play: async ({ canvasElement }) => {
+    await arrived(canvasElement);
+    const join = within(canvasElement).getByRole('link', { name: HOME.signUp });
+    const corners = [...(join.parentElement?.querySelectorAll('i') ?? [])];
+    await expect(corners).toHaveLength(4);
+    const places = () =>
+      corners.map((el) => {
+        for (const move of el.getAnimations()) move.finish();
+        const { x, y } = el.getBoundingClientRect();
+        return { x, y };
+      });
+    const rest = places();
+    // As the keyboard does it: a link given focus by a press isn't asked to show it.
+    while (document.activeElement !== join) await userEvent.tab();
+    const out = places().map(({ x, y }, i) => [x - (rest[i]?.x ?? 0), y - (rest[i]?.y ?? 0)]);
+    await expect(out).toEqual([
+      [-6, -6],
+      [6, -6],
+      [-6, 6],
+      [6, 6],
+    ]);
+    join.blur();
+    await expect(places()).toEqual(rest);
   },
 };
 
@@ -425,6 +534,7 @@ export const AboutNarrow: Story = {
 
 /** Every link at the foot on screen, a finger tall, and none of them over the words. */
 async function footFits(root: HTMLElement, start: string) {
+  await arrived(root);
   const main = within(root).getByRole('main');
   const foot =
     start === '/'
