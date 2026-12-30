@@ -154,6 +154,7 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
             tier={option.tier}
             danger={option.value === 'dont_go'}
             disabled={!option.available}
+            assumed={option.assumed}
             onPress={() => {
               if (option.action) dispatch(option.action);
             }}

@@ -4,7 +4,6 @@ import {
   ACCIDENT_WAIT,
   type SheetReport,
   sheetReducer,
-  THIN_ICE_QUESTIONS,
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
@@ -289,7 +288,7 @@ describe('who it’s for, after someone went through', () => {
         value: { method: 'measured', valueCm: 3.8 },
       }),
     });
-    expect(beginner()).toHaveAccessibleDescription(THIN_ICE_QUESTIONS.audience);
+    expect(beginner()).toHaveAccessibleDescription(/^The thinnest you found was under 2″, so/);
     expect(screen.queryByText(ACCIDENT_QUESTIONS.audience)).toBeNull();
   });
 

@@ -16,6 +16,7 @@ import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { LakeLabel } from './LakeLabel';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
+import { forgetPress, isSecondPress, pressOpened } from './openedPress';
 
 /**
  * The DOM half of the map: put-in and hazard marks and the lake labels, kept on their points as the
@@ -32,7 +33,7 @@ import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDe
  *
  * **A finger has no hover**, so a tap on a put-in is what shows its name, which stays until the next
  * tap or the map moves. A second tap on it opens it in its lake's Getting there. A hazard opens on the
- * first, so a double tap's second is nobody's (`opened`).
+ * first, so a double tap's second is nobody's (`openedPress`).
  *
  * **Where marks crowd, a tap is the nearest one's.** A finger's room around each mark overlaps its
  * neighbors', and the browser gives an overlap to whichever was drawn last: a skater tapping their own
@@ -78,10 +79,6 @@ export interface MapMarksLayerProps {
 
 const HALF = MARK_BOX / 2;
 
-/** A second press this soon and this near is the first one's double: MapLibre's own two numbers. */
-const DOUBLE_MS = 500;
-const DOUBLE_PX = 30;
-
 /** A finger that taps can slide the map a little: less than this, and the name it put up stays. */
 const SLIP_PX = 10;
 
@@ -96,12 +93,22 @@ interface Plate {
   held?: string;
 }
 
+/** Where a place on the map is in the window now, the map's own box having moved or not. */
+export function inWindow(
+  map: Pick<ProjectingMap, 'project' | 'getContainer'>,
+  lngLat: [number, number],
+): { x: number; y: number } {
+  const { left, top } = map.getContainer().getBoundingClientRect();
+  const { x, y } = map.project(lngLat);
+  return { x: left + x, y: top + y };
+}
+
 /** A mark's key in this layer: put-ins and hazards share one set of nodes and centers. */
 const putInKey = (id: string) => `p:${id}`;
 const hazardKey = (id: string) => `h:${id}`;
 
 /** A finger's room around a mark, so a near miss is the mark's and not the lake's. */
-const FINGER_ROOM =
+export const FINGER_ROOM =
   "pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-['']";
 
 /** The hovered hazard over imagery: faint enough to see the ice through, still there. */
@@ -217,21 +224,6 @@ export function MapMarksLayer({
       map.off('moveend', putBack);
     };
   }, [map]);
-  // Where and when a press last opened a hazard. By the second press of a double, its page has moved the
-  // map or come up over it, so that one would open whatever is there by then: it's dropped instead.
-  const opened = useRef<{ at: number; x: number; y: number } | null>(null);
-  useEffect(() => {
-    const dropSecond = (event: MouseEvent) => {
-      const first = opened.current;
-      if (first === null || event.detail === 0) return;
-      if (event.timeStamp - first.at >= DOUBLE_MS) return;
-      if (Math.hypot(event.clientX - first.x, event.clientY - first.y) >= DOUBLE_PX) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    document.addEventListener('click', dropSecond, true);
-    return () => document.removeEventListener('click', dropSecond, true);
-  }, []);
   // One id, so never more than one mark faded; kept while imagery is off and simply not drawn then.
   const [peekId, setPeekId] = useState<string | null>(null);
 
@@ -261,10 +253,16 @@ export function MapMarksLayer({
     if (h) showPlate(key, 'Hazard', hazardPlateBody(h));
   };
 
-  /** The browser would focus the mark it hit, and that one's plate would name the neighbor. */
+  /**
+   * The browser would focus the mark it hit, and that one's plate would name the neighbor: of the
+   * mark aimed at, or of the one just opened, which the map may have slid out from under a double.
+   */
   const keepFocus = (own: string, event: ReactMouseEvent) => {
-    if (aimed(own, event) !== own) event.preventDefault();
+    if (aimed(own, event) !== own || isSecondPress(event)) event.preventDefault();
   };
+  /** A finger's second tap has no plate to put up or away, either: the first's stays. */
+  const isSecondTap = (event: ReactPointerEvent) =>
+    event.pointerType === 'touch' && isSecondPress(event);
 
   /** A press of a put-in, or of a hazard: whichever the skater aimed at. */
   const press = (own: string, event: ReactMouseEvent<HTMLElement>) => {
@@ -274,7 +272,8 @@ export function MapMarksLayer({
     if (key !== own) markNodes.current.get(key)?.focus({ preventScroll: true });
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
     if (h) {
-      opened.current = byKey ? null : { at: event.timeStamp, x: event.clientX, y: event.clientY };
+      if (byKey) forgetPress();
+      else pressOpened(event, () => inWindow(map, [h.lng, h.lat]));
       onOpenHazard(h.id);
       return;
     }
@@ -478,10 +477,12 @@ export function MapMarksLayer({
             onMouseDown={(e) => keepFocus(key, e)}
             onClick={(e) => press(key, e)}
             onPointerEnter={(e) => {
+              if (isSecondTap(e)) return;
               if (e.pointerType !== 'touch') setPeekId(h.id);
               showHazard(aimed(key, e));
             }}
-            onPointerLeave={() => {
+            onPointerLeave={(e) => {
+              if (isSecondTap(e)) return;
               setPeekId((current) => (current === h.id ? null : current));
               hidePlate();
             }}

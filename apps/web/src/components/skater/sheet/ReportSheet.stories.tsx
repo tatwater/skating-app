@@ -29,7 +29,7 @@ import { DayCalendar } from './DayCalendar';
 import { GpxImportView, seedFromTrack } from './GpxImport';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { LakeNameSearch } from './LakeNameSearch';
-import { LAKE_IS_TRACKS } from './LakePlaceLine';
+import { LAKE_IS_FILE_TRACKS, LAKE_IS_TRACKS } from './LakePlaceLine';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
@@ -981,7 +981,7 @@ export const AddATrackOnAPhone: Story = {
 
 /**
  * The chosen lake on the narrowest phone: the town and state under its name, and *Change lake* beside
- * it; or, for the lake a GPS track is on, no way to change it and why.
+ * it; or, for the lake a GPS track is on, no way to change it and why, with *Remove track* for a file's.
  */
 const LAKE_BODY = {
   name: 'Upper Kezar and Massabesic Reservoir',
@@ -1015,7 +1015,10 @@ const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
       await expect(q.queryAllByRole('button', { name: 'Change lake' })).toHaveLength(
         onChange ? 1 : 0,
       );
-      await expect(q.queryAllByText(LAKE_IS_TRACKS)).toHaveLength(onChange ? 0 : 1);
+      const file = report.fileTrack !== undefined;
+      await expect(q.queryAllByText(LAKE_IS_TRACKS)).toHaveLength(onChange || file ? 0 : 1);
+      await expect(q.queryAllByText(LAKE_IS_FILE_TRACKS)).toHaveLength(file ? 1 : 0);
+      await expect(q.queryAllByRole('button', { name: 'Remove track' })).toHaveLength(file ? 1 : 0);
       const strip = must(quad.querySelector<HTMLElement>('[data-slot="phone-instrument"]'));
       await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
     }
@@ -1027,6 +1030,12 @@ export const LakeFromATrackOnAPhone = stripStory({
   ...ON_LONG_NAME,
   activityId: 'a1',
   trackBodyId: 'mascoma',
+});
+export const LakeFromAFileOnAPhone = stripStory({
+  ...ON_LONG_NAME,
+  activityId: 'a1',
+  trackBodyId: 'mascoma',
+  fileTrack: {},
 });
 
 // ── GPX files (5.2) ──────────────────────────────────────────────────────────────────────────────

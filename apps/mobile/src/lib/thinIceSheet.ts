@@ -5,7 +5,6 @@
  */
 
 import {
-  ACCIDENT_QUESTIONS,
   type ChipTier,
   carryThicknessBoxes,
   cmToInches,
@@ -21,7 +20,8 @@ import {
   selectedValues,
   sheetAudience,
   sheetAudienceChoices,
-  THIN_ICE_QUESTIONS,
+  sheetAudienceReason,
+  sheetAudienceSet,
   type ThicknessBand,
   type ThicknessMethod,
   type ThicknessReadingInput,
@@ -42,6 +42,8 @@ import {
 export interface AudienceOption {
   value: Suitability;
   tier: ChipTier | undefined;
+  /** Lit because the other answers set it, and not picked by the author. */
+  assumed: boolean;
   /** False where the readings hold it (`audienceChoices`): drawn, and not pickable. */
   available: boolean;
   /** What a tap does; `null` when it changes nothing. */
@@ -58,10 +60,7 @@ export function audienceHeld(sheet: ReportSheetState): boolean {
  * (D503); thin ice holds it tighter, so its reason is the one given when both are true.
  */
 export function audienceReason(sheet: ReportSheetState): string | null {
-  if (audienceHeld(sheet)) return THIN_ICE_QUESTIONS.audience;
-  return sheetAudienceChoices(sheet).length < SUITABILITIES.length
-    ? ACCIDENT_QUESTIONS.audience
-    : null;
+  return sheetAudienceReason(sheet);
 }
 
 /** Did the readings move the author off an audience they had picked? Said where the reading is. */
@@ -85,18 +84,22 @@ export function audienceOptions(sheet: ReportSheetState): AudienceOption[] {
     const picked = own === 'solid' || own === 'extracted';
     const select: SheetAction = { type: 'select', field: 'suitability', key: value, value };
     const deselect: SheetAction = { type: 'deselect', field: 'suitability', key: value };
-    if (!choices.includes(value)) return { value, tier: undefined, available: false, action: null };
+    if (!choices.includes(value))
+      return { value, tier: undefined, assumed: false, available: false, action: null };
     const lit = audience === value;
+    const assumed = lit && sheetAudienceSet(sheet);
     if (!held)
       return {
         value,
         tier: lit && !picked ? 'solid' : own,
+        assumed,
         available: true,
         action: picked ? deselect : select,
       };
     return {
       value,
       tier: lit ? (picked ? own : 'solid') : own,
+      assumed,
       available: true,
       // *Experienced only* is where it falls back to, so there is nothing to take off.
       action: !picked ? select : value === 'experienced_only' ? null : deselect,
@@ -142,6 +145,9 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
     held: r.supportable,
   };
 }
+
+/** The number beside a poke count, typed: a guess, so it's never called measured under *A number* after. */
+export const draftGuess = (value: string): Partial<ReadingDraft> => ({ value, method: 'poke' });
 
 /** Another way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
 export function draftInMode(draft: ReadingDraft, mode: ReadingMode): ReadingDraft {

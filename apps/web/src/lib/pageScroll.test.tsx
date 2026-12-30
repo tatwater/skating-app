@@ -1,4 +1,5 @@
 import {
+  createBrowserHistory,
   createMemoryHistory,
   createRootRoute,
   createRoute,
@@ -238,5 +239,82 @@ describe('a page’s place', () => {
     main().scrollTop = 0;
     await feedArrives(!arrived);
     expect(main().scrollTop).toBe(0);
+  });
+});
+
+/**
+ * On a real browser history, where a press on `<a href="#…">` makes the entry itself: no key of the
+ * router's, so each visit to it is one never seen before.
+ */
+describe('a link to a page’s own section', () => {
+  const SECTION = 900;
+
+  async function open(onStage: boolean) {
+    window.history.replaceState(null, '', '/notice');
+    const root = createRootRoute({ component: Outlet });
+    const notice = createRoute({
+      getParentRoute: () => root,
+      path: '/notice',
+      component: () => (
+        <div data-slot={onStage ? 'signed-out-stage' : undefined}>
+          <div data-testid="column" data-scroll-restoration-id="page:/notice">
+            <a href="#kept">What we keep</a>
+            <h2 id="kept">Kept</h2>
+          </div>
+        </div>
+      ),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([notice]),
+      history: createBrowserHistory(),
+      scrollRestoration: true,
+    });
+    const stop = keepPagePlaces(router);
+    const view = render(<RouterProvider router={router as never} />);
+    await waitFor(() => expect(view.queryByTestId('column')).not.toBeNull());
+    const column = view.getByTestId('column');
+    // jsdom lays nothing out: a section is this far down.
+    Element.prototype.scrollIntoView = () => {
+      column.scrollTop = SECTION;
+    };
+    const arrive = async (move: () => void, hash: string) => {
+      await act(async () => {
+        const moved = new Promise((done) =>
+          window.addEventListener('popstate', done, { once: true }),
+        );
+        move();
+        await moved;
+      });
+      await waitFor(() => expect(router.state.resolvedLocation?.hash).toBe(hash));
+      await waitFor(() => expect(router.state.status).toBe('idle'));
+    };
+    return {
+      column,
+      arrive,
+      close: () => {
+        stop();
+        view.unmount();
+        router.history.destroy();
+        window.history.replaceState(null, '', '/');
+        Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+      },
+    };
+  }
+
+  it.each([
+    ['on the stage, lands on the section again', true, SECTION],
+    ['on the app’s own pages, stays where Back left it, as it always has', false, 120],
+  ])('pressed, then Back, then Forward: %s', async (_, onStage, there) => {
+    const { column, arrive, close } = await open(onStage);
+    scroll(column, 120);
+    await arrive(() => {
+      window.location.hash = '#kept';
+    }, 'kept');
+    scroll(column, SECTION);
+    await arrive(() => window.history.back(), '');
+    expect(column.scrollTop).toBe(120);
+    await arrive(() => window.history.forward(), 'kept');
+    expect(column.scrollTop).toBe(there);
+    close();
   });
 });

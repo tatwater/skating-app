@@ -54,6 +54,9 @@ function open(start: SheetAction[] = [], id = 'r1') {
   return { ...view, report, sheet: () => report().sheet };
 }
 
+const REASON =
+  'The thinnest you found was under 2″, so we’ve set this to Experienced only. You can make it Don’t go.';
+
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
 
@@ -72,11 +75,37 @@ describe('who it is for, with nothing over 2″', () => {
       expect(chip).toHaveAttribute('aria-disabled', 'true');
       // Still reachable, so its reason can be heard.
       expect(chip).not.toBeDisabled();
-      expect(chip).toHaveAccessibleDescription(THIN_ICE_QUESTIONS.audience);
+      expect(chip).toHaveAccessibleDescription(REASON);
       fireEvent.click(chip);
     }
     expect(s.sheet().fields.suitability.chips).toEqual([]);
     expect(sheetAudience(s.sheet())).toBe('experienced_only');
+  });
+
+  it('looks and says that it was set for them, until they pick it', () => {
+    open([reading(1.5)]);
+    expect(button('Experienced only')).toHaveAttribute('data-assumed');
+    expect(button('Experienced only')).toHaveAccessibleDescription(REASON);
+    click('Experienced only');
+    expect(button('Experienced only')).not.toHaveAttribute('data-assumed');
+    expect(screen.queryByText(REASON)).toBeNull();
+    expect(
+      screen.getByText(/so this goes out for experienced skaters, or as Don’t go/),
+    ).toBeVisible();
+    click("Don't go");
+    expect(button("Don't go")).not.toHaveAttribute('data-assumed');
+  });
+
+  it('never says a range that goes over 2″ doesn’t', () => {
+    open([reading(1.5)]);
+    const box = screen.getByLabelText('Thickness in inches');
+    for (const typed of ['1-3', '1 1/2 - 3', '0-4']) {
+      fireEvent.change(box, { target: { value: typed } });
+      expect(screen.getByText(REASON)).toBeVisible();
+    }
+    fireEvent.change(box, { target: { value: '1+' } });
+    expect(screen.getByText(/^At least 1″ could still be under 2″, so/)).toBeVisible();
+    expect(screen.queryByText(/nothing over 2″/i)).toBeNull();
   });
 
   it('leaves How was it? alone: a thin skate can be Great', () => {
@@ -107,7 +136,7 @@ describe('who it is for, with nothing over 2″', () => {
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '4.5' } });
     expect(sheetAudience(s.sheet())).toBe('beginner_friendly');
     expect(button('Beginner-friendly')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByText(THIN_ICE_QUESTIONS.audience)).toBeNull();
+    expect(screen.queryByText(/under 2″, so/)).toBeNull();
     click('Beginner-friendly');
     expect(sheetAudience(s.sheet())).toBeUndefined();
   });
@@ -117,7 +146,7 @@ describe('who it is for, with nothing over 2″', () => {
     for (const name of ["Don't go", 'Experienced only', 'Not for beginners', 'Beginner-friendly']) {
       expect(button(name)).not.toHaveAttribute('aria-disabled');
     }
-    expect(screen.queryByText(THIN_ICE_QUESTIONS.audience)).toBeNull();
+    expect(screen.queryByText(/under 2″, so/)).toBeNull();
     click('Beginner-friendly');
     const sent = toReportInput(s.sheet());
     expect(sent.suitability).toBe('beginner_friendly');
@@ -162,7 +191,7 @@ describe('the optional questions', () => {
       within(questions() as HTMLElement).getByText(THIN_ICE_QUESTIONS.audienceMoved),
     ).toBeInTheDocument();
     // The reason itself is said once, beside the row it holds.
-    expect(screen.getAllByText(THIN_ICE_QUESTIONS.audience)).toHaveLength(1);
+    expect(screen.getAllByText(REASON)).toHaveLength(1);
   });
 
   it('go with the report, take back one at a time, and leave nothing behind', () => {

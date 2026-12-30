@@ -2,7 +2,12 @@ import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
-import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
+import {
+  leaveControls,
+  MapOverlay,
+  onFormsMark,
+  onOpenMap,
+} from '@/components/skater/map/MapOverlay';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
@@ -90,8 +95,8 @@ export default function InstrumentMapCanvas({
       });
       leaveControls(map, () => true);
       map.on('click', (e: maplibregl.MapMouseEvent) => {
-        // A press on what lies over the map is no answer to *where*.
-        if (!onOpenMap(map, e.originalEvent)) return;
+        // A press on what lies over the map is no answer to *where*, unless it's a mark on the lake.
+        if (!onOpenMap(map, e.originalEvent) && !onFormsMark(e.originalEvent)) return;
         onPickRef.current?.({ lat: e.lngLat.lat, lng: e.lngLat.lng });
       });
     },

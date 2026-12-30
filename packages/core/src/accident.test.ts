@@ -59,6 +59,8 @@ import {
   emptySheet,
   sheetAudience,
   sheetAudienceChoices,
+  sheetAudienceReason,
+  sheetAudienceSet,
   sheetFromReport,
   sheetGaps,
   sheetReducer,
@@ -557,12 +559,19 @@ describe('on the sheet', () => {
       NOON,
     );
     expect(sheetAudience(stored)).toBe('not_for_beginners');
+    // Lit without their asking, so it's said.
+    expect(sheetAudienceSet(stored)).toBe(true);
+    expect(sheetAudienceReason(stored)).toBe(
+      'After someone went through, this can’t go out as Beginner-friendly. We’ve set it to Not for beginners.',
+    );
     const removed = sheetReducer(stored, {
       type: 'setScalar',
       key: 'accident',
       value: undefined,
     } as never);
     expect(sheetAudience(removed)).toBe('beginner_friendly');
+    expect(sheetAudienceSet(removed)).toBe(false);
+    expect(sheetAudienceReason(removed)).toBeNull();
     // Taken out is said out loud; never having had one says nothing.
     expect(toReportInput(removed)).toHaveProperty('accident', null);
     expect(toReportInput(emptySheet(NOON, 'lake'))).not.toHaveProperty('accident');

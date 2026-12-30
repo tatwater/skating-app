@@ -1,9 +1,13 @@
 import {
   emptySheet,
+  hasUnreadThickness,
   inchesToCm,
   ONE_NUMBER_EACH,
+  RANGE_BACKWARD,
+  type ReportSheetState,
   type SheetReport,
   sheetReducer,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
@@ -15,7 +19,13 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
-import { ADD_SPOT, readingLabel, SPOT_PLACE_HINT, ThicknessPanel } from './ThicknessPanel';
+import {
+  ADD_SPOT,
+  readingLabel,
+  SPOT_MODE,
+  SPOT_PLACE_HINT,
+  ThicknessPanel,
+} from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { whereClickOnWater } from './WhereCards';
 
@@ -44,9 +54,12 @@ const body: SheetBody = {
 function renderPanel({
   instrument = true,
   start = [],
+  kept,
 }: {
   instrument?: boolean;
   start?: ThicknessReadingInput[];
+  /** The sheet as a draft has it, in place of a new one. */
+  kept?: ReportSheetState | undefined;
 } = {}) {
   let latest: SheetReport | undefined;
   let ctx: ReturnType<typeof useConsoleMode> | undefined;
@@ -66,7 +79,7 @@ function renderPanel({
             key: `reading:${i + 1}`,
             value,
           }),
-        emptySheet(NOW, 'wb1'),
+        kept ?? emptySheet(NOW, 'wb1'),
       ),
       photos: [],
       keptPhotoIds: [],
@@ -86,7 +99,7 @@ function renderPanel({
       />
     );
   }
-  render(
+  const { unmount } = render(
     <ConsoleModeProvider instrument={instrument}>
       <Wrapper />
       <Probe />
@@ -107,6 +120,14 @@ function renderPanel({
   return {
     chips,
     readings,
+    /** Kept as a draft and opened again, as the browser's own storage brings it back. */
+    reopen: () => {
+      unmount();
+      return renderPanel({ kept: JSON.parse(JSON.stringify(latest?.sheet)) as ReportSheetState });
+    },
+    typed: () => latest?.sheet.typedThickness,
+    sheet: () => latest?.sheet as ReportSheetState,
+    unmount,
     scope: () => latest?.sheet.scalars.thicknessScope,
     mode,
     whereMode,
@@ -136,6 +157,32 @@ describe('ThicknessPanel', () => {
     expect(p.chips()).toHaveLength(0);
     click("Didn't check");
     expect(p.chips()).toHaveLength(0);
+  });
+
+  it('leaves what is above the editor alone while a number comes and goes, so its buttons stay put', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    const above = screen.getByRole('button', { name: 'Everywhere I tested' });
+    type('Thickness in inches', '4');
+    click('A range');
+    expect(p.readings()).toEqual([]);
+    expect(above).toBeInTheDocument();
+    click('Remove');
+    expect(above).not.toBeInTheDocument();
+  });
+
+  it('says a band goes out as an estimate, where it is picked, and never of a measurement', () => {
+    const p = renderPanel();
+    expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();
+    click(THICKNESS_BAND_LABELS['3_4']);
+    click('Everywhere I tested');
+    expect(p.chips()[0]?.value.method).toBe('estimated');
+    expect(screen.getByText(THICKNESS_BAND_HINT)).toBeInTheDocument();
+    click(THICKNESS_BAND_LABELS['3_4']);
+    click('+ A measurement');
+    type('Thickness in inches', '3-4');
+    expect(p.readings()[0]?.method).toBe('measured');
+    expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();
   });
 
   it('records a measurement in inches, the method, and the skater’s own word', () => {
@@ -628,6 +675,55 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     expect(screen.getByLabelText('Thickness in inches')).toHaveValue('');
   });
 
+  const method = (name: 'measured' | 'estimated') =>
+    screen
+      .getByRole('button', { name: THICKNESS_METHOD_LABELS[name] })
+      .getAttribute('aria-pressed');
+
+  it('keeps a measured number measured through Pokes and back, folded or kept in between', () => {
+    for (const leave of [false, true]) {
+      const p = renderPanel();
+      click('+ A measurement');
+      type('Thickness in inches', '4');
+      click('Pokes');
+      expect(p.readings()).toEqual([{ method: 'poke', valueCm: inchesToCm(4) }]);
+      const now = leave ? p.reopen() : p;
+      click('A number');
+      expect(method('measured')).toBe('true');
+      expect(now.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
+      expect(now.typed()).toBeUndefined();
+      now.unmount();
+    }
+  });
+
+  it('keeps an estimate an estimate, and never calls a guess beside the pokes measured', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click(THICKNESS_METHOD_LABELS.estimated);
+    click('Pokes');
+    click('A range');
+    expect(method('estimated')).toBe('true');
+    click(THICKNESS_METHOD_LABELS.measured);
+    click('Pokes');
+    type('Your guess, in inches', '5');
+    click('A number');
+    expect(method('estimated')).toBe('true');
+    expect(p.readings()).toEqual([{ method: 'estimated', valueCm: inchesToCm(5) }]);
+  });
+
+  it('opens a stored poke test’s guess as an estimate, and one with no guess ready to measure', () => {
+    const { unmount } = renderPanel({
+      start: [{ method: 'poke', pokeCount: 4, valueCm: inchesToCm(3) }],
+    });
+    click('A number');
+    expect(method('estimated')).toBe('true');
+    unmount();
+    renderPanel({ start: [{ method: 'poke', pokeCount: 4 }] });
+    click('A number');
+    expect(method('measured')).toBe('true');
+  });
+
   it('asks for one number in each of a range’s boxes', () => {
     const p = renderPanel();
     click('+ A measurement');
@@ -636,6 +732,36 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     fireEvent.blur(screen.getByLabelText('At least, in inches'));
     expect(screen.getByText(ONE_NUMBER_EACH)).toBeInTheDocument();
     expect(p.readings()).toEqual([]);
+  });
+
+  it('says a range runs backward once they’ve left it, holds it, and keeps it for a draft', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('A range');
+    const [low, high] = ['At least, in inches', 'At most, in inches'];
+    type(low, '6 1/2');
+    fireEvent.blur(screen.getByLabelText(low));
+    expect(p.readings()).toMatchObject([{ minCm: inchesToCm(6.5) }]);
+    type(high, '4.5');
+    // Not while they're still in the box: it may be on its way to 45.
+    expect(screen.queryByText(RANGE_BACKWARD)).toBeNull();
+    expect(p.readings()).toEqual([]);
+    fireEvent.blur(screen.getByLabelText(high));
+    expect(screen.getByText(RANGE_BACKWARD)).toBeInTheDocument();
+    for (const name of [low, high]) {
+      expect(screen.getByLabelText(name)).toBeInvalid();
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription(RANGE_BACKWARD);
+    }
+
+    const again = p.reopen();
+    expect(screen.getByLabelText(low)).toHaveValue('6 1/2');
+    expect(screen.getByLabelText(high)).toHaveValue('4.5');
+    expect(screen.getByText(RANGE_BACKWARD)).toBeInTheDocument();
+    type(high, '8');
+    expect(screen.queryByText(RANGE_BACKWARD)).toBeNull();
+    expect(screen.getByLabelText(low)).toBeValid();
+    expect(again.readings()).toMatchObject([{ minCm: inchesToCm(6.5), maxCm: inchesToCm(8) }]);
+    expect(again.typed()).toBeUndefined();
   });
 
   it('shows a stored guess that is a range beside its pokes, and does not round it', () => {
@@ -653,5 +779,186 @@ describe('ThicknessPanel: a thickness as people type it', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Held me' }).at(-1) as HTMLElement);
     expect(floor.readings()[0]).toMatchObject({ minCm: 10.16, supportable: true });
     expect(floor.readings()[0]?.maxCm).toBeUndefined();
+  });
+});
+
+describe('ThicknessPanel: text it can’t read, through a draft', () => {
+  const box = () => screen.getByLabelText('Thickness in inches');
+
+  it.each(['11/2', '3 or so', '4-3'])(
+    'has “%s” back in the box, flagged, and stores no reading',
+    (text) => {
+      const p = renderPanel();
+      click('+ A measurement');
+      click(THICKNESS_METHOD_LABELS.estimated);
+      click('Choose on the lake');
+      act(() => p.whereMode().onChange({ sector: 'N' }));
+      p.exit();
+      type('Thickness in inches', text);
+      const again = p.reopen();
+      expect(box()).toHaveValue(text);
+      expect(box()).toBeInvalid();
+      expect(screen.getByRole('status')).toHaveTextContent(UNREAD_THICKNESS);
+      expect(again.readings()).toEqual([]);
+      expect(screen.getByRole('button', { name: "Didn't check" })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      type('Thickness in inches', '3 1/2');
+      expect(again.readings()).toEqual([
+        { method: 'estimated', valueCm: inchesToCm(3.5), where: { sector: 'N' } },
+      ]);
+      expect(again.typed()).toBeUndefined();
+    },
+  );
+
+  it('keeps a place chosen after the text', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '3 or so');
+    click('Choose on the lake');
+    act(() => p.whereMode().onChange({ sector: 'S' }));
+    const again = p.reopen();
+    expect(screen.getByRole('button', { name: 'South end' })).toBeInTheDocument();
+    click('South end');
+    act(() => again.whereMode().onChange(undefined));
+    expect(Object.values(again.typed() ?? {})[0]).not.toHaveProperty('where');
+  });
+
+  it('has both of a range’s boxes back, the one it could read and the one it couldn’t', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('A range');
+    type('At least, in inches', '3x');
+    type('At most, in inches', '6');
+    // Never half a range nobody typed.
+    expect(p.readings()).toEqual([]);
+    const again = p.reopen();
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('3x');
+    expect(screen.getByLabelText('At least, in inches')).toBeInvalid();
+    expect(screen.getByLabelText('At most, in inches')).toHaveValue('6');
+    expect(screen.getByLabelText('At most, in inches')).toBeValid();
+    type('At least, in inches', '3');
+    near(again.readings()[0]?.minCm, 3);
+    near(again.readings()[0]?.maxCm, 6);
+    expect(again.typed()).toBeUndefined();
+  });
+
+  it('has the guess beside the pokes back, with the count and the word it was given', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('Pokes');
+    type('Pokes to go through', '4');
+    click('Held me');
+    type('Your guess, in inches', '3 or so');
+    const again = p.reopen();
+    expect(screen.getByRole('button', { name: 'Pokes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Your guess, in inches')).toHaveValue('3 or so');
+    expect(screen.getByLabelText('Your guess, in inches')).toBeInvalid();
+    expect(screen.getByLabelText('Pokes to go through')).toHaveValue('4');
+    expect(again.readings()).toEqual([{ method: 'poke', pokeCount: 4, supportable: true }]);
+    type('Your guess, in inches', '3');
+    near(again.readings()[0]?.valueCm, 3);
+    expect(again.readings()[0]?.pokeCount).toBe(4);
+  });
+
+  it('has a guess back as a poke when the word is all the report has of it', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    click('Pokes');
+    click('Held me');
+    type('Your guess, in inches', '3 or so');
+    expect(p.readings()).toEqual([{ method: 'estimated', supportable: true }]);
+    p.reopen();
+    expect(screen.getByLabelText('Your guess, in inches')).toHaveValue('3 or so');
+  });
+
+  const WAITS = /^The 4″ you typed isn’t on your report now/;
+
+  it('has a number behind an empty range back, off the report and out of Post’s way', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    const again = p.reopen();
+    expect(screen.getByRole('button', { name: "Didn't check" })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('');
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    expect(again.readings()).toEqual([]);
+    expect(hasUnreadThickness(again.sheet())).toBe(false);
+    click('A number');
+    expect(box()).toHaveValue('4');
+    expect(again.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
+    expect(again.typed()).toBeUndefined();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('lets go of the waiting number once the range is typed', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    type('At least, in inches', '3');
+    expect(p.typed()).toBeUndefined();
+    expect(screen.queryByText(WAITS)).toBeNull();
+  });
+
+  it('has the number behind No number and the count behind a figure back too', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click(SPOT_MODE);
+    click('Held me');
+    const again = p.reopen();
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    expect(again.readings()).toEqual([{ method: 'estimated', supportable: true }]);
+    click('Pokes');
+    type('Pokes to go through', '6');
+    click('A number');
+    const third = again.reopen();
+    expect(third.readings()).toEqual([
+      { method: 'measured', valueCm: inchesToCm(4), supportable: true },
+    ]);
+    click('Pokes');
+    expect(screen.getByLabelText('Pokes to go through')).toHaveValue('6');
+  });
+
+  it('takes the waiting number along when the other button reopens the editor', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '4');
+    click('A range');
+    click(ADD_SPOT);
+    expect(p.readings()).toEqual([]);
+    expect(screen.getByText(WAITS)).toBeInTheDocument();
+    click('+ A measurement');
+    expect(box()).toHaveValue('4');
+    expect(p.readings()).toEqual([{ method: 'measured', valueCm: inchesToCm(4) }]);
+  });
+
+  it('lets go of the text with its reading, and on Didn’t check', () => {
+    const p = renderPanel({ start: [{ method: 'measured', valueCm: inchesToCm(4) }] });
+    type('Thickness in inches', '4ish');
+    expect(p.typed()).toHaveProperty('reading:1');
+    click('Remove');
+    expect(p.typed()).toBeUndefined();
+    click('+ A measurement');
+    type('Thickness in inches', '4ish');
+    click("Didn't check");
+    expect(p.typed()).toBeUndefined();
+    expect(p.readings()).toEqual([]);
+  });
+
+  it('says there’s one to fix on the folded line, and not while it’s being typed', () => {
+    renderPanel();
+    click('+ A measurement');
+    type('Thickness in inches', '3 1/');
+    expect(screen.queryByText('One to fix')).toBeNull();
+    click(/^Thickness/);
+    expect(screen.getByText('One to fix')).toBeInTheDocument();
   });
 });

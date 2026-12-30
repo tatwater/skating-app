@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   pageMeta,
   SHARE_IMAGE,
+  SHARE_IMAGE_ALT,
   type SiteFacts,
   siteFacts,
   siteIcons,
@@ -71,6 +74,32 @@ describe('pageMeta', () => {
       { name: 'twitter:title', content: 'Support' },
       { name: 'twitter:description', content: WORDS.description },
     ]);
+  });
+});
+
+describe('the share card', () => {
+  const read = (key: string) => siteMeta(PROD).find((tag) => Object.values(tag).includes(key));
+
+  it('is the picture in public/, its tags saying its real type and size', () => {
+    const file = readFileSync(
+      fileURLToPath(new URL(`../../public${SHARE_IMAGE}`, import.meta.url)),
+    );
+    expect(read('og:image:type')).toMatchObject({ content: 'image/jpeg' });
+    expect(file.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    // The frame header (SOF) holds the height, then the width.
+    let at = 2;
+    while (at < file.length && !(file[at] === 0xff && [0xc0, 0xc2].includes(file[at + 1] ?? 0)))
+      at += 2 + file.readUInt16BE(at + 2);
+    expect(read('og:image:height')).toMatchObject({ content: String(file.readUInt16BE(at + 5)) });
+    expect(read('og:image:width')).toMatchObject({ content: String(file.readUInt16BE(at + 7)) });
+  });
+
+  it('is described for someone who can’t see it, wherever it’s shown', () => {
+    expect(read('og:image:alt')).toMatchObject({ content: SHARE_IMAGE_ALT });
+    expect(read('twitter:image:alt')).toMatchObject({ content: SHARE_IMAGE_ALT });
+    expect(read('twitter:image')).toMatchObject({
+      content: `https://skate.report${SHARE_IMAGE}`,
+    });
   });
 });
 

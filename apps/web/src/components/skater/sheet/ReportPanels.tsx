@@ -1,6 +1,5 @@
 import { api } from '@skating/convex/api';
 import {
-  ACCIDENT_QUESTIONS,
   deselectEveryPlace,
   humanizeEnum,
   ICE_TYPES,
@@ -44,11 +43,12 @@ import {
   selectedValues,
   sheetAudience,
   sheetAudienceChoices,
+  sheetAudienceReason,
+  sheetAudienceSet,
   sheetReducer,
   sheetThinIce,
   sightingAllowedFrom,
   sightingsMakePins,
-  THIN_ICE_QUESTIONS,
   updateReport,
   whereCardsFor,
   whereMarkText,
@@ -211,7 +211,8 @@ function Audience({
   const audience = sheetAudience(sheet);
   // Thin ice all over holds it tighter than an accident does, so where both are true it says why.
   const byThickness = sheetThinIce(sheet)?.throughout === true;
-  const reason = byThickness ? THIN_ICE_QUESTIONS.audience : ACCIDENT_QUESTIONS.audience;
+  // Lit without their asking, so it looks and says so: never as though they had picked it.
+  const assumed = sheetAudienceSet(sheet);
   return (
     <div className="flex flex-col gap-(--space-2)">
       <div className="flex flex-wrap gap-(--space-1_5)">
@@ -222,6 +223,7 @@ function Audience({
               key={s}
               label={SUITABILITY_LABELS[s]}
               {...(lit ? { tier: 'solid' as const } : {})}
+              {...(lit && assumed ? { assumed: true, describedBy: reasonId } : {})}
               {...(choices.includes(s) ? {} : { unavailable: true, describedBy: reasonId })}
               // On thin ice *Experienced only* is where it rests, so only *Don't go* can be taken
               // back. After an accident nothing is assumed, and each answer goes as it came.
@@ -234,7 +236,7 @@ function Audience({
         })}
       </div>
       <p id={reasonId} className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
-        {reason}
+        {sheetAudienceReason(sheet)}
       </p>
     </div>
   );

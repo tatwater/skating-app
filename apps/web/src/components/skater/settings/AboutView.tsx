@@ -14,34 +14,31 @@ import { cn } from '@/lib/utils';
 
 import { buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
-import { PublicHeader, PublicLink, WAY_IN } from '../../public/PublicFrame';
+import { ABOUT, CREDITS } from '../../public/publicWords';
 import { navLinkProps } from '../chrome';
 
 const LINKS = [
-  { href: DOC_URLS.license, label: 'AGPL-3.0 license', icon: faScaleBalanced },
-  { href: DOC_URLS.licenseExceptions, label: 'App Store / Play exception', icon: faMobile },
-  { href: DOC_URLS.privacy, label: 'Privacy notice', icon: faLock },
-  { href: DOC_URLS.terms, label: 'Terms (interim)', icon: faFileLines },
+  { href: DOC_URLS.license, label: ABOUT.licenseLink, icon: faScaleBalanced },
+  { href: DOC_URLS.licenseExceptions, label: ABOUT.exceptionsLink, icon: faMobile },
+  { href: DOC_URLS.privacy, label: ABOUT.privacyLink, icon: faLock },
+  { href: DOC_URLS.terms, label: ABOUT.termsLink, icon: faFileLines },
 ];
 
 /**
- * About Gli (7.16; signed out, 7.17) and the license disclosure (D43), props only. Public: signed
- * in it sits under the top bar; signed out the page is bare but for the public pages' own header: the
- * logo, home, and the way in (its second button under the words on a phone). The
- * per-state counts come from the corpus (`regionStats.list`) and the block stays away until they
+ * About Gli (7.16) and the license disclosure (D43), under the top bar for someone signed in, props
+ * only. A visitor reads the same words on the signed-out stage (`public/PublicPages`' `AboutBody`).
+ * The per-state counts come from the corpus (`regionStats.list`) and the block stays away until they
  * load — both numbers, always (A07b): what the map knows and what it shows first.
  */
 export function AboutView({
-  signedIn,
   counts,
   onNavigate,
 }: {
-  signedIn: boolean;
   /** `undefined` while loading; an empty list hides the table. */
   counts: CorpusCountLine[] | undefined;
   onNavigate: (href: string) => void;
 }) {
-  const body = (
+  return (
     <div className="mx-auto flex w-full max-w-[70rem] gap-(--space-14) px-(--space-4) pt-(--space-10) pb-(--space-14) max-lg:flex-col">
       <section className="flex w-[38.75rem] max-w-full flex-none flex-col gap-(--space-8)">
         <div className="flex flex-col gap-(--space-5)">
@@ -52,23 +49,11 @@ export function AboutView({
             Gli
           </h1>
           <p className="m-0 text-pretty text-[1.1875rem] text-fg1 leading-body">
-            A map-first, peer ice-reporting app for Nordic (wild) ice skating. Reports are named
-            peers’ observations at a specific time and place — never a guarantee that ice is safe.
-            You alone decide whether to step on the ice.
+            {ABOUT.what} {ABOUT.reports}
           </p>
-          {!signedIn && (
-            // Only where the header has no room for it.
-            <PublicLink
-              href="/sign-up"
-              onNavigate={onNavigate}
-              className={cn(WAY_IN, 'self-start @min-[30rem]/about:hidden')}
-            >
-              Create an account
-            </PublicLink>
-          )}
         </div>
         {counts !== undefined && counts.length > 0 && (
-          <Section title="The map">
+          <Section title={ABOUT.mapHeading}>
             <p className="m-0 text-pretty text-body text-fg1 leading-body">
               Every lake we know about is on the map when you zoom in. The <em>active</em> ones —
               the lakes people actually skate and can actually reach — are the ones we show first
@@ -99,18 +84,13 @@ export function AboutView({
                 ))}
               </tbody>
             </table>
-            <span className="text-assist text-fg3">
-              Basemap and water data © OpenStreetMap contributors.
-            </span>
+            <span className="text-assist text-fg3">{ABOUT.mapData}</span>
           </Section>
         )}
       </section>
       <aside className="flex min-w-0 flex-1 flex-col gap-(--space-8) pt-(--space-2)">
-        <Section title="License">
-          <p className="m-0 text-pretty text-fg1 text-row leading-body">
-            Licensed under AGPL-3.0, with an additional permission under section 7 of the GPLv3 (an
-            App Store / Google Play distribution exception) so the app can ship on both stores.
-          </p>
+        <Section title={ABOUT.licenseHeading}>
+          <p className="m-0 text-pretty text-fg1 text-row leading-body">{ABOUT.license}</p>
         </Section>
         <ul className="m-0 flex list-none flex-col gap-(--space-2) p-0">
           {LINKS.map((link) => (
@@ -131,7 +111,7 @@ export function AboutView({
                   aria-hidden="true"
                   className="ml-auto h-[0.8125rem] text-fg3"
                 />
-                <span className="sr-only">(opens in a new tab)</span>
+                <span className="sr-only">{CREDITS.newTab}</span>
               </a>
             </li>
           ))}
@@ -139,7 +119,7 @@ export function AboutView({
         {/* Everyone's door, signed in or not. Held by Resend today; the Support lane once email-in
             ships. */}
         <p data-slot="about-email" className="m-0 text-fg1 text-row leading-body">
-          Questions or ideas? Email{' '}
+          {ABOUT.email}{' '}
           <a
             href={SUPPORT_MAILTO}
             className="text-fg underline underline-offset-[3px] outline-none focus-visible:shadow-focus"
@@ -147,32 +127,19 @@ export function AboutView({
             {SUPPORT_EMAIL}
           </a>
         </p>
-        {signedIn && (
-          <Section title="Help">
-            <p className="m-0 text-fg1 text-row leading-body">
-              Something wrong, or something unsafe on the map? A person reads every message.
-            </p>
-            <a
-              {...navLinkProps('/settings/support', onNavigate)}
-              className={cn(buttonVariants(), 'self-start')}
-            >
-              <FontAwesomeIcon icon={faLifeRing} aria-hidden="true" />
-              Contact support
-            </a>
-          </Section>
-        )}
+        <Section title="Help">
+          <p className="m-0 text-fg1 text-row leading-body">
+            Something wrong, or something unsafe on the map? A person reads every message.
+          </p>
+          <a
+            {...navLinkProps('/settings/support', onNavigate)}
+            className={cn(buttonVariants(), 'self-start')}
+          >
+            <FontAwesomeIcon icon={faLifeRing} aria-hidden="true" />
+            Contact support
+          </a>
+        </Section>
       </aside>
-    </div>
-  );
-
-  if (signedIn) return body;
-  return (
-    <div
-      data-surface="skater"
-      className="@container/about min-h-(--app-h) bg-bg font-(family-name:--family-sans) text-fg"
-    >
-      <PublicHeader signedIn={false} onNavigate={onNavigate} />
-      <main>{body}</main>
     </div>
   );
 }

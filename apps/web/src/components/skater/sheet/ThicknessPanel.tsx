@@ -3,22 +3,30 @@ import {
   cmToInches,
   describeWhere,
   formatThicknessReading,
+  hasUnreadThickness,
+  RANGE_BACKWARD,
+  rangeBackward,
   readThicknessEntry,
   roundTo,
   sectionSummary,
+  THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
-  THICKNESS_METHODS,
   type ThicknessBand,
   type ThicknessEntry,
   type ThicknessMethod,
+  type ThicknessMode,
   type ThicknessReadingInput,
   type ThicknessScope,
+  type TypedThickness,
   thicknessBandKey,
   thicknessBandOfKey,
+  thicknessBoxesUnread,
   thicknessBoxText,
   thicknessTyped,
+  thicknessWaiting,
+  thicknessWaitingWords,
   type Where,
 } from '@skating/core';
 import { useId, useRef, useState } from 'react';
@@ -54,14 +62,20 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const precise = chips.filter((c) => thicknessBandOfKey(c.key) === null && c.tier !== 'ghost');
   // The reading being typed, by the key it will be stored under: minted when *+ A measurement* is
   // clicked, so the fresh editor stays the same editor from the first digit to the last.
-  const [addingKey, setAddingKey] = useState<string | null>(null);
+  // One a draft was kept with something in that isn't on the report has no chip, and opens again as it was left.
+  const [typedAlone] = useState(() =>
+    Object.keys(sheet.typedThickness ?? {}).find((key) => !precise.some((c) => c.key === key)),
+  );
+  const [addingKey, setAddingKey] = useState<string | null>(typedAlone ?? null);
   /** The fresh editor was opened as a spot with no figure (*+ A spot that held or didn't*). */
   const [addingSpot, setAddingSpot] = useState(false);
   const [whereFor, setWhereFor] = useState<string | null>(null);
   const scope = sheet.scalars.thicknessScope;
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
   // A where chosen on the fresh editor before its first digit: there is no chip to hold it yet.
-  const [pendingWhere, setPendingWhere] = useState<Where | undefined>(undefined);
+  const [pendingWhere, setPendingWhere] = useState<Where | undefined>(
+    typedAlone === undefined ? undefined : sheet.typedThickness?.[typedAlone]?.where,
+  );
   const freshReading: ThicknessReadingInput = adding?.value ?? {
     method: addingSpot ? 'estimated' : 'measured',
     ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
@@ -75,17 +89,42 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const add = (spot: boolean) => {
     const unread = unreadThickness(addingRef.current);
     if (unread !== null) return unread.focus();
+    if (addingKey !== null && adding === null) {
+      if (spot === addingSpot) return;
+      // What waits in it goes along: under *No number* it goes on waiting, and as a number it's back.
+      const waiting = sheet.typedThickness?.[addingKey];
+      if (waiting !== undefined) {
+        keepTyped(addingKey, { ...waiting, mode: spot ? 'spot' : 'single' });
+        const figure = spot ? undefined : figureIn(readThicknessEntry(waiting.value));
+        if (figure !== undefined)
+          dispatch({
+            type: 'select',
+            field: 'thickness',
+            key: addingKey,
+            value: {
+              method: waiting.method === 'poke' ? 'estimated' : waiting.method,
+              ...figure,
+              ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
+            },
+          });
+      }
+      return setAddingSpot(spot);
+    }
     let n = 1;
     while (chips.some((c) => c.key === `reading:${n}`)) n++;
-    const key = `reading:${n}`;
-    if (key === addingKey && spot === addingSpot) return;
-    if (key !== addingKey) setPendingWhere(undefined);
+    setPendingWhere(undefined);
     setAddingSpot(spot);
-    setAddingKey(key);
+    setAddingKey(`reading:${n}`);
   };
   const closeAdding = () => {
+    if (addingKey !== null) keepTyped(addingKey, undefined);
     setPendingWhere(undefined);
     setAddingKey(null);
+  };
+  /** What the boxes hold and the reading doesn't, kept with the sheet so a draft has it. */
+  const keepTyped = (key: string, typed: TypedThickness | undefined) => {
+    if (typed !== undefined) dispatch({ type: 'typeThickness', key, typed });
+    else if (sheet.typedThickness?.[key] !== undefined) dispatch({ type: 'typeThickness', key });
   };
   const bandHeld =
     band === null
@@ -169,6 +208,10 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         })
       }
       gap={gaps.has('thickness')}
+      // Not while it's open: they may be half way through typing it.
+      unfinished={
+        sheet.collapsed.thickness && hasUnreadThickness(sheet) ? UNREAD_FOLDED : undefined
+      }
     >
       <div className="flex flex-wrap gap-1.5">
         {THICKNESS_BANDS.map((b) => (
@@ -194,7 +237,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           }}
         />
       </div>
-      {band !== null || precise.length > 0 ? (
+      {/* With an editor open too: coming and going with its first digit, it moved the row being pressed. */}
+      {band !== null || precise.length > 0 || addingKey !== null ? (
         <div className="flex flex-wrap items-center gap-2">
           {(Object.keys(SCOPE_LABELS) as ThicknessScope[]).map((s) => (
             <SheetChip
@@ -225,6 +269,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           }
         />
       ) : null}
+      {band !== null ? <SheetHint>{THICKNESS_BAND_HINT}</SheetHint> : null}
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it
@@ -236,10 +281,15 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           >
             <ReadingEditor
               reading={r}
+              typed={sheet.typedThickness?.[chip.key]}
+              onTyped={(typed) => keepTyped(chip.key, typed)}
               onChange={(next) =>
                 dispatch({ type: 'select', field: 'thickness', key: chip.key, value: next })
               }
-              onRemove={() => dispatch({ type: 'deselect', field: 'thickness', key: chip.key })}
+              onRemove={() => {
+                keepTyped(chip.key, undefined);
+                dispatch({ type: 'deselect', field: 'thickness', key: chip.key });
+              }}
             />
             {placeOf(chip.key, r, (where) => setWhere(chip.key, where))}
           </div>
@@ -257,6 +307,16 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             // before the first digit, the where waits here and rides the first one.
             reading={freshReading}
             spot={addingSpot}
+            typed={sheet.typedThickness?.[addingKey]}
+            onTyped={(typed) =>
+              keepTyped(
+                addingKey,
+                typed && {
+                  ...typed,
+                  ...(freshReading.where !== undefined ? { where: freshReading.where } : {}),
+                },
+              )
+            }
             onChange={(next) =>
               dispatch({ type: 'select', field: 'thickness', key: addingKey, value: next })
             }
@@ -273,7 +333,12 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           />
           {placeOf(addingKey, freshReading, (where) => {
             if (adding) setWhere(addingKey, where);
-            else setPendingWhere(where);
+            else {
+              setPendingWhere(where);
+              const { where: _was, ...typed } = sheet.typedThickness?.[addingKey] ?? {};
+              if ('mode' in typed)
+                keepTyped(addingKey, { ...typed, ...(where !== undefined ? { where } : {}) });
+            }
           })}
         </div>
       ) : null}
@@ -331,16 +396,14 @@ function placeLabel(where: Where | undefined, bayNames: Readonly<Record<string, 
   return where.point ? 'A point on the lake' : 'Somewhere on the lake';
 }
 
-type Mode = 'single' | 'range' | 'poke' | 'spot';
-
-const MODE_LABELS: Record<Mode, string> = {
+const MODE_LABELS: Record<ThicknessMode, string> = {
   single: 'A number',
   range: 'A range',
   poke: 'Pokes',
   spot: SPOT_MODE,
 };
 
-function modeOf(r: ThicknessReadingInput): Mode {
+function modeOf(r: ThicknessReadingInput): ThicknessMode {
   if (r.method === 'poke') return 'poke';
   if (onlyHeld(r)) return 'spot';
   if (r.valueCm !== undefined || (r.minCm === undefined && r.maxCm === undefined)) return 'single';
@@ -372,6 +435,8 @@ function figureIn(entry: ThicknessEntry): Figure | undefined {
  */
 function ReadingEditor({
   reading,
+  typed,
+  onTyped,
   onChange,
   onEmpty,
   onRemove,
@@ -379,6 +444,10 @@ function ReadingEditor({
   spot = false,
 }: {
   reading: ThicknessReadingInput;
+  /** The boxes as a draft left them, where the reading alone doesn't say: they open on that. */
+  typed: TypedThickness | undefined;
+  /** What's in the boxes, while one can't be read or waits; `undefined` once the reading says it all. */
+  onTyped: (typed: TypedThickness | undefined) => void;
   onChange: (next: ThicknessReadingInput) => void;
   /** A fresh reading with nothing left in it. */
   onEmpty?: () => void;
@@ -387,18 +456,27 @@ function ReadingEditor({
   /** Open as a spot with no figure. */
   spot?: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>(spot ? 'spot' : modeOf(reading));
+  const [mode, setMode] = useState<ThicknessMode>(typed?.mode ?? (spot ? 'spot' : modeOf(reading)));
   // A spot's *estimated* is only how it is stored: a number typed for it later starts as measured,
   // as any other does.
-  const [method, setMethod] = useState<ThicknessMethod>(
-    spot || onlyHeld(reading) ? 'measured' : reading.method,
-  );
+  // Never *poke*, which is a way of entering it and not one of the two: this is what the number is, and it
+  // stays what it was while *Pokes* is open. The number a poke test comes with is a guess.
+  const [method, setMethod] = useState<Exclude<ThicknessMethod, 'poke'>>(() => {
+    const was = typed?.method ?? (spot || onlyHeld(reading) ? 'measured' : reading.method);
+    return was !== 'poke'
+      ? was
+      : (typed?.value ?? thicknessBoxText(reading))
+        ? 'estimated'
+        : 'measured';
+  });
   // The guess beside a poke count has one box whatever it is; a range elsewhere opens in its two.
-  const [value, setValue] = useState(modeOf(reading) === 'range' ? '' : thicknessBoxText(reading));
-  const [min, setMin] = useState(inches(reading.minCm));
-  const [max, setMax] = useState(inches(reading.maxCm));
+  const [value, setValue] = useState(
+    typed?.value ?? (modeOf(reading) === 'range' ? '' : thicknessBoxText(reading)),
+  );
+  const [min, setMin] = useState(typed?.min ?? inches(reading.minCm));
+  const [max, setMax] = useState(typed?.max ?? inches(reading.maxCm));
   const [pokes, setPokes] = useState(
-    reading.pokeCount === undefined ? '' : String(reading.pokeCount),
+    typed?.pokes ?? (reading.pokeCount === undefined ? '' : String(reading.pokeCount)),
   );
   const [supportable, setSupportable] = useState(reading.supportable);
 
@@ -422,8 +500,8 @@ function ReadingEditor({
     typed.trim() === '' || !Number.isFinite(Number(typed)) ? undefined : Number(typed);
   const build = (
     over: Partial<{
-      mode: Mode;
-      method: ThicknessMethod;
+      mode: ThicknessMode;
+      method: Exclude<ThicknessMethod, 'poke'>;
       value: string;
       min: string;
       max: string;
@@ -431,27 +509,34 @@ function ReadingEditor({
       supportable: boolean | undefined;
     }>,
   ) => {
-    // What can't be read yet never reaches the sheet, so nothing else would tell a *Post* waiting to
-    // go out by itself that the author is writing again: it would go without this reading.
+    // Half a word typed may change nothing on the sheet, and a *Post* waiting to go out by itself still
+    // has to know the author is writing again: it would go without this reading.
     disarmResend();
     const m = over.mode ?? mode;
-    const meth = over.method ?? (m === 'poke' ? 'poke' : method === 'poke' ? 'estimated' : method);
+    const number = over.method ?? method;
+    const meth = m === 'poke' ? 'poke' : number;
+    const boxes = { value: over.value ?? value, min: over.min ?? min, max: over.max ?? max };
+    const unread = thicknessBoxesUnread(m, boxes);
     // The one box and the two are never on screen together, so only the ones that are get a say.
-    const alone = m === 'range' || m === 'spot' ? undefined : figureOf(over.value ?? value);
-    const lo = cmIn(over.min ?? min, opened.minCm);
-    const hi = cmIn(over.max ?? max, opened.maxCm);
+    const alone = m === 'range' || m === 'spot' ? undefined : figureOf(boxes.value);
+    const lo = cmIn(boxes.min, opened.minCm);
+    const hi = cmIn(boxes.max, opened.maxCm);
     const count = countIn(over.pokes ?? pokes);
     const word = 'supportable' in over ? over.supportable : supportable;
-    // *At most* alone is a range from zero: a top with no floor is refused as no range.
+    // *At most* alone is a range from zero: a top with no floor is refused as no range. With an end
+    // nobody could read it's neither, and no figure yet.
     const figure: Figure | undefined =
-      m === 'range' && (lo !== undefined || hi !== undefined)
+      m === 'range' && !unread && (lo !== undefined || hi !== undefined)
         ? { minCm: lo ?? 0, ...(hi !== undefined ? { maxCm: hi } : {}) }
         : alone;
     const hasFigure =
       m !== 'spot' && (figure !== undefined || (meth === 'poke' && count !== undefined));
+    // After the reading, which a fresh one's text takes the chip off.
+    const typedNow = { mode: m, method: number, ...boxes, pokes: over.pokes ?? pokes };
+    const sayTyped = () => onTyped(unread || thicknessWaiting(typedNow) ? typedNow : undefined);
     if (fresh && !hasFigure && word === undefined) {
       onEmpty?.();
-      return;
+      return sayTyped();
     }
     const next: ThicknessReadingInput = {
       method: hasFigure || word === undefined ? meth : 'estimated',
@@ -464,12 +549,11 @@ function ReadingEditor({
       ...(reading.note !== undefined ? { note: reading.note } : {}),
     };
     onChange(next);
+    sayTyped();
   };
   /** The other way of entering it, taking what's typed along. A spot has no box, so nothing to take. */
-  const moveTo = (m: Mode) => {
+  const moveTo = (m: ThicknessMode) => {
     setMode(m);
-    if (m === 'poke') setMethod('poke');
-    else if (method === 'poke') setMethod('estimated');
     if (mode === 'spot') return build({ mode: m });
     const boxes = carryThicknessBoxes({ value, min, max }, mode === 'range' ? 'two' : 'one');
     setValue(boxes.value);
@@ -477,6 +561,8 @@ function ReadingEditor({
     setMax(boxes.max);
     build({ mode: m, ...boxes });
   };
+
+  const waits = thicknessWaitingWords({ mode, method, value, min, max, pokes });
 
   return (
     <div className="flex flex-col gap-2">
@@ -508,29 +594,16 @@ function ReadingEditor({
           }}
         />
       ) : mode === 'range' ? (
-        <div className="flex max-w-80 items-start gap-2">
-          <InchesInput
-            placeholder="at least"
-            label="At least, in inches"
-            value={min}
-            onChange={(next) => {
-              setValue('');
-              setMin(next);
-              build({ min: next });
-            }}
-          />
-          <span className="flex h-10 items-center text-foreground-muted">–</span>
-          <InchesInput
-            placeholder="at most"
-            label="At most, in inches"
-            value={max}
-            onChange={(next) => {
-              setValue('');
-              setMax(next);
-              build({ max: next });
-            }}
-          />
-        </div>
+        <RangeInputs
+          min={min}
+          max={max}
+          onChange={(ends) => {
+            setValue('');
+            setMin(ends.min);
+            setMax(ends.max);
+            build(ends);
+          }}
+        />
       ) : mode === 'poke' ? (
         <div className="flex max-w-96 items-start gap-2">
           <Input
@@ -551,14 +624,17 @@ function ReadingEditor({
             ranges
             onChange={(next) => {
               setValue(next);
-              build({ value: next });
+              // Typed as a guess, so it's one wherever it goes from here.
+              setMethod('estimated');
+              build({ value: next, method: 'estimated' });
             }}
           />
         </div>
       ) : null}
+      {waits !== null ? <SheetHint>{waits}</SheetHint> : null}
       {mode === 'single' || mode === 'range' ? (
         <div className="flex flex-wrap gap-1.5">
-          {THICKNESS_METHODS.filter((m) => m !== 'poke').map((m) => (
+          {(['measured', 'estimated'] as const).map((m) => (
             <SheetChip
               key={m}
               compact
@@ -587,13 +663,72 @@ function ReadingEditor({
   );
 }
 
-/** What *Post* says while one of the boxes holds something unread. */
+/** What *Post* says while one of the boxes holds something unread, or a range that runs backward. */
 export const UNREAD_THICKNESS_POST =
-  'One of your thicknesses isn’t one we could read. Fix it or clear it, then try again.';
+  'One of your thicknesses needs another look. Fix it or clear it, then try again.';
+
+/** The folded section's line while one of its boxes holds something unread. */
+const UNREAD_FOLDED = 'One to fix';
 
 /** The first thickness box in there holding something that isn't a thickness, to go back to. */
 export function unreadThickness(within: ParentNode | null): HTMLInputElement | null {
   return within?.querySelector<HTMLInputElement>('[data-unread-thickness]') ?? null;
+}
+
+/**
+ * A range's two ends. One that runs backward is said to, once they've left either box: nobody can say
+ * which end is the slip, so it's the pair's.
+ */
+function RangeInputs({
+  min,
+  max,
+  onChange,
+}: {
+  min: string;
+  max: string;
+  onChange: (ends: { min: string; max: string }) => void;
+}) {
+  const id = useId();
+  const backward = rangeBackward({ min, max });
+  // As a box's own: one that was here before the boxes were has been left once.
+  const [left, setLeft] = useState(backward);
+  const told = backward && left;
+  const change = (ends: { min: string; max: string }) => {
+    // Fine until this keystroke: they're typing it now.
+    if (!backward) setLeft(false);
+    onChange(ends);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears its boxes being left. */}
+      <div className="flex max-w-80 items-start gap-2" onBlur={() => setLeft(true)}>
+        <InchesInput
+          placeholder="at least"
+          label="At least, in inches"
+          value={min}
+          held={backward}
+          {...(told ? { saidBy: id } : {})}
+          onChange={(next) => change({ min: next, max })}
+        />
+        <span className="flex h-10 items-center text-foreground-muted">–</span>
+        <InchesInput
+          placeholder="at most"
+          label="At most, in inches"
+          value={max}
+          held={backward}
+          {...(told ? { saidBy: id } : {})}
+          onChange={(next) => change({ min, max: next })}
+        />
+      </div>
+      <div id={id} role="status" className="empty:hidden">
+        {told ? (
+          <p className="m-0 text-assist leading-body text-warn [text-wrap:pretty]">
+            {RANGE_BACKWARD}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -608,6 +743,8 @@ function InchesInput({
   onChange,
   className,
   ranges = false,
+  held = false,
+  saidBy,
 }: {
   label: string;
   placeholder: string;
@@ -616,10 +753,15 @@ function InchesInput({
   className?: string;
   /** The one box for the figure, so a range or a floor may be typed in it. */
   ranges?: boolean;
+  /** Its number is fine and the range it's an end of isn't: that holds the *Post* too. */
+  held?: boolean;
+  /** Where that's said, once it is. */
+  saidBy?: string;
 }) {
   const id = useId();
-  const [left, setLeft] = useState(false);
   const { unread, says } = thicknessTyped(value, ranges);
+  // Text that was here before the box was, from a draft or the other way of entering it, was left once.
+  const [left, setLeft] = useState(unread);
   const told = unread && left;
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -630,8 +772,10 @@ function InchesInput({
         placeholder={placeholder}
         aria-label={label}
         value={value}
-        {...(unread ? { 'data-unread-thickness': '' } : {})}
-        {...(told ? { 'aria-invalid': true, 'aria-describedby': id } : {})}
+        {...(unread || held ? { 'data-unread-thickness': '' } : {})}
+        {...(told || saidBy !== undefined
+          ? { 'aria-invalid': true, 'aria-describedby': saidBy ?? id }
+          : {})}
         onChange={(e) => {
           if (!thicknessTyped(e.target.value, ranges).unread) setLeft(false);
           onChange(e.target.value);

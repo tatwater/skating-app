@@ -224,6 +224,7 @@ export const DestructiveTwoPress: Story = {
     await expect(remove).toHaveTextContent('Remove · again');
     await waitFor(() => expect(getComputedStyle(remove).color).toEqual(sameColor(bad)));
     await expect(part(dialog, 'dialog-note')).toHaveTextContent('Press again within 3 s');
+    await expect(part(dialog, 'alert-dialog-said')).toHaveTextContent('Press again within 3 s');
 
     await userEvent.click(remove);
     await expect(confirmed).toHaveBeenCalledWith(REMOVE.defaultReason);
@@ -462,7 +463,9 @@ export const ArmLapses: Story = {
     await userEvent.click(remove);
     await expect(remove).toHaveAttribute('data-armed');
     await waitFor(() => expect(remove).not.toHaveAttribute('data-armed'), { timeout: 2000 });
-    await expect(dialog.querySelector('[data-slot="dialog-note"]')).toBeNull();
+    // Said, on the foot and out loud: a button that went quiet looks as if it had worked.
+    await expect(part(dialog, 'dialog-note')).toHaveTextContent('Nothing’s changed.');
+    await expect(part(dialog, 'alert-dialog-said')).toHaveTextContent('Nothing’s changed.');
 
     await userEvent.click(remove);
     await expect(remove).toHaveAttribute('data-armed');

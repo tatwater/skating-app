@@ -195,6 +195,25 @@ export function freshnessRefusal(skateEndTime: number, nowMs: number): Freshness
   return null;
 }
 
+/** How far ahead of the clock a time somebody gave may be: 4:00, typed at 3:46, is 4:00 as people say it. */
+export const END_ROUNDED_UP_MS = 15 * MINUTE_MS;
+
+type GivenEnd = { ms: number; precision?: SkateEndPrecision | undefined } | undefined;
+
+/**
+ * Has this end time not come yet, by the clock it was typed on? The hour's tolerance above is for two
+ * clocks that disagree, a server's and a phone's, or a watch's: a time given on this device has only
+ * this one to go by, so further ahead of it than people round to is a slip.
+ */
+export function endNotYet(end: GivenEnd, nowMs: number): boolean {
+  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs + END_ROUNDED_UP_MS;
+}
+
+/** Is it ahead of the clock by no more than that? It posts as it was given, and the sheet says so. */
+export function endRoundedUp(end: GivenEnd, nowMs: number): boolean {
+  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs && !endNotYet(end, nowMs);
+}
+
 /** The precision a chosen instant carries: the chip that produced it, else the picker's half hour. */
 export function precisionForChoice(row: EndTimeRow, ms: number): Exclude<SkateEndPrecision, 'gps'> {
   return row.chips.find((chip) => chip.ms === ms)?.precision ?? 'half_hour';
@@ -207,9 +226,10 @@ export function dayStartOf(ms: number, timeZone: string): number {
 
 /**
  * The start that goes with an end moved from `fromEndMs` to `toEndMs`. Moved to another day it goes
- * along: the same clock reading, last night's for a skate that ran past midnight. Where the end could
- * not keep its own reading (the oldest day, or today before that time), the skate keeps its length
- * instead. An end moved within its day leaves the start where the author put it.
+ * along: the same clock reading, last night's for a skate that ran past midnight. Where the end didn't
+ * keep its own reading (another day's time tapped or typed), the skate keeps its length instead. An
+ * end moved within its day leaves the start where the author put it, unless that would leave them out for
+ * a day or more: nobody typed that, so the start is its own clock reading, the last before the end.
  */
 export function startWithEnd(
   startMs: number,
@@ -221,8 +241,9 @@ export function startWithEnd(
   const aSkate = before > 0 && before < DAY_MS;
   if (fromEndMs === undefined) {
     if (aSkate || dayStartOf(startMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
+  } else if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) {
+    if (toEndMs - startMs < DAY_MS) return startMs;
   } else {
-    if (dayStartOf(fromEndMs, timeZone) === dayStartOf(toEndMs, timeZone)) return startMs;
     const keptClock = zonedMinuteOfDay(fromEndMs, timeZone) === zonedMinuteOfDay(toEndMs, timeZone);
     if (!keptClock && aSkate) return toEndMs - before;
   }

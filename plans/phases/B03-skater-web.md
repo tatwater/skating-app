@@ -1340,12 +1340,52 @@ the day, in the picker's two steps on Android.
 **Not tried:** any of it in a signed-in app, or the phone's screens on a device. On a real phone, look at the
 double tap on *Done*, and a drag from the key in the report's map.
 
+### 8.14 The third round: what stood in the way of a correction
+
+What §8.13 left, and what people driving its build in a browser found (2026-12-30). One PR, nearly all of it the web
+form; the server is untouched. A draft keeps three new optional things, and one kept before this opens as it did.
+
+**The report.**
+- *Remove track* takes a wrong GPX file off, unlocks the lake and keeps the answers (D523). Taking a lake off a
+  post says its track goes too, lists only answers there are, and says that photos stay.
+- Times stay as they were given, and one that can't be holds *Post* and says why (D524).
+- What was typed for a thickness is kept as it was meant (D525). A range's two ends typed backward are caught at
+  the boxes.
+- What we set for them looks it, and says why truthfully (D526).
+- What *Post* still needs is said only while it's still true.
+- The author's own report says when others aren't shown where they got on or parked.
+
+**The maps.**
+- A drag or a wheel that begins on the drawing bar, a mark or the compass ring moves the report's and the hazard
+  form's own maps (D517). Two quick taps there don't zoom.
+- Two quick presses of *+* are two steps, on every skater map.
+- The second tap of a double tap on a hazard never opens its neighbor.
+
+**Every two-press remove**, in the app and the console, says when its three seconds ran out: "Nothing's changed.
+Press twice to confirm."
+
+**What the build found.**
+- A retried *Post* put back a track that had been removed since the try that failed.
+- What remembers a tap on a mark can't live with the marks: the page it opens takes them down and puts them back.
+- Half a second isn't enough to call two taps a double on a busy phone, so one up to 1.2 seconds later counts when
+  the map has moved between them.
+- With the end moved after a day was picked, a start could be left a day behind: 25 h 30 of skating under a tab that
+  read "2:30 PM–4:00 PM".
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list), with what a Garmin draft
+now shows, in its own words.
+
+**Not tried:** any of it in a signed-in app or on a device. On a real phone, look at a double tap on two hazards
+close together, and a drag from the compass ring.
+
 ### 8.15 Which hazard is which, and which report it came with
 
 The second usability session's worst findings about hazards, built overnight on 2026-12-30 for the web and the server.
 Three new optional fields, with nothing to migrate: `hazards.fromSighting`, and on `hazardConfirmations` `answeredAt`
-and `fromReport`, with an index of its own (`by_from_report_and_user`, only ever read by exact values). The founder hasn't ruled on
-D527 to D531; they are the builder's calls.
+and `fromReport`, with an index of its own (`by_from_report_and_user`, only ever read by exact values).
+D527 to D531 are the builder's calls. The founder has kept three as built, to see how they go: two marks for two
+kinds on one spot, a hazard added in *Edit* being public at once, and *Confirm that one* going with a report that is
+thrown away.
 
 **On the map.**
 - Two hazards of different kinds, or that someone said are different, each keep a mark and a page. Marks almost on

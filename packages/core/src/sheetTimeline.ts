@@ -42,6 +42,8 @@ export interface TimelineInput {
   nowMs: number;
   endMs?: number;
   startMs?: number;
+  /** Any instant on the day the author has picked, while there is no end time: the ruler is that day's. */
+  dayMs?: number;
   /** Civil sunrise and sunset for the end time's day at the body; `null` when unknown. */
   sun: SunTimes | null;
   others?: readonly TimelineOtherReport[];
@@ -207,8 +209,8 @@ export function timelineMsAt(
 }
 
 export function timelineModel(input: TimelineInput): TimelineModel {
-  const { timeZone, nowMs, endMs, startMs, sun } = input;
-  const anchor = endMs ?? nowMs;
+  const { timeZone, nowMs, endMs, startMs, sun, dayMs } = input;
+  const anchor = endMs ?? dayMs ?? nowMs;
   // One formatter each for the day test and the hour ticks: constructing `Intl` is the expensive
   // half, and a ruler asks the day question of every photo and Report and the hour of every tick.
   const dayFmt = new Intl.DateTimeFormat('en-US', {
@@ -247,7 +249,11 @@ export function timelineModel(input: TimelineInput): TimelineModel {
     lows.push(ph.takenAtMs - EDGE_MS / 2);
     highs.push(ph.takenAtMs + EDGE_MS / 2);
   }
-  for (const l of ladder) lows.push(l.ms - EDGE_MS / 2);
+  for (const l of ladder) {
+    lows.push(l.ms - EDGE_MS / 2);
+    // On another day there is no *now* to reach past the last of them.
+    if (!nowOnDay) highs.push(l.ms + EDGE_MS / 2);
+  }
   if (lows.length === 0) lows.push(anchor - MIN_SPAN_MS / 2);
   if (highs.length === 0) highs.push(anchor + MIN_SPAN_MS / 2);
 
