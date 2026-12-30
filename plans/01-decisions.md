@@ -15148,3 +15148,99 @@ among four lakes of one name was a guess.
 the lake and keeps the answers is planned next (founder, 2026-12-29).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D532 — A part of a lake is cut from the lake's own shape (B03; amends D193)
+
+**Decided (2026-12-30):** *South end*, *West side* and *Middle* were slices of a pie, cut from one point near the
+middle. On a long lake the west slice was a sliver, and on a bent one the south slice could miss the south end.
+
+- **An end is the last third of the lake that way**, to its farthest point. On a lake clearly longer than it is
+  wide, **a side is the half along that shore**, split down the midline, and a corner is an end's share of a side.
+  **The middle is a circle** about the lake's balance point, a third of its length across.
+- **They overlap, as the words do.** The northwest is in the north and in the west. Two reports still agree only
+  by saying the same word, as before.
+- **A word with no one place to it isn't offered**: the north end of a horseshoe, or its middle, which is
+  land. One already chosen stays chosen.
+- **East and west are sides** in a report's words, not ends.
+
+**Why:** the shading is what somebody checks their word against, and it is what a sighting puts on the map.
+
+**Cost:** one rule in core, so the phone's shading changes with it. What was stored before keeps its old shape. A
+sighting of a whole end now covers a third of the lake.
+
+**Related:** D193, D202, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+
+## D533 — A tap on the lake is a spot; a part of it is asked for by name (B03; amends D193)
+
+**Decided (2026-12-30):** the ring round the report's map shrank as the map zoomed in, and a tap past it chose a
+side of the lake. People who tapped where they measured got *South end*.
+
+- **Any tap on the lake is the spot tapped, at every zoom.** The ring stands outside the lake's farthest shore, so
+  it is never over the water.
+- **A part comes from the ring, from its chip**, or on a phone from *A part of the lake*.
+- **A tap takes the place of a part, and a part of a tapped spot.** "North end" on a spot in the south would be
+  wrong. A landmark and a part both asked for by name can go together.
+- **A tap well off the lake is refused in a toast** (D268), as a hazard's is, and changes nothing.
+
+**Related:** D193, D202, D268, D508, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+
+## D534 — A hazard's drawing is one editor: tap to add, drag to move, step back one change (B03; amends D51, A05b)
+
+**Decided (2026-12-30):** the founder: "Let's make the map-editing tools super robust and high-quality!" An area
+closed by itself when a corner landed within 40 px of another, a line couldn't be changed but at its end, and
+nothing could be undone once it was finished.
+
+- **The hazard form draws for itself** (`actions/DrawingEditor.tsx`), the same way for a spot, a line, an area and
+  a stretch of shore. terra-draw is the console's now.
+- **A tap puts a point down; a drag moves one.** While the map is listening, a tap on a handle is a tap on the map
+  under it, so a corner can go right beside another.
+- **An area closes with *Done* or on its first corner**, which stands out as a target once there are three. Nothing
+  else closes one.
+- **Every handle works by mouse, finger and keyboard**: a point, the middle of a side for a new one, the whole of
+  it, a spot's edge for its size. Placing does too, at a cross in the middle of the map.
+- **Undo and redo are one change at a time**, and go when the kind changes or the form closes. A drawing come back
+  to can still lose its last point.
+- **The whole shape can be moved.** D51's engine refused that, so that a hazard couldn't be carried somewhere
+  nobody had stood. The founder asked for it: putting a shape in the wrong place is commoner, and drawing it again
+  from memory is worse.
+- **It says how big it is** while it's drawn and while it's held, and the map has a scale.
+
+**Why:** a shape that can't be put right is posted wrong.
+
+**Cost:** an area still can't cross itself; the form says so and asks for a corner to be moved.
+
+**Related:** D3, D51, D517, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+
+## D535 — Where someone is standing stays in their browser (B03)
+
+**Decided (2026-12-30):** the maps a report, a hazard or a photo is placed on show where the person is, with a ring
+for how far off that may be.
+
+- **Drawn and dropped.** It is never sent, stored, logged or given to analytics. Only a tap marks a place.
+- **Never asked for unprompted.** The dot shows by itself only where the browser already has leave; otherwise the
+  browser asks when *Your location* is pressed.
+- **It follows them while the map is open**, and stops when it closes. D12 rules out tracking, which this isn't:
+  there is no path, no background and nothing kept.
+- **The map goes there only near the lake**, within 2 km of it. Someone reporting from home keeps the lake.
+
+**Why:** on the ice it is the best answer to *where*, and the least anyone else needs to hold.
+
+**Related:** D12, D20, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
+
+## D536 — A band of shore ends where it was marked, and a crossing goes on its ridge (B03; amends A05b, D64)
+
+**Decided (2026-12-30):** a stretch of shore ran from corner to corner of the lake's outline, so a short one was
+refused and a long one overran. A crossing was placed by guessing, on a map that didn't draw the ridge.
+
+- **The ends sit on the shore itself**, and the band is cut square across them. Five meters is the shortest.
+- **Nothing between the ends is ever left out** (D3): the shore there keeps its full width, and an end that can't be
+  cut cleanly stays round, which marks more.
+- **The maps a hazard is placed on draw what each hazard covers**, as the lake's page does.
+- **A crossing tapped beside a ridge, a heave or a wet crack goes onto it**, and the form says which. One that's
+  dragged stays where it's put, and so does one out of reach.
+- **Posting one of those asks *Did you get across it?*** It says where someone crossed and when, never that anyone
+  still can (D3). It isn't asked where the crossing would be off the map already (D64).
+
+**Cost:** the phone's band changes with it, from the one rule in core. Bands stored before keep their round ends.
+
+**Related:** D3, D64, [`phase-B03`](./phases/B03-skater-web.md) §8.16.
