@@ -6,9 +6,9 @@
  * Nothing here touches React, the router or storage directly, so every rule is a unit test.
  */
 
-import type { PostDraft, PostSheet } from '@skating/core';
+import type { PostDraft, PostSheet, SheetReport } from '@skating/core';
 import { postCreateSent, postHasPinsOut, SKATE_DOOR_PARAM } from '@skating/core';
-import { spotIsOut } from '@/lib/accidentSpot';
+import { spotOf } from '@/lib/accidentSpot';
 import type { ReportSheetEntry } from '@/lib/analytics';
 import type { WebDoorParams } from '@/lib/sheetDoors';
 import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
@@ -127,11 +127,25 @@ export function sheetOpenEntry(input: {
   return door.waterBodyId !== undefined ? 'water_body' : 'deep_link';
 }
 
-/** Open water or thin ice of this post is on the map already, and stays there if the draft goes (B07). */
+/**
+ * Has this Report put anything on the map already? A hazard drawn in it goes up as it's drawn, as does a
+ * spot put up by itself (D503), and a failed send can leave its open water or thin ice there (B07). They
+ * stay on their lake, whatever becomes of the Report.
+ */
+export function reportPinsOut(report: SheetReport, attempt: PostDraft | null): boolean {
+  const sent = attempt?.reports.find((r) => r.id === report.id);
+  return (
+    report.sheet.scalars.hazardIds.length > 0 ||
+    spotOf(report)?.hazardId !== undefined ||
+    (sent !== undefined && postHasPinsOut({ reports: [sent] }))
+  );
+}
+
+/** Something of this post is on the map already, and stays there if the draft goes (B07). */
 export function sheetPinsOut(sheet: PostSheet, attempt: PostDraft | null): boolean {
   return (
     (attempt !== null && postHasPinsOut(attempt)) ||
-    (sheet.mode.kind !== 'edit' && spotIsOut(sheet))
+    (sheet.mode.kind !== 'edit' && sheet.reports.some((r) => reportPinsOut(r, attempt)))
   );
 }
 

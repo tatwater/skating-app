@@ -1,4 +1,4 @@
-import { SKATE_DOOR_PARAM } from '@skating/core';
+import { SKATE_DOOR_PARAM, sheetReducer } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { mint, openSheet } from '@/lib/sheetStore.fixtures';
 import {
@@ -10,6 +10,7 @@ import {
   leaveAsks,
   parseAbandonMarker,
   postRedirectSearch,
+  reportPinsOut,
   reportSheetLinkState,
   settleAbandonMarker,
   sheetDoorOf,
@@ -233,6 +234,24 @@ describe('leaving a sheet', () => {
     expect(sheetPinsOut(spotOut, null)).toBe(true);
     expect(sheetPinsOut({ ...spotOut, mode: edit.mode }, null)).toBe(false);
     expect(sheetPinsOut(sheet, pinsOut)).toBe(true);
+  });
+
+  it('says so of a hazard drawn in the report, and of the one report that has it', () => {
+    const [report] = sheet.reports;
+    if (report === undefined) throw new Error('no report');
+    const drew = {
+      ...report,
+      sheet: sheetReducer(report.sheet, { type: 'setScalar', key: 'hazardIds', value: ['h1'] }),
+    };
+    expect(reportPinsOut(report, null)).toBe(false);
+    expect(reportPinsOut(drew, null)).toBe(true);
+    expect(sheetPinsOut({ ...sheet, reports: [report, drew] }, null)).toBe(true);
+    expect(sheetHasWork({ ...sheet, reports: [drew] }, null, false)).toBe(true);
+    const sentPins = { id: sheet.draftId, reports: [{ sentPinIds: ['p'], photos: [] }] };
+    const attempt = (id: string) =>
+      ({ ...sentPins, reports: [{ ...sentPins.reports[0], id }] }) as never;
+    expect(reportPinsOut(report, attempt(report.id))).toBe(true);
+    expect(reportPinsOut(report, attempt('another'))).toBe(false);
   });
 });
 

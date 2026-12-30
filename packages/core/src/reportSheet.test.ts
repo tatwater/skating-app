@@ -493,6 +493,21 @@ describe('toReportInput / sheetGaps (D189)', () => {
     expect(sheetGaps(base)).toEqual(['observation']);
     const withHazard = sheetReducer(base, { type: 'setScalar', key: 'hazardIds', value: ['h1'] });
     expect(sheetGaps(withHazard)).toEqual([]);
+    // A typed range is something seen. A lot is where they parked, which says nothing of the ice.
+    const withRange = run(
+      [
+        {
+          type: 'select',
+          field: 'thickness',
+          key: 'r1',
+          value: { method: 'measured', minCm: 7.62, maxCm: 10.16 },
+        },
+      ],
+      base,
+    );
+    expect(sheetGaps(withRange)).toEqual([]);
+    const withLot = sheetReducer(base, { type: 'setScalar', key: 'parkingAreaId', value: 'lot-1' });
+    expect(sheetGaps(withLot)).toEqual(['observation']);
   });
 
   it('thickness readings and the scope serialize together', () => {

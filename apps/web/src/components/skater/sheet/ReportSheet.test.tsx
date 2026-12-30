@@ -357,6 +357,28 @@ describe('on a phone (9.8, 9.9)', () => {
     expect(getSheet()?.reports[0]?.activityId).toBe('a1');
   });
 
+  it('Change lake says a hazard drawn there stays on the map, and the new report starts without it', () => {
+    h.phone = true;
+    const post = withLake(openSheet());
+    setSheet({
+      ...post,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'hazardIds', value: ['h-7'] }),
+      })),
+    });
+    const key = getSheet()?.reports[0]?.idempotencyKey;
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
+    expect(asked).toHaveTextContent(/already put on the map at Mascoma Lake stays there/);
+    fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
+    const next = getSheet()?.reports[0];
+    expect(next?.sheet.scalars.hazardIds).toEqual([]);
+    // The hazard was tied to the old report by its key: a new key leaves it nobody's.
+    expect(next?.idempotencyKey).not.toBe(key);
+  });
+
   it('says photos that name no lake are in, points at the search, and takes their time once there is one', async () => {
     h.phone = true;
     const wasMedia = window.matchMedia;
@@ -438,6 +460,7 @@ describe('on a phone (9.8, 9.9)', () => {
     // It says what goes before anything does.
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
     expect(asked).toHaveTextContent(/The answers for Mascoma Lake go: how it was, the ice, when/);
+    expect(asked).not.toHaveTextContent(/on the map/);
     expect(within(asked).getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
     expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
   });

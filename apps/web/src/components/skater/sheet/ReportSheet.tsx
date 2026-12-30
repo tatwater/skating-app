@@ -82,7 +82,7 @@ import { StatusSquare } from './SheetPanel';
 import { SheetShare, sheetOffers, sheetShares } from './SheetShare';
 import { SheetWords } from './SheetWords';
 import { SHEET_COLUMN } from './sheetFrame';
-import { sheetHasWork, sheetPinsOut } from './sheetHostModel';
+import { reportPinsOut, sheetHasWork, sheetPinsOut } from './sheetHostModel';
 import { useSheetPhone } from './sheetLayout';
 import {
   defaultFold,
@@ -506,7 +506,8 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
    * lose (it was opened from the lake's page), so it goes straight to *Quick start*, and is still untouched there.
    */
   const changeLake = (report: SheetReport) => {
-    if (post.dirty || report.activityId !== undefined) return askRemove(report);
+    if (post.dirty || report.activityId !== undefined || reportPinsOut(report, attempt))
+      return askRemove(report);
     updateSheet((p) => ({
       ...removeLake(p, report.id, Date.now(), () => crypto.randomUUID()),
       dirty: false,
@@ -695,6 +696,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                   : ' Its photos stay, for the lake you pick next.'
                 : ''}
             </p>
+            {removing !== null && reportPinsOut(removing, attempt) ? (
+              <p className="m-0 mt-2 text-row text-fg1">
+                {`What you’ve already put on the map at ${removing.bodyName ?? 'this lake'} stays there, under your name. You can take a hazard back from its own page.`}
+              </p>
+            ) : null}
           </AlertDialogBody>
           <AlertDialogFooter>
             <Button

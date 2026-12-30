@@ -348,6 +348,44 @@ describe('a pin something has happened to', () => {
   });
 });
 
+describe('a day refused for a hazard', () => {
+  test('changes nothing else the edit said: not the lot, the words, the pins or the history', async () => {
+    const { t, lake, author } = await world();
+    const lot = await t.run(async (ctx) => {
+      const parkingAreaId = await ctx.db.insert('parkingAreas', {
+        coord: { lat: 0.5, lng: 0.5 },
+        name: 'Church lot',
+        amenities: [],
+        source: 'osm',
+        status: 'visible',
+        createdAt: NOW,
+      });
+      await ctx.db.insert('parkingAreaBodies', {
+        parkingAreaId,
+        waterBodyId: lake,
+        inferred: false,
+        createdAt: NOW,
+      });
+      return parkingAreaId;
+    });
+    const { reportId } = await reported(t, author, lake, { parkingAreaId: lot });
+    const onIce = await drop(author, lake, {}, 5_000);
+    const before = await reportOf(t, reportId);
+    expect(before.parkingAreaId).toBe(lot);
+    const said = { parkingAreaId: null, notes: 'Other words.', attachHazardIds: [onIce] };
+    await expect(edit(author, reportId, { ...said, skateEndTime: NOW - 8 * DAY })).rejects.toThrow(
+      STALE_HAZARD_MESSAGE,
+    );
+    expect(await reportOf(t, reportId)).toEqual(before);
+    expect((await pinOf(t, onIce)).originReportId).toBeUndefined();
+    expect(await t.run((ctx) => ctx.db.query('contentRevisions').collect())).toEqual([]);
+    // The same edit on a day the hazard can have lands whole.
+    await edit(author, reportId, { ...said, skateEndTime: NOW - DAY });
+    expect((await reportOf(t, reportId)).parkingAreaId).toBeUndefined();
+    expect((await pinOf(t, onIce)).originReportId).toBe(reportId);
+  });
+});
+
 describe('the days it may move to', () => {
   test('none in the future, and none older than a report could be the day this one was posted', async () => {
     const { t, lake, author } = await world();
