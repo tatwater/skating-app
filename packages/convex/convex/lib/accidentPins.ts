@@ -5,16 +5,15 @@
  *
  * It is worked out as a pin is read, never copied: a pin folded into another (D80) keeps its own mark, the
  * survivor shows the newest one among those folded into it, and an unmerge gives each back what it had.
+ * What a report writes onto its pins, this mark among it, is `lib/reportPins`.
  */
 
 import type { Doc, Id } from '../_generated/dataModel';
-import type { MutationCtx, QueryCtx } from '../_generated/server';
+import type { QueryCtx } from '../_generated/server';
 
 const DAY_MS = 24 * 3_600_000;
 /** A report may be a week old and its accident a day before that; a pin's mark can be no older. */
 const MARK_BEFORE_PIN_MS = 8 * DAY_MS;
-/** Pins one report can have. More than the cap on what one report files, with room for folded ones. */
-const PINS_READ = 100;
 const MERGE_HOPS = 10;
 
 /**
@@ -25,62 +24,6 @@ export function pinMarkAt(at: number | undefined, seenAt: number, now: number): 
   if (at === undefined || !Number.isFinite(at) || at < seenAt - MARK_BEFORE_PIN_MS)
     return undefined;
   return Math.min(at, now);
-}
-
-/** A report's marked pins, those since folded into another included. */
-async function markedPinsOf(ctx: QueryCtx, reportId: Id<'reports'>): Promise<Doc<'hazards'>[]> {
-  const pins = await ctx.db
-    .query('hazards')
-    .withIndex('by_origin_report', (q) => q.eq('originReportId', reportId))
-    .take(PINS_READ);
-  return pins.filter((pin) => pin.wentThroughAt !== undefined);
-}
-
-/**
- * After a report with the section is written, or one just lost it (`happenedAt` absent): its marked pins
- * say when it says, and lose the mark with the section.
- */
-export async function followAccident(
-  ctx: MutationCtx,
-  reportId: Id<'reports'>,
-  happenedAt: number | undefined,
-  now: number,
-): Promise<void> {
-  const at = happenedAt === undefined ? undefined : Math.min(happenedAt, now);
-  for (const pin of await markedPinsOf(ctx, reportId)) {
-    if (pin.wentThroughAt !== at) await ctx.db.patch(pin._id, { wentThroughAt: at });
-  }
-}
-
-/**
- * A pin put on the map before it was attached may have been folded into another since: someone else's, which
- * the report can't take, or one of the author's own. The author's marked pin underneath still belongs to
- * the report, so it takes the report's time and the mark goes if the report does. Only one on the report's
- * own lake, as with any pin a report takes (`isBundleableHazard`).
- */
-export async function claimFoldedMarks(
-  ctx: MutationCtx,
-  ids: readonly Id<'hazards'>[],
-  report: Pick<Doc<'reports'>, '_id' | 'authorId' | 'waterBodyId'>,
-): Promise<void> {
-  for (const id of ids) {
-    const sent = await ctx.db.get(id);
-    if (sent === null) continue;
-    const folded = await ctx.db
-      .query('hazards')
-      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', id))
-      .take(PINS_READ);
-    for (const pin of [sent, ...folded]) {
-      if (
-        pin.createdByUserId === report.authorId &&
-        pin.waterBodyId === report.waterBodyId &&
-        pin.mergedIntoHazardId !== undefined &&
-        pin.originReportId === undefined &&
-        pin.wentThroughAt !== undefined
-      )
-        await ctx.db.patch(pin._id, { originReportId: report._id });
-    }
-  }
 }
 
 /** The mark a drawn pin shows. */

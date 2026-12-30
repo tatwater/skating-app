@@ -257,6 +257,22 @@ describe('hazards.create', () => {
     expect((await user.as.query(api.hazards.get, { hazardId: crossing._id }))?.expired).toBe(true);
   });
 
+  test('says nothing to a reader of which report a pin was drawn in, and refuses a key no app mints', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const waterBodyId = await seedBody(t);
+    const send = (drawnInReport: string) =>
+      user.as.mutation(api.hazards.create, createArgs(waterBodyId, { drawnInReport }));
+    await expect(send('k'.repeat(201))).rejects.toThrow('Idempotency key too long');
+    const id = await send('report-key');
+    expect((await t.run((ctx) => ctx.db.get(id)))?.drawnInReport).toBe('report-key');
+    const [listed] = await user.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed).not.toHaveProperty('drawnInReport');
+    expect(await user.as.query(api.hazards.get, { hazardId: id })).not.toHaveProperty(
+      'drawnInReport',
+    );
+  });
+
   test('fills the type-aware radius default when the client omits one', async () => {
     const t = harness();
     const user = await seedUser(t, 'author');

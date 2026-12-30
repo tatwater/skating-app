@@ -22,7 +22,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
-import { IDEMPOTENCY_KEY_MAX_CHARS } from './lib/reportWrite';
+import { IDEMPOTENCY_KEY_MAX_CHARS } from './lib/idempotencyKeys';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 

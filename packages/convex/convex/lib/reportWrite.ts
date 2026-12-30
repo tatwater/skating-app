@@ -78,12 +78,12 @@ import { enqueueReportNotifications } from '../notifications';
 import { resolveReportSubAreas, stampCandidates } from '../subAreas';
 import { noteAccident } from './accidentAlerts';
 import { syncAccidentNotice } from './accidentNotices';
-import { claimFoldedMarks, followAccident } from './accidentPins';
 import { assertCanPostHazards, assertCanPostReports, requireContributor } from './auth';
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
 import { bumpContributionCount } from './contributionCounts';
 import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
+import { assertKeyLength } from './idempotencyKeys';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
 import { countLimit, takeLimit } from './limits';
@@ -92,6 +92,7 @@ import { lotOfBody } from './lots';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
 import { refreshPostSearchText } from './postSync';
+import { claimFolded, followReport } from './reportPins';
 import { syncReportSubAreas } from './reportSubAreas';
 import { awardPointEvent, checkAndAwardBadges } from './reputation';
 import { postSnapshotOf, recordRevision } from './revisions';
@@ -445,12 +446,6 @@ async function sentPinsToAttach(
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
-/** An idempotency key is a UUID, with a short suffix at most; a longer one isn't a key any client mints. */
-export const IDEMPOTENCY_KEY_MAX_CHARS = 200;
-function assertKeyLength(key: string): void {
-  if (key.length > IDEMPOTENCY_KEY_MAX_CHARS) throw new ConvexError('Idempotency key too long');
-}
-
 /**
  * Attach the author's own pins to a Report already posted: a spot put on the map from the sheet while
  * editing it (D503) belongs to it like one posted with it. Held to what a create holds its own to: the
@@ -461,7 +456,10 @@ function assertKeyLength(key: string): void {
 export async function attachHazardsOnEdit(
   ctx: MutationCtx,
   profile: Doc<'profiles'>,
-  report: Pick<Doc<'reports'>, '_id' | 'waterBodyId' | 'hazardIdsCreated'>,
+  report: Pick<
+    Doc<'reports'>,
+    '_id' | 'authorId' | 'waterBodyId' | 'hazardIdsCreated' | 'idempotencyKey'
+  >,
   ids: readonly Id<'hazards'>[],
 ): Promise<Id<'hazards'>[]> {
   // Bounded before any id is read, as a create's list is (B07).
@@ -486,11 +484,7 @@ export async function attachHazardsOnEdit(
     report.waterBodyId,
   );
   // All of them: a pin dropped just now can have been folded into one the Report already has.
-  await claimFoldedMarks(ctx, sent, {
-    _id: report._id,
-    authorId: profile._id,
-    waterBodyId: report.waterBodyId,
-  });
+  await claimFolded(ctx, sent, report);
   return attached;
 }
 
@@ -682,8 +676,8 @@ export async function createReportRow(
   // at a tombstone; and it is deduped, because two hazards drawn in one report can be judged the same
   // thing, in which case the report created one hazard and should say so.
   const createdHazardIds: Id<'hazards'>[] = [];
-  // A pin drawn here that marks where someone went through says when the report says (D503), and nothing
-  // without the section: the mark is the report's word.
+  // A pin drawn here that marks where someone went through is dated by when it happened, mark and all
+  // (D503), and carries no mark without the section: the mark is the report's word.
   const wentThroughAt = n.accident === undefined ? undefined : (n.accident.at ?? n.skateEndTime);
   for (const { wentThroughAt: marked, ...hazard } of args.hazards ?? []) {
     const hazardId = await insertHazard(
@@ -692,8 +686,9 @@ export async function createReportRow(
         ...hazard,
         waterBodyId: body._id,
         // Seen that day, whenever the Report is written.
-        seenAt: n.skateEndTime,
-        ...(marked !== undefined && wentThroughAt !== undefined ? { wentThroughAt } : {}),
+        ...(marked !== undefined && wentThroughAt !== undefined
+          ? { seenAt: wentThroughAt, wentThroughAt }
+          : { seenAt: n.skateEndTime }),
       },
       profile._id,
       now,
@@ -710,13 +705,26 @@ export async function createReportRow(
     profile._id,
     body._id,
   );
-  // A pin already on the map takes the report's time too, now it belongs to one (D503).
-  await claimFoldedMarks(ctx, attachHazardIds, {
+  // One made in this Report that is already on the map takes its time, now it is posted.
+  const key = args.idempotencyKey === undefined ? {} : { idempotencyKey: args.idempotencyKey };
+  const foldedOfItsOwn = await claimFolded(ctx, attachHazardIds, {
     _id: reportId,
     authorId: profile._id,
     waterBodyId: body._id,
+    ...key,
   });
-  if (n.accident !== undefined) await followAccident(ctx, reportId, wentThroughAt, now);
+  await followReport(
+    ctx,
+    {
+      _id: reportId,
+      reportTime: now,
+      skateEndTime: n.skateEndTime,
+      ...(n.accident !== undefined ? { accident: { at: n.accident.at } } : {}),
+      ...key,
+    },
+    undefined,
+    now,
+  );
   // The pins the located sightings imply (D210): open water or skim seen on part of the lake is a
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
@@ -836,7 +844,8 @@ export async function createReportRow(
     await ctx.scheduler.runAfter(0, internal.contradictions.settleContradictions, { reportId });
   }
 
-  return { reportId, hazardCount: hazardIdsCreated.length, inserted };
+  // A hazard drawn here counts as something they saw even where someone else's pin draws it now.
+  return { reportId, hazardCount: hazardIdsCreated.length + foldedOfItsOwn, inserted };
 }
 
 /**

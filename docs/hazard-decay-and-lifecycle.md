@@ -183,8 +183,8 @@ healed ridge *is* a line of refrozen blocks you can still catch an edge on):
 | Verdict | Effect |
 |---|---|
 | `still_there` | resets the decay clock, counts toward confirmation |
-| `healing_unsafe` | **keeps** the pin (now annotated), counts toward *nothing* — "it changed and it's still dangerous" |
-| `fully_healed` | moves a hazard toward removal |
+| `healing_unsafe` | resets the clock too and **keeps** the pin (now annotated), counts toward *nothing* — "it changed and it's still dangerous" |
+| `fully_healed` | moves a hazard toward removal, and leaves the clock exactly where it was |
 | `never_existed` *(A05a/D65)* | pools with `fully_healed` toward the same archive, **and files a moderation flag** |
 
 **`never_existed` is not a fourth degree of gone.** The three above are claims about the *ice*;
@@ -206,6 +206,12 @@ Two consequences fall out, and they point in different directions:
   that pattern. It's also state-shaped, not an occurrence — the same two people changing their
   minds back and forth must not inflate the count a moderator reads.
 
+**The clock is the newest time anyone saw it** (`saysStillPresent`), the first sighting included. An
+answer that it's gone is nobody seeing it, whoever gives it, so it never restarts the clock — and
+never hurries it, since one person's word must not fade a warning faster. A skater holds one vote,
+so one who said "still there" on Thursday and "gone" on Saturday keeps Thursday on the vote
+(`stillThereAt`), and the clock keeps it too.
+
 Two thresholds gate the transitions (`packages/core/src/hazardLifecycle.ts`):
 
 - `DEFAULT_CONFIRM_THRESHOLD = 1` — independent `still_there` votes to promote a hazard from
@@ -221,14 +227,34 @@ Three rules keep votes honest:
   user's latest vote, author excluded), not incremented per row — so one person can't vote
   `fully_healed` twice and clear a hazard alone. This also makes offline-queue replays
   idempotent.
-- **The author's own votes** refresh the decay clock (they were genuinely there and looked) but
-  count toward neither threshold — vouching for yourself isn't independent evidence.
+- **The author's own votes** count toward neither threshold — vouching for yourself isn't
+  independent evidence. Seeing it again still restarts the clock, as anyone's does.
 - **Removal archives, never deletes**, and archival is a ratchet: once cleared, one person
   changing their mind can't silently resurrect it — that path is a fresh re-report.
 
 Provisional vs. confirmed also drives [on-ice alerting](./on-ice-alerts.md): a provisional
 hazard can't shout a warning, only ask "can you see it?" — and that ask *is* how it collects the
 confirmation it needs.
+
+### When it was seen
+
+Fading starts from when a hazard was **seen** (`firstReportedAt`), never from when it reached us:
+
+- **Marked on the ice**: the moment it was marked. One that waited on a phone for a signal is as old
+  as that when it arrives, however old that is. A crossing that waited past its 72 hours arrives
+  expired.
+- **Made in a report** (drawn in the sheet, or from its open water or thin ice answers): when the
+  report says they got off the ice.
+- **Where someone went through**: when it happened, if the report says, else when they got off.
+
+The last two **follow the report** (`packages/convex/convex/lib/reportPins.ts`): a hazard drawn in
+one still being written takes its day when it posts, and an edit that changes the day or the time
+moves it. Moving it changes its own date only. The clock is worked out again from that date and every
+sighting since, so nobody's answer is lost, and nobody is told. The report can't take it past where a
+new hazard could be dated: no older than a week before the report was posted, never in the future, and
+never a crossing off the map. Three things never move: someone else's hazard (one confirmed as "the
+same one", or one the author's was folded into), one the author marked on the ice and added to the
+report later, and one already taken back or cleared.
 
 ### Who confirmed it (A05a/D65)
 
@@ -244,7 +270,7 @@ construction. A blocked author's name isn't specially suppressed: blocks hide pr
 comments, never safety content (D3).
 
 The hazard's **author** is excluded from the named list even when they voted `still_there` —
-their vote refreshes the clock but counts toward no threshold, so naming them would print more
+that vote restarts the clock but counts toward no threshold, so naming them would print more
 names than the count they sit under, and print the reporter as their own corroborator.
 
 ### Passage markers decay the other way (A05a/D64)
@@ -303,7 +329,7 @@ axis, and it must not be confused with either of the two above:
 A hazard's season is its **`firstReportedAt`**, deliberately the *opposite* field from the
 `lastConfirmedAt` everything else on this page reads. Freshness and the redaction sweep ask "is
 anyone still maintaining this?", a clock other people move; a season asks "when was this first
-seen?", which has to be a clock **nobody can move** — otherwise one skater confirming a March
+seen?", which has to be a clock **nobody else can move** (its author's report can) — otherwise one skater confirming a March
 ridge in November carries it across the boundary with no operator in the loop.
 
 **The safety cover for that reset is promotion, not the reset being harmless.** Hiding last

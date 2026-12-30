@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ALSO_A_KNOWN_FEATURE,
   BODY_FEATURE_CAVEAT,
+  CROSSING_PAST_MESSAGE,
   confirmerClause,
   confirmerSummary,
   confirmRequestPrompt,
@@ -9,13 +10,16 @@ import {
   duplicateNudge,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
+  FUTURE_HAZARD_MESSAGE,
   freshnessLabel,
+  hazardDayRefusal,
   hazardTypeLabel,
   healingNote,
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
   relativeWhen,
+  STALE_HAZARD_MESSAGE,
   stalenessCaveat,
   UNREPORTED_HAZARDS_POSSIBLE,
   verdictHelp,
@@ -449,6 +453,17 @@ describe('ALSO_A_KNOWN_FEATURE (the D53 amendment’s one line)', () => {
 
   it('makes no prediction — a feature is what forms here, not what is here now (D3)', () => {
     expect(ALSO_A_KNOWN_FEATURE).not.toMatch(/will be|expect|likely|is currently/i);
+  });
+});
+
+describe('hazardDayRefusal', () => {
+  it('knows its own three, with a lake’s name in front or not, and nothing else', () => {
+    for (const words of [STALE_HAZARD_MESSAGE, FUTURE_HAZARD_MESSAGE, CROSSING_PAST_MESSAGE]) {
+      expect(hazardDayRefusal(words)).toBe(words);
+      expect(hazardDayRefusal(`Mascoma Lake: ${words}`)).toBe(words);
+      expect(words).not.toMatch(/§|D\d|safe/);
+    }
+    expect(hazardDayRefusal('Report not found')).toBeNull();
   });
 });
 

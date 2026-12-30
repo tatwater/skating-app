@@ -4051,6 +4051,13 @@ export default defineSchema({
     // it the first time. Also carries a nudge dismissal forward when a moderator confirms the split.
     noMergeWith: v.optional(v.array(v.id('hazards'))),
     originReportId: v.optional(v.id('reports')), // set when drawn in-report or bundled later (D55)
+    /**
+     * The report this pin was made in, whose day dates it (founder, 2026-12-28): that report's id, or its
+     * own key for a pin put on the map before it was posted. Absent on one marked out on the ice, whatever
+     * report it was added to since: it was dated by the moment, and no report moves it. Compared, never
+     * looked up by, so it has no index (`lib/reportPins`).
+     */
+    drawnInReport: v.optional(v.string()),
     // When someone went through the ice here (D503). The pin warns in full from the start; the story is
     // the report's, read through `originReportId`.
     wentThroughAt: v.optional(v.number()),
@@ -4078,6 +4085,7 @@ export default defineSchema({
     // Cleared on demote. Never set `status: archived` for a promotion — that reads as "the community
     // cleared it" (D3).
     promotedToFeatureId: v.optional(v.id('bodyFeatures')),
+    // When it was first seen. Its author's report moves it (`lib/reportPins`); nobody else can.
     firstReportedAt: v.number(),
     // The newest sighting, never an "it's gone": drives the per-type freshness decay (D15/D52).
     lastConfirmedAt: v.number(),
@@ -4156,7 +4164,7 @@ export default defineSchema({
     // The recurrence job's corpus walk (A05c / D77). `by_water_body` is creation-ordered and
     // `by_water_body_status` is per body, so neither can answer "every hazard first reported inside
     // this four-season window" — which is the read the once-a-year pass is built on. Keyed on
-    // `firstReportedAt` because that is the season clock (D63), the field nobody can move, and the
+    // `firstReportedAt` because that is the season clock (D63), which nobody else can move, and the
     // one a cross-season record has to agree with.
     .index('by_first_reported', ['firstReportedAt'])
     // The same pass's **per-body** read, and the reason it is a second index rather than a filter on
@@ -4209,6 +4217,12 @@ export default defineSchema({
     atCoord: v.optional(latLng),
     via: literals(HAZARD_CONFIRM_VIA), // trigger (D12)
     createdAt: v.number(),
+    /**
+     * When this person last said it was there, kept once their answer becomes "it's gone". The row is
+     * patched in place, so without it their earlier sighting would drop off the hazard's clock and one
+     * changed answer would fade the warning faster.
+     */
+    stillThereAt: v.optional(v.number()),
   })
     .index('by_hazard', ['hazardId'])
     // One confirmation per user per hazard per window — re-confirming updates rather than stacking.
@@ -4217,12 +4231,6 @@ export default defineSchema({
     // The recurrence pass needs "how many distinct users currently say this was never real", and read
     // it by collecting every vote on the hazard and reducing — which on a contested pin is a large,
     // unbounded read to answer a question about a handful of rows. Capping that read was worse than
-    /**
-     * When this person last said it was there, kept once their answer becomes "it's gone". The row is
-     * patched in place, so without it their earlier sighting would drop off the hazard's clock and one
-     * changed answer would fade the warning faster.
-     */
-    stillThereAt: v.optional(v.number()),
     // the read: because the row above is patched in place rather than stacked, a row's `verdict` *is*
     // its user's current verdict, so a truncated slice does not give a stale answer, it gives a
     // **wrong** one — decisive votes simply outside the prefix, silently admitting a hazard the
@@ -4276,7 +4284,7 @@ export default defineSchema({
     representativeHazardId: v.id('hazards'),
     // **A season contributes at most one.** Three skaters pinning the same ridge in one January is one
     // winter of evidence; without that rule an enthusiastic week becomes "a pattern". Ascending, deduped,
-    // keyed on `seasonOf(firstReportedAt)` — the clock nobody can move (D63).
+    // keyed on `seasonOf(firstReportedAt)` — the clock nobody else can move (D63).
     seasonsObserved: v.array(v.number()),
     // The denominator, stored rather than derived so a row always renders the fraction it was computed
     // under even after the constant moves. "3 of the last 4 winters" is only honest if both halves came

@@ -551,14 +551,17 @@ describe('reports.create', () => {
       const view = await asUser.query(api.hazards.get, { hazardId: pin?._id as Id<'hazards'> });
       expect(view).toMatchObject({ status: 'active' });
       expect(view?.freshness).not.toBe('fresh');
-      // An edit is never held to the week, so neither is what it adds.
+      // An edit is never held to the week, so neither is what it adds. (One that would move a pin it
+      // has already is: `reportPins.test.ts`.)
       const skateEndTime = now - 20 * 86_400_000;
+      const bare = await asUser.mutation(api.reports.create, { ...base, waterBodyId: id });
       await asUser.mutation(api.reports.update, {
         ...base,
         skateEndTime,
-        reportId,
-        sightings: [south, { type: 'skim', where: { sector: 'N' } }],
+        reportId: bare,
+        sightings: [{ type: 'skim', where: { sector: 'N' } }],
       });
+      expect(reportId).not.toBe(bare);
       const added = (await hazardsOf(t)).find((h) => h.type === 'thin_ice');
       expect(added).toMatchObject({
         firstReportedAt: skateEndTime,
