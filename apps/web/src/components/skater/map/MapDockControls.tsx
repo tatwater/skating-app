@@ -35,7 +35,7 @@ import { TrackKey } from './TrackKey';
  */
 
 /** A square icon control on the map plate, with the one tooltip style. */
-function DockIconButton({
+export function DockIconButton({
   label,
   icon,
   onClick,

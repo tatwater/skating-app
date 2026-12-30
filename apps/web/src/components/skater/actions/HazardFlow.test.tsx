@@ -648,7 +648,9 @@ describe('the other ways to draw', () => {
     expect(flowSpec()?.mode?.mode).toBe('Along the shore');
     capture(43.62, -72.16);
     capture(43.62, -72.14);
-    expect(screen.getByText(/^Following about [\d,.]+ (ft|miles?) of shoreline\.$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Following about [\d,.]+ (ft|miles?) of shoreline\.$/),
+    ).toBeInTheDocument();
     const toggle = screen.getByRole('button', { name: 'Long way around' });
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Shortest distance' })).toBeInTheDocument();

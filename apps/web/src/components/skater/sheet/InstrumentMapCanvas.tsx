@@ -136,7 +136,7 @@ export default function InstrumentMapCanvas({
         {aim ? (
           <Aim map={liveMap()} onMark={(at) => onPickRef.current?.({ lat: at.lat, lng: at.lng })} />
         ) : null}
-        <InstrumentDock map={liveMap()} />
+        <InstrumentDock map={liveMap()} polygon={input.polygon} />
         {children}
       </MapOverlay>
     </>
