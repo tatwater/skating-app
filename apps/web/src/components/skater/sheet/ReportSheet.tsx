@@ -91,6 +91,7 @@ import {
   defaultFold,
   gapsFor,
   lakeIsTracks,
+  lakeRemovalWords,
   meterCells,
   meterLabel,
   missingCount,
@@ -233,8 +234,10 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // Taking the lake off the only Report goes back to *Quick start*: a change, and asked as one. Kept
   // as it was asked, so the words hold still while the question closes.
   const [changing, setChanging] = useState(false);
+  const [removalSays, setRemovalSays] = useState('');
   const askRemove = (report: SheetReport) => {
     setChanging(post.reports.length === 1);
+    setRemovalSays(lakeRemovalWords(post, report));
     setRemoving(report);
   };
   useEffect(() => {
@@ -721,18 +724,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogBody>
-            <p className="m-0 text-row text-fg1">
-              {changing
-                ? `You’ll start again on the lake you pick. The answers for ${removing?.bodyName ?? 'this one'} go: `
-                : 'Its answers go with it: '}
-              how it was, the ice, when, where you got on, and the hazards you answered. Your words
-              stay.
-              {removing !== null && removing.photos.length > 0
-                ? post.reports.length > 1
-                  ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
-                  : ' Its photos stay, for the lake you pick next.'
-                : ''}
-            </p>
+            <p className="m-0 text-row text-fg1">{removalSays}</p>
             {removing !== null && reportPinsOut(removing, attempt) ? (
               <p className="m-0 mt-2 text-row text-fg1">
                 {pinsStayWords(removing.bodyName ?? 'this lake')}

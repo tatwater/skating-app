@@ -450,7 +450,7 @@ describe('on a phone (9.8, 9.9)', () => {
 
   it('draws the instrument as its strip, the meter in the foot, and Change asks first', () => {
     h.phone = true;
-    setSheet({ ...withLake(openSheet()), dirty: true });
+    setSheet({ ...withEnd(withLake(openSheet())), dirty: true });
     render(<Connected />);
     expect(screen.queryByRole('region', { name: 'The lake and the day' })).toHaveAttribute(
       'data-slot',
@@ -1349,6 +1349,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
     const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    expect(asked).toHaveTextContent('Its GPS track leaves this post too.');
     fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['second']));
   });

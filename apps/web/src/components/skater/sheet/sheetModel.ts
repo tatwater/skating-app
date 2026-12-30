@@ -19,6 +19,7 @@ import {
   SHEET_SECTIONS,
   type SheetReport,
   type SheetSection,
+  sectionFilled,
   sheetReducer,
   unplacedByTheApp,
   updateReport,
@@ -242,6 +243,40 @@ export function removeLake(post: PostSheet, reportId: string, now: number, mint:
   const fresh = openReport({ ...(showPutIn !== undefined ? { showPutIn } : {}) }, now, mint);
   // The photos stay, but not their pins: the fresh Report has no lake for them to be on.
   return { ...post, reports: [{ ...fresh, photos: unplaced(report.photos) }], dirty: true };
+}
+
+/** Has the Report an answer that goes with its lake? Its photos and the Post's words are no lake's. */
+function answered(report: SheetReport): boolean {
+  const { sheet } = report;
+  return (
+    SHEET_SECTIONS.some((s) => s !== 'photos' && s !== 'writing' && sectionFilled(sheet, s)) ||
+    sheet.scalars.accident !== undefined ||
+    sheet.typedThickness !== undefined
+  );
+}
+
+/** What goes with a lake taken off the Post (`removeLake`), and what stays. As the only one it's a change. */
+export function lakeRemovalWords(post: PostSheet, report: SheetReport): string {
+  const only = post.reports.length === 1;
+  const photos = report.photos.length > 0;
+  const answers = 'how it was, the ice, when, where you got on, and the hazards you answered. ';
+  return [
+    only ? 'You’ll start again on the lake you pick. ' : '',
+    !answered(report)
+      ? ''
+      : only
+        ? `The answers for ${report.bodyName ?? 'this one'} go: ${answers}`
+        : `Its answers go with it: ${answers}`,
+    report.activityId !== undefined ? 'Its GPS track leaves this post too. ' : '',
+    'Your words stay.',
+    photos && !only
+      ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
+      : photos
+        ? ' Its photos stay, for the lake you pick next.'
+        : only && (post.photos ?? []).length > 0
+          ? ' Your photos stay.'
+          : '',
+  ].join('');
 }
 
 /**
