@@ -616,7 +616,7 @@ describe('sections', () => {
       'Snow: lanes · didnt matter · drifts avoidable · plowed path',
     );
     expect(sectionSummary(s, 'thickness', TZ)).toBe('3–4″ (measured), south end');
-    expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 confirmed');
+    expect(sectionSummary(s, 'hazards', TZ)).toBe('1 marked · 1 answered');
     expect(sectionSummary(s, 'access', TZ)).toBe('Put-in chosen · Plank needed');
     expect(sectionSummary(s, 'photos', TZ)).toBe('1 photo');
     expect(sectionSummary(s, 'writing', TZ)).toBe('one two three four five six seven eight');

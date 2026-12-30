@@ -20,6 +20,7 @@ import {
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
+  ownAnswerLine,
   relativeWhen,
   STALE_HAZARD_MESSAGE,
   stalenessCaveat,
@@ -365,6 +366,31 @@ describe('relativeWhen', () => {
  * know which of the two people is right, and the one standing on the ice knows more about this moment
  * than the map does.
  */
+describe('ownAnswerLine', () => {
+  const line = (over = {}) => ({ day: 'today', isAuthor: false, more: 1, ...over });
+
+  it('says an answer that it’s gone was heard, and that the marker stays till others agree', () => {
+    expect(ownAnswerLine('fully_healed', 'open_water', line())).toBe(
+      'You answered “Fully healed” today. It stays on the map until another skater says the same.',
+    );
+    expect(
+      ownAnswerLine('never_existed', 'open_water', line({ day: 'Thursday', more: 2 })),
+    ).toMatch(/ on Thursday\. It stays on the map until 2 other skaters say the same\.$/);
+    expect(ownAnswerLine('fully_healed', 'thin_ice', line({ isAuthor: true, more: 2 }))).toContain(
+      'yours isn’t counted. It stays on the map until 2 other skaters',
+    );
+  });
+
+  it('says no more than the answer when it’s still there', () => {
+    expect(ownAnswerLine('still_there', 'open_water', line({ day: 'Jan 4' }))).toBe(
+      'You answered “Still here” on Jan 4.',
+    );
+    expect(ownAnswerLine('healing_unsafe', 'ridge_crossing', line())).toBe(
+      'You answered “Crossing looks dicey now” today.',
+    );
+  });
+});
+
 describe('duplicateNudge', () => {
   it('names the type and when it was reported, so the skater can judge it', () => {
     const line = duplicateNudge('pressure_ridge', { reportedAgo: '2 days ago' });

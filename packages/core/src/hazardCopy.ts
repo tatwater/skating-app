@@ -151,6 +151,28 @@ export function verdictHelp(verdict: HazardVerdict, type: HazardType): string {
 }
 
 /**
+ * A skater's own answer, said back to them, and what it did. For them alone: anyone else is told the
+ * hazard's state, and one person saying it's gone doesn't change that (D3). Without it a "gone" answer
+ * leaves the page exactly as it was, since it rightly moves neither the clock nor the marker.
+ *
+ * `day` is when they looked, inside a sentence ("today", "Thursday").
+ */
+export function ownAnswerLine(
+  verdict: HazardVerdict,
+  type: HazardType,
+  /** `more`: how many more skaters have to say it's gone, this one's answer counted if it counts. */
+  { day, isAuthor, more }: { day: string; isAuthor: boolean; more: number },
+): string {
+  const label = verdictLabel(verdict, type);
+  const on = day === 'today' || day === 'yesterday' ? day : `on ${day}`;
+  const said = `You answered “${label}” ${on}.`;
+  if (verdict === 'still_there' || verdict === 'healing_unsafe') return said;
+  const takes = more > 1 ? `${more} other skaters` : 'another skater';
+  const why = isAuthor ? 'You posted this one, so yours isn’t counted. ' : '';
+  return `${said} ${why}It stays on the map until ${takes} ${more > 1 ? 'say' : 'says'} the same.`;
+}
+
+/**
  * The annotation on a **disputed** suggested crossing (D64) — one skater has said the ridge is closed
  * here, which is one vote short of retiring the marker.
  *

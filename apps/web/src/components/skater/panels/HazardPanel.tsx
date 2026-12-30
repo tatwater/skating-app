@@ -4,6 +4,7 @@ import {
   ALSO_A_KNOWN_FEATURE,
   accidentPinLine,
   consensusSummary,
+  DEFAULT_REMOVAL_THRESHOLD,
   disputedNote,
   evidenceClause,
   expiredCrossingNote,
@@ -14,6 +15,7 @@ import {
   healingNote,
   isLeaving,
   isPassageMarker,
+  ownAnswerLine,
   saysStillPresent,
   seasonOf,
   stalenessCaveat,
@@ -34,7 +36,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { dayLabel, hazardSeenParts } from './panelTime';
+import { dayInSentence, dayLabel, hazardSeenParts } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { TakeBackHazard } from './TakeBackHazard';
 import { WeatherSince } from './WeatherSince';
@@ -186,6 +188,16 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const seenBy = (confirmations ?? []).filter((c) => saysStillPresent(c.verdict));
   const { when, again } = hazardSeenParts(hazard, now);
   const byTheSame = evidence === null && seenBy.length > 0 && seenBy.every((c) => c.isAuthor);
+  // What this reader said of it themselves, said back to nobody else.
+  const own = me ? (confirmations ?? []).find((c) => c.userId === me._id) : undefined;
+  const answered =
+    own === undefined
+      ? undefined
+      : ownAnswerLine(own.verdict, hazard.type, {
+          day: dayInSentence(own.createdAt, now),
+          isAuthor: isOwn,
+          more: Math.max(1, DEFAULT_REMOVAL_THRESHOLD - hazard.goneCount),
+        });
   const healing = hazard.healingState === 'healing_unsafe';
   const disputed = hazard.healingState === 'disputed';
 
@@ -299,6 +311,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
         data={data}
         confirming={confirming}
         confirmError={confirmError}
+        {...(answered !== undefined ? { answered } : {})}
         {...(action !== undefined ? { action } : {})}
         // A retired marker takes no verdicts, and neither does a leaving account (D62): withholding
         // the handler removes the control rather than leaving it to be pressed and refused.

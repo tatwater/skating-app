@@ -58,6 +58,7 @@ const HAZARD = {
   createdAt: now - 2 * DAY,
   lastConfirmedAt: now - DAY,
   confirmCount: 2,
+  goneCount: 0,
   snowHidden: true,
   bbox: { minLat: 43.6, maxLat: 43.7, minLng: -72.4, maxLng: -72.3 },
 };
@@ -110,6 +111,44 @@ describe('the verdict taxonomy', () => {
   it('words the second confirmation as what a person saw', () => {
     expect(healedConfirmLabel('thin_ice')).toBe('Yes, I don’t see it anymore');
     expect(healedConfirmLabel('ridge_crossing')).toBe('Yes, the crossing is gone');
+  });
+});
+
+describe('the reader’s own answer', () => {
+  const answered = () => document.querySelector('[data-slot="hazard-own-answer"]')?.textContent;
+  const votes = (over: object) =>
+    fakes.queries.set('hazardConfirmations:listForHazard', [
+      { userId: 'u9', verdict: 'fully_healed', isAuthor: false, createdAt: now, ...over },
+    ]);
+
+  it('that it’s gone is said back to them, with what it takes, and to nobody else', async () => {
+    seed({ goneCount: 1 });
+    votes({});
+    renderPanel();
+    await waitFor(() =>
+      expect(answered()).toBe(
+        'You answered “Fully healed” today. It stays on the map until another skater says the same.',
+      ),
+    );
+    cleanup();
+    votes({ userId: 'someone' });
+    renderPanel();
+    await screen.findByText('Recently seen');
+    expect(answered()).toBe('');
+    // Nothing a reader who didn't say so is told.
+    expect(document.body).not.toHaveTextContent('says the same');
+  });
+
+  it('from the skater who posted it, says it isn’t counted', async () => {
+    seed({ goneCount: 0 });
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active' });
+    votes({ userId: 'u1', isAuthor: true, createdAt: now - DAY });
+    renderPanel();
+    await waitFor(() =>
+      expect(answered()).toBe(
+        'You answered “Fully healed” yesterday. You posted this one, so yours isn’t counted. It stays on the map until 2 other skaters say the same.',
+      ),
+    );
   });
 });
 
