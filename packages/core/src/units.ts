@@ -205,6 +205,24 @@ export const shownArea = (
   decimals: number = UNIT_RULES.area[units],
 ): number => roundTo(units === 'metric' ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm), decimals);
 
+/** A walk in metric: ten-meter steps, then tenths of a kilometer. The map and the lake page say the same one. */
+export const metricWalk = (meters: number): string =>
+  meters >= 995
+    ? `${(meters / 1000).toFixed(1)} km`
+    : `${Math.max(10, Math.round(meters / 10) * 10)} m`;
+
+/**
+ * A plain number typed in a box, or `null`. A decimal comma is a point here: a phone set to a region that
+ * writes one may offer no other. (A thickness box is stricter, since `3,5` there could be a range.)
+ */
+export function numberTyped(text: string): number | null {
+  const typed = text
+    .trim()
+    .replace(/^[−–]/, '-')
+    .replace(/^(-?\d*),(\d*)$/, '$1.$2');
+  return /\d/.test(typed) && Number.isFinite(Number(typed)) ? Number(typed) : null;
+}
+
 export const TEMPERATURE_UNIT: Record<Units, string> = { us: '°F', metric: '°C' };
 export const WIND_UNIT: Record<Units, string> = { us: 'mph', metric: 'km/h' };
 export const DISTANCE_UNIT: Record<Units, string> = { us: 'mi', metric: 'km' };

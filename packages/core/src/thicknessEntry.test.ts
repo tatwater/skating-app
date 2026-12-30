@@ -511,6 +511,7 @@ describe('a box that asks for centimeters', () => {
     expect(says('4"+')).toBe('That’s at least 10 cm.');
     expect(thicknessTyped('8 cm', true).says).toBe('That’s 3″.');
     expect(thicknessTyped('at least 8 cm', true).says).toBe('That’s at least 3″.');
+    expect(thicknessTyped('at least 5.2 cm', true).says).toBe('That’s just over 2″ or more.');
   });
 
   it('asks again in centimeters', () => {
@@ -540,6 +541,17 @@ describe('a box that asks for centimeters', () => {
         max: '',
         pokes: '',
         units: 'metric',
+      }),
+    ).toMatch(/^The 8 cm you typed/);
+    // As they typed it, in a box that asked for the other unit.
+    expect(
+      thicknessWaitingWords({
+        mode: 'spot',
+        method: 'measured',
+        value: '8 cm',
+        min: '',
+        max: '',
+        pokes: '',
       }),
     ).toMatch(/^The 8 cm you typed/);
   });

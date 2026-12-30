@@ -88,8 +88,9 @@ const rank = ({ n, nudge }: ShownFigure) => n + (nudge === 'over' ? 0.01 : nudge
 
 /**
  * The two ends of a range, each converted as a number alone is. Two that land on one step are still a
- * range: the lower goes down one, toward thinner, or where it is on its step already, or that would cross
- * the 2″ line or reach nothing, the upper goes up one.
+ * range: the lower goes down one, toward thinner, or where it is on its step already, or that would reach
+ * nothing, the upper goes up one. Neither goes onto the 2″ line from the side it isn't on: 2 1/4 to 2 3/8 is
+ * 6–7 cm, since *5–6 cm* would say the line on a report with no warning.
  */
 export function convertedRange(
   minCm: number,
@@ -103,11 +104,13 @@ export function convertedRange(
   ];
   // Less than the smallest step at both ends is one thing to say, and it says both.
   if (minCm >= maxCm || rank(high) > rank(low) || low.nudge === 'under') return [low, high];
+  const line = lineIn(units);
   const down = low.n - stepAt(low.n - 0.01, units);
+  const up = high.n + stepAt(high.n, units);
   const exact = Math.abs((units === 'metric' ? minCm : cmToInches(minCm)) - low.n) < 1e-3;
-  return exact || low.n === lineIn(units) || down <= 0
-    ? [low, { n: high.n + stepAt(high.n, units) }]
-    : [{ n: down }, high];
+  const downOnLine = low.n >= line && down <= line;
+  const upOnLine = high.n < line && up >= line;
+  return downOnLine || down <= 0 || (exact && !upOnLine) ? [low, { n: up }] : [{ n: down }, high];
 }
 
 // ── What was typed ──────────────────────────────────────────────────────────────────────────────
@@ -293,14 +296,20 @@ export function formatThickness(figure: ThicknessFigure, units: Units = 'us'): s
 }
 
 /**
- * The feed's *thickness at least*, as its box holds it: to a tenth, since the feed is held to the number
- * itself, and a floor set at 8 cm would leave out the 3″ report a rounded box says it takes.
+ * The feed's *thickness at least*, as its box holds it: to a hundredth, so the 3.25 they typed stays, and
+ * one set in the other unit isn't rounded to a step the feed isn't held to: at least 8 cm leaves out a 3″
+ * report.
  */
 export const thicknessFloorShown = (cm: number | undefined, units: Units): number | null =>
-  cm === undefined ? null : roundTo(units === 'metric' ? cm : cmToInches(cm), 1);
+  cm === undefined ? null : roundTo(units === 'metric' ? cm : cmToInches(cm), 2);
 
-/** And as it's kept: nothing, once the box is empty or says nothing thicker than no ice. */
+/**
+ * And as it's kept: nothing, once the box is empty or says nothing thicker than no ice. Unrounded, as a
+ * reading is: 3.25″ rounded up a hair would leave out the report that says 3 1/4.
+ */
 export const thicknessFloorCmOf = (typed: number | null, units: Units): number | undefined =>
   typed !== null && Number.isFinite(typed) && typed > 0
-    ? roundTo(units === 'metric' ? typed : inchesToCm(typed), 2)
+    ? units === 'metric'
+      ? typed
+      : inchesToCm(typed)
     : undefined;

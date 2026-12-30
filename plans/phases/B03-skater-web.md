@@ -1525,7 +1525,8 @@ per report, and no older row is rewritten.
 **What follows it:** the report page, cards and lists, the lake page, the map's scale, depth key and drawing sizes,
 weather past and coming, the thin-ice texts, the report sheet and its boxes, the feed's filters, *Bounties*,
 notifications and pushes. **What doesn't:** emails and the staff console (D562), pages seen signed out, and the picture
-of the group email a skater sees before sharing, because it is that email.
+of the group email a skater sees before sharing, because it is that email. The season check's "five inches of black ice"
+stays too: its text is versioned, and each person's record names the version they answered.
 
 **The rounding.** A thickness typed in the reader's unit is shown as typed and never rounded (D559). Everything else:
 
@@ -1556,8 +1557,9 @@ Worked, centimeters read in inches: 4 → 1.5″, 4.8 → 1.75″, 5 → 1.75″
 - The console's old line for a 10 cm reading was 3.94″. Staff now read the 4″ that skaters do.
 - A phone's decimal keypad has no minus sign, on either platform. In Fahrenheit that was rarely missed. The air
   temperature has a keypad with one now.
-- The feed's filter compares with the number itself, so its box keeps a tenth. Rounded to a whole step it would leave
-  out reports it says it takes.
+- The feed's filter compares with the number itself, so its box keeps a hundredth. Rounded to a whole step it would
+  leave out reports it says it takes. It was also kept rounded up a hair, so "at least 3.25" left out a report of 3 1/4.
+- "12,5 cm" in the notes would have been read as 5 cm, and offered as a reading that warns of thin ice.
 - The weather correction boxes show whole numbers of a figure kept exactly. Opening one and pressing something else used
   to save the rounded one. A box left alone keeps the exact figure now.
 

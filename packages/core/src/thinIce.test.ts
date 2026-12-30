@@ -724,6 +724,13 @@ describe('for somebody who reads in centimeters', () => {
   it('keeps its own words around a top or a floor that has some', () => {
     const top = (maxCm: number) => of({ method: 'estimated', minCm: 0, maxCm }) as ThinIce;
     expect(thinFound(top(5.2))).toBe('up to just over 2″');
+    const half = {
+      method: 'estimated',
+      minCm: 0,
+      maxCm: 1.27,
+      asTyped: { unit: 'in', low: '0', high: '½' },
+    } as const;
+    expect(thinFound(of(half) as ThinIce)).toBe('under ½″');
     expect(thinFound(top(0.4))).toBe('under 0.25″');
     expect(thinFound(of({ method: 'estimated', minCm: 0.2 }) as ThinIce)).toBe('at least 0″');
   });
@@ -764,6 +771,9 @@ describe('for somebody who reads in centimeters', () => {
     ['4 cm in one spot, 1" in another', '1″'],
     ['1 1/2" by the dock', '1 1/2″'],
     ['0 cm', null],
+    ['12,5 cm of black ice', null],
+    ['10,2 cm', null],
+    ['12,1" of black ice', null],
   ])('hears a figure in the notes in the unit it was written in: %j', (notes, said) => {
     const figure = thinFigureIn(notes);
     if (said === null) expect(figure).toBeNull();

@@ -21,7 +21,7 @@
 import { bearingDegrees, haversineMeters, type LatLng, simplifyPath } from './geometry';
 import { compassPointFor } from './lakeGeometry';
 import type { PostedAccess } from './postedAccess';
-import type { Units } from './units';
+import { metricWalk, type Units } from './units';
 
 /**
  * How you get from the car to the ice. Derived from a routed approach distance, with an operator
@@ -638,9 +638,7 @@ export function describeApproach(target: AccessTarget, units: Units = 'us'): str
   const hedge = target.approachRouted === false ? 'at least' : 'about';
   const distance =
     units === 'metric'
-      ? meters >= 1000
-        ? `${(meters / 1000).toFixed(1)} km`
-        : `${Math.round(meters)} m`
+      ? metricWalk(meters)
       : meters * 3.28084 >= 1000
         ? `${(meters / 1609.344).toFixed(1)} mi`
         : `${Math.round(meters * 3.28084)} ft`;

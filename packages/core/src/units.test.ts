@@ -28,8 +28,10 @@ import {
   longDistance,
   metersToFeet,
   metersToMiles,
+  metricWalk,
   mmToInches,
   mphToKph,
+  numberTyped,
   roundTo,
   sqMetersToAcres,
   sqMetersToSqFeet,
@@ -197,6 +199,28 @@ describe('conversion round-trips (property)', () => {
         expect(mphToKph(kphToMph(kph))).toBeCloseTo(kph, 6);
       }),
     );
+  });
+});
+
+describe('a walk in metric', () => {
+  it('goes in ten-meter steps to a kilometer, then in tenths of one', () => {
+    expect([3, 483, 994, 995, 1100].map(metricWalk)).toEqual([
+      '10 m',
+      '480 m',
+      '990 m',
+      '1.0 km',
+      '1.1 km',
+    ]);
+  });
+});
+
+describe('a number typed in a box', () => {
+  it('takes a decimal comma and any minus, and nothing that isn’t one number', () => {
+    expect(['7,5', '7.5', ' 7 ', '-3,5', '−4', ',5', '7,'].map(numberTyped)).toEqual([
+      7.5, 7.5, 7, -3.5, -4, 0.5, 7,
+    ]);
+    for (const none of ['', ' ', '-', ',', '.', 'x', '1,2,3', '3-4', '1e999'])
+      expect(numberTyped(none)).toBeNull();
   });
 });
 

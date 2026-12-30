@@ -6,6 +6,7 @@ import {
   describeLakeDepth,
   describeSubAreaHeader,
   formatArea,
+  formatContourCredit,
   formatSkateTime,
   humanizeEnum,
   iceTypeKeys,
@@ -419,7 +420,7 @@ export function WaterBodyDetail({
                       Provenance only — D82 means no sentence here about what a depth implies for ice. */}
             {contourCredit ? (
               <Text color="foregroundMuted" fontSize="1">
-                {contourCredit}
+                {formatContourCredit(contourCredit, units)}
               </Text>
             ) : null}
             {/* The Tracks layer's credit (B09 §6.4), while its marks are on the map and a watch

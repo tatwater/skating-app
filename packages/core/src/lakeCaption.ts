@@ -117,7 +117,7 @@ function formatSize(sqm: number, units: Units): string {
   const n = metric ? sqMetersToHectares(sqm) : sqMetersToAcres(sqm);
   if (n < 1) return metric ? 'under a hectare' : 'under an acre';
   const rounded = roundTo(n, n < 10 ? 1 : 0);
-  return `${rounded.toLocaleString('en-US')} ${metric ? 'hectares' : 'acres'}`;
+  return `${rounded.toLocaleString('en-US')} ${metric ? 'hectare' : 'acre'}${rounded === 1 ? '' : 's'}`;
 }
 
 /**

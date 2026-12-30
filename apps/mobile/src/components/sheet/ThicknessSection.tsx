@@ -1,4 +1,6 @@
 import {
+  RANGE_BACKWARD,
+  rangeBackward,
   sectionSummary,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
@@ -350,21 +352,11 @@ function ReadingEditor({
           ranges
         />
       ) : mode === 'range' ? (
-        <XStack gap="2" alignItems="center">
-          <ThicknessInput
-            beside
-            placeholder={`at least, ${THICKNESS_BOX_UNIT[units].short}`}
-            value={draft.min}
-            onChange={(min) => edit({ min, value: '' })}
-          />
-          <Text color="foregroundMuted">–</Text>
-          <ThicknessInput
-            beside
-            placeholder={`at most, ${THICKNESS_BOX_UNIT[units].short}`}
-            value={draft.max}
-            onChange={(max) => edit({ max, value: '' })}
-          />
-        </XStack>
+        <RangeInputs
+          min={draft.min}
+          max={draft.max}
+          onChange={(ends) => edit({ ...ends, value: '' })}
+        />
       ) : mode === 'poke' ? (
         <XStack gap="2" alignItems="center">
           <Input
@@ -412,9 +404,57 @@ function ReadingEditor({
   );
 }
 
+/** A range's two ends, as the website has them: one that runs backward is said to, once they've left a box. */
+function RangeInputs({
+  min,
+  max,
+  onChange,
+}: {
+  min: string;
+  max: string;
+  onChange: (ends: { min: string; max: string }) => void;
+}) {
+  const units = useUnits();
+  const { short } = THICKNESS_BOX_UNIT[units];
+  const backward = rangeBackward({ min, max }, units);
+  const [left, setLeft] = useState(backward);
+  const change = (ends: { min: string; max: string }) => {
+    // Fine until this keystroke: they're typing it now.
+    if (!backward) setLeft(false);
+    onChange(ends);
+  };
+  const leave = () => setLeft(true);
+  return (
+    <YStack gap="1">
+      <XStack gap="2" alignItems="center">
+        <ThicknessInput
+          beside
+          placeholder={`at least, ${short}`}
+          value={min}
+          onChange={(next) => change({ min: next, max })}
+          onLeave={leave}
+        />
+        <Text color="foregroundMuted">–</Text>
+        <ThicknessInput
+          beside
+          placeholder={`at most, ${short}`}
+          value={max}
+          onChange={(next) => change({ min, max: next })}
+          onLeave={leave}
+        />
+      </XStack>
+      {backward && left ? (
+        <Text color="danger" fontSize={12}>
+          {RANGE_BACKWARD}
+        </Text>
+      ) : null}
+    </YStack>
+  );
+}
+
 /**
- * A box for a thickness, in the unit it asks for. Under it, what a fraction or a range was taken to mean; and, once they've left the
- * box, that the text in it isn't a thickness.
+ * A box for a thickness, in the unit it asks for. Under it, what a fraction or a range was taken to mean;
+ * and, once they've left the box, that the text in it isn't a thickness.
  */
 function ThicknessInput({
   placeholder,
@@ -422,6 +462,7 @@ function ThicknessInput({
   onChange,
   ranges = false,
   beside = false,
+  onLeave,
 }: {
   placeholder: string;
   value: string;
@@ -430,6 +471,7 @@ function ThicknessInput({
   ranges?: boolean;
   /** Sharing its row with another box. */
   beside?: boolean;
+  onLeave?: () => void;
 }) {
   const units = useUnits();
   const { unread, says } = thicknessTyped(value, ranges, units);
@@ -446,7 +488,10 @@ function ThicknessInput({
           if (!thicknessTyped(next, ranges, units).unread) setLeft(false);
           onChange(next);
         }}
-        onBlur={() => setLeft(true)}
+        onBlur={() => {
+          setLeft(true);
+          onLeave?.();
+        }}
       />
       {says === null || (unread && !left) ? null : unread ? (
         <Text color="danger" fontSize={12}>

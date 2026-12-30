@@ -392,6 +392,9 @@ type MapScaleBarProps = Omit<ComponentProps<'div'>, 'children'> & {
 /** A label in words for a reader: "0.5 mi" → "0.5 miles", "200 ft" → "200 feet". */
 const spoken = (label: string) =>
   label
+    .replace(/^1 mi$/, '1 mile')
+    .replace(/^1 km$/, '1 kilometer')
+    .replace(/^1 m$/, '1 meter')
     .replace(/ mi$/, ' miles')
     .replace(/ ft$/, ' feet')
     .replace(/ m$/, ' meters')

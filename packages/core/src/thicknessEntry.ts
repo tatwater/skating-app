@@ -247,10 +247,9 @@ function saidBack(entry: ThicknessEntry, units: Units): string | null {
   const floor = entry.kind === 'range' && !entry.max ? entry.min : undefined;
   // Typed in the other unit, it's what readers of this one will see.
   if (entry.unit !== thicknessUnitOf(units)) {
-    const figure = floor
-      ? { valueCm: floor.cm, asTyped: { unit: entry.unit, low: floor.text } }
-      : (thicknessFigureOf(entry) as ThicknessFigure);
-    return `That’s ${floor ? 'at least ' : ''}${formatThickness(figure, units)}.`;
+    const shown = formatThickness(thicknessFigureOf(entry) as ThicknessFigure, units) as string;
+    // `3″+` in a sentence; *just over 2″ or more* is one already.
+    return `That’s ${/\+/.test(shown) ? `at least ${shown.replace('+', '')}` : shown}.`;
   }
   const n = (end: ThicknessEnd) => roundTo(units === 'metric' ? end.cm : end.inches, 2);
   const mark = units === 'metric' ? ' cm' : '″';
@@ -394,7 +393,9 @@ export function thicknessWaitingWords(boxes: TypedBoxes): string | null {
     thicknessWaiting({ ...boxes, pokes: '' }) &&
     thicknessFigureOf(readThicknessEntry(boxes.value, boxes.units));
   if (!figure) return null;
-  return `The ${formatThickness(figure, boxes.units)} you typed isn’t on your report now. It’s still here if you go back.`;
+  // In the unit they typed it in, whichever the box asked for: it's their own number.
+  const typedIn = thicknessTypedUnit(figure) === 'cm' ? 'metric' : 'us';
+  return `The ${formatThickness(figure, typedIn)} you typed isn’t on your report now. It’s still here if you go back.`;
 }
 
 /** What the two boxes say, between them, when the range in them runs backward. */

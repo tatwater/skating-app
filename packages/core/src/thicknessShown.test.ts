@@ -58,6 +58,7 @@ describe('a thickness typed in centimeters, read in inches', () => {
     ['10-10.5', '3.5–4″'],
     ['4-4.1', '1.25–1.5″'],
     ['5.1-5.2', 'just over 2 to 2.25″'],
+    ['6-6.3', '2.25–2.5″'],
     ['0-0.4', 'under 0.25″'],
     ['0.2-0.4', 'under 0.25″'],
     ['0.4-1', 'under 0.25 to 0.25″'],
@@ -66,6 +67,11 @@ describe('a thickness typed in centimeters, read in inches', () => {
     ['0.2+', '0″+'],
   ])('%s cm is %s', (text, said) => {
     expect(formatThickness(typed(text, 'metric'), 'us')).toBe(said);
+  });
+
+  it('pulls a range that ends under the line apart downward, never up onto it', () => {
+    // One end in each unit: 4 cm to 1 3/4″.
+    expect(formatThickness({ minCm: 4, maxCm: inchesToCm(1.75) }, 'metric')).toBe('3–4 cm');
   });
 });
 
@@ -88,6 +94,7 @@ describe('a thickness typed in inches, read in centimeters', () => {
     ['3-3 1/8', '7–8 cm'],
     ['3 15/16-4', '9–10 cm'],
     ['2-2 1/8', '5 to just over 5 cm'],
+    ['2 1/4-2 3/8', '6–7 cm'],
     ['1/4-3/8', '1–2 cm'],
     ['4+', '10+ cm'],
   ])('%s″ is %s', (text, said) => {
@@ -166,7 +173,8 @@ describe('the 2″ line', () => {
         const line = lineIn(shownIn);
         if (thicknessInches(max) < THIN_ICE_INCHES) expect(high.n).toBeLessThan(line);
         if (thicknessInches(min) < THIN_ICE_INCHES) expect(low.n).toBeLessThan(line);
-        else expect(low.n).toBeGreaterThanOrEqual(line);
+        // A range wholly over it carries no warning, so it never starts on it.
+        if (thicknessInches(min) > THIN_ICE_INCHES) expect(rank(low)).toBeGreaterThan(line);
       }),
       { numRuns: 5000 },
     );
@@ -307,8 +315,16 @@ describe('the feed’s thickness floor', () => {
     );
   });
 
-  it('is said to a tenth in the other unit, and is none for an empty box', () => {
-    expect(thicknessFloorShown(8, 'us')).toBe(3.1);
+  it('takes a report of exactly what was typed', () => {
+    for (let quarters = 1; quarters < 80; quarters++) {
+      const inches = quarters / 4;
+      expect(thicknessFloorCmOf(inches, 'us')).toBeLessThanOrEqual(inchesToCm(inches));
+      expect(thicknessFloorShown(thicknessFloorCmOf(inches, 'us'), 'us')).toBe(inches);
+    }
+  });
+
+  it('is said to a hundredth in the other unit, and is none for an empty box', () => {
+    expect(thicknessFloorShown(8, 'us')).toBe(3.15);
     expect(thicknessFloorShown(undefined, 'metric')).toBeNull();
     expect(thicknessFloorCmOf(3.5, 'us')).toBe(8.89);
     for (const none of [null, 0, -1, Number.NaN])

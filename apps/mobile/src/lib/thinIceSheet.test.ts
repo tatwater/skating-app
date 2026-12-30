@@ -268,6 +268,9 @@ describe('a reading being typed', () => {
       // One of the two boxes is one end, never a range of its own.
       { ...empty, mode: 'range', min: '3-4', max: '5' },
       { ...empty, mode: 'range', min: '3', max: 'x' },
+      { ...empty, mode: 'range', min: '5', max: '3' },
+      // Three inches to five centimeters, in a box that asks for centimeters.
+      { ...empty, mode: 'range', min: '3 in', max: '5', units: 'metric' },
     ];
     for (const draft of drafts) {
       expect(draftUnread(draft)).toBe(true);

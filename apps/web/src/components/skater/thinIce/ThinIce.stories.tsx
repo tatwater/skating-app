@@ -164,7 +164,9 @@ export const SheetInCentimeters: Story = {
       await expect(
         within(quad).getByRole('button', { name: THICKNESS_BAND_LABELS.metric.under_2 }),
       ).toBeVisible();
-      await expect(within(quad).getByText(/^The thinnest you found was 5 cm or less/)).toBeVisible();
+      await expect(
+        within(quad).getByText(/^The thinnest you found was 5 cm or less/),
+      ).toBeVisible();
     }
   },
 };

@@ -9,6 +9,7 @@ import {
   type MapRow,
   metersToFeet,
   metersToMiles,
+  metricWalk,
   representativePoint,
   type Units,
 } from '@skating/core';
@@ -102,11 +103,7 @@ export function mergeHazards<H extends { waterBodyId: string }>(
  */
 export function walkLabel(meters: number | undefined, units: Units = 'us'): string | undefined {
   if (meters === undefined || !Number.isFinite(meters) || meters <= 0) return undefined;
-  if (units === 'metric') {
-    return meters >= 995
-      ? `${(meters / 1000).toFixed(1)} km on foot`
-      : `${Math.max(10, Math.round(meters / 10) * 10)} m on foot`;
-  }
+  if (units === 'metric') return `${metricWalk(meters)} on foot`;
   const miles = metersToMiles(meters);
   if (miles >= 0.1) return `${(Math.round(miles * 10) / 10).toFixed(1)} mi on foot`;
   return `${Math.max(10, Math.round(metersToFeet(meters) / 10) * 10)} ft on foot`;

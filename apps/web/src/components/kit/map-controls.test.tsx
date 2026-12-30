@@ -136,6 +136,16 @@ describe('MapScaleBar', () => {
     const box = q(tucked, '[data-slot="map-scale"]') as HTMLElement;
     expect(box).toHaveAttribute('data-dress', 'tucked');
     expect(box).toHaveAttribute('aria-label', 'Scale: 0.5 miles');
+    for (const [label, said] of [
+      ['1 mi', '1 mile'],
+      ['1 km', '1 kilometer'],
+      ['1 m', '1 meter'],
+      ['2 km', '2 kilometers'],
+      ['200 m', '200 meters'],
+    ] as const) {
+      const bar = render(<MapScaleBar metersPerPixel={9.6} format={() => label} />).container;
+      expect(q(bar, '[data-slot="map-scale"]')).toHaveAttribute('aria-label', `Scale: ${said}`);
+    }
     // No drawn bracket: the box's sides and foot are it, the run's true length plus a hairline.
     expect(tucked.querySelector('svg')).toBeNull();
     expect(box.style.width).toMatch(/px$/);

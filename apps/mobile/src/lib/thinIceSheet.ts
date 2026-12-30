@@ -29,10 +29,10 @@ import {
   thicknessBandKey,
   thicknessBandOfKey,
   thicknessBoxesIn,
+  thicknessBoxesUnread,
   thicknessBoxText,
   thicknessEndTexts,
   thicknessInBoxes,
-  thicknessTyped,
   thinFigureIn,
   thinFigureNudge,
   type Units,
@@ -190,11 +190,9 @@ export function openDraft(
 
 const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
-/** Is there text in one of the boxes on screen that isn't a thickness? */
-export function draftUnread({ mode, value, min, max, units }: ReadingDraft): boolean {
-  if (mode === 'range') return [min, max].some((v) => thicknessTyped(v, false, units).unread);
-  return mode !== 'spot' && thicknessTyped(value, true, units).unread;
-}
+/** Is there text in one of the boxes on screen that isn't a thickness, or a range that runs backward? */
+export const draftUnread = (draft: ReadingDraft): boolean =>
+  thicknessBoxesUnread(draft.mode, draft, draft.units);
 
 /**
  * *Held me* or *Didn't hold me*, tapped. The chosen one tapped again is taken back, unless it is all

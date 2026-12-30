@@ -5,6 +5,7 @@ import {
   DRIVE_TIME_BANDS,
   type FeedFilters,
   type IceType,
+  numberTyped,
   type SkateQuality,
   type SurfaceTag,
   THICKNESS_BOX_UNIT,
@@ -64,8 +65,11 @@ export function FeedFilterBar({
   }
 
   const units = useUnits();
-  // As it's typed, so a decimal point isn't rounded away before its digit comes.
+  // As it's typed, so a decimal point isn't rounded away before its digit comes, and only while it's what
+  // the feed is held to: *Clear all* clears this too, with the box still open.
   const [typing, setTyping] = useState<string | null>(null);
+  const floorOf = (raw: string) => thicknessFloorCmOf(numberTyped(raw), units);
+  const typed = typing !== null && floorOf(typing) === filters.thicknessFloorCm ? typing : null;
   const thickness = thicknessFloorShown(filters.thicknessFloorCm, units);
 
   return (
@@ -138,12 +142,11 @@ export function FeedFilterBar({
               flex={1}
               size="md"
               keyboardType="decimal-pad"
-              value={typing ?? (thickness === null ? '' : String(thickness))}
+              value={typed ?? (thickness === null ? '' : String(thickness))}
               onBlur={() => setTyping(null)}
               onChangeText={(raw) => {
                 setTyping(raw);
-                const typed = raw.trim() === '' ? null : Number(raw.trim());
-                patch('thicknessFloorCm', thicknessFloorCmOf(typed, units));
+                patch('thicknessFloorCm', floorOf(raw));
               }}
             />
           </XStack>

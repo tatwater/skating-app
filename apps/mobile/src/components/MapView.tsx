@@ -760,10 +760,12 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     if (properties.length === 0) return;
 
     setContoursRevealed(true);
-    const line = formatContourCredit(contourCredit(properties), units) || null;
+    // Told apart by its words, and put into the reader's units where it's shown.
+    const credit = contourCredit(properties);
+    const line = formatContourCredit(credit) || null;
     if (line !== contourCreditRef.current) {
       contourCreditRef.current = line;
-      setContourCredit(line);
+      setContourCredit(line === null ? null : (credit ?? null));
     }
     const deepest = maxContourDepthFt(properties);
     if (deepest !== undefined) setContourMaxDepthFt((seen) => Math.max(seen, deepest));

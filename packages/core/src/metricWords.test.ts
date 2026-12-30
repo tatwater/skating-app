@@ -294,6 +294,7 @@ describe('the lake, in metric', () => {
       'under a hectare, under a kilometer of shoreline.',
     );
     said(lakeCaption({ shorelineM: 1200 }, 'metric'), 'about 1 kilometer of shoreline.');
+    said(lakeCaption({ surfaceAreaSqM: 10_200 }, 'metric'), '1 hectare.');
     expect(describeLakeDepth(lake as never, 'metric')?.text).toBe('max ~13 m');
   });
 
@@ -318,6 +319,11 @@ describe('the lake, in metric', () => {
         'metric',
       ),
       'Park here, then about 1.1 km on foot, 30 m of climb.',
+    );
+    // In the steps the map's own label takes.
+    said(
+      describeApproach({ approachMeters: 483, approachKind: 'short_walk' } as never, 'metric'),
+      'Park here, then about 480 m on foot.',
     );
   });
 

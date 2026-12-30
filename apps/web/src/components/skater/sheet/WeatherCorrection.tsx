@@ -1,6 +1,7 @@
 import {
   fToC,
   mphToKph,
+  numberTyped,
   PRECIP_LABELS,
   PRECIP_TYPES,
   type ReportConditionsInput,
@@ -68,8 +69,8 @@ export function WeatherCorrection({
       fromUs: (n: number) => number,
     ) => {
       if (text === was.shown) return was.metric;
-      if (text.trim() === '' || !Number.isFinite(Number(text))) return undefined;
-      return units === 'metric' ? Number(text) : fromUs(Number(text));
+      const n = numberTyped(text);
+      return n === null ? undefined : units === 'metric' ? n : fromUs(n);
     };
     const airTempC = read(t, opened.air, fToC);
     const windSpeedKph = read(w, opened.wind, mphToKph);
