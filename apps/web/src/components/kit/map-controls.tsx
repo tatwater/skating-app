@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faMinus, faPlus } from '@fortawesome/sharp-regular-svg-icons';
+import type { Units } from '@skating/core';
 import * as tokens from '@skating/design/tokens';
 import {
   type ComponentProps,
@@ -307,8 +308,8 @@ type ScaleStop = {
   meters: number;
   /** Its length on screen. */
   px: number;
-  /** The unit it is a round number of: feet under a tenth of a mile, miles from there. */
-  unit: 'ft' | 'mi';
+  /** The unit it is a round number of: feet under a tenth of a mile, miles from there; or meters, and kilometers from one. */
+  unit: 'ft' | 'mi' | 'm' | 'km';
 };
 
 /** The longest of 1, 2 or 5 × 10ⁿ `unit`s that is at most `fits` of them (n ≥ the floor's). */
@@ -319,12 +320,16 @@ function roundDown(fits: number, floor: number): number {
 }
 
 /**
- * The longest round distance whose bar fits in `maxPx`, and its length — in the app's units (D25:
- * stored metric, shown imperial): 1, 2 or 5 × 10ⁿ feet up to 500 ft, then 0.1, 0.2, 0.5, 1, 2, 5 …
- * miles. Below a foot it stops at 1 ft (a pane that close has no use for a scale).
+ * The longest round distance whose bar fits in `maxPx`, and its length, in the reader's units: 1, 2 or
+ * 5 × 10ⁿ feet up to 500 ft, then 0.1, 0.2, 0.5, 1, 2, 5 … miles; or the same of meters up to 500, then
+ * kilometers. It stops at 1 ft or 1 m (a pane that close has no use for a scale).
  */
-function scaleStop(mpp: number, maxPx: number): ScaleStop {
+function scaleStop(mpp: number, maxPx: number, units: Units = 'us'): ScaleStop {
   const fits = maxPx * mpp;
+  if (units === 'metric') {
+    const meters = roundDown(fits, 1);
+    return { meters, px: meters / mpp, unit: meters < 1000 ? 'm' : 'km' };
+  }
   if (fits < TENTH_MILE_M) {
     const feet = Math.min(500, roundDown(fits / FOOT_M, 1));
     const meters = feet * FOOT_M;
@@ -370,6 +375,8 @@ type MapScaleBarProps = Omit<ComponentProps<'div'>, 'children'> & {
    * every other distance on the page read alike. Set in the bar's caps.
    */
   format: (meters: number) => string;
+  /** The units it is a round number of: the ones `format` writes. */
+  units?: Units;
   /** The longest the bar may run, in px (map pixels, so a drawing value). */
   maxWidth?: number;
   /**
@@ -383,7 +390,12 @@ type MapScaleBarProps = Omit<ComponentProps<'div'>, 'children'> & {
 };
 
 /** A label in words for a reader: "0.5 mi" → "0.5 miles", "200 ft" → "200 feet". */
-const spoken = (label: string) => label.replace(/ mi$/, ' miles').replace(/ ft$/, ' feet');
+const spoken = (label: string) =>
+  label
+    .replace(/ mi$/, ' miles')
+    .replace(/ ft$/, ' feet')
+    .replace(/ m$/, ' meters')
+    .replace(/ km$/, ' kilometers');
 
 /** The ground a halo and a casing are drawn in: the map's own, which the pane sets. */
 const HALO_GROUND = 'var(--map-ground, var(--bg))';
@@ -391,13 +403,14 @@ const HALO_GROUND = 'var(--map-ground, var(--bg))';
 function MapScaleBar({
   metersPerPixel: mpp,
   format,
+  units = 'us',
   maxWidth = 96,
   dress = 'bare',
   className,
   style,
   ...props
 }: MapScaleBarProps) {
-  const stop = scaleStop(mpp, maxWidth);
+  const stop = scaleStop(mpp, maxWidth, units);
   const label = format(stop.meters);
   const hair = tokens.border.hair.value;
   const w = stop.px;

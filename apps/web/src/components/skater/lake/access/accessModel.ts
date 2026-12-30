@@ -10,6 +10,7 @@ import {
   isHikeIn,
   orderAccessPutIns,
   type PostedAccess,
+  type Units,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
@@ -166,6 +167,7 @@ export function putInCards(
    * shared read, which says nothing about who is looking.
    */
   ownAlertIds: ReadonlySet<string> = new Set(),
+  units: Units = 'us',
 ): PutInCardModel[] {
   const blocked = new Set<string>(access.blockedIds);
   const lotIds = new Set(access.parking.map((lot) => lot.id));
@@ -193,7 +195,7 @@ export function putInCards(
         ? `Park at ${lot.name ?? 'the lot'}, then put in at ${p.name ?? 'the shore'}.`
         : null,
       hikeIn: isHikeIn(target.approachKind),
-      approach: describeApproach(target),
+      approach: describeApproach(target, units),
       posted: [
         { rule: p.postedAccess, coord: p.coord },
         ...(lot?.postedAccess ? [{ rule: lot.postedAccess, coord: lot.coord }] : []),

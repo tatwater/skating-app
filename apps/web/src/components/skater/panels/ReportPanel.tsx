@@ -27,6 +27,7 @@ import {
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useMemo } from 'react';
+import { useUnits } from '@/lib/units';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -104,6 +105,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const hazards = useQuery(api.hazards.listForReport, useSignedInArgs(found));
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
+  const units = useUnits();
   const blockedIds = useQuery(api.blocks.blockedUserIds, me ? {} : 'skip');
   const isOwn = !!me && !!report && me._id === report.authorId;
   // Only the author's own report has a number to show (D170); everyone else would hold a live
@@ -232,7 +234,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   const leaving = isLeaving(me);
   const duration = timeOnIce(report);
   const pastSeason = seasonOf(report.skateEndTime) !== seasonOf(now);
-  const snow = report.snow ? describeSnow(report.snow) : null;
+  const snow = report.snow ? describeSnow(report.snow, units) : null;
   const data: ReportPanelData = {
     reportId,
     title: formatLocationLine({
@@ -297,14 +299,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
     thinIce: thinIceOf(report.iceThickness),
     thickness: (report.iceThickness?.readings ?? [])
-      .map((reading) => thicknessReadingLine(reading, report.bayNames))
+      .map((reading) => thicknessReadingLine(reading, report.bayNames, units))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
     thinIceContext: thinIceContextLine(report.thinIceContext, {
       gearSaid: report.accident !== undefined,
     }),
     snow,
-    conditions: report.conditions ? formatConditions(report.conditions) : [],
+    conditions: report.conditions ? formatConditions(report.conditions, units) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),
     access: access
       ? {

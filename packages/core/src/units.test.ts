@@ -23,6 +23,8 @@ import {
   isUnits,
   kmToMiles,
   kphToMph,
+  lakeAreaWords,
+  lakeLength,
   longDistance,
   metersToFeet,
   metersToMiles,
@@ -195,5 +197,22 @@ describe('conversion round-trips (property)', () => {
         expect(mphToKph(kphToMph(kph))).toBeCloseTo(kph, 6);
       }),
     );
+  });
+});
+
+describe('how big a lake is', () => {
+  it('is whole acres and never none, or hectares to a tenth while there are few', () => {
+    expect(lakeAreaWords(4_625_557)).toBe('1,143 acres');
+    expect(lakeAreaWords(100)).toBe('1 acre');
+    expect(lakeAreaWords(4_625_557, 'metric')).toBe('463 hectares');
+    expect(lakeAreaWords(12_000, 'metric')).toBe('1.2 hectares');
+    expect(lakeAreaWords(10_000, 'metric')).toBe('1 hectare');
+    expect(lakeAreaWords(100, 'metric')).toBe('0.1 hectares');
+  });
+
+  it('is a tenth of a mile or a kilometer long, and whole past a hundred', () => {
+    expect(lakeLength(39_911)).toBe('24.8 mi');
+    expect(lakeLength(39_911, 'metric')).toBe('39.9 km');
+    expect(lakeLength(200_000, 'metric')).toBe('200 km');
   });
 });

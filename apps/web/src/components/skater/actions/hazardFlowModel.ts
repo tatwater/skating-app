@@ -1,4 +1,6 @@
 import {
+  aboutLength,
+  aboutShort,
   CROSSING_TOO_OLD_MESSAGE,
   deriveShoreBand,
   draftForType,
@@ -12,6 +14,7 @@ import {
   type HazardShape,
   type HazardDraft as HazardShapeDraft,
   type HazardType,
+  HEIGHT_UNIT,
   hazardOnWater,
   hazardTypeLabel,
   isPassageExpired,
@@ -26,6 +29,7 @@ import {
   spotOnWater,
   stepSize,
   switchDraftKind,
+  type Units,
   undoDraftPlacement,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
@@ -39,7 +43,7 @@ import type {
 import { EMPTY_HAZARD_DRAFT } from '@/stores/hazardDraftStore';
 
 import type { MapMode } from '../map/mapSpec';
-import { aboutDistance, aboutFeet, pathMeters, widestMeters } from './drawnSize';
+import { pathMeters, widestMeters } from './drawnSize';
 
 /**
  * The hazard flow's rules (boards 3.1–3.8), pure — so the order of the screen, what a click on the
@@ -414,13 +418,13 @@ export function shoreToggleLabel(shore: ShorePick): string {
 }
 
 /** How big what's drawn is ("1,200 ft long", "300 ft across at its widest"); `null` with too little. */
-export function drawnSize(draft: HazardDraft): string | null {
+export function drawnSize(draft: HazardDraft, units: Units = 'us'): string | null {
   const points = drawnPoints(draft);
   if (draft.drawKind === 'line' && points.length >= 2) {
-    return `${aboutDistance(pathMeters(points))} long`;
+    return `${aboutLength(pathMeters(points), units)} long`;
   }
   if (draft.drawKind === 'area' && points.length >= 3) {
-    return `${aboutDistance(widestMeters(points))} across at its widest`;
+    return `${aboutLength(widestMeters(points), units)} across at its widest`;
   }
   return null;
 }
@@ -484,6 +488,7 @@ export function whereLine(
   bay: string | null = null,
   /** What a crossing stands on, in a sentence ("pressure ridge"). */
   crossed: string | null = null,
+  units: Units = 'us',
 ): string {
   const shape = draft.shape;
   if (shape === null) return 'Not placed yet.';
@@ -492,7 +497,7 @@ export function whereLine(
   if (draft.drawKind === 'shore' && draft.shore) {
     const { taps, arcLengthMeters } = draft.shore;
     if (arcLengthMeters !== null) {
-      return `Following about ${aboutDistance(arcLengthMeters)} of shoreline${bay ? ` in ${bay}` : ''}.`;
+      return `Following about ${aboutLength(arcLengthMeters, units)} of shoreline${bay ? ` in ${bay}` : ''}.`;
     }
     if (taps.length === 1) return `Now ${press} the other end.`;
     // A finger can't hover the chip for this, so it's said here, while there is a stretch to pick.
@@ -504,12 +509,12 @@ export function whereLine(
   if (shape.geometryKind === 'line') {
     return n === 1
       ? 'Traced with 1 point — a line needs at least two.'
-      : `About ${drawnSize(draft)}, through ${n} points${inBay}.`;
+      : `About ${drawnSize(draft, units)}, through ${n} points${inBay}.`;
   }
   if (shape.geometryKind === 'polygon') {
     return n < 3
       ? `Drawn with ${n} ${n === 1 ? 'corner' : 'corners'} — an area needs at least three.`
-      : `About ${drawnSize(draft)}, with ${n} corners${inBay}.`;
+      : `About ${drawnSize(draft, units)}, with ${n} corners${inBay}.`;
   }
   if (crossed) return `Placed on the ${crossed}${inBay}.`;
   return bay ? `Placed in ${bay}.` : 'Placed on the map.';
@@ -553,13 +558,15 @@ export interface SizeCopy {
 }
 
 /** The size stepper's words (3.7). The explanation is a tooltip, not a standing paragraph. */
-export function sizeCopy(draft: HazardDraft): SizeCopy | null {
+export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | null {
   const shape = draft.shape;
+  // Always the short unit: these are all a few steps across.
+  const near = (meters: number) => `${aboutShort(meters, units)} ${HEIGHT_UNIT[units]}`;
   if (shape === null || draft.hazardType === null) return null;
   if (draft.drawKind === 'shore' && draft.shore) {
     return {
       question: 'How far out from shore?',
-      value: `about ${aboutFeet(draft.shore.halfWidthMeters)} ft out from the shoreline`,
+      value: `about ${near(draft.shore.halfWidthMeters)} out from the shoreline`,
       tip: 'An estimate is fine — the band shows roughly how far out the ice is affected, not an exact edge. The part that falls on land is trimmed off.',
       narrower: 'Narrower',
       wider: 'Wider',
@@ -568,7 +575,7 @@ export function sizeCopy(draft: HazardDraft): SizeCopy | null {
   if (shape.geometryKind === 'line') {
     return {
       question: 'Roughly how wide?',
-      value: `about ${aboutFeet(shape.bufferMeters)} ft to either side of the line`,
+      value: `about ${near(shape.bufferMeters)} to either side of the line`,
       tip: 'An estimate is fine — the band shows roughly how far the hazard reaches, not an exact edge. A folded pressure ridge is far wider than a hairline crack.',
       narrower: 'Narrower',
       wider: 'Wider',
@@ -578,8 +585,8 @@ export function sizeCopy(draft: HazardDraft): SizeCopy | null {
     question: 'Roughly how big?',
     value:
       shape.geometryKind === 'polygon'
-        ? `about ${aboutFeet(shape.bufferMeters)} ft of give around the edge`
-        : `about ${aboutFeet(shape.radiusMeters * 2)} ft across`,
+        ? `about ${near(shape.bufferMeters)} of give around the edge`
+        : `about ${near(shape.radiusMeters * 2)} across`,
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',

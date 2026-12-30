@@ -1,11 +1,13 @@
 import {
   DAY_LABEL_HEIGHT,
   DEFAULT_TIMELINE_HEIGHT,
+  fToC,
   hourAtX,
   type PositionedHour,
   PX_PER_HOUR,
   scrollPxAtTrackX,
   shortDayLabel,
+  shownTemperature,
   type TimelineDayInput,
   timelineExtent,
   timelineReadoutParts,
@@ -22,6 +24,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { useUnits } from '@/lib/units';
 
 import { cn } from '@/lib/utils';
 
@@ -108,6 +111,7 @@ export function PastWeatherChart({
   fetchProfileM?: number[] | undefined;
   height?: number;
 }) {
+  const units = useUnits();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const mode = useChartMode(hostRef);
   const palette = weatherChartPalette(mode);
@@ -273,7 +277,7 @@ export function PastWeatherChart({
                     fontSize="9.5"
                     className={t === 32 ? 'fill-fg1' : 'fill-fg3'}
                   >
-                    {t}°
+                    {shownTemperature(fToC(t), units)}°
                   </text>
                 );
               })}
@@ -603,7 +607,7 @@ function Readout({
   /** The chart's own width: the plate goes on the roomier side of the line, and wraps to fit it. */
   width: number;
 }) {
-  const [when, temp, ...rest] = timelineReadoutParts(hour.hour, fetchProfileM);
+  const [when, temp, ...rest] = timelineReadoutParts(hour.hour, fetchProfileM, useUnits());
   const flip = x > width / 2;
   return (
     // The room on that side, the chart's whole height: a finger's plate keeps in view inside it, clear

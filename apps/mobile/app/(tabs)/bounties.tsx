@@ -1,4 +1,5 @@
 import { api } from '@skating/convex/api';
+import { DISTANCE_UNIT, shownDistance, type Units } from '@skating/core';
 import { useQuery } from 'convex/react';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
@@ -10,6 +11,7 @@ import { expiryLabel } from '../../src/components/BountyList';
 import { Badge } from '../../src/components/detailUi';
 import { TrustAvatar } from '../../src/components/TrustDisplay';
 import { useSignedInArgs } from '../../src/lib/signedInArgs';
+import { useUnits } from '../../src/lib/unitsStore';
 
 const STATUS_LABEL: Record<string, string> = {
   open: 'Open',
@@ -19,9 +21,9 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** "3.2 mi away" — a browse row's distance when `listOpen` was asked to sort by proximity. */
-function distanceLabel(meters: number): string {
-  const miles = meters / 1609.344;
-  return miles < 0.1 ? 'nearby' : `${miles.toFixed(miles < 10 ? 1 : 0)} mi away`;
+function distanceLabel(meters: number, units: Units): string {
+  const far = shownDistance(meters, units, 9);
+  return far < 0.1 ? 'nearby' : `${far.toFixed(far < 10 ? 1 : 0)} ${DISTANCE_UNIT[units]} away`;
 }
 
 /**
@@ -38,6 +40,7 @@ function distanceLabel(meters: number): string {
  */
 export default function BountiesScreen() {
   const router = useRouter();
+  const units = useUnits();
   const [coord, setCoord] = useState<{ lat: number; lng: number } | null>(null);
 
   // Reuse an already-granted foreground permission; never prompt from the browse tab.
@@ -121,7 +124,7 @@ export default function BountiesScreen() {
                     <Text color="foregroundMuted" fontSize={12}>
                       by {b.requester.displayName}
                       {b.distanceMeters !== undefined
-                        ? ` · ${distanceLabel(b.distanceMeters)}`
+                        ? ` · ${distanceLabel(b.distanceMeters, units)}`
                         : ''}
                       {b.fulfillingCount > 0
                         ? ` · ${b.fulfillingCount} candidate${b.fulfillingCount === 1 ? '' : 's'}`

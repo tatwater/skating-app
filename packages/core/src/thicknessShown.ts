@@ -10,7 +10,7 @@
  * ({@link ShownFigure.nudge}).
  */
 
-import { cmToInches, roundTo, type Units } from './units';
+import { cmToInches, inchesToCm, roundTo, type Units } from './units';
 
 /** The figure at or under which a report carries the thin-ice warning, in inches. */
 export const THIN_ICE_INCHES = 2;
@@ -287,3 +287,16 @@ export function formatThickness(figure: ThicknessFigure, units: Units = 'us'): s
     units,
   );
 }
+
+/**
+ * The feed's *thickness at least*, as its box holds it: to a tenth, since the feed is held to the number
+ * itself, and a floor set at 8 cm would leave out the 3″ report a rounded box says it takes.
+ */
+export const thicknessFloorShown = (cm: number | undefined, units: Units): number | null =>
+  cm === undefined ? null : roundTo(units === 'metric' ? cm : cmToInches(cm), 1);
+
+/** And as it's kept: nothing, once the box is empty or says nothing thicker than no ice. */
+export const thicknessFloorCmOf = (typed: number | null, units: Units): number | undefined =>
+  typed !== null && Number.isFinite(typed) && typed > 0
+    ? roundTo(units === 'metric' ? typed : inchesToCm(typed), 2)
+    : undefined;

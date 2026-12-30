@@ -33,6 +33,7 @@ import {
   type ContourPalette,
   contourCredit,
   formatContourCredit,
+  type Units,
 } from '@skating/core';
 import { ice } from '@skating/design';
 import type * as maplibregl from 'maplibre-gl';
@@ -76,8 +77,9 @@ export function contourAttribution(contourCredit: string | null): string | null 
  */
 export function contourCreditOf(
   lines: readonly Partial<ContourFeatureProperties>[],
+  units: Units = 'us',
 ): string | null {
-  return formatContourCredit(contourCredit(lines)) || null;
+  return formatContourCredit(contourCredit(lines), units) || null;
 }
 
 /** What reading the contour archive needs of a map. */

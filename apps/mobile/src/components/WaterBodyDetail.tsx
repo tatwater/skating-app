@@ -5,7 +5,7 @@ import {
   contourBodyKey,
   describeLakeDepth,
   describeSubAreaHeader,
-  formatAreaAcres,
+  formatArea,
   formatSkateTime,
   humanizeEnum,
   iceTypeKeys,
@@ -27,6 +27,7 @@ import { env } from '../lib/env';
 import { cacheReports } from '../lib/reportCache';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { useUnits } from '../lib/unitsStore';
 import { AccessSection } from './AccessSection';
 import { AccidentHere, AccidentMark } from './AccidentStory';
 import { AlertStrip } from './AlertStrip';
@@ -82,6 +83,7 @@ export function WaterBodyDetail({
     waterBodyId: waterBodyId as Id<'waterBodies'>,
   });
   const body = result?.available ? result.body : null;
+  const units = useUnits();
   // Always fetched once the lake is known — a `by_parent` read that returns nothing on the ~99% of
   // bodies with no bays. The Planning tab needs it on every giant to pick the bay its weather is
   // about (A06h open question 5); the report feed subscribes to the same query, so it is deduped.
@@ -217,12 +219,12 @@ export function WaterBodyDetail({
     );
   }
 
-  const depth = describeLakeDepth(result.body);
-  const caption = buildLakeCaption(result.body, regionStats);
+  const depth = describeLakeDepth(result.body, units);
+  const caption = buildLakeCaption(result.body, regionStats, units);
   // The bay view (A09 / D175), the same reframing as web: a live `?sub=` puts the bay's own name,
   // heart, area, depth and fetch in the header, inherits the lake's elevation and rose and says so,
   // and narrows the lists below to the bay.
-  const bayHeader = focusSubArea ? describeSubAreaHeader(focusSubArea, result.body) : null;
+  const bayHeader = focusSubArea ? describeSubAreaHeader(focusSubArea, result.body, units) : null;
   // A06c-2's reveal flag — see `profileReveal` in @skating/core. Forced off against production
   // regardless of the constant, so the device build (a release build pointing at dev) still shows
   // every slot while a real skater never can.
@@ -287,7 +289,7 @@ export function WaterBodyDetail({
                 <Text color="foregroundMuted">
                   {waterBodyClassLabel(result.body.type)}
                   {result.body.surfaceAreaSqM !== undefined
-                    ? ` · ${formatAreaAcres(result.body.surfaceAreaSqM)}`
+                    ? ` · ${formatArea(result.body.surfaceAreaSqM, units)}`
                     : ''}
                   {depth ? ` · ${depth.text}` : ''}
                 </Text>

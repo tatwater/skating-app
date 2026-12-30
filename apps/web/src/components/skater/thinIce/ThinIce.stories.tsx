@@ -1,29 +1,36 @@
 import {
   type FeedCardData,
+  formatConditions,
   inchesToCm,
   promiseNudge,
   type SheetAction,
   SUITABILITIES,
   SUITABILITY_LABELS,
   sheetThinIce,
+  THICKNESS_BAND_LABELS,
   THIN_ICE_MORE,
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_QUESTIONS,
   THIN_ICE_TITLE,
+  type ThicknessReading,
   type ThinIce,
+  thicknessReadingLine,
   thinFigureNudge,
+  thinIceOf,
+  type Units,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
+import { UnitsProvider } from '@/lib/units';
 import { must } from '../../kit/storyKit';
 import { FeedCard } from '../cards/FeedCard';
 import { ReportCard } from '../cards/ReportCard';
 import { GroupShareView } from '../panels/GroupShare';
 import { InsetCard, PanelColumn } from '../panels/InsetCard';
 import { BOARD_NOW, CARD_PAT, CARD_THIN, POST_ANA, REPORT_THIN } from '../panels/panelFixtures';
-import { ReportPanelView } from '../panels/ReportPanelView';
+import { type ReportPanelData, ReportPanelView } from '../panels/ReportPanelView';
 import { StoryRouter } from '../panels/storyRouter';
 import { SheetShare } from '../sheet/SheetShare';
 import { ADD_SPOT } from '../sheet/ThicknessPanel';
@@ -70,6 +77,94 @@ export const OpenReport: Story = {
       const words = within(quad).getByText('First black ice of the year');
       await expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       await expect(banner.scrollWidth).toBeLessThanOrEqual(banner.clientWidth);
+    }
+  },
+};
+
+/** One typed in centimeters, one in inches, and a range. */
+const TYPED: ThicknessReading[] = [
+  { method: 'measured', valueCm: 4, asTyped: { unit: 'cm', low: '4' } },
+  { method: 'measured', valueCm: inchesToCm(3.25), asTyped: { unit: 'in', low: '3 1/4' } },
+  { method: 'estimated', minCm: 8, maxCm: 10, asTyped: { unit: 'cm', low: '8', high: '10' } },
+];
+
+function ReadIn({ units }: { units: Units }) {
+  const data: ReportPanelData = {
+    ...REPORT_THIN,
+    thinIce: thinIceOf({ readings: TYPED }),
+    thickness: TYPED.map((r) => thicknessReadingLine(r, undefined, units) ?? ''),
+    conditions: formatConditions(
+      { airTempC: -9, windSpeedKph: 14, windDir: 'NW', source: 'user' },
+      units,
+    ),
+  };
+  return (
+    <UnitsProvider units={units}>
+      <StoryRouter>
+        <PanelColumn>
+          <InsetCard backTo="Crystal Lake" onClose={fn()} returnKey="story" label="Report">
+            <ReportPanelView data={data} />
+          </InsetCard>
+        </PanelColumn>
+      </StoryRouter>
+    </UnitsProvider>
+  );
+}
+
+/**
+ * One report read in inches and in centimeters. Each figure is said as it was typed to somebody who
+ * reads in that unit, and as a round one to everybody else; the warning is the same warning.
+ */
+export const ReadInInches: Story = {
+  args: {} as never,
+  render: () => <SkaterPair height="58rem">{() => <ReadIn units="us" />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const banner = await within(quad).findByRole('note');
+      await expect(banner).toHaveTextContent(/^Thin ice reported: 1\.5″\./);
+      for (const line of ['1.5″ (measured)', '3 1/4″ (measured)', '3–4″ (estimated)'])
+        await expect(within(quad).getByText(line)).toBeInTheDocument();
+      await expect(within(quad).getByText('16°F')).toBeInTheDocument();
+    }
+  },
+};
+export const ReadInCentimeters: Story = {
+  args: {} as never,
+  render: () => <SkaterPair height="58rem">{() => <ReadIn units="metric" />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const banner = await within(quad).findByRole('note');
+      await expect(banner).toHaveTextContent(/^Thin ice reported: 4 cm\./);
+      for (const line of ['4 cm (measured)', '8 cm (measured)', '8–10 cm (estimated)'])
+        await expect(within(quad).getByText(line)).toBeInTheDocument();
+      await expect(within(quad).getByText('-9°C')).toBeInTheDocument();
+    }
+  },
+};
+
+/** The report sheet in centimeters: the quick ranges, the box, and what it says of thin ice. */
+export const SheetInCentimeters: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair>
+      {(mode) => (
+        <UnitsProvider units="metric">
+          <Sheet>
+            <ThinIceSheet
+              id={`metric-${mode}`}
+              start={[{ type: 'selectThicknessBand', band: 'under_2' }]}
+            />
+          </Sheet>
+        </UnitsProvider>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      await expect(
+        within(quad).getByRole('button', { name: THICKNESS_BAND_LABELS.metric.under_2 }),
+      ).toBeVisible();
+      await expect(within(quad).getByText(/^The thinnest you found was 5 cm or less/)).toBeVisible();
     }
   },
 };
@@ -363,7 +458,7 @@ export const SheetSpotAndNudges: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of pairQuads(canvasElement)) {
       const q = within(quad);
-      await expect(q.getByText(thinFigureNudge(1.5))).toBeVisible();
+      await expect(q.getByText(thinFigureNudge({ valueCm: inchesToCm(1.5) }))).toBeVisible();
       await expect(q.getByText(promiseNudge('good to go tomorrow'))).toBeVisible();
       await userEvent.click(q.getByRole('button', { name: ADD_SPOT }));
       await expect(q.getByText('Where was that?')).toBeVisible();

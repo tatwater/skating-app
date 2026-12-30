@@ -216,6 +216,12 @@ export const AREA_UNIT: Record<Units, string> = { us: 'ac', metric: 'ha' };
 export const formatTemperature = (celsius: number, units: Units = 'us'): string =>
   `${shownTemperature(celsius, units)}${TEMPERATURE_UNIT[units]}`;
 
+/** For a screen reader, which would spell the short ones out. */
+export const WIND_SPOKEN: Record<Units, string> = {
+  us: 'miles per hour',
+  metric: 'kilometers per hour',
+};
+
 /** A low and a high in one unit: `19–24°F`, and with *to* where a minus would be lost beside a dash. */
 export const temperatureRange = (low: number, high: number, unit: string): string =>
   low === high ? `${low}${unit}` : `${low}${low < 0 || high < 0 ? ' to ' : '–'}${high}${unit}`;
@@ -246,6 +252,27 @@ export function formatArea(sqm: number, units: Units = 'us', decimals?: number):
   const n = shownArea(sqm, units, decimals);
   return `${n.toLocaleString('en-US')} ${n === 1 ? 'hectare' : 'hectares'}`;
 }
+
+/**
+ * A whole lake's size, for a header or a list: whole acres and never none, or hectares, to a tenth
+ * while there are under ten of them (an acre is a small thing to round to, and a hectare isn't).
+ */
+export function lakeArea(sqm: number, units: Units = 'us'): number {
+  if (units === 'us') return Math.max(1, shownArea(sqm, units, 0));
+  const tenths = shownArea(sqm, units, 1);
+  return tenths < 10 ? Math.max(0.1, tenths) : shownArea(sqm, units, 0);
+}
+
+/** `1,143 acres`, `463 hectares`. */
+export function lakeAreaWords(sqm: number, units: Units = 'us'): string {
+  const n = lakeArea(sqm, units);
+  const one = units === 'metric' ? 'hectare' : 'acre';
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+}
+
+/** The length of a shore or of a lake: `24.8 mi`, `40 km`. A tenth under a hundred, then whole. */
+export const lakeLength = (meters: number, units: Units = 'us'): string =>
+  formatDistance(meters, units, shownDistance(meters, units, 9) < 100 ? 1 : 0);
 
 /**
  * How far away or how long something on the ice is, as a person says one they've eyed: feet to half a

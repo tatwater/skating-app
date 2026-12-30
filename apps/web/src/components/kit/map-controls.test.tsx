@@ -52,6 +52,19 @@ describe('scaleStop', () => {
       }
   });
 
+  it('is a round number of meters or of kilometers, for somebody who reads in them', () => {
+    for (const mpp of MPPS)
+      for (const max of BUDGETS) {
+        const { meters, px, unit } = scaleStop(mpp, max, 'metric');
+        expect([1, 2, 5]).toContain(
+          Number((meters / 10 ** Math.floor(Math.log10(meters))).toFixed(6)),
+        );
+        expect(unit).toBe(meters < 1000 ? 'm' : 'km');
+        if (max * mpp >= 1) expect(px).toBeLessThanOrEqual(max + 1e-9);
+      }
+    expect(scaleStop(9.6, 96, 'metric').meters).toBe(500);
+  });
+
   it('stops at a foot, and lands on the board-sized stops', () => {
     expect(scaleStop(0.0001, 96).meters).toBeCloseTo(FT, 9);
     // 96 px at ~9.6 m a pixel (the Caspian board's 500 M) is half a mile.

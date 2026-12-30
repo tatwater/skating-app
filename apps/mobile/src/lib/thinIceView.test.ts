@@ -30,32 +30,50 @@ const CARD: FeedCardData = {
 describe('thinIceMarkFor', () => {
   it('reads the row’s own readings, or takes the server’s answer', () => {
     expect(
-      thinIceMarkFor({
-        skateEndTime: at,
-        iceThickness: { readings: [{ method: 'measured', valueCm: cm(1.5) }] },
-      }),
+      thinIceMarkFor(
+        {
+          skateEndTime: at,
+          iceThickness: { readings: [{ method: 'measured', valueCm: cm(1.5) }] },
+        },
+        'us',
+      ),
     ).toBe('Thin ice: 1.5″');
     expect(
-      thinIceMarkFor({
-        skateEndTime: at,
-        thinIce: { underTwo: true, throughout: true, found: 'through in 2 pokes' },
-      }),
+      thinIceMarkFor(
+        { skateEndTime: at, iceThickness: { readings: [{ method: 'measured', valueCm: 4 }] } },
+        'metric',
+      ),
+    ).toBe('Thin ice: 4 cm');
+    expect(
+      thinIceMarkFor(
+        {
+          skateEndTime: at,
+          thinIce: { underTwo: true, throughout: true, found: 'through in 2 pokes' },
+        },
+        'us',
+      ),
     ).toBe('Thin ice: through in 2 pokes');
   });
 
   it('marks a spot that only didn’t hold, and says nothing where there is no warning', () => {
     expect(
-      thinIceMarkFor({
-        skateEndTime: at,
-        iceThickness: { readings: [{ method: 'estimated', supportable: false }] },
-      }),
+      thinIceMarkFor(
+        {
+          skateEndTime: at,
+          iceThickness: { readings: [{ method: 'estimated', supportable: false }] },
+        },
+        'us',
+      ),
     ).toBe('Thin ice: didn’t hold');
-    expect(thinIceMarkFor({ skateEndTime: at })).toBeNull();
+    expect(thinIceMarkFor({ skateEndTime: at }, 'us')).toBeNull();
     expect(
-      thinIceMarkFor({
-        skateEndTime: at,
-        iceThickness: { readings: [{ method: 'measured', valueCm: cm(4) }] },
-      }),
+      thinIceMarkFor(
+        {
+          skateEndTime: at,
+          iceThickness: { readings: [{ method: 'measured', valueCm: cm(4) }] },
+        },
+        'us',
+      ),
     ).toBeNull();
   });
 });
@@ -82,11 +100,17 @@ describe('thinIceFromSummary — a card saved before cards carried the warning',
     ).toEqual({
       underTwo: true,
       throughout: false,
+      figure: { method: 'measured', valueCm: cm(1.5) },
       found: '1.5″',
     });
     expect(
       from({ method: 'estimated', minCm: 0, maxCm: cm(2) }, { method: 'measured', valueCm: cm(5) }),
-    ).toEqual({ underTwo: true, throughout: false, found: 'under 2″' });
+    ).toEqual({
+      underTwo: true,
+      throughout: false,
+      figure: { method: 'estimated', minCm: 0, maxCm: cm(2) },
+      found: 'under 2″',
+    });
   });
 
   it('has nothing to go on without a thin figure', () => {
@@ -129,6 +153,7 @@ describe('withThinIce', () => {
     expect(withThinIce(older).thinIce).toEqual({
       underTwo: true,
       throughout: true,
+      figure: { method: 'measured', valueCm: cm(1) },
       found: '1″',
     });
     expect(withThinIce(CARD)).toBe(CARD);

@@ -10,6 +10,7 @@ import {
   metersToFeet,
   metersToMiles,
   representativePoint,
+  type Units,
 } from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
@@ -95,22 +96,31 @@ export function mergeHazards<H extends { waterBodyId: string }>(
 }
 
 /**
- * The walk's label, "0.3 mi on foot" (board 1.5): tenths of a mile, or feet under a tenth (US units).
+ * The walk's label, "0.3 mi on foot" (board 1.5): tenths of a mile, or feet under a tenth; in metric,
+ * meters to a kilometer and then tenths of one.
  * `undefined` for a walk with no length to state.
  */
-export function walkLabel(meters: number | undefined): string | undefined {
+export function walkLabel(meters: number | undefined, units: Units = 'us'): string | undefined {
   if (meters === undefined || !Number.isFinite(meters) || meters <= 0) return undefined;
+  if (units === 'metric') {
+    return meters >= 995
+      ? `${(meters / 1000).toFixed(1)} km on foot`
+      : `${Math.max(10, Math.round(meters / 10) * 10)} m on foot`;
+  }
   const miles = metersToMiles(meters);
   if (miles >= 0.1) return `${(Math.round(miles * 10) / 10).toFixed(1)} mi on foot`;
   return `${Math.max(10, Math.round(metersToFeet(meters) / 10) * 10)} ft on foot`;
 }
 
 /** The walk lines with their labels, for the approach source's symbol layer. */
-export function withWalkLabels(fc: GeoJSON.FeatureCollection): GeoJSON.FeatureCollection {
+export function withWalkLabels(
+  fc: GeoJSON.FeatureCollection,
+  units: Units = 'us',
+): GeoJSON.FeatureCollection {
   return {
     ...fc,
     features: fc.features.map((f) => {
-      const label = walkLabel(f.properties?.meters as number | undefined);
+      const label = walkLabel(f.properties?.meters as number | undefined, units);
       return label ? { ...f, properties: { ...f.properties, walkLabel: label } } : f;
     }),
   };

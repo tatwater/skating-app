@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faStar } from '@fortawesome/sharp-solid-svg-icons';
 import { type BodyResultData, buildBodyResultView } from '@skating/core';
+import { useUnits } from '@/lib/units';
 
 import { Badge } from '../../kit/badge';
 import { navLinkProps } from '../chrome';
@@ -28,7 +29,7 @@ export function WeatherMatchCard({
   /** A plain left click: the lake (or bay) to open. */
   onOpen: (waterBodyId: string, focusSubAreaId: string | null) => void;
 }) {
-  const card = buildBodyResultView(data, now);
+  const card = buildBodyResultView(data, now, useUnits());
   const link = navLinkProps(weatherMatchHref(card), () =>
     onOpen(card.waterBodyId, card.focusSubAreaId),
   );

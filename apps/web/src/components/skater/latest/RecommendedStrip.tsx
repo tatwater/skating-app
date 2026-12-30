@@ -6,6 +6,7 @@ import {
   SKATE_QUALITY_LABELS,
   waterBodyDisplayName,
 } from '@skating/core';
+import { useUnits } from '@/lib/units';
 
 import { BodySilhouette } from '../../BodySilhouette';
 import { Section } from '../../kit/section-slug';
@@ -74,9 +75,10 @@ function RecommendedCard({
   reportHref: (reportId: string) => string;
   onOpenReport: (reportId: string) => void;
 }) {
+  const units = useUnits();
   const [first] = bundle.cards;
   if (first === undefined) return null;
-  const view = buildFeedCardView(first, now);
+  const view = buildFeedCardView(first, now, units);
   const bodyName = waterBodyDisplayName(first.bodyName);
   const newest = Math.max(...bundle.cards.map((c) => c.skateEndTime));
   const quality =
@@ -147,7 +149,7 @@ function OtherReportLink({
   onOpenReport: (reportId: string) => void;
 }) {
   const link = navLinkProps(reportHref(card.reportId), () => onOpenReport(card.reportId));
-  const { accidentLabel, thinIceLabel } = buildFeedCardView(card, now);
+  const { accidentLabel, thinIceLabel } = buildFeedCardView(card, now, useUnits());
   return (
     <a
       href={link.href}

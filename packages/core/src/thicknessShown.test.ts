@@ -16,6 +16,8 @@ import {
   THIN_ICE_CM_SHOWN,
   THIN_ICE_INCHES,
   type ThicknessFigure,
+  thicknessFloorCmOf,
+  thicknessFloorShown,
   thicknessInches,
   thicknessTypedUnit,
 } from './thicknessShown';
@@ -287,5 +289,24 @@ describe('a reading from before what was typed was kept', () => {
     expect(formatThickness({})).toBeNull();
     expect(formatThickness({}, 'metric')).toBeNull();
     expect(cmToInches(5.08)).toBeCloseTo(THIN_ICE_INCHES);
+  });
+});
+
+describe('the feed’s thickness floor', () => {
+  it('is the number typed, back in the box it was typed in', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 600 }), fc.constantFrom(...UNITS), (tenths, units) => {
+        const typed = tenths / 10;
+        expect(thicknessFloorShown(thicknessFloorCmOf(typed, units), units)).toBe(typed);
+      }),
+    );
+  });
+
+  it('is said to a tenth in the other unit, and is none for an empty box', () => {
+    expect(thicknessFloorShown(8, 'us')).toBe(3.1);
+    expect(thicknessFloorShown(undefined, 'metric')).toBeNull();
+    expect(thicknessFloorCmOf(3.5, 'us')).toBe(8.89);
+    for (const none of [null, 0, -1, Number.NaN])
+      expect(thicknessFloorCmOf(none, 'metric')).toBeUndefined();
   });
 });

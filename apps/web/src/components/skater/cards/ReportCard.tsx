@@ -7,6 +7,7 @@ import {
   type FeedCardView,
   waterBodyDisplayName,
 } from '@skating/core';
+import { useUnits } from '@/lib/units';
 
 import { cn } from '@/lib/utils';
 
@@ -97,6 +98,7 @@ export function ReportCard({
   const card = buildFeedCardView(
     { ...report, bodyName: waterBodyDisplayName(report.bodyName) },
     now,
+    useUnits(),
   );
   const link = navLinkProps(href, () => onOpen());
   // The label stands in for everything inside the link, so the warning marks are said in it too.

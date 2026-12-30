@@ -6,8 +6,8 @@ import {
   buildFeedCardView,
   type FeedCardData,
 } from '@skating/core';
-
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
+import { useUnits } from '@/lib/units';
 import { BodySilhouette } from '../../BodySilhouette';
 import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
@@ -68,7 +68,7 @@ function AccidentCard({
   onOpenReport: (reportId: string) => void;
   onHide: (reportId: string) => void;
 }) {
-  const view = buildFeedCardView(card, now);
+  const view = buildFeedCardView(card, now, useUnits());
   const link = navLinkProps(reportHref(card.reportId), () => onOpenReport(card.reportId));
   const day = dayLabel(card.skateEndTime, now);
   const place = view.locationPrimary;

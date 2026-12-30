@@ -30,8 +30,8 @@ import {
   openDraft,
   pickedBand,
   type ReadingDraft,
+  readingFromDraft as readDraft,
   readingDraftOf,
-  readingFromDraft,
   readingModeOf,
   saysSomething,
   tapCompany,
@@ -44,6 +44,11 @@ const NOW = Date.UTC(2027, 0, 5, 18);
 const cm = inchesToCm;
 const play = (sheet: ReportSheetState, ...actions: (SheetAction | null)[]) =>
   actions.reduce((s, a) => (a ? sheetReducer(s, a) : s), sheet);
+/** The number and the rest of it; what was typed to say it is held to its own test. */
+const readingFromDraft = (...draft: Parameters<typeof readDraft>) => {
+  const { asTyped: _, ...reading } = readDraft(...draft);
+  return reading;
+};
 const blank = () => emptySheet(NOW, 'wb1');
 const pick = (value: Suitability): SheetAction => ({
   type: 'select',
@@ -123,8 +128,8 @@ describe('who it is for after someone went through', () => {
 
   it('is anyone but beginners, and says why', () => {
     const sheet = play(blank(), accident);
-    expect(audienceReason(blank())).toBeNull();
-    expect(audienceReason(sheet)).toBe(ACCIDENT_QUESTIONS.audience);
+    expect(audienceReason(blank(), 'us')).toBeNull();
+    expect(audienceReason(sheet, 'us')).toBe(ACCIDENT_QUESTIONS.audience);
     expect(option(sheet, 'beginner_friendly')).toMatchObject({ available: false, action: null });
     for (const value of ['not_for_beginners', 'experienced_only', 'dont_go'] as const) {
       const picked = play(sheet, option(sheet, value).action);
@@ -146,13 +151,16 @@ describe('who it is for after someone went through', () => {
 
   it('gives thin ice’s reason when that holds it tighter', () => {
     const sheet = play(blank(), accident, under2);
-    expect(audienceReason(sheet)).toMatch(/^The thinnest you found was under 2″, so we’ve set/);
+    expect(audienceReason(sheet, 'us')).toMatch(
+      /^The thinnest you found was under 2″, so we’ve set/,
+    );
     expect(option(sheet, 'not_for_beginners').available).toBe(false);
   });
 });
 
 describe('a reading being typed', () => {
   const empty: ReadingDraft = {
+    units: 'us',
     mode: 'single',
     method: 'measured',
     value: '',
@@ -273,6 +281,24 @@ describe('a reading being typed', () => {
     expect(draftUnread(empty)).toBe(false);
   });
 
+  it('keeps what was typed, in the unit the box asked for', () => {
+    expect(readDraft({ ...empty, value: '3 1/4' }).asTyped).toEqual({ unit: 'in', low: '3 1/4' });
+    const metric = { ...empty, units: 'metric' as const };
+    expect(readDraft({ ...metric, value: '8' })).toEqual({
+      method: 'measured',
+      valueCm: 8,
+      asTyped: { unit: 'cm', low: '8' },
+    });
+    const range = readDraft({ ...metric, mode: 'range', min: '8', max: '10' });
+    expect(range).toMatchObject({ minCm: 8, maxCm: 10 });
+    expect(range.asTyped).toEqual({ unit: 'cm', low: '8', high: '10' });
+    // It opens in the boxes as it was typed, and names the unit when the box now asks for the other.
+    expect(readingDraftOf(range, 'metric')).toMatchObject({ units: 'metric', min: '8', max: '10' });
+    expect(readingDraftOf(readDraft({ ...empty, value: '3 1/4' }), 'metric').value).toBe(
+      '3 1/4 in',
+    );
+  });
+
   it('opens again the way it was left', () => {
     const readings: [ThicknessReadingInput, string][] = [
       [{ method: 'measured', valueCm: cm(1.5), supportable: true }, 'single'],
@@ -285,21 +311,21 @@ describe('a reading being typed', () => {
     ];
     for (const [reading, mode] of readings) {
       expect(readingModeOf(reading)).toBe(mode);
-      expect(readingFromDraft(readingDraftOf(reading))).toEqual(reading);
+      expect(readingFromDraft(readingDraftOf(reading, 'us'))).toEqual(reading);
     }
-    expect(readingDraftOf({ method: 'measured' }, 'spot').mode).toBe('spot');
+    expect(readingDraftOf({ method: 'measured' }, 'us', 'spot').mode).toBe('spot');
   });
 
   it('shows the range guessed beside a poke count, and drops it once it is cleared', () => {
     const reading = { method: 'poke', pokeCount: 5, minCm: cm(3), maxCm: cm(4) } as const;
-    const draft = readingDraftOf(reading);
+    const draft = readingDraftOf(reading, 'us');
     expect(draft.value).toBe('3–4');
     expect(readingFromDraft(draft)).toEqual(reading);
     expect(readingFromDraft({ ...draft, value: '' })).toEqual({ method: 'poke', pokeCount: 5 });
   });
 
   it('takes a range along to the two boxes and back', () => {
-    const typed = { ...readingDraftOf({ method: 'measured' }), value: '3-4' };
+    const typed = { ...readingDraftOf({ method: 'measured' }, 'us'), value: '3-4' };
     const range = draftInMode(typed, 'range');
     expect(range).toMatchObject({ mode: 'range', min: '3', max: '4' });
     expect(readingFromDraft(range)).toEqual(readingFromDraft(typed));
@@ -328,16 +354,16 @@ describe('a reading being typed', () => {
 
   it('keeps text it can’t read while its editor is away, and lets go once it’s read or removed', () => {
     const reading: ThicknessReadingInput = { method: 'measured' };
-    const typed = { ...readingDraftOf(reading), value: '4-3' };
+    const typed = { ...readingDraftOf(reading, 'us'), value: '4-3' };
     keepUnread('r1:reading:1', typed);
-    expect(openDraft('r1:reading:1', reading)).toEqual(typed);
+    expect(openDraft('r1:reading:1', reading, 'us')).toEqual(typed);
     // Another report's reading of the same key is another reading.
-    expect(openDraft('r2:reading:1', reading).value).toBe('');
+    expect(openDraft('r2:reading:1', reading, 'us').value).toBe('');
     keepUnread('r1:reading:1', { ...typed, value: '3' });
-    expect(openDraft('r1:reading:1', reading).value).toBe('');
+    expect(openDraft('r1:reading:1', reading, 'us').value).toBe('');
     keepUnread('r1:reading:1', typed);
     forgetUnread('r1:reading:1');
-    expect(openDraft('r1:reading:1', reading).value).toBe('');
+    expect(openDraft('r1:reading:1', reading, 'us').value).toBe('');
   });
 });
 
@@ -389,8 +415,11 @@ describe('the nudges by the notes', () => {
       figureFor: blank(),
       dismissed: none,
     });
-    expect(nudge).toMatchObject({ kind: 'figure', inches: 1.5 });
-    const added = play(blank(), addNotedFigure(1.5));
+    expect(nudge).toMatchObject({
+      kind: 'figure',
+      figure: { valueCm: cm(1.5), asTyped: { unit: 'in', low: '1.5' } },
+    });
+    const added = play(blank(), addNotedFigure({ valueCm: cm(1.5) }));
     expect(selectedValues(added, 'thickness')).toEqual([{ method: 'estimated', valueCm: cm(1.5) }]);
     expect(audienceHeld(added)).toBe(true);
     expect(kinds('about 1.5" by the dock', added)).toEqual([]);
