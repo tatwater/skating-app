@@ -87,13 +87,13 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
    * as it was before the change: Android's picker makes one change in two steps, a day and then a time.
    */
   type Window = { startMs: number | undefined; endMs: number | undefined };
-  const bringStart = (toEndMs: number, from: Window) => {
+  const bringStart = (toEndMs: number, from: Window = { startMs, endMs }) => {
     if (from.startMs === undefined) return;
     const value = startWithEnd(from.startMs, from.endMs, toEndMs, timeZone);
     if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value });
   };
   const beforePicker = useRef<Window | null>(null);
-  const choose = (ms: number, from: Window = { startMs, endMs }) => {
+  const choose = (ms: number, from?: Window) => {
     bringStart(ms, from);
     dispatch({
       type: 'select',
