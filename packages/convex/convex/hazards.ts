@@ -1166,20 +1166,23 @@ export const listForReport = query({
 /**
  * What the caller put on the map among `hazardIds`: the hazards of a report still being written. The ids
  * come from a draft kept in the browser, so one that isn't a hazard, or that they had no part in, is left
- * out.
+ * out. `takenBack` names the ones they've since removed, from the hazard's own page or another device: the
+ * draft lets go of those, or it would go on saying they're on the map.
  */
 export const listOwn = query({
   args: { hazardIds: v.array(v.string()) },
-  handler: async (ctx, args): Promise<ReportHazard[]> => {
+  handler: async (ctx, args): Promise<{ hazards: ReportHazard[]; takenBack: string[] }> => {
     const profile = await getCurrentProfile(ctx);
-    if (profile === null) return [];
+    if (profile === null) return { hazards: [], takenBack: [] };
     const pins: Doc<'hazards'>[] = [];
+    const takenBack: string[] = [];
     for (const sent of new Set(args.hazardIds.slice(0, HAZARD_MAX_PER_REPORT))) {
       const id = ctx.db.normalizeId('hazards', sent);
       const pin = id === null ? null : await ctx.db.get(id);
       if (pin === null) continue;
       if (pin.createdByUserId === profile._id) {
-        pins.push(pin);
+        if (pin.authorDeletedAt === undefined) pins.push(pin);
+        else takenBack.push(sent);
         continue;
       }
       // Posted on top of someone else's, it was folded into that one, which is the id the draft was given.
@@ -1189,7 +1192,7 @@ export const listOwn = query({
         .take(PINS_READ);
       pins.push(...folded.filter((each) => each.createdByUserId === profile._id));
     }
-    return reportHazards(ctx, pins, profile._id);
+    return { hazards: await reportHazards(ctx, pins, profile._id), takenBack };
   },
 });
 

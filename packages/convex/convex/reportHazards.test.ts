@@ -40,7 +40,8 @@ async function world() {
 }
 const listed = (who: Person, reportId: string) =>
   who.as.query(api.hazards.listForReport, { reportId });
-const own = (who: Person, hazardIds: string[]) => who.as.query(api.hazards.listOwn, { hazardIds });
+const own = async (who: Person, hazardIds: string[]) =>
+  (await who.as.query(api.hazards.listOwn, { hazardIds })).hazards;
 const draw = (who: Person, waterBodyId: Id<'waterBodies'>, over: object = {}, east = 0) =>
   who.as.mutation(api.hazards.create, { waterBodyId, ...pinArgs({ ...over }, east) } as never);
 
@@ -129,12 +130,32 @@ describe('the hazards a draft has put up', () => {
     expect(await own(author, ['nonsense', theirs, mine, mine])).toMatchObject([
       { id: mine, mayTakeBack: true },
     ]);
-    expect(await t.query(api.hazards.listOwn, { hazardIds: [mine] })).toEqual([]);
+    expect(await t.query(api.hazards.listOwn, { hazardIds: [mine] })).toEqual({
+      hazards: [],
+      takenBack: [],
+    });
     // Drawn on top of someone else's, it's drawn as theirs.
     expect(await draw(author, lake, { type: 'open_water' }, 905)).toBe(theirs);
     expect(await own(author, [theirs])).toMatchObject([{ id: theirs, mayTakeBack: false }]);
     const past = [...Array(HAZARD_MAX_PER_REPORT).fill('nonsense'), mine];
     expect(await own(author, past)).toEqual([]);
+  });
+});
+
+describe('one its author has taken back since, from its own page', () => {
+  test('is named to them for the draft to let go of, and nobody else’s is', async () => {
+    const { lake, author, reader } = await world();
+    const gone = await draw(author, lake);
+    const kept = await draw(author, lake, {}, 900);
+    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: gone });
+    const hazardIds = [gone, kept];
+    const mine = await author.as.query(api.hazards.listOwn, { hazardIds });
+    expect(mine.takenBack).toEqual([gone]);
+    expect(mine.hazards.map((h) => h.id)).toEqual([kept]);
+    expect(await reader.as.query(api.hazards.listOwn, { hazardIds })).toEqual({
+      hazards: [],
+      takenBack: [],
+    });
   });
 });
 

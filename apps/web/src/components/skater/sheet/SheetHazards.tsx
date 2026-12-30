@@ -1,11 +1,13 @@
 import { api } from '@skating/convex/api';
 import { type SheetReport, sheetReducer } from '@skating/core';
 import { useQuery } from 'convex/react';
+import { useEffect } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
 import { type ReportHazard, reportHazardLine } from '../panels/reportHazards';
 import { TakeBackHazard } from '../panels/TakeBackHazard';
 import { SubLabel } from './SheetPanel';
+import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
 
 /**
@@ -19,7 +21,7 @@ export function SheetHazards({
 }: {
   report: SheetReport;
   editing: boolean;
-  setReport: (update: (report: SheetReport) => SheetReport) => void;
+  setReport: SectionProps['setReport'];
 }) {
   const mode = useSheet()?.mode;
   const drawn = report.sheet.scalars.hazardIds;
@@ -31,24 +33,34 @@ export function SheetHazards({
     api.hazards.listOwn,
     editing || drawn.length === 0 ? 'skip' : { hazardIds: drawn },
   );
+  // One taken back from its own page, or another device: the draft let go of nothing then.
+  const takenBack = own?.takenBack;
+  useEffect(() => {
+    if (takenBack !== undefined && takenBack.length > 0)
+      setReport((r) => letGoOf(r, takenBack), { quiet: true });
+  }, [takenBack, setReport]);
   return (
     <SheetHazardsView
-      hazards={(editing ? filed : own) ?? []}
+      hazards={(editing ? filed : own?.hazards) ?? []}
       editing={editing}
       now={Date.now()}
-      // The report lets go of it too, or posting would offer to take a hazard that's gone.
-      onTakenBack={(id) =>
-        setReport((r) => ({
-          ...r,
-          sheet: sheetReducer(r.sheet, {
-            type: 'setScalar',
-            key: 'hazardIds',
-            value: r.sheet.scalars.hazardIds.filter((each) => each !== id),
-          }),
-        }))
-      }
+      onTakenBack={(id) => setReport((r) => letGoOf(r, [id]))}
     />
   );
+}
+
+/**
+ * The report without hazards that are off the map: or posting would offer to take them, and leaving would
+ * say they're still up.
+ */
+function letGoOf(report: SheetReport, gone: readonly string[]): SheetReport {
+  const { hazardIds } = report.sheet.scalars;
+  const kept = hazardIds.filter((id) => !gone.includes(id));
+  if (kept.length === hazardIds.length) return report;
+  return {
+    ...report,
+    sheet: sheetReducer(report.sheet, { type: 'setScalar', key: 'hazardIds', value: kept }),
+  };
 }
 
 export function SheetHazardsView({

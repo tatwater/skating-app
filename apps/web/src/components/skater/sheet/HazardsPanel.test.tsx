@@ -222,12 +222,13 @@ describe('the hazards it has put on the map', () => {
     mayTakeBack: true,
     ...over,
   });
+  const ownList = (hazards: object[], takenBack: string[] = []) => ({ hazards, takenBack });
   const rows = () =>
     [...document.querySelectorAll('[data-slot="sheet-hazards"] li')].map((li) => li.textContent);
 
   it('a new report lists what it drew, and asks nothing with none', () => {
     fakes.queries.set('hazards:listOwn', (args: unknown) =>
-      (args as { hazardIds: string[] }).hazardIds.map((id) => row(id)),
+      ownList((args as { hazardIds: string[] }).hazardIds.map((id) => row(id))),
     );
     renderPanel(bodyWith([]));
     expect(rows()).toEqual([]);
@@ -239,7 +240,7 @@ describe('the hazards it has put on the map', () => {
   });
 
   it('takes one back on one press, and the report lets go of it', async () => {
-    fakes.queries.set('hazards:listOwn', [row('h7'), row('h8', { type: 'thin_ice' })]);
+    fakes.queries.set('hazards:listOwn', ownList([row('h7'), row('h8', { type: 'thin_ice' })]));
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
     fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
     fireEvent.click(await screen.findByRole('button', { name: /^Remove hazard/ }));
@@ -250,8 +251,15 @@ describe('the hazards it has put on the map', () => {
     expect(toasts.toast).toHaveBeenCalledWith({ title: 'Your hazard is off the map.' });
   });
 
+  it('lets go of one taken back from its own page, so nothing says it’s still up', async () => {
+    fakes.queries.set('hazards:listOwn', ownList([row('h8')], ['h7']));
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
+    await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
+    expect(rows()).toHaveLength(1);
+  });
+
   it('refused, it stays on the report, and the reason is a toast', async () => {
-    fakes.queries.set('hazards:listOwn', [row('h7')]);
+    fakes.queries.set('hazards:listOwn', ownList([row('h7')]));
     fakes.mutations.set(
       'hazardWithdrawal:withdraw',
       vi.fn().mockRejectedValue(new ConvexError('Another skater has reported this.')),
