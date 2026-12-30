@@ -135,7 +135,7 @@ import { addSheetPhotos, PhotoSorter } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
 import { SHEET_FRAME } from './sheetFrame';
-import { setReportBody } from './sheetModel';
+import { lakeIsTracks, setReportBody } from './sheetModel';
 import { SheetContainerProvider } from './sheetSlots';
 
 /**
@@ -486,7 +486,12 @@ describe('GPX import (flag on)', () => {
       },
     );
     const r = seeded.reports[0];
-    expect(r).toMatchObject({ activityId: 'a1', bodyName: 'Mascoma Lake' });
+    expect(r).toMatchObject({
+      activityId: 'a1',
+      bodyName: 'Mascoma Lake',
+      trackBodyId: 'mascoma',
+    });
+    expect(lakeIsTracks(r as never)).toBe(true);
     expect(selectedValues(r?.sheet as never, 'endTime')[0]).toEqual({ ms: 200, precision: 'gps' });
     expect(r?.sheet.scalars.skateStartTime).toBe(100);
     // Already answered: the end and the lake stay as they are.
@@ -502,6 +507,11 @@ describe('GPX import (flag on)', () => {
     );
     expect(reportEndMs(again.reports[0] as never)).toBe(200);
     expect(again.reports[0]?.bodyName).toBe('Mascoma Lake');
+    // On no lake we know: the lake is the author's to pick, and to change.
+    const nowhere = seedFromTrack(blank, id, 'a3', { startTime: 100, endTime: 200 }, null);
+    expect(lakeIsTracks(nowhere.reports[0] as never)).toBe(false);
+    const picked = setReportBody(nowhere, id, { waterBodyId: 'other', name: 'Other' });
+    expect(lakeIsTracks(picked.reports[0] as never)).toBe(false);
     expect(seedFromTrack(blank, 'nope', 'a', { startTime: 1, endTime: 2 }, null)).toBe(blank);
   });
 

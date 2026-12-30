@@ -10,6 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { PLACES_RULE } from './lib/bodyGeo';
 import schema from './schema';
 import { MAX_MODERATOR_ALIAS_CHARS, MAX_MODERATOR_ALIASES, searchByNameImpl } from './waterBodies';
 
@@ -203,6 +204,80 @@ describe('a moderator’s alias in skater search', () => {
     expect(spruce.find((h) => h.waterBodyId === last)?.aliases).toEqual(
       expect.arrayContaining(['Spruce Hollow']),
     );
+  });
+});
+
+describe('the towns a lake is in, for telling two of one name apart', () => {
+  /** The lake's towns as its geometry facts hold them, whatever its import queued. */
+  const inTowns = (t: T, id: Id<'waterBodies'>, names: string[], placesRule = PLACES_RULE) =>
+    t.run(async (ctx) => {
+      const townEntries = await Promise.all(
+        names.map(async (name, i) => ({
+          name,
+          state: 'VT',
+          id: await ctx.db.insert('adminAreas', {
+            level: 'town',
+            state: 'VT',
+            name,
+            externalId: `tiger/${id}-${i}`,
+            polygon: square(-72),
+            centroid: { lat: 44.01, lng: -71.99 },
+            createdAt: NOW,
+            bbox: { minLat: 44, minLng: -72, maxLat: 44.02, maxLng: -71.98 },
+          }),
+        })),
+      );
+      const facts = {
+        computedAt: NOW,
+        placesRule,
+        towns: [...new Set(names)],
+        townEntries,
+      };
+      const row = await ctx.db
+        .query('bodyGeoFacts')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first();
+      if (row) await ctx.db.patch(row._id, facts);
+      else await ctx.db.insert('bodyGeoFacts', { waterBodyId: id, ...facts });
+    });
+
+  test('a search says them when asked, and is as it was when not', async () => {
+    const t = harness();
+    const one = await imported(t, 'way/1', 'Long Pond', -72);
+    const two = await imported(t, 'way/2', 'Long Pond', -71);
+    const three = await imported(t, 'way/3', 'Long Pond', -70);
+    await inTowns(t, one, ['Greensboro']);
+    // A name two of its towns share is said once.
+    await inTowns(t, two, ['Clinton', 'Clinton', 'Westmore']);
+    const hits = await t.query(api.waterBodies.searchByName, { query: 'Long Pond', towns: true });
+    expect(new Map(hits.map((h) => [h.waterBodyId, h.towns]))).toEqual(
+      new Map([
+        [one, ['Greensboro']],
+        [two, ['Clinton', 'Westmore']],
+        // Not worked out yet: none, and it is found all the same.
+        [three, []],
+      ]),
+    );
+    for (const hit of await search(t, 'Long Pond')) expect(hit).not.toHaveProperty('towns');
+  });
+
+  test('one lake’s, following a merge; none for an unlisted one or for towns by the old rule', async () => {
+    const t = harness();
+    const mod = await moderator(t);
+    const of = (waterBodyId: Id<'waterBodies'>) =>
+      t.query(api.waterBodies.townsOf, { waterBodyId });
+    const kept = await imported(t, 'way/1', 'Cedar Pond', -72);
+    const gone = await imported(t, 'way/2', 'Cedar Pond', -71);
+    await inTowns(t, kept, ['Greensboro', 'Westmore']);
+    expect(await of(kept)).toEqual(['Greensboro', 'Westmore']);
+    expect(await of(gone)).toEqual([]);
+    await mod.as.mutation(api.waterBodies.merge, { survivorId: kept, loserId: gone });
+    expect(await of(gone)).toEqual(['Greensboro', 'Westmore']);
+    await inTowns(t, kept, ['Greensboro'], 1);
+    expect(await of(kept)).toEqual([]);
+    await inTowns(t, kept, ['Greensboro']);
+    await t.run((ctx) => patchBody(ctx, kept, { reviewStatus: 'rejected' }));
+    expect(await of(kept)).toEqual([]);
   });
 });
 

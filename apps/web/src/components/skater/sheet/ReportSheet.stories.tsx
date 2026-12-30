@@ -1,6 +1,7 @@
 import {
   dayStartOf,
   FUTURE_REPORT_MESSAGE,
+  lakePlace,
   openPostSheet,
   type PostSheet,
   reportsInTimeOrder,
@@ -28,12 +29,14 @@ import { DayCalendar } from './DayCalendar';
 import { GpxImportView, seedFromTrack } from './GpxImport';
 import { KeepDraftDialog } from './KeepDraftDialog';
 import { LakeNameSearch } from './LakeNameSearch';
+import { LAKE_IS_TRACKS } from './LakePlaceLine';
 import { LeaveDialog, SectionMeter, SheetFoot, SheetTop } from './ReportSheet';
 import { SheetPanel } from './SheetPanel';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { ownReportWords, reportForTrack, type TrackToPlace } from './trackReport';
+import type { SheetBody } from './useSheetBody';
 import { WatchConnect, WatchSoon } from './WatchConnect';
 import { WatchSkatesLinkView } from './WatchSkates';
 import { SkateShape, type WatchSkateListing, WatchSkatesList } from './WatchSkatesList';
@@ -59,13 +62,14 @@ const NH = 'America/New_York';
 
 /** Seven lakes to find, one more than the search lists. */
 const LAKES = [
-  ['Mascoma Lake', 'NH'],
-  ['Mascot Pond', 'NH'],
-  ['Mascuppic Lake', 'MA'],
-  ['Massabesic Lake', 'NH'],
-  ['Massapoag Lake', 'MA'],
-  ['Massasecum Lake', 'NH'],
-  ['Massawepie Lake', 'NY'],
+  ['Mascoma Lake', 'NH', ['Enfield', 'Lebanon']],
+  ['Mascot Pond', 'NH', ['Gorham']],
+  ['Mascuppic Lake', 'MA', ['Dracut', 'Tyngsborough']],
+  ['Massabesic Lake', 'NH', ['Auburn', 'Manchester']],
+  ['Massapoag Lake', 'MA', ['Sharon']],
+  ['Massasecum Lake', 'NH', ['Bradford']],
+  // Its town isn't on file.
+  ['Massawepie Lake', 'NY', []],
 ] as const;
 /** Six bays with names too long for a phone's row, in a lake with a long name. */
 const LONG_BAYS = [
@@ -79,13 +83,14 @@ const LONG_BAYS = [
 const hitsFor = (query: string) => {
   const has = (name: string) => name.toLowerCase().includes(query.toLowerCase());
   return [
-    ...LAKES.filter(([name]) => has(name)).map(([name, state]) => ({
+    ...LAKES.filter(([name]) => has(name)).map(([name, state, towns]) => ({
       kind: 'body',
       _id: name,
       waterBodyId: name,
       name,
       type: 'lake',
       states: [state],
+      towns,
     })),
     ...LONG_BAYS.filter(has).map((name) => ({
       kind: 'subArea',
@@ -95,6 +100,7 @@ const hitsFor = (query: string) => {
       parentName: 'Upper Kezar and Massabesic Reservoir',
       type: 'bay',
       states: ['ME', 'NH'],
+      towns: ['Lovell', 'Stoneham', 'Stow'],
     })),
   ];
 };
@@ -972,6 +978,56 @@ export const AddATrackOnAPhone: Story = {
     for (const quad of pairQuads(canvasElement)) await addASkate(quad);
   },
 };
+
+/**
+ * The chosen lake on the narrowest phone: the town and state under its name, and *Change lake* beside
+ * it; or, for the lake a GPS track is on, no way to change it and why.
+ */
+const LAKE_BODY = {
+  name: 'Upper Kezar and Massabesic Reservoir',
+  place: lakePlace(['Lovell', 'Stoneham', 'Stow'], ['ME', 'NH']),
+  silhouette: null,
+  timeZone: NH,
+  sunAt: () => null,
+} as unknown as SheetBody;
+const stripStory = (report: SheetReport, onChange?: () => void): Story => ({
+  render: () => (
+    <SkaterPair height="16rem" columns="one">
+      {() => (
+        <div data-phone="" className="h-full w-[20rem] max-w-full">
+          <ConvexProvider client={FLAGS_CLIENT}>
+            <PhoneInstrumentStrip
+              report={report}
+              body={LAKE_BODY}
+              inert={false}
+              now={NOW}
+              {...(onChange ? { onChange } : {})}
+            />
+          </ConvexProvider>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      await expect(q.getByText('Lovell and 2 more towns, ME, NH')).toBeVisible();
+      await expect(q.queryAllByRole('button', { name: 'Change lake' })).toHaveLength(
+        onChange ? 1 : 0,
+      );
+      await expect(q.queryAllByText(LAKE_IS_TRACKS)).toHaveLength(onChange ? 0 : 1);
+      const strip = must(quad.querySelector<HTMLElement>('[data-slot="phone-instrument"]'));
+      await expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+    }
+  },
+});
+const ON_LONG_NAME = { ...ON_MASCOMA, bodyName: 'Upper Kezar and Massabesic Reservoir' };
+export const LakeOnAPhone = stripStory(ON_LONG_NAME, fn());
+export const LakeFromATrackOnAPhone = stripStory({
+  ...ON_LONG_NAME,
+  activityId: 'a1',
+  trackBodyId: 'mascoma',
+});
 
 // ── GPX files (5.2) ──────────────────────────────────────────────────────────────────────────────
 

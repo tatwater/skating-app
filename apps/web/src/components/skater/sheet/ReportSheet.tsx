@@ -86,6 +86,7 @@ import { useSheetPhone } from './sheetLayout';
 import {
   defaultFold,
   gapsFor,
+  lakeIsTracks,
   meterCells,
   meterLabel,
   missingCount,
@@ -195,6 +196,13 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
+  // Taking the lake off the only Report goes back to *Quick start*: a change, and asked as one. Kept
+  // as it was asked, so the words hold still while the question closes.
+  const [changing, setChanging] = useState(false);
+  const askRemove = (report: SheetReport) => {
+    setChanging(post.reports.length === 1);
+    setRemoving(report);
+  };
   useEffect(() => {
     if (leaveAsked) setRemoving(null);
   }, [leaveAsked]);
@@ -487,11 +495,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
   /**
-   * *Change*, on the one lake. A report nobody has touched has no answers to lose (it was opened from
-   * the lake's page), so it goes straight to *Quick start*, and is still untouched there.
+   * *Change lake*, on the one lake. A report nobody has touched, with no skate on it, has no answers to
+   * lose (it was opened from the lake's page), so it goes straight to *Quick start*, and is still untouched there.
    */
   const changeLake = (report: SheetReport) => {
-    if (post.dirty) return setRemoving(report);
+    if (post.dirty || report.activityId !== undefined) return askRemove(report);
     updateSheet((p) => ({
       ...removeLake(p, report.id, Date.now(), () => crypto.randomUUID()),
       dirty: false,
@@ -521,7 +529,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         inert={posting}
         saved={saved}
         onSelect={setActiveId}
-        onRemove={(r) => setRemoving(r)}
+        onRemove={askRemove}
         onClose={exits.onClose}
       />
       {minor ? (
@@ -550,7 +558,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               report={active}
               body={body}
               inert={posting || sent}
-              {...(!editing && ordered.length === 1 ? { onChange: () => changeLake(active) } : {})}
+              {...(!editing && ordered.length === 1 && !lakeIsTracks(active)
+                ? { onChange: () => changeLake(active) }
+                : {})}
             />
           ) : (
             <InstrumentPane
@@ -661,12 +671,17 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
         <AlertDialogContent {...portalInto(container)}>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {removing?.bodyName ?? 'this lake'}?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {changing ? 'Change the lake?' : `Remove ${removing?.bodyName ?? 'this lake'}?`}
+            </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogBody>
             <p className="m-0 text-row text-fg1">
-              Its answers go with it: how it was, the ice, when, where you got on, and the hazards
-              you answered. Your words stay.
+              {changing
+                ? `You’ll start again on the lake you pick. The answers for ${removing?.bodyName ?? 'this one'} go: `
+                : 'Its answers go with it: '}
+              how it was, the ice, when, where you got on, and the hazards you answered. Your words
+              stay.
               {removing !== null && removing.photos.length > 0
                 ? post.reports.length > 1
                   ? ' Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.'
@@ -684,7 +699,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
                   updateSheet((p) => removeLake(p, id, Date.now(), () => crypto.randomUUID()));
               }}
             >
-              Remove
+              {changing ? 'Change lake' : 'Remove'}
             </Button>
             <AlertDialogCancel className={INK_PRIMARY}>Keep it</AlertDialogCancel>
           </AlertDialogFooter>
@@ -882,7 +897,11 @@ export function SheetTop({
           meter={!phone}
           selected={report.id === activeId}
           needed={gapsFor(refusals, report.id).size}
-          removable={!editing && (many || report.sheet.waterBodyId !== undefined)}
+          alone={!many}
+          // The only Report's lake is all there is to take off, and a track's lake stays.
+          removable={
+            !editing && (many || (report.sheet.waterBodyId !== undefined && !lakeIsTracks(report)))
+          }
           onSelect={() => onSelect(report.id)}
           onRemove={() => onRemove(report)}
         />
@@ -980,6 +999,7 @@ function ReportTab({
   meter,
   selected,
   needed,
+  alone,
   removable,
   onSelect,
   onRemove,
@@ -991,6 +1011,8 @@ function ReportTab({
   meter: boolean;
   selected: boolean;
   needed: number;
+  /** The only Report: taking its lake off is changing it. */
+  alone: boolean;
   removable: boolean;
   onSelect: () => void;
   onRemove: () => void;
@@ -1041,7 +1063,7 @@ function ReportTab({
       {removable && selected ? (
         <button
           type="button"
-          aria-label={`Remove ${name} from the report`}
+          aria-label={alone ? 'Change lake' : `Remove ${name} from the report`}
           data-attr="sheet-tab-remove"
           onClick={onRemove}
           className="mr-(--space-3) flex size-5 in-data-phone:mr-(--space-1) in-data-phone:size-10 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-fg3 outline-none hover:text-fg focus-visible:shadow-focus"

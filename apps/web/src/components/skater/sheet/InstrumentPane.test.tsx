@@ -76,6 +76,7 @@ const POLY = {
 const body: SheetBody = {
   waterBodyId: 'b1',
   name: 'Mascoma Lake',
+  place: { towns: 'Enfield and Lebanon', states: 'NH' },
   polygon: POLY,
   silhouette: null,
   frame: null,
@@ -154,6 +155,14 @@ describe('InstrumentPane (5.1)', () => {
     // A healing hazard keeps its tone on the way to the marks.
     expect(map).toHaveAttribute('data-healing', '1');
     expect(map).not.toHaveAttribute('data-key-dim');
+  });
+
+  it('says where the lake is under its name, out of the way while the map asks something', () => {
+    renderPane();
+    const place = screen.getByText('Enfield and Lebanon, NH').parentElement;
+    expect(place).not.toHaveClass('invisible');
+    act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
+    expect(place).toHaveClass('invisible');
   });
 
   it('waits for the outline', () => {

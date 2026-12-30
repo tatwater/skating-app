@@ -81,6 +81,7 @@ export function withWatchSkate(
     skate.waterBodyId !== undefined && lakeName !== null
       ? { waterBodyId: skate.waterBodyId, name: lakeName }
       : null,
+    skate.track !== null,
   );
   if (window.hasStart || hadStart) return seeded;
   // No window to give: the end alone, and the start left for the author.

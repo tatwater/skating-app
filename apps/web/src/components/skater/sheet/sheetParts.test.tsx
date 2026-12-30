@@ -458,6 +458,40 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
   });
 
+  it('says the town and state of each, so two lakes of one name can be told apart', async () => {
+    const pond = (id: string, towns: string[], states: string[]) => ({
+      kind: 'body',
+      _id: id,
+      waterBodyId: id,
+      name: 'Long Pond',
+      type: 'lake',
+      states,
+      towns,
+    });
+    let asked: unknown;
+    h.queries.set('waterBodies:searchByName', (args: unknown) => {
+      asked = args;
+      return [
+        pond('b1', ['Northwood'], ['NH']),
+        pond('b2', ['Greensboro', 'Westmore'], ['VT']),
+        pond('b3', [], ['NH', 'VT']),
+        { ...pond('b4', ['Northwood'], []), kind: 'subArea', name: 'Long Cove', parentName: 'Big' },
+        pond('b5', [], []),
+      ];
+    });
+    render(<LakeNameSearch onPick={vi.fn()} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'long' } });
+    await screen.findByRole('button', { name: /Long Cove/ });
+    expect(asked).toMatchObject({ towns: true });
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Long PondNorthwood, NH',
+      'Long PondGreensboro and Westmore, VT',
+      'Long PondNH, VT',
+      'Long CoveBig· Northwood',
+      'Long Pond',
+    ]);
+  });
+
   describe('while the results are for what was typed before', () => {
     const hit = (id: string, name: string) => ({
       kind: 'body',

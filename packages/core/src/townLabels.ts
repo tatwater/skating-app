@@ -86,3 +86,35 @@ export function townName(town: TownLabelInput): string {
 export function townLabel(town: TownLabelInput): string {
   return town.state ? `${townName(town)}, ${town.state}` : townName(town);
 }
+
+/** Where a lake is, in the two halves a line needs: the towns may be cut short, the states never. */
+export interface LakePlace {
+  /** "Fairlee", "Fairlee and West Fairlee", "Alton and 5 more towns"; `null` when none are known. */
+  towns: string | null;
+  /** "VT", or "NH, VT" on a border; '' when none are known. */
+  states: string;
+}
+
+/**
+ * Where a lake is, for telling two of one name apart. A lake whose towns aren't on file still has its
+ * states.
+ */
+export function lakePlace(towns: readonly string[], states: readonly string[]): LakePlace {
+  const [first, second] = towns;
+  return {
+    towns:
+      first === undefined
+        ? null
+        : second === undefined
+          ? first
+          : towns.length === 2
+            ? `${first} and ${second}`
+            : `${first} and ${towns.length - 1} more towns`,
+    states: states.join(', '),
+  };
+}
+
+/** The place as one line, "Fairlee and West Fairlee, VT"; '' when nothing is known. */
+export function lakePlaceLine({ towns, states }: LakePlace): string {
+  return [towns, states].filter((part) => part !== null && part !== '').join(', ');
+}

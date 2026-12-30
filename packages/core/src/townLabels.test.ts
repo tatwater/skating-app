@@ -1,6 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { namesakeKindOf, namesakeTells, townKindOf, townLabel, townName } from './townLabels';
+import {
+  lakePlace,
+  lakePlaceLine,
+  namesakeKindOf,
+  namesakeTells,
+  townKindOf,
+  townLabel,
+  townName,
+} from './townLabels';
 
 describe('town labels (B01-3l)', () => {
   it('the kind is TIGER’s full name past the name — read, never guessed', () => {
@@ -245,5 +253,25 @@ describe('every namesake loaded: exactly the labels before B01-3p', () => {
     const seed = Date.now() % 2_147_483_647;
     console.info(`town label unchanged: seed ${seed}`);
     fc.assert(unchanged, { seed, numRuns: 300 });
+  });
+});
+
+describe('lakePlace', () => {
+  const line = (towns: string[], states: string[]) => lakePlaceLine(lakePlace(towns, states));
+
+  it('names one town or two, and counts the rest', () => {
+    expect(line(['Fairlee'], ['VT'])).toBe('Fairlee, VT');
+    expect(line(['Fairlee', 'West Fairlee'], ['VT'])).toBe('Fairlee and West Fairlee, VT');
+    expect(line(['Alton', 'Gilford', 'Laconia', 'Meredith'], ['NH'])).toBe(
+      'Alton and 3 more towns, NH',
+    );
+    expect(line(['Derby'], ['NH', 'VT'])).toBe('Derby, NH, VT');
+  });
+
+  it('says what it has when a half is missing', () => {
+    expect(lakePlace([], ['NH'])).toEqual({ towns: null, states: 'NH' });
+    expect(line([], ['NH'])).toBe('NH');
+    expect(line(['Fairlee'], [])).toBe('Fairlee');
+    expect(line([], [])).toBe('');
   });
 });

@@ -28,6 +28,7 @@ import type { InstrumentInput } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
+import { LakePlaceLine } from './LakePlaceLine';
 import { offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
@@ -223,6 +224,12 @@ export function InstrumentPane({
       ) : (
         <InstrumentTitle name={name} credit={credit} />
       )}
+      {/* Unseen while the map asks a question, and its room kept: the map mustn't change size then. */}
+      <LakePlaceLine
+        report={report}
+        body={body}
+        className={cn('min-h-4 px-(--space-6) pt-(--space-1_5)', question !== null && 'invisible')}
+      />
       <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-60 flex-1">
         {body?.polygon ? (
           <InstrumentMap

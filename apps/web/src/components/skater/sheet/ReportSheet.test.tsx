@@ -45,6 +45,7 @@ import {
 import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { addDifferentLake } from './AnotherReport';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
+import { LAKE_IS_TRACKS } from './LakePlaceLine';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
@@ -228,6 +229,15 @@ function withEnd(post: PostSheet): PostSheet {
   };
 }
 
+/** The only Report, on the lake its GPS track is on. */
+function onTracksLake(): PostSheet {
+  const post = withLake(openSheet());
+  return {
+    ...post,
+    reports: post.reports.map((r) => ({ ...r, activityId: 'a1', trackBodyId: 'b1' })),
+  };
+}
+
 function withLake(post: PostSheet, bodyName = 'Mascoma Lake'): PostSheet {
   return {
     ...post,
@@ -320,11 +330,11 @@ describe('a draft on an id that is no lake’s', () => {
 });
 
 describe('on a phone (9.8, 9.9)', () => {
-  it('Change on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
+  it('Change lake on a report nobody has touched goes straight to the search, and leaves it untouched', async () => {
     h.phone = true;
     setSheet(withLake(openSheet()));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
     expect(getSheet()?.reports.map((r) => r.sheet.waterBodyId)).toEqual([undefined]);
@@ -333,6 +343,16 @@ describe('on a phone (9.8, 9.9)', () => {
     await waitFor(() =>
       expect(screen.getByRole('searchbox', { name: 'Find a lake by name' })).toHaveFocus(),
     );
+  });
+
+  it('Change lake asks first on an untouched report that has a skate on it, which would go too', () => {
+    h.phone = true;
+    const post = withLake(openSheet());
+    setSheet({ ...post, reports: post.reports.map((r) => ({ ...r, activityId: 'a1' })) });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    expect(screen.getByRole('alertdialog', { name: 'Change the lake?' })).toBeInTheDocument();
+    expect(getSheet()?.reports[0]?.activityId).toBe('a1');
   });
 
   it('says photos that name no lake are in, points at the search, and takes their time once there is one', async () => {
@@ -412,8 +432,20 @@ describe('on a phone (9.8, 9.9)', () => {
     );
     expect(document.querySelector('[data-slot="instrument"]')).toBeNull();
     expect(document.querySelector('[data-slot="sheet-foot-meter"]')).toHaveTextContent(/of 10/);
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    expect(screen.getByRole('alertdialog', { name: 'Remove Mascoma Lake?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    // It says what goes before anything does.
+    const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
+    expect(asked).toHaveTextContent(/The answers for Mascoma Lake go: how it was, the ice, when/);
+    expect(within(asked).getByRole('button', { name: 'Change lake' })).toBeInTheDocument();
+    expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBe('b1');
+  });
+
+  it('offers no change for the lake a GPS track is on, and says why', () => {
+    h.phone = true;
+    setSheet(onTracksLake());
+    render(<Connected />);
+    expect(screen.queryByRole('button', { name: 'Change lake' })).toBeNull();
+    expect(screen.getByText(LAKE_IS_TRACKS)).toBeInTheDocument();
   });
 
   const twoLakes = (): PostSheet => {
@@ -1054,7 +1086,7 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
 
   // The sheet is a viewer, above an ordinary dialog's layer: on the page's layer its questions open
   // unseen behind it, and Cancel looked dead.
-  it("the sheet's own questions open inside its frame: Cancel's and a lake's Remove", async () => {
+  it("the sheet's own questions open inside its frame: Cancel's and a lake's change", async () => {
     const frame = document.createElement('div');
     document.body.append(frame);
     // Gone however the test ends, after the tree portaled into it has unmounted.
@@ -1074,8 +1106,8 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
       expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
     );
     expect(exits.onAsking).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
-    expect(frame).toContainElement(await screen.findByText('Remove Mascoma Lake?'));
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    expect(frame).toContainElement(await screen.findByText('Change the lake?'));
   });
 
   it('Cancel on an untouched sheet just goes, a question opened to look at it included', () => {
@@ -1144,10 +1176,40 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
   it('removing the only lake asks, then starts over on Which lake?', async () => {
     setSheet(withLake(openSheet()));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
-    expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
+    const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Change lake' }));
     expect(await screen.findByRole('heading', { name: 'Quick start' })).toBeInTheDocument();
+  });
+
+  it('the only report keeps the lake its track is on; one of several can still be taken off', async () => {
+    const one = onTracksLake();
+    setSheet(one);
+    render(<Connected />);
+    expect(screen.getByText(LAKE_IS_TRACKS)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change lake' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove Mascoma/ })).toBeNull();
+    const first = one.reports[0] as PostSheet['reports'][number];
+    const { trackBodyId: _, activityId: __, ...picked } = first;
+    act(() =>
+      setSheet({
+        ...one,
+        reports: [
+          first,
+          {
+            ...picked,
+            id: 'second',
+            bodyName: 'Crystal Lake',
+            sheet: { ...picked.sheet, waterBodyId: 'b2' },
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
+    const asked = await screen.findByRole('alertdialog', { name: 'Remove Mascoma Lake?' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(getSheet()?.reports.map((r) => r.id)).toEqual(['second']));
   });
 });
 
@@ -1594,24 +1656,24 @@ describe('the rest of the paths', () => {
   it('keeps a lake when the author thinks better of removing it', async () => {
     setSheet(withLake(openSheet()));
     render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
-    await waitFor(() => expect(screen.queryByText('Remove Mascoma Lake?')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Change the lake?')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
   });
 
   it('a lake’s Remove gives way to the host’s leave question, as if kept', async () => {
     setSheet(withLake(openSheet()));
     const { rerender } = render(<Connected />);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
-    expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
     rerender(<Connected leaveAsked />);
-    await waitFor(() => expect(screen.queryByText('Remove Mascoma Lake?')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Change the lake?')).not.toBeInTheDocument());
     // Answered Keep writing: the lake is still there, and its Remove asks afresh.
     rerender(<Connected />);
     expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
-    expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
+    expect(await screen.findByText('Change the lake?')).toBeInTheDocument();
   });
 
   it('says what a restore could not keep, and lets the author dismiss it', () => {

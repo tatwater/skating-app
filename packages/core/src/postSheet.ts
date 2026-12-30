@@ -81,6 +81,11 @@ export interface SheetReport {
   trackDraftId?: string;
   /** A **server** activity (A06f): an unreported skate, or a draft's resolved track. */
   activityId?: string;
+  /**
+   * The lake that activity's track is on, when it's on one we know. A Report on that lake keeps it:
+   * the lake is where the track is, not a choice.
+   */
+  trackBodyId?: string;
   /** D55: the candidates the prompt offered and the author's opt-outs — stored as opt-outs so a hazard that syncs in later is still included. */
   bundleCandidateIds: string[];
   unbundledHazardIds: string[];
