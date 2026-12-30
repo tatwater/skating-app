@@ -16,7 +16,7 @@ export const SITE_NAME = 'Gli';
 
 /** The share line under the title, in a search result or a link preview. */
 export const SITE_DESCRIPTION =
-  'Nordic skaters sharing what they found on the lakes and ponds they skated, on a map. Check the ice yourself, every time.';
+  'Nordic skaters sharing what they found on the lakes and ponds they skated. Always check the ice yourself.';
 
 export const HOME = {
   title: 'Find wild ice.',
@@ -76,20 +76,17 @@ export const FOOTER = {
 } as const;
 
 export const SUPPORT = {
-  title: 'Get help',
-  /** Two sentences, each on its own line where there's room. */
-  intro: [`Write to us at ${SUPPORT_EMAIL}.`, 'A person reads what you send.'],
+  title: 'Support',
   signedInHeading: 'If you can sign in',
   signedIn:
-    'Open Settings and choose Contact support. Writing from the app tells us which account it’s about.',
-  stuck: `If you can’t get to Settings, or the app won’t let you, email ${SUPPORT_EMAIL} from your account’s address.`,
+    'Open Settings and choose Contact support. Replies go straight to your email, and you won’t have to verify your account first.',
   signedOutHeading: 'If you can’t sign in',
-  signedOut: `Email ${SUPPORT_EMAIL} from the address on your account and tell us what’s going on. We may write back to check it’s you before we change anything.`,
+  signedOut: `Email ${SUPPORT_EMAIL} and let us know what’s going on. If it’s about your account, write from the email address on file. We may ask you to confirm it’s you before making any changes.`,
   dataHeading: 'Your data',
   data: {
-    before: 'To get a copy of your data or have it deleted, ',
+    before: 'To export your data or delete your account, ',
     link: 'see how deleting your account works',
-    after: ', or ask us at the same address.',
+    after: ', or email us.',
   },
 } as const;
 
@@ -148,7 +145,7 @@ export const PAGE_HEAD = {
   },
   support: {
     title: `Support · ${SITE_NAME}`,
-    description: 'How to reach a person at Gli, signed in or not.',
+    description: 'How to contact Gli support, signed in or not.',
   },
   deleteAccount: {
     title: `Delete your account · ${SITE_NAME}`,
