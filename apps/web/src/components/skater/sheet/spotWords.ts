@@ -1,4 +1,4 @@
-import { describeWhere, type LatLng, nearestLandmark, sectorAt } from '@skating/core';
+import { COMPASS_WORDS, type LatLng, nearestLandmark, sectorAt } from '@skating/core';
 import type { SheetBody } from './useSheetBody';
 
 /**
@@ -17,9 +17,7 @@ export function spotWords(coord: LatLng, body: SheetBody | null): string | null 
   const sector = sectorAt(body.frame, coord);
   // Which way it lies, not a place at its end: a ridge a little north of center is *toward the north*,
   // and calling it the north end would send someone to the wrong place.
-  return sector === 'middle'
-    ? 'near the middle'
-    : `toward the ${describeWhere({ sector }).replace(/ (end|side)$/, '')}`;
+  return sector === 'middle' ? 'near the middle' : `toward the ${COMPASS_WORDS[sector]}`;
 }
 
 /**

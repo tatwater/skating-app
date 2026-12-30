@@ -24,15 +24,20 @@ import { lakeIsTracks } from './sheetModel';
  */
 export function withoutTrack(post: PostSheet, reportId: string, mint: Mint): PostSheet {
   return updateReport(post, reportId, (r) => {
-    if (r.fileTrack === undefined) return r;
-    const { activityId: _activity, trackBodyId: _body, fileTrack, ...rest } = r;
-    const report = {
-      ...rest,
-      sheet: withoutTrackTimes(r.sheet, fileTrack),
-      photos: r.photos.map(offTheTrack),
-    };
-    return tookItsLake(r) ? withoutLake(report, mint()) : report;
+    const report = reportWithoutTrack(r);
+    return report !== r && tookItsLake(r) ? withoutLake(report, mint()) : report;
   });
+}
+
+/** The Report with a file's track off it, and still on its lake. */
+export function reportWithoutTrack(r: SheetReport): SheetReport {
+  if (r.fileTrack === undefined) return r;
+  const { activityId: _activity, trackBodyId: _body, fileTrack, ...rest } = r;
+  return {
+    ...rest,
+    sheet: withoutTrackTimes(r.sheet, fileTrack),
+    photos: r.photos.map(offTheTrack),
+  };
 }
 
 /** Does the Report's lake go with its track? */

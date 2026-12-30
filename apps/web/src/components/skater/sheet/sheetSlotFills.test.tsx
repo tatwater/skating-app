@@ -9,7 +9,15 @@ import {
   sheetReducer,
   updateReport,
 } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
@@ -144,7 +152,8 @@ import { PhotoTileMenu } from './PhotoTileMenu';
 import { carryHazard, StackedHazard } from './StackedHazard';
 import { SHEET_FRAME } from './sheetFrame';
 import { lakeIsTracks, setReportBody } from './sheetModel';
-import { SheetContainerProvider } from './sheetSlots';
+import { SheetContainerProvider, type TakesFiles } from './sheetSlots';
+import { WhichLakeCards } from './WhichLakeCards';
 
 /**
  * ⚠ **Noon in the runner's own zone, not the NH instant** (`BOARD_NOON`, not `BOARD_NOW_NH`).
@@ -1625,6 +1634,72 @@ describe('the GPX import as one row', () => {
     const files = [gpxFile(), gpxFile()];
     fireEvent.drop(screen.getByText('Drop a GPX file'), { dataTransfer: { files } });
     expect(onFiles).toHaveBeenCalledWith(files);
+  });
+});
+
+describe('From your devices takes a file dropped anywhere on it', () => {
+  const cards = (onFiles: TakesFiles, gpxEnabled = true) => (
+    <WhichLakeCards
+      ordinal={1}
+      gpxEnabled={gpxEnabled}
+      gpx={(lead, takesFiles) => (
+        <GpxImportView lead={lead} takesFiles={takesFiles} busy={false} onFiles={onFiles} />
+      )}
+      photosBusy={false}
+      onPhotos={vi.fn()}
+      search={null}
+      watch={<p>What the watch says</p>}
+    />
+  );
+  const card = () => screen.getByRole('region', { name: 'From your devices' });
+  /** jsdom has no drag event of its own, so where the file went to is put on it by hand. */
+  const leave = (from: Element, to: Element) =>
+    fireEvent(from, Object.assign(createEvent.dragLeave(from), { relatedTarget: to }));
+
+  it('on its heading, its middle or the import’s own row, and only the once', () => {
+    const onFiles = vi.fn();
+    const later = vi.fn();
+    const { rerender } = render(cards(onFiles));
+    const files = [gpxFile()];
+    for (const on of [
+      card(),
+      screen.getByText('What the watch says'),
+      screen.getByText('Drop a GPX file'),
+    ]) {
+      onFiles.mockClear();
+      // Cancelled, or the browser would open the file in the app's place.
+      expect(fireEvent.dragOver(on)).toBe(false);
+      expect(fireEvent.drop(on, { dataTransfer: { files } })).toBe(false);
+      expect(onFiles).toHaveBeenCalledExactlyOnceWith(files);
+    }
+    // The import as it stands now, never the one it was when the card was drawn.
+    rerender(cards(later));
+    fireEvent.drop(card(), { dataTransfer: { files } });
+    expect(later).toHaveBeenCalledExactlyOnceWith(files);
+  });
+
+  it('says so while a file is over it, until it’s dropped or taken away', () => {
+    render(cards(vi.fn()));
+    const inside = screen.getByText('What the watch says');
+    fireEvent.dragOver(inside);
+    expect(card()).toHaveAttribute('data-dragging');
+    // Crossing from one thing on the card to another isn't leaving it.
+    leave(inside, screen.getByText('Drop a GPX file'));
+    expect(card()).toHaveAttribute('data-dragging');
+    leave(card(), document.body);
+    expect(card()).not.toHaveAttribute('data-dragging');
+    fireEvent.dragOver(inside);
+    fireEvent.drop(inside, { dataTransfer: { files: [] } });
+    expect(card()).not.toHaveAttribute('data-dragging');
+  });
+
+  it('takes nothing where importing a file isn’t open yet', () => {
+    const onFiles = vi.fn();
+    render(cards(onFiles, false));
+    expect(fireEvent.dragOver(card())).toBe(true);
+    expect(card()).not.toHaveAttribute('data-dragging');
+    fireEvent.drop(card(), { dataTransfer: { files: [gpxFile()] } });
+    expect(onFiles).not.toHaveBeenCalled();
   });
 });
 

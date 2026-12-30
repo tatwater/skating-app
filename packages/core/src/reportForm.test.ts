@@ -241,7 +241,8 @@ describe('resolveSkateWindow', () => {
   it('rejects a start at the end — a zero-minute skate', () => {
     expect(resolveSkateWindow({ end: END, start: END })).toEqual({
       ok: false,
-      error: 'The start must be before the end.',
+      error: 'The time you got on the ice has to be before the time you got off it.',
+      skateStartTime: END,
     });
     expect(resolveSkateWindow({ end: END, start: END - 60_000 }).ok).toBe(true);
   });

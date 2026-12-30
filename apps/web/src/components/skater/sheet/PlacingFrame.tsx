@@ -1,8 +1,11 @@
 import {
+  type BBox,
   describeWhere,
   isPassageMarker,
   type LatLng,
+  lakeAxis,
   type SheetReport,
+  sectorLabel,
   type Where,
 } from '@skating/core';
 import type { FeatureCollection } from 'geojson';
@@ -25,8 +28,9 @@ import { SheetChip } from './SheetChip';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
+import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
-import { partsToOffer, patchPart, patchWhere, SECTOR_LABELS } from './WherePicker';
+import { partsToOffer, patchPart, patchWhere } from './WherePicker';
 
 /** What the map is asked for, and how to answer it. */
 const ASKS = {
@@ -46,11 +50,33 @@ const pendingOf = (mode: ConsoleMode): Pending => ({
   where: mode.kind === 'where' ? mode.where : undefined,
 });
 
+/** Where the answer it opens with is: a spot, the lake at large, or nothing yet. */
+function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake' | null {
+  // A hazard they asked to be shown can be anywhere on the lake.
+  if (mode.kind === 'look') return 'lake';
+  const { placed, where } = pendingOf(mode);
+  if (where?.point !== undefined) return where.point.coord;
+  if (where?.sector !== undefined && where.subAreaId === undefined) return 'lake';
+  if (placed === null) return null;
+  if ('coord' in placed) return placed.coord;
+  const pin = [...(body?.putIns ?? []), ...(body?.parking ?? [])].find(
+    (p) => p.id === placed.pinId,
+  );
+  return pin?.coord ?? null;
+}
+
+const inBox = ({ lat, lng }: LatLng, b: BBox): boolean =>
+  lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng;
+
 /** Whether the map has been answered. How much of the lake, or which bay, is the chips' to say. */
 const picked = (mode: ConsoleMode, pending: Pending): boolean =>
   mode.kind === 'where'
     ? pending.where?.sector !== undefined || pending.where?.point !== undefined
     : pending.placed !== null;
+
+/** How the lake lies, for its parts' names; in a bay they're the bay's, and it says nothing of those. */
+const partAxis = (where: Where | undefined, body: SheetBody | null) =>
+  where?.subAreaId === undefined ? lakeAxis(body?.silhouette) : undefined;
 
 const NO_PICK = 'Nothing picked yet';
 const SPOT_PICKED = 'Spot picked';
@@ -59,10 +85,14 @@ const SPOT_PICKED = 'Spot picked';
 function pickedWords(mode: ConsoleMode, pending: Pending, body: SheetBody | null): string {
   if (!picked(mode, pending)) return NO_PICK;
   if (mode.kind === 'where') {
-    const words = describeWhere({
-      ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
-      ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
-    });
+    const words = describeWhere(
+      {
+        ...(pending.where?.sector !== undefined ? { sector: pending.where.sector } : {}),
+        ...(pending.where?.point !== undefined ? { point: pending.where.point } : {}),
+      },
+      undefined,
+      partAxis(pending.where, body),
+    );
     return words ? `${words[0]?.toUpperCase()}${words.slice(1)}` : SPOT_PICKED;
   }
   const placed = pending.placed;
@@ -173,9 +203,19 @@ export function PlacingFrameView({
   useSheetLayer(onClose);
 
   const drafted = draftOf !== undefined;
+  const behind = useBayBehind(body);
+  // On what was picked before, when that isn't in the bay; a new pick never moves the map.
+  const [openedOn] = useState(() => pickedPlace(mode, body));
+  const bay =
+    behind !== undefined && (openedOn === null || (openedOn !== 'lake' && inBox(openedOn, behind)))
+      ? behind
+      : undefined;
   const input = useMemo(
-    () => marksFor(mode, pending, body, report, drafted),
-    [mode, pending, body, report, drafted],
+    () => ({
+      ...marksFor(mode, pending, body, report, drafted),
+      ...(bay !== undefined ? { frame: bay } : {}),
+    }),
+    [mode, pending, body, report, drafted, bay],
   );
   // The same question as the sheet asked, answered here first: what a tap means stays one rule
   // (`pickOnInstrument`), and the report hears of it on Done.
@@ -293,6 +333,7 @@ export function PlacingFrameView({
                 map={glMap}
                 mode={local}
                 silhouette={body.silhouette}
+                {...(body.frame ? { nearShoreM: body.frame.nearShoreM } : {})}
                 marks={input}
                 draft={draftOf !== undefined && draftCoord !== null ? draftOf(draftCoord) : null}
               />
@@ -348,7 +389,7 @@ export function PlacingFrameView({
                   <SheetChip
                     key={sector}
                     compact
-                    label={SECTOR_LABELS[sector]}
+                    label={sectorLabel(sector, partAxis(pending.where, body))}
                     {...(pending.where?.sector === sector ? { tier: 'solid' as const } : {})}
                     onClick={() =>
                       setPending((p) => ({

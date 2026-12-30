@@ -35,7 +35,11 @@ type CommandContext = {
     }>;
   }>;
   page: {
-    mouse: { move: (x: number, y: number) => Promise<void> };
+    mouse: {
+      move: (x: number, y: number) => Promise<void>;
+      down: (how: { clickCount: number }) => Promise<void>;
+      up: (how: { clickCount: number }) => Promise<void>;
+    };
     context: () => { newCDPSession: (page: never) => Promise<CdpSession> };
   };
 };
@@ -100,4 +104,32 @@ export const finger = async (
     await wait(over / rest.length);
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+};
+
+/**
+ * Two presses in one place, `apart` ms from the first lifting to the second landing, by the mouse or by a
+ * finger. Timed here: a story that waits between two calls waits for both of them to come back as well.
+ */
+export const pressTwice = async (
+  ctx: CommandContext,
+  at: { x: number; y: number },
+  { by, apart, hold = 40 }: { by: 'mouse' | 'finger'; apart: number; hold?: number },
+): Promise<void> => {
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  if (by === 'finger') {
+    await finger(ctx, [at], { hold });
+    await wait(apart);
+    await finger(ctx, [at], { hold });
+    return;
+  }
+  const box = await (await (await ctx.frame()).frameElement()).boundingBox();
+  await ctx.page.mouse.move(at.x + (box?.x ?? 0), at.y + (box?.y ?? 0));
+  for (const nth of [1, 2]) {
+    // The second of two this close is a double click to the browser, which counts them.
+    const clickCount = nth === 2 && apart + hold < 500 ? 2 : 1;
+    if (nth === 2) await wait(apart);
+    await ctx.page.mouse.down({ clickCount });
+    await wait(hold);
+    await ctx.page.mouse.up({ clickCount });
+  }
 };

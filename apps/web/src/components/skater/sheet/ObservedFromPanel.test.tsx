@@ -3,6 +3,7 @@ import {
   type SheetAction,
   type SheetReport,
   SIGHTING_FROM_ICE_MESSAGE,
+  SIGHTING_NEEDS_VANTAGE_WORDS,
   SIGHTING_PIN_HINT,
   selectedValues,
   sheetReducer,
@@ -80,9 +81,57 @@ const post = (report: SheetReport) =>
     { now: NOW },
   );
 
+const onTheIce: SheetAction = {
+  type: 'select',
+  field: 'observedFrom',
+  key: 'on_ice',
+  value: 'on_ice',
+};
+
+describe('How did you see it?', () => {
+  it('is unanswered until someone answers it, posts that way, and can be unanswered again', () => {
+    const get = renderPanel();
+    const onIce = screen.getByRole('button', { name: 'On the ice' });
+    expect(onIce).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('What did you see but not skate?')).not.toBeInTheDocument();
+    const unanswered = post(get());
+    expect(unanswered.ok && unanswered.normalized).not.toHaveProperty('observedFrom');
+
+    fireEvent.click(onIce);
+    expect(onIce).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('What did you see but not skate?')).toBeInTheDocument();
+    const answered = post(get());
+    expect(answered.ok && answered.normalized.observedFrom).toBe('on_ice');
+
+    fireEvent.click(onIce);
+    const again = post(get());
+    expect(again.ok && again.normalized).not.toHaveProperty('observedFrom');
+  });
+});
+
+it('how it was seen taken back leaves what was seen in view, and says what’s wanted', () => {
+  const get = renderPanel([
+    { type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' },
+    { type: 'select', field: 'sightings', key: 'open', value: { type: 'open' } },
+  ]);
+  expect(screen.queryByText(SIGHTING_NEEDS_VANTAGE_WORDS)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(screen.getByRole('button', { name: /Still open/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByText(SIGHTING_NEEDS_VANTAGE_WORDS)).toBeInTheDocument();
+  // *Post* leads to the answer that's missing.
+  expect(document.querySelector('[data-to-fix] button')).toHaveTextContent('On the ice');
+  expect(post(get()).ok).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'From shore' }));
+  expect(document.querySelector('[data-to-fix]')).toBeNull();
+  expect(post(get()).ok).toBe(true);
+});
+
 describe('What did you see? — located sightings (D210)', () => {
   it('from the ice: asks for the part not skated, opens the where at once, and posts once it has one', () => {
-    const get = renderPanel();
+    const get = renderPanel([onTheIce]);
     expect(screen.getByText('What did you see but not skate?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     // The one chip tap that opens the where question: from the ice a sighting needs a place.
@@ -102,7 +151,7 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 
   it('the last sighting gone closes the where, so a later one from shore is not asked', () => {
-    renderPanel();
+    renderPanel([onTheIce]);
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
@@ -112,7 +161,7 @@ describe('What did you see? — located sightings (D210)', () => {
   });
 
   it('a second place for the same sighting, and the pin it makes said aloud (Greptile P1/P2 on #82)', () => {
-    const get = renderPanel();
+    const get = renderPanel([onTheIce]);
     fireEvent.click(screen.getByRole('button', { name: /Still open/ }));
     fireEvent.click(screen.getByRole('button', { name: 'South end' }));
     // Under the question, so its coming up doesn't move the *Done* they're about to press.
@@ -185,7 +234,7 @@ describe('is that the one you mean?', () => {
 
   it('takes either answer, says what it does, and never holds the post', () => {
     asks({ sighting: KEY, hazardId: 'h1' });
-    const get = renderPanel([seen()], { body });
+    const get = renderPanel([onTheIce, seen()], { body });
     fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
     expect(chip(SAME_HAZARD_WORDS.yes)).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(SAME_HAZARD_WORDS.same)).toBeInTheDocument();
@@ -264,6 +313,22 @@ describe('is that the one you mean?', () => {
     const groups = screen.getAllByRole('group', { name: /Is that the one you mean/ });
     expect(groups).toHaveLength(2);
     expect(groups[0]?.querySelector('strong')).toBeInTheDocument();
+  });
+
+  it('calls a part of the lake what the sheet does: the long north shore is a side', () => {
+    const north = { type: 'open' as const, where: { sector: 'N' as const } };
+    const ring = [
+      [-72.3, 43.9],
+      [-72.1, 43.9],
+      [-72.1, 43.93],
+      [-72.3, 43.93],
+      [-72.3, 43.9],
+    ];
+    asks({ sighting: sheetSightingKey(north) as string, hazardId: 'h1' });
+    renderPanel([seen(north)], {
+      body: { ...body, silhouette: { rings: [ring] } } as unknown as SheetBody,
+    });
+    expect(screen.getByRole('group', { name: /north side/ })).toBeInTheDocument();
   });
 
   it('asks only of one with a spot on this lake, naming the spot or not, and which report it’s in', () => {

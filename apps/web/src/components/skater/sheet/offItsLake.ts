@@ -1,15 +1,19 @@
 import {
+  bundledIds,
   type ChipField,
   type DraftPhoto,
   hazardAnswers,
+  type PostSheet,
   type ReportSheetState,
   type SheetFieldKey,
   type SheetReport,
+  selectedChips,
   selectedValues,
   unplacedByTheApp,
   type Where,
 } from '@skating/core';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
+import { authoredEndMs } from './endGuess';
 
 /**
  * **A Report off its lake** (D540): what stays with the author when the lake was the wrong one, what
@@ -126,34 +130,89 @@ function placedReadings(sheet: ReportSheetState): number {
 }
 
 const list = new Intl.ListFormat('en-US');
+/** The words whose thing is there. */
+const only = (each: readonly (readonly [words: string, there: boolean])[]): string[] =>
+  each.filter(([, there]) => there).map(([words]) => words);
 
 /**
- * Exactly what is about places on this Report's lake, and so goes with it, readings that keep their
- * number included; `null` when nothing is. Only what's there is named.
+ * Each thing they've said that isn't about a place, in the sheet's order, as it's said back. Only what
+ * they gave: a question nobody answered isn't named, nor one still standing on its default.
  */
-export function placesThatGo(report: SheetReport): string | null {
+export function answersGiven(report: SheetReport): string[] {
+  const { sheet } = report;
+  const { scalars } = sheet;
+  const has = (...keys: SheetFieldKey[]) => keys.some((k) => selectedValues(sheet, k).length > 0);
+  return only([
+    ['how it was', has('quality', 'suitability')],
+    ['how you saw it', selectedChips(sheet, 'observedFrom').length > 0],
+    [
+      selectedValues(sheet, 'observedFrom')[0] === 'on_ice'
+        ? 'what you saw but didn’t skate'
+        : 'what you saw',
+      has('sightings'),
+    ],
+    [
+      'when you were out',
+      authoredEndMs(report) !== undefined ||
+        scalars.skateStartTime !== undefined ||
+        sheet.endDayMs !== undefined,
+    ],
+    ['the ice', has('iceTypes', 'surfaceTags')],
+    [
+      'the snow',
+      has('snowCoverage', 'snowImpediment', 'snowDrifts') ||
+        scalars.snowDepthCm !== undefined ||
+        scalars.plowedPath !== undefined,
+    ],
+    ['how thick it was', has('thickness') || Object.keys(sheet.typedThickness ?? {}).length > 0],
+    ['the weather you put right', scalars.conditions?.source === 'user'],
+    ['what you said about someone going through', scalars.accident !== undefined],
+    ['what you wrote about it', scalars.notes.trim() !== ''],
+  ]);
+}
+
+/** What they said of places on its lake, each named as it's said back. */
+function placeAnswers(report: SheetReport): string[] {
   const { sheet } = report;
   const { scalars } = sheet;
   const conditions = selectedValues(sheet, 'accessConditions').length > 0;
   const parts = [...LOCATED].some((key) =>
     selectedValues(sheet, key as 'sightings').some((v) => v.where !== undefined),
   );
-  const goes = [
-    ...(scalars.putInId !== undefined || scalars.point !== undefined ? ['where you got on'] : []),
-    ...(scalars.parkingAreaId !== undefined ? ['where you parked'] : []),
-    ...(conditions || scalars.accessNote ? ['what you said about getting on'] : []),
-    ...(parts ? ['which part of the lake you saw things on'] : []),
-    ...(spotOf(report) !== undefined ? ['the spot where someone went through'] : []),
-    ...(scalars.hazardIds.length > 0 || Object.keys(hazardAnswers(sheet)).length > 0
-      ? ['your answers about its hazards']
-      : []),
-    ...(report.photos.some((p) => p.placeOnMap) ? ['where your photos are on its map'] : []),
+  return only([
+    ['where you got on', scalars.putInId !== undefined || scalars.point !== undefined],
+    ['where you parked', scalars.parkingAreaId !== undefined],
+    ['what you said about getting on', conditions || Boolean(scalars.accessNote)],
+    ['which part of the lake you saw things on', parts],
+    ['the spot where someone went through', spotOf(report) !== undefined],
+    ['your answers about its hazards', Object.keys(hazardAnswers(sheet)).length > 0],
+    ['where your photos are on its map', report.photos.some((p) => p.placeOnMap)],
+  ]);
+}
+
+/** Hazards leave the Report and stay on their lake's map: said as leaving, never as gone. */
+function hazardsLeave(report: SheetReport): string[] {
+  const hazards = new Set([...report.sheet.scalars.hazardIds, ...bundledIds(report)]).size;
+  if (hazards === 0) return [];
+  return [
+    hazards === 1
+      ? 'The hazard you added there comes off this report, and stays on the map.'
+      : `The ${hazards} hazards you added there come off this report, and stay on the map.`,
   ];
-  const readings = placedReadings(sheet);
+}
+
+/**
+ * Exactly what is about places on this Report's lake, and so goes with it, readings that keep their
+ * number included; `null` when nothing is. Only what's there is named.
+ */
+export function placesThatGo(report: SheetReport): string | null {
+  const goes = placeAnswers(report);
+  const readings = placedReadings(report.sheet);
   const words = [
     ...(goes.length > 0
       ? [`What was about ${report.bodyName ?? 'that lake'} goes: ${list.format(goes)}.`]
       : []),
+    ...hazardsLeave(report),
     ...(readings === 1
       ? ['The thickness you measured at a spot there keeps its number and loses the spot.']
       : readings > 1
@@ -165,8 +224,45 @@ export function placesThatGo(report: SheetReport): string | null {
   return words.length > 0 ? words.join(' ') : null;
 }
 
+const wrote = (post: PostSheet) => post.title.trim() !== '' || post.body.trim() !== '';
+
 /** What *Change lake* does to this Report, before it's done: what comes along, then what doesn't. */
-export function lakeChangeWords(report: SheetReport): string {
-  const nothing = `Nothing you’ve said is about a place on ${report.bodyName ?? 'that lake'}, so nothing goes.`;
-  return `Your answers come with you: when you were out, how it was, the ice, your words, and your photos. ${placesThatGo(report) ?? nothing}`;
+export function lakeChangeWords(post: PostSheet, report: SheetReport): string {
+  const comes = [
+    ...answersGiven(report),
+    ...only([
+      ['your GPS track', report.activityId !== undefined],
+      ['your words', wrote(post)],
+      ['your photos', [report.photos, report.keptPhotoIds, post.photos ?? []].flat().length > 0],
+    ]),
+  ];
+  const goes = placesThatGo(report);
+  const lake = report.bodyName ?? 'that lake';
+  if (comes.length === 0) return goes ?? 'There’s nothing on this report yet, so nothing goes.';
+  return `This comes with you: ${list.format(comes)}. ${goes ?? `Nothing you’ve said is about a place on ${lake}, so nothing goes.`}`;
+}
+
+/** What goes with a lake taken off a Post that has others, and what stays: only what there is of each. */
+export function reportRemovalWords(post: PostSheet, report: SheetReport): string {
+  const goes = [
+    ...answersGiven(report),
+    // Its photos go to the pool, off its map, which their own sentence says.
+    ...placeAnswers({ ...report, photos: [] }),
+  ];
+  const words = [
+    ...(goes.length > 0 ? [`Its answers go with it: ${list.format(goes)}.`] : []),
+    ...hazardsLeave(report),
+    ...(report.activityId !== undefined ? ['Its GPS track leaves this post too.'] : []),
+    ...(report.photos.length > 0
+      ? [
+          'Its photos stay in this post: one taken during another lake’s visit moves there, and the rest wait for you to put them on a lake or leave them out before you post.',
+        ]
+      : []),
+  ];
+  const stays = wrote(post)
+    ? 'Your words stay, and so does the rest of your post.'
+    : 'The rest of your post stays.';
+  return [...(words.length > 0 ? words : ['You haven’t said anything about it yet.']), stays].join(
+    ' ',
+  );
 }

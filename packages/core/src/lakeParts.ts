@@ -36,6 +36,35 @@ export const PARTITION_SECTORS = [
   'middle',
 ] as const satisfies readonly PartitionSector[];
 
+/**
+ * How a lake lies, as its parts' names need it: the bearing of its long way (`LakeParts.axisDeg`),
+ * `null` for one about as wide as it is long, `undefined` where nobody knows.
+ */
+export type LakeAxis = number | null | undefined;
+
+const isDiagonal = (bearing: number): boolean => bearing % 90 !== 0;
+/** How far a bearing turns from the lake's long way, 0 to 135. */
+const offAxisDeg = (bearing: number, axisDeg: number): number =>
+  (((bearing - axisDeg) % 180) + 180) % 180;
+
+/**
+ * What a compass word's water is on this lake, so the word can say so: the northwest of a lake that
+ * runs northeast is its long side, and the northwest of one that runs north is a corner.
+ *
+ * With no lake to go by, north and south are ends and east and west are sides, as most say them, and
+ * the four between are only a part, which is true whichever way the lake lies.
+ */
+export function partNoun(sector: CompassSector, axisDeg?: LakeAxis): string {
+  const bearing = COMPASS_SECTORS.indexOf(sector) * 45;
+  const spoken = bearing % 180 === 0 ? 'end' : 'side';
+  if (axisDeg === undefined) return isDiagonal(bearing) ? 'part' : spoken;
+  if (axisDeg === null) return spoken;
+  const off = offAxisDeg(bearing, axisDeg);
+  if (off === 0) return 'end';
+  if (off === 90) return 'side';
+  return isDiagonal(axisDeg) ? spoken : 'corner';
+}
+
 /** How much of the lake's reach an "end" takes. */
 export const END_FRACTION = 1 / 3;
 /** The middle's radius over the lake's length, so it is as long as an end is. */
@@ -252,18 +281,25 @@ export function lakePartsOfRings(rings: readonly Ring[]): LakeParts | null {
     const length = uMax - uMin;
     const from = only === 'high' ? uMax - length * END_FRACTION : uMin;
     const to = only === 'low' ? uMin + length * END_FRACTION : uMax;
-    const raw: XY[] = [];
+    // One run of stations for each stretch of water. A gap between two parts of one lake has no width
+    // to split, and neither pond's middle has a say in where the other's is.
+    const runs: XY[][] = [[]];
     for (let i = 0; i < STATIONS; i++) {
       const u = uMin + (length * (i + 0.5)) / STATIONS;
       const across = crossings(turned, u);
-      // A gap between two parts of one lake has no width to split.
-      if (across.length < 2) continue;
-      raw.push([u, ((across[0] as number) + (across[across.length - 1] as number)) / 2]);
+      if (across.length < 2) runs.push([]);
+      else
+        runs[runs.length - 1]?.push([
+          u,
+          ((across[0] as number) + (across[across.length - 1] as number)) / 2,
+        ]);
     }
-    const midline = raw.map(([u], i): XY => {
-      const near = raw.slice(Math.max(0, i - MIDLINE_SMOOTHING), i + MIDLINE_SMOOTHING + 1);
-      return [u, near.reduce((sum, [, w]) => sum + w, 0) / near.length];
-    });
+    const midline = runs.flatMap((run) =>
+      run.map(([u], i): XY => {
+        const near = run.slice(Math.max(0, i - MIDLINE_SMOOTHING), i + MIDLINE_SMOOTHING + 1);
+        return [u, near.reduce((sum, [, w]) => sum + w, 0) / near.length];
+      }),
+    );
     const [wMin, wMax] = reach(turned, [1, 0]);
     // Specks of water every station fell between: split at the middle of their reach.
     if (midline.length === 0) midline.push([(from + to) / 2, (wMin + wMax) / 2]);
@@ -289,14 +325,14 @@ export function lakePartsOfRings(rings: readonly Ring[]): LakeParts | null {
   const shapes = {} as Record<PartitionSector, Polygon>;
   COMPASS_SECTORS.forEach((sector, i) => {
     const bearing = i * 45;
-    const offAxis = axisDeg === null ? 0 : (((bearing - axisDeg) % 180) + 180) % 180;
+    const offAxis = axisDeg === null ? 0 : offAxisDeg(bearing, axisDeg);
     if (offAxis === 90) shapes[sector] = side(bearing);
     // A corner of a lake that runs along a compass line. On one that runs corner to corner, "north" is
     // simply how far north the lake goes.
-    else if (axisDeg !== null && axisDeg % 90 === 0 && offAxis !== 0) {
+    else if (axisDeg !== null && !isDiagonal(axisDeg) && offAxis !== 0) {
       // Its side is the cardinal bearing across the lake; its end, the one along it.
       const across = [bearing - 45, bearing + 45].find(
-        (b) => (((b - axisDeg) % 180) + 180) % 180 === 90,
+        (b) => offAxisDeg(b, axisDeg) === 90,
       ) as number;
       shapes[sector] = side(across, across < bearing ? 'high' : 'low');
     } else shapes[sector] = end(bearing);

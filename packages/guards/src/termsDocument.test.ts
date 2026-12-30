@@ -20,6 +20,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  LAKE_LOOKUP_ROUNDING_M,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   renderTermsMarkdown,
@@ -76,6 +77,12 @@ describe('PRIVACY.md', () => {
       actual,
       `PRIVACY.md changed. Set its Last updated line to today, then set PRIVACY_NOTICE_VERSION and PRIVACY_NOTICE_SHA256 in packages/core/src/legal/privacyNotice.ts to the received values here (the hash after the date is updated).`,
     ).toEqual({ version: PRIVACY_NOTICE_VERSION, sha256: PRIVACY_NOTICE_SHA256 });
+  });
+});
+
+describe('the figure in PRIVACY.md', () => {
+  it('is the rounding a position is sent with to look up its lake', () => {
+    expect(read('PRIVACY.md')).toContain(`rounded to roughly ${LAKE_LOOKUP_ROUNDING_M} m`);
   });
 });
 

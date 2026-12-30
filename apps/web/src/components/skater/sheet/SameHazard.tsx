@@ -5,6 +5,7 @@ import {
   duplicateNudge,
   hazardTypeLabel,
   type LocatedSighting,
+  lakeAxis,
   landmarkPointsOf,
   type ReportSheetState,
   type SheetAction,
@@ -118,6 +119,7 @@ function useSameHazardQuestions(
   const answer: Asked | Error | undefined = useQueries(useSignedInQueries(queries)).asked;
   const read = answer instanceof Error ? [] : answer;
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
+  const axis = lakeAxis(body?.silhouette);
   const up = (id: string | null | undefined) => body?.hazards.find((h) => h.id === id);
   // Held while a new sighting is asked about, or each one added would take the questions away and back.
   const asked = new Map<string, string>(
@@ -129,7 +131,9 @@ function useSameHazardQuestions(
     // The one they said it was, while it's up, though a closer one has gone up since: their word on it is
     // what the report sends.
     const hazard = up(report.sheet.scalars.sameAs?.[sighting]) ?? up(asked.get(sighting));
-    return hazard === undefined ? [] : [{ sighting, said: describeSighting(s, bayNames), hazard }];
+    return hazard === undefined
+      ? []
+      : [{ sighting, said: describeSighting(s, bayNames, axis), hazard }];
   });
 }
 

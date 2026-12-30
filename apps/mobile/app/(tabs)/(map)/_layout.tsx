@@ -1,4 +1,5 @@
 import { api } from '@skating/convex/api';
+import { haversineMeters, type LatLng, lakeLookupCoord } from '@skating/core';
 import { useQuery } from 'convex/react';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
@@ -30,11 +31,11 @@ import { adoptUnfinishedRecording } from '../../../src/lib/recorder';
  * sheet, so it's tappable while a drawer is open — the put-in-pin flow (§5) depends on it.
  */
 /**
- * Grid cell (degrees) the on-ice coord is snapped to before it keys the lake-resolve query. ~0.003° ≈
- * 330 m — coarser than the 300 m auto-select buffer, so snapping never changes which lake resolves but
- * collapses the every-20 m fixes into one stable query key while the skater stays on the same water.
+ * How far from where the server last answered its lake still stands while it's asked again. The
+ * position goes up rounded to about 100 m, so somebody skating asks every few seconds, and without
+ * this each ask would take the lake (and the hazards that warn them) away until the answer came.
  */
-const RESOLVE_GRID_DEG = 0.003;
+const ANSWER_HOLDS_M = 300;
 
 export default function MapLayout() {
   return (
@@ -173,17 +174,13 @@ function MapLayoutInner() {
   // drawer-viewed bodies). It's read-cap-safe (a small rectangle around one point). Offline (or before
   // it answers) we fall back to the on-device cache so no-signal capture still resolves.
   //
-  // The query key is the fix **snapped to a ~330 m grid**, not the raw coord: the watcher republishes
-  // every 20 m of travel, but which lake you're on doesn't change fix-to-fix, so re-running the server
-  // query every 20 m (a skater doing laps → forever) is waste. Snapping to a cell coarser than the
-  // 300 m auto-select buffer means it only re-resolves when you actually cross into a new area.
-  const resolveCoord = useMemo(() => {
-    if (!onIceCoord) return null;
-    return {
-      lat: Math.round(onIceCoord.lat / RESOLVE_GRID_DEG) * RESOLVE_GRID_DEG,
-      lng: Math.round(onIceCoord.lng / RESOLVE_GRID_DEG) * RESOLVE_GRID_DEG,
-    };
-  }, [onIceCoord]);
+  // The position is sent **rounded to about 100 m** (`lakeLookupCoord`, the figure `PRIVACY.md`
+  // states), never as it was read. The watcher republishes every 20 m of travel, so rounding is also
+  // what keeps the query from re-running on every fix.
+  const resolveCoord = useMemo(
+    () => (onIceCoord ? lakeLookupCoord(onIceCoord) : null),
+    [onIceCoord],
+  );
   const onlineBody = useQuery(
     api.waterBodies.resolveBodyForCoord,
     resolveCoord ? { coord: resolveCoord } : 'skip',
@@ -195,15 +192,22 @@ function MapLayoutInner() {
   // closing the sheet to pan away lets the hazards fall off naturally. Guarded so it only fires while
   // the skater is still on the bare map, never yanking them out of somewhere they navigated to.
   const autoSelectedRef = useRef(false);
+  const lastAnswer = useRef<{ bodyId: string | null; at: LatLng } | null>(null);
   useEffect(() => {
     if (!onIceCoord) {
+      lastAnswer.current = null;
       setOnIceWaterBodyId(null);
       return;
     }
-    const resolved = resolveOnIceBody(
-      onlineBody !== undefined ? (onlineBody?.waterBodyId ?? null) : undefined,
-      resolveCachedBody(onIceCoord)?.waterBodyId ?? null,
-    );
+    const online = onlineBody !== undefined ? (onlineBody?.waterBodyId ?? null) : undefined;
+    if (online !== undefined) lastAnswer.current = { bodyId: online, at: onIceCoord };
+    const last = lastAnswer.current;
+    const resolved = resolveOnIceBody(online, {
+      cachedHere: resolveCachedBody(onIceCoord, 0)?.waterBodyId ?? null,
+      lastNearby:
+        last && haversineMeters(last.at, onIceCoord) < ANSWER_HOLDS_M ? last.bodyId : null,
+      cachedNearest: resolveCachedBody(onIceCoord)?.waterBodyId ?? null,
+    });
     setOnIceWaterBodyId(resolved);
     // Record the dwell (Phase 09b) so the report form can later prefill the skate window from when the
     // device was actually on this lake. On-device only (D12); best-effort while unarmed (foreground-only).

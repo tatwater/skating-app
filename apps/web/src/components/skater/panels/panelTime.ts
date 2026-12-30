@@ -10,6 +10,7 @@ import {
   runtimeTimeZone,
   skateTimeRange,
   yearIfOld,
+  zonedParts,
 } from '@skating/core';
 
 const MINUTE = 60_000;
@@ -22,8 +23,15 @@ function startOfDay(ms: number): number {
   return d.getTime();
 }
 
-/** Calendar days between two instants, in the viewer's zone (0 = the same day). */
-export function daysBetween(earlier: number, later: number): number {
+/** Calendar days between two instants (0 = the same day), in the viewer's zone or the one given. */
+export function daysBetween(earlier: number, later: number, timeZone?: string): number {
+  if (timeZone !== undefined) {
+    const [from, to] = [earlier, later].map((ms) => {
+      const { year, month, day } = zonedParts(ms, timeZone);
+      return Date.UTC(year, month - 1, day);
+    }) as [number, number];
+    return Math.round((to - from) / DAY);
+  }
   return Math.round((startOfDay(later) - startOfDay(earlier)) / DAY);
 }
 
@@ -33,18 +41,18 @@ export function clockLabel(ms: number): string {
 }
 
 /** "Jan 4", or "Jan 4, 2026" once it could be read as this winter's. */
-function dateLabel(ms: number, now: number): string {
-  const options = { month: 'short', day: 'numeric', ...yearIfOld(ms, now) } as const;
+function dateLabel(ms: number, now: number, timeZone?: string): string {
+  const options = { month: 'short', day: 'numeric', ...yearIfOld(ms, now), timeZone } as const;
   return new Intl.DateTimeFormat('en-US', options).format(ms);
 }
 
-/** "Today", "Yesterday", "Thursday" inside the week, then "Jan 4". */
-export function dayLabel(ms: number, now: number): string {
-  const days = daysBetween(ms, now);
+/** "Today", "Yesterday", "Thursday" inside the week, then "Jan 4". The viewer's day, unless a zone is given. */
+export function dayLabel(ms: number, now: number, timeZone?: string): string {
+  const days = daysBetween(ms, now, timeZone);
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(ms);
-  return dateLabel(ms, now);
+  if (days < 7) return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(ms);
+  return dateLabel(ms, now, timeZone);
 }
 
 /** The day inside a sentence: "today", "yesterday", "Thursday", "Jan 4". */

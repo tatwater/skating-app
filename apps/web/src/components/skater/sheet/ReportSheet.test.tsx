@@ -471,7 +471,7 @@ describe('on a phone (9.8, 9.9)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Change lake' }));
     // It says what goes before anything does.
     const asked = screen.getByRole('alertdialog', { name: 'Change the lake?' });
-    expect(asked).toHaveTextContent(/Your answers come with you/);
+    expect(asked).toHaveTextContent(/comes with you: /);
     expect(asked).toHaveTextContent(/Nothing you’ve said is about a place on Mascoma Lake/);
     expect(asked).not.toHaveTextContent(/on the map/);
     expect(within(asked).getByRole('button', { name: 'Change lake' })).toBeInTheDocument();

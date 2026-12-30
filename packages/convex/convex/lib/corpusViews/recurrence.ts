@@ -289,7 +289,8 @@ async function itemExtraOf(
             hazard: rep._id,
             rings: ringsOfShape(row),
             radiusMeters: row.radiusMeters ?? null,
-            bufferMeters: row.bufferMeters ?? null,
+            // None of its own on a stretch of shore (D554), which is an outline and nothing round it.
+            bufferMeters: row.bufferMeters || null,
             by: await personOf(r, rep.createdByUserId),
           },
     nearLandmark: await nearestLandmarkOf(r.ctx, row.waterBodyId, row),

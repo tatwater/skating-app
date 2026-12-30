@@ -3565,7 +3565,7 @@ export default defineSchema({
     /**
      * How the author saw the ice (A10 / D191): on it, from shore, or secondhand. **No backfill** —
      * absent means unstated, and stamping `on_ice` onto three seasons of rows would manufacture a
-     * claim nobody made. The sheet defaults to `on_ice` explicitly.
+     * claim nobody made. The sheet fills nothing in either: not answered is absent (D555).
      */
     observedFrom: v.optional(literals(OBSERVED_FROM)),
     /**

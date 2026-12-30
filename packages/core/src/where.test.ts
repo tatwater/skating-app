@@ -1,11 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { BAY_SECTORS, COMPASS_SECTORS, SECTORS, WHERE_EXTENTS } from './types';
+import { BAY_SECTORS, COMPASS_SECTORS, SECTORS, type Sector, WHERE_EXTENTS } from './types';
 import {
   describeLocatedChip,
   describeSighting,
   describeWhere,
   isCompassSector,
+  sectorLabel,
   validateWhere,
   WHERE_KINDS,
   WHERE_POINT_RADIUS_MAX_M,
@@ -215,7 +216,7 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
     );
     expect(describeWhere({ sector: 'near_shore' })).toBe('near shore');
     expect(describeWhere({ extent: 'large_areas', sector: 'NE' })).toBe(
-      'large areas northeast end',
+      'large areas northeast part',
     );
     expect(describeWhere({ subAreaId: 'bay1' }, bays)).toBe('Malletts Bay');
     expect(
@@ -223,6 +224,36 @@ describe('describeWhere / describeLocatedChip (A10 / D193, §12.1)', () => {
         point: { coord: { lat: 44, lng: -73 }, radiusMeters: 50, name: 'Shelburne Point' },
       }),
     ).toBe('near Shelburne Point');
+  });
+  it('calls a part what it is on the lake, once it knows how the lake lies', () => {
+    const said = (sector: Sector, axisDeg?: number | null) =>
+      describeWhere({ sector }, undefined, axisDeg);
+    expect(said('NW')).toBe('northwest part');
+    expect(said('NW', 0)).toBe('northwest corner');
+    expect(said('NW', 45)).toBe('northwest side');
+    expect(said('NW', 135)).toBe('northwest end');
+    expect(said('N', 90)).toBe('north side');
+    // A bay's north is the bay's own.
+    expect(describeWhere({ sector: 'NW', subAreaId: 'bay1' }, bays, 45)).toBe(
+      'northwest part of Malletts Bay',
+    );
+    expect(describeLocatedChip({ type: 'black', where: { sector: 'NW' } }, undefined, 45)).toBe(
+      'Black, northwest side',
+    );
+    expect(describeSighting({ type: 'open', where: { sector: 'SE' } }, undefined, 0)).toBe(
+      'Still open, southeast corner',
+    );
+  });
+  it('a part’s chip says what its line will', () => {
+    for (const axisDeg of [undefined, null, 0, 45, 90, 135])
+      for (const sector of [...COMPASS_SECTORS, 'middle', 'near_shore'] as const)
+        expect(sectorLabel(sector, axisDeg).toLowerCase()).toBe(
+          describeWhere({ sector }, undefined, axisDeg),
+        );
+    expect(sectorLabel('NW', 45)).toBe('Northwest side');
+    expect(sectorLabel('near_shore')).toBe('Near shore');
+    expect(sectorLabel('head')).toBe('Back of the bay');
+    expect(sectorLabel('mouth')).toBe('Mouth of the bay');
   });
   it('leaves a bay unsaid rather than showing an id, and says nothing for `whole`', () => {
     expect(describeWhere({ subAreaId: 'bay1' })).toBe('');

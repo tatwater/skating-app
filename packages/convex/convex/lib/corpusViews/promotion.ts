@@ -241,7 +241,8 @@ async function promotionFactsOf(
     shape: {
       kind: hazard.geometryKind,
       radiusMeters: hazard.radiusMeters ?? null,
-      bufferMeters: hazard.bufferMeters ?? null,
+      // None of its own on a stretch of shore (D554), which is an outline and nothing round it.
+      bufferMeters: hazard.bufferMeters || null,
     },
     thumb: thumbOf(hazard),
     reported: { at: hazard.firstReportedAt, by: await personOf(r, hazard.createdByUserId) },

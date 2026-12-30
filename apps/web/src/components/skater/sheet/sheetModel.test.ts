@@ -60,8 +60,12 @@ describe('what goes with a lake (`lakeRemovalWords`)', () => {
   const two = { ...post, reports: [only, { ...only, id: 'second' }] };
 
   it('lists the answers only where there are some', () => {
-    expect(lakeRemovalWords(two, only)).toBe('Your words stay.');
-    expect(lakeRemovalWords(two, told)).toMatch(/^Its answers go with it: how it was/);
+    expect(lakeRemovalWords(two, only)).toBe(
+      'You haven’t said anything about it yet. The rest of your post stays.',
+    );
+    expect(lakeRemovalWords(two, told)).toBe(
+      'Its answers go with it: how it was. The rest of your post stays.',
+    );
     const accident = {
       ...only,
       sheet: { ...only.sheet, scalars: { ...only.sheet.scalars, accident: {} } },
@@ -71,18 +75,18 @@ describe('what goes with a lake (`lakeRemovalWords`)', () => {
 
   it('says the GPS track goes', () => {
     const tracked = { ...only, activityId: 'a1' };
-    expect(lakeRemovalWords(two, tracked)).toBe(
-      'Its GPS track leaves this post too. Your words stay.',
+    expect(lakeRemovalWords({ ...two, body: 'Cold.' }, tracked)).toBe(
+      'Its GPS track leaves this post too. Your words stay, and so does the rest of your post.',
     );
   });
 
   it('is a change of lake for the only one, which keeps its answers', () => {
-    expect(lakeRemovalWords(post, told)).toBe(lakeChangeWords(told));
+    expect(lakeRemovalWords(post, told)).toBe(lakeChangeWords(post, told));
   });
 
   it('says the photos stay', () => {
     expect(lakeRemovalWords(two, { ...only, photos: [photo] })).toMatch(
-      / Its photos stay in this post: one taken/,
+      /^Its photos stay in this post: one taken/,
     );
   });
 });

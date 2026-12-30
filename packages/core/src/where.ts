@@ -19,11 +19,13 @@
  */
 
 import { isValidCoord, type LatLng } from './geometry';
+import { type LakeAxis, partNoun } from './lakeParts';
 import { humanizeEnum, SIGHTING_LABELS } from './reportView';
 import { MAX_LANDMARK_NAME_LENGTH } from './textCaps';
 import {
   BAY_SECTORS,
   COMPASS_SECTORS,
+  type CompassSector,
   SECTORS,
   type Sector,
   type Sighting,
@@ -169,13 +171,8 @@ export function isCompassSector(sector: Sector): sector is (typeof COMPASS_SECTO
   return (COMPASS_SECTORS as readonly string[]).includes(sector);
 }
 
-/**
- * A `where` in words — "patches, north end of Malletts Bay", "near shore", "off Shelburne Point" —
- * for a chip's or a reading's line on the sheet and on the detail. `bayNames` resolves a bay id
- * to its name; without it (or for a bay that is gone) the bay is left unsaid rather than shown as
- * an id. Empty string for a `where` that says nothing the reader can use.
- */
-const COMPASS_WORDS: Record<(typeof COMPASS_SECTORS)[number], string> = {
+/** The eight compass words, bare. */
+export const COMPASS_WORDS: Record<(typeof COMPASS_SECTORS)[number], string> = {
   N: 'north',
   NE: 'northeast',
   E: 'east',
@@ -186,7 +183,30 @@ const COMPASS_WORDS: Record<(typeof COMPASS_SECTORS)[number], string> = {
   NW: 'northwest',
 };
 
-export function describeWhere(where: Where, bayNames?: Readonly<Record<string, string>>): string {
+/** "north end", "northwest corner": a compass word and what its water is on this lake. */
+const compassPart = (sector: CompassSector, axisDeg: LakeAxis): string =>
+  `${COMPASS_WORDS[sector]} ${partNoun(sector, axisDeg)}`;
+
+/** A part of a lake as its chip says it, in the words its line will use. */
+export function sectorLabel(sector: Sector, axisDeg?: LakeAxis): string {
+  if (sector === 'head') return 'Back of the bay';
+  if (sector === 'mouth') return 'Mouth of the bay';
+  const words = isCompassSector(sector) ? compassPart(sector, axisDeg) : humanizeEnum(sector);
+  return `${words[0]?.toUpperCase()}${words.slice(1).toLowerCase()}`;
+}
+
+/**
+ * A `where` in words — "patches, north end of Malletts Bay", "near shore", "off Shelburne Point" —
+ * for a chip's or a reading's line on the sheet and on the detail. `bayNames` resolves a bay id
+ * to its name; without it (or for a bay that is gone) the bay is left unsaid rather than shown as
+ * an id. `axisDeg` is how the lake lies (`lakeAxis`), where it's known, so a part is called the end,
+ * side or corner it is there. Empty string for a `where` that says nothing the reader can use.
+ */
+export function describeWhere(
+  where: Where,
+  bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
+): string {
   const parts: string[] = [];
   if (where.extent && where.extent !== 'whole')
     parts.push(humanizeEnum(where.extent).toLowerCase());
@@ -197,8 +217,8 @@ export function describeWhere(where: Where, bayNames?: Readonly<Record<string, s
         ? humanizeEnum(where.sector).toLowerCase()
         : where.sector === 'head' || where.sector === 'mouth'
           ? `the ${where.sector}`
-          : // As the chip says it: a lake runs north to south in most mouths, so its east is a side.
-            `${COMPASS_WORDS[where.sector]} ${where.sector === 'E' || where.sector === 'W' ? 'side' : 'end'}`;
+          : // In a bay, the lake's own shape says nothing of the bay's.
+            compassPart(where.sector, where.subAreaId === undefined ? axisDeg : undefined);
     parts.push(bay ? `${sector} of ${bay}` : sector);
   } else if (bay) {
     parts.push(bay);
@@ -213,9 +233,10 @@ export function describeWhere(where: Where, bayNames?: Readonly<Record<string, s
 export function describeLocatedChip(
   chip: { type: string; where?: Where },
   bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
 ): string {
   const label = humanizeEnum(chip.type);
-  const where = chip.where ? describeWhere(chip.where, bayNames) : '';
+  const where = chip.where ? describeWhere(chip.where, bayNames, axisDeg) : '';
   return where ? `${label}, ${where}` : label;
 }
 
@@ -230,10 +251,11 @@ export function describeLocatedChip(
 export function describeSighting(
   sighting: { type: Sighting; where?: Where },
   bayNames?: Readonly<Record<string, string>>,
+  axisDeg?: LakeAxis,
 ): string {
   const label = SIGHTING_LABELS[sighting.type];
   if (sighting.where === undefined) return label;
-  const where = describeWhere(sighting.where, bayNames);
+  const where = describeWhere(sighting.where, bayNames, axisDeg);
   if (where) return `${label}, ${where}`;
   return whereCoversBody(sighting.where) ? label : `${label}, part of the lake`;
 }

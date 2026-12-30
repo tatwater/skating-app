@@ -208,7 +208,7 @@ describe('what Remove track says goes', () => {
 
   it('names the times and the photos only when the track gave them', () => {
     expect(said(withFile(act(onMascoma(), chosenEnd)))).toBe(
-      'Its line comes off the map. The lake and the rest of your answers stay.',
+      'Its line comes off the map. The lake stays, and so do your answers.',
     );
     const p = withFile(onMascoma());
     const placed = updateReport(p, first(p).id, (r) => ({
@@ -216,12 +216,22 @@ describe('what Remove track says goes', () => {
       photos: [photo('t', { placement: 'track' })],
     }));
     expect(said(placed)).toBe(
-      'Its line comes off the map, along with the times it filled in and the places it gave your photos. The lake and the rest of your answers stay.',
+      'Its line comes off the map, along with the times it filled in and the places it gave your photos. The lake stays.',
     );
   });
 
   it('says the lake goes when the track picked it', () => {
-    expect(said(withFile(blank()))).toMatch(/It also picked Mascoma Lake, so you’ll choose/);
+    const picked = 'It also picked Mascoma Lake, so you’ll choose the lake again.';
+    const times = 'Its line comes off the map, along with the times it filled in.';
+    const own = withFile(blank());
+    expect(said(own)).toBe(`${times} ${picked}`);
+    expect(said(act(own, good))).toBe(`${times} ${picked} Your answers stay.`);
+    const launch: SheetAction = { type: 'setScalar', key: 'putInId', value: 'launch' };
+    const goes = 'What was about Mascoma Lake goes: where you got on.';
+    expect(said(act(own, launch))).toBe(`${times} ${picked} ${goes}`);
+    expect(said(act(own, launch, good))).toBe(
+      `${times} ${picked} ${goes} The rest of your answers stay.`,
+    );
   });
 });
 

@@ -62,6 +62,17 @@ describe('whenLine', () => {
     expect(whenLine(report(at(11, 52)), NH, NOW)).toMatch(/^Today · 11:52\sAM$/);
   });
 
+  it('names the day of a start that wasn’t on the end’s', () => {
+    const lastNight = at(23, 0) - 24 * 3_600_000;
+    expect(whenLine(report(at(1, 0), lastNight), NH, NOW)).toMatch(
+      /^Today · [A-Z][a-z]{2} 11:00\sPM–1:00\sAM$/,
+    );
+    // Hours apart and the same side of noon, or it would read as one hour.
+    expect(whenLine(report(at(9, 0), at(9, 30) - 24 * 3_600_000), NH, NOW)).toMatch(
+      /^Today · [A-Z][a-z]{2} 9:30\sAM–9:00\sAM$/,
+    );
+  });
+
   it('says so when no time is set yet', () => {
     expect(whenLine(report(), NH, NOW)).toBe('When: not set yet');
   });

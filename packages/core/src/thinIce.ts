@@ -26,6 +26,7 @@
  * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
  */
 
+import type { LakeAxis } from './lakeParts';
 import {
   formatThicknessReading,
   THICKNESS_METHOD_LABELS,
@@ -367,10 +368,11 @@ export function thicknessReadingLine(
   reading: ThicknessReading & { where?: Where },
   bayNames?: Readonly<Record<string, string>>,
   units: Units = 'us',
+  axisDeg?: LakeAxis,
 ): string | null {
   const words = formatThicknessReading(reading, units);
   if (words === null || reading.where === undefined) return words;
-  const place = describeWhere(reading.where, bayNames);
+  const place = describeWhere(reading.where, bayNames, axisDeg);
   if (place) return `${words}, ${place}`;
   if (reading.where.point !== undefined) return `${words}, at one spot`;
   return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;

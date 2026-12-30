@@ -3,15 +3,19 @@ import {
   endNotYet,
   endRoundedUp,
   endTimeRow,
+  floorToMinute,
   formatSkateTime,
   freshnessRefusal,
   instantForClockAtOrBefore,
   precisionForChoice,
   resolveSkateWindow,
+  SKATE_WINDOW_WORDS,
+  type SkateWindowTrouble,
   STALE_REPORT_MESSAGE,
   sectionSummary,
   selectedChips,
   selectedValues,
+  skateWindowTrouble,
   startTimeChips,
   startWithEnd,
   zonedInstantOnDayOf,
@@ -19,10 +23,10 @@ import {
 import { type ReactNode, useCallback, useEffect, useId, useState } from 'react';
 import { InfoTip } from '@/components/kit/info-tip';
 import { Input } from '@/components/kit/input';
-import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
+import { ClockInput } from './ClockInput';
 import { DayCalendar } from './DayCalendar';
 import { withoutGuess } from './endGuess';
 import { earliestEndOn, endOnDay, ladderOnDay, offeredEndChips } from './reportCalendar';
@@ -30,6 +34,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import { useArrivedAt } from './useArrivedAt';
 
 /**
  * *When* (A10 / D192, re-composed A10-6, reworked 2026-11-07): three rows — **End** (required),
@@ -42,7 +47,8 @@ import { useSheetContainer } from './sheetSlots';
  * than the end's). A value set off the chips — a ruler drag, a typed time — collapses the row to
  * the value and *Reset*, which brings the chips back.
  *
- * The pinned "9:25 AM · now" chip, and its daylight preselect, exist only under a coarse pointer:
+ * The pinned "9:25 AM · now" chip (now being when they opened the sheet or came back to it,
+ * `useArrivedAt`), and the daylight preselect, exist only under a coarse pointer:
  * nobody brings their laptop to the lake, so on a desk "now" is not when anyone got off (founder,
  * 2026-11-07). After dark the ladder starts at sunset and nothing is preselected either way. A
  * track door has already stamped the GPS end exactly, and the row then shows it as the one chip.
@@ -91,25 +97,24 @@ export function EndTimePanel({
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
+  const [arrivedAt, reread] = useArrivedAt();
   // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open.
-  // The ladder itself is cut from when the sheet opened, and doesn't move under the cursor.
-  const now = useMinuteNow();
-  const row = endTimeRow({
-    openedAtMs: sheet.openedAtMs,
-    nowMs: now,
-    timeZone,
-    sun: body?.sunAt(sheet.openedAtMs) ?? null,
-  });
+  // The ladder itself is cut from when they came to it, and doesn't move under the cursor.
+  const now = Math.max(useMinuteNow(), arrivedAt);
+  const rowFrom = (ms: number) =>
+    endTimeRow({ openedAtMs: ms, nowMs: now, timeZone, sun: body?.sunAt(ms) ?? null });
+  const row = rowFrom(arrivedAt);
   const gps = chosen?.precision === 'gps';
   const [picking, setPicking] = useState(false);
 
   // The sheet's guess, for one that has nothing chosen yet, on a phone: when its last photo was taken,
-  // else the pinned minute in daylight, "now" there plausibly being when the author got off. It
+  // else the minute the sheet opened, in daylight, plausibly when the author got off. That minute, and
+  // never a later *now*: a report whose end moved up by itself would read fresher than what they saw. It
   // follows what it's guessed from (a photo added, a lake whose sun has set) until they answer. The
   // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and quiet
   // (so an untouched sheet is not dirty the moment it opens).
-  const preselect = row.preselected !== undefined ? row.chips[row.preselected] : undefined;
-  const preMs = preselect?.ms;
+  const opened = rowFrom(sheet.openedAtMs);
+  const preMs = opened.preselected !== undefined ? opened.chips[opened.preselected]?.ms : undefined;
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
   const known = sheet.waterBodyId !== undefined || report.coord !== undefined;
@@ -159,7 +164,20 @@ export function EndTimePanel({
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
-  const ladder = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
+  const offered = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
+  // The sheet's own guess has a chip while it stands, though *now* has moved on from it. It takes the
+  // earliest one's place, or in the evening the one between: the morning's is the only one that says it.
+  const makesRoom = offered.length - (row.overTheDay === undefined ? 1 : 2);
+  const ladder =
+    chosen !== undefined &&
+    chip?.defaulted === true &&
+    photoEnd === undefined &&
+    !offered.some((c) => c.ms === chosen.ms)
+      ? [
+          ...offered.filter((_, i) => i !== makesRoom),
+          { ms: chosen.ms, precision: 'minute' as const, pinned: false },
+        ].sort((a, b) => b.ms - a.ms)
+      : offered;
   const offLadder = chosen !== undefined && !ladder.some((c) => c.ms === chosen.ms);
   const pickDay = (dayStartMs: number) => {
     if (dayStartMs === day) return;
@@ -181,6 +199,8 @@ export function EndTimePanel({
   // Rounded up, 4:00 at 3:52: it posts as they gave it, and they're told.
   const ahead = endRoundedUp(chosen, clockNow);
   const refused = tooOld || notYet;
+  // The end was moved past the start, say, with the section folded since.
+  const trouble = skateWindowTrouble(startMs, chosenMs);
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   // Back to the default: the chips return, and on a phone the pinned minute is selected again. Not a
@@ -213,11 +233,19 @@ export function EndTimePanel({
       }
       gap={gaps.has('endTime')}
       unfinished={
-        sheet.collapsed.endTime && refused ? (tooOld ? 'Too long ago' : 'Not yet') : undefined
+        !sheet.collapsed.endTime
+          ? undefined
+          : refused
+            ? tooOld
+              ? 'Too long ago'
+              : 'Not yet'
+            : trouble !== null
+              ? 'Check the times'
+              : undefined
       }
     >
       <div className="grid grid-cols-[6rem_1fr] items-start gap-x-(--space-3) gap-y-(--space-2_5)">
-        {gps || row.reason === 'expired' ? null : (
+        {gps ? null : (
           <>
             <RowLabel>Day</RowLabel>
             <DayCalendar
@@ -236,11 +264,6 @@ export function EndTimePanel({
             {formatSkateTime(chosen.ms, timeZone)}
             <span className="text-assist text-fg2"> · from your track</span>
           </ValueLine>
-        ) : row.reason === 'expired' ? (
-          <SheetHint>
-            This sheet was opened more than a week ago. Reports post up to a week after you got off
-            the ice — start a new one.
-          </SheetHint>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
             {row.reason === 'after_dark' && chosen === undefined ? (
@@ -264,7 +287,10 @@ export function EndTimePanel({
                       chip.pinned ? `${clock(chip.ms, timeZone)} · now` : clock(chip.ms, timeZone)
                     }
                     {...(chosen?.ms === chip.ms ? { tier: 'solid' as const } : {})}
-                    onClick={() => choose(chip.ms)}
+                    // The minute it's pressed, which may be later than the one on it.
+                    onClick={() =>
+                      choose(chip.pinned ? floorToMinute(reread()) : chip.ms, chip.precision)
+                    }
                   />
                 ))}
                 <SheetChip
@@ -276,19 +302,14 @@ export function EndTimePanel({
               </div>
             ) : null}
             {picking ? (
-              <Input
-                type="time"
-                className="max-w-36"
+              <ClockInput
                 aria-label="The minute you got off the ice"
-                value={chosen !== undefined ? toTimeInput(chosen.ms, timeZone) : ''}
+                ms={chosen?.ms}
+                timeZone={timeZone}
                 {...(refused ? { 'aria-invalid': true, 'aria-describedby': limitId } : {})}
-                onChange={(e) => {
-                  const minute = timeInputToMinuteOfDay(e.target.value);
-                  if (!Number.isFinite(minute)) return;
-                  // One the week has passed, or that hasn't come yet, is kept as typed and said to be
-                  // so below: moved to a time that posts, it would be a time nobody gave.
-                  choose(zonedInstantOnDayOf(day, minute, timeZone));
-                }}
+                // One the week has passed, or that hasn't come yet, is kept as typed and said to be so
+                // below: moved to a time that posts, it would be a time nobody gave.
+                onMinute={(minute) => choose(zonedInstantOnDayOf(day, minute, timeZone))}
               />
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
@@ -354,7 +375,8 @@ function StartWindow({
   const start = sheet.scalars.skateStartTime;
   const [picking, setPicking] = useState<'none' | 'start' | 'duration'>('none');
   const [durationStr, setDurationStr] = useState('');
-  const [error, setError] = useState<{ of: 'start' | 'duration'; words: string } | null>(null);
+  /** Said of a length nobody could take, which comes to no start. */
+  const [unread, setUnread] = useState<string | null>(null);
   const errorId = useId();
   const gpsStart = end?.precision === 'gps' && start !== undefined;
   // The end row's ladder, mirrored: the half hours just before the end.
@@ -365,22 +387,18 @@ function StartWindow({
   const resolve = (input: { start?: number; durationMinutes?: number }) => {
     if (end === undefined) return;
     const result = resolveSkateWindow({ end: end.ms, ...input });
-    if (result.ok) {
-      setError(null);
-      dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
-      return;
-    }
-    const of = input.start === undefined ? 'duration' : 'start';
-    setError({ of, words: result.error });
-    // `9` on the way to `9x` set a start: a length nobody could take leaves none.
-    if (of === 'duration') dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
+    // A start that can't stand beside the end is kept as they gave it, and said to be so for as long as
+    // the two are what they are (`trouble`). `9` on the way to `9x` set one: no length leaves none.
+    setUnread(result.ok || result.skateStartTime !== undefined ? null : result.error);
+    dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
   };
   const clear = () => {
     setPicking('none');
     setDurationStr('');
-    setError(null);
+    setUnread(null);
     dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
   };
+  const trouble = skateWindowTrouble(start, end?.ms);
   const minutes = start !== undefined && end ? Math.round((end.ms - start) / 60_000) : undefined;
   const duration =
     minutes !== undefined && minutes > 0
@@ -392,13 +410,11 @@ function StartWindow({
       ? dayName(start, timeZone)
       : null;
   // A start set since, by a chip or the ruler, is the answer: there's no length left to put right.
-  const shownError = error?.of === 'duration' && start !== undefined ? null : error;
+  const noLength = start === undefined ? unread : null;
   // What they typed, while it's the length there is: one that has changed since (the end moved) is said
   // as it stands, so the box and the chip beside it never differ.
   const durationText =
-    shownError?.of === 'duration' ||
-    start === undefined ||
-    Math.round(Number(durationStr)) === minutes
+    start === undefined || Math.round(Number(durationStr)) === minutes
       ? durationStr
       : duration === undefined
         ? ''
@@ -413,7 +429,18 @@ function StartWindow({
           <span className="text-assist text-fg2"> · from your track</span>
         </ValueLine>
         <RowLabel>How long</RowLabel>
-        <ValueLine>{duration ?? '—'}</ValueLine>
+        <div className="flex flex-col gap-(--space-2)">
+          <ValueLine>{duration ?? '—'}</ValueLine>
+          {trouble !== null ? (
+            // The track's times aren't theirs to change here, so the way out is not to say this one.
+            <>
+              <WindowTrouble id={errorId} trouble={trouble} />
+              <span className="flex">
+                <SheetChip compact label="Leave out the start" onClick={clear} />
+              </span>
+            </>
+          ) : null}
+        </div>
       </>
     );
   }
@@ -447,21 +474,24 @@ function StartWindow({
           </div>
         )}
         {picking === 'start' && end ? (
-          <Input
-            type="time"
-            className="max-w-36"
+          <ClockInput
             aria-label="The minute you got on the ice"
-            value={start !== undefined ? toTimeInput(start, timeZone) : ''}
-            onChange={(e) => {
-              const minute = timeInputToMinuteOfDay(e.target.value);
-              if (!Number.isFinite(minute)) return;
-              // The date is the clock's own doing: the latest reading at or before the end —
-              // "11:00 PM" against a morning end is last night.
-              resolve({ start: instantForClockAtOrBefore(end.ms, minute, timeZone) });
-            }}
+            ms={start}
+            timeZone={timeZone}
+            {...(trouble === 'backward'
+              ? { 'aria-invalid': true, 'aria-describedby': errorId }
+              : {})}
+            // The date is the clock's own doing: the latest reading at or before the end —
+            // "11:00 PM" against a morning end is last night.
+            onMinute={(minute) =>
+              resolve({ start: instantForClockAtOrBefore(end.ms, minute, timeZone) })
+            }
           />
         ) : null}
         {startDay !== null ? <SheetHint>That’s on {startDay}.</SheetHint> : null}
+        <div role="status" className="empty:hidden">
+          {trouble === 'backward' ? <WindowTrouble id={errorId} trouble={trouble} /> : null}
+        </div>
       </div>
       <RowLabel>How long</RowLabel>
       <div className="flex flex-col gap-(--space-2)">
@@ -470,9 +500,14 @@ function StartWindow({
             compact
             label={duration ?? 'How long'}
             {...(duration !== undefined ? { tier: 'solid' as const } : {})}
-            onClick={() =>
-              picking === 'duration' || duration !== undefined ? clear() : setPicking('duration')
-            }
+            // Only the box opens and closes: the length is the start read another way, and pressing here
+            // took off one they had typed. *Reset*, or an emptied box, takes it off.
+            onClick={() => {
+              setUnread(null);
+              // One nobody could read isn't the length, and mustn't come back looking like it is.
+              if (start === undefined) setDurationStr('');
+              setPicking((p) => (p === 'duration' ? 'none' : 'duration'));
+            }}
           />
           {/* Both controls wait on the end time: a duration resolves *back* from it. */}
           {picking === 'duration' && end ? (
@@ -482,14 +517,14 @@ function StartWindow({
               placeholder="minutes, e.g. 90"
               aria-label="How long you were on the ice, in minutes"
               value={durationText}
-              {...(shownError?.of === 'duration'
+              {...(noLength !== null || trouble === 'too_long'
                 ? { 'aria-invalid': true, 'aria-describedby': errorId }
                 : {})}
               onChange={(e) => {
                 const text = e.target.value;
                 setDurationStr(text);
                 if (text.trim() === '') {
-                  setError(null);
+                  setUnread(null);
                   dispatch({ type: 'setScalar', key: 'skateStartTime', value: undefined });
                   return;
                 }
@@ -498,14 +533,27 @@ function StartWindow({
             />
           ) : null}
         </div>
-        {shownError !== null ? (
+        {trouble === 'too_long' ? (
+          <div role="status">
+            <WindowTrouble id={errorId} trouble={trouble} />
+          </div>
+        ) : noLength !== null ? (
           <p id={errorId} className="m-0 text-assist text-warn">
-            {shownError.words}
+            {noLength}
           </p>
         ) : picking !== 'none' && !end ? (
           <SheetHint>Say when you got off first — a start time is read back from it.</SheetHint>
         ) : null}
       </div>
     </>
+  );
+}
+
+/** What's wrong between the two times, in the words *Post* says it in. */
+function WindowTrouble({ id, trouble }: { id: string; trouble: SkateWindowTrouble }) {
+  return (
+    <p id={id} data-slot="window-trouble" className="m-0 text-assist leading-body text-warn">
+      {SKATE_WINDOW_WORDS[trouble]}
+    </p>
   );
 }
