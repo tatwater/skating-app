@@ -28,6 +28,14 @@ describe('what happened, as it is read', () => {
     ]);
   });
 
+  it('says what they had with them, when they said', () => {
+    const story = accidentStory(
+      { skateEndTime: NOON, accident: { who: ['me'] }, thinIceContext: { gear: ['ice_claws'] } },
+      args,
+    );
+    expect(story?.rows).toEqual([{ label: 'What they had with them', value: 'Ice claws' }]);
+  });
+
   it('is nothing at all on a report without one', () => {
     expect(accidentStory({ skateEndTime: NOON }, args)).toBeNull();
   });

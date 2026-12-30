@@ -233,14 +233,42 @@ export const THIN_ICE_QUESTIONS = {
   audienceMoved: 'This changed who it’s for to Experienced only.',
 } as const;
 
+/** What they had with them, as readers see it. Nothing picked is no answer, and never "no gear" (D3). */
+export const THIN_ICE_GEAR_ROW = 'What they had with them';
+
+/** The gear picked, in the list's own words: `Ice claws, throw rope`. `null` when none was. */
+export function gearWords(gear: readonly ThinIceGear[] | undefined): string | null {
+  if (gear === undefined || gear.length === 0) return null;
+  const words = gear.map((g) => THIN_ICE_GEAR_LABELS[g].toLowerCase()).join(', ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Which of these answers go with a report. All of them with a thin reading. With none, what they had with
+ * them still goes when someone went through (D542): it's asked there too, and it's the one of the three
+ * that is about more than a thin place. The rest stay in the sheet, as a reading corrected upward leaves them.
+ */
+export function thinIceContextFor(
+  context: ThinIceContext | undefined,
+  report: { thin: boolean; accident: boolean },
+): ThinIceContext | undefined {
+  if (context === undefined || report.thin) return context;
+  const { gear } = context;
+  return report.accident && gear !== undefined && gear.length > 0 ? { gear } : undefined;
+}
+
 /**
  * The author's answers as readers see them: `Stayed near shore · with others · had ice claws, throw
  * rope`. What they said and nothing more: gear left blank is not "no gear". `null` when they said
  * nothing.
  */
-export function thinIceContextLine(context: ThinIceContext | undefined): string | null {
+export function thinIceContextLine(
+  context: ThinIceContext | undefined,
+  /** *What happened* says what they had with them, when someone went through: it isn't said twice. */
+  { gearSaid = false } = {},
+): string | null {
   if (context === undefined) return null;
-  const gear = context.gear ?? [];
+  const gear = gearSaid ? [] : (context.gear ?? []);
   const parts = [
     context.reach && THIN_ICE_REACH_LABELS[context.reach],
     context.company && (context.company === 'alone' ? 'on their own' : 'with others'),

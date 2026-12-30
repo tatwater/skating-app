@@ -14,6 +14,7 @@ import {
   NOW,
   OFF_ICE,
   type Person,
+  pinArgs,
   post,
   reportOf,
   rowsOf,
@@ -554,6 +555,44 @@ describe('when it is decided', () => {
     expect(await decisions()).toBe(1);
     expect(await settled(t, reportId)).toBe('sent');
     expect(await heard(t, near)).toEqual([ALERT]);
+  });
+
+  test('an edit to only what they had with them, or to the spot, tells nobody anything', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'Pat');
+    const near = await seedPerson(t, 'near');
+    const fan = await seedPerson(t, 'fan');
+    await favorite(fan, lake);
+    const reportId = await post(author, lake);
+    expect(await settled(t, reportId)).toBe('sent');
+    const jobs = async () =>
+      (await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())).map(
+        (s) => s.name,
+      );
+    const [before, told, faned] = [await jobs(), await heard(t, near), await heard(t, fan)];
+    await edit(author, reportId, {
+      accident: WENT_IN,
+      thinIceContext: { gear: ['ice_claws', 'throw_rope'] },
+    });
+    expect((await reportOf(t, reportId)).thinIceContext).toEqual({
+      gear: ['ice_claws', 'throw_rope'],
+    });
+    // No decision, no walk, no mail to staff: nothing was even lined up.
+    expect(await jobs()).toEqual(before);
+    expect(await rowsOf(t)).toEqual([]);
+    const id = (await author.as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      ...pinArgs({ wentThroughAt: OFF_ICE, drawnInReport: reportId }),
+    } as never)) as Id<'hazards'>;
+    const drawn = await jobs();
+    await edit(author, reportId, { accident: WENT_IN, attachHazardIds: [id] });
+    expect(await jobs()).toEqual(drawn);
+    expect(drawn.filter((name) => /accident|operatorAlerts/i.test(name))).toEqual(
+      before.filter((name) => /accident|operatorAlerts/i.test(name)),
+    );
+    expect(await rowsOf(t)).toEqual([]);
+    expect([await heard(t, near), await heard(t, fan)]).toEqual([told, faned]);
   });
 
   test('added more than a week after the ice: never', async () => {

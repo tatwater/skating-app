@@ -42,6 +42,7 @@ import {
   THIN_ICE_GEAR,
   THIN_ICE_REACHES,
   type ThinIceContext,
+  thinIceContextFor,
   thinIceOf,
 } from './thinIce';
 import {
@@ -884,9 +885,13 @@ export function validateReportInput(
   const readingsKept = { readings: normalizedReadings };
   const audience = audienceFor(input.suitability, readingsKept, accident !== undefined);
   if (audience !== undefined) normalized.suitability = audience;
-  // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them.
-  if (thinIceContext !== undefined && thinIceOf(readingsKept) !== null)
-    normalized.thinIceContext = thinIceContext;
+  // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them, all but
+  // what they had with them when someone went through.
+  const context = thinIceContextFor(thinIceContext, {
+    thin: thinIceOf(readingsKept) !== null,
+    accident: accident !== undefined,
+  });
+  if (context !== undefined) normalized.thinIceContext = context;
   if (accident !== undefined) normalized.accident = accident;
   // Drop an empty thickness section — an `iceThickness: { readings: [] }` carries no information.
   if (normalizedReadings.length > 0) {

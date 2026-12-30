@@ -67,6 +67,7 @@ import {
   type ThinIceContext,
   thicknessReadingLine,
   thinAudienceReason,
+  thinIceContextFor,
   thinIceOf,
 } from './thinIce';
 import type {
@@ -1013,6 +1014,10 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.plowedPath !== undefined ? { plowedPath: s.plowedPath } : {}),
   };
   const notes = s.notes.trim();
+  const thinIceContext = thinIceContextFor(s.thinIceContext, {
+    thin: thinIceOf({ readings }) !== null,
+    accident: s.accident !== undefined,
+  });
   return {
     waterBodyId: state.waterBodyId ?? '',
     // Someone who only says when they went in is asked for one time, not two (D503).
@@ -1028,9 +1033,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(readings.length > 0
       ? { iceThickness: { readings, ...(s.thicknessScope ? { scope: s.thicknessScope } : {}) } }
       : {}),
-    ...(s.thinIceContext !== undefined && thinIceOf({ readings }) !== null
-      ? { thinIceContext: s.thinIceContext }
-      : {}),
+    ...(thinIceContext !== undefined ? { thinIceContext } : {}),
     // Taken out on purpose is said out loud: an edit without the field leaves the stored one alone.
     ...(s.accident !== undefined
       ? { accident: s.accident }

@@ -31,6 +31,7 @@ import {
   thinAudienceReason,
   thinFigureIn,
   thinFigureNudge,
+  thinIceContextFor,
   thinIceContextLine,
   thinIceLead,
   thinIceMark,
@@ -315,6 +316,42 @@ describe('the validator', () => {
   });
 });
 
+describe('thinIceContextFor', () => {
+  const all = { reach: 'near_shore', gear: ['ice_claws'], company: 'alone' } as const;
+  const context = { ...all, gear: [...all.gear] };
+
+  it('keeps everything with a thin reading, and only the gear where someone went through', () => {
+    expect(thinIceContextFor(context, { thin: true, accident: false })).toBe(context);
+    expect(thinIceContextFor(context, { thin: true, accident: true })).toBe(context);
+    expect(thinIceContextFor(context, { thin: false, accident: true })).toEqual({
+      gear: ['ice_claws'],
+    });
+    expect(thinIceContextFor(context, { thin: false, accident: false })).toBeUndefined();
+    for (const nothing of [undefined, { reach: 'near_shore' as const }, { gear: [] }])
+      expect(thinIceContextFor(nothing, { thin: false, accident: true })).toBeUndefined();
+  });
+
+  it('is one rule on the way out of the sheet and in at the server', () => {
+    const accident = { who: ['me' as const] };
+    const s = sheetReducer(
+      sheetReducer(emptySheet(NOW, 'b1'), {
+        type: 'setScalar',
+        key: 'thinIceContext',
+        value: context,
+      }),
+      { type: 'setScalar', key: 'accident', value: accident },
+    );
+    expect(toReportInput(s).thinIceContext).toEqual({ gear: ['ice_claws'] });
+    expect(
+      normalized({ thinIceContext: context, accident, iceThickness: { readings: [inches(4)] } })
+        .thinIceContext,
+    ).toEqual({ gear: ['ice_claws'] });
+    // The section taken off again leaves nothing that asked for it.
+    const off = sheetReducer(s, { type: 'setScalar', key: 'accident', value: undefined });
+    expect(toReportInput(off)).not.toHaveProperty('thinIceContext');
+  });
+});
+
 describe('the sheet', () => {
   const thin = () =>
     sheetReducer(emptySheet(NOW, 'b1'), { type: 'selectThicknessBand', band: 'under_2' });
@@ -399,6 +436,10 @@ describe('the author’s answers, as readers see them', () => {
     ).toBe('Stayed near shore · on their own · had ice claws, throw rope');
     expect(thinIceContextLine({ company: 'with_others' })).toBe('With others');
     expect(thinIceContextLine({ gear: [] })).toBeNull();
+    expect(
+      thinIceContextLine({ reach: 'stepped_on', gear: ['flotation'] }, { gearSaid: true }),
+    ).toBe('Stepped on it');
+    expect(thinIceContextLine({ gear: ['flotation'] }, { gearSaid: true })).toBeNull();
     expect(thinIceContextLine(undefined)).toBeNull();
   });
 });

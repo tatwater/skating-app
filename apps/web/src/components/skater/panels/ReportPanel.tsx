@@ -52,8 +52,8 @@ import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { reportHazardLine } from './reportHazards';
-import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { accidentSpotOf, reportHazardLine } from './reportHazards';
+import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
 /**
@@ -132,11 +132,20 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // three reads, or the camera would fly to the lake and then again to the track.
   const phone = useIsPhone();
   const bodyBbox = body?.available ? body.body.bbox : undefined;
+  const spot = useMemo(
+    () => (report?.accident === undefined ? null : accidentSpotOf(hazards, now)),
+    [report?.accident, hazards, now],
+  );
+  const awaitingSpot = report?.accident !== undefined && hazards === undefined;
   const phoneFit = useMemo(() => {
-    const drawn = track !== undefined && (photos !== undefined || !hasPhotos);
+    const drawn = track !== undefined && (photos !== undefined || !hasPhotos) && !awaitingSpot;
     if (!drawn || body === undefined) return null;
-    return cardFit(`report:${reportId}`, overlaysBox(track$, photos$) ?? bodyBbox);
-  }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$]);
+    const skated = overlaysBox(track$, photos$);
+    // Where someone went through is in the frame too. Alone it isn't one: the lake says where it is.
+    const box =
+      skated === null ? null : overlaysBox(track$, photos$, spotOverlay(reportId, spot?.coord));
+    return cardFit(`report:${reportId}`, box ?? bodyBbox);
+  }, [reportId, track, photos, hasPhotos, body, bodyBbox, track$, photos$, spot, awaitingSpot]);
   const loading = usePanelLoadingSpec();
   const { behind } = usePanelDoor(loading.focus);
   const { subAreaId, name: bayName } = useBayBehind(behind, bodyId);
@@ -150,6 +159,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             : PANEL_LOADING_SPEC
           : panelMapSpec(bodyId, {
               ...(subAreaId !== undefined ? { subAreaId } : {}),
+              // Picked out among the lake's hazards, as its own page does.
+              ...(spot?.drawn ? { hazardId: spot.story.hazardId } : {}),
               track: track$,
               photos: photos$,
               ...(phone && phoneFit !== undefined ? { fit: phoneFit } : {}),
@@ -164,6 +175,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       loading,
       bodyId,
       subAreaId,
+      spot,
       track$,
       photos$,
       keyTitle,
@@ -275,6 +287,8 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
             authorName: author === null || author.deleted ? null : author.displayName,
             timeZone: lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
             now,
+            gear: report.thinIceContext?.gear,
+            spot: spot?.story ?? null,
           }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
@@ -286,7 +300,9 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       .map((reading) => thicknessReadingLine(reading, report.bayNames))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
-    thinIceContext: thinIceContextLine(report.thinIceContext),
+    thinIceContext: thinIceContextLine(report.thinIceContext, {
+      gearSaid: report.accident !== undefined,
+    }),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),

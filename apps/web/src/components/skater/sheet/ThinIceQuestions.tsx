@@ -11,10 +11,10 @@ import {
   THIN_ICE_QUESTIONS,
   THIN_ICE_REACH_LABELS,
   THIN_ICE_REACHES,
-  type ThinIceContext,
 } from '@skating/core';
 import { useId } from 'react';
 import { AnswerRow } from './AnswerRow';
+import { patchThinIceContext, togglePick } from './accidentModel';
 import { SheetHint } from './SheetPanel';
 
 /**
@@ -37,18 +37,12 @@ export function ThinIceQuestions({
   const [chosen] = selectedValues(sheet, 'suitability');
   const overruled = chosen !== undefined && !sheetAudienceChoices(sheet).includes(chosen);
 
-  /** One answer given, changed or (absent) taken back; nothing said at all is no context. */
-  const set = (patch: { [K in keyof ThinIceContext]: ThinIceContext[K] | undefined }) => {
-    const next = Object.fromEntries(
-      Object.entries({ ...context, ...patch }).filter(([, v]) => v !== undefined),
-    ) as ThinIceContext;
+  const set = (patch: Parameters<typeof patchThinIceContext>[1]) =>
     dispatch({
       type: 'setScalar',
       key: 'thinIceContext',
-      value: Object.keys(next).length > 0 ? next : undefined,
+      value: patchThinIceContext(context, patch),
     });
-  };
-  const gear = context.gear ?? [];
 
   return (
     <section
@@ -68,16 +62,16 @@ export function ThinIceQuestions({
         chosen={(o) => context.reach === o}
         onPick={(o) => set({ reach: context.reach === o ? undefined : o })}
       />
-      <AnswerRow
-        question={THIN_ICE_QUESTIONS.gear}
-        options={THIN_ICE_GEAR}
-        labels={THIN_ICE_GEAR_LABELS}
-        chosen={(o) => gear.includes(o)}
-        onPick={(o) => {
-          const next = gear.includes(o) ? gear.filter((g) => g !== o) : [...gear, o];
-          set({ gear: next.length > 0 ? next : undefined });
-        }}
-      />
+      {/* Asked with what happened, when someone went through, and the one answer is both. */}
+      {sheet.scalars.accident === undefined ? (
+        <AnswerRow
+          question={THIN_ICE_QUESTIONS.gear}
+          options={THIN_ICE_GEAR}
+          labels={THIN_ICE_GEAR_LABELS}
+          chosen={(o) => context.gear?.includes(o) === true}
+          onPick={(o) => set({ gear: togglePick(context.gear, o) })}
+        />
+      ) : null}
       <AnswerRow
         question={THIN_ICE_QUESTIONS.company}
         options={THIN_ICE_COMPANIES}
