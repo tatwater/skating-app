@@ -524,6 +524,54 @@ describe('the crop changes no clip (B07)', () => {
     expect(JSON.stringify(clipped)).toBe(JSON.stringify(clipBefore(across, lake)));
   });
 
+  it('crops a ragged shore running along the footprint, and changes no clip by it (property)', () => {
+    // In and out of the footprint's own box at every tooth, which no detour gets round.
+    const m = 1 / 111_195;
+    const at = (east: number, north: number): Position => [LNG + (east * m) / COS, LAT + north * m];
+    const seen = { off: 0, cropped: 0, whole: 0 };
+    fc.assert(
+      fc.property(
+        fc.record({
+          gap: fc.integer({ min: 5, max: 40 }),
+          tooth: fc.integer({ min: 1, max: 20 }),
+          off: fc.integer({ min: 0, max: 60 }),
+          buffer: fc.integer({ min: 5, max: 40 }),
+          long: fc.integer({ min: 0, max: 900 }),
+        }),
+        ({ gap, tooth, off, buffer, long }) => {
+          const shore = Array.from({ length: Math.ceil(4000 / gap) }, (_, i) =>
+            at(tooth * Math.sin(i * 1.7), 4000 - i * gap),
+          );
+          const lake: Polygon = {
+            type: 'Polygon',
+            coordinates: [[...shore, at(3000, -100), at(3000, 4000), shore[0] as Position]],
+          };
+          const footprint = hazardFootprint(
+            long === 0
+              ? {
+                  geometryKind: 'point_radius',
+                  geometry: { type: 'Point', coordinates: at(off, 2000) },
+                  radiusMeters: buffer,
+                }
+              : {
+                  geometryKind: 'line',
+                  geometry: {
+                    type: 'LineString',
+                    coordinates: [at(off, 2000 - long), at(off + 3, 2000), at(off, 2000 + long)],
+                  },
+                  bufferMeters: buffer,
+                },
+          );
+          seen[shoreNear(lake, paddedBoxOf(footprint)).kind]++;
+          expect(clipFootprintToBody(footprint, lake)).toEqual(clipBefore(footprint, lake));
+        },
+      ),
+      { numRuns: LONG ? 5_000 : 150 },
+    );
+    expect(seen.whole).toBe(0);
+    expect(seen.cropped).toBeGreaterThan(0);
+  });
+
   it('crops a shore the footprint crosses, and leaves alone a footprint no shore reaches', () => {
     const lake: Polygon = {
       type: 'Polygon',

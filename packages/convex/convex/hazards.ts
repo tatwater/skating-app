@@ -22,7 +22,6 @@ import {
   type ConsensusVote,
   CROSSING_REPORT_TOO_OLD_MESSAGE,
   CROSSING_TOO_OLD_MESSAGE,
-  clipFootprintToBody,
   clusterConsensus,
   clusterDuplicates,
   confirmThresholdFor,
@@ -37,9 +36,8 @@ import {
   type HazardConsensus,
   type HazardShape,
   hazardBbox,
-  hazardFootprint,
-  hazardOnWater,
   hazardPlaceLine,
+  heldByLake,
   initialLifecycleState,
   isInSeason,
   isMinor,
@@ -245,16 +243,13 @@ export function placeDrawing(drawn: HazardShape, body: Doc<'waterBodies'>): Plac
   if (!isValidHazardShape(drawn)) throw new ConvexError('Invalid hazard geometry');
   // On its lake, or not at all (D508): a circle that only reaches the water from the bank has its
   // middle brought to the shore, and one that reaches none is refused, in words that say so.
-  const shape = hazardOnWater(drawn, body.polygon as Polygon | MultiPolygon);
-  if (shape === null) throw new ConvexError(HAZARD_OFF_WATER_WORDS);
-  // Clip the footprint to the body once, as it's drawn (Phase 09b). `clipFootprintToBody` returns null when
-  // the footprint is already inside the body or the clip can't be done safely, so the common case stores
-  // nothing and reads fall back to the live footprint. The bbox is derived from the *same* polygon that
+  const held = heldByLake(drawn, body.polygon as Polygon | MultiPolygon);
+  if (held === null) throw new ConvexError(HAZARD_OFF_WATER_WORDS);
+  // The footprint is clipped to the body once, as it's drawn (Phase 09b): `null` when it's already inside
+  // the body or the clip can't be done safely, so the common case stores nothing and reads fall back to
+  // the live footprint. The bbox is derived from the *same* polygon that
   // gets stored, so the prefilter box, the drawn halo and the measured distance are one shape.
-  const clippedFootprint = clipFootprintToBody(
-    hazardFootprint(shape),
-    body.polygon as Polygon | MultiPolygon,
-  );
+  const { shape, clippedFootprint } = held;
   return {
     geometryKind: shape.geometryKind,
     geometry: shape.geometry as Doc<'hazards'>['geometry'],
@@ -270,7 +265,7 @@ export function placeDrawing(drawn: HazardShape, body: Doc<'waterBodies'>): Plac
  * representative point `hazardCenter` gives the weather sampler, so "which bay is this hazard in" and
  * "which weather cell is it in" can't disagree about where the hazard is.
  */
-export function bayUnder(ctx: QueryCtx, bodyId: Id<'waterBodies'>, { bbox }: PlacedDrawing) {
+function bayUnder(ctx: QueryCtx, bodyId: Id<'waterBodies'>, { bbox }: PlacedDrawing) {
   return resolveSubAreaForPoint(ctx, bodyId, {
     lat: (bbox.minLat + bbox.maxLat) / 2,
     lng: (bbox.minLng + bbox.maxLng) / 2,

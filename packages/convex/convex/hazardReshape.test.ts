@@ -993,6 +993,28 @@ describe('a crossing is its ridge’s', () => {
     expect(left).toEqual([]);
   }, 60_000);
 
+  test('and on a lake with as many bays as any has, their outlines read once for all of it', async () => {
+    const w = await crossed();
+    const rim = Array.from({ length: 2_500 }, (_, i) => {
+      const turn = (2 * Math.PI * i) / 2_500;
+      return [0.5 + 0.4 * Math.cos(turn), 0.5 + 0.4 * Math.sin(turn)];
+    });
+    const polygon = { type: 'Polygon' as const, coordinates: [[...rim, rim[0] as number[]]] };
+    await w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(w.crossing)) as Doc<'hazards'>;
+      for (let i = 1; i < CROSSINGS_FOLLOWED; i++) await ctx.db.insert('hazards', row);
+    });
+    for (let i = 0; i < 14; i++) {
+      const bay = await seedBay(w.t, w.lake, w.author.id, `Bay ${i}`);
+      await w.t.run((ctx) => ctx.db.patch(bay, { polygon, surfaceAreaSqM: 1e8 + i }));
+    }
+    expect(await w.reshape(w.ridge, line(40))).toMatchObject({
+      crossings: { moved: CROSSINGS_FOLLOWED, removed: 0 },
+    });
+    expect(await w.row(w.ridge)).toMatchObject({ subAreaName: 'Bay 0' });
+    expect(await w.row(w.crossing)).toMatchObject({ subAreaName: 'Bay 0' });
+  }, 60_000);
+
   test('but not a crossing of yours somebody has stood by, which stays on record, unseen', async () => {
     const w = await crossed();
     await w.vote(w.crossing, w.other, 'still_there');

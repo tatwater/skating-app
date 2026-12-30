@@ -15,7 +15,13 @@ import {
   pointInPolygon,
   segmentsIntersect,
 } from './geometry';
-import { type HazardShape, hazardFootprint, meetsBody, pointRadiusShape } from './hazardGeometry';
+import {
+  footprintOnBody,
+  type HazardShape,
+  hazardFootprint,
+  meetsBody,
+  pointRadiusShape,
+} from './hazardGeometry';
 import { snapToEdge } from './putIn';
 
 type Outline = Polygon | MultiPolygon;
@@ -39,7 +45,29 @@ export function hazardOnWater(shape: HazardShape, outline: Outline): HazardShape
   if (shape.geometry.type !== 'Point') {
     return meetsBody(hazardFootprint(shape), outline) ? shape : null;
   }
-  const [lng = 0, lat = 0] = shape.geometry.coordinates;
+  return spotHeld(shape, outline);
+}
+
+/**
+ * The hazard as its lake holds it, with what's left of its footprint there when some of it falls on land:
+ * {@link hazardOnWater} and `clipFootprintToBody` at once, for whoever stores one. `null` when none of it
+ * reaches the water.
+ */
+export function heldByLake(
+  shape: HazardShape,
+  outline: Outline,
+): { shape: HazardShape; clippedFootprint: Outline | null } | null {
+  const held = shape.geometry.type === 'Point' ? spotHeld(shape, outline) : shape;
+  if (held === null) return null;
+  const { meets, clipped } = footprintOnBody(hazardFootprint(held), outline);
+  // A spot is held to the water by its middle, and is never turned away for what's left of its edge.
+  if (!meets && held.geometry.type !== 'Point') return null;
+  return { shape: held, clippedFootprint: clipped };
+}
+
+/** A spot where it stands, or with its middle brought to the shore its edge reaches; `null` when it reaches none. */
+function spotHeld(shape: HazardShape, outline: Outline): HazardShape | null {
+  const [lng = 0, lat = 0] = shape.geometry.coordinates as number[];
   const middle = { lat, lng };
   if (pointInPolygon(middle, outline)) return shape;
   const off = distanceToShorelineMeters(middle, outline);

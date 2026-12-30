@@ -43,12 +43,13 @@ import {
   SIGHTING_HAZARD_TYPE,
   type Sighting,
   sameDrawing,
+  smallestContainingSubArea,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
-import { bayUnder, clusterRowOf, clusterScopeFor, placeDrawing, toShape } from './hazards';
+import { clusterRowOf, clusterScopeFor, placeDrawing, toShape } from './hazards';
 import { isJoined, withdrawHazard } from './hazardWithdrawal';
 import { assertCanPostHazards, currentContributor, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -67,7 +68,9 @@ import { HAZARD_GEOMETRY_KINDS } from './lib/hazardValidators';
 import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
 import { hazardSnapshotOf, recordRevision } from './lib/revisions';
+import { hazardCenter } from './lib/sampling';
 import { geoJson, latLng, literals } from './lib/validators';
+import { stampCandidates } from './subAreas';
 
 /** A no to a new drawing: `closed` for good, `overtaken` until it's opened again (core's `reshapeEnded`). */
 function refusal(
@@ -237,12 +240,16 @@ function wordsAfterMove(
 const stampAfter = (hazard: Doc<'hazards'>, now: number): number =>
   Math.max(now, (hazard.reshapedAt ?? 0) + 1);
 
+/** Its lake's bays: read once for everything a save moves, since their outlines are most of what it reads. */
+type Bays = Awaited<ReturnType<typeof stampCandidates>>;
+
 /** Put a hazard's new drawing on its lake, keeping what it was. The one write an edit makes to a hazard. */
 async function redraw(
   ctx: MutationCtx,
   hazard: Doc<'hazards'>,
   placed: ReturnType<typeof placeDrawing>,
   crossesHazardId: Id<'hazards'> | undefined,
+  bays: Bays,
   now: number,
 ): Promise<void> {
   await recordRevision(
@@ -251,7 +258,7 @@ async function redraw(
     hazard.createdByUserId,
     now,
   );
-  const bay = await bayUnder(ctx, hazard.waterBodyId, placed);
+  const bay = smallestContainingSubArea(hazardCenter(placed), bays);
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -260,8 +267,8 @@ async function redraw(
     bufferMeters: placed.bufferMeters,
     bbox: placed.bbox,
     clippedFootprint: placed.clippedFootprint,
-    subAreaId: bay?.subAreaId,
-    subAreaName: bay?.subAreaName,
+    subAreaId: bay?._id,
+    subAreaName: bay?.name,
     crossesHazardId,
     ...wordsAfterMove(hazard, drawnShapeOf(placed)),
     reshapedAt: stampAfter(hazard, now),
@@ -288,6 +295,7 @@ async function followRidge(
   line: HazardShape,
   crossings: readonly Doc<'hazards'>[],
   body: Doc<'waterBodies'>,
+  bays: Bays,
   now: number,
 ): Promise<CrossingsFollowed> {
   const followed = { moved: 0, removed: 0 };
@@ -303,7 +311,7 @@ async function followRidge(
       await withdrawHazard(ctx, crossing, now);
       followed.removed += one;
     } else {
-      await redraw(ctx, crossing, placeDrawing(goes.shape, body), ridge._id, now);
+      await redraw(ctx, crossing, placeDrawing(goes.shape, body), ridge._id, bays, now);
       followed.moved += one;
     }
   }
@@ -400,13 +408,15 @@ export const reshape = mutation({
       await ctx.db.patch(hazard._id, { crossesHazardId, reshapedAt: stampAfter(hazard, now) });
       return { ...unchanged, changed: true };
     }
-    await redraw(ctx, hazard, placed, crossesHazardId, now);
+    const bays = await stampCandidates(ctx, hazard.waterBodyId);
+    await redraw(ctx, hazard, placed, crossesHazardId, bays, now);
     const crossings = await followRidge(
       ctx,
       hazard,
       drawnShapeOf(placed),
       facts.crossings,
       body,
+      bays,
       now,
     );
     // It may have left the lake's card a crossing short, and never a count of anything new (A06c §5).

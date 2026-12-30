@@ -213,39 +213,7 @@ export function clipFootprintToBody(
   footprint: Polygon | MultiPolygon,
   body: Polygon | MultiPolygon,
 ): Polygon | MultiPolygon | null {
-  // Only the outline near the footprint can change the answer (B07, `shoreNear`): a footprint
-  // wholly off the water meets nothing, and any other is clipped against the few edges near it,
-  // which give the same answer as the whole outline at a fraction of the cost on a large lake.
-  let near: ReturnType<typeof shoreNear>;
-  try {
-    near = shoreNear(body, paddedBoxOf(footprint));
-  } catch {
-    near = { kind: 'whole' };
-  }
-  if (near.kind === 'off') return null;
-  return clipAgainst(footprint, near.kind === 'cropped' ? near.outline : body);
-}
-
-function clipAgainst(
-  footprint: Polygon | MultiPolygon,
-  body: Polygon | MultiPolygon,
-): Polygon | MultiPolygon | null {
-  try {
-    // Truncate first for the same reason `polygonIoU` does: sub-epsilon float noise makes the polygon
-    // clipper choke on near-coincident shoreline edges — exactly the near-shore case this exists for.
-    const fp = truncate(feature(footprint), { precision: 9 });
-    const clipped = intersect(featureCollection([fp, truncate(feature(body), { precision: 9 })]));
-    if (!clipped) return null;
-    const clippedArea = area(clipped);
-    if (clippedArea <= 0) return null;
-    // Well inside the body: the intersection is (essentially) the footprint itself. Storing a re-noded
-    // copy would only bloat the row and risk drift, so treat it as "no clip needed".
-    if (clippedArea >= area(fp) * (1 - CLIP_SIGNIFICANCE)) return null;
-    return clipped.geometry;
-  } catch {
-    // A clipper failure must fail *open* — keep the full footprint rather than risk hiding a hazard.
-    return null;
-  }
+  return footprintOnBody(footprint, body).clipped;
 }
 
 /**
@@ -256,19 +224,43 @@ export function meetsBody(
   footprint: Polygon | MultiPolygon,
   body: Polygon | MultiPolygon,
 ): boolean {
+  return footprintOnBody(footprint, body).meets;
+}
+
+/**
+ * Both answers from the one overlap: is any of this footprint on the water ({@link meetsBody}), and what
+ * is left of it there when some isn't ({@link clipFootprintToBody}). Working the overlap out is nearly all
+ * of what placing a drawing costs along a ragged shore, so whoever wants both asks here.
+ */
+export function footprintOnBody(
+  footprint: Polygon | MultiPolygon,
+  body: Polygon | MultiPolygon,
+): { meets: boolean; clipped: Polygon | MultiPolygon | null } {
+  // Only the outline near the footprint can change the answer (B07, `shoreNear`): a footprint
+  // wholly off the water meets nothing, and any other is clipped against the few edges near it,
+  // which give the same answer as the whole outline at a fraction of the cost on a large lake.
+  let near: ReturnType<typeof shoreNear>;
   try {
-    const near = shoreNear(body, paddedBoxOf(footprint));
-    if (near.kind === 'off') return false;
-    const outline = near.kind === 'cropped' ? near.outline : body;
-    const shared = intersect(
-      featureCollection([
-        truncate(feature(footprint), { precision: 9 }),
-        truncate(feature(outline), { precision: 9 }),
-      ]),
-    );
-    return shared !== null && area(shared) > 0;
+    near = shoreNear(body, paddedBoxOf(footprint));
   } catch {
-    return true;
+    near = { kind: 'whole' };
+  }
+  if (near.kind === 'off') return { meets: false, clipped: null };
+  const outline = near.kind === 'cropped' ? near.outline : body;
+  try {
+    // Truncate first for the same reason `polygonIoU` does: sub-epsilon float noise makes the polygon
+    // clipper choke on near-coincident shoreline edges — exactly the near-shore case this exists for.
+    const fp = truncate(feature(footprint), { precision: 9 });
+    const shared = intersect(featureCollection([fp, truncate(feature(outline), { precision: 9 })]));
+    const sharedArea = shared === null ? 0 : area(shared);
+    if (shared === null || !(sharedArea > 0)) return { meets: false, clipped: null };
+    // Well inside the body: the intersection is (essentially) the footprint itself. Storing a re-noded
+    // copy would only bloat the row and risk drift, so treat it as "no clip needed".
+    const whole = sharedArea >= area(fp) * (1 - CLIP_SIGNIFICANCE);
+    return { meets: true, clipped: whole ? null : shared.geometry };
+  } catch {
+    // A clipper failure must fail *open* — keep the full footprint rather than risk hiding a hazard.
+    return { meets: true, clipped: null };
   }
 }
 
