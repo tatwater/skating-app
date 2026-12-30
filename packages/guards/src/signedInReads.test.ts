@@ -205,8 +205,6 @@ describe('a gated read the clients default draws no claim (B07-2)', () => {
       'The hazards it filed are left out until the read answers; no "none" is said, then or after.',
     'apps/web/src/components/skater/panels/ReportPanel.tsx#photos':
       'The photo strip is left out until the read answers; nothing said.',
-    'apps/web/src/components/skater/sheet/SameHazard.tsx#asked':
-      'The question isn’t drawn until the read answers; unasked, a sighting is a hazard of its own.',
     'apps/web/src/components/skater/sheet/useSheetBody.ts#recent':
       'The sheet’s peer suggestions are left out until the read answers; nothing said.',
   };

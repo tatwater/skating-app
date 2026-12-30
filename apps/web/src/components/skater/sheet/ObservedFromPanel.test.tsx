@@ -218,7 +218,8 @@ describe('is that the one you mean?', () => {
     expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h1' }]);
     // A different one, then, and the closer is the one to ask about.
     fireEvent.click(chip(SAME_HAZARD_WORDS.no));
-    expect(screen.getByRole('group', { name: /Is that the one/ })).toHaveTextContent('today');
+    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h2' }]);
   });
 
   it('waits for the lake’s own list to have the hazard, to say what it is', () => {
