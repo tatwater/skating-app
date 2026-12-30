@@ -211,6 +211,9 @@ const READERS: Record<string, string[]> = {
   'scripts/aerial/src/readme.test.ts': ['scripts/aerial/README.md'],
   // `README.md` there is an entry inside a test's ZIP, not a file in the repository.
   'scripts/deployment-data/src/zip.test.ts': [],
+  // `ideas.md` and `scenarios/matrix.md` there are in the lab's run folder, which git ignores (held
+  // below): a session's own notes, never files in the repository.
+  'scripts/ux-lab/register-page.mjs': [],
   // Each names a doc in a message, or the lane's own exclusions, and reads none of them.
   '.github/scripts/deploy.mjs': [],
   '.github/scripts/docs-lane.mjs': [],
@@ -241,6 +244,15 @@ describe('the lane’s promise: no Markdown a test or build outside the guards r
         expect(lane.inLane(file), `${reader} reads ${file}`).toBe(false);
       }
     }
+  });
+
+  test('the UX lab’s run folder, whose Markdown its register reads, stays out of git', () => {
+    // It also holds test accounts, screenshots and cards paraphrased from private mail, and this
+    // repository is public, so a file of it committed by force fails here too.
+    const runs = 'scripts/ux-lab/.runs/';
+    const ignored = spawnSync('git', ['check-ignore', '-q', `${runs}ideas.md`], { cwd: REPO });
+    expect(ignored.status, `${runs} must stay in .gitignore`).toBe(0);
+    expect(FILES.filter((f) => f.startsWith(runs))).toEqual([]);
   });
 });
 

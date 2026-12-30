@@ -1,0 +1,181 @@
+/** Where a run keeps its things, and how the shell and the browser's process talk. */
+
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const LAB_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const RUNS_DIR = join(LAB_DIR, '.runs');
+export const ACCOUNTS_FILE = join(RUNS_DIR, 'accounts.json');
+export const BASE_URL = 'http://localhost:4310';
+
+export interface LabAccount {
+  lab: number;
+  clerkUserId: string;
+  username: string;
+  displayName: string;
+}
+
+export interface RunInfo {
+  run: string;
+  account: number;
+  viewport: 'phone' | 'desktop';
+  pid: number;
+  startedAt: string;
+}
+
+const RUN_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/;
+/** Folders in `.runs` that aren't runs. */
+const RESERVED = new Set(['serve', 'gpx', 'photos', 'accounts', 'scenarios']);
+
+/** What an open run can be told: the lab's own words, so none of them can be a run's name. */
+const RUN_COMMANDS = new Set(
+  (
+    'look tap click doubletap doubleclick longpress hover rightclick drag swipe scroll zoom type key ' +
+    'files drop dialogs back reload open wait snapshot targets finish'
+  ).split(' '),
+);
+/** And what the lab can be told with no run open. */
+const LAB_COMMANDS = new Set(
+  'help start runs summary accounts check-accounts make-gpx make-photos'.split(' '),
+);
+
+/** What the shell says of itself: whose browser its commands are for. Empty is unsaid. */
+export interface Caller {
+  run: string;
+  account: string;
+}
+
+/**
+ * Which run a command is for: the one it names first, or `LAB_RUN`'s. Naming one run in a shell that
+ * belongs to another is refused, since that is a tap in someone else's browser.
+ */
+export function addressed(
+  words: readonly string[],
+  caller: Caller,
+): { run: string; args: string[] } {
+  const [first = '', ...rest] = words;
+  if (RUN_COMMANDS.has(first)) {
+    if (caller.run === '') {
+      throw new Error(`Which run? Say lab RUN ${first} …, or set LAB_RUN.`);
+    }
+    return { run: caller.run, args: [...words] };
+  }
+  if (caller.run !== '' && first !== caller.run) {
+    throw new Error(`This shell’s run is ${caller.run} (LAB_RUN), and the command names ${first}.`);
+  }
+  return { run: first, args: rest.length > 0 ? rest : ['look'] };
+}
+
+/** Refuses a shell that says it is one account and a run that is signed in as another. */
+export function sameAccount(info: RunInfo, caller: Caller): void {
+  if (caller.account !== '' && Number(caller.account) !== info.account) {
+    throw new Error(
+      `The run ${info.run} is account ${info.account}’s, and this shell is account ${caller.account}’s (LAB_ACCOUNT).`,
+    );
+  }
+}
+
+export function runDir(run: string, home = RUNS_DIR): string {
+  if (!RUN_ID.test(run) || RESERVED.has(run) || RUN_COMMANDS.has(run) || LAB_COMMANDS.has(run)) {
+    throw new Error(
+      'A run id is 1 to 48 letters, digits, - or _, and not one of the lab’s own words.',
+    );
+  }
+  return join(home, run);
+}
+
+export function readJson<T>(path: string): T | null {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Written whole or not at all: the reader polls, and must never see half a file. */
+export function writeJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // A sandboxed shell may not signal it, which still means it is there.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Every run whose browser is still up. */
+export function liveRuns(home = RUNS_DIR): RunInfo[] {
+  if (!existsSync(home)) return [];
+  return readdirSync(home)
+    .map((name) => ({ name, info: readJson<RunInfo>(join(home, name, 'run.json')) }))
+    .filter(({ name, info }) => {
+      if (info === null || existsSync(join(home, name, 'summary.json'))) return false;
+      return alive(info.pid);
+    })
+    .map(({ info }) => info as RunInfo);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A mailbox of files rather than a socket or a port, so that a tester's sandboxed shell, which may
+ * reach no network, can still act: only `start` needs to launch a browser.
+ */
+export interface Letter {
+  id: string;
+  args: string[];
+  cwd: string;
+}
+
+let sent = 0;
+export async function ask(dir: string, args: string[], cwd: string, pid: number): Promise<unknown> {
+  sent += 1;
+  const id = `${Date.now()}-${process.pid}-${sent}`;
+  writeJson(join(dir, 'mail', `${id}.in.json`), { id, args, cwd } satisfies Letter);
+  const out = join(dir, 'mail', `${id}.out.json`);
+  for (let i = 0; ; i++) {
+    const answer = readJson<unknown>(out);
+    if (answer !== null) {
+      rmSync(out, { force: true });
+      return answer;
+    }
+    if (i % 50 === 49 && !alive(pid)) {
+      throw new Error('This run’s browser is gone. Start another run.');
+    }
+    await sleep(20);
+  }
+}
+
+/** The next letters waiting, oldest first; each is taken away as it is read. */
+export function collect(dir: string): Letter[] {
+  const box = join(dir, 'mail');
+  if (!existsSync(box)) return [];
+  return readdirSync(box)
+    .filter((f) => f.endsWith('.in.json'))
+    .sort()
+    .flatMap((f) => {
+      const letter = readJson<Letter>(join(box, f));
+      rmSync(join(box, f), { force: true });
+      return letter === null ? [] : [letter];
+    });
+}
+
+export function answer(dir: string, letter: Letter, value: unknown): void {
+  writeJson(join(dir, 'mail', `${letter.id}.out.json`), value);
+}
