@@ -93,6 +93,7 @@ export const REPORT_PAT: ReportPanelData = {
   ],
   conditionsSource: conditionsSourceLine('openmeteo'),
   access: {
+    gotOn: 'Got on at State launch',
     found: [{ place: 'Boat launch lot', found: 'Icy lot · Snowed in' }],
     notes: ['The far end by the kiosk was the only part dug out.'],
   },

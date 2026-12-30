@@ -1411,6 +1411,53 @@ describe('what a report found at its lot (D197)', () => {
     expect((await read())?.parkedAt).toEqual({ name: null });
   });
 
+  test('names the launch they got on at, whatever else they said of it', async () => {
+    const { t, putInId, reportId, file, reader } = await atSharedLot();
+    const read = () => reader.as.query(api.accessAlerts.forReport, { reportId });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { putInId });
+      await ctx.db.patch(putInId, { name: 'State launch' });
+    });
+    expect(await read()).toEqual({ places: [], notes: [], gotOnAt: { name: 'State launch' } });
+    await file('plank_needed', putInId);
+    expect(await read()).toMatchObject({
+      places: [{ name: 'State launch', reasons: ['plank_needed'] }],
+      gotOnAt: { name: 'State launch' },
+    });
+    // With no name, and no middle of the lake to say which side it's on, it's still a launch.
+    await t.run((ctx) => ctx.db.patch(putInId, { name: undefined }));
+    expect((await read())?.gotOnAt).toEqual({ name: null });
+    // One a moderator has hidden since isn't named.
+    await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
+    expect(await read()).not.toHaveProperty('gotOnAt');
+  });
+
+  test('a launch kept off the report reaches its author and staff, and nobody else by name or id', async () => {
+    const { t, author, putInId, parkingAreaId, reportId, file, reader } = await atSharedLot({
+      showPutIn: false,
+    });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(reportId, { putInId, parkingAreaId });
+      await ctx.db.patch(putInId, { name: 'Secret launch' });
+    });
+    await file('plank_needed', putInId);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    for (const who of [author, mod])
+      expect(await who.as.query(api.accessAlerts.forReport, { reportId })).toMatchObject({
+        gotOnAt: { name: 'Secret launch' },
+        hidden: true,
+      });
+    for (const who of [reader.as, t] as (typeof reader.as)[]) {
+      const seen = JSON.stringify([
+        await who.query(api.reports.get, { reportId }),
+        await who.query(api.accessAlerts.forReport, { reportId }),
+        await who.query(api.accessAlerts.forReportEdit, { reportId }),
+      ]);
+      for (const kept of [putInId, parkingAreaId, 'Secret launch', 'Church lot'])
+        expect(seen).not.toContain(kept);
+    }
+  });
+
   test('a lot since hidden or taken away, or kept back with the put-in, isn’t said', async () => {
     const { t, author, parkingAreaId, reportId, reader } = await atSharedLot({ showPutIn: false });
     const as = (who: typeof reader) => who.as.query(api.accessAlerts.forReport, { reportId });

@@ -60,8 +60,14 @@ export interface ReportPanelData {
   conditions: ReadonlyArray<{ label: string; value: string }>;
   /** Whose weather that is: looked up, or the skater's. */
   conditionsSource?: string;
-  /** What they found at the launch or the lot, and where they parked; `null` with neither. */
-  access: { found: AccessFound[]; notes: string[]; parked?: string | null } | null;
+  /** Where they got on, what they found at the launch or the lot, and where they parked; `null` with none. */
+  access: {
+    found: AccessFound[];
+    notes: string[];
+    gotOn?: string | null;
+    parked?: string | null;
+    hidden?: string | null;
+  } | null;
   /** The author's own, with where they got on held back: it's drawn for them, so it says who isn't shown it. */
   accessKeptBack?: true;
   notes?: string;

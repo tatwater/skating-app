@@ -36,7 +36,7 @@ import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions'
 import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
-import { accessFound, parkedLine } from '../accessFound';
+import { accessFound, gotOnLine, hiddenAccessLine, parkedLine } from '../accessFound';
 import { accidentStory } from '../accident/accidentStoryModel';
 import { HIDDEN_MAP_SPEC, PANEL_LOADING_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec, usePanelLoadingSpec } from '../map/useMapSpec';
@@ -291,7 +291,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     conditions: report.conditions ? formatConditions(report.conditions) : [],
     conditionsSource: conditionsSourceLine(report.conditions?.source),
     access: access
-      ? { found: accessFound(access), notes: access.notes, parked: parkedLine(access) }
+      ? {
+          found: accessFound(access),
+          notes: access.notes,
+          gotOn: gotOnLine(access),
+          parked: parkedLine(access),
+          hidden: hiddenAccessLine(access, isOwn),
+        }
       : null,
     ...(isOwn && report.showPutIn === false ? { accessKeptBack: true as const } : {}),
     ...(report.notes !== undefined ? { notes: report.notes } : {}),

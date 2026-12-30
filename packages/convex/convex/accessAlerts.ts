@@ -1018,14 +1018,18 @@ export interface ReportAccessView {
   places: { name: string; reasons: string[] }[];
   /** The author's own lines, each once: one line goes with every condition of a report. */
   notes: string[];
+  /** The launch they got on at, by name. */
+  gotOnAt?: { name: string | null };
   /** The lot they parked at, where `places` doesn't name it. Only that they parked there: they said
    *  nothing of what it was like. `null` for one with no name. */
   parkedAt?: { name: string | null };
+  /** They keep all of this to themselves, so whoever is reading it is them or staff. */
+  hidden?: true;
 }
 
 /**
- * What a report says about getting on the ice there: the conditions its author picked for the launch
- * or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
+ * What a report says about getting on the ice there: the launch they got on at, the conditions its author
+ * picked for it or the lot (D197), and the lot they parked at when they said nothing else of it. They live on as alerts, voted on and expired under Getting there; here they are
  * part of what one person saw on one day, so an expired one, or one since cleared, still reads. A
  * retracted one was withdrawn and doesn't.
  *
@@ -1047,7 +1051,9 @@ export const forReport = query({
         ? null
         : await ctx.db.get(report.parkingAreaId);
     const parked = lot?.status === 'visible';
-    if (alerts.length === 0 && !parked) return null;
+    const launch = report.putInId === undefined ? null : await ctx.db.get(report.putInId);
+    const gotOn = launch?.status === 'visible';
+    if (alerts.length === 0 && !parked && !gotOn) return null;
     const places = new Map<string, { name: string; reasons: string[] }>();
     for (const alert of alerts) {
       const id = alert.parkingAreaId ?? alert.putInId ?? '';
@@ -1058,7 +1064,9 @@ export const forReport = query({
     return {
       places: [...places.values()],
       notes: [...new Set(alerts.flatMap((alert) => (alert.note ? [alert.note] : [])))],
+      ...(gotOn ? { gotOnAt: { name: (await launchName(ctx, launch)) ?? null } } : {}),
       ...(parked ? { parkedAt: { name: lot.name?.trim() || null } } : {}),
+      ...(report.showPutIn === false ? { hidden: true as const } : {}),
     };
   },
 });
@@ -1093,8 +1101,13 @@ async function alertPlaceName(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promis
   }
   const putIn = alert.putInId === undefined ? null : await ctx.db.get(alert.putInId);
   if (putIn?.status !== 'visible') return 'The launch';
+  return (await launchName(ctx, putIn)) ?? 'The launch';
+}
+
+/** What a launch is called: its own name, or the side of its lake it's on. */
+async function launchName(ctx: QueryCtx, putIn: Doc<'putIns'>): Promise<string | undefined> {
   const body = await ctx.db.get(putIn.waterBodyId);
-  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint) ?? 'The launch';
+  return resolvePutInName(putIn.name, putIn.coord, body?.interiorPoint);
 }
 
 /**

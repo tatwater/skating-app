@@ -434,6 +434,19 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
+    // Where they got on comes first; kept to themselves, it says who that leaves.
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [{ name: 'State launch', reasons: ['plank_needed'] }],
+      notes: [],
+      gotOnAt: { name: 'State launch' },
+      hidden: true,
+    });
+    const gotOn = renderPanel();
+    await screen.findByText('Got on at State launch');
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      /^Got on at State launchState launch: Plank neededThe skater keeps this off their report\. Only staff see it\.$/,
+    );
+    gotOn.unmount();
     fakes.queries.set('accessAlerts:forReport', null);
     renderPanel();
     await screen.findByText('Black ice to the islands');
