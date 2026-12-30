@@ -527,16 +527,23 @@ async function sightingsAreReporters(
   hazard: Doc<'hazards'>,
   consensus: HazardConsensus | undefined,
 ): Promise<{ seenAgainByReporter?: true }> {
+  // Somebody else's pin folded into it counts as a confirmation, so past here every one is its reporter's.
   if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
-  if (hazard.lastConfirmedAt <= hazard.firstReportedAt) return {};
-  const seen = (
-    await ctx.db
+  if ((consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt) <= hazard.firstReportedAt) return {};
+  const pins = (consensus?.memberIds ?? [hazard._id]) as Id<'hazards'>[];
+  let again = pins.length > 1;
+  for (const pin of pins) {
+    const votes = await ctx.db
       .query('hazardConfirmations')
-      .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
-      .collect()
-  ).filter((vote) => saysStillPresent(vote.verdict) || vote.stillThereAt !== undefined);
-  const own = seen.length > 0 && seen.every((vote) => vote.userId === hazard.createdByUserId);
-  return own ? { seenAgainByReporter: true } : {};
+      .withIndex('by_hazard', (q) => q.eq('hazardId', pin))
+      .collect();
+    for (const vote of votes) {
+      if (!saysStillPresent(vote.verdict) && vote.stillThereAt === undefined) continue;
+      if (vote.userId !== hazard.createdByUserId) return {};
+      again = true;
+    }
+  }
+  return again ? { seenAgainByReporter: true } : {};
 }
 
 function toView(

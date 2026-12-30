@@ -1484,6 +1484,13 @@ shrinks; and an edit draws a put-in only where its author placed one.
   the author's. The server already knew the difference (`pointPlaced`).
 - The page worked out *by the same skater* from the answers it reads. The list reads none, so the server says it. It
   reads answers only for a hazard seen again that nobody else has confirmed.
+- The form's own question missed a hazard drawn right over, at the end of a row of close ones: it was matched
+  through its neighbors, and the row together was too long to be one thing. Each is now held up alone.
+- One hazard can be asked about twice in a report, as what a sighting was and in *Did you see any of these?* The last
+  answer stands and takes the other with it, so the two never say different things.
+- Whether to ask is worked out against every hazard of the kind on the lake. A few spots across what they saw rule
+  out most of them before any outline is laid over another: nine sightings against 200 side-of-the-lake hazards went
+  from tens of seconds to between a tenth and two and a half, on the most detailed outline we test with.
 
 **What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
 

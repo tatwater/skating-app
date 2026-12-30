@@ -38,6 +38,7 @@ import {
   SURFACE_TAGS,
   type Suitability,
   type SurfaceTag,
+  saidSame,
   sectionSummary,
   selectedChips,
   selectedValues,
@@ -46,6 +47,7 @@ import {
   sheetAudienceReason,
   sheetAudienceSet,
   sheetReducer,
+  sheetSightingKey,
   sheetThinIce,
   sightingAllowedFrom,
   sightingsMakePins,
@@ -266,6 +268,8 @@ export function ObservedFromPanel({
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
   const seen = selectedChips(sheet, 'sightings');
+  // The ones they've said are hazards already up go on the map as nothing new.
+  const upAlready = new Set<string | null>(saidSame(sheet).map((s) => s.sighting));
   const cards: WhereCard[] = whereCardsFor(sheet, 'sightings', dispatch, {
     label: (t) => SIGHTING_LABELS[t as Sighting],
     question: (t) => SIGHTING_WHERE_QUESTIONS[t as Sighting],
@@ -355,7 +359,7 @@ export function ObservedFromPanel({
               are about to press. */}
           {refused ? <SheetHint>{`Say where — ${SIGHTING_FROM_ICE_MESSAGE}.`}</SheetHint> : null}
           {sightingsMakePins(
-            seen.map((c) => c.value),
+            seen.map((c) => c.value).filter((s) => !upAlready.has(sheetSightingKey(s))),
             landmarkPointsOf(body),
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>

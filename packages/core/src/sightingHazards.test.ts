@@ -414,6 +414,22 @@ describe('mayBeSameHazard — whether to ask, never whether it is', () => {
     expect(mayBeSameHazard(spot('open_water', 0, 300), spot('open_water', 310, 40))).toBe(false);
   });
 
+  it('a side of the lake is asked about only of one that covers it all', () => {
+    const south = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx);
+    if (!south) throw new Error('fixture has a south end');
+    const over = (polygon: Polygon | MultiPolygon) => ({
+      type: south.type,
+      shape: { geometryKind: 'polygon' as const, geometry: polygon },
+    });
+    expect(mayBeSameHazard(south, over(WILLOUGHBY.polygon))).toBe(true);
+    expect(mayBeSameHazard(south, spot('open_water'))).toBe(false);
+    const north = sightingHazardShape({ type: 'open', where: { sector: 'N' } }, ctx);
+    if (!north) throw new Error('fixture has a north end');
+    expect(mayBeSameHazard(south, north)).toBe(false);
+    // One that can't be measured is asked about by nobody.
+    expect(mayBeSameHazard(south, over({ type: 'Polygon', coordinates: [[]] }))).toBe(false);
+  });
+
   it('counts what it shows as, too: the ice a fold gave it', () => {
     const wide = hazardFootprint(spot('open_water', 200, 260).shape);
     const small = spot('open_water', 400, 20);

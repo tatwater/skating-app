@@ -728,8 +728,8 @@ export const update = mutation({
         : n.parkingAreaId === undefined
           ? undefined
           : await lotOfBody(ctx, n.parkingAreaId, existing.waterBodyId);
-    // The sheet re-sends the point it was seeded with, the lake's default included, so a point is
-    // newly placed only when it moved; a placed one stays placed.
+    // A sheet sends back the point it was given, the lake's default included (the phone's still is), so
+    // a point is newly placed only when it moved; a placed one stays placed.
     const moved =
       n.point !== undefined &&
       (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng);

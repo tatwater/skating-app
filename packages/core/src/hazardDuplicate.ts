@@ -59,27 +59,18 @@ export function findDuplicateCandidate<T extends ClusterableHazard>(
   // crossable span than anyone reported, and suggesting it at draw time is the same claim, earlier.
   if (hazardFamilyFor(draft.type) === null) return null;
 
-  const DRAFT_ID = '~draft';
-  // `firstReportedAt: Infinity` puts the draft last in the canonical order by construction, so adding
-  // it can never reshuffle how the existing hazards group among themselves.
-  const withDraft: ClusterableHazard[] = [
-    ...existing.filter((h) => h.type === draft.type),
-    { ...draft, id: DRAFT_ID, firstReportedAt: Number.POSITIVE_INFINITY },
-  ];
-  const cluster = clusterHazards(withDraft, { matchMeters, maxSpreadMeters }).find((c) =>
-    c.members.some((m) => m.id === DRAFT_ID),
-  );
-  if (!cluster) return null;
-
-  const draftFootprint = hazardFootprintOf({ ...draft, id: DRAFT_ID, firstReportedAt: 0 });
+  const drawn: ClusterableHazard = { ...draft, id: '~draft', firstReportedAt: Infinity };
+  const draftFootprint = hazardFootprintOf(drawn);
   if (!draftFootprint) return null;
 
-  const byId = new Map(existing.map((h) => [h.id, h]));
   let best: DuplicateCandidate<T> | null = null;
-  for (const member of cluster.members) {
-    const hazard = byId.get(member.id);
-    if (!hazard) continue;
-    const footprint = hazardFootprintOf(member);
+  for (const hazard of existing) {
+    if (hazard.type !== draft.type) continue;
+    // The two alone, never through the ones between: along a shore where each lead is close to the next,
+    // the row of them together is too long to be one thing, and the one drawn over went unasked about.
+    const pair: ClusterableHazard[] = [hazard, drawn];
+    if (clusterHazards(pair, { matchMeters, maxSpreadMeters }).length !== 1) continue;
+    const footprint = hazardFootprintOf(hazard);
     if (!footprint) continue;
     const distanceMeters = polygonDistanceMeters(draftFootprint, footprint);
     if (

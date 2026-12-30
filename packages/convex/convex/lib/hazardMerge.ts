@@ -186,9 +186,9 @@ export async function mergeHazards(
   await recomputeBodySummary(ctx, loser.waterBodyId, undefined, undefined, false);
   const fresh = await ctx.db.get(survivor._id);
   if (fresh) await refreshMergedFootprint(ctx, fresh);
-  // Every merge is audited, including the automatic ones — that is the whole reason auto-merge is
-  // acceptable to ship. `actorId` is absent when the machine did it, because naming the creating
-  // skater would record a member as having taken a moderation action they never took.
+  // Every merge is audited. `actorId` is absent when no person did it (the app's own, from before it
+  // stopped), because naming the creating skater would record a member as having taken a moderation
+  // action they never took.
   await writeAudit(ctx, {
     ...(actorId !== undefined ? { actorId } : {}),
     action: 'merge_hazards',

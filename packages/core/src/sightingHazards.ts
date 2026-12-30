@@ -23,6 +23,8 @@ import {
   coveredFraction,
   haversineMeters,
   type LatLng,
+  pointInPolygon,
+  polygonBBox,
   polygonUnion,
   simplifyPath,
 } from './geometry';
@@ -58,11 +60,14 @@ export function sightingPinKey(
 /**
  * One sighting pin a Report sent on its own (B07, `posts.fileSightingPins`): the key of the sighting
  * it was filed for (`sightingPinKey`), and the pin's id on the map — absent when that sighting
- * needed no pin of its own (a hazard the author drew covers it, or there was no room).
+ * needed no pin of its own (a hazard the author drew covers it, it was one already up, or there was no
+ * room).
  */
 export interface SentPin {
   key: string;
   id?: string;
+  /** The hazard they'd said that sighting was, where that's why it needed none: it holds only while they say so. */
+  saidSame?: string;
 }
 
 /**
@@ -382,6 +387,33 @@ export function mayBeSameHazard(
   hazard: MappedHazard,
 ): boolean {
   const { type, shape, shown } = hazard;
-  const asShown = shown && { type, shape: { geometryKind: 'polygon' as const, geometry: shown } };
-  return drawnCoversDerived(derived, [{ type, shape }, ...(asShown ? [asShown] : [])]);
+  if (type !== derived.type) return false;
+  try {
+    const cover = shown ?? hazardFootprint(shape);
+    if (tappedAt(derived.shape, shape)) return true;
+    if (tappedAt(derived.shape, { geometryKind: 'polygon', geometry: cover })) return true;
+    const seen = hazardFootprint(derived.shape);
+    // Laying one over the other is slow, and a busy lake has many: a spot they saw that isn't in it is
+    // answer enough.
+    return (
+      spotsIn(seen).every((spot) => pointInPolygon(spot, cover)) &&
+      coveredFraction(seen, cover) >= DRAWN_COVERS_FRACTION
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Spots spread over an area, those of a grid across it that are inside. */
+function spotsIn(area: Polygon | MultiPolygon): LatLng[] {
+  const { minLat, maxLat, minLng, maxLng } = polygonBBox(area);
+  const along = [1 / 8, 3 / 8, 5 / 8, 7 / 8];
+  return along
+    .flatMap((up) =>
+      along.map((across) => ({
+        lat: minLat + up * (maxLat - minLat),
+        lng: minLng + across * (maxLng - minLng),
+      })),
+    )
+    .filter((spot) => pointInPolygon(spot, area));
 }

@@ -22,8 +22,9 @@ const DRAWN: Record<string, string> = {
 export const hazardName = (type: string): string =>
   HAZARD_TYPE_LABELS[type as HazardType] ?? 'Hazard';
 
-/** "3 hazards here": what one mark for several says, and the head of the list it opens. */
-export const hazardsHere = (count: number): string => `${count} hazards here`;
+/** "3 hazards here": what one mark for several says, and the head of the list it opens. One may come off while it's up. */
+export const hazardsHere = (count: number): string =>
+  `${count} ${count === 1 ? 'hazard' : 'hazards'} here`;
 
 /** What tells one from another: how it was drawn, and when it was seen, in its page's own sentence. */
 export function hazardChoiceLine(hazard: HazardMarkModel, now: number): string {

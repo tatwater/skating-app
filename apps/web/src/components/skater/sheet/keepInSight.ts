@@ -12,9 +12,14 @@ function* positionsOf(coordinates: unknown): Generator<Position> {
   else for (const inner of coordinates) yield* positionsOf(inner);
 }
 
-/** How far one axis has to move for `from`–`to` to be inside `size`; its middle, where it can't all be. */
+/**
+ * How far one axis has to move for `from`–`to` to be inside `size`. Something longer than the pane, a
+ * ridge they've zoomed in on an end of, stays as they have it while any of it shows, and comes back by
+ * its middle.
+ */
 function shift(from: number, to: number, size: number): number {
-  if (to - from > size - 2 * EDGE) return (from + to) / 2 - size / 2;
+  if (to - from > size - 2 * EDGE)
+    return from <= size - EDGE && to >= EDGE ? 0 : (from + to) / 2 - size / 2;
   if (from < EDGE) return from - EDGE;
   return Math.max(0, to - (size - EDGE));
 }

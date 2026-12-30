@@ -11,8 +11,9 @@ function fakeMap(width = 1000, height = 800) {
   Object.defineProperty(container, 'clientWidth', { value: width });
   Object.defineProperty(container, 'clientHeight', { value: height });
   let offset = 0;
-  const map: ProjectingMap & { pan(dx: number): void; rest(): void } = {
-    project: ([lng, lat]) => ({ x: lng * 100 + offset, y: lat * 100 }),
+  let scale = 100;
+  const map: ProjectingMap & { pan(dx: number): void; zoom(to: number): void; rest(): void } = {
+    project: ([lng, lat]) => ({ x: lng * scale + offset, y: lat * scale }),
     getContainer: () => container,
     on: (event, handler) => {
       if (!handlers.has(event)) handlers.set(event, new Set());
@@ -24,6 +25,10 @@ function fakeMap(width = 1000, height = 800) {
     pan(dx) {
       offset += dx;
       for (const h of [...(handlers.get('move') ?? [])]) h();
+    },
+    zoom(to) {
+      scale = to;
+      map.pan(0);
     },
     rest() {
       for (const h of [...(handlers.get('moveend') ?? [])]) h();
@@ -230,6 +235,19 @@ describe('MapMarksLayer', () => {
       const plate = document.querySelector('[data-slot="map-hover-plate"]');
       expect(plate).toHaveTextContent('3 hazards here');
       expect(plate).toHaveTextContent('Pressure ridge, Open water / lead, Ridge crossing');
+    });
+
+    it('its plate says what the mark is now, once a zoom has parted them or brought them back', () => {
+      const { map } = crowded();
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
+      act(() => map.zoom(5_000));
+      act(() => map.rest());
+      expect(plate()).toHaveTextContent('Pressure ridge');
+      expect(plate()).not.toHaveTextContent('hazards here');
+      act(() => map.zoom(100));
+      act(() => map.rest());
+      expect(plate()).toHaveTextContent('3 hazards here');
     });
 
     it('is the open one’s, on that one’s own point, when one of them is open', () => {

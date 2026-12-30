@@ -517,6 +517,24 @@ describe('an answer that it’s gone leaves the clock alone', () => {
     expect(await same()).toBeUndefined();
   });
 
+  test('and once a pin is folded into it, by whose pin that was', async () => {
+    const { t, author, hazardId, waterBodyId } = await setup();
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 96 * HOUR,
+        lastConfirmedAt: now - 96 * HOUR,
+      }),
+    );
+    const said = async () =>
+      (await author.as.query(api.hazards.get, { hazardId }))?.seenAgainByReporter;
+    // Their own second pin moves what the page dates it by, though the row's own clock hasn't moved.
+    await foldTogether(t, hazardId, await seedHazard(author, waterBodyId));
+    expect(await said()).toBe(true);
+    await foldTogether(t, hazardId, await seedHazard(await seedUser(t, 'other'), waterBodyId));
+    expect(await said()).toBeUndefined();
+  });
+
   test('one who saw it and then says it’s gone doesn’t take their own sighting back', async () => {
     const { say, other, pin, seen, now, t, author, hazardId } = await aged();
     await say(other, 'fully_healed');

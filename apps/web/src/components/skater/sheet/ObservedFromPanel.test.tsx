@@ -205,13 +205,51 @@ describe('is that the one you mean?', () => {
     expect(mode).toMatchObject({ kind: 'look', hazardId: 'h1' });
   });
 
+  it('goes on asking about the one they said it was, though a closer one has gone up since', () => {
+    const closer = { id: 'h2', type: 'open_water', firstReportedAt: Date.now() };
+    asks({ sighting: KEY, hazardId: 'h1' });
+    const get = renderPanel([seen()], {
+      body: { ...body, hazards: [...body.hazards, closer] } as SheetBody,
+    });
+    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    asks({ sighting: KEY, hazardId: 'h2' });
+    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    expect(chip(SAME_HAZARD_WORDS.yes)).toHaveAttribute('aria-pressed', 'true');
+    expect(toReportInput(get().sheet).sameAs).toEqual([{ sighting: KEY, hazardId: 'h1' }]);
+    // A different one, then, and the closer is the one to ask about.
+    fireEvent.click(chip(SAME_HAZARD_WORDS.no));
+    expect(screen.getByRole('group', { name: /Is that the one/ })).toHaveTextContent('today');
+  });
+
+  it('waits for the lake’s own list to have the hazard, to say what it is', () => {
+    asks({ sighting: KEY, hazardId: 'h9' });
+    renderPanel([seen()], { body });
+    expect(screen.queryByRole('group', { name: /Is that the one you mean/ })).toBeNull();
+  });
+
+  it('stays up while another sighting is asked about', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    renderPanel([seen()], { body });
+    fakes.queries.delete('sightingMatches:toAskAbout');
+    fireEvent.click(screen.getByRole('button', { name: /Skim ice/ }));
+    expect(screen.getByRole('group', { name: /Is that the one you mean/ })).toBeInTheDocument();
+  });
+
+  it('says a new hazard goes on the map only while one will', () => {
+    asks({ sighting: KEY, hazardId: 'h1' });
+    renderPanel([seen()], { body });
+    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+    fireEvent.click(chip(SAME_HAZARD_WORDS.yes));
+    expect(screen.queryByText(SIGHTING_PIN_HINT)).toBeNull();
+    fireEvent.click(chip(SAME_HAZARD_WORDS.no));
+    expect(screen.getByText(SIGHTING_PIN_HINT)).toBeInTheDocument();
+  });
+
   it('two at once each say what was seen', () => {
     const other = { type: 'skim' as const, where: { point } };
     asks(
       { sighting: KEY, hazardId: 'h1' },
       { sighting: sheetSightingKey(other) as string, hazardId: 'h1' },
-      // One it can't name yet: the lake's own list hasn't caught up.
-      { sighting: KEY, hazardId: 'h9' },
     );
     renderPanel([seen(), seen(other, 'skim')], { body });
     const groups = screen.getAllByRole('group', { name: /Is that the one you mean/ });

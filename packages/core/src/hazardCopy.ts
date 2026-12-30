@@ -346,7 +346,7 @@ export const ALSO_A_KNOWN_FEATURE =
   'This spot is also marked as a known feature of the lake — a standing note about what forms here, separate from this sighting.';
 
 /**
- * The line above a consensus footprint — several pins the app judged to be the same hazard (D80).
+ * The line above a consensus footprint — a pin and the ones folded into it (D80).
  *
  * Says what was actually observed and leaves the inference to the reader: *this many people marked
  * this*, not *this is definitely there*. The count is **people** who marked it: one skater's two pins

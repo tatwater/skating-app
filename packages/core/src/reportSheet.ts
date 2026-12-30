@@ -640,23 +640,35 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
       return next;
     }
 
-    case 'answerPassed':
+    // The same hazard can be asked about twice, by name here and as what a sighting was (`answerSame`),
+    // so whichever they said last stands, and the other says nothing against it.
+    case 'answerPassed': {
+      const { sameAs } = state.scalars;
       return {
         ...state,
         scalars: {
           ...state.scalars,
           passedVerdicts: { ...state.scalars.passedVerdicts, [action.hazardId]: action.verdict },
+          ...(sameAs !== undefined && !saysSeen(action.verdict)
+            ? { sameAs: without(sameAs, (hazardId) => hazardId === action.hazardId) }
+            : {}),
         },
       };
+    }
 
-    case 'answerSame':
+    case 'answerSame': {
+      const { passedVerdicts, sameAs } = state.scalars;
+      const contradicted = (verdict: PassedVerdict, hazardId: string) =>
+        hazardId === action.hazardId && !saysSeen(verdict);
       return {
         ...state,
         scalars: {
           ...state.scalars,
-          sameAs: { ...state.scalars.sameAs, [action.sighting]: action.hazardId },
+          passedVerdicts: without(passedVerdicts, contradicted),
+          sameAs: { ...sameAs, [action.sighting]: action.hazardId },
         },
       };
+    }
 
     case 'selectThicknessBand':
       return withField(state, 'thickness', (field) => {
@@ -1019,7 +1031,7 @@ export function sheetSightingKey(sighting: LocatedSighting): string | null {
  * The sightings on the sheet the author has said are a hazard already on the map, each with the one.
  * Read off the sightings as they are now, so an answer about one since moved or taken off says nothing.
  */
-function saidSame(state: ReportSheetState): SaidSame[] {
+export function saidSame(state: ReportSheetState): SaidSame[] {
   const answers = state.scalars.sameAs;
   if (answers === undefined) return [];
   const keys = new Set(selectedValues(state, 'sightings').map(sheetSightingKey));
@@ -1030,12 +1042,26 @@ function saidSame(state: ReportSheetState): SaidSame[] {
 
 /**
  * **Every answer this report gives about a hazard that isn't its own**, by the hazard's id: the ones
- * given in *Did you see any of these?*, and *still there* for each one a sighting was said to be. The
- * list's answer wins, since it's the one about that hazard by name.
+ * given in *Did you see any of these?*, and *still there* for each one a sighting was said to be. An
+ * answer in the list is the one that goes: it can say more of it than that it was there.
  */
 export function hazardAnswers(state: ReportSheetState): Record<string, PassedVerdict> {
   const same = saidSame(state).map(({ hazardId }) => [hazardId, 'still_there'] as const);
   return { ...Object.fromEntries(same), ...state.scalars.passedVerdicts };
+}
+
+/** Does this answer say they saw it there? *Didn't look* doesn't, and nor does one that it's gone. */
+function saysSeen(verdict: PassedVerdict): boolean {
+  const said = confirmableVerdict(verdict);
+  return said !== null && saysStillPresent(said);
+}
+
+/** A record less the entries `drop` picks. */
+function without<T>(
+  record: Record<string, T>,
+  drop: (value: T, key: string) => boolean,
+): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([key, value]) => !drop(value, key)));
 }
 
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
@@ -1058,12 +1084,7 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.plowedPath !== undefined ? { plowedPath: s.plowedPath } : {}),
   };
   const notes = s.notes.trim();
-  // One they've since said is gone, in the list, isn't what they saw: that sighting needs its own.
-  const answers = hazardAnswers(state);
-  const sameAs = saidSame(state).filter(({ hazardId }) => {
-    const verdict = confirmableVerdict(answers[hazardId] ?? 'didnt_look');
-    return verdict !== null && saysStillPresent(verdict);
-  });
+  const sameAs = saidSame(state);
   return {
     waterBodyId: state.waterBodyId ?? '',
     // Someone who only says when they went in is asked for one time, not two (D503).

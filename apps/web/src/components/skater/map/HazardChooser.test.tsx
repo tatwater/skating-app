@@ -62,6 +62,11 @@ describe('HazardChooser', () => {
     expect(onChoose).toHaveBeenCalledExactlyOnceWith('old', expect.anything());
   });
 
+  it('counts one, once the others have come off the map with it open', () => {
+    show({ hazards: [hazard('left')] });
+    expect(screen.getByRole('dialog', { name: '1 hazard here' })).toBeInTheDocument();
+  });
+
   it('marks the one whose page is open, by a pin folded into it too', () => {
     const { rows } = show({ openId: 'folded' });
     expect(rows().map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true']);

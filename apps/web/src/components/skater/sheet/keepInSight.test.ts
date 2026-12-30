@@ -38,7 +38,35 @@ describe('keepInSight', () => {
     expect(drawnOn([390, 260], []).moved).toBe(false);
   });
 
-  it('whatever was drawn: all of it inside the pane, or its middle in the pane’s middle', () => {
+  it('leaves something longer than the pane as they have it while any of it shows', () => {
+    // Zoomed in on one end of a ridge, and the pane got shorter.
+    expect(
+      drawnOn(
+        [390, 260],
+        [
+          [150, 100],
+          [2_000, 180],
+        ],
+      ).moved,
+    ).toBe(false);
+    expect(
+      drawnOn(
+        [390, 260],
+        [
+          [600, 100],
+          [2_000, 180],
+        ],
+      ),
+    ).toEqual({
+      moved: true,
+      at: [
+        [-505, 100],
+        [895, 180],
+      ],
+    });
+  });
+
+  it('whatever was drawn: all of it inside the pane, or some of it where it can’t all be', () => {
     const at = fc.tuple(fc.integer({ min: -900, max: 900 }), fc.integer({ min: -900, max: 900 }));
     fc.assert(
       fc.property(fc.array(at, { minLength: 1, maxLength: 6 }), (points) => {
@@ -50,7 +78,10 @@ describe('keepInSight', () => {
           if (high - low <= size[axis] - 64) {
             expect(low).toBeGreaterThanOrEqual(32);
             expect(high).toBeLessThanOrEqual(size[axis] - 32);
-          } else expect((low + high) / 2).toBeCloseTo(size[axis] / 2);
+          } else {
+            expect(low).toBeLessThanOrEqual(size[axis] - 32);
+            expect(high).toBeGreaterThanOrEqual(32);
+          }
         }
       }),
     );

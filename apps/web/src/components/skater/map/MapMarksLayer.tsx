@@ -269,11 +269,17 @@ export function MapMarksLayer({
     setHover((at) => (at?.held === undefined ? null : at));
   };
   const showHazard = (key: string) => {
+    const words = hazardWords(key);
+    if (words) showPlate(key, words.title, words.body, words);
+  };
+  /** What a hazard's mark says of itself now: one can come to stand for others, or stop, under its plate. */
+  const hazardWords = (key: string): Pick<Plate, 'title' | 'body' | 'caption'> | null => {
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
-    if (!h) return;
+    if (!h) return null;
     const ids = crowds.get(h.id);
-    if (ids) showPlate(key, 'Hazards', hazardsHere(ids.length), { caption: kindsOf(ids) });
-    else showPlate(key, 'Hazard', hazardPlateBody(h));
+    return ids
+      ? { title: 'Hazards', body: hazardsHere(ids.length), caption: kindsOf(ids) }
+      : { title: 'Hazard', body: hazardPlateBody(h) };
   };
   /** The hazards by these ids, and what kinds they are: "Open water / lead, Thin ice". */
   const those = (ids: readonly string[]) => hazards.filter((h) => ids.includes(h.id));
@@ -440,6 +446,8 @@ export function MapMarksLayer({
       else store.delete(key);
     };
 
+  const plate = hover && { ...hover, ...hazardWords(hover.key) };
+
   return (
     <div
       data-slot="map-marks"
@@ -562,13 +570,13 @@ export function MapMarksLayer({
       ))}
       <MapHoverPlate
         at={hover}
-        title={hover?.title}
-        caption={hover?.caption}
+        title={plate?.title}
+        caption={plate?.caption}
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
         // Never wider than the map beside its zoom buttons.
         className="max-w-[min(20rem,calc(100%-5.5rem))]"
       >
-        {hover?.body}
+        {plate?.body}
       </MapHoverPlate>
     </div>
   );

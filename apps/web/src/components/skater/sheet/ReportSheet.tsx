@@ -273,6 +273,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
+  // The hazard being shown went with its lake, or came off the map: nothing here is it.
+  const lookGone =
+    mode?.kind === 'look' && body !== null && !body.hazards.some((h) => h.id === mode.hazardId);
+  useEffect(() => {
+    if (lookGone) setMode(null);
+  }, [lookGone, setMode]);
   // Any photo can be placed from any tab, and its spot is filed with the report it is on: the lake
   // to press is that report's, or the pin lands on a lake the photo was never taken at. Read from the
   // sheet rather than the mode, since the photo can change reports while the question is open.

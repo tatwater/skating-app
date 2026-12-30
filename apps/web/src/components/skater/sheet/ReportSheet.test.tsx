@@ -74,6 +74,8 @@ const h = vi.hoisted(() => ({
   lost: 0,
   notKept: false,
   phone: false,
+  /** The hazards on Mascoma Lake; Crystal Lake has none. */
+  hazards: [] as unknown[],
   /** What `convex.query` answers — the photo sort's lake lookup. Unset: it throws, as `{}` did. */
   lakeAt: null as null | 'nowhere' | { waterBodyId: string; name: string },
 }));
@@ -196,7 +198,7 @@ vi.mock('./useSheetBody', () => ({
           landmarks: [],
           putIns: [],
           parking: [],
-          hazards: [],
+          hazards: id === 'b2' ? [] : h.hazards,
           recentCards: [],
           sunAt: () => null,
           timeZone: 'America/New_York',
@@ -1890,6 +1892,32 @@ describe('the rest of the paths', () => {
       const filed = getSheet()?.reports.find((r) => r.id === 'second')?.photos[0];
       expect([filed?.id, filed?.coord]).toEqual([id, { lat: 43.65, lng: -72.15 }]);
     });
+  });
+
+  it('a hazard being shown on the map goes with its lake', () => {
+    const bbox = { minLat: 43.64, maxLat: 43.65, minLng: -72.16, maxLng: -72.15 };
+    h.hazards = [{ id: 'hz', type: 'open_water', firstReportedAt: Date.now() - 86_400_000, bbox }];
+    h.queries.set('profiles:current', null);
+    const one = withLake(openSheet());
+    const first = one.reports[0] as PostSheet['reports'][number];
+    const second = {
+      ...first,
+      id: 'second',
+      idempotencyKey: 'k2',
+      bodyName: 'Crystal Lake',
+      sheet: { ...first.sheet, waterBodyId: 'b2' },
+    };
+    setSheet({ ...one, reports: [first, second] });
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Hazards' }));
+    fireEvent.click(screen.getByRole('button', { name: /^See on map/ }));
+    expect(screen.getByText('Where it was reported')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('tab')[1] as HTMLElement);
+    expect(screen.queryByText('Where it was reported')).toBeNull();
+    // Nor is it back with the lake: they've gone on to something else.
+    fireEvent.click(screen.getAllByRole('tab')[0] as HTMLElement);
+    expect(screen.queryByText('Where it was reported')).toBeNull();
+    h.hazards = [];
   });
 
   it('keeps a lake when the author thinks better of removing it', async () => {

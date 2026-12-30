@@ -754,7 +754,13 @@ import {
   reportDraftEndTime,
   reportDraftInput,
 } from './draftQueue';
-import { emptySheet, type ReportSheetState, sheetReducer } from './reportSheet';
+import {
+  emptySheet,
+  type ReportSheetState,
+  selectedValues,
+  sheetReducer,
+  sheetSightingKey,
+} from './reportSheet';
 
 /** A sheet that meets the minimum set: quality, one chip, an end time. */
 function observedSheet(extra: Partial<ReportSheetState['scalars']> = {}): ReportSheetState {
@@ -2142,6 +2148,45 @@ describe('a failure inside the server (B07)', () => {
       expect(words).toMatch(/Support/);
       expect(words).not.toMatch(/safe|clear/i);
     }
+  });
+
+  it('a sighting said to be a hazard already up needs no pin, only for as long as they say so', async () => {
+    const plain = seenOpen('r1');
+    const said = (hazardId: string | null, over: Partial<ReportDraft> = {}): ReportDraft => {
+      const sheet = plain.sheet as ReportSheetState;
+      const [sighting] = selectedValues(sheet, 'sightings');
+      return {
+        ...plain,
+        ...over,
+        sheet: sheetReducer(sheet, {
+          type: 'answerSame',
+          sighting: sheetSightingKey(sighting as never) as string,
+          hazardId,
+        }),
+      };
+    };
+    // The server settles it with no pin, and the draft keeps why.
+    const failing = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [{ key: pinFor('r1').key }],
+    });
+    const res = await flushPost(draftWith({}, said('theirs')), failing.effects, NOW);
+    const sentPins = res.ok ? undefined : res.draft.reports[0]?.sentPins;
+    expect(sentPins).toEqual([{ key: pinFor('r1').key, saidSame: 'theirs' }]);
+    const owed = (hazardId: string | null) =>
+      reportPinState(said(hazardId, { sentPins: sentPins ?? [] })).owed;
+    expect(owed('theirs')).toBe(0);
+    // A different one after all, or another of them: it has no warning of its own on the map yet.
+    expect(owed(null)).toBe(1);
+    expect(owed('another')).toBe(1);
+    // One that has its pin keeps it, whatever they say since: it warns, and it's theirs to take back.
+    expect(reportPinState(said('theirs', { sentPins: [pinFor('r1')] }))).toEqual({
+      onMap: 1,
+      owed: 0,
+      stranded: 0,
+    });
   });
 
   it('nextRetryAt reads only what is waiting', () => {

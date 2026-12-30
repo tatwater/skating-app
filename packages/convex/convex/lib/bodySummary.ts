@@ -157,7 +157,7 @@ export async function recomputeBodySummary(
     )
     .take(MAX_SUMMARY_ROWS);
 
-  // **A merged-away tombstone is not a second hazard.** D80's auto-merge sets `mergedIntoHazardId`
+  // **A merged-away tombstone is not a second hazard.** Folding one pin into another (D80) sets `mergedIntoHazardId`
   // and deliberately leaves `status`/`moderationStatus` alone — the row stays `active` and `visible`
   // so a link to it still resolves — so filtering on those two alone counts one ridge twice the
   // moment two skaters pin it. The map's own renderer already excludes them

@@ -16,6 +16,7 @@ import {
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useSignedInArgs } from '@/lib/signedInArgs';
+import { useHeldRead } from '@/lib/useHeldRead';
 import { dayInSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
@@ -90,10 +91,11 @@ function useSameHazardQuestions(
   editing: boolean,
 ): SameHazardQuestion[] {
   const sightings = placesOf(report.sheet, body);
-  const asked = useQuery(
+  const skip = body === null || sightings.length === 0;
+  const read = useQuery(
     api.sightingMatches.toAskAbout,
     useSignedInArgs(
-      body === null || sightings.length === 0
+      skip
         ? 'skip'
         : {
             waterBodyId: body.waterBodyId as Id<'waterBodies'>,
@@ -104,16 +106,18 @@ function useSameHazardQuestions(
     ),
   );
   const bayNames = Object.fromEntries((body?.bays ?? []).map((b) => [b.id, b.name]));
-  const said = new Map(
-    selectedValues(report.sheet, 'sightings').map((s) => [
-      sheetSightingKey(s),
-      describeSighting(s, bayNames),
-    ]),
+  const up = (id: string | null | undefined) => body?.hazards.find((h) => h.id === id);
+  // Held while a new sighting is asked about, or each one added would take the questions away and back.
+  const asked = new Map(
+    (useHeldRead(read, skip) ?? []).map(({ sighting, hazardId }) => [sighting, hazardId as string]),
   );
-  return (asked ?? []).flatMap(({ sighting, hazardId }) => {
-    const hazard = body?.hazards.find((h) => h.id === hazardId);
-    const words = said.get(sighting);
-    return hazard === undefined || words === undefined ? [] : [{ sighting, said: words, hazard }];
+  return selectedValues(report.sheet, 'sightings').flatMap((s) => {
+    const sighting = sheetSightingKey(s);
+    if (sighting === null) return [];
+    // The one they said it was, while it's up, though a closer one has gone up since: their word on it is
+    // what the report sends.
+    const hazard = up(report.sheet.scalars.sameAs?.[sighting]) ?? up(asked.get(sighting));
+    return hazard === undefined ? [] : [{ sighting, said: describeSighting(s, bayNames), hazard }];
   });
 }
 

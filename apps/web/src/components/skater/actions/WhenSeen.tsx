@@ -38,9 +38,9 @@ export function whenSeenLine(
     const refused = seenRefusal(answer.at, now);
     if (refused !== null)
       return refused === 'in_future' ? NOT_SEEN_YET_WORDS : STALE_SIGHTING_MESSAGE;
-    const day = dayInSentence(answer.at, now);
     if (answer.at > now)
-      return `That’s a few minutes from now. It goes up as seen ${day}, ${clockLabel(answer.at)}, so change it if you saw it sooner.`;
+      return 'That’s a few minutes from now, so it goes up as seen just now. Change it if you saw it sooner.';
+    const day = dayInSentence(answer.at, now);
     return answer.exact
       ? `Goes up as seen ${day}, ${clockLabel(answer.at)}.`
       : `Goes up as seen ${day}. We’ll count from ${clockLabel(answer.at)}, so add the time if you know it.`;

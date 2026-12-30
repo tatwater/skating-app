@@ -15,8 +15,11 @@
  */
 
 import {
+  bboxIntersects,
+  DUPLICATE_MATCH_METERS,
   describeSighting,
   drawnCoversDerived,
+  expandBBox,
   type HazardShape,
   hazardFootprint,
   hazardOnWater,
@@ -24,6 +27,7 @@ import {
   type LocatedSighting,
   type MappedHazard,
   mayBeSameHazard,
+  polygonBBox,
   REPORT_MAX_CHIPS_PER_FIELD,
   type SaidSame,
   type SightingGeometryContext,
@@ -189,7 +193,10 @@ export async function hazardsToAskAbout(
   const { geometry } = await geometryFor(ctx, body, sightings);
   const pins = sightings.flatMap((sighting) => {
     const pin = pinOf(sighting, geometry);
-    return pin ? [{ key: sightingKey(sighting), pin }] : [];
+    if (pin === null) return [];
+    // As far out as a tap still counts as on a drawing: what lies past it isn't measured at all.
+    const near = expandBBox(polygonBBox(hazardFootprint(pin.shape)), DUPLICATE_MATCH_METERS);
+    return [{ key: sightingKey(sighting), pin, near }];
   });
   if (pins.length === 0) return [];
   const up = (
@@ -202,14 +209,20 @@ export async function hazardsToAskAbout(
   ).filter((h) => isUserVisibleHazard(h) && isInSeason(h.firstReportedAt, seasonOf(now)));
   // The ones they drew, as the Report's own pins are told from its sightings' (`pinsDrawnIn`).
   const drawn = up.filter((h) => own.has(h._id) && h.fromSighting === undefined).map(drawnHazardOf);
-  const others = up.filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined);
+  const others = up
+    .filter((h) => !own.has(h._id) && h.mergedIntoHazardId === undefined)
+    .filter((h) =>
+      pins.some(({ pin, near }) => pin.type === h.type && bboxIntersects(near, h.bbox)),
+    )
+    .map((h) => ({ id: h._id, bbox: h.bbox, size: sizeOf(h), hazard: mappedHazardOf(h) }))
+    .sort((a, b) => a.size - b.size);
   const asked = new Map<string, Id<'hazards'>>();
-  for (const { key, pin } of pins) {
+  for (const { key, pin, near } of pins) {
     if (asked.has(key) || drawnCoversDerived(pin, drawn)) continue;
-    const [first] = others
-      .filter((h) => mayBeSameHazard(pin, mappedHazardOf(h)))
-      .map((h) => ({ id: h._id, size: sizeOf(h) }))
-      .sort((a, b) => a.size - b.size);
+    // Smallest first, so the rest needn't be looked at once one is.
+    const first = others.find(
+      (h) => bboxIntersects(near, h.bbox) && mayBeSameHazard(pin, h.hazard),
+    );
     if (first) asked.set(key, first.id);
   }
   return [...asked].map(([sighting, hazardId]) => ({ sighting, hazardId }));
