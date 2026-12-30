@@ -91,6 +91,77 @@ describe('the type picker (3.1)', () => {
   });
 });
 
+describe('the nudge, asked where Post was (3.8)', () => {
+  const asked = () => ({
+    ...props({
+      hazardType: 'thin_ice',
+      drawKind: 'spot',
+      shape: { geometryKind: 'point_radius', coord: { lat: 1, lng: 2 }, radiusMeters: 25 },
+      nearbyHazardId: 'h_old',
+      step: 'confirm',
+    }),
+    onConfirmNearby: vi.fn(),
+    onFileDistinct: vi.fn(),
+  });
+
+  it('takes Post’s place and the focus, and gives both back', () => {
+    const p = asked();
+    const onBack = vi.fn();
+    const { rerender } = render(<HazardFlowView {...p} />);
+    rerender(<HazardFlowView {...p} nudge={{ text: 'There is one here.', onBack }} />);
+    const question = screen.getByRole('group', {
+      name: 'There is one here. Is that the one you mean?',
+    });
+    expect(question).toHaveFocus();
+    expect(question.closest('[data-slot="hazard-flow-foot"]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Post thin ice' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(onBack).toHaveBeenCalledOnce();
+    rerender(<HazardFlowView {...p} />);
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveFocus();
+  });
+
+  it('the second half of a double press on Post answers nothing', () => {
+    const p = asked();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => {
+      draw(1_000);
+      return 1;
+    });
+    const { rerender } = render(<HazardFlowView {...p} />);
+    rerender(<HazardFlowView {...p} nudge={{ text: 'There is one here.', onBack: vi.fn() }} />);
+    const press = (name: string, timeStamp: number) => {
+      const event = new MouseEvent('click', { bubbles: true, detail: 1 });
+      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+      fireEvent(screen.getByRole('button', { name }), event);
+    };
+    press('It’s a different one: post thin ice', 1_000 + POST_SETTLE_MS - 1);
+    press('Confirm that one', 1_000 + POST_SETTLE_MS - 1);
+    expect(p.onFileDistinct).not.toHaveBeenCalled();
+    expect(p.onConfirmNearby).not.toHaveBeenCalled();
+    press('It’s a different one: post thin ice', 1_000 + POST_SETTLE_MS);
+    press('Confirm that one', 1_000 + POST_SETTLE_MS);
+    expect(p.onFileDistinct).toHaveBeenCalledOnce();
+    expect(p.onConfirmNearby).toHaveBeenCalledOnce();
+    clock.mockRestore();
+    vi.restoreAllMocks();
+  });
+
+  it('what couldn’t be posted as it is can’t be posted from here either', () => {
+    render(
+      <HazardFlowView
+        {...asked()}
+        offLake
+        nudge={{ text: 'There is one here.', onBack: vi.fn() }}
+      />,
+    );
+    expect(
+      screen.getByRole('button', { name: 'It’s a different one: post thin ice' }),
+    ).toBeDisabled();
+  });
+});
+
 describe('on a phone (B10)', () => {
   const wasMedia = window.matchMedia;
   const phone = () => {
@@ -128,7 +199,12 @@ describe('on a phone (B10)', () => {
     // It wears the disabled face, and still takes the press that opens its reason.
     expect(screen.getByRole('button', { name: 'Post hazard' })).toHaveAttribute('data-disabled');
     expect(screen.getByRole('button', { name: 'Post hazard' })).toBeEnabled();
-    rerender(<HazardFlowView {...props(tracing)} nudge={{ text: 'There is one here.' }} />);
+    rerender(
+      <HazardFlowView
+        {...props(tracing)}
+        nudge={{ text: 'There is one here.', onBack: vi.fn() }}
+      />,
+    );
     expect(foot().getByText('Place it on the map first.')).toBeInTheDocument();
   });
 

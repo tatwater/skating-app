@@ -457,6 +457,17 @@ export function postLabel(draft: HazardDraft): string {
     : `Post ${hazardTypeLabel(draft.hazardType).toLowerCase()}`;
 }
 
+/** The nudge's other answer, in Post's own words: it says that pressing it publishes, and what. */
+export function postDistinctLabel(draft: HazardDraft): string {
+  const label = postLabel(draft);
+  return `It’s a different one: ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+}
+
+/** The nudge taken down, unanswered: what was asked about has changed, or they went back to it. */
+export function dropNudge(draft: HazardDraft): HazardDraft {
+  return settle({ ...draft, nearbyHazardId: null });
+}
+
 /** A crossing from a skate longer ago than a crossing stays on the map (D64) would never be seen. */
 export const CROSSING_TOO_OLD =
   'A crossing comes off the map after three days, so this one would be off it already';

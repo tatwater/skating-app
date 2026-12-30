@@ -411,9 +411,29 @@ describe('the nearby nudge (3.8)', () => {
     const create = vi.fn().mockResolvedValue('h_new');
     fakes.mutations.set('hazards:create', create);
     await raise();
-    fireEvent.click(screen.getByRole('button', { name: 'No, this is a different hazard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'It’s a different one: post thin ice' }));
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
     expect(create.mock.calls[0]?.[0]).toMatchObject({ dismissedDuplicateOf: 'h_old' });
+  });
+
+  it('gone back from, or its place changed, it’s asked again at Post', async () => {
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    await raise();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(screen.queryByText(/There is already/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    expect(screen.getByText(/There is already/)).toBeInTheDocument();
+    // A wider one is a different question.
+    fireEvent.click(screen.getByRole('button', { name: 'Bigger' }));
+    expect(screen.queryByText(/There is already/)).toBeNull();
+    expect(useHazardDraftStore.getState().draft).toMatchObject({
+      nearbyHazardId: null,
+      step: 'details',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    expect(screen.getByText(/There is already/)).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('a change of type takes the nudge down and gives Post back', async () => {

@@ -34,6 +34,7 @@ import {
   chooseDrawKind,
   chooseType,
   clearType,
+  dropNudge,
   flipShore,
   hasWork,
   isCrossingTooOld,
@@ -191,8 +192,11 @@ export function HazardFlow({
   const apply = (change: (current: HazardDraft) => HazardDraft) => {
     const current = useHazardDraftStore.getState().draft;
     // A send that fails once the skater is on another lake has nothing to change there.
-    if (current?.waterBodyId === waterBodyId)
-      useHazardDraftStore.getState().setDraft(change(current));
+    if (current?.waterBodyId !== waterBodyId) return;
+    const next = change(current);
+    // The nudge was asked about the place as it stood: moved or drawn over, it's asked again at Post.
+    const moved = current.nearbyHazardId !== null && next.shape !== current.shape;
+    useHazardDraftStore.getState().setDraft(moved ? dropNudge(next) : next);
   };
 
   // Every way out runs once, whichever got there first.
@@ -353,6 +357,10 @@ export function HazardFlow({
         text: duplicateNudge(candidate.hazard.type, {
           reportedAgo: relativeWhen(candidate.hazard.firstReportedAt, Date.now()),
         }),
+        onBack: () => {
+          setNudge(null);
+          apply(dropNudge);
+        },
       });
       return;
     }
@@ -376,7 +384,7 @@ export function HazardFlow({
       finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
     } catch (e) {
       setNudge(null);
-      apply((d) => ({ ...d, nearbyHazardId: null, step: stepOf({ ...d, nearbyHazardId: null }) }));
+      apply(dropNudge);
       if (refusedInToast(e)) return;
       setError(messageOf(e, 'Couldn’t confirm that one. File yours instead if you prefer.'));
     } finally {

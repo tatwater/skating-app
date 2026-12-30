@@ -10,7 +10,6 @@ import {
 } from '@fortawesome/sharp-light-svg-icons';
 import {
   DUPLICATE_NUDGE_CONFIRM,
-  DUPLICATE_NUDGE_DISTINCT,
   HAZARD_TYPE_LABELS,
   HAZARD_TYPE_PRESETS,
   HAZARD_TYPES,
@@ -45,6 +44,7 @@ import {
   DRAW_KIND_LABELS,
   drawKindsFor,
   postBlocker,
+  postDistinctLabel,
   postLabel,
   replaceLabel,
   shoreFlipTip,
@@ -56,8 +56,9 @@ import {
 } from './hazardFlowModel';
 
 /**
- * How long after Post takes Done's place on a phone a finger has to land to press it: past the second
- * half of a double tap, short of a person reading it and pressing on purpose.
+ * How long after Post takes Done's place on a phone, or the nudge's answers take Post's, a finger has to
+ * land to press one: past the second half of a double tap, short of a person reading it and pressing on
+ * purpose.
  */
 export const POST_SETTLE_MS = 600;
 
@@ -81,6 +82,8 @@ export interface PhotoPreview {
 
 export interface NudgeView {
   text: string;
+  /** Neither answer: back to the hazard being drawn. */
+  onBack: () => void;
 }
 
 export interface HazardFlowViewProps {
@@ -137,32 +140,43 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   const placing = draft.placing;
   const placed = step === 'details' || step === 'confirm';
   const blocker = postBlocker(draft, offLake, crossingTooOld);
-  const held =
-    blocker ??
-    (nudge !== null ? 'Confirm the one already here, or say this is a different hazard' : null);
   const heldId = useId();
+  const askedId = useId();
   const press = useCoarsePointer() ? 'tap' : 'click';
   const phone = useSheetPhone();
   // Drawing, on a phone held either way: the questions have a strip by the map, so the one being answered comes to
   // the top of it, and the drawing's own buttons take the foot from two that can't be pressed yet.
   const drawing =
     phone && placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && nudge === null;
-  // Post comes up right where Done was, already lit: the second half of a double tap on Done is no
-  // answer to it. The press is ignored rather than the button disabled, so it can still be reached.
-  // What counts is when the finger landed, not when a busy page got around to the press, and when Post
+  // Post comes up right where Done was, already lit, and the nudge's answers right where Post was: the
+  // second half of a double tap on the one is no answer to the other. The press is ignored rather than
+  // the button disabled, so it can still be reached. What counts is when the finger landed, not when a busy page got around to the press, and when it
   // could be seen, not when it was asked for: until it's drawn, no finger was meant for it.
-  const postShownAt = useRef(Number.NEGATIVE_INFINITY);
+  const asking = nudge !== null;
+  const inFoot = drawing ? 'drawing' : asking ? 'asking' : 'post';
+  const footShownAt = useRef(Number.NEGATIVE_INFINITY);
   const landedAt = useRef<number | null>(null);
-  const wasDrawing = useRef(drawing);
+  const wasInFoot = useRef(inFoot);
   useLayoutEffect(() => {
-    const swapped = wasDrawing.current && !drawing;
-    wasDrawing.current = drawing;
+    const swapped = wasInFoot.current !== inFoot && inFoot !== 'drawing';
+    wasInFoot.current = inFoot;
     if (!swapped) return;
-    postShownAt.current = Number.POSITIVE_INFINITY;
+    footShownAt.current = Number.POSITIVE_INFINITY;
     requestAnimationFrame(() => {
-      postShownAt.current = performance.now();
+      footShownAt.current = performance.now();
     });
-  }, [drawing]);
+  }, [inFoot]);
+  // The question takes the focus as it's asked, so it's heard and its answers are the next Tab; gone
+  // back from, Post has it again.
+  const question = useRef<HTMLFieldSetElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  const goingBack = useRef(false);
+  useEffect(() => {
+    if (asking) question.current?.focus();
+    else if (goingBack.current)
+      foot.current?.querySelector<HTMLElement>('[data-attr="hazard-post"]')?.focus();
+    goingBack.current = false;
+  }, [asking]);
   useEffect(() => {
     // Anywhere on the page: the finger may have come down on Done, before Post was there.
     const land = (event: PointerEvent) => {
@@ -179,10 +193,10 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       window.removeEventListener('click', lift);
     };
   }, []);
-  const post = (event: MouseEvent) => {
+  const meant = (act: () => void) => (event: MouseEvent) => {
     // A key or a screen reader's press has no finger behind it, and is always meant.
     const pressed = event.detail === 0 ? null : (landedAt.current ?? event.timeStamp);
-    if (pressed === null || pressed >= postShownAt.current + POST_SETTLE_MS) props.onPost();
+    if (pressed === null || pressed >= footShownAt.current + POST_SETTLE_MS) act();
   };
   const where = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -197,36 +211,6 @@ export function HazardFlowView(props: HazardFlowViewProps) {
           didn’t come with it — add {lostPhotos === 1 ? 'it' : 'them'} again if you still have{' '}
           {lostPhotos === 1 ? 'it' : 'them'}.
         </Note>
-      )}
-      {nudge && (
-        <div
-          data-slot="hazard-nudge"
-          role="alert"
-          className="flex flex-col gap-(--space-3) border border-solid border-line2 bg-raise p-(--space-3)"
-        >
-          <p className="m-0 text-row text-fg [text-wrap:pretty]">{nudge.text}</p>
-          <div className="flex flex-wrap gap-(--space-2)">
-            <Button
-              variant="primary"
-              size="sm"
-              className={INK_PRIMARY}
-              data-attr="hazard-confirm-nearby"
-              disabled={submitting}
-              onClick={props.onConfirmNearby}
-            >
-              <FontAwesomeIcon icon={faCheck} aria-hidden="true" />
-              {DUPLICATE_NUDGE_CONFIRM}
-            </Button>
-            <Button
-              size="sm"
-              data-attr="hazard-file-distinct"
-              disabled={submitting}
-              onClick={props.onFileDistinct}
-            >
-              {DUPLICATE_NUDGE_DISTINCT}
-            </Button>
-          </div>
-        </div>
       )}
 
       <Question title="What did you see?" done={draft.hazardType !== null} dim={placing}>
@@ -297,6 +281,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
       )}
 
       <div
+        ref={foot}
         data-slot="hazard-flow-foot"
         className={cn(
           'flex flex-wrap items-center justify-between gap-(--space-2_5) border-0 border-t border-solid border-line pt-(--space-3)',
@@ -308,22 +293,65 @@ export function HazardFlowView(props: HazardFlowViewProps) {
         {drawing && (
           <DrawingButtons draft={draft} onUndo={props.onUndo} onDone={props.onStopPlacing} />
         )}
-        {held !== null && !drawing && (
+        {asking && !drawing && (
+          // Where Post was, since that's where the person is: at the top of the form it was out of sight.
+          <fieldset
+            ref={question}
+            data-slot="hazard-nudge"
+            tabIndex={-1}
+            aria-labelledby={askedId}
+            className="m-0 flex min-w-0 basis-full flex-col gap-(--space-3) border-0 p-0 outline-none"
+          >
+            <p id={askedId} className="m-0 text-row text-fg [text-wrap:pretty]">
+              {nudge.text} Is that the one you mean?
+            </p>
+            <div className="flex flex-wrap gap-(--space-2)">
+              <Button
+                variant="primary"
+                className={INK_PRIMARY}
+                data-attr="hazard-confirm-nearby"
+                disabled={submitting}
+                onClick={meant(props.onConfirmNearby)}
+              >
+                <FontAwesomeIcon icon={faCheck} aria-hidden="true" />
+                {DUPLICATE_NUDGE_CONFIRM}
+              </Button>
+              <Button
+                data-attr="hazard-file-distinct"
+                disabled={submitting || blocker !== null}
+                onClick={meant(props.onFileDistinct)}
+              >
+                {postDistinctLabel(draft)}
+              </Button>
+              <Button
+                data-attr="hazard-nudge-back"
+                disabled={submitting}
+                onClick={() => {
+                  goingBack.current = true;
+                  nudge.onBack();
+                }}
+              >
+                Go back
+              </Button>
+            </div>
+          </fieldset>
+        )}
+        {blocker !== null && !drawing && (
           // Why Post is asleep, said out loud where there's no hover to ask it with.
           <p
             id={heldId}
             data-slot="hazard-post-held"
             className="m-0 hidden basis-full text-assist text-fg2 [text-wrap:pretty] max-md:block pointer-coarse:block"
           >
-            {held}.
+            {blocker}.
           </p>
         )}
-        {!drawing && (
+        {inFoot === 'post' && (
           <Button data-attr="hazard-cancel" disabled={submitting} onClick={props.onCancel}>
             Cancel
           </Button>
         )}
-        {drawing ? null : held !== null ? (
+        {inFoot !== 'post' ? null : blocker !== null ? (
           <Tooltip>
             <TooltipTrigger
               render={
@@ -341,7 +369,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             >
               {postLabel(draft)}
             </TooltipTrigger>
-            <TooltipContent {...tip}>{held}</TooltipContent>
+            <TooltipContent {...tip}>{blocker}</TooltipContent>
           </Tooltip>
         ) : (
           <Button
@@ -349,7 +377,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             className={cn(INK_PRIMARY, 'ms-auto')}
             data-attr="hazard-post"
             loading={submitting}
-            onClick={post}
+            onClick={meant(props.onPost)}
           >
             {postLabel(draft)}
           </Button>

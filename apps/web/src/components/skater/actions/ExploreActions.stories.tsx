@@ -155,6 +155,7 @@ function HazardStory({
             nudge
               ? {
                   text: 'There is already an open water / lead marked here — reported 2 days ago.',
+                  onBack: fn(),
                 }
               : null
           }
@@ -307,12 +308,16 @@ export const HazardConfirmTheNearbyOne: Story = {
     pair((_mode, c) => <HazardStory initial={DRAFTS.nearby as HazardDraft} container={c} nudge />),
   play: async ({ canvasElement }) => {
     const q = within(darkQuad(canvasElement));
-    await expect(q.getByRole('alert')).toHaveTextContent(
-      /already an open water \/ lead marked here/,
-    );
+    const asked = q.getByRole('group', { name: /already an open water \/ lead marked here/ });
+    // Where Post was, not up at the top of the form.
+    await expect(asked.closest('[data-slot="hazard-flow-foot"]')).not.toBeNull();
+    await expect(q.queryByRole('button', { name: 'Cancel' })).toBeNull();
     q.getByRole('button', { name: 'Confirm that one' }).focus();
     await userEvent.tab();
-    await expect(q.getByRole('button', { name: 'No, this is a different hazard' })).toHaveFocus();
+    // The one that publishes says so, and what.
+    await expect(
+      q.getByRole('button', { name: 'It’s a different one: post open water / lead' }),
+    ).toHaveFocus();
   },
 };
 
