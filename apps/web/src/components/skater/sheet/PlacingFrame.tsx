@@ -50,8 +50,10 @@ const pendingOf = (mode: ConsoleMode): Pending => ({
   where: mode.kind === 'where' ? mode.where : undefined,
 });
 
-/** Where the answer it opens with is: a spot, the lake at large for a part of it, or nothing yet. */
+/** Where the answer it opens with is: a spot, the lake at large, or nothing yet. */
 function pickedPlace(mode: ConsoleMode, body: SheetBody | null): LatLng | 'lake' | null {
+  // A hazard they asked to be shown can be anywhere on the lake.
+  if (mode.kind === 'look') return 'lake';
   const { placed, where } = pendingOf(mode);
   if (where?.point !== undefined) return where.point.coord;
   if (where?.sector !== undefined && where.subAreaId === undefined) return 'lake';

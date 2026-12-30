@@ -160,6 +160,8 @@ it('opens on what was picked before, when that isn’t in the bay', () => {
   expect(framed(where({ sector: 'N', subAreaId: 'bay1' }))).toEqual(bbox);
   const far = { coord: { lat: 43.68, lng: -72.11 } };
   expect(framed(where({ point: far }))).toBeUndefined();
+  // Asked to show a hazard, wherever on the lake it is.
+  expect(framed({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' })).toBeUndefined();
 });
 
 function photoMode(over: Partial<ConsoleMode> = {}) {
