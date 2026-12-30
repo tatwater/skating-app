@@ -370,8 +370,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-29 · found by** the same build — **the report sheet's other refusals** still show as a line in the
   sheet, where every refusal should be a toast (D268). *Not yet planned.*
 - **2026-12-29 · found by** the same build — **a hazard drawn while editing a report** goes up as it's drawn, and
-  leaving without saving doesn't say that it stays. It isn't tied to the report until it's saved. *Not yet
-  planned.*
+  leaving without saving doesn't say that it stays. It isn't tied to the report until it's saved. *Built
+  2026-12-30: it's the report's from the moment it's drawn, and the sheet says so (D530).*
 - **2026-12-29 · found by** the same build — **a moderator's history of a report** shows a thickness without the
   place it was taken. *Not yet planned.*
 - **2026-12-29 · found by** the same build — **where they parked** is on the report's page and in *Edit*, and not
@@ -380,6 +380,25 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   follow an edited day; one a "gone" answer had refreshed keeps that time until it's seen again; a crossing that
   waited offline past three days arrives expired; and a draft saved before it, with a track, can still change its
   lake (D518, D519, D522).
+- **2026-12-30 · found by** the build of B03 §8.15 — **the phone's hazard form** doesn't ask when it was seen, still
+  shows its *is that the one?* above the form in the old words, and says nothing once it's posted (D531). *Not yet
+  planned.*
+- **2026-12-30 · found by** the same build — **the phone's reports** don't name the hazards filed with them, and
+  *Edit* there can't add one or take one back (D530). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's answers about other skaters' hazards** are dated by the
+  report when it posts, and don't move if its day is corrected; *Confirm that one* there is still sent at once and
+  dated by the tap (D530). *Not yet planned.*
+- **2026-12-30 · found by** a phone walk of #354 — **"2 people reported earlier today"** in the report sheet, at a lake
+  with no report from that day. Core's `peerSuggestions` looks back 24 hours from now, `peerLine` calls all of it
+  *earlier today*, and neither looks at the day the report is about. Both apps. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's map** draws each hazard kept apart by D527, and two within
+  a few meters sit on top of each other: the web's side-by-side marks aren't there. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the lake's list of hazards** says nothing of where each one is, so two
+  of a kind read alike. The report's list names the nearest landmark or part of the lake; doing it for a whole lake
+  needs that lake's landmarks in the read. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a hazard drawn in a report that is never posted** stays on the map,
+  dated by the drawing. The sheet says so when it's thrown away (D519) and lists each with a take-back, and closing
+  the tab says nothing. *Not yet planned.*
 
 ---
 

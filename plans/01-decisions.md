@@ -15148,3 +15148,110 @@ among four lakes of one name was a guess.
 the lake and keeps the answers is planned next (founder, 2026-12-29).
 
 **Related:** D511, [`phase-B03`](./phases/B03-skater-web.md) §8.13.
+
+## D527 — One mark holds one hazard: different kinds, and two someone said are different, keep their own (B03; amends D77, D80)
+
+**Decided (2026-12-30, the builder's call, for the founder to look over):** pins of one family within 25 m drew as
+one shape with one name, even after a skater had answered *No, this is a different hazard*. The second one lost its
+mark and its page on the map.
+
+- **A group holds only pins of one kind, by different people, that nobody has said are two.** It is asked of every
+  pair in the group, so a third pin between two can't bring them together.
+- **"Different" holds against every pin that was up when theirs was posted**, not only the one they were shown. It
+  doesn't hold against one posted later, whose author may mean this very hazard.
+- **One person's two pins are two.** They had the first in front of them when they drew the second.
+- **A moderator's *Unmerge* parts them on the map and in the counts** too.
+- **The overlap merge refuses two kinds**, and the question at drawing is asked only about the same kind. *Confirm
+  that one* would have said "still there" about open water for someone looking at thin ice.
+- **A group reads as healing only when all of it does.**
+- **Marks within 15 m stand side by side**, so each can be pressed. Shapes stay where they were drawn.
+
+What forms at one spot every winter (D78) is still matched by family: that is a list for a person to read, not a
+mark.
+
+**Why:** a grouping may never hide a warning or a kind (D3). Two marks for one lead cost a second look.
+
+**Cost:** two skaters who call one danger by two kinds leave two marks, and neither counts for the other.
+
+**Related:** D3, D77, D78, D80, [`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md),
+[`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D528 — Who marked a hazard and who confirmed it are said apart, the same on every page (B03; extends D65, D518)
+
+**Decided (2026-12-30, the builder's call):** the lake's list said "confirmed by 1 skater" of a hazard whose own page
+said nobody had. The one skater had drawn another pin beside it.
+
+- **One sentence, one source** (`evidenceClause`): *marked by 2 skaters · confirmed by Sam K.* Drawing the same
+  thing is marking it. Only an answer about this one confirms it.
+- **When it isn't known which names only answered**, the count is given without names.
+- **A hazard seen again on a later day says so**: *Seen Monday · last seen today*, and *by the same skater* while its
+  author is the only one who has. The badge is *Recently seen*, where it said *Recently reported* beside an old date.
+- **By the day, on the reader's calendar**, in one wording (`hazardSeenParts`). The list counted hours, and after
+  midnight that put it a day off the hazard's own page.
+- **A skater's own answer is said back to them**, and to nobody else. One who says it's gone is told the marker stays
+  until another skater says the same; nothing on the page moved before, so it looked unheard (D518).
+
+**Why:** a warning may not look more confirmed than its evidence, and neither may two pages disagree about it (D3).
+
+**Related:** D3, D65, D80, D518, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D529 — "Still open" about a lead you drew is that lead, and an answer taken off takes its hazard with it (B03; extends D503, D516, D519)
+
+**Decided (2026-12-30, the builder's call):** the *Open water* and *Thin ice* answers put a second hazard on top of
+one just drawn in the same report, and taking the answer off left that hazard up.
+
+- **An answer tapped within 25 m of a hazard drawn in the same report is about that one.** Nothing new is filed.
+  Farther off it makes its own, as before.
+- **A hazard remembers the answer that made it** (`hazards.fromSighting`). When an edit takes that answer off, the
+  hazard comes down, if its author could have taken it back by hand (D516). One that another skater has confirmed,
+  or that was folded into theirs, stays.
+- **What was drawn in the sheet is listed there**, each with a take-back that asks once.
+
+**Why:** two warnings for one lead make both easier to dismiss, and an author should know what of theirs is public.
+
+**Related:** D3, D503, D516, D519, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D530 — A report names its hazards, and an edit can add one or take one back (B03; amends D519)
+
+**Decided (2026-12-30, the builder's call):** a posted report never said which hazards came with it, and *Edit*
+showed an empty section with no way to add one.
+
+- **The report's page lists the hazards filed with it**, first: the kind, where it is, when it was seen, how it
+  stands now, and a link. Nothing is shown when there are none, since nothing filed isn't nothing there.
+- **One added in *Edit* is the report's from the moment it's drawn**, dated by when the report says they got off the
+  ice, whether or not the rest is saved, and the sheet says so. This holds for a report older than a week, whose day
+  is already on file. A crossing that day would have taken off the map is refused, in a toast.
+- **The author takes back their own**, by D516's rules. One folded into another skater's is listed and can't be.
+  A spot where someone went through goes with the accident, not from this list.
+
+- **What a report says about someone else's hazard is dated by the report too**, and an edit that moves the day moves
+  it (`hazardConfirmations.fromReport`). *Confirm that one*, pressed while drawing in a report, is now that report's
+  answer: it's listed with the others and goes when the report does. It was sent at once and dated now, before the
+  report had a day.
+- **Moving it takes back only the freshness it gave.** Another skater's look, an earlier one of the same person's, and
+  the day the hazard was first seen all hold; it is never dated later than when it was sent.
+
+**Why:** an answer sent before its day is known can only be dated wrong, and wrong meant fresher (D3).
+
+**Cost:** a confirmation given in a report waits for the report, and is lost if the report is thrown away. The hazard
+itself was on the map all along. The read is bounded by the most hazards a report can hold (25). The phone has none
+of it yet.
+
+**Related:** D503, D516, D519, [`phase-B03`](./phases/B03-skater-web.md) §8.15.
+
+## D531 — A hazard posted on its own can say when it was seen, and the question before posting stands where *Post* was (B03; extends D515, D80)
+
+**Decided (2026-12-30, the builder's call):** the form dated everything now, so yesterday's lead went up as today's.
+
+- **"When did you see it?" is optional**, and says it will go up as seen just now if it's left alone. *Earlier today*,
+  *Yesterday*, or *Another time*: a day in the last week and, if they like, a time.
+- **A day with no time counts from 8 in the morning**, or an hour ago if it's earlier than that: when we don't know,
+  the warning is the older, never the fresher.
+- **A draft picked up over an hour after it was begun is dated from when it was begun**, and says so.
+- **The server holds the bounds**: a week back, never the future, and never a crossing already off the map.
+- **"Is that the one you mean?" replaces *Cancel* and *Post*** rather than opening above the form, out of view. The
+  answer that publishes names what it posts: *It's a different one: post thin ice*. There is a way back that posts
+  nothing, a double tap on *Post* can't answer it, and moving the drawing asks again.
+- **Posting says it's on the map.**
+
+**Related:** D80, D268, D515, [`phase-B03`](./phases/B03-skater-web.md) §8.15.

@@ -1340,6 +1340,43 @@ the day, in the picker's two steps on Android.
 **Not tried:** any of it in a signed-in app, or the phone's screens on a device. On a real phone, look at the
 double tap on *Done*, and a drag from the key in the report's map.
 
+### 8.15 Which hazard is which, and which report it came with
+
+The second usability session's worst findings about hazards, built overnight on 2026-12-30 for the web and the server.
+Two new optional fields, with nothing to migrate: `hazards.fromSighting`, and `hazardConfirmations.fromReport` with an
+index of its own (`by_from_report`, only ever read by an exact value). The founder hasn't ruled on
+D527 to D531; they are the builder's calls.
+
+**On the map.**
+- Two hazards of different kinds, or that someone said are different, each keep a mark and a page. Marks almost on
+  top of each other stand side by side (D527).
+- The lake's list, the hazard's page and the counts behind an alert group pins by one rule (`clusterDuplicates`).
+
+**On the hazard's page and the lake's list.** One sentence says who marked it and who confirmed it, and a hazard seen
+again says when it was last seen and whether only its author did, by the day, the same in both places. Whoever answers
+that it's gone is told they were heard, and that the marker stays until another skater agrees (D528).
+
+**The hazard form** asks when it was seen, asks its question where *Post* was, and says when it's on the map (D531).
+
+**The report.**
+- "Still open" about a lead drawn in the same report files no second one, and an answer taken off takes its hazard
+  down (D529).
+- The page names its hazards. *Edit* lists them, adds one, and takes one back (D530). Taking one back asks once: it
+  had a second *are you sure* behind the first. One taken back from its own page leaves the draft too, so *Leave
+  without posting?* stopped saying it was on the map.
+- *Confirm that one* is the report's answer, dated by the report's day and moved with it (D530).
+
+**What the build found.**
+- The map's groups let a third pin stand in for two that were said to be different, so the rule is asked of every pair.
+- "Different" was remembered against one pin only, and its neighbor of the same kind could take the new one in.
+- A group read as healing when one of its pins did.
+- A crossing posted on its own with a day past its three went up already expired. It is refused.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. The new pieces were looked at in Storybook. On a real map,
+look at two marks a few meters apart, zoomed out and in.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
