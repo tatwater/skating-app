@@ -150,8 +150,8 @@ export function HazardCapture() {
   const [toast, setToast] = useState<string | null>(null);
   /**
    * The pin the nudge is offering, and the one the skater has already ruled out (D80, layer 1).
-   * The second survives the submit it unblocks — it rides to the server so auto-merge can't overrule
-   * a person who was standing on the ice looking at the thing.
+   * The second survives the submit it unblocks: it goes to the server with the pin, on record that a
+   * person who was standing on the ice looked at the other and said theirs was different.
    */
   const [nudge, setNudge] = useState<{ hazardId: string; type: HazardType; at: number } | null>(
     null,
@@ -655,8 +655,8 @@ export function HazardCapture() {
       // The persisted photo files: the queue's flush uploads them, checkpointing each id.
       photos: photosRef.current,
       // And the dismissal, which is the decision most likely to be made offline and the one that
-      // must not be lost: without it the flush would hand this pin to auto-merge with nothing
-      // recording that the skater already looked at the other one and said it was different.
+      // must not be lost: without it nothing records that the skater already looked at the other one
+      // and said it was different.
       ...(dismissed ? { dismissedDuplicateOf: dismissed } : {}),
     });
     try {

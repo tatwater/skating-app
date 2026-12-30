@@ -161,7 +161,7 @@ export const hazardCreateArgs = {
   drawnInReport: v.optional(v.string()),
   /**
    * The pin the draw-time nudge offered, which this skater said was a *different* hazard (D80).
-   * Stored so auto-merge can't overrule them a second later — see the schema comment.
+   * Kept on record: see the schema comment.
    */
   dismissedDuplicateOf: v.optional(v.id('hazards')),
   ...inReportHazardArgs,
@@ -1494,7 +1494,7 @@ export function isBundleableHazard(
   if (hazard.originReportId !== undefined) return false;
   // A tombstone is represented by its survivor, so binding one to a report would put a pin the map
   // does not draw into `hazardIdsCreated`. `listBundleCandidates` already filters these, but a client
-  // holding a list from before an auto-merge would still send the id, and the check belongs on the
+  // holding a list from before a merge would still send the id, and the check belongs on the
   // write anyway — the query is a suggestion, this is the record.
   if (hazard.mergedIntoHazardId !== undefined) return false;
   // A moderator-hidden pin must not be launderable back into visibility by bundling it into a

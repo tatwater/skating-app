@@ -504,7 +504,7 @@ describe('reports.create', () => {
       });
       const hazards = await hazardsOf(t);
       expect(hazards.map((h) => h.geometryKind).sort()).toEqual(['point_radius', 'polygon']);
-      // Whatever auto-merge made of the two, the pins left standing still warn over the whole wedge.
+      // The pins left standing warn over the whole wedge.
       const wedge = sectorPolygons(frame, POLYGON).S;
       if (!wedge) throw new Error('the fixture has a south wedge');
       const standing = hazards.filter((h) => h.mergedIntoHazardId === undefined);

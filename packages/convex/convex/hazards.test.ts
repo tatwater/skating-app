@@ -1358,9 +1358,7 @@ describe('hazards.listPromotionCandidates', () => {
     );
     const thisSeason = await author.as.mutation(
       api.hazards.create,
-      // Deliberately elsewhere on the lake. Dropped on the same point it would auto-merge into the
-      // spring above (D80) — same family, identical footprint — and this test is about the season
-      // filter, not about duplicates.
+      // Deliberately elsewhere on the lake: this test is about the season filter, not duplicates.
       createArgs(waterBodyId, {
         type: 'spring_current',
         geometry: { type: 'Point' as const, coordinates: [0.7, 0.7] },

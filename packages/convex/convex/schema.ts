@@ -4030,11 +4030,10 @@ export default defineSchema({
     // second pin on the same spot. Omitted by web/online callers.
     idempotencyKey: v.optional(v.string()),
     // The pin this skater was shown at draw time and told was a **different** hazard (A05c / D80).
-    // Recorded because the nudge promised not to argue: auto-merge is a strictly stronger claim than
-    // the nudge's 25 m match, so without this a skater who tapped "no, this is different" could have
-    // their pin silently merged a second later — the same argument, held quietly. A moderator can
-    // still merge the pair by hand; what this blocks is the machine overruling a person who was
-    // standing on the ice looking at it.
+    // Recorded because the nudge promised not to argue: a person who was standing on the ice looking at
+    // it has said these are two, and nothing the app does by itself may say otherwise. It folds no pins
+    // together now (D548), so this is what was said, for whoever looks at the pair. A moderator can
+    // still merge them by hand.
     dismissedDuplicateOf: v.optional(v.id('hazards')),
     // MERGE — a fourth axis, and like the other three it means one specific thing (A05c / D80). Set when
     // this pin was folded into another as a duplicate: the survivor carries the warning with the
