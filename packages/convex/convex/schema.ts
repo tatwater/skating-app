@@ -4223,12 +4223,20 @@ export default defineSchema({
     via: literals(HAZARD_CONFIRM_VIA), // trigger (D12)
     createdAt: v.number(),
     /**
-     * When this person last said it was there, kept once their answer becomes "it's gone". The row is
-     * patched in place, so without it their earlier sighting would drop off the hazard's clock and one
-     * changed answer would fade the warning faster.
+     * When this person said it was there before the answer the row holds now: kept once that becomes
+     * "it's gone", and under one a report gave, whose day can still change. The row is patched in place,
+     * so without it their earlier sighting would drop off the hazard's clock and one changed answer
+     * would fade the warning faster.
      */
     stillThereAt: v.optional(v.number()),
+    /**
+     * The report this answer was given in, by its id, or its key when it went ahead of the report: the
+     * answer is dated by that report's day, and an edit that moves the day moves it. Absent on one given
+     * anywhere else. Read only by its exact value, with its author's id checked.
+     */
+    fromReport: v.optional(v.string()),
   })
+    .index('by_from_report', ['fromReport'])
     .index('by_hazard', ['hazardId'])
     // One confirmation per user per hazard per window — re-confirming updates rather than stacking.
     .index('by_hazard_and_user', ['hazardId', 'userId'])

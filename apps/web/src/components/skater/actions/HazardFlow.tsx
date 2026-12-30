@@ -92,6 +92,11 @@ export interface HazardFlowProps {
    * hazard is dated and fades from then. One of its own is asked about instead (`WhenSeen`).
    */
   seenAt?: number;
+  /**
+   * *Confirm that one*, in a report: the report's to say, since only it knows what day that was. It goes
+   * with the report's other answers, dated by it. Absent, it's sent as it's given.
+   */
+  onStillThere?: (hazardId: string) => void;
   /** The report it's drawn in, as `hazards.create` names it: that report dates it from then on. */
   drawnInReport?: string;
   /** A portal container for the tooltips (the host sheet's, or a story's themed quad). */
@@ -157,6 +162,7 @@ export function HazardFlow({
   onDone,
   seenAt: reportSeenAt,
   drawnInReport,
+  onStillThere,
   container,
 }: HazardFlowProps) {
   const { capture } = useAnalytics();
@@ -385,6 +391,13 @@ export function HazardFlow({
     const hazardId = draft.nearbyHazardId;
     const confirmingDraftId = draft.draftId;
     if (hazardId === null) return;
+    if (onStillThere !== undefined) {
+      onStillThere(hazardId);
+      capture('existing_hazard_confirmed', { confirmation_source: 'duplicate_nudge' });
+      toast({ title: 'Thanks. Your report will say it’s still there.' });
+      finish({ outcome: 'confirmed', hazardId }, confirmingDraftId);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {

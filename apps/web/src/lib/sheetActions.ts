@@ -234,6 +234,8 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
   let filed = 0;
   for (const report of post.reports) {
     const [end] = selectedValues(report.sheet, 'endTime');
+    // By the id of one that's up, else the key it posts under: its day dates these, now and if it's edited.
+    const fromReport = post.mode.kind === 'edit' ? post.mode.reportId : report.idempotencyKey;
     for (const [hazardId, verdict] of Object.entries(report.sheet.scalars.passedVerdicts)) {
       const v = confirmableVerdict(verdict);
       if (v === null) continue;
@@ -243,6 +245,7 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
           verdict: v,
           via: 'report_flow',
           ...(end !== undefined ? { observedAt: end.ms } : {}),
+          ...(fromReport !== undefined ? { fromReport } : {}),
         });
         filed++;
       } catch {

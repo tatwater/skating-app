@@ -64,6 +64,7 @@ import {
   loadFeedViewer,
   toFeedCard,
 } from './lib/feedCards';
+import { followAnswers } from './lib/hazardVotes';
 import { fileLandmarkProposals } from './lib/landmarkProposals';
 import { resolveLocatedLandmarks } from './lib/landmarkRows';
 import { isListed } from './lib/listing';
@@ -890,6 +891,8 @@ export const update = mutation({
     // The pins it made say when it says, and the mark goes with the section (D503).
     const edited = await ctx.db.get(args.reportId);
     if (edited) await followReport(ctx, edited, existing, now);
+    // So do its answers about hazards that aren't its own.
+    if (edited) await followAnswers(ctx, edited, existing, now);
     // A section the edit adds is told like one posted with the Report. Nothing else an edit does tells
     // anyone.
     if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {

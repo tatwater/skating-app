@@ -229,15 +229,19 @@ export interface HazardVoteRecord {
   /** Epoch ms the skater observed it (the clamped `observedAt`). */
   at: number;
   /**
-   * When this skater last said it was there, once their answer has become "gone". One skater holds one
-   * vote, so without it a changed answer would take their earlier sighting off the clock.
+   * When this skater said it was there before the answer they give now. One skater holds one vote, so
+   * without it an answer that became "gone", or one dated earlier since (a report whose day was put
+   * right), would take their other sighting off the clock.
    */
   stillThereAt?: number;
 }
 
 /** When this vote's skater last said it was there, or `undefined` when they never have. */
-function lastSeenIn(vote: HazardVoteRecord): number | undefined {
-  return saysStillPresent(vote.verdict) ? vote.at : vote.stillThereAt;
+export function lastSeenIn(
+  vote: Pick<HazardVoteRecord, 'verdict' | 'at' | 'stillThereAt'>,
+): number | undefined {
+  if (!saysStillPresent(vote.verdict)) return vote.stillThereAt;
+  return Math.max(vote.at, vote.stillThereAt ?? vote.at);
 }
 
 export interface DeriveHazardLifecycleOptions {

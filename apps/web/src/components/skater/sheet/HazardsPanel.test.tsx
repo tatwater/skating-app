@@ -71,7 +71,12 @@ function bodyWith(hazards: SheetHazard[]): SheetBody {
 
 function renderPanel(
   body: SheetBody | null,
-  opts: { editing?: boolean; instrument?: boolean; hazardIds?: string[] } = {},
+  opts: {
+    editing?: boolean;
+    instrument?: boolean;
+    hazardIds?: string[];
+    passedVerdicts?: SheetReport['sheet']['scalars']['passedVerdicts'];
+  } = {},
 ) {
   let latest: SheetReport | undefined;
   let mode: ConsoleMode | null = null;
@@ -87,7 +92,12 @@ function renderPanel(
         idempotencyKey: 'k1',
         sheet: {
           ...sheet,
-          scalars: { ...sheet.scalars, putInId: 'put-1', hazardIds: opts.hazardIds ?? [] },
+          scalars: {
+            ...sheet.scalars,
+            putInId: 'put-1',
+            hazardIds: opts.hazardIds ?? [],
+            passedVerdicts: opts.passedVerdicts ?? {},
+          },
         },
         photos: [],
         keptPhotoIds: [],
@@ -136,6 +146,21 @@ const begun = (waterBodyId: string, over: Partial<HazardDraft> = {}): HazardDraf
   hazardType: 'pressure_ridge',
   note: 'Runs from the point',
   ...over,
+});
+
+describe('an answer given somewhere else in the sheet', () => {
+  it('is shown and can be changed, though eight others are nearer, and though the hazard is theirs', () => {
+    const near = Array.from({ length: 9 }, (_, i) => hazard(`n${i}`, 'thin_ice', 43.9 + i / 1000));
+    const far = hazard('far', 'pressure_ridge', 44.9);
+    const mine = hazard('mine', 'open_water', 45, 'me');
+    const p = renderPanel(bodyWith([...near, far, mine]), {
+      passedVerdicts: { far: 'still_there', mine: 'still_there' },
+    });
+    expect(screen.getAllByText('Still there')).toHaveLength(10);
+    const [first] = screen.getAllByRole('button', { name: 'Fully healed' });
+    fireEvent.click(first as HTMLElement);
+    expect(p.verdicts()).toMatchObject({ far: 'fully_healed', mine: 'still_there' });
+  });
 });
 
 describe('a hazard begun and never posted', () => {

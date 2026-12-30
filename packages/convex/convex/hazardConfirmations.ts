@@ -36,7 +36,8 @@ import { requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
-import { hazardVotes, lastSawIt } from './lib/hazardVotes';
+import { hazardVotes, lastSawIt, redateVote } from './lib/hazardVotes';
+import { assertKeyLength } from './lib/idempotencyKeys';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
 import { signedOut } from './lib/signedIn';
@@ -72,9 +73,12 @@ export const confirm = mutation({
      * "not in the future" below.
      */
     observedAt: v.optional(v.number()),
+    /** The report it was answered in: its id, or its key while it isn't up. It dates the answer after. */
+    fromReport: v.optional(v.string()),
   },
-  handler: async (ctx, { hazardId, verdict, atCoord, via, observedAt }) => {
+  handler: async (ctx, { hazardId, verdict, atCoord, via, observedAt, fromReport }) => {
     const profile = await requireContributor(ctx);
+    if (fromReport !== undefined) assertKeyLength(fromReport);
     const now = Date.now();
     // TODO(16+): fold into the uniform 16+ pass with legal (D41). A confirmation is public safety
     // content that moves a hazard's lifecycle, so minors are read-only here too.
@@ -82,7 +86,7 @@ export const confirm = mutation({
       throw new ConvexError('Users under 18 cannot confirm hazards');
     }
 
-    const hazard = await loadVisibleHazard(ctx, hazardId);
+    let hazard = await loadVisibleHazard(ctx, hazardId);
     if (!hazard) throw new ConvexError('Hazard not found');
     // **Everything below uses the resolved id, not the argument.** `loadVisibleHazard` follows the
     // merge chain (D80), so a vote arriving from a stale deep link — an on-ice notification sent
@@ -99,19 +103,37 @@ export const confirm = mutation({
     // is clamped rather than trusted.
     const at = Math.min(observedAt ?? now, now);
 
-    const existing = await findUserVote(ctx, targetId, profile._id);
+    let existing = await findUserVote(ctx, targetId, profile._id);
+    // The same report sent again with another day on it: its own answer is put right, not outranked by
+    // the day it gave before.
+    const again = fromReport !== undefined && existing?.fromReport === fromReport;
+    if (existing && again) {
+      await redateVote(ctx, existing, at);
+      existing = await findUserVote(ctx, targetId, profile._id);
+      hazard = (await ctx.db.get(targetId)) ?? hazard;
+    }
     let firstContribution: boolean;
     if (existing) {
       // This skater already has a vote on this hazard: refresh it, unless what they say now is about
       // an earlier look than the one it holds (a late offline replay, or an old skate written up). Their
       // newer look stands, words and time: Thursday's answer dated Saturday would be one nobody gave.
       if (at >= existing.createdAt) {
+        // What they'd said before it, for a clock that can't be read off this answer alone: one that says
+        // it's gone, or one whose report can still be dated earlier. A report's own last word on it isn't
+        // another sighting.
+        const before =
+          again && saysStillPresent(verdict) ? existing.stillThereAt : lastSawIt(existing);
+        const keep =
+          !saysStillPresent(verdict) ||
+          fromReport !== undefined ||
+          (before !== undefined && before > at);
         await ctx.db.patch(existing._id, {
           verdict,
           ...(atCoord ? { atCoord } : {}),
           via,
           createdAt: at,
-          stillThereAt: saysStillPresent(verdict) ? undefined : lastSawIt(existing),
+          stillThereAt: keep ? before : undefined,
+          fromReport,
         });
       } else if (saysStillPresent(verdict) && !saysStillPresent(existing.verdict)) {
         // They have since said it's gone, and that stands. But they did see it then, which the clock
@@ -129,6 +151,7 @@ export const confirm = mutation({
         ...(atCoord ? { atCoord } : {}),
         via,
         createdAt: at,
+        ...(fromReport !== undefined ? { fromReport } : {}),
       });
       firstContribution = true;
     }
@@ -397,7 +420,10 @@ async function maybeFlagNeverExisted(
 }
 
 /** One vote as the drawer reads it: who cast it only for a signed-in reader (B07-2). */
-export type ConfirmationView = Omit<Doc<'hazardConfirmations'>, 'userId' | 'stillThereAt'> & {
+export type ConfirmationView = Omit<
+  Doc<'hazardConfirmations'>,
+  'userId' | 'stillThereAt' | 'fromReport'
+> & {
   userId?: Id<'profiles'>;
   isAuthor: boolean;
   displayName?: string;
@@ -441,7 +467,7 @@ export const listForHazard = query({
       .withIndex('by_hazard', (q) => q.eq('hazardId', hazard._id))
       .collect();
     // Each skater's current answer is what the drawer lists; what they said before it is the clock's.
-    const votes = rows.map(({ stillThereAt: _, ...vote }) => vote);
+    const votes = rows.map(({ stillThereAt: _, fromReport: _in, ...vote }) => vote);
     // One profile read per distinct confirmer, cached — a hazard the community is actively
     // maintaining is exactly the one with the most votes, so this must not be a read per *vote*.
     // A signed-out caller gets every vote, without who cast it: no name, no profile id (B07-2).

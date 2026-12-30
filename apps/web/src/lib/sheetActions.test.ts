@@ -473,7 +473,10 @@ describe('postSheetOnWeb', () => {
       verdict: 'still_there',
       via: 'report_flow',
       observedAt: NOW - 60_000,
+      // Its day is the report's, now and if the report's is corrected.
+      fromReport: ticked.reports[0]?.idempotencyKey,
     });
+    expect(ticked.reports[0]?.idempotencyKey).toBeDefined();
   });
 
   it('a vote that fails does not un-post the Post', async () => {

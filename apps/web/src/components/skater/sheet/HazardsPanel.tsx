@@ -101,20 +101,16 @@ export function HazardsPanel({
     sheet.scalars.point ??
     body?.putIns.find((p) => p.id === sheet.scalars.putInId)?.coord ??
     body?.frame?.origin;
-  const offered: { hazard: SheetHazard; passed?: PassedHazard }[] = useMemo(() => {
-    if (passed.length > 0) {
-      return passed.flatMap((p) => {
-        const hazard = others.find((h) => h.id === p.hazardId);
-        return hazard ? [{ hazard, passed: p }] : [];
-      });
-    }
-    if (!anchor) return others.slice(0, NO_TRACK_LIST_MAX).map((hazard) => ({ hazard }));
-    return [...others]
-      .map((hazard) => ({ hazard, meters: haversineMeters(anchor, centerOf(hazard)) }))
-      .sort((a, b) => a.meters - b.meters)
-      .slice(0, NO_TRACK_LIST_MAX)
-      .map(({ hazard }) => ({ hazard }));
-  }, [passed, others, anchor]);
+  const verdicts = sheet.scalars.passedVerdicts;
+  const offered = useMemo(() => {
+    const near = offeredHazards(others, passed, anchor);
+    // One answered for from its own question (*Confirm that one*) is shown with its answer, however far
+    // down the list it was, and theirs or not: an answer that goes with the report is never out of sight.
+    const answered = (body?.hazards ?? [])
+      .filter((h) => verdicts[h.id] !== undefined && !near.some((o) => o.hazard.id === h.id))
+      .map((hazard): OfferedHazard => ({ hazard }));
+    return [...answered, ...near];
+  }, [body?.hazards, others, passed, anchor, verdicts]);
 
   // With no map beside the sheet, two of a kind read the same: each says where it is, and opens there.
   const { instrument, setMode } = useConsoleMode();
@@ -210,7 +206,7 @@ export function HazardsPanel({
             {passed.length > 0 ? 'You skated past these' : 'Did you see any of these?'}
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
-            const verdict = sheet.scalars.passedVerdicts[hazard.id];
+            const verdict = verdicts[hazard.id];
             const crossing = isPassageMarker(hazard.type);
             const spot = instrument ? null : spotWords(centerOf(hazard), body);
             return (
@@ -272,6 +268,31 @@ export function HazardsPanel({
       ) : null}
     </SheetPanel>
   );
+}
+
+interface OfferedHazard {
+  hazard: SheetHazard;
+  passed?: PassedHazard;
+}
+
+/** What to ask about: what the track went past, else the nearest to where they went on. */
+function offeredHazards(
+  others: readonly SheetHazard[],
+  passed: readonly PassedHazard[],
+  anchor: LatLng | undefined,
+): OfferedHazard[] {
+  if (passed.length > 0) {
+    return passed.flatMap((p) => {
+      const hazard = others.find((h) => h.id === p.hazardId);
+      return hazard ? [{ hazard, passed: p }] : [];
+    });
+  }
+  if (!anchor) return others.slice(0, NO_TRACK_LIST_MAX).map((hazard) => ({ hazard }));
+  return [...others]
+    .map((hazard) => ({ hazard, meters: haversineMeters(anchor, centerOf(hazard)) }))
+    .sort((a, b) => a.meters - b.meters)
+    .slice(0, NO_TRACK_LIST_MAX)
+    .map(({ hazard }) => ({ hazard }));
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
