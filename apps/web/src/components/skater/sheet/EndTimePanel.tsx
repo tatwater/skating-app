@@ -3,6 +3,7 @@ import {
   endNotYet,
   endRoundedUp,
   endTimeRow,
+  floorToMinute,
   formatSkateTime,
   freshnessRefusal,
   instantForClockAtOrBefore,
@@ -33,6 +34,7 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import { useArrivedAt } from './useArrivedAt';
 
 /**
  * *When* (A10 / D192, re-composed A10-6, reworked 2026-11-07): three rows — **End** (required),
@@ -45,7 +47,8 @@ import { useSheetContainer } from './sheetSlots';
  * than the end's). A value set off the chips — a ruler drag, a typed time — collapses the row to
  * the value and *Reset*, which brings the chips back.
  *
- * The pinned "9:25 AM · now" chip, and its daylight preselect, exist only under a coarse pointer:
+ * The pinned "9:25 AM · now" chip (now being when they opened the sheet or came back to it,
+ * `useArrivedAt`), and the daylight preselect, exist only under a coarse pointer:
  * nobody brings their laptop to the lake, so on a desk "now" is not when anyone got off (founder,
  * 2026-11-07). After dark the ladder starts at sunset and nothing is preselected either way. A
  * track door has already stamped the GPS end exactly, and the row then shows it as the one chip.
@@ -94,25 +97,24 @@ export function EndTimePanel({
   const sheet = report.sheet;
   const [chosen] = selectedValues(sheet, 'endTime');
   const mobile = useCoarsePointer();
+  const [arrivedAt, reread] = useArrivedAt();
   // Kept current, so a day or a time the week has passed stops being on offer while the sheet is open.
-  // The ladder itself is cut from when the sheet opened, and doesn't move under the cursor.
-  const now = useMinuteNow();
-  const row = endTimeRow({
-    openedAtMs: sheet.openedAtMs,
-    nowMs: now,
-    timeZone,
-    sun: body?.sunAt(sheet.openedAtMs) ?? null,
-  });
+  // The ladder itself is cut from when they came to it, and doesn't move under the cursor.
+  const now = Math.max(useMinuteNow(), arrivedAt);
+  const rowFrom = (ms: number) =>
+    endTimeRow({ openedAtMs: ms, nowMs: now, timeZone, sun: body?.sunAt(ms) ?? null });
+  const row = rowFrom(arrivedAt);
   const gps = chosen?.precision === 'gps';
   const [picking, setPicking] = useState(false);
 
   // The sheet's guess, for one that has nothing chosen yet, on a phone: when its last photo was taken,
-  // else the pinned minute in daylight, "now" there plausibly being when the author got off. It
+  // else the minute the sheet opened, in daylight, plausibly when the author got off. That minute, and
+  // never a later *now*: a report whose end moved up by itself would read fresher than what they saw. It
   // follows what it's guessed from (a photo added, a lake whose sun has set) until they answer. The
   // sheet's doing, not the author's: `defaulted` (so an extraction may step it down, D191) and quiet
   // (so an untouched sheet is not dirty the moment it opens).
-  const preselect = row.preselected !== undefined ? row.chips[row.preselected] : undefined;
-  const preMs = preselect?.ms;
+  const opened = rowFrom(sheet.openedAtMs);
+  const preMs = opened.preselected !== undefined ? opened.chips[opened.preselected]?.ms : undefined;
   const guess = photoEnd === undefined ? preMs : (photoEnd ?? undefined);
   // Nothing before there's a lake: photos may name it, and their day with it.
   const known = sheet.waterBodyId !== undefined || report.coord !== undefined;
@@ -162,7 +164,18 @@ export function EndTimePanel({
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
-  const ladder = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
+  const offered = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
+  // The sheet's own guess has a chip while it stands, though *now* has moved on from it.
+  const ladder =
+    chosen !== undefined &&
+    chip?.defaulted === true &&
+    photoEnd === undefined &&
+    !offered.some((c) => c.ms === chosen.ms)
+      ? [
+          ...offered.slice(0, -1),
+          { ms: chosen.ms, precision: 'minute' as const, pinned: false },
+        ].sort((a, b) => b.ms - a.ms)
+      : offered;
   const offLadder = chosen !== undefined && !ladder.some((c) => c.ms === chosen.ms);
   const pickDay = (dayStartMs: number) => {
     if (dayStartMs === day) return;
@@ -230,7 +243,7 @@ export function EndTimePanel({
       }
     >
       <div className="grid grid-cols-[6rem_1fr] items-start gap-x-(--space-3) gap-y-(--space-2_5)">
-        {gps || row.reason === 'expired' ? null : (
+        {gps ? null : (
           <>
             <RowLabel>Day</RowLabel>
             <DayCalendar
@@ -249,11 +262,6 @@ export function EndTimePanel({
             {formatSkateTime(chosen.ms, timeZone)}
             <span className="text-assist text-fg2"> · from your track</span>
           </ValueLine>
-        ) : row.reason === 'expired' ? (
-          <SheetHint>
-            This sheet was opened more than a week ago. Reports post up to a week after you got off
-            the ice — start a new one.
-          </SheetHint>
         ) : (
           <div className="flex flex-col gap-(--space-2)">
             {row.reason === 'after_dark' && chosen === undefined ? (
@@ -277,7 +285,10 @@ export function EndTimePanel({
                       chip.pinned ? `${clock(chip.ms, timeZone)} · now` : clock(chip.ms, timeZone)
                     }
                     {...(chosen?.ms === chip.ms ? { tier: 'solid' as const } : {})}
-                    onClick={() => choose(chip.ms)}
+                    // The minute it's pressed, which may be later than the one on it.
+                    onClick={() =>
+                      choose(chip.pinned ? floorToMinute(reread()) : chip.ms, chip.precision)
+                    }
                   />
                 ))}
                 <SheetChip

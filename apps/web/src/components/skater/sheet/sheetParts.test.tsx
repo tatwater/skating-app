@@ -1111,6 +1111,61 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(ends()).toEqual(chose);
   });
 
+  /** They look at something else and come back `ms` later. */
+  const backAfter = (ms: number) => {
+    vi.setSystemTime(Date.now() + ms);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  };
+  const nowChip = () => screen.getByRole('button', { name: /· now/ });
+  const clockOf = (ms: number) =>
+    new Intl.DateTimeFormat('en-US', { timeZone: NH, hour: 'numeric', minute: '2-digit' }).format(
+      ms,
+    );
+
+  it('under a finger, now is now again when they come back, and the guess stays the minute it was', () => {
+    coarsePointer();
+    render(<Panel />);
+    const guessed = ends();
+    const said = clockOf(NOW);
+    expect(nowChip()).toHaveTextContent(`${said} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
+    backAfter(20 * 60_000);
+    expect(nowChip()).toHaveTextContent(`${clockOf(NOW + 20 * 60_000)} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'false');
+    // An end that moved up by itself would read fresher than what they saw.
+    expect(ends()).toEqual(guessed);
+    expect(screen.getByRole('button', { name: said })).toHaveAttribute('aria-pressed', 'true');
+    // And said to be theirs, it's the minute it was, exactly.
+    fireEvent.click(screen.getByRole('button', { name: said }));
+    expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([
+      { ms: guessed[0], precision: 'minute' },
+    ]);
+  });
+
+  it('under a finger, now is the minute it’s pressed', () => {
+    coarsePointer();
+    render(<Panel />);
+    vi.setSystemTime(NOW + 7 * 60_000);
+    fireEvent.click(nowChip());
+    const pressed = Math.floor((NOW + 7 * 60_000) / 60_000) * 60_000;
+    expect(ends()).toEqual([pressed]);
+    expect(nowChip()).toHaveTextContent(`${clockOf(pressed)} · now`);
+    expect(nowChip()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('on a desk, coming back brings later half hours, and still no "now"', () => {
+    render(<Panel />);
+    const first = () =>
+      screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ })[0]?.textContent;
+    const was = first();
+    backAfter(2 * 3_600_000);
+    expect(first()).not.toBe(was);
+    expect(screen.queryByRole('button', { name: /· now/ })).toBeNull();
+    expect(ends()).toEqual([]);
+  });
+
   it('the guess goes when the lake turns out to be in the dark', () => {
     coarsePointer();
     const { rerender } = render(<Panel />);
