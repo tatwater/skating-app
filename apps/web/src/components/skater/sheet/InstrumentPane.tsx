@@ -156,13 +156,12 @@ export function InstrumentPane({
     [body, sheet.scalars, mode, report.photos, track],
   );
 
-  // A sub-mode's answer is a click on the water (`pickOnInstrument`: the ring's sectors, a snap to
-  // a launch, a point).
+  // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {
     forgetRefusedSpot();
     pickOnInstrument(mode, coord, {
       ...(glMap !== null ? { projection: mapProjection(glMap) } : {}),
-      origin: body?.silhouette?.origin ?? null,
+      silhouette: body?.silhouette ?? null,
       pins: input.pins,
       landmarks: body?.landmarks ?? [],
       reach: mobile ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX,
@@ -178,7 +177,7 @@ export function InstrumentPane({
     mode?.kind === 'where'
       ? {
           t: `Where is the ${mode.label.toLowerCase()}?`,
-          s: 'Click a sector, a bay, or a point on the water',
+          s: 'Click the spot on the lake, or pick a whole part of it on the ring or beside the map',
         }
       : mode?.kind === 'place'
         ? {

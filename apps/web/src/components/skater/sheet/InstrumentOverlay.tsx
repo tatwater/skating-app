@@ -16,9 +16,9 @@ import {
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
-import { instrumentRing } from './instrumentPick';
+import { instrumentRing, lakeReachPx } from './instrumentPick';
 import { mapProjection, type ProjectingMap } from './instrumentProjection';
-import { patchWhere, SECTOR_LABELS } from './WherePicker';
+import { partsToOffer, patchPart, SECTOR_LABELS } from './WherePicker';
 
 /** What the overlay listens to on the map: the camera and the frame. */
 export interface OverlayMap extends ProjectingMap {
@@ -42,14 +42,7 @@ export function ringCamera(
   silhouette: SilhouetteData,
   zoom: number,
 ): { center: { lng: number; lat: number }; zoom: number } | null {
-  const [ox, oy] = projection.toXY([silhouette.origin.lng, silhouette.origin.lat]);
-  let far = 0;
-  for (const ring of silhouette.rings) {
-    for (const pt of ring) {
-      const [x, y] = projection.toXY(pt);
-      far = Math.max(far, Math.hypot(x - ox, y - oy));
-    }
-  }
+  const far = lakeReachPx(projection, silhouette);
   const target = Math.min(projection.width, projection.height) / 2 - RING_ROOM_PX;
   if (!(far > 0) || !(target > 0)) return null;
   return { center: silhouette.origin, zoom: zoom + Math.log2(target / far) };
@@ -101,8 +94,8 @@ export function useMapProjection(map: OverlayMap | null): Projection | null {
  * from core's silhouette helpers, so the ring, the wash and the shore read exactly as the old lake
  * did:
  *
- * - **where**: the compass ring around the lake's origin, the chip's sector lit (several chips may
- *   light several); the sector washed on the water; the point the author placed, with its radius.
+ * - **where**: the compass ring outside the lake, the chip's sector lit (several chips may light
+ *   several); the part it names washed on the water; the point the author placed, with its radius.
  *   The arcs take a click (the chips beside are the keyboard's way); the water passes through to
  *   the map, where a click is a point.
  * - **put-in**, **lot**: every launch and lot at full strength, the chosen one bracketed and named.
@@ -170,9 +163,7 @@ export function InstrumentOverlay({
               clipId={clipId}
               onSector={(sector) =>
                 where.onChange(
-                  patchWhere(where.where, {
-                    sector: where.where?.sector === sector ? undefined : sector,
-                  }),
+                  patchPart(where.where, where.where?.sector === sector ? undefined : sector),
                 )
               }
             />
@@ -291,7 +282,8 @@ function WhereLayer({
   clipId: string;
   onSector: (sector: NonNullable<Where['sector']>) => void;
 }) {
-  const ring = instrumentRing(projection, silhouette.origin);
+  const ring = instrumentRing(projection, silhouette);
+  const offered = partsToOffer({ silhouette });
   const outline = ringsToPath(silhouette.rings, projection);
   const sector = where?.sector;
   const wash = sector ? sectorHighlightPath(silhouette, sector, projection) : null;
@@ -311,6 +303,8 @@ function WhereLayer({
         <g data-slot="instrument-ring">
           {ring.segments.map((seg) => {
             const lit = seg.sector === sector;
+            // A word this lake's shape gives no one place to has no arc either.
+            if (!lit && !offered.includes(seg.sector)) return null;
             return (
               <g key={seg.sector}>
                 {/* A wide, invisible stroke under the arc: the arc itself is too thin to hit. */}

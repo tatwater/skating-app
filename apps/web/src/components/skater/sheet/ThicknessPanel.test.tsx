@@ -230,10 +230,11 @@ describe('ThicknessPanel', () => {
     // The banner names the measurement by its figure once it has one.
     expect(p.whereMode().label).toBe('4″ measurement');
 
-    // A click on the water places the point for this reading, beside the sector.
+    // A click on the water places the point for this reading, in place of the part.
     const coord = { lat: 43.9, lng: -72.1 };
     act(() => p.whereMode().onChange(whereClickOnWater(p.whereMode().where, coord)));
-    expect(p.readings()[0]?.where).toMatchObject({ sector: 'N', point: { coord } });
+    expect(p.readings()[0]?.where).toEqual({ point: { coord, radiusMeters: 75 } });
+    act(() => p.whereMode().onChange({ sector: 'N' }));
 
     // Done closes the question and leaves the mode; the chip names what was picked.
     click('Done');

@@ -114,10 +114,28 @@ describe('WherePicker landmarks (D202)', () => {
   });
 });
 
+describe('a part of the lake, by its chip', () => {
+  const HERE = { coord: { lat: 44.0, lng: -73.0 }, radiusMeters: 75 };
+
+  it('takes the place of a spot with no name of its own, as an arc of the ring does', () => {
+    render(<Harness initial={{ point: HERE, extent: 'patches' }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toEqual({ sector: 'N', extent: 'patches' });
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toEqual({ extent: 'patches' });
+  });
+
+  it('goes with a landmark, which is asked for by name too', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Apple Island' }));
+    fireEvent.click(screen.getByRole('button', { name: 'North end' }));
+    expect(whereNow()).toMatchObject({ sector: 'N', point: { landmarkId: 'id-Apple Island' } });
+  });
+});
+
 describe('whereClickOnWater', () => {
   it('names a click near a landmark for it, and leaves a click in open water a bare point', () => {
     expect(whereClickOnWater({ sector: 'N' }, { lat: 44.6003, lng: -73.4 }, LANDMARKS)).toEqual({
-      sector: 'N',
       point: {
         coord: { lat: 44.6003, lng: -73.4 },
         radiusMeters: 75,

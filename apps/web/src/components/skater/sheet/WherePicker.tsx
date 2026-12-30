@@ -59,6 +59,15 @@ export function patchWhere(where: Where | undefined, patch: Partial<Where>): Whe
   return Object.keys(next).length === 0 ? undefined : next;
 }
 
+/** A part of the lake asked for by name. It takes the place of a spot no landmark named. */
+export function patchPart(where: Where | undefined, sector: Sector | undefined): Where | undefined {
+  const spot = where?.point !== undefined && where.point.landmarkId === undefined;
+  return patchWhere(where, {
+    sector,
+    ...(spot && sector !== undefined ? { point: undefined } : {}),
+  });
+}
+
 /**
  * The *where* affordance (A10 / D193) under a selected chip: how much of the lake, which bay,
  * which end, a named landmark (D202), or a point clicked on the silhouette — named for the landmark
@@ -164,7 +173,9 @@ export function WherePicker({
             compact
             label={SECTOR_LABELS[sector]}
             {...(where?.sector === sector ? { tier: 'solid' as const } : {})}
-            onClick={() => set({ sector: where?.sector === sector ? undefined : sector })}
+            onClick={() =>
+              onChange(patchPart(where, where?.sector === sector ? undefined : sector))
+            }
           />
         ))}
       </div>

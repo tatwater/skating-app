@@ -183,12 +183,16 @@ export function WhereCards({
 
 /**
  * What the instrument does with a click on the water while a where card is open: a point, named
- * for the landmark it landed near when there is one (D202).
+ * for the landmark it landed near when there is one (D202). It takes the place of a part of the lake:
+ * a spot is the finer answer, and a card saying "north end" about one in the south would be wrong.
  */
 export function whereClickOnWater(
   where: Where | undefined,
   coord: { lat: number; lng: number },
   landmarks: readonly SheetLandmark[] = [],
 ): Where | undefined {
-  return patchWhere(where, { point: pointFromTap(coord, landmarks, POINT_RADIUS_M) });
+  return patchWhere(where, {
+    point: pointFromTap(coord, landmarks, POINT_RADIUS_M),
+    sector: undefined,
+  });
 }
