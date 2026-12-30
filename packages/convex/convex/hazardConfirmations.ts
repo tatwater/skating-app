@@ -36,7 +36,7 @@ import { requireContributor } from './lib/auth';
 import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
-import { hazardVotes, lastSawIt, redateVote } from './lib/hazardVotes';
+import { answerKeys, hazardVotes, lastSawIt, redateVote } from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
@@ -106,7 +106,10 @@ export const confirm = mutation({
     let existing = await findUserVote(ctx, targetId, profile._id);
     // The same report sent again with another day on it: its own answer is put right, not outranked by
     // the day it gave before.
-    const again = fromReport !== undefined && existing?.fromReport === fromReport;
+    const again =
+      fromReport !== undefined &&
+      existing?.fromReport !== undefined &&
+      (await reportNames(ctx, fromReport, profile._id)).includes(existing.fromReport);
     if (existing && again) {
       await redateVote(ctx, existing, at);
       existing = await findUserVote(ctx, targetId, profile._id);
@@ -256,6 +259,17 @@ async function maybeAwardHazardCorroboration(
     });
     await checkAndAwardBadges(ctx, authorId);
   }
+}
+
+/** Everything the report an answer names itself by goes by: its key before it's up, and its id after. */
+async function reportNames(
+  ctx: MutationCtx,
+  fromReport: string,
+  authorId: Id<'profiles'>,
+): Promise<string[]> {
+  const id = ctx.db.normalizeId('reports', fromReport);
+  const report = id === null ? null : await ctx.db.get(id);
+  return report?.authorId === authorId ? answerKeys(report) : [fromReport];
 }
 
 /**

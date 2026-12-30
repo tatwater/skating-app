@@ -77,6 +77,10 @@ export async function redateVote(
   });
 }
 
+/** The names a report's answers can carry: its id, and its key for any that went ahead of it. */
+export const answerKeys = (report: Pick<Doc<'reports'>, '_id' | 'idempotencyKey'>): string[] =>
+  report.idempotencyKey === undefined ? [report._id] : [report._id, report.idempotencyKey];
+
 /**
  * After an edit moves a report's day: the answers it gave about other hazards say the new one, as its own
  * hazards do (`followReport`). Never later than the answer was sent, since whoever gave it had seen it by
@@ -92,15 +96,15 @@ export async function followAnswers(
   now: number,
 ): Promise<void> {
   if (was.skateEndTime === report.skateEndTime) return;
-  const keys = [report._id as string, report.idempotencyKey].filter((k) => k !== undefined);
-  for (const key of keys) {
+  for (const key of answerKeys(report)) {
     const votes = await ctx.db
       .query('hazardConfirmations')
-      .withIndex('by_from_report', (q) => q.eq('fromReport', key))
+      // The key is the sender's word, so only the report's own author's answers are its to move.
+      .withIndex('by_from_report_and_user', (q) =>
+        q.eq('fromReport', key).eq('userId', report.authorId),
+      )
       .take(REPORT_ANSWERS_READ);
     for (const vote of votes) {
-      // The key is the sender's word, so only the report's own author's answers are its to move.
-      if (vote.userId !== report.authorId) continue;
       const sentBy = Math.max(vote.createdAt, report.reportTime);
       await redateVote(ctx, vote, Math.min(report.skateEndTime, sentBy, now));
     }

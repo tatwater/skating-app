@@ -4232,11 +4232,11 @@ export default defineSchema({
     /**
      * The report this answer was given in, by its id, or its key when it went ahead of the report: the
      * answer is dated by that report's day, and an edit that moves the day moves it. Absent on one given
-     * anywhere else. Read only by its exact value, with its author's id checked.
+     * anywhere else. The sender's word, so read only together with who sent it.
      */
     fromReport: v.optional(v.string()),
   })
-    .index('by_from_report', ['fromReport'])
+    .index('by_from_report_and_user', ['fromReport', 'userId'])
     .index('by_hazard', ['hazardId'])
     // One confirmation per user per hazard per window — re-confirming updates rather than stacking.
     .index('by_hazard_and_user', ['hazardId', 'userId'])

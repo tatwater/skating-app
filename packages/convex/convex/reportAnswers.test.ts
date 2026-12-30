@@ -141,6 +141,21 @@ describe('an answer given in a report', () => {
     expect(await clock(t, id)).toBe(NOW - 3 * DAY);
   });
 
+  test('given again in an edit, by its id now, is the same answer and still follows', async () => {
+    const { t, lake, author, id } = await world();
+    await say(author, id, 'still_there', NOW - HOUR, KEY);
+    const reportId = await post(author, lake, {
+      ...PLAIN,
+      idempotencyKey: KEY,
+      skateEndTime: NOW - HOUR,
+    });
+    await say(author, id, 'still_there', NOW - 2 * DAY, reportId);
+    expect(await clock(t, id)).toBe(NOW - 2 * DAY);
+    await edit(author, reportId, { skateEndTime: NOW - 3 * DAY });
+    expect(await clock(t, id)).toBe(NOW - 3 * DAY);
+    expect(await votes(t)).toHaveLength(1);
+  });
+
   test('stops following once they’ve said something since, from anywhere else', async () => {
     const { t, lake, author, id } = await world();
     const reportId = await post(author, lake, PLAIN);
