@@ -976,6 +976,35 @@ describe('leaving', () => {
     expect(useHazardDraftStore.getState().draft).toBeNull();
   });
 
+  it('a crossing on a ridge that’s already up asks about the crossing alone', async () => {
+    fakes.queries.set('hazards:listForBody', [
+      { _id: 'h_ridge', status: 'active', type: 'pressure_ridge', geometryKind: 'line' },
+    ]);
+    mountFramed({ stacked: true });
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    const mark = (crossesHazardId?: string) =>
+      act(() =>
+        useHazardDraftStore.getState().updateDraft({
+          note: 'by the point',
+          ...(crossesHazardId !== undefined ? { crossesHazardId } : {}),
+        }),
+      );
+    const ask = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      return screen.findByRole('alertdialog', { name: 'Discard this crossing?' });
+    };
+    mark();
+    expect(await ask()).toHaveTextContent('What you marked and added here will be gone.');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep going' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    mark('h_ridge');
+    expect(await ask()).toHaveTextContent(
+      'Only the crossing will be gone. The pressure ridge you posted is on the map already, and stays there. Your report stays.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Discard crossing' }));
+    expect(useHazardDraftStore.getState().draft).toBeNull();
+  });
+
   it('Close leaves while the map is listening, once, keeping the draft, mode off', async () => {
     const { onClose, close, unmount } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));

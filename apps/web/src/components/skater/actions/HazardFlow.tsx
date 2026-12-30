@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  crossedName,
   duplicateNudge,
   findDuplicateCandidate,
   HAZARD_SERVER_TROUBLE_WORDS,
@@ -416,6 +417,12 @@ export function HazardFlow({
     leave();
   };
 
+  // Asked after its ridge went up, the question is about the crossing alone: the ridge isn't a draft.
+  const crossing = draft.hazardType !== null && isPassageMarker(draft.hazardType);
+  const crossedOne = crossing
+    ? liveHazards?.find((h) => h._id === draft.crossesHazardId && h.status === 'active')
+    : undefined;
+  const ridgeUp = crossedOne && crossedName(crossedOne.type);
   const lostPhotos = restored && photoFiles.length === 0 ? draft.photoCount : 0;
 
   return (
@@ -478,15 +485,17 @@ export function HazardFlow({
       />
       <LeaveQuestion
         open={discarding}
-        title="Discard this hazard?"
-        leave="Discard hazard"
+        title={crossing ? 'Discard this crossing?' : 'Discard this hazard?'}
+        leave={crossing ? 'Discard crossing' : 'Discard hazard'}
         keep="Keep going"
         container={container}
         onKeep={() => setDiscarding(false)}
         onLeave={discard}
       >
         <p className="m-0 text-row text-fg1">
-          What you marked and added here will be gone.
+          {ridgeUp != null
+            ? `Only the crossing will be gone. The ${ridgeUp} you posted is on the map already, and stays there.`
+            : 'What you marked and added here will be gone.'}
           {stacked ? ' Your report stays.' : ''}
         </p>
       </LeaveQuestion>
