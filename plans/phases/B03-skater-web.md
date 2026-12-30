@@ -1511,6 +1511,62 @@ now shows, in its own words.
 and on a report, and *Use the lake I'm at* were looked at in Storybook; the rest has only its tests. On a real phone,
 look at the row of end times in the evening, and press *Use the lake I'm at* at a lake.
 
+### 8.21 Units
+
+One setting that shows every measurement in US units or metric, and lets people type in the unit they see. Built
+2026-12-30 for the web, the phone and the server (D558 to D562). It changes the words of numbers and none of the rules
+about ice.
+
+**The schema** has two new optional fields and nothing to run after it ships: `profiles.units`, and `asTyped` on a
+thickness reading. The server ships before either app, because it refuses a field it doesn't know. No write scales with
+what a person has: setting it writes one field on one profile, `asTyped` is a few characters on readings already capped
+per report, and no older row is rewritten.
+
+**What follows it:** the report page, cards and lists, the lake page, the map's scale, depth key and drawing sizes,
+weather past and coming, the thin-ice texts, the report sheet and its boxes, the feed's filters, *Bounties*,
+notifications and pushes. **What doesn't:** emails and the staff console (D562), pages seen signed out, and the picture
+of the group email a skater sees before sharing, because it is that email.
+
+**The rounding.** A thickness typed in the reader's unit is shown as typed and never rounded (D559). Everything else:
+
+| | US | Metric |
+|---|---|---|
+| Thickness, converted | under 2.5″ a quarter inch, toward thinner; from 2.5″ the nearest half | the nearest whole cm |
+| At the thin-ice line | never onto 2″ from either side: "just over 2″" | the same for 5 cm: "just over 5 cm" |
+| Less than the smallest step | "under 0.25″" | "under 1 cm" |
+| A range whose ends land together | the lower goes down a step, or the upper goes up one | the same |
+| Temperature, wind | whole °F, mph | whole °C, km/h |
+| Snow | 0.1″ | whole cm, tenths under 1 |
+| Rain | 0.01″ | whole mm, tenths under 1 |
+| Distance | 0.1 mi | 0.1 km |
+| Walks | feet, then 0.1 mi | 10 m steps, then 0.1 km |
+| Lake depth | whole ft | whole m, tenths under 10 |
+| Elevation, climb | whole ft | whole m |
+| Lake size | whole acres | whole hectares, tenths under 10 |
+
+Worked, centimeters read in inches: 4 → 1.5″, 4.8 → 1.75″, 5 → 1.75″, 5.1 → just over 2″, 6 → 2.25″, 7 → 3″, 10 → 4″,
+4–5 → 1.5–1.75″, 8–10 → 3–4″, at least 8 → 3″+. Inches read in centimeters: 1 → 3, 1.5 → 4, 1.9 → 4, 2 → 5,
+2 1/8 → just over 5, 2.25 → 6, 3 1/4 → 8, 4 → 10, 6 → 15, 3–4 → 8–10, at least 4 → 10+.
+
+**What the build found.**
+- Rounding alone can't keep a number and its warning together. Between 2″ and 2.25″ the quarter inch toward thinner is
+  2″ itself, which carries the warning, on a report that doesn't. That gap is the only place "just over" is said.
+- Both ends of a true range can round to one number: 10 to 10.5 cm is "4″" twice. The rule that keeps them apart moves
+  the end that isn't already exact, and never over the line.
+- The console's old line for a 10 cm reading was 3.94″. Staff now read the 4″ that skaters do.
+- A phone's decimal keypad has no minus sign, on either platform. In Fahrenheit that was rarely missed. The air
+  temperature has a keypad with one now.
+- The feed's filter compares with the number itself, so its box keeps a tenth. Rounded to a whole step it would leave
+  out reports it says it takes.
+- The weather correction boxes show whole numbers of a figure kept exactly. Opening one and pressing something else used
+  to save the rounded one. A box left alone keeps the exact figure now.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a device. The setting, the thin-ice texts and the report sheet have
+Storybook stories in each unit, and the rest has only its tests. On a real phone, look at the lake page and the forecast in
+metric, type a range in centimeters, and type a temperature below zero.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in
