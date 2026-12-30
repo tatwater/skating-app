@@ -394,6 +394,64 @@ export const Taps: Story = {
   },
 };
 
+/**
+ * As the app does on a phone: the hazard opened is a page, which takes the marks down and puts them back
+ * and moves the map, so that its neighbor is under the finger by the next tap.
+ */
+function OpensAPage() {
+  const [pages, setPages] = useState(0);
+  return (
+    <RealMap
+      over={(map) =>
+        map && (
+          <MapMarksLayer
+            key={pages}
+            map={map}
+            labels={[]}
+            putIns={[]}
+            hazards={HAZARDS}
+            onOpenHazard={(id) => {
+              openHazard(id);
+              setPages((n) => n + 1);
+              map.easeTo({ center: [START.center[0] + 1.2, START.center[1]], duration: 150 });
+            }}
+          />
+        )
+      }
+    />
+  );
+}
+
+/** A double tap on a hazard opens that one, however slow: never the neighbor that slid under it. */
+export const DoubleTapOnANeighbor: Story = {
+  render: () => <OpensAPage />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    const { map, pin, reset } = await ready(canvasElement);
+    const slow = 700;
+    for (const apart of [0, 250, slow]) {
+      await reset(1300);
+      openHazard.mockClear();
+      const at = middle(pin('a'));
+      await realFinger()([at]);
+      await waitFor(() => expect(openHazard).toHaveBeenCalledOnce());
+      if (apart > 0) {
+        await wait(apart);
+        // The neighbor is where the first tap was.
+        await expect(document.elementFromPoint(at.x, at.y)?.closest('[data-pin]')).toBe(pin('b'));
+      }
+      await realFinger()([at]);
+      await wait(100);
+      await expect(openHazard).toHaveBeenCalledExactlyOnceWith('a');
+    }
+    // Once it has had the time to be seen there, it's theirs to press.
+    await wait(1300);
+    await realFinger()([middle(pin('b'))]);
+    await waitFor(() => expect(openHazard).toHaveBeenLastCalledWith('b'));
+    await expect(map.getZoom()).toBe(START.zoom);
+  },
+};
+
 /** A tap on a mark and then a drag from it is a drag, not MapLibre's one-finger zoom. */
 export const TapThenDrag: Story = {
   render: () => <OverARealMap />,
@@ -506,7 +564,7 @@ export const TheForms: Story = {
   },
 };
 
-/** Two quick taps on the forms' marks or ring don't zoom either. */
+/** A finger drags the forms' map from what lies over it, and two quick taps on their marks or ring don't zoom. */
 export const TapsInTheForms: Story = {
   render: () => <TheFormsOverARealMap />,
   play: async ({ canvasElement }) => {
@@ -521,6 +579,20 @@ export const TapsInTheForms: Story = {
     const south = must(canvasElement.querySelector('[data-sector="S"]'));
     const arc = foot(south);
     await expect(document.elementFromPoint(arc.x, arc.y)).toBe(south);
+    // A finger's drag that begins on the drawing bar, the ring or a mark moves the map, and answers nothing.
+    for (const spy of [pickSector, pressMap]) spy.mockClear();
+    const center = map.getCenter();
+    const bar = middle(must(canvasElement.querySelector('[data-slot="map-mode-bar"]')));
+    for (const { x, y } of [bar, arc, launch]) {
+      await realFinger()(fingerPath({ x, y }, { x: x + 80, y: y + 10 }));
+      await waitFor(() => expect(map.getCenter().lng).toBeLessThan(center.lng - 0.05));
+      map.stop();
+      await wait(TAP_APART);
+      map.jumpTo({ center, zoom });
+    }
+    await expect(pickSector).not.toHaveBeenCalled();
+    await expect(pressMap).not.toHaveBeenCalled();
+    await wait(TAP_APART);
     // The last is a finger's near miss of the mark.
     for (const at of [launch, arc, { x: launch.x + 22, y: launch.y }]) {
       for (let n = 0; n < 2; n++) await realFinger()([at]);

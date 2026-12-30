@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MapMarksLayer, type ProjectingMap } from './MapMarksLayer';
 import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
+import { forgetPress } from './openedPress';
 
 /** A map 1000 × 800 whose projection is a plain scale: lng/lat × 100. */
 function fakeMap(width = 1000, height = 800) {
@@ -54,6 +55,9 @@ const hazard = (over: Partial<HazardMarkModel> & { id: string }): HazardMarkMode
 
 const node = (name: string) =>
   screen.getByText(name).closest('[data-slot="lake-label"]') as HTMLElement;
+
+// One test's press is never the first half of the next one's.
+beforeEach(forgetPress);
 
 describe('MapMarksLayer', () => {
   it('places each label on its projected anchor and keeps it there as the camera moves', () => {
@@ -626,6 +630,45 @@ describe('MapMarksLayer', () => {
       fireEvent.pointerEnter(b, finger(700));
       expect(plate()).toHaveTextContent('Pressure ridge');
       fireEvent.pointerLeave(b, finger(700));
+    });
+
+    it('is still a double, a slow one, where the map moved between the two', () => {
+      const { map } = fakeMap();
+      const onOpenHazard = vi.fn();
+      const layer = (key: string) => (
+        <MapMarksLayer
+          key={key}
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[hazard({ id: 'a' }), hazard({ id: 'b', lng: 7 })]}
+          onOpenHazard={onOpenHazard}
+        />
+      );
+      const { rerender } = render(layer('first'));
+      const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+      onTestFinished(() => now.mockRestore());
+      fireEvent.click(pin('a'), at(500));
+      // The page it opened took the marks down and put them back, `b` where `a` was.
+      rerender(layer('again'));
+      act(() => map.pan(-200));
+      now.mockReturnValue(1700);
+      fireEvent.click(pin('b'), at(500, 1));
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('a');
+      now.mockReturnValue(2200);
+      fireEvent.click(pin('b'), at(500, 1));
+      expect(onOpenHazard).toHaveBeenLastCalledWith('b');
+    });
+
+    it('is a press of its own that late where nothing moved', () => {
+      const { onOpenHazard, a, b } = twice();
+      const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+      onTestFinished(() => now.mockRestore());
+      fireEvent.click(a, at(500));
+      now.mockReturnValue(1700);
+      fireEvent.click(b, at(510));
+      expect(onOpenHazard).toHaveBeenLastCalledWith('b');
     });
 
     it('but a press elsewhere, a key or a later one is its own', () => {

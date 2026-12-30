@@ -44,7 +44,7 @@ import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
 import { MapDockControls } from './MapDockControls';
-import { MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
+import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
 import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
 import {
@@ -83,6 +83,7 @@ import {
   mapClickAction,
   resolveMapSpec,
 } from './mapSpec';
+import { pressOpened } from './openedPress';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 
@@ -266,10 +267,13 @@ export default function SkaterMapCanvas() {
         case 'capture':
           activeMapHandlers().onCapture?.(coord);
           break;
+        // A hazard's area or a lake, pressed twice: the second is no press of what slid under it.
         case 'hazard':
+          pressOpened(e.originalEvent, () => inWindow(map, [coord.lng, coord.lat]));
           openHazard(action.hazardId);
           break;
         case 'body':
+          pressOpened(e.originalEvent, () => inWindow(map, [coord.lng, coord.lat]));
           navigate({ to: '/water/$id', params: { id: action.bodyId } });
           break;
         case 'request':
