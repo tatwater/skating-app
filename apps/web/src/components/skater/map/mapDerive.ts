@@ -215,8 +215,8 @@ export interface HazardMarkModel {
   provisional: boolean;
   /** Every hazard this mark stands for, when it stands for more than its own. */
   memberIds?: readonly string[];
-  /** How many marks already stand on this very spot: this one is drawn that many places along. */
-  beside?: number;
+  /** The first mark on this one's spot, when it isn't the first: where they'd cover each other, this one moves. */
+  spot?: string;
 }
 
 /**
@@ -232,7 +232,6 @@ const SAME_SPOT_METERS = 15;
  */
 export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[] {
   const marks: HazardMarkModel[] = [];
-  const spots: LatLngLike[][] = [];
   for (const feature of fc.features) {
     const props = feature.properties ?? {};
     const geometry = feature.geometry;
@@ -251,24 +250,29 @@ export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[
       tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
       provisional: props.provisional === true,
       ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
-      ...besideOthers(spots, at),
     });
   }
-  return marks;
+  return onSpots(marks);
 }
 
 /**
- * Which place along a mark takes among those on its spot, first come; nothing when it's the first. A spot
- * reaches as far as its marks do: one close to any of them would cover the rest from further out.
+ * The marks, each told which spot it shares. A spot reaches as far as its marks do, and one between two
+ * spots makes them one: a mark close to any of them would cover it from further out.
  */
-function besideOthers(spots: LatLngLike[][], at: LatLngLike): { beside?: number } {
-  const onSpot = (m: LatLngLike) => haversineMeters(m, at) < SAME_SPOT_METERS;
-  const spot = spots.find((marks) => marks.some(onSpot));
-  if (spot === undefined) {
-    spots.push([at]);
-    return {};
+function onSpots(marks: readonly HazardMarkModel[]): HazardMarkModel[] {
+  const spots: number[] = [];
+  for (const [i, mark] of marks.entries()) {
+    const near = new Set(
+      spots.filter((_, j) => haversineMeters(marks[j] as HazardMarkModel, mark) < SAME_SPOT_METERS),
+    );
+    spots.push(i);
+    const first = Math.min(i, ...near);
+    for (const [j, spot] of spots.entries()) if (near.has(spot) || j === i) spots[j] = first;
   }
-  return { beside: spot.push(at) - 1 };
+  return marks.map((mark, i) => {
+    const first = spots[i] as number;
+    return first === i ? mark : { ...mark, spot: (marks[first] as HazardMarkModel).id };
+  });
 }
 
 /** The space a hazard mark takes, halo and selection brackets included — what a label must keep off. */

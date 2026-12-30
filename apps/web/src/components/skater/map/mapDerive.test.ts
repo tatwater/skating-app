@@ -252,7 +252,7 @@ describe('hazardMarksFrom', () => {
     expect(marks[0]?.lng).toBeLessThanOrEqual(-71.99);
   });
 
-  it('stands marks on one spot side by side, and carries who a grouped mark stands for', () => {
+  it('says which marks share a spot, and carries who a grouped mark stands for', () => {
     const at = (id: string, lng: number, over: object = {}) => ({
       type: 'Feature' as const,
       geometry: square(lng, 43),
@@ -269,29 +269,32 @@ describe('hazardMarksFrom', () => {
         at('beside elsewhere', -71),
       ],
     });
-    expect(marks.map((m) => [m.id, m.beside])).toEqual([
+    expect(marks.map((m) => [m.id, m.spot])).toEqual([
       ['a', undefined],
-      ['b', 1],
+      ['b', 'a'],
       ['elsewhere', undefined],
-      ['c', 2],
-      ['beside elsewhere', 1],
+      ['c', 'a'],
+      ['beside elsewhere', 'elsewhere'],
     ]);
     expect(marks[0]?.memberIds).toEqual(['a', 'x']);
     expect(marks[1]).not.toHaveProperty('memberIds');
   });
 
-  it('stands every mark on a spot apart, though its two ends are farther from each other', () => {
-    // Fourteen meters west and east of the first: 28 from one another.
+  it('makes one spot of two that a mark between them reaches', () => {
+    // Fourteen meters apart in a row: the ends are 28 from one another, and drawn before the middle.
     const step = 14 / (111_320 * Math.cos((43 * Math.PI) / 180));
-    const marks = hazardMarksFrom({
-      type: 'FeatureCollection',
-      features: [-72, -72 - step, -72 + step].map((lng, i) => ({
-        type: 'Feature' as const,
-        geometry: square(lng, 43),
-        properties: { hazardId: `h${i}`, hazardType: 'open_water' },
-      })),
-    });
-    expect(marks.map((m) => m.beside)).toEqual([undefined, 1, 2]);
+    const spots = (lngs: number[]) =>
+      hazardMarksFrom({
+        type: 'FeatureCollection',
+        features: lngs.map((lng, i) => ({
+          type: 'Feature' as const,
+          geometry: square(lng, 43),
+          properties: { hazardId: `h${i}`, hazardType: 'open_water' },
+        })),
+      }).map((m) => m.spot);
+    expect(spots([-72 - step, -72 + step, -72])).toEqual([undefined, 'h0', 'h0']);
+    expect(spots([-72, -72 - step, -72 + step])).toEqual([undefined, 'h0', 'h0']);
+    expect(spots([-72 - step, -72 + step])).toEqual([undefined, undefined]);
   });
 
   it('boxes a mark with its halo and brackets', () => {

@@ -301,11 +301,22 @@ export function MapMarksLayer({
     const size = { width: container.clientWidth, height: container.clientHeight };
     const obstacles: Rect[] = [...(reserved?.() ?? [])];
     centers.current.clear();
-    const place = (key: string, lng: number, lat: number, beside = 0) => {
+    const place = (
+      key: string,
+      lng: number,
+      lat: number,
+      onSpot: { x: number; y: number }[] = [],
+    ) => {
       const node = markNodes.current.get(key);
       const at = map.project([lng, lat]);
-      // Marks on one spot stand side by side, so none of them covers another (D3).
-      const p = { x: at.x + beside * MARK_BOX, y: at.y };
+      // Marks on one spot stand side by side, so none of them covers another (D3). Only where they would
+      // at this zoom: each is moved past the ones it lands on, and stays where it was drawn otherwise.
+      let x = at.x;
+      for (const other of [...onSpot].sort((a, b) => a.x - b.x))
+        if (Math.abs(other.x - x) < MARK_BOX && Math.abs(other.y - at.y) < MARK_BOX)
+          x = other.x + MARK_BOX;
+      const p = { x, y: at.y };
+      onSpot.push(p);
       centers.current.set(key, { x: p.x, y: p.y });
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
       return p;
@@ -315,8 +326,12 @@ export function MapMarksLayer({
       const p = place(putInKey(m.id), m.lng, m.lat);
       marks.push(markObstacle(p.x, p.y));
     }
+    const spots = new Map<string, { x: number; y: number }[]>();
     for (const h of hazards) {
-      const p = place(hazardKey(h.id), h.lng, h.lat, h.beside);
+      const spot = h.spot ?? h.id;
+      const onSpot = spots.get(spot) ?? [];
+      spots.set(spot, onSpot);
+      const p = place(hazardKey(h.id), h.lng, h.lat, onSpot);
       obstacles.push(markObstacle(p.x, p.y));
       marks.push(markObstacle(p.x, p.y));
     }

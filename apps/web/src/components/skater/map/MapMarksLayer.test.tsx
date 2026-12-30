@@ -170,7 +170,7 @@ describe('MapMarksLayer', () => {
         putIns={[]}
         hazards={[
           hazard({ id: 'water' }),
-          hazard({ id: 'thin', hazardType: 'thin_ice', beside: 1 }),
+          hazard({ id: 'thin', hazardType: 'thin_ice', spot: 'water' }),
         ]}
         onOpenHazard={onOpenHazard}
       />,
@@ -181,6 +181,35 @@ describe('MapMarksLayer', () => {
     expect(thin.style.transform).toBe('translate(517px, 483px)');
     fireEvent.click(thin);
     expect(onOpenHazard).toHaveBeenCalledWith('thin');
+  });
+
+  it('never moves one mark onto another, and leaves each where it was drawn once there’s room', () => {
+    const { map } = fakeMap();
+    const at = (hazards: Parameters<typeof MapMarksLayer>[0]['hazards']) => {
+      const { unmount } = render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={hazards}
+          onOpenHazard={vi.fn()}
+        />,
+      );
+      const x = (name: RegExp) =>
+        Number(/\d+/.exec(screen.getByRole('button', { name }).style.transform)?.[0]);
+      const found = [x(/Open water/), x(/Thin ice/), x(/Pressure ridge/)].map((left) => left + 17);
+      unmount();
+      return found;
+    };
+    const three = (thinLng: number, ridgeLng: number) => [
+      hazard({ id: 'a', lng: 5 }),
+      hazard({ id: 'b', lng: thinLng, hazardType: 'thin_ice', spot: 'a' }),
+      hazard({ id: 'c', lng: ridgeLng, hazardType: 'pressure_ridge', spot: 'a' }),
+    ];
+    // Thirty-four px apart, as a mark is wide: moved the same way, the second would land on the first.
+    expect(at(three(4.66, 5.34))).toEqual([500, 466, 534]);
+    // West of the first by less than a mark, it goes past it, and the third past both.
+    expect(at(three(4.9, 5.1))).toEqual([500, 534, 568]);
   });
 
   it('marks a group as the open one when any report in it is open', () => {
