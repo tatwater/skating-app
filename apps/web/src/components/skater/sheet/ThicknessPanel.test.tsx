@@ -962,3 +962,47 @@ describe('ThicknessPanel: text it can’t read, through a draft', () => {
     expect(screen.getByText('One to fix')).toBeInTheDocument();
   });
 });
+
+describe('a figure somebody else gave them (D538)', () => {
+  const TOLD = THICKNESS_METHOD_LABELS.told;
+  const chip = (name: string) => screen.getByRole('button', { name });
+
+  it('is marked as theirs beside the number, and asks after them, not you', () => {
+    const { readings } = renderPanel();
+    fireEvent.click(chip('+ A measurement'));
+    fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '4' } });
+    expect(chip('measured')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(chip(TOLD));
+    expect(readings()).toEqual([{ method: 'told', valueCm: inchesToCm(4) }]);
+    expect(screen.getByRole('group', { name: 'Did it hold them?' })).toBeInTheDocument();
+    expect(screen.getByText('Where was that?')).toBeInTheDocument();
+    fireEvent.click(chip("Didn't hold them"));
+    expect(readings()).toEqual([{ method: 'told', valueCm: inchesToCm(4), supportable: false }]);
+    // The number gone, the word is still theirs.
+    fireEvent.click(chip('No number'));
+    expect(readings()).toEqual([{ method: 'told', supportable: false }]);
+    fireEvent.click(chip(TOLD));
+    expect(readings()).toEqual([{ method: 'estimated', supportable: false }]);
+    expect(chip("Didn't hold me")).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('opens again as theirs in an edit', () => {
+    renderPanel({ start: [{ method: 'told', supportable: true }] });
+    expect(chip(TOLD)).toHaveAttribute('aria-pressed', 'true');
+    expect(chip('Held them')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('is where a report somebody told them starts', () => {
+    const { readings } = renderPanel({
+      kept: sheetReducer(emptySheet(NOW, 'wb1'), {
+        type: 'select',
+        field: 'observedFrom',
+        key: 'secondhand',
+        value: 'secondhand',
+      }),
+    });
+    fireEvent.click(chip('+ A measurement'));
+    fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '4' } });
+    expect(readings()).toEqual([{ method: 'told', valueCm: inchesToCm(4) }]);
+  });
+});

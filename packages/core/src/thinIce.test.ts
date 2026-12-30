@@ -12,6 +12,7 @@ import {
   sheetReducer,
   sheetThinIce,
   thicknessBandKey,
+  thicknessBandOf,
   thicknessBandReading,
   toReportInput,
 } from './reportSheet';
@@ -424,6 +425,13 @@ describe('thicknessTestedLine', () => {
       '2 readings',
     );
     expect(thicknessTestedLine({ readings: [{}] })).toBe('1 reading');
+    // They didn't test the one somebody told them of.
+    expect(
+      thicknessTestedLine({
+        readings: [{ method: 'measured' }, { method: 'told' }],
+        scope: 'everywhere_tested',
+      }),
+    ).toBe('2 readings');
     expect(thicknessTestedLine(undefined)).toBeNull();
   });
 });
@@ -573,5 +581,37 @@ describe('thicknessReadingLine', () => {
       '4″ (measured)',
     );
     expect(thicknessReadingLine({ method: 'measured', where: { sector: 'N' } })).toBeNull();
+  });
+});
+
+describe('a figure somebody else gave them (D538)', () => {
+  const told = (over: Partial<ThicknessReadingInput>): ThicknessReadingInput => ({
+    method: 'told',
+    ...over,
+  });
+
+  it('warns of thin ice as any other does: whose it was makes it no thicker', () => {
+    expect(thinIceOf({ readings: [told({ valueCm: inchesToCm(1.5) })] })).toEqual(
+      thinIceOf({ readings: [inches(1.5)] }),
+    );
+    expect(thinIceOf({ readings: [told({ supportable: false })] })?.found).toBe(
+      'a spot that didn’t hold',
+    );
+  });
+
+  it('is never the quick row’s band, so an edit keeps whose it was', () => {
+    const range3to4 = { minCm: inchesToCm(3), maxCm: inchesToCm(4) };
+    expect(thicknessBandOf({ method: 'estimated', ...range3to4 })).toBe('3_4');
+    expect(thicknessBandOf(told(range3to4))).toBeNull();
+    const reading = told(range3to4);
+    const sheet = sheetFromReport(
+      {
+        waterBodyId: 'wb1',
+        skateEndTime: 1,
+        iceThickness: { readings: [reading] },
+      },
+      1,
+    );
+    expect(toReportInput(sheet).iceThickness?.readings).toEqual([reading]);
   });
 });

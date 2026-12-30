@@ -204,11 +204,15 @@ export type IceType = (typeof ICE_TYPES)[number];
  * `measured`, and `poke` is the community's own lowest rung: a pole-test count that is person- and
  * pole-relative, kept beside the skater's own inch estimate rather than converted into one.
  *
- * `observed_others` was proposed and dropped: whose eyes saw it is `observedFrom`'s job (D191), and
- * "the fishing holes were 4 inches" is `estimated` with a note. **Only `measured` feeds D160's
- * calibration instrument** (`iceCalibration.ts`); `poke` is excluded exactly like `estimated`.
+ * `told` is a number somebody else gave them (D538): another skater's hole, what a fisher said. How the
+ * author saw the ice (`observedFrom`, D191) is about the whole report, and they may well have skated it
+ * themselves, so a single borrowed figure says so on its own. Who it came from is theirs to say or not.
+ *
+ * **Only `measured` feeds D160's calibration instrument** (`iceCalibration.ts`) and earns a measured
+ * report's points: `poke` and `told` are excluded exactly like `estimated`.
  */
-export const THICKNESS_METHODS = ['measured', 'estimated', 'poke'] as const;
+export const OWN_THICKNESS_METHODS = ['measured', 'estimated', 'poke'] as const;
+export const THICKNESS_METHODS = [...OWN_THICKNESS_METHODS, 'told'] as const;
 export type ThicknessMethod = (typeof THICKNESS_METHODS)[number];
 
 /**

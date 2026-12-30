@@ -235,10 +235,10 @@ const filled = (box: string) => box.trim() !== '';
 /**
  * Do the boxes hold something the reading they make doesn't, with nothing wrong in it: a number behind
  * *A range* left empty or *No number*, a count behind a figure, that the number under *Pokes* was
- * measured? Kept with a draft, or going back would find it gone.
+ * measured, or somebody else's? Kept with a draft, or going back would find it gone.
  */
 export function thicknessWaiting({ mode, method, value, min, max, pokes }: TypedBoxes): boolean {
-  if (mode === 'poke') return method === 'measured' && filled(value);
+  if (mode === 'poke') return (method === 'measured' || method === 'told') && filled(value);
   if (filled(pokes)) return true;
   if (mode === 'spot') return [value, min, max].some(filled);
   return mode === 'range' && filled(value) && !filled(min) && !filled(max);

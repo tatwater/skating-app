@@ -72,6 +72,16 @@ describe('formatThicknessReading', () => {
 
   it('leads a poke reading with its count, inches beside it when the skater guessed (D195)', () => {
     expect(formatThicknessReading({ method: 'poke', pokeCount: 5 })).toBe('5 pokes (poke test)');
+    // Somebody else's says so, whatever it is.
+    expect(formatThicknessReading({ method: 'told', valueCm: 10.16 })).toBe(
+      '4″ (told by someone else)',
+    );
+    expect(formatThicknessReading({ method: 'told', supportable: false })).toBe(
+      'Didn’t hold (told by someone else)',
+    );
+    expect(formatThicknessReading({ method: 'told', supportable: true })).toBe(
+      'Held (told by someone else)',
+    );
     expect(formatThicknessReading({ method: 'poke', pokeCount: 1 })).toBe('1 poke (poke test)');
     expect(
       formatThicknessReading({

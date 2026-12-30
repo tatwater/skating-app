@@ -1,4 +1,4 @@
-import { cmToInches, roundTo } from '@skating/core';
+import { cmToInches, roundTo, type ThicknessMethod } from '@skating/core';
 import { clock, dayMonth, utcDayMonth } from '../../../shell/timeWords';
 
 /**
@@ -60,7 +60,7 @@ export type Reading = {
   valueCm?: number;
   minCm?: number;
   maxCm?: number;
-  method: 'measured' | 'estimated' | 'poke';
+  method: ThicknessMethod;
 };
 
 /** A reading's centimeters: its value, a range's middle, a floor's floor; `null` for none. */

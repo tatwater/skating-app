@@ -23,7 +23,7 @@
  */
 
 import { formatThicknessCm, formatThicknessReading, type ThicknessReading } from './reportView';
-import { SUITABILITIES, type Suitability } from './types';
+import { SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
 import { cmToInches } from './units';
 import { describeWhere, type Where, whereCoversBody } from './where';
 
@@ -281,7 +281,10 @@ const PLACES_NAMED = 2;
  */
 export function thicknessTestedLine(
   iceThickness:
-    | { readings: readonly { where?: Where }[]; scope?: 'everywhere_tested' | 'at_spot' }
+    | {
+        readings: readonly { where?: Where; method?: ThicknessMethod }[];
+        scope?: 'everywhere_tested' | 'at_spot';
+      }
     | undefined,
   bayNames?: Readonly<Record<string, string>>,
 ): string | null {
@@ -298,7 +301,9 @@ export function thicknessTestedLine(
   // Some readings carry no place in words, so the author's scope is the most that can be said.
   if (places.some((p) => p !== '')) return count;
   if (iceThickness?.scope === 'at_spot') return `${count}, at one spot`;
-  if (iceThickness?.scope === 'everywhere_tested') return `${count}, everywhere they tested`;
+  // Where the author tested says nothing of a figure somebody else gave them.
+  if (iceThickness?.scope === 'everywhere_tested' && !readings.some((r) => r.method === 'told'))
+    return `${count}, everywhere they tested`;
   return count;
 }
 

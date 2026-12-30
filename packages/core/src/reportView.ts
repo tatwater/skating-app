@@ -36,12 +36,14 @@ export function humanizeEnum(token: string): string {
 
 /**
  * Thickness reading measurement trust (D22, D195) — `estimated` is lower-trust than `measured`, and
- * a `poke` is the skater's pole test, labeled as such so it never reads as a drilled number.
+ * a `poke` is the skater's pole test, labeled as such so it never reads as a drilled number. One somebody
+ * else gave them says that wherever it is shown, so it's never taken for the author's own (D538).
  */
 export const THICKNESS_METHOD_LABELS: Record<ThicknessMethod, string> = {
   measured: 'measured',
   estimated: 'estimated',
   poke: 'poke test',
+  told: 'told by someone else',
 };
 
 /** One thickness reading as stored: a single value XOR a range (min-only = lower bound), validated in core. */
@@ -86,7 +88,8 @@ export function formatThicknessReading(reading: ThicknessReading, decimals = 2):
   if (cm !== null) parts.push(cm);
   if (parts.length === 0) {
     if (reading.supportable === undefined) return null;
-    return reading.supportable ? 'Held' : 'Didn’t hold';
+    const word = reading.supportable ? 'Held' : 'Didn’t hold';
+    return reading.method === 'told' ? `${word} (${THICKNESS_METHOD_LABELS.told})` : word;
   }
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
   const held =

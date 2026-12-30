@@ -428,7 +428,7 @@ function validateReading(
 
   const methodKnown = isMember(THICKNESS_METHODS, reading.method);
   if (!methodKnown) {
-    errors.push({ field: `${path}.method`, message: 'must be measured, estimated or poke' });
+    errors.push({ field: `${path}.method`, message: 'must be measured, estimated, poke or told' });
   }
   const isPoke = methodKnown && reading.method === 'poke';
 
@@ -462,7 +462,13 @@ function validateReading(
     } else if (maxCm !== undefined && minCm > maxCm) {
       errors.push({ field: path, message: RANGE_UPSIDE_DOWN });
     }
-  } else if (!isPoke && !(reading.method === 'estimated' && reading.supportable !== undefined)) {
+  } else if (
+    !isPoke &&
+    !(
+      (reading.method === 'estimated' || reading.method === 'told') &&
+      reading.supportable !== undefined
+    )
+  ) {
     errors.push({
       field: path,
       message: 'add a number, a range or whether it held you, or remove the reading',
