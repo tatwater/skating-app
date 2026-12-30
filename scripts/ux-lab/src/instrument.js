@@ -1,5 +1,7 @@
-// Runs in every page before the app does (an init script). It only listens and counts, and every time
-// it reports is the page's own clock. Plain JavaScript: a compiler's helpers don't exist in the page.
+// Runs in every page before the app does (an init script). It listens and counts, and every time it
+// reports is the page's own clock. It changes two things, each said where it is done: the page doesn't
+// bounce, and a link to another program opens none. Plain JavaScript: a compiler's helpers don't exist
+// in the page.
 (() => {
   if (window.top !== window || window.__uxlab) return;
 
@@ -21,6 +23,8 @@
 
   let seen = {};
   let waiting = [];
+  /** When each press of this step landed: a double tap's two say how far apart they were. */
+  let landed = [];
   let frameTimes = null;
   let since = 0;
   let gestureSince = 0;
@@ -48,6 +52,7 @@
   };
   const onEvent = (event) => {
     if (!event.isTrusted) return;
+    if (event.type === 'pointerdown') landed.push(event.timeStamp);
     if (waiting.length === 0) requestAnimationFrame(onFrame);
     // A long press's menu event carries the moment the finger landed; what counts is when it was heard.
     const at = event.type === 'contextmenu' ? performance.now() : event.timeStamp;
@@ -56,6 +61,28 @@
   for (const type of WATCHED) {
     window.addEventListener(type, onEvent, { capture: true, passive: true });
   }
+
+  // Chrome on a Mac bounces a page that a wheel turn pushes past its end, as a trackpad's does. When the
+  // page is slow to answer, the lab's wheel leaves the picture stuck there, up to 75 px from where the
+  // page is and where a click lands. A mouse's wheel never bounces a page, nor does Chrome elsewhere.
+  const still = new CSSStyleSheet();
+  still.replaceSync('html { overscroll-behavior: none }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, still];
+
+  // A link to another program, an email's or a phone's, would open it on this computer. The fence can't
+  // see those: no page is asked for.
+  let stopped = [];
+  const STAYS_HERE = new Set(['http:', 'https:', 'blob:', 'data:', 'javascript:', 'about:']);
+  window.addEventListener(
+    'click',
+    (event) => {
+      const link = event.composedPath().find((el) => el instanceof HTMLAnchorElement && el.href);
+      if (!link || STAYS_HERE.has(link.protocol)) return;
+      event.preventDefault();
+      stopped.push(link.protocol);
+    },
+    { capture: true },
+  );
 
   // Whether whatever is under a dragged file says it takes one, read once its own listeners have run.
   let dragTaken = false;
@@ -180,6 +207,7 @@
     pageScale: () => Math.round((window.visualViewport?.scale ?? 1) * 100) / 100,
     begin() {
       seen = {};
+      landed = [];
       waiting = [];
       painting = [];
       since = performance.now();
@@ -204,6 +232,12 @@
       }
       return { frames: times.length, gestureMs: end - gestureSince, worstFrameGapMs: worst };
     },
+    /** Links to other programs since this was last asked (`mailto:`), without the address. */
+    stopped() {
+      const were = stopped;
+      stopped = [];
+      return were;
+    },
     end() {
       const tasks = longTasks.filter((t) => t.start + t.ms >= since);
       const events = eventTimings.filter((t) => t.start >= since - 1);
@@ -212,6 +246,7 @@
       return {
         seen,
         inputToScreenMs: events.length > 0 ? Math.max(...events.map((e) => e.ms)) : null,
+        pressesApartMs: landed.length === 2 ? landed[1] - landed[0] : null,
         longTasks: tasks.length,
         longestTaskMs: tasks.length > 0 ? Math.max(...tasks.map((t) => t.ms)) : 0,
       };

@@ -6,7 +6,8 @@ import { resolverRules } from './hosts';
 
 export interface BrowserOrder {
   viewport: 'phone' | 'desktop';
-  geo: { latitude: number; longitude: number } | null;
+  /** Where the device is, and it may be asked; `prompt` is a device nobody has asked yet; null refuses. */
+  geo: { latitude: number; longitude: number } | 'prompt' | null;
   scheme: 'light' | 'dark';
 }
 
@@ -39,9 +40,13 @@ export async function open(order: BrowserOrder) {
     colorScheme: order.scheme,
     locale: 'en-US',
     timezoneId: 'America/New_York',
-    ...(order.geo ? { geolocation: { ...order.geo, accuracy: 12 } } : {}),
-    // Granted where a place was given; an empty list is a refusal, never a prompt left hanging.
-    permissions: order.geo ? ['geolocation'] : [],
+    // Granted where a place was given; an empty list is a refusal. Left unsaid the page finds `prompt`,
+    // and Chrome, with nobody to ask, answers no the first time the app asks.
+    ...(order.geo === 'prompt'
+      ? {}
+      : order.geo
+        ? { geolocation: { ...order.geo, accuracy: 12 }, permissions: ['geolocation'] }
+        : { permissions: [] }),
   });
   await context.addInitScript({ path: fileURLToPath(new URL('./instrument.js', import.meta.url)) });
   return { browser, context };
