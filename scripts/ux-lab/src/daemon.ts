@@ -42,6 +42,13 @@ const SCROLL_MIN = 20;
 const STEP_MS = 90_000;
 /** What a character may take on a slowed phone: the wait for typing grows with the text. */
 const CHARACTER_MS = 200;
+/** The longest a hand may be told to hold, move or wait: well inside a step's own limit. */
+const LONGEST_MS = 30_000;
+/** The most one turn of the wheel or one pinch may do, for the same reason. */
+const FARTHEST_PX = 20_000;
+const MOST_ZOOM = 64;
+/** Steps that send the page nothing. */
+const TOUCHES_NOTHING = new Set(['start', 'look', 'wait']);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -74,6 +81,8 @@ class Lab {
   private picker: FileChooser | null = null;
   private dialogAnswer: 'accept' | 'dismiss' = 'dismiss';
   private steps: StepRecord[] = [];
+  /** The step whose input is still being sent. It outlives its own answer when the page hangs. */
+  private going: string | null = null;
   /** Askings that press nothing and aren't steps. */
   private looked = { snapshot: 0, targets: 0 };
   private startedAt = Date.now();
@@ -250,6 +259,11 @@ class Lab {
       args.splice(i, 2);
       return n;
     };
+    const span = (name: string, otherwise: number) => {
+      const ms = flag(name, otherwise);
+      if (ms < 0 || ms > LONGEST_MS) throw new Error(`--${name} is 0 to ${LONGEST_MS} ms.`);
+      return ms;
+    };
     const num = (i: number, what: string, otherwise?: number): number => {
       const n = args[i] === undefined ? otherwise : Number(args[i]);
       if (n === undefined || !Number.isFinite(n)) throw new Error(`${kind} needs ${what}.`);
@@ -290,7 +304,7 @@ class Lab {
         return { by: ['dblclick', 'click', 'pointerup'] };
       }
       case 'longpress': {
-        const ms = flag('ms', 900);
+        const ms = span('ms', 900);
         await hands.longpress(point(0), ms);
         return { by: ['contextmenu', 'pointerup', 'pointerdown'] };
       }
@@ -306,19 +320,22 @@ class Lab {
         return { by: ['mousemove', 'pointermove'] };
       }
       case 'drag': {
-        const hold = flag('hold', 0);
-        const ms = flag('ms', 500);
+        const hold = span('hold', 0);
+        const ms = span('ms', 500);
         const gesture = await hands.drag(point(0), point(2), ms, hold);
         return { by: ['touchmove', 'mousemove', 'pointermove'], gesture };
       }
       case 'swipe': {
-        const gesture = await hands.swipe(point(0), point(2), flag('ms', 160));
+        const gesture = await hands.swipe(point(0), point(2), span('ms', 160));
         return { by: ['touchmove', 'mousemove', 'pointermove'], gesture };
       }
       case 'scroll': {
         const [x, y] = point(0);
         const dy = num(2, 'how far down: x y dy', undefined);
         const dx = num(3, 'dx', 0);
+        if (Math.max(Math.abs(dy), Math.abs(dx)) > FARTHEST_PX) {
+          throw new Error(`One scroll goes ${FARTHEST_PX} px at most.`);
+        }
         if (!this.phone) {
           const ticks = Math.max(1, Math.round(Math.max(Math.abs(dy), Math.abs(dx)) / 100));
           return { by: ['wheel'], gesture: await hands.wheel([x, y], dx, dy, ticks) };
@@ -346,6 +363,9 @@ class Lab {
         const at = point(0);
         const factor = num(2, 'a factor: 2 is closer, 0.5 is farther');
         if (factor <= 0 || factor === 1) throw new Error('The factor is above 0 and not 1.');
+        if (Math.max(factor, 1 / factor) > MOST_ZOOM) {
+          throw new Error(`One zoom is ${MOST_ZOOM} times at most, closer or farther.`);
+        }
         if (this.phone) {
           const { together, ...gesture } = await hands.pinch(at, factor);
           if (!together) this.notes.fingers = 'one of them was off the thing you pinched';
@@ -416,11 +436,30 @@ class Lab {
         return {};
       }
       case 'wait': {
-        await sleep(Math.min(30_000, Math.max(0, num(0, 'a number of ms'))));
+        await sleep(Math.min(LONGEST_MS, Math.max(0, num(0, 'a number of ms'))));
         return {};
       }
       default:
         throw new Error(`There is no ${kind}. Run lab help.`);
+    }
+  }
+
+  /**
+   * A step that ran out of time may still have input on its way: a finger to lift, letters to type.
+   * Nothing else touches the page until that has ended, or it would land in the middle of the next step.
+   */
+  private async alone(...[kind, args, cwd]: Parameters<Lab['act']>): ReturnType<Lab['act']> {
+    if (TOUCHES_NOTHING.has(kind)) return this.act(kind, args, cwd);
+    if (this.going !== null) {
+      throw new Error(
+        `The ${this.going} before this is still going. look until it ends, or finish.`,
+      );
+    }
+    this.going = kind;
+    try {
+      return await this.act(kind, args, cwd);
+    } finally {
+      this.going = null;
     }
   }
 
@@ -433,7 +472,7 @@ class Lab {
     let error: string | undefined;
     try {
       const typed = kind === 'type' ? args.join(' ').length : 0;
-      done = await within(STEP_MS + typed * CHARACTER_MS, kind, this.act(kind, args, cwd));
+      done = await within(STEP_MS + typed * CHARACTER_MS, kind, this.alone(kind, args, cwd));
     } catch (err) {
       error = redact((err as Error).message.split('\n')[0] ?? '').slice(0, 300);
     }

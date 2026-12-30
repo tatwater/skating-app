@@ -64,7 +64,7 @@ X and Y are screenshot pixels, counted from the top left. A screenshot is exactl
 | `look` | A new picture, touching nothing. |
 | `tap X Y` | One tap, or one click. `click` is the same. |
 | `doubletap X Y` | |
-| `longpress X Y [--ms 900]` | |
+| `longpress X Y [--ms 900]` | No `--ms` or `--hold` may be over 30000. |
 | `hover X Y`, `rightclick X Y` | Desktop only. |
 | `drag X1 Y1 X2 Y2 [--hold MS] [--ms 500]` | `--hold` presses and waits before it moves. |
 | `swipe X1 Y1 X2 Y2 [--ms 160]` | A flick, let go while moving. |
@@ -106,7 +106,7 @@ X and Y are screenshot pixels, counted from the top left. A screenshot is exactl
 | `pageMagnified` | The whole page is magnified this many times, as by a pinch on something that isn't a map or a picture. It stays so until a pinch undoes it. |
 | `fingers` | A pinch had no room: one finger was off the thing at that point. Pinch nearer its middle. |
 | `dialog` | The browser's own box appeared: its words, and how it was answered. |
-| `error` | The command didn't run. The reason follows, and the exit code is 1. |
+| `error` | The command didn't run, or ran out of time. The reason follows, and the exit code is 1. After one that ran out of time, nothing else touches the page until its input has ended. |
 
 A picture is taken once the page has been quiet for a quarter of a second, or after three seconds.
 
@@ -160,7 +160,15 @@ something odd, try it there.
 
 ## Running the server
 
-One person does this, once:
+One person does this, once. On a new machine, get the browser first: installing the packages doesn't
+bring it, and the web app's own tests use a smaller one that can't stand in for it. On Linux, add
+`--with-deps` before `chromium`.
+
+```sh
+pnpm --filter @skating/ux-lab exec playwright install chromium
+```
+
+Then:
 
 ```sh
 scripts/ux-lab/serve.sh

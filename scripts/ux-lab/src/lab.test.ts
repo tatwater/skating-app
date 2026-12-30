@@ -209,4 +209,26 @@ describe('the mailbox', () => {
     expect(() => runs.runDir('../x')).toThrow(/A run id/);
     expect(() => runs.runDir('gpx')).toThrow(/A run id/);
   });
+
+  it('gives an id to one caller, and an account to one run', () => {
+    const asked = (run: string, account: number): runs.RunInfo => ({
+      run,
+      account,
+      viewport: 'phone',
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+    });
+    const dir = runs.claim(asked('first', 1), false, home);
+    // The same id with another account: refused, and the first one's record is untouched.
+    expect(() => runs.claim(asked('first', 2), false, home)).toThrow(/a run called first already/);
+    expect(runs.readJson<runs.RunInfo>(join(dir, 'run.json'))?.account).toBe(1);
+    // The same account under another id: refused, and the id is free again.
+    expect(() => runs.claim(asked('second', 1), false, home)).toThrow(/in use by the run first/);
+    expect(runs.liveRuns(home).map((r) => r.run)).toEqual(['first']);
+    runs.claim(asked('second', 1), true, home);
+    // The lab's own page has nobody signed in, so it is never in use.
+    runs.claim(asked('page-a', 0), false, home);
+    runs.claim(asked('page-b', 0), false, home);
+    expect(runs.liveRuns(home)).toHaveLength(4);
+  });
 });

@@ -400,6 +400,11 @@ function whatChanged() {
       .filter(([, list]) => list.length)
       .map(([v, list]) => `<b>${VERIFIED[v]}:</b> ${ids(list.map((f) => f.id))}.`)
       .join(' ');
+  // Said of a pull request whether or not it fixed anything a tester found.
+  const alsoLine = (pr) =>
+    pr.also?.length
+      ? `<p><b>Also, not from the testers:</b> ${pr.also.map((a) => esc(a)).join('; ')}.</p>`
+      : '';
   const prRow = (
     pr,
   ) => `<li><a href="${esc(pr.url)}">#${pr.number}</a> <b>${esc(pr.title)}</b> <span class="muted">${pr.state === 'merged' ? 'Merged' : 'Open'}${pr.where ? `, ${esc(pr.where)}` : ''}</span>
@@ -409,9 +414,9 @@ ${pr.fixes.length || pr.note ? `<br>${byVerdict(pr)} ${esc(pr.note ?? '')}` : ''
         pr.fixes.length === 1
           ? 'What it was, and what is left'
           : `What the ${pr.fixes.length} were, and what is left`,
-        `${pr.also ? `<p><b>Also, not from the testers:</b> ${pr.also.map((a) => esc(a)).join('; ')}.</p>` : ''}<ul class="plainlist">${pr.fixes.map((f) => `<li><a href="#${f.id}">${f.id}</a> ${esc(f.title)}<br><b>${VERIFIED[f.verified]}.</b> ${linkIds(esc(plain(f.note, f.id)))}</li>`).join('')}</ul>`,
+        `${alsoLine(pr)}<ul class="plainlist">${pr.fixes.map((f) => `<li><a href="#${f.id}">${f.id}</a> ${esc(f.title)}<br><b>${VERIFIED[f.verified]}.</b> ${linkIds(esc(plain(f.note, f.id)))}</li>`).join('')}</ul>`,
       )
-    : ''
+    : alsoLine(pr)
 }</li>`;
   const slate = (s) => {
     const touched = new Set(s.items.flatMap((item) => item.ids)).size;

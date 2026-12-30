@@ -18,6 +18,7 @@ import {
   ask,
   BASE_URL,
   type Caller,
+  claim,
   isLive,
   type LabAccount,
   liveRuns,
@@ -26,7 +27,6 @@ import {
   readJson,
   runDir,
   sameAccount,
-  writeJson,
 } from './runs';
 import { type StepRecord, userInputsOf } from './summary';
 
@@ -105,14 +105,25 @@ async function start(args: string[]): Promise<void> {
   if (caller.run !== '' && run !== caller.run) {
     throw new Error(`This shell’s run is ${caller.run} (LAB_RUN), and --run says ${run}.`);
   }
-  const dir = runDir(run);
-  if (existsSync(dir)) throw new Error(`There is a run called ${run} already. Pick another id.`);
+  // Said before anything is asked of the server; `claim` is what holds the id.
+  if (existsSync(runDir(run))) {
+    throw new Error(`There is a run called ${run} already. Pick another id.`);
+  }
   const viewport = f.viewport;
   if (viewport !== 'phone' && viewport !== 'desktop')
     throw new Error('--viewport is phone or desktop.');
   const scheme = f.scheme ?? 'light';
   if (scheme !== 'light' && scheme !== 'dark') throw new Error('--scheme is light or dark.');
+  // In this process's name; the browser's process writes its own over it.
+  const taken = (account: number): RunInfo => ({
+    run,
+    account,
+    viewport,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+  });
   if (f.control !== undefined) {
+    const dir = claim(taken(0), true);
     return launch(dir, { dir, run, account: 0, viewport, geo: null, scheme }, 'nobody');
   }
   const wanted = f.account ?? caller.account;
@@ -127,21 +138,7 @@ async function start(args: string[]): Promise<void> {
   if (!account) throw new Error('--account is 1 to 8.');
   const geo = place(f.geo);
   await serverUp();
-  const busy = liveRuns().find((r) => r.account === account.lab);
-  if (busy && f['allow-shared'] === undefined) {
-    throw new Error(
-      `Account ${account.lab} is in use by the run ${busy.run}. Finish it, or take another.`,
-    );
-  }
-  // Taken at once, in this process's name, so that a second start beside this one finds it in use; the
-  // browser's process writes its own over it.
-  writeJson(join(dir, 'run.json'), {
-    run,
-    account: account.lab,
-    viewport,
-    pid: process.pid,
-    startedAt: new Date().toISOString(),
-  } satisfies RunInfo);
+  const dir = claim(taken(account.lab), f['allow-shared'] !== undefined);
   const ticket = await signInTicket(account.clerkUserId).catch((err: Error) => {
     rmSync(dir, { recursive: true, force: true });
     throw err;

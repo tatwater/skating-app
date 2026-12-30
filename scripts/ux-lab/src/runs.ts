@@ -144,6 +144,35 @@ export function liveRuns(home = RUNS_DIR): RunInfo[] {
     .map(({ info }) => info as RunInfo);
 }
 
+/**
+ * Takes a run's id, and its account, for the process asking. Making the folder is the claim on the id:
+ * only one caller can. The account's is written before the others' are read, so of two starts at one
+ * moment at least one sees the other; both may, and then neither has it. A claim refused leaves nothing.
+ */
+export function claim(info: RunInfo, shared: boolean, home = RUNS_DIR): string {
+  const dir = runDir(info.run, home);
+  mkdirSync(home, { recursive: true });
+  try {
+    mkdirSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    throw new Error(`There is a run called ${info.run} already. Pick another id.`);
+  }
+  writeJson(join(dir, 'run.json'), info);
+  // Account 0 is the lab's own page, with nobody signed in: any number of runs may have it.
+  const busy =
+    shared || info.account === 0
+      ? undefined
+      : liveRuns(home).find((r) => r.account === info.account && r.run !== info.run);
+  if (busy) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error(
+      `Account ${info.account} is in use by the run ${busy.run}. Finish it, or take another.`,
+    );
+  }
+  return dir;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
