@@ -11,7 +11,7 @@ import {
   startWithEnd,
   timelineModel,
 } from '@skating/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { useSheet } from '../../lib/sheetStore';
@@ -82,14 +82,19 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
     );
   }, [chosen, dispatch, row, sheet.fields.endTime.touched, fromPhotos, accident]);
 
-  /** An end on another day brings its start along, so the skate isn't left days long. */
-  const bringStart = (toEndMs: number) => {
-    if (startMs === undefined) return;
-    const value = startWithEnd(startMs, endMs, toEndMs, timeZone);
+  /**
+   * An end on another day brings its start along, so the skate isn't left days long. `from` is the skate
+   * as it was before the change: Android's picker makes one change in two steps, a day and then a time.
+   */
+  type Window = { startMs: number | undefined; endMs: number | undefined };
+  const bringStart = (toEndMs: number, from: Window) => {
+    if (from.startMs === undefined) return;
+    const value = startWithEnd(from.startMs, from.endMs, toEndMs, timeZone);
     if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value });
   };
-  const choose = (ms: number) => {
-    bringStart(ms);
+  const beforePicker = useRef<Window | null>(null);
+  const choose = (ms: number, from: Window = { startMs, endMs }) => {
+    bringStart(ms, from);
     dispatch({
       type: 'select',
       field: 'endTime',
@@ -200,7 +205,10 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
               compact
               label={offLadder ? formatSkateTime(chosen.ms) : 'Another time'}
               tier={offLadder ? 'solid' : undefined}
-              onPress={() => setPickerMode('date')}
+              onPress={() => {
+                beforePicker.current = { startMs, endMs };
+                setPickerMode('date');
+              }}
             />
           </XStack>
           {row.reason === 'after_dark' && chosen === undefined ? (
@@ -217,8 +225,11 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
                   setPickerMode(null);
                   return;
                 }
-                choose(date.getTime());
-                if (Platform.OS === 'ios') return;
+                if (Platform.OS === 'ios') {
+                  choose(date.getTime());
+                  return;
+                }
+                choose(date.getTime(), beforePicker.current ?? undefined);
                 setPickerMode(pickerMode === 'date' ? 'time' : null);
               }}
             />

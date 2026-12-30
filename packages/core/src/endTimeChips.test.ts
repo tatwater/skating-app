@@ -294,6 +294,8 @@ describe('startWithEnd — the start goes with the day', () => {
   });
 
   it('keeps the length when the end could not keep its own time', () => {
+    // A day and then a time, on a phone that asks for them apart, reckoned from where it began.
+    expect(startWithEnd(at(16, 13), at(16, 15), at(15, 11), TZ)).toBe(at(15, 9));
     expect(startWithEnd(at(16, 9), at(16, 11), at(9, 12, 30), TZ)).toBe(at(9, 10, 30));
   });
 
