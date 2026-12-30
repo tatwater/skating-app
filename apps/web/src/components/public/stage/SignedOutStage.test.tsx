@@ -95,7 +95,7 @@ describe('the stage at rest', () => {
     expect(screen.getAllByRole('main')).toEqual([slot('stage-reading')]);
     expect(slot('stage-words')).toHaveAttribute('inert');
     expect(slot('stage-words')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByRole('heading', { level: 1, name: 'Get help' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toBeInTheDocument();
     expect(screen.getByRole('main')).toHaveTextContent('Write to us.');
   });
 
@@ -211,7 +211,7 @@ describe('the camera moving', () => {
     expect(leaving('stage-words')).toBeEmptyDOMElement();
     expect(leaving('stage-reading')).toHaveTextContent('Write to us.');
     // The title stays with its page on the way out, unread.
-    expect(slot('stage-reading')).toHaveTextContent('Get help');
+    expect(slot('stage-reading')).toHaveTextContent('Support');
     // The first move's clock doesn't cut the second one short.
     act(() => vi.advanceTimersByTime(SETTLE_MS - 400));
     expect(stage()).toHaveAttribute('data-moving');
@@ -332,7 +332,7 @@ describe('focus', () => {
   it('goes to the new page’s heading, there and back', () => {
     const { rerender } = render(at('/'));
     rerender(at('/support'));
-    expect(screen.getByRole('heading', { level: 1, name: 'Get help' })).toHaveFocus();
+    expect(screen.getByRole('heading', { level: 1, name: 'Support' })).toHaveFocus();
     rerender(at('/privacy'));
     expect(screen.getByRole('heading', { level: 1, name: 'Privacy notice' })).toHaveFocus();
     rerender(at('/'));

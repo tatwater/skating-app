@@ -1,5 +1,5 @@
 import type { CorpusCountLine, MarkdownBlock } from '@skating/core';
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { DOC_URLS, SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 
@@ -48,25 +48,12 @@ export function TermsBody() {
   );
 }
 
-/** `/support`: how to reach a person, for someone who can sign in and for someone who can't. */
+/** `/support`: how to contact Gli, signed in or not. */
 export function SupportBody({ onNavigate }: BodyProps) {
   return (
     <Prose>
-      <p className={s.lead}>
-        {SUPPORT.intro.map((sentence, i) => (
-          <Fragment key={sentence}>
-            {i > 0 && ' '}
-            <span>
-              <MailLinked text={sentence} />
-            </span>
-          </Fragment>
-        ))}
-      </p>
       <h2>{SUPPORT.signedInHeading}</h2>
       <p>{SUPPORT.signedIn}</p>
-      <p>
-        <MailLinked text={SUPPORT.stuck} />
-      </p>
       <h2>{SUPPORT.signedOutHeading}</h2>
       <p>
         <MailLinked text={SUPPORT.signedOut} />

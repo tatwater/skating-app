@@ -521,12 +521,12 @@ export const TermsPhone: Story = {
 export const Support: Story = {
   globals: at('wide'),
   render: reading('/support'),
-  play: async ({ canvasElement }) => reads(canvasElement, 'Get help'),
+  play: async ({ canvasElement }) => reads(canvasElement, 'Support'),
 };
 export const SupportPhone: Story = {
   globals: at('phone'),
   render: reading('/support'),
-  play: async ({ canvasElement }) => reads(canvasElement, 'Get help'),
+  play: async ({ canvasElement }) => reads(canvasElement, 'Support'),
 };
 export const DeleteAccount: Story = {
   globals: at('wide'),
@@ -716,7 +716,7 @@ export const Moving: Story = {
     await userEvent.click(foot.getByRole('link', { name: STAGE.support }));
     await settled(canvasElement, 'reading');
     await expect(within(canvasElement).getByRole('heading', { level: 1 })).toHaveFocus();
-    await reads(canvasElement, 'Get help');
+    await reads(canvasElement, 'Support');
     await userEvent.keyboard('{Escape}');
     await settled(canvasElement, 'home');
     await home(canvasElement);
