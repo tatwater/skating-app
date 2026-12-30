@@ -86,6 +86,7 @@ export function ReportPanels({
   body,
   gaps,
   editing,
+  accessKept = false,
   accident,
   photoEnd,
 }: {
@@ -94,6 +95,7 @@ export function ReportPanels({
   body: SheetBody | null;
   gaps: SectionProps['gaps'];
   editing: boolean;
+  accessKept?: SectionProps['accessKept'];
   /** What the accident section needs from the sheet around it (D503). */
   accident: Pick<AccidentPanelProps, 'spot' | 'needsWho' | 'canPin'>;
   photoEnd?: SectionProps['photoEnd'];
@@ -117,7 +119,16 @@ export function ReportPanels({
       updateSheet((post) => updateReport(post, id, update, opts), opts),
     [id],
   );
-  const props: SectionProps = { report, body, dispatch, setReport, gaps, editing, timeZone };
+  const props: SectionProps = {
+    report,
+    body,
+    dispatch,
+    setReport,
+    gaps,
+    editing,
+    accessKept,
+    timeZone,
+  };
 
   // Other skaters' recent reports on the body, as ghosts (§4.4 / D188) — offered once per body.
   usePeerGhosts(props, body);

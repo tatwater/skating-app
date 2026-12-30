@@ -131,6 +131,40 @@ describe('a report’s hazards', () => {
     });
     expect(await listed(author, reportId)).toMatchObject([{ mayTakeBack: false }]);
   });
+
+  test('says which one is where someone went through, for as long as the report says so', async () => {
+    const { t, lake, author, reader } = await world();
+    await seedBay(t, lake, author.id, 'North Cove');
+    const reportId = await post(author, lake, {
+      hazards: [pinArgs({ wentThroughAt: OFF_ICE }), pinArgs({ type: 'pressure_ridge' }, 900)],
+    });
+    const spots = async () => (await listed(reader, reportId)).map((h) => h.wentThrough);
+    const [spot, other] = await spots();
+    expect(spot?.placeLine).toBe('North Cove');
+    expect(spot?.coord.lat).toBeCloseTo(0.5, 5);
+    expect(spot?.coord.lng).toBeCloseTo(0.5, 5);
+    expect(other).toBeUndefined();
+    await edit(author, reportId, { accident: null });
+    expect(await spots()).toEqual([undefined, undefined]);
+  });
+
+  test('says so when that spot is drawn by another pin now, its own place and theirs to open', async () => {
+    const { t, lake, author, reader } = await world();
+    const reportId = await post(author, lake, {
+      hazards: [pinArgs({ wentThroughAt: OFF_ICE }), pinArgs({}, 200)],
+    });
+    const [marked, plain] = (await reportOf(t, reportId)).hazardIdsCreated;
+    await t.run(async (ctx) => {
+      if (marked === undefined || plain === undefined) throw new Error('two pins');
+      // The later of the two is read first, and stands for both.
+      await ctx.db.patch(plain, { createdAt: NOW + 1 });
+      await ctx.db.patch(marked, { mergedIntoHazardId: plain });
+    });
+    const [only, ...rest] = await listed(reader, reportId);
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ id: plain, wentThrough: { coord: expect.any(Object) } });
+    expect(only?.wentThrough?.coord.lng).toBeCloseTo(0.5, 5);
+  });
 });
 
 describe('the hazards a draft has put up', () => {

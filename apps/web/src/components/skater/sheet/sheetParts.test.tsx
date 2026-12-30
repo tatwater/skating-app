@@ -4,6 +4,7 @@ import {
   emptySheet,
   endTimeRow,
   freshnessRefusal,
+  LOCATE_GIVE_UP_MS,
   openPostSheet,
   type PostSheet,
   type SheetReport,
@@ -34,6 +35,9 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({
   capture: vi.fn(),
   queries: new Map<string, unknown>(),
+  /** The one-off lookup, as `useConvex().query`. */
+  lookup: vi.fn(),
+  toast: vi.fn(),
   phone: false,
 }));
 vi.mock('./sheetLayout', async (importOriginal) => ({
@@ -41,7 +45,12 @@ vi.mock('./sheetLayout', async (importOriginal) => ({
   useSheetPhone: () => h.phone,
 }));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
+vi.mock('@/components/kit/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/kit/toast')>()),
+  toast: h.toast,
+}));
 vi.mock('convex/react', () => ({
+  useConvex: () => ({ query: h.lookup }),
   // Signed in: the gated reads (B07-2) ask at once.
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: (ref: unknown, args: unknown) => {
@@ -642,6 +651,283 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(await screen.findByText(/No lake by that name/)).toBeInTheDocument();
   });
 
+  describe('more of them than fit', () => {
+    const pond = (i: number) => ({
+      kind: 'body',
+      _id: `p${i}`,
+      waterBodyId: `p${i}`,
+      name: `Long Pond ${i}`,
+      type: 'lake',
+      states: ['VT'],
+      towns: [],
+    });
+    /** As the search answers: a wider page may put one it left out among the first. */
+    const answer = (found: number) =>
+      h.queries.set('waterBodies:searchByName', ({ limit }: { limit: number }) => {
+        const all = Array.from({ length: found }, (_, i) => pond(i + 1));
+        return limit > 7
+          ? [...all.slice(8, 9), ...all.filter((_, i) => i !== 8)]
+          : all.slice(0, limit);
+      });
+    const names = () =>
+      within(screen.getByRole('list', { name: 'Lakes' }))
+        .getAllByRole('button')
+        .map((b) => /Long Pond \d+/.exec(b.textContent ?? '')?.[0]);
+    const six = [1, 2, 3, 4, 5, 6].map((i) => `Long Pond ${i}`);
+
+    it('shows six, then the rest under them, with the field focused again', async () => {
+      const user = userEvent.setup();
+      answer(10);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      const more = await screen.findByRole('button', { name: 'Show more lakes' });
+      expect(names()).toEqual(six);
+      await user.click(more);
+      expect(names()).toEqual([...six, ...[9, 7, 8, 10].map((i) => `Long Pond ${i}`)]);
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Show more lakes' })).toBeNull();
+      expect(screen.queryByText(/Add its town or state/)).toBeNull();
+      // Typing on is a new search, back to its first six.
+      await user.type(screen.getByRole('searchbox'), ' p');
+      await screen.findByRole('button', { name: 'Show more lakes' });
+    });
+
+    it('goes on by the down arrow too', async () => {
+      const user = userEvent.setup();
+      answer(10);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await screen.findByRole('button', { name: 'Show more lakes' });
+      await user.keyboard('{ArrowDown>6/}');
+      expect(names()).toHaveLength(10);
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({ waterBodyId: 'p9', name: 'Long Pond 9' });
+    });
+
+    it('offers no more when six is all there are', async () => {
+      const user = userEvent.setup();
+      answer(6);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await waitFor(() => expect(names()).toEqual(six));
+      expect(screen.queryByRole('button', { name: 'Show more lakes' })).toBeNull();
+    });
+
+    it('says how to narrow it once a full page isn’t enough', async () => {
+      const user = userEvent.setup();
+      answer(40);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      await user.type(screen.getByRole('searchbox'), 'long');
+      await user.click(await screen.findByRole('button', { name: 'Show more lakes' }));
+      expect(names()).toHaveLength(20);
+      expect(screen.getByText(/Add its town or state/)).toBeInTheDocument();
+    });
+  });
+
+  describe('the lake they’re at', () => {
+    const locate = vi.fn();
+    const MOREY = { waterBodyId: 'b1', name: 'Lake Morey' };
+    const at = { coords: { latitude: 44.123456, longitude: -72.654321 } };
+    /** What the browser says of its own permission; `null` is one that can't be asked. */
+    let may: PermissionState | null = 'granted';
+    const browser = (geolocation: unknown = { getCurrentPosition: locate }) =>
+      vi.stubGlobal('navigator', {
+        ...Object.fromEntries(['userAgent', 'platform'].map((k) => [k, Reflect.get(navigator, k)])),
+        geolocation,
+        permissions: {
+          query: async () => {
+            if (may === null) throw new TypeError('not one of ours');
+            return { state: may };
+          },
+        },
+      });
+    const settle = () => act(async () => {});
+    const row = () => screen.queryByRole('button', { name: 'Use the lake I’m at' });
+    const press = async () => {
+      fireEvent.click(row() as HTMLElement);
+      await settle();
+    };
+    const open = async (onPick = vi.fn()) => {
+      const drawn = render(<LakeNameSearch onPick={onPick} />);
+      await settle();
+      return { onPick, ...drawn };
+    };
+    beforeEach(() => {
+      may = 'granted';
+      locate.mockReset();
+      locate.mockImplementation((ok: (p: unknown) => void) => ok(at));
+      h.lookup.mockReset();
+      h.lookup.mockResolvedValue(MOREY);
+      h.toast.mockReset();
+      h.queries.set('waterBodies:searchByName', []);
+      browser();
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each(['granted', 'prompt', null] as const)(
+      'is offered, and reads and sends nothing until it’s pressed (%s)',
+      async (state) => {
+        may = state;
+        await open();
+        expect(row()).toBeInTheDocument();
+        // Nor does using the rest of the search.
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'morey' } });
+        fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+        await settle();
+        expect(locate).not.toHaveBeenCalled();
+        expect(h.lookup).not.toHaveBeenCalled();
+        await press();
+        expect(locate).toHaveBeenCalledOnce();
+        expect(h.lookup).toHaveBeenCalledOnce();
+      },
+    );
+
+    it('isn’t offered where the browser has refused, or can’t say where anyone is', async () => {
+      may = 'denied';
+      const { unmount } = await open();
+      expect(row()).toBeNull();
+      unmount();
+      may = 'granted';
+      browser(null);
+      await open();
+      expect(row()).toBeNull();
+      expect(locate).not.toHaveBeenCalled();
+    });
+
+    it('sends about where they are, once, and offers the lake there to be picked', async () => {
+      const { onPick } = await open();
+      await press();
+      const [ref, args] = h.lookup.mock.calls[0] as [never, unknown];
+      expect(getFunctionName(ref)).toBe('waterBodies:resolveBodyForCoord');
+      // About 100 m: no finer than it takes to know the lake.
+      expect(args).toEqual({ coord: { lat: 44.123, lng: -72.654 } });
+      expect(h.lookup).toHaveBeenCalledOnce();
+      // Found, not chosen: they see which lake it is first.
+      expect(onPick).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: /Lake Morey/ }));
+      expect(onPick).toHaveBeenCalledExactlyOnceWith(MOREY);
+      expect(h.toast).not.toHaveBeenCalled();
+    });
+
+    it('keeps the position out of storage, the console, analytics and the page', async () => {
+      const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) =>
+        vi.spyOn(console, k).mockImplementation(() => {}),
+      );
+      await open();
+      await press();
+      h.lookup.mockRejectedValue(new Error('no'));
+      await press();
+      const kept = JSON.stringify([
+        said.map((spy) => spy.mock.calls),
+        h.capture.mock.calls,
+        h.toast.mock.calls,
+        { ...window.localStorage },
+        { ...window.sessionStorage },
+        document.body.innerHTML,
+      ]);
+      for (const spy of said) spy.mockRestore();
+      expect(kept).toContain('Couldn’t look up');
+      expect(kept).not.toMatch(/44\.12|72\.65/);
+    });
+
+    it('says it’s finding it, and a second press asks nothing more', async () => {
+      let answer = (_: unknown) => {};
+      h.lookup.mockImplementation(() => new Promise((ok) => (answer = ok)));
+      await open();
+      await press();
+      const busy = screen.getByRole('button', { name: 'Finding the lake you’re at…' });
+      expect(busy).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(busy);
+      await settle();
+      expect(locate).toHaveBeenCalledOnce();
+      expect(h.lookup).toHaveBeenCalledOnce();
+      await act(async () => answer(MOREY));
+      expect(row()).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Lake Morey/ })).toBeInTheDocument();
+    });
+
+    it('says so when there’s no lake there', async () => {
+      h.lookup.mockResolvedValue(null);
+      await open();
+      await press();
+      expect(
+        screen.getByText('We couldn’t find a lake where you are. Search by name instead.'),
+      ).toBeInTheDocument();
+      expect(h.toast).not.toHaveBeenCalled();
+    });
+
+    it('refused, says so in a toast, sends nothing, and leaves them in the search', async () => {
+      may = 'prompt';
+      locate.mockImplementation((_ok: unknown, no: (e: unknown) => void) => {
+        may = 'denied';
+        no({ code: 1 });
+      });
+      await open();
+      (row() as HTMLElement).focus();
+      await press();
+      expect(h.toast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Couldn’t get your location.',
+        description: 'Search for it by name instead.',
+        tone: 'bad',
+      });
+      expect(h.lookup).not.toHaveBeenCalled();
+      expect(row()).toBeNull();
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+
+    it('with no position to be had, or no answer, says which in a toast and can be pressed again', async () => {
+      locate.mockImplementationOnce((_ok: unknown, no: (e: unknown) => void) => no({ code: 3 }));
+      await open();
+      await press();
+      expect(h.toast.mock.lastCall?.[0].title).toBe('Couldn’t get your location.');
+      h.lookup.mockRejectedValueOnce(new Error('offline'));
+      await press();
+      expect(h.toast.mock.lastCall?.[0].title).toBe('Couldn’t look up the lake you’re at.');
+      await press();
+      expect(screen.getByRole('button', { name: /Lake Morey/ })).toBeInTheDocument();
+      expect(h.toast).toHaveBeenCalledTimes(2);
+    });
+
+    it('typing instead, or leaving, before the browser answers sends nothing', async () => {
+      let answer = (_: unknown) => {};
+      locate.mockImplementation((ok: (p: unknown) => void) => {
+        answer = ok;
+      });
+      const { unmount } = await open();
+      await press();
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'm' } });
+      await act(async () => answer(at));
+      expect(h.lookup).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+      expect(row()).toBeInTheDocument();
+      await press();
+      unmount();
+      await act(async () => answer(at));
+      expect(h.lookup).not.toHaveBeenCalled();
+      expect(h.toast).not.toHaveBeenCalled();
+    });
+
+    it('a prompt nobody answers gives up, and a yes after that sends nothing', async () => {
+      let answer = (_: unknown) => {};
+      locate.mockImplementation((ok: (p: unknown) => void) => {
+        answer = ok;
+      });
+      await open();
+      vi.useFakeTimers();
+      try {
+        await press();
+        act(() => vi.advanceTimersByTime(LOCATE_GIVE_UP_MS));
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(h.toast).toHaveBeenCalledOnce();
+      await act(async () => answer(at));
+      expect(h.lookup).not.toHaveBeenCalled();
+      expect(row()).toBeInTheDocument();
+    });
+  });
+
   it('brings itself into view once when it opens, gently unless motion is reduced', () => {
     vi.useFakeTimers();
     h.queries.set('waterBodies:searchByName', []);
@@ -963,6 +1249,23 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     render(<Panel sunset={Date.now() - 3 * 3600_000} />);
     expect(screen.getByText(/It's after dark/)).toBeInTheDocument();
     expect(selectedValues((latest as SheetReport).sheet, 'endTime')).toEqual([]);
+  });
+
+  it('after dark, a skate from that morning is one of the times to press', () => {
+    // Lit for the nine hours up to three hours ago.
+    const sunset = NOW - 3 * 3_600_000;
+    render(<Panel sunset={sunset} />);
+    const chips = screen
+      .getAllByRole('button')
+      .filter((b) => /^\d{1,2}:(00|30) [AP]M$/.test(b.textContent ?? ''));
+    expect(chips).toHaveLength(3);
+    fireEvent.click(chips[2] as HTMLElement);
+    const [end] = selectedValues((latest as SheetReport).sheet, 'endTime');
+    expect(end?.precision).toBe('half_hour');
+    // An hour or so before the middle of the light.
+    const hoursBeforeSunset = (sunset - (end?.ms ?? 0)) / 3_600_000;
+    expect(hoursBeforeSunset).toBeGreaterThanOrEqual(5.5);
+    expect(hoursBeforeSunset).toBeLessThan(6);
   });
 
   it('offers the half hours before the end as start chips, and one sets the start', () => {

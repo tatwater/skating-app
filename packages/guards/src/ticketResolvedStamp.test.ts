@@ -73,6 +73,11 @@ const ALLOWED: readonly { where: string; what: 'resolvedAt' | 'status'; why: str
     why: "writes `accessAlerts`: its `resolved` is an alert's own, which has no `resolvedAt`",
   },
   {
+    where: 'lib/reportAccess.ts:followDay',
+    what: 'status',
+    why: "writes `accessAlerts`: the lifecycle's own answer, and an alert's `resolved` has no `resolvedAt`",
+  },
+  {
     where: 'authEmails.ts:claim',
     what: 'status',
     why: "writes `authEmails`: `'dropped'` or `'sending'`",

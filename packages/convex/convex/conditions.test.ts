@@ -185,4 +185,23 @@ describe('conditions.autofillConditions', () => {
     const report = await t.run((ctx) => ctx.db.get(reportId));
     expect(report?.conditions).toBeUndefined();
   });
+
+  test('a report moved to another hour while it was looked up keeps none of the old one', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const authorId = await seedProfile(t);
+    const thursday = Date.now() - 48 * HOUR_MS;
+    const reportId = await seedReport(t, waterBodyId, authorId, thursday);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await t.run((ctx) => ctx.db.patch(reportId, { skateEndTime: thursday + 24 * HOUR_MS }));
+        return new Response(JSON.stringify(conditionsResponse(thursday)), { status: 200 });
+      }),
+    );
+
+    await t.action(internal.conditions.autofillConditions, { reportId });
+
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.conditions).toBeUndefined();
+  });
 });

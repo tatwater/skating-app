@@ -216,6 +216,17 @@ describe('the optional questions', () => {
     expect(sent()).toBeUndefined();
   });
 
+  it('leave what they had with them to the accident part, when someone went through', () => {
+    const gear = () => screen.queryByRole('group', { name: THIN_ICE_QUESTIONS.gear });
+    const { unmount } = open([reading(1.5)]);
+    expect(gear()).toBeInTheDocument();
+    unmount();
+    const told = { type: 'setScalar', key: 'accident', value: { who: ['me'] } } as const;
+    open([reading(1.5), told]);
+    expect(questions()).toBeInTheDocument();
+    expect(gear()).toBeNull();
+  });
+
   it('are kept but not sent once the reading is no longer thin', () => {
     const s = open([reading(1.5)]);
     click('Skated it');

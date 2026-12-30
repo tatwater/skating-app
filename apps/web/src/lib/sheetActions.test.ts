@@ -1,5 +1,6 @@
 import {
   type DraftPhoto,
+  filedAccess,
   limitRefusal,
   openPostSheet,
   type PostSheet,
@@ -756,6 +757,33 @@ describe('saveSheetEditOnWeb', () => {
     // The Post's words ride the same mutation, so a refusal of either half lands neither.
     expect(update?.args.post).toEqual({ title: 'Morey', body: 'Glass.' });
     expect(find('posts:update')).toHaveLength(0);
+    // It didn't know what was filed at the launch, so it says nothing of it.
+    expect(update?.args).not.toHaveProperty('access');
+  });
+
+  it('sends what was found at the launch only when the edit changed it', async () => {
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const sheet = [
+      { type: 'setScalar' as const, key: 'putInId' as const, value: 'pi-1' },
+      {
+        type: 'select' as const,
+        field: 'accessConditions' as const,
+        key: 'walk_in',
+        value: 'walk_in',
+      },
+    ].reduce(sheetReducer, first.sheet);
+    const editing = (access: string): PostSheet => ({
+      ...base,
+      mode: { kind: 'edit', reportId: 'rep-1', access },
+      reports: [{ ...first, sheet }],
+    });
+    const { client, find } = recorder();
+    await saveSheetEditOnWeb(client, editing(filedAccess(sheet)));
+    await saveSheetEditOnWeb(client, editing(filedAccess(first.sheet)));
+    const [same, changed] = find('reports:update');
+    expect(same?.args).not.toHaveProperty('access');
+    expect(changed?.args.access).toEqual({ conditions: ['walk_in'] });
   });
 
   it('reuses a photo row only while it says what the photo does now, else makes a fresh one (D478)', async () => {

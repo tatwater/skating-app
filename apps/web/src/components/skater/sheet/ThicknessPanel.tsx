@@ -11,6 +11,7 @@ import {
   readThicknessEntry,
   roundTo,
   sectionSummary,
+  selectedValues,
   THICKNESS_BAND_HINT,
   THICKNESS_BAND_LABELS,
   THICKNESS_BANDS,
@@ -78,8 +79,10 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const [pendingWhere, setPendingWhere] = useState<Where | undefined>(
     typedAlone === undefined ? undefined : sheet.typedThickness?.[typedAlone]?.where,
   );
+  // Someone told them about the ice, so a figure for it starts as that person's (D191).
+  const secondhand = selectedValues(sheet, 'observedFrom').includes('secondhand');
   const freshReading: ThicknessReadingInput = adding?.value ?? {
-    method: addingSpot ? 'estimated' : 'measured',
+    method: secondhand ? 'told' : addingSpot ? 'estimated' : 'measured',
     ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
   };
   // A second reading: the one being typed settles into the list as its chip and a fresh editor opens
@@ -167,7 +170,10 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     onChange: (where: Where | undefined) => void,
   ) => {
     const newSpot = key === addingKey && addingSpot && adding === null;
-    const question = newSpot || onlyHeld(reading) ? 'Where was that?' : 'Where did you measure?';
+    const question =
+      newSpot || onlyHeld(reading) || reading.method === 'told'
+        ? 'Where was that?'
+        : 'Where did you measure?';
     return openKey === key ? (
       <WhereCards
         cards={[
@@ -471,11 +477,12 @@ function ReadingEditor({
 }) {
   const [mode, setMode] = useState<ThicknessMode>(typed?.mode ?? (spot ? 'spot' : modeOf(reading)));
   // A spot's *estimated* is only how it is stored: a number typed for it later starts as measured,
-  // as any other does.
-  // Never *poke*, which is a way of entering it and not one of the two: this is what the number is, and it
-  // stays what it was while *Pokes* is open. The number a poke test comes with is a guess.
+  // as any other does. Never *poke*, which is a way of entering it and not one of the three: this is what the number is, and
+  // it stays what it was while *Pokes* is open. The number a poke test comes with is a guess.
   const [method, setMethod] = useState<Exclude<ThicknessMethod, 'poke'>>(() => {
-    const was = typed?.method ?? (spot || onlyHeld(reading) ? 'measured' : reading.method);
+    const was =
+      typed?.method ??
+      (reading.method !== 'told' && (spot || onlyHeld(reading)) ? 'measured' : reading.method);
     return was !== 'poke'
       ? was
       : (typed?.value ?? thicknessBoxText(reading))
@@ -552,7 +559,7 @@ function ReadingEditor({
       return sayTyped();
     }
     const next: ThicknessReadingInput = {
-      method: hasFigure || word === undefined ? meth : 'estimated',
+      method: hasFigure || word === undefined || meth === 'told' ? meth : 'estimated',
       ...figure,
       ...(meth === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
       ...(word !== undefined ? { supportable: word } : {}),
@@ -647,7 +654,7 @@ function ReadingEditor({
       {waits !== null ? <SheetHint>{waits}</SheetHint> : null}
       {mode === 'single' || mode === 'range' ? (
         <div className="flex flex-wrap gap-1.5">
-          {(['measured', 'estimated'] as const).map((m) => (
+          {(['measured', 'estimated', 'told'] as const).map((m) => (
             <SheetChip
               key={m}
               compact
@@ -660,9 +667,24 @@ function ReadingEditor({
             />
           ))}
         </div>
+      ) : mode === 'spot' ? (
+        // No figure, so nothing to have measured: only whether it was theirs.
+        <div className="flex">
+          <SheetChip
+            compact
+            label={THICKNESS_METHOD_LABELS.told}
+            {...(method === 'told' ? { tier: 'solid' as const } : {})}
+            onClick={() => {
+              const next = method === 'told' ? 'measured' : 'told';
+              setMethod(next);
+              build({ method: next });
+            }}
+          />
+        </div>
       ) : null}
       <HeldChips
         held={supportable}
+        theirs={mode !== 'poke' && method === 'told'}
         required={mode === 'spot'}
         onChange={(next) => {
           setSupportable(next);

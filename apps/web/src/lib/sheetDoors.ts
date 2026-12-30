@@ -57,6 +57,10 @@ export async function openWebDoor(
     const body = await convex
       .query(api.waterBodies.get, { waterBodyId: report.waterBodyId })
       .catch(() => null);
+    // Left out when it can't be read: the sheet then shows what was filed, and an edit leaves it alone.
+    const access = await convex
+      .query(api.accessAlerts.forReportEdit, { reportId })
+      .catch(() => null);
     const spot = report.accident !== undefined ? await pinOf(convex, report) : null;
     const edit = postSheetForEdit(
       {
@@ -86,6 +90,7 @@ export async function openWebDoor(
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
         photoIds: report.photoIds,
         hazardIds: report.hazardIdsCreated,
+        ...(access ? { access } : {}),
       },
       words ? { postId: words.postId, title: words.title, body: words.body } : null,
       now,

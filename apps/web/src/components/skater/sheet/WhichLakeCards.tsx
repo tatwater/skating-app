@@ -107,13 +107,13 @@ export function WhichLakeCards({
       )}
     </div>
   );
-  // 15rem is the heading, the search's card at rest and the gaps between; the least the two need is
+  // 18rem is the heading, the search's card at rest and the gaps between; the least the two need is
   // the watch prompt over the GPX line, which is less as they widen: the card's own line stops
   // wrapping, then the GPX button joins its words.
   const fromWhatYouHave = (
     <div
       key="has"
-      className="grid shrink-0 grid-cols-1 gap-(--space-6) in-data-phone:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-15rem)] @min-[40rem]/which-lake:min-h-[22.875rem] @min-[46rem]/which-lake:min-h-[21.875rem] @min-[50rem]/which-lake:min-h-[19.375rem] @min-[40rem]/which-lake:grid-cols-2"
+      className="grid shrink-0 grid-cols-1 gap-(--space-6) in-data-phone:gap-(--space-3) @min-[40rem]/which-lake:h-[min(66.67%,100%-18rem)] @min-[40rem]/which-lake:min-h-[22.875rem] @min-[46rem]/which-lake:min-h-[21.875rem] @min-[50rem]/which-lake:min-h-[19.375rem] @min-[40rem]/which-lake:grid-cols-2"
     >
       <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={gpxFoot}>
         {watch}

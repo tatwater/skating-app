@@ -43,6 +43,7 @@ import {
   THIN_ICE_GEAR,
   THIN_ICE_REACHES,
   type ThinIceContext,
+  thinIceContextFor,
   thinIceOf,
 } from './thinIce';
 import {
@@ -429,7 +430,7 @@ function validateReading(
 
   const methodKnown = isMember(THICKNESS_METHODS, reading.method);
   if (!methodKnown) {
-    errors.push({ field: `${path}.method`, message: 'must be measured, estimated or poke' });
+    errors.push({ field: `${path}.method`, message: 'must be measured, estimated, poke or told' });
   }
   const isPoke = methodKnown && reading.method === 'poke';
 
@@ -463,7 +464,13 @@ function validateReading(
     } else if (maxCm !== undefined && minCm > maxCm) {
       errors.push({ field: path, message: RANGE_UPSIDE_DOWN });
     }
-  } else if (!isPoke && !(reading.method === 'estimated' && reading.supportable !== undefined)) {
+  } else if (
+    !isPoke &&
+    !(
+      (reading.method === 'estimated' || reading.method === 'told') &&
+      reading.supportable !== undefined
+    )
+  ) {
     errors.push({
       field: path,
       message: 'add a number, a range or whether it held you, or remove the reading',
@@ -880,9 +887,13 @@ export function validateReportInput(
   const readingsKept = { readings: normalizedReadings };
   const audience = audienceFor(input.suitability, readingsKept, accident !== undefined);
   if (audience !== undefined) normalized.suitability = audience;
-  // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them.
-  if (thinIceContext !== undefined && thinIceOf(readingsKept) !== null)
-    normalized.thinIceContext = thinIceContext;
+  // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them, all but
+  // what they had with them when someone went through.
+  const context = thinIceContextFor(thinIceContext, {
+    thin: thinIceOf(readingsKept) !== null,
+    accident: accident !== undefined,
+  });
+  if (context !== undefined) normalized.thinIceContext = context;
   if (accident !== undefined) normalized.accident = accident;
   // Drop an empty thickness section — an `iceThickness: { readings: [] }` carries no information.
   if (normalizedReadings.length > 0) {

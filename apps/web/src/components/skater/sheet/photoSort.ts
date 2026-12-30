@@ -202,6 +202,8 @@ type Tracks = Readonly<Record<string, readonly PassedTrackPoint[] | undefined>>;
 /** The lakes' zones this tab knows (`lakeZones`): what a zone-less capture time is read in (D478). */
 type Zones = Readonly<Record<string, string | undefined>>;
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** *Which lake?* still up on it: no lake, and no place of its own. */
 export function isBlank(r: SheetReport): boolean {
   return r.sheet.waterBodyId === undefined && r.coord === undefined;
@@ -311,7 +313,8 @@ export function applyPhotoTabs(
  * after the lake) lands exactly as before, its end left for the author. Photos the time placed,
  * undated photos and the pool are untouched, and only the photos being added are looked at: what
  * the author placed earlier stays theirs. An edit has one Report and adds no other, so it is the
- * plain add. Returns the tabs for the line that says what happened (`sortNote`).
+ * plain add. Returns the tabs for the line that says what happened (`sortNote`), and the Reports whose
+ * lake the sorted photos were on: where each would have gone by its place alone.
  */
 export function addPhotosByLakeAndDay(
   before: PostSheet,
@@ -324,12 +327,12 @@ export function addPhotosByLakeAndDay(
     tracks?: Tracks;
     zones?: Zones;
   },
-): { post: PostSheet; tabs: PhotoTab[] } {
+): { post: PostSheet; tabs: PhotoTab[]; homes: ReadonlySet<string> } {
   const post = withoutGuesses(before);
   const candidates = assignCandidates(post, opts.outlines, opts.tracks, opts.zones);
   const added = addPostPhotos(post, photos, candidates);
   const guessed = (p: PostSheet) => guessAgain(p, before, guessBy(opts));
-  if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [] };
+  if (post.mode.kind !== 'create') return { post: guessed(added), tabs: [], homes: NONE };
 
   // The dated photos only a lake put on a Report, by that lake.
   const byLake = new Map<
@@ -353,6 +356,7 @@ export function addPhotosByLakeAndDay(
 
   const routed: SortablePhoto[] = [];
   const lakeOfPhoto = new Map<string, SortLake>();
+  const homes = new Set<string>();
   for (const { lake, rows } of byLake.values()) {
     const daysOn = new Map<string, Set<string>>();
     for (const { photo, report } of rows) {
@@ -366,18 +370,19 @@ export function addPhotosByLakeAndDay(
       return dayKey(photo.takenAtMs as number, opts.timeZone) !== dayKey(end, opts.timeZone);
     });
     if (!offDay) continue;
-    for (const { photo } of rows) {
+    for (const { photo, report } of rows) {
+      homes.add(report.id);
       routed.push(photo);
       lakeOfPhoto.set(photo.id, lake);
     }
   }
-  if (routed.length === 0) return { post: guessed(added), tabs: [] };
+  if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE };
 
   const tabs = sortPhotosIntoTabs(routed, (p) => lakeOfPhoto.get(p.id) as SortLake, opts.timeZone);
   // No blank Report is answered: these photos already have their lake, and a blank tab is the
   // author's to fill.
   const out = applyPhotoTabs(added, tabs, { ...opts, activeId: '' });
-  return { post: guessed(out.post), tabs };
+  return { post: guessed(out.post), tabs, homes };
 }
 
 /**

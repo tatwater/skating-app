@@ -434,6 +434,19 @@ describe('ReportPanel', () => {
       /^Parked at Church lot$/,
     );
     parked.unmount();
+    // Where they got on comes first; kept to themselves, it says who that leaves.
+    fakes.queries.set('accessAlerts:forReport', {
+      places: [{ name: 'State launch', reasons: ['plank_needed'] }],
+      notes: [],
+      gotOnAt: { name: 'State launch' },
+      hidden: true,
+    });
+    const gotOn = renderPanel();
+    await screen.findByText('Got on at State launch');
+    expect(document.querySelector('[data-slot="access-found"]')).toHaveTextContent(
+      /^Got on at State launchState launch: Plank neededThe skater keeps this off their report\. Only staff see it\.$/,
+    );
+    gotOn.unmount();
     fakes.queries.set('accessAlerts:forReport', null);
     renderPanel();
     await screen.findByText('Black ice to the islands');
@@ -702,6 +715,8 @@ describe('ReportPanelView', () => {
       'Also in this post',
       'Photos',
     ]);
+    // Nobody takes a looked-up number for the skater's own.
+    expect(screen.getByText(/^Looked up for that hour/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open photo' })).toBeInTheDocument();
     expect(screen.getByText(/At least one skater was looking forward to it/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Pat Lacasse' })).toHaveAttribute(
@@ -784,6 +799,68 @@ describe('a report of someone going through (D503)', () => {
     // Only its author can say who helped, and only staff have the levers.
     expect(document.querySelector('[data-attr="accident-rescue-edit"]')).toBeNull();
     expect(document.querySelector('[data-slot="accident-staff-actions"]')).toBeNull();
+  });
+
+  it('says where it was, shows it on the map, and says what they had with them once', async () => {
+    seedAccident();
+    fakes.queries.set('reports:get', {
+      ...(fakes.queries.get('reports:get') as object),
+      thinIceContext: { gear: ['ice_claws'], company: 'with_others' },
+    });
+    const spot = {
+      id: 'h1',
+      type: 'thin_ice',
+      firstReportedAt: end,
+      createdAt: end,
+      retired: false,
+      expired: false,
+      mayTakeBack: false,
+      wentThrough: { placeLine: 'North Cove', coord: { lat: 43.9, lng: -72.9 } },
+    };
+    fakes.queries.set('hazards:listForReport', [spot]);
+    const focus = () => useSkaterMapStore.getState().specs.view?.focus;
+    const shown = renderPanel();
+    const link = await screen.findByRole('link', { name: ACCIDENT_WEB_WORDS.seeSpot });
+    expect(link).toHaveAttribute('href', '/hazard/h1');
+    expect(document.querySelector('[data-slot="accident-where"]')).toHaveTextContent(
+      /^WhereNorth CoveSee the spot on the map$/,
+    );
+    expect(document.querySelector('[data-slot="accident-story"]')).toHaveTextContent('Ice claws');
+    expect(document.querySelector('[data-slot="thin-ice-context"]')?.textContent).toBe(
+      'With others',
+    );
+    expect(focus()).toMatchObject({ bodyId: 'w1', hazardId: 'h1' });
+    shown.unmount();
+
+    // Off the map there is nothing to pick out, and the other hazards don't step back for it.
+    fakes.queries.set('hazards:listForReport', [{ ...spot, retired: true }]);
+    const gone = renderPanel();
+    await screen.findByRole('link', { name: ACCIDENT_WEB_WORDS.seeSpot });
+    expect(focus()).not.toHaveProperty('hazardId');
+    gone.unmount();
+
+    // A phone frames it with the track, and waits to know where it is.
+    const restore = stubPhone();
+    try {
+      const framedAs = () => useSkaterMapStore.getState().specs.view?.fit;
+      fakes.queries.delete('hazards:listForReport');
+      const waiting = renderPanel();
+      await screen.findByRole('dialog');
+      expect(framedAs()).toBeNull();
+      waiting.unmount();
+      fakes.queries.set('hazards:listForReport', []);
+      const without = renderPanel();
+      await screen.findByRole('dialog');
+      const narrow = framedAs();
+      without.unmount();
+      fakes.queries.set('hazards:listForReport', [spot]);
+      renderPanel();
+      await screen.findByRole('dialog');
+      expect(framedAs()).toMatchObject({ kind: 'bounds' });
+      expect(framedAs()).not.toEqual(narrow);
+    } finally {
+      restore();
+    }
   });
 
   it('says nothing of accidents on any other report, and asks for no clock', async () => {

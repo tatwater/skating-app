@@ -375,6 +375,7 @@ describe('thicknessWaiting', () => {
     expect(thicknessWaiting({ ...none, mode: 'spot', min: '3' })).toBe(true);
     expect(thicknessWaiting({ ...none, value: '4', pokes: '3' })).toBe(true);
     expect(thicknessWaiting({ ...none, mode: 'poke', value: '4', pokes: '3' })).toBe(true);
+    expect(thicknessWaiting({ ...none, mode: 'poke', method: 'told', value: '4' })).toBe(true);
     expect(thicknessWaiting({ ...none, mode: 'poke', method: 'estimated', value: '4' })).toBe(
       false,
     );

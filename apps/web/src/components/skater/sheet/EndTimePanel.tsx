@@ -162,7 +162,7 @@ export function EndTimePanel({
   // The day the end time is on (5.6/5.7): today unless the author picked another in the calendar.
   const openDay = dayStartOf(row.chips[0]?.ms ?? now, timeZone);
   const day = dayStartOf(chosen?.ms ?? sheet.endDayMs ?? openDay, timeZone);
-  const ladder = ladderOnDay(offeredEndChips(row.chips, mobile), day, now, timeZone);
+  const ladder = ladderOnDay(offeredEndChips(row, mobile), day, now, timeZone);
   const offLadder = chosen !== undefined && !ladder.some((c) => c.ms === chosen.ms);
   const pickDay = (dayStartMs: number) => {
     if (dayStartMs === day) return;

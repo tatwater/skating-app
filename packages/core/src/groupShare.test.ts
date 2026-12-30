@@ -295,8 +295,8 @@ describe('a report on thin ice', () => {
           readings: [{ valueCm: 12.7, method: 'measured' }],
           scope: 'everywhere_tested',
         },
-        // Never stored without a thin reading; if one were, it still says nothing here.
-        thinIceContext: { reach: 'skated_it' },
+        // Kept without a thin reading only when someone went through (D542), and the email still says nothing.
+        thinIceContext: { gear: ['ice_claws'] },
       }),
     ).toEqual([{ label: 'Thickness', value: '5″ (measured)' }]);
   });

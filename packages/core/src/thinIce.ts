@@ -23,8 +23,13 @@
  */
 
 import type { LakeAxis } from './lakeParts';
-import { formatThicknessCm, formatThicknessReading, type ThicknessReading } from './reportView';
-import { SUITABILITIES, type Suitability } from './types';
+import {
+  formatThicknessCm,
+  formatThicknessReading,
+  THICKNESS_METHOD_LABELS,
+  type ThicknessReading,
+} from './reportView';
+import { SUITABILITIES, type Suitability, type ThicknessMethod } from './types';
 import { cmToInches } from './units';
 import { describeWhere, type Where, whereCoversBody } from './where';
 
@@ -63,13 +68,17 @@ export interface ThinIce {
   underTwo: boolean;
   /** Under two, and no reading was thicker ({@link isThicker}): what holds the audience and the alerts. */
   throughout: boolean;
-  /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`. */
+  /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`, and whose
+   *  number it is when it isn't the author's own: `1.5″ (told by someone else)` (D539). */
   found: string;
 }
 
 /** What {@link ThinIce.found} says for a spot that gave way with no figure, and its short form for a mark. */
 const GAVE_WAY = 'a spot that didn’t hold';
 const GAVE_WAY_SHORT = 'didn’t hold';
+/** The same of a figure or a spot somebody else gave them. */
+const TOLD = ` (${THICKNESS_METHOD_LABELS.told})`;
+const TOLD_SHORT = ', secondhand';
 
 /** How the thinnest figure reads: `1.5″`, `under 2″` for a range from zero, `at least 1″`, `1–3″`. */
 function figureWords(reading: ThicknessReading): string {
@@ -91,9 +100,11 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
   const readings = iceThickness?.readings ?? [];
   let thinnest: { reading: ThicknessReading; inches: number } | undefined;
   let pokes: number | undefined;
-  let gaveWay = false;
+  // Of two that say the same, the author's own is the one named.
+  let gaveWay: 'own' | 'told' | undefined;
   for (const reading of readings) {
-    if (reading.supportable === false) gaveWay = true;
+    const told = reading.method === 'told';
+    if (reading.supportable === false && gaveWay !== 'own') gaveWay = told ? 'told' : 'own';
     // A poke test's inches are a guess; its count is what was found, so its guess never leads.
     if (fewPokes(reading)) {
       pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
@@ -101,18 +112,22 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
     }
     const inches = lowestInches(reading);
     if (inches !== undefined && inches <= THIN_ICE_INCHES) {
-      if (thinnest === undefined || inches < thinnest.inches) thinnest = { reading, inches };
+      const closer =
+        thinnest === undefined ||
+        inches < thinnest.inches ||
+        (inches === thinnest.inches && thinnest.reading.method === 'told');
+      if (closer) thinnest = { reading, inches };
     }
   }
-  if (thinnest === undefined && pokes === undefined && !gaveWay) return null;
+  if (thinnest === undefined && pokes === undefined && gaveWay === undefined) return null;
   const found =
     thinnest !== undefined
-      ? figureWords(thinnest.reading)
+      ? `${figureWords(thinnest.reading)}${thinnest.reading.method === 'told' ? TOLD : ''}`
       : pokes !== undefined
         ? pokes === 0
           ? 'through without a poke'
           : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
-        : GAVE_WAY;
+        : `${GAVE_WAY}${gaveWay === 'told' ? TOLD : ''}`;
   // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
   const underTwo =
     pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);
@@ -172,7 +187,9 @@ export function thinAudienceReason(
   );
   const known = under.some((r) => r.valueCm !== undefined || r.maxCm !== undefined);
   const found = known
-    ? 'The thinnest you found was under 2″'
+    ? under.every((r) => r.method === 'told')
+      ? 'The thinnest you were told of was under 2″'
+      : 'The thinnest you found was under 2″'
     : under.length > 0
       ? `${thin.found.charAt(0).toUpperCase()}${thin.found.slice(1)} could still be under 2″`
       : `It went ${thin.found}`;
@@ -234,14 +251,42 @@ export const THIN_ICE_QUESTIONS = {
   audienceMoved: 'This changed who it’s for to Experienced only.',
 } as const;
 
+/** What they had with them, as readers see it. Nothing picked is no answer, and never "no gear" (D3). */
+export const THIN_ICE_GEAR_ROW = 'What they had with them';
+
+/** The gear picked, in the list's own words: `Ice claws, throw rope`. `null` when none was. */
+export function gearWords(gear: readonly ThinIceGear[] | undefined): string | null {
+  if (gear === undefined || gear.length === 0) return null;
+  const words = gear.map((g) => THIN_ICE_GEAR_LABELS[g].toLowerCase()).join(', ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Which of these answers go with a report. All of them with a thin reading. With none, what they had with
+ * them still goes when someone went through (D542): it's asked there too, and it's the one of the three
+ * that is about more than a thin place. The rest stay in the sheet, as a reading corrected upward leaves them.
+ */
+export function thinIceContextFor(
+  context: ThinIceContext | undefined,
+  report: { thin: boolean; accident: boolean },
+): ThinIceContext | undefined {
+  if (context === undefined || report.thin) return context;
+  const { gear } = context;
+  return report.accident && gear !== undefined && gear.length > 0 ? { gear } : undefined;
+}
+
 /**
  * The author's answers as readers see them: `Stayed near shore · with others · had ice claws, throw
  * rope`. What they said and nothing more: gear left blank is not "no gear". `null` when they said
  * nothing.
  */
-export function thinIceContextLine(context: ThinIceContext | undefined): string | null {
+export function thinIceContextLine(
+  context: ThinIceContext | undefined,
+  /** *What happened* says what they had with them, when someone went through: it isn't said twice. */
+  { gearSaid = false } = {},
+): string | null {
   if (context === undefined) return null;
-  const gear = context.gear ?? [];
+  const gear = gearSaid ? [] : (context.gear ?? []);
   const parts = [
     context.reach && THIN_ICE_REACH_LABELS[context.reach],
     context.company && (context.company === 'alone' ? 'on their own' : 'with others'),
@@ -283,7 +328,10 @@ const PLACES_NAMED = 2;
  */
 export function thicknessTestedLine(
   iceThickness:
-    | { readings: readonly { where?: Where }[]; scope?: 'everywhere_tested' | 'at_spot' }
+    | {
+        readings: readonly { where?: Where; method?: ThicknessMethod }[];
+        scope?: 'everywhere_tested' | 'at_spot';
+      }
     | undefined,
   bayNames?: Readonly<Record<string, string>>,
 ): string | null {
@@ -300,7 +348,9 @@ export function thicknessTestedLine(
   // Some readings carry no place in words, so the author's scope is the most that can be said.
   if (places.some((p) => p !== '')) return count;
   if (iceThickness?.scope === 'at_spot') return `${count}, at one spot`;
-  if (iceThickness?.scope === 'everywhere_tested') return `${count}, everywhere they tested`;
+  // Where the author tested says nothing of a figure somebody else gave them.
+  if (iceThickness?.scope === 'everywhere_tested' && !readings.some((r) => r.method === 'told'))
+    return `${count}, everywhere they tested`;
   return count;
 }
 
@@ -315,9 +365,12 @@ export const THIN_ICE_LINE =
 export const THIN_ICE_MORE = 'Why it matters';
 /** The mark on a card or a list row, where there is no room for the line. */
 export const THIN_ICE_MARK = 'Thin ice';
-/** The mark in full, short enough for one line of a narrow card: `Thin ice: 1.5″`, `Thin ice: didn’t hold`. */
+/**
+ * The mark in full, short enough for one line of a narrow card: `Thin ice: 1.5″`, `Thin ice: didn’t
+ * hold`, `Thin ice: 1.5″, secondhand`.
+ */
 export const thinIceMark = (thin: ThinIce): string =>
-  `${THIN_ICE_MARK}: ${thin.found === GAVE_WAY ? GAVE_WAY_SHORT : thin.found}`;
+  `${THIN_ICE_MARK}: ${thin.found.replace(GAVE_WAY, GAVE_WAY_SHORT).replace(TOLD, TOLD_SHORT)}`;
 
 export const THIN_ICE_TITLE = 'Skating on thin ice';
 export const THIN_ICE_POINTS: readonly { heading: string; body: string }[] = [

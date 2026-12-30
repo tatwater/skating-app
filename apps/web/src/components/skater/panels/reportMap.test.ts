@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
+import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 
 const path: GeoJSON.LineString = {
   type: 'LineString',
@@ -17,6 +17,13 @@ describe('reportMap', () => {
     expect(overlay?.data.features).toEqual([{ type: 'Feature', geometry: path, properties: {} }]);
     expect(trackOverlay('r1', null)).toBeNull();
     expect(trackOverlay('r1', undefined)).toBeNull();
+  });
+
+  it('has where someone went through as one point, and nothing without one', () => {
+    expect(spotOverlay('r1', { lat: 43.65, lng: -72.33 })?.data.features).toMatchObject([
+      { geometry: { type: 'Point', coordinates: [-72.33, 43.65] } },
+    ]);
+    expect(spotOverlay('r1', undefined)).toBeNull();
   });
 
   it('pins only the placed photos, numbered by their place in the card', () => {
