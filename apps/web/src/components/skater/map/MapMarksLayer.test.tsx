@@ -731,6 +731,41 @@ describe('MapMarksLayer', () => {
       expect(onOpenHazard).toHaveBeenLastCalledWith('b');
     });
 
+    it('is still a double where only the mark moved, back to its place as the map zoomed in', () => {
+      const { map } = fakeMap();
+      const onOpenHazard = vi.fn();
+      // Zooming about `b`'s own point, which so stays where it is in the window.
+      let scale = 100;
+      map.project = ([lng, lat]) => ({ x: 510 + (lng - 5.1) * scale, y: lat * 100 });
+      render(
+        <MapMarksLayer
+          map={map}
+          labels={[]}
+          putIns={[]}
+          hazards={[
+            hazard({ id: 'a' }),
+            hazard({ id: 'b', lng: 5.1, spot: 'a' }),
+            hazard({ id: 'c', lng: 5.16 }),
+          ]}
+          onOpenHazard={onOpenHazard}
+        />,
+      );
+      const pin = (id: string) => document.querySelector(`[data-pin="${id}"]`) as HTMLElement;
+      const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);
+      onTestFinished(() => now.mockRestore());
+      // Moved along past `a`, it stands at 534.
+      expect(pin('b').style.transform).toBe('translate(517px, 483px)');
+      fireEvent.click(pin('b'), at(534));
+      scale = 400;
+      act(() => map.pan(0));
+      // With room now, it's on its own point, and `c` is where it was.
+      expect(pin('b').style.transform).toBe('translate(493px, 483px)');
+      expect(pin('c').style.transform).toBe('translate(517px, 483px)');
+      now.mockReturnValue(1700);
+      fireEvent.click(pin('c'), at(534));
+      expect(onOpenHazard).toHaveBeenCalledExactlyOnceWith('b');
+    });
+
     it('is a press of its own that late where nothing moved', () => {
       const { onOpenHazard, a, b } = twice();
       const now = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockReturnValue(1000);

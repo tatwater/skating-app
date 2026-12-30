@@ -98,9 +98,42 @@ export function inWindow(
   map: Pick<ProjectingMap, 'project' | 'getContainer'>,
   lngLat: [number, number],
 ): { x: number; y: number } {
+  return fromMap(map, map.project(lngLat));
+}
+
+function fromMap(
+  map: Pick<ProjectingMap, 'getContainer'>,
+  { x, y }: { x: number; y: number },
+): { x: number; y: number } {
   const { left, top } = map.getContainer().getBoundingClientRect();
-  const { x, y } = map.project(lngLat);
   return { x: left + x, y: top + y };
+}
+
+/**
+ * Where each hazard's mark stands now, in map px. Marks on one spot stand side by side, so none of them
+ * covers another (D3). Only where they would at this zoom: each is moved past the ones it lands on, and
+ * stays where it was drawn otherwise.
+ */
+function placeHazards(
+  map: Pick<ProjectingMap, 'project'>,
+  hazards: readonly HazardMarkModel[],
+): Map<string, { x: number; y: number }> {
+  const placed = new Map<string, { x: number; y: number }>();
+  const spots = new Map<string, { x: number; y: number }[]>();
+  for (const h of hazards) {
+    const spot = h.spot ?? h.id;
+    const onSpot = spots.get(spot) ?? [];
+    spots.set(spot, onSpot);
+    const at = map.project([h.lng, h.lat]);
+    let x = at.x;
+    for (const other of [...onSpot].sort((a, b) => a.x - b.x))
+      if (Math.abs(other.x - x) < MARK_BOX && Math.abs(other.y - at.y) < MARK_BOX)
+        x = other.x + MARK_BOX;
+    const p = { x, y: at.y };
+    onSpot.push(p);
+    placed.set(h.id, p);
+  }
+  return placed;
 }
 
 /** A mark's key in this layer: put-ins and hazards share one set of nodes and centers. */
@@ -273,7 +306,13 @@ export function MapMarksLayer({
     const h = hazards.find((hazard) => hazardKey(hazard.id) === key);
     if (h) {
       if (byKey) forgetPress();
-      else pressOpened(event, () => inWindow(map, [h.lng, h.lat]));
+      else {
+        // Where its mark stands, not the hazard: one beside another moves as the zoom changes.
+        pressOpened(event, () => {
+          const at = placeHazards(map, hazards).get(h.id);
+          return at === undefined ? null : fromMap(map, at);
+        });
+      }
       onOpenHazard(h.id);
       return;
     }
@@ -300,37 +339,19 @@ export function MapMarksLayer({
     const size = { width: container.clientWidth, height: container.clientHeight };
     const obstacles: Rect[] = [...(reserved?.() ?? [])];
     centers.current.clear();
-    const place = (
-      key: string,
-      lng: number,
-      lat: number,
-      onSpot: { x: number; y: number }[] = [],
-    ) => {
+    const place = (key: string, p: { x: number; y: number }) => {
       const node = markNodes.current.get(key);
-      const at = map.project([lng, lat]);
-      // Marks on one spot stand side by side, so none of them covers another (D3). Only where they would
-      // at this zoom: each is moved past the ones it lands on, and stays where it was drawn otherwise.
-      let x = at.x;
-      for (const other of [...onSpot].sort((a, b) => a.x - b.x))
-        if (Math.abs(other.x - x) < MARK_BOX && Math.abs(other.y - at.y) < MARK_BOX)
-          x = other.x + MARK_BOX;
-      const p = { x, y: at.y };
-      onSpot.push(p);
       centers.current.set(key, { x: p.x, y: p.y });
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
-      return p;
     };
     const marks: Rect[] = [];
     for (const m of putIns) {
-      const p = place(putInKey(m.id), m.lng, m.lat);
+      const p = map.project([m.lng, m.lat]);
+      place(putInKey(m.id), p);
       marks.push(markObstacle(p.x, p.y));
     }
-    const spots = new Map<string, { x: number; y: number }[]>();
-    for (const h of hazards) {
-      const spot = h.spot ?? h.id;
-      const onSpot = spots.get(spot) ?? [];
-      spots.set(spot, onSpot);
-      const p = place(hazardKey(h.id), h.lng, h.lat, onSpot);
+    for (const [id, p] of placeHazards(map, hazards)) {
+      place(hazardKey(id), p);
       obstacles.push(markObstacle(p.x, p.y));
       marks.push(markObstacle(p.x, p.y));
     }
