@@ -1193,10 +1193,13 @@ describe('when it was seen, for one of its own', () => {
       act(() => useHazardDraftStore.getState().updateDraft({ seen: { at, exact: true } }));
     seen(BOARD_NOON + 3 * HOUR);
     expect(screen.getByText('That time hasn’t come yet. Check when you saw it.')).toBeVisible();
+    expect(screen.getByText('It isn’t that late yet. Put in the time you saw it.')).toBeVisible();
     seen(BOARD_NOON - 8 * 24 * HOUR);
-    expect(
-      screen.getByText('Hazards can be posted up to a week after you saw them.'),
-    ).toBeVisible();
+    // Under the time itself, and by Post.
+    expect(screen.getAllByText('Hazards can be posted up to a week after you saw them.')).toEqual([
+      document.querySelector('[data-slot="hazard-seen-line"]'),
+      document.querySelector('[data-slot="hazard-post-held"]'),
+    ]);
     expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
     seen(BOARD_NOON - 2 * HOUR);
     toasts.toast.mockClear();

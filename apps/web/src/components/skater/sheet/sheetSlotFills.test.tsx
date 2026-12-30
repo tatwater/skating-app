@@ -48,6 +48,8 @@ const h = vi.hoisted(() => ({
   body: null as unknown,
   captured: vi.fn(),
   doubleClickZoom: { enable: vi.fn(), disable: vi.fn() },
+  resized: new Set<() => void>(),
+  panBy: vi.fn(),
 }));
 
 vi.mock('@sentry/tanstackstart-react', async (original) => ({
@@ -104,8 +106,11 @@ vi.mock('./InstrumentMap', async () => {
           unproject: ([x, y]: [number, number]) => ({ lng: x, lat: y }),
           getContainer: () => ({ clientWidth: 600, clientHeight: 400 }),
           getCenter: () => ({ lng: 0, lat: 0 }),
-          on: () => {},
-          off: () => {},
+          on: (type: string, listener: () => void) => {
+            if (type === 'resize') h.resized.add(listener);
+          },
+          off: (_type: string, listener: () => void) => void h.resized.delete(listener),
+          panBy: h.panBy,
           doubleClickZoom: h.doubleClickZoom,
         });
       }, [onMap]);
@@ -239,6 +244,12 @@ describe('HazardSheetFrame', () => {
     // The shading, and none of the points: those are the drawing's own handles.
     expect(document.querySelector('[data-slot="instrument-draft"] path')).not.toBeNull();
     expect(document.querySelector('[data-slot="instrument-draft"] circle')).toBeNull();
+    // The pane takes another size, and what was drawn is brought back into it.
+    expect(h.panBy).not.toHaveBeenCalled();
+    act(() => {
+      for (const heard of h.resized) heard();
+    });
+    expect(h.panBy).toHaveBeenCalledOnce();
     // Two quick taps are two points while it listens, and never a zoom.
     expect(h.doubleClickZoom.disable).toHaveBeenCalledOnce();
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));

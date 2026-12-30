@@ -119,6 +119,32 @@ describe('openWebDoor', () => {
     expect(post?.reports[0]?.sheet.scalars.thinIceContext).toEqual(thinIceContext);
   });
 
+  it('an edit door draws a put-in only where the author placed one', async () => {
+    const point = { lat: 43.9, lng: -72.1 };
+    const pointOf = async (over: object) => {
+      const report = {
+        _id: 'rep-1',
+        waterBodyId: 'wb1',
+        skateEndTime: NOW,
+        iceTypes: [],
+        surfaceTags: [],
+        photoIds: [],
+        hazardIdsCreated: [],
+        point,
+        ...over,
+      };
+      const convex = fakeConvex({
+        report,
+        body: { available: true, body: { name: 'Lake Morey' } },
+      });
+      const post = await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW);
+      return post?.reports[0]?.sheet.scalars.point;
+    };
+    // The lake's middle, stored for a report that gave no point: nobody put in there.
+    expect(await pointOf({})).toBeUndefined();
+    expect(await pointOf({ pointPlaced: true })).toEqual(point);
+  });
+
   it('a Report that is gone, or not the viewer’s, is null rather than a blank console', async () => {
     const convex = { query: vi.fn(async () => null) } as unknown as ConvexReactClient;
     expect(await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW)).toBeNull();

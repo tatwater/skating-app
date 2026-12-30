@@ -80,7 +80,9 @@ export async function openWebDoor(
         ...(report.snow !== undefined ? { snow: report.snow } : {}),
         ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
-        point: report.point,
+        // Only one the author placed. A report without one stores its lake's middle, which the sheet drew as
+        // a put-in out on the ice that nobody had set.
+        ...(report.pointPlaced === true ? { point: report.point } : {}),
         ...(report.putInId !== undefined ? { putInId: report.putInId } : {}),
         ...(report.parkingAreaId !== undefined ? { parkingAreaId: report.parkingAreaId } : {}),
         ...(report.showPutIn !== undefined ? { showPutIn: report.showPutIn } : {}),
