@@ -471,11 +471,12 @@ describe('an area with no size sent by an app from before the rule (D3)', () => 
     ]);
   });
 
-  test('takes its type’s margin when it was sent with none, and folds into the same thing marked twice', async () => {
-    const { user, waterBodyId, pins } = await setup();
+  test('takes its type’s margin when it was sent with none, and folds into the same thing somebody else marked', async () => {
+    const { t, user, waterBodyId, pins } = await setup();
     const { bufferMeters: _none, ...bare } = oldPayload([A, B, B]);
     const first = await user.as.mutation(api.hazards.create, { ...bare, waterBodyId });
-    const again = await user.as.mutation(api.hazards.create, { ...bare, waterBodyId });
+    const other = await seedUser(t, 'other');
+    const again = await other.as.mutation(api.hazards.create, { ...bare, waterBodyId });
     const [pin] = await pins();
     expect(pin).toMatchObject({ geometryKind: 'line', bufferMeters: 10 });
     expect(again).toBe(first);
@@ -1090,25 +1091,28 @@ describe('hazards.listBundleCandidates (D55)', () => {
   });
 
   // A merge tombstone is represented by its survivor, so offering it here would pre-check a pin that
-  // isn't on the map — and where the survivor is the author's own, it is already in this list one row
-  // up, so they would see two entries for one ridge in the form that exists to tidy them up.
+  // isn't on the map.
   test('never offers a pin that has been folded into another', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
     const waterBodyId = await seedBody(t);
-    const first = await author.as.mutation(api.hazards.create, createArgs(waterBodyId));
-    await author.as.mutation(
-      api.hazards.create,
-      createArgs(waterBodyId, {
-        geometry: { type: 'Point' as const, coordinates: [0.5 + 5 / 111_320, 0.5] },
-      }),
-    );
+    const other = await seedUser(t, 'other');
+    await other.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    const drawAt = (meters: number) =>
+      author.as.mutation(
+        api.hazards.create,
+        createArgs(waterBodyId, {
+          geometry: { type: 'Point' as const, coordinates: [0.5 + meters / 111_320, 0.5] },
+        }),
+      );
+    await drawAt(5);
+    const standing = await drawAt(5_000);
 
     const candidates = await author.as.query(api.hazards.listBundleCandidates, {
       waterBodyId,
       skateEndTime: Date.now(),
     });
-    expect(candidates.map((c) => c._id)).toEqual([first]);
+    expect(candidates.map((c) => c._id)).toEqual([standing]);
   });
 
   // The query is a suggestion; the write is the record. A client holding a list from before the merge
@@ -1117,7 +1121,8 @@ describe('hazards.listBundleCandidates (D55)', () => {
     const t = harness();
     const author = await seedUser(t, 'author');
     const waterBodyId = await seedBody(t);
-    await author.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    const other = await seedUser(t, 'other');
+    await other.as.mutation(api.hazards.create, createArgs(waterBodyId));
     await author.as.mutation(
       api.hazards.create,
       createArgs(waterBodyId, {
@@ -1208,7 +1213,7 @@ describe('reports.create with hazards', () => {
     expect(listed.map((h) => h._id)).toEqual([standing]);
   });
 
-  test('a report that draws one ridge twice created one hazard, and says so', async () => {
+  test('a report that draws two on one spot has both, each its author’s to take back', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
     const waterBodyId = await seedBody(t);
@@ -1227,10 +1232,15 @@ describe('reports.create with hazards', () => {
       hazards: [hazard(0), hazard(5)],
     });
 
-    // Deduped: two rows went in, one survivor came out, and listing it twice would double-count the
-    // report's contribution for no reason a reader could see.
-    const report = await t.run((ctx) => ctx.db.get(reportId));
-    expect(report?.hazardIdsCreated).toHaveLength(1);
+    // They drew the second with the first in front of them (D527). Folded together, neither could be
+    // told from the other, nor taken back.
+    const ids = (await t.run((ctx) => ctx.db.get(reportId)))?.hazardIdsCreated ?? [];
+    expect(ids).toHaveLength(2);
+    const onMap = async () =>
+      (await author.as.query(api.hazards.listForBody, { waterBodyId })).map((h) => h._id);
+    expect((await onMap()).sort()).toEqual([...ids].sort());
+    await author.as.mutation(api.hazardWithdrawal.withdraw, { hazardId: ids[0] as Id<'hazards'> });
+    expect(await onMap()).toEqual([ids[1]]);
   });
 
   test("bundles the author's standalone hazards into the report (D55)", async () => {

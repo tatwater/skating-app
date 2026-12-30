@@ -15161,10 +15161,12 @@ mark and its page on the map.
   doesn't hold against one posted later, whose author may mean this very hazard.
 - **One person's two pins are two.** They had the first in front of them when they drew the second.
 - **A moderator's *Unmerge* parts them on the map and in the counts** too.
-- **The overlap merge refuses two kinds**, and the question at drawing is asked only about the same kind. *Confirm
+- **The overlap merge refuses two kinds, and one person's two**, which used to fold when they covered most of each
+  other; folded, neither could be taken back. The question at drawing is asked only about the same kind. *Confirm
   that one* would have said "still there" about open water for someone looking at thin ice.
 - **A group reads as healing only when all of it does.**
-- **Marks within 15 m stand side by side**, so each can be pressed. Shapes stay where they were drawn.
+- **Marks within 15 m that would cover each other stand side by side**, so each can be pressed. Zoomed in far enough,
+  each is where it was drawn, as the shapes always are.
 
 What forms at one spot every winter (D78) is still matched by family: that is a list for a person to read, not a
 mark.

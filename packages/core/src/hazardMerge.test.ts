@@ -136,6 +136,12 @@ describe('shouldAutoMerge', () => {
     expect(verdict(mine, pin('later', { metersEast: 5, createdAt: 101 }))).toBe('merged');
   });
 
+  it('never folds one person’s two together: they drew the second with the first in front of them', () => {
+    const mine = pin('a', { createdByUserId: 'u1' });
+    expect(verdict(mine, pin('b', { createdByUserId: 'u1', metersEast: 5 }))).toBe('same_author');
+    expect(verdict(mine, pin('b', { createdByUserId: 'u2', metersEast: 5 }))).toBe('merged');
+  });
+
   it('never folds one kind into another, which would take a name off the map', () => {
     expect(verdict(pin('a'), pin('b', { type: 'open_water', metersEast: 5 }))).toBe(
       'different_type',

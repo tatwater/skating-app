@@ -5,8 +5,8 @@
  * only the bays the sightings name, so the read is bounded by the Report — and writes through
  * `insertHazard` + `tryAutoMerge`, the path every in-report hazard takes, with the Report as
  * provenance. A derived pin the author already drew (same type, under the tap or covering the rest —
- * `drawnCoversDerived`) is skipped; one they drew only part of is written, and auto-merge unions the
- * two if they touch. Create derives from every sighting; an edit only from the sightings it adds,
+ * `drawnCoversDerived`) is skipped; one they drew only part of is written, beside what they drew, and
+ * folds only into somebody else's (`shouldAutoMerge`). Create derives from every sighting; an edit only from the sightings it adds,
  * since a pin already filed has its own lifecycle (confirmations, decay) that an edit must not
  * restart, and takes back the pins of the ones it takes off.
  */

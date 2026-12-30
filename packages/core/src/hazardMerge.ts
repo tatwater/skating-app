@@ -68,6 +68,7 @@ export type MergeRefusal =
   | 'no_overlap'
   | 'insufficient_overlap'
   | 'skater_said_different'
+  | 'same_author'
   | 'previously_unmerged'
   | 'unusable_geometry';
 
@@ -122,6 +123,12 @@ export function shouldAutoMerge(a: MergeCandidate, b: MergeCandidate): MergeVerd
     // theirs went up (`saidToDiffer`), so neither the one that has since taken in the pin they were
     // shown nor its neighbor of the same kind can take theirs in by another door.
     return { merge: false, reason: 'skater_said_different' };
+  }
+
+  if (a.createdByUserId !== undefined && a.createdByUserId === b.createdByUserId) {
+    // One person's two are two (`areToldApart`): they had the first in front of them when they drew the
+    // second. Folded, neither could be told from the other, or taken back.
+    return { merge: false, reason: 'same_author' };
   }
 
   const footA = hazardFootprintOf(a);

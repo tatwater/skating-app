@@ -81,6 +81,7 @@ function toCandidate(hazard: Doc<'hazards'>): MergeCandidate {
     bbox: hazard.bbox,
     firstReportedAt: hazard.firstReportedAt,
     createdAt: hazard.createdAt,
+    createdByUserId: hazard.createdByUserId,
     season: seasonOf(hazard.firstReportedAt),
     moderationStatus: hazard.moderationStatus,
     ...(hazard.mergedIntoHazardId !== undefined

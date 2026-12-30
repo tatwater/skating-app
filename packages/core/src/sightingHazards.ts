@@ -341,8 +341,8 @@ function tappedAt(derived: HazardShape, drawn: HazardShape): boolean {
  * Did the author already draw this — a pin of the same type that a tapped point lands on
  * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching
  * (Greptile P1 on #82): a small pin inside a reported wedge is a finer claim about *part* of it, and
- * skipping the wedge for it would leave the rest of what they reported unwarned. Both are written then, and auto-merge folds touching pins into one whose
- * footprint is the union, so two pins for one lead still ends as one without losing warned area.
+ * skipping the wedge for it would leave the rest of what they reported unwarned. Both are written then,
+ * and both stay up: one person's two pins are never folded together (`shouldAutoMerge`).
  * Fails open: a footprint or clipper failure reads as "not covered", and the derived pin is written.
  */
 export function drawnCoversDerived(
