@@ -326,6 +326,12 @@ describe('a lake typed with where it is', () => {
     // The name alone is as it was: the larger first.
     expect((await ids(t, 'Pleasant Lake')).slice(0, 1)).toEqual([maine]);
     expect(await ids(t, 'Pleasant Lake')).toHaveLength(4);
+    // Anyone can send a search: one far past any name is read as far as a name could go, and no more.
+    const started = performance.now();
+    const pages = `Pleasant Lake NH${' '.repeat(120)}${'la '.repeat(50_000)}`;
+    expect((await ids(t, pages)).sort()).toEqual([newLondon, deerfield].sort());
+    await ids(t, 'la '.repeat(50_000));
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   test('a town alone finds its lakes, after any lake named for it; a state alone finds none', async () => {

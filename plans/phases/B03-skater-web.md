@@ -1497,6 +1497,10 @@ Nothing has to run after it ships.
   have lost what still stood. The index skips them now.
 - A report corrected to a day after someone confirmed what it found ran on their older word, and could have come down
   weeks early. The clock runs from whichever is later.
+- The lookup of which lake a point is on wrote that point in the server's log whenever its read stopped early, for a
+  person's position as for anything else. The line no longer says where.
+- The search is public and ranks by every split of what's typed, so a pasted page could have held the server. It reads
+  the first 120 characters.
 - What was found at a launch the author keeps off the report is still public under the lake's *Getting there*, with no
   name on it, as it was before.
 

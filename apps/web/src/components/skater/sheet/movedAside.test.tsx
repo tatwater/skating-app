@@ -27,9 +27,12 @@ vi.mock('@/lib/bodyOutlines', () => ({ useBodyOutlines: () => ({}), bodyOutlines
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** Saturday, January 16, 2027, early afternoon in New England. */
-const NOW = Date.UTC(2027, 0, 16, 18);
-const ZONE = 'America/New_York';
+/**
+ * Saturday, January 16, 2027, early afternoon where these tests run: the zone the photos are sorted
+ * by, so an hour earlier is still that day.
+ */
+const NOW = new Date(2027, 0, 16, 13).getTime();
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const mascoma = { waterBodyId: 'mascoma', name: 'Mascoma Lake' };
 const crystal = { waterBodyId: 'crystal', name: 'Crystal Lake' };
 /** The day an instant is on where these tests run, which is whose day the photos are said to be from. */

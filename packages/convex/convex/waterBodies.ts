@@ -8546,8 +8546,9 @@ export async function listedBodiesNearCoord(
     ...opts,
   });
   if (near.truncated) {
+    // Never where: the point may be where somebody is standing (D535).
     console.warn(
-      `listedBodiesNearCoord stopped early near ${coord.lat},${coord.lng} with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
+      `listedBodiesNearCoord stopped early with ${near.byId.size} candidates (${near.bound}${near.pointComplete ? ', the bodies under it whole' : ''}); a nearer body may have been missed (A01, Ma214).`,
     );
   }
   const reachMeters =
@@ -8609,6 +8610,11 @@ export const searchByName = query({
   handler: (ctx, args) => searchByNameImpl(ctx, args),
 });
 
+/**
+ * As much of what's typed as a search reads: longer than any lake with its town and state. The query
+ * is public, and ranking tries every split of the words, so a pasted page would hold the server.
+ */
+const MAX_SEARCH_CHARS = 120;
 /** Merged-away hits one search resolves to their survivors at most — a read of the survivor each. */
 const SURVIVOR_READS = 8;
 /**
@@ -8655,7 +8661,7 @@ export async function searchByNameImpl(
   }: { query: string; limit?: number; bodiesOnly?: boolean; towns?: boolean },
 ): Promise<SearchHit[]> {
   {
-    const term = query.trim();
+    const term = query.trim().slice(0, MAX_SEARCH_CHARS).trim();
     if (term.length < 2) return [];
     const max = Math.min(Math.max(limit ?? 8, 1), 20);
     const raw = await ctx.db
