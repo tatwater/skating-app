@@ -20,6 +20,7 @@ import {
 } from '@skating/core';
 import {
   type ComponentProps,
+  type MouseEvent,
   type ReactNode,
   type Ref,
   useEffect,
@@ -55,8 +56,8 @@ import {
 } from './hazardFlowModel';
 
 /**
- * How long Post ignores a press once it takes Done's place on a phone: past the second half of a
- * double tap, short of a person reading it and pressing on purpose.
+ * How long after Post takes Done's place on a phone a finger has to land to press it: past the second
+ * half of a double tap, short of a person reading it and pressing on purpose.
  */
 export const POST_SETTLE_MS = 600;
 
@@ -148,14 +149,40 @@ export function HazardFlowView(props: HazardFlowViewProps) {
     phone && placing && (draft.drawKind === 'line' || draft.drawKind === 'area') && nudge === null;
   // Post comes up right where Done was, already lit: the second half of a double tap on Done is no
   // answer to it. The press is ignored rather than the button disabled, so it can still be reached.
+  // What counts is when the finger landed, not when a busy page got around to the press, and when Post
+  // could be seen, not when it was asked for: until it's drawn, no finger was meant for it.
   const postShownAt = useRef(Number.NEGATIVE_INFINITY);
+  const landedAt = useRef<number | null>(null);
   const wasDrawing = useRef(drawing);
   useLayoutEffect(() => {
-    if (wasDrawing.current && !drawing) postShownAt.current = performance.now();
+    const swapped = wasDrawing.current && !drawing;
     wasDrawing.current = drawing;
+    if (!swapped) return;
+    postShownAt.current = Number.POSITIVE_INFINITY;
+    requestAnimationFrame(() => {
+      postShownAt.current = performance.now();
+    });
   }, [drawing]);
-  const post = () => {
-    if (performance.now() - postShownAt.current >= POST_SETTLE_MS) props.onPost();
+  useEffect(() => {
+    // Anywhere on the page: the finger may have come down on Done, before Post was there.
+    const land = (event: PointerEvent) => {
+      landedAt.current = event.timeStamp;
+    };
+    // Each press answers for itself: after its click, the next with no finger seen goes by its own time.
+    const lift = () => {
+      landedAt.current = null;
+    };
+    window.addEventListener('pointerdown', land, true);
+    window.addEventListener('click', lift);
+    return () => {
+      window.removeEventListener('pointerdown', land, true);
+      window.removeEventListener('click', lift);
+    };
+  }, []);
+  const post = (event: MouseEvent) => {
+    // A key or a screen reader's press has no finger behind it, and is always meant.
+    const pressed = event.detail === 0 ? null : (landedAt.current ?? event.timeStamp);
+    if (pressed === null || pressed >= postShownAt.current + POST_SETTLE_MS) props.onPost();
   };
   const where = useRef<HTMLElement>(null);
   useEffect(() => {
