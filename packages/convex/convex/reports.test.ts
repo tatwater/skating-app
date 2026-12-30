@@ -1695,6 +1695,19 @@ describe('reports.update (author-only LWW, D25)', () => {
       expect(await read()).toEqual(mine);
     });
 
+    test('an edit with no weather of theirs never takes off what was looked up for that hour', async () => {
+      const t = convexTestWithGeo();
+      const { asAuthor, reportId, read, lookups } = await posted(t, LOOKED_UP);
+      // They began to correct it and went back, or opened the sheet before the lookup landed.
+      await asAuthor.mutation(api.reports.update, { reportId, skateEndTime: SKATE_TIME });
+      expect(await read()).toEqual(LOOKED_UP);
+      expect(await lookups()).toEqual([]);
+      // To another day, that is the wrong day's.
+      await asAuthor.mutation(api.reports.update, { reportId, skateEndTime: SKATE_TIME - DAY });
+      expect(await read()).toBeUndefined();
+      expect(await lookups()).toHaveLength(1);
+    });
+
     test('taking your own back asks for the looked-up weather again', async () => {
       const t = convexTestWithGeo();
       const { asAuthor, reportId, read } = await posted(t, { airTempC: -3, source: 'user' });

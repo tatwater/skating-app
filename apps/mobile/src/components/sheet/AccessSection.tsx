@@ -235,8 +235,8 @@ export function AccessSection({ report, body, dispatch, gaps, editing, timeZone 
           // as provenance); an edit has no such step, so offering them here would take a plank the
           // author tapped and quietly file nothing. The alerts already filed stand on their own.
           <SheetHint>
-            Conditions at the launch are filed when a report posts; this edit leaves what was filed
-            as it is.
+            Conditions at the launch are filed when a report posts. They move with the report’s day,
+            and the rest stays as it is.
           </SheetHint>
         ) : target ? (
           <>

@@ -375,6 +375,20 @@ describe('a lake typed with where it is', () => {
     expect(await ids(t, 'Spec Pond NH')).toEqual([id]);
     expect(await ids(t, 'Goshen')).toEqual([]);
   });
+
+  test('until a row has its towns, a town typed for another lake of the name doesn’t hide it', async () => {
+    const t = harness();
+    const nh = await lake(t, '1', 'Long Pond', ['NH'], ['Plymouth']);
+    const vt = await lake(t, '2', 'Long Pond', ['VT'], ['Plymouth']);
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('bodyLibraryRows').collect())
+        if (row.waterBodyId === vt)
+          await ctx.db.patch(row._id, { towns: undefined, placeText: undefined });
+    });
+    expect(await ids(t, 'Long Pond Plymouth')).toEqual([nh, vt]);
+    // Its state it does have.
+    expect(await ids(t, 'Long Pond NH')).toEqual([nh]);
+  });
 });
 
 describe('the repair pass (backfillSearchText)', () => {

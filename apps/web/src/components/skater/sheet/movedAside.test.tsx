@@ -42,6 +42,13 @@ const ended = (ms: number): SheetAction => ({
   key: 'chosen',
   value: { ms, precision: 'minute' },
 });
+/** What others said of the lake, offered as soon as a report there is looked at. */
+const others: SheetAction = {
+  type: 'suggest',
+  field: 'iceTypes',
+  source: 'peer',
+  values: [{ key: 'black_ice', value: { value: 'black_ice' } }],
+};
 const north: SheetAction = {
   type: 'select',
   field: 'thickness',
@@ -169,6 +176,20 @@ describe('photos from another day', () => {
     press('Put it on report 2');
     expect(photosOn(home)).toEqual(['a']);
     expect(photosOn(started)).toEqual([]);
+  });
+
+  it('take the report opened for them along, though it has been looked at', () => {
+    const home = open(ended(NOW - HOUR));
+    render(<Notes activeId={home} />);
+    add(photo('a', NOW - DAY));
+    const started = sheet().reports.find((r) => r.id !== home)?.id as string;
+    act(() =>
+      updateSheet((p) =>
+        updateReport(p, started, (r) => ({ ...r, sheet: sheetReducer(r.sheet, others) })),
+      ),
+    );
+    press('Put it on report 2');
+    expect(sheet().reports.map((r) => r.id)).toEqual([home]);
   });
 
   it('put back from a report that was there already leave it as it was', () => {
@@ -303,6 +324,22 @@ describe('a track that has its own report', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Put it on report/ }));
     expect(report(home)).toMatchObject({ activityId: 'act', bodyName: 'Mascoma Lake' });
     expect(authoredEndMs(report(home) as never)).toBe(NOW - HOUR);
+  });
+
+  it('can still be put back once its report has been looked at, and not once it has an answer', () => {
+    const home = open(ended(NOW - HOUR));
+    render(<Notes activeId={home} />);
+    const { on } = give(home, track(mascoma, NOW - DAY));
+    const say = (action: SheetAction) =>
+      act(() =>
+        updateSheet((p) =>
+          updateReport(p, on, (r) => ({ ...r, sheet: sheetReducer(r.sheet, action) })),
+        ),
+      );
+    say(others);
+    expect(screen.getByRole('button', { name: 'Put it on report 2' })).toBeInTheDocument();
+    say(good);
+    expect(screen.queryByRole('button', { name: /^Put it/ })).toBeNull();
   });
 
   it('brings the photos its times had brought', () => {

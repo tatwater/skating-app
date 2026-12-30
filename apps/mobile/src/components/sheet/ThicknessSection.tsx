@@ -396,7 +396,7 @@ function ReadingEditor({
         held={draft.held}
         onChange={(held) => edit({ held })}
         required={mode === 'spot'}
-        theirs={draft.method === 'told'}
+        theirs={mode !== 'poke' && draft.method === 'told'}
       />
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>

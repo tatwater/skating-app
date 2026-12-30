@@ -112,6 +112,7 @@ import type * as lib_accidentAlerts from "../lib/accidentAlerts.js";
 import type * as lib_accidentNotices from "../lib/accidentNotices.js";
 import type * as lib_accidentPins from "../lib/accidentPins.js";
 import type * as lib_activityConnections from "../lib/activityConnections.js";
+import type * as lib_alertRetraction from "../lib/alertRetraction.js";
 import type * as lib_apiMeter from "../lib/apiMeter.js";
 import type * as lib_attempts from "../lib/attempts.js";
 import type * as lib_audit from "../lib/audit.js";
@@ -525,6 +526,7 @@ declare const fullApi: ApiFromModules<{
   "lib/accidentNotices": typeof lib_accidentNotices;
   "lib/accidentPins": typeof lib_accidentPins;
   "lib/activityConnections": typeof lib_activityConnections;
+  "lib/alertRetraction": typeof lib_alertRetraction;
   "lib/apiMeter": typeof lib_apiMeter;
   "lib/attempts": typeof lib_attempts;
   "lib/audit": typeof lib_audit;

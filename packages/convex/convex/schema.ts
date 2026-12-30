@@ -6502,8 +6502,9 @@ export default defineSchema({
     .index('by_erase_at', ['eraseAt'])
     // Parked erasures (D248), read with a lower bound: the field is optional.
     .index('by_erase_parked', ['eraseParkedAt'])
-    // The alerts a Report filed, so erasing the Report clears their link (D248). `eq()` only.
-    .index('by_report', ['reportId'])
+    // The alerts a Report filed: those still standing for its page and its edit, by status (D538), and
+    // all of them for its erasure, which clears their link (D248). Always an `eq()` on the report.
+    .index('by_report', ['reportId', 'status'])
     // ── B01 server reads: what a contribution is (D253) ──
     // An alert is a contribution (unless retracted): the day and season reads range it by time.
     .index('by_created_at', ['createdAt'])

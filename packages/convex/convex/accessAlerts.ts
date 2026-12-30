@@ -66,6 +66,7 @@ import {
   query,
 } from './_generated/server';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_LOT_LINKS_SCANNED } from './lib/accessLimits';
+import { applyRetraction } from './lib/alertRetraction';
 import { writeAudit } from './lib/audit';
 import {
   getCurrentProfile,
@@ -511,30 +512,6 @@ export const retract = mutation({
     await applyRetraction(ctx, alert, profile._id, Date.now());
   },
 });
-
-/**
- * The retraction itself, the author's or a moderator's: the row moved to `retracted` by whom and when,
- * its erasure clock and its place on the author's Deleted list re-derived from the row as written.
- */
-export async function applyRetraction(
-  ctx: MutationCtx,
-  alert: Doc<'accessAlerts'>,
-  byUserId: Id<'profiles'>,
-  now: number,
-): Promise<void> {
-  const retracted = {
-    status: 'retracted' as const,
-    retractedByUserId: byUserId,
-    retractedAt: now,
-    expiresAt: undefined,
-  };
-  await ctx.db.patch(alert._id, retracted);
-  // Only an author's own retraction is a withdrawal with a clock (`lib/eraseClock`) — read off the
-  // row as just written, without reading it again.
-  await refreshClockOf(ctx, new ReadBudget(), 'accessAlert', { ...alert, ...retracted }, now);
-  // The author's own retraction is on their record's Deleted list; a moderator's never is.
-  await syncWithdrawal(ctx, 'accessAlert', alert._id, { ...alert, ...retracted });
-}
 
 /** What a moderator's retraction replaced, so its undo puts the alert back exactly (B01-5). */
 export interface AlertRetractionPrev {
@@ -1081,6 +1058,7 @@ export const forReportEdit = query({
     ctx,
     { reportId },
   ): Promise<{ conditions: AccessConditionReason[]; note?: string } | null> => {
+    if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     const viewer = await getCurrentProfile(ctx);
     if (report === null || viewer?._id !== report.authorId) return null;

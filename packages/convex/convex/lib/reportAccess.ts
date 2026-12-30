@@ -21,7 +21,7 @@ import {
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { applyRetraction } from '../accessAlerts';
+import { applyRetraction } from './alertRetraction';
 import { ACCESS_CONDITION_REASONS } from './enums';
 import { hasOpenFlag } from './openFlags';
 import { literals } from './validators';
@@ -35,16 +35,21 @@ export const reportAccessArgs = v.object({
   note: v.optional(v.string()),
 });
 
-/** A report's own alerts still standing for something: everything but what was taken back. */
+/**
+ * A report's own alerts still standing for something: everything but what was taken back. The index skips
+ * those, and doesn't count them: a report edited often leaves many, and they mustn't push out what stands.
+ * Every other status sorts before `retracted` (`accessAlerts.test.ts` holds it to that).
+ */
 export async function alertsOfReport(
   ctx: QueryCtx,
   reportId: Id<'reports'>,
 ): Promise<Doc<'accessAlerts'>[]> {
-  const rows = await ctx.db
+  const standing = await ctx.db
     .query('accessAlerts')
-    .withIndex('by_report', (q) => q.eq('reportId', reportId))
+    .withIndex('by_report', (q) => q.eq('reportId', reportId).lt('status', 'retracted'))
     .take(MAX_ALERTS_PER_REPORT);
-  return rows.filter((alert) => alert.status !== 'retracted');
+  // In the order they were filed, whatever has become of each.
+  return standing.sort((a, b) => a._creationTime - b._creationTime);
 }
 
 const seenOn = (report: Pick<Doc<'reports'>, 'skateEndTime'>, now: number) =>
@@ -80,12 +85,10 @@ async function followDay(
     ),
     seasonEndMs(season),
   );
-  const over = next.expiresAt !== undefined && next.expiresAt <= now;
-  await ctx.db.patch(alert._id, {
-    ...moved,
-    status: over && next.status === 'active' ? 'expired' : next.status,
-    expiresAt: next.expiresAt,
-  });
+  const { status, expiresAt } = next;
+  if (status === 'active' && expiresAt !== undefined && expiresAt <= now)
+    await ctx.db.patch(alert._id, { ...moved, status: 'expired', expiresAt });
+  else await ctx.db.patch(alert._id, { ...moved, status, expiresAt });
 }
 
 /** How far back an alert's history is read for a pin, before it is treated as having one. */

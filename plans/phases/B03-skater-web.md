@@ -1421,7 +1421,8 @@ look at two marks a few meters apart, zoomed out and in.
 The usability sessions' findings about what goes into a report and what it says once it's posted, built overnight on
 2026-12-30 for the web and the server. D538 to D542 are the builder's calls, for the founder to look over.
 `bodyLibraryRows` has two new optional fields, `towns` and `placeText`, and a second search index, `search_place`;
-a thickness has one more method, `told`. Nothing has to run after it ships.
+a thickness has one more method, `told`; and the access alerts' `by_report` index now carries their status.
+Nothing has to run after it ships.
 
 **The report.**
 - Looked-up weather follows the day and hour; weather the skater gave stays, and is said to be theirs (D538).
@@ -1449,7 +1450,9 @@ a thickness has one more method, `told`. Nothing has to run after it ships.
 - "Pleasant Lake NH" searched every word against the name, so it found nothing. A town can't be matched after the
   search, since the search reads a fixed number of rows. It has to be in the index.
 - A row has its towns from its next refresh, which reaches every lake within about a week. Until then it is found by
-  name and state.
+  name and state, and a town typed for another lake of the same name doesn't hide it.
+- The report's own reads took its first 32 alerts and then dropped those taken back, so a report edited often would
+  have lost what still stood. The index skips them now.
 - What was found at a launch the author keeps off the report is still public under the lake's *Getting there*, with no
   name on it, as it was before.
 

@@ -8762,7 +8762,7 @@ async function activeBodiesNamed(
   held: readonly Doc<'waterBodies'>[],
 ): Promise<{
   bodies: Doc<'waterBodies'>[];
-  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[]>;
+  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[] | undefined>;
 }> {
   const [named, placed] = await Promise.all([
     ctx.db
@@ -8794,7 +8794,7 @@ async function activeBodiesNamed(
   }
   return {
     bodies: out,
-    townsOf: new Map(rows.flatMap((r) => (r.towns ? [[r.waterBodyId, r.towns] as const] : []))),
+    townsOf: new Map(rows.map((r) => [r.waterBodyId, r.towns] as const)),
   };
 }
 
@@ -8817,15 +8817,16 @@ function largerFirst(tier: number, a: number | undefined, b: number | undefined)
  *   exactly what was typed keep up to half of what the exact active lakes leave, because typing more
  *   can't narrow to them; every other dormant match waits for the active ones.
  * - What matches only by the index's guess takes what is left, bays up to half of it. A lake typed
- *   with where it is, and found there, leaves no room for guesses about lakes somewhere else; a
- *   dormant one stays, since its towns aren't looked up here.
+ *   with where it is, and found there, leaves no room for guesses about lakes somewhere else. One whose
+ *   towns we can't say stays when it's a town that was typed: it may be the one meant. That is a dormant
+ *   one, since its towns aren't looked up here, or an active one whose row hasn't been given them yet.
  */
 function rankSearchHits(
   lakes: readonly SearchHit[],
   bays: readonly SearchHit[],
   term: string,
   max: number,
-  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[]>,
+  townsOf: ReadonlyMap<Id<'waterBodies'>, readonly string[] | undefined>,
 ): SearchHit[] {
   const found = [...lakes, ...bays]
     .map((hit) => {
@@ -8843,7 +8844,12 @@ function rankSearchHits(
   const named = found.filter((f) => f.tier !== FUZZY);
   const byNameAlone = named.some((f) => f.tier <= NAMED);
   const narrowed = !byNameAlone && named.some((f) => f.tier <= PLACED);
-  const guessed = found.filter((f) => f.tier === FUZZY && (!narrowed || f.hit.inactive === true));
+  // Found with no town to go by, the place typed was a state, which every row knows.
+  const byTown = !named.some((f) => f.tier <= PLACED && matchTier(f.hit, term) === f.tier);
+  const townsUnknown = ({ hit }: (typeof found)[number]) =>
+    hit.inactive === true ||
+    (byTown && townsOf.has(hit.waterBodyId) && townsOf.get(hit.waterBodyId) === undefined);
+  const guessed = found.filter((f) => f.tier === FUZZY && (!narrowed || townsUnknown(f)));
 
   const kept = new Set<(typeof found)[number]>();
   const keep = (from: typeof found, room: number) => {

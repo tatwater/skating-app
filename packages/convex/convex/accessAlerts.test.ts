@@ -6,12 +6,12 @@
  * sweep that structurally cannot see it.
  */
 
-import { ACCESS_ALERT_TTL_MS, seasonEndMs, seasonOf } from '@skating/core';
+import { ACCESS_ALERT_STATUSES, ACCESS_ALERT_TTL_MS, seasonEndMs, seasonOf } from '@skating/core';
 import type { FunctionArgs } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { ALERT_ALREADY_PINNED, ALERT_NOT_PINNED } from './accessAlerts';
 import { OWN_CONTENT_REFUSAL } from './lib/ownContent';
 import schema from './schema';
@@ -1625,6 +1625,24 @@ describe('what a report found at its lot (D197)', () => {
       expect(
         await reader.as.query(api.accessAlerts.forReportEdit, { reportId: mud?.reportId as never }),
       ).toBeNull();
+    });
+
+    test('what was taken back, however often, never pushes out what stands', async () => {
+      const { t, putInId, file, edit, rows, seeded } = await editable();
+      const gone = await file('plank_needed', putInId);
+      await t.run(async (ctx) => {
+        const { _id, _creationTime, ...row } = (await ctx.db.get(gone)) as Doc<'accessAlerts'>;
+        await ctx.db.patch(_id, { status: 'retracted' });
+        for (let i = 0; i < 40; i++)
+          await ctx.db.insert('accessAlerts', { ...row, status: 'retracted' });
+      });
+      const access = { conditions: ['mud_at_launch' as const] };
+      await edit({ access });
+      expect(await seeded()).toEqual(access);
+      await edit({ access });
+      expect((await rows()).filter((r) => r.status !== 'retracted')).toHaveLength(1);
+      // The index skips them by order, so every other status has to sort before theirs.
+      expect(ACCESS_ALERT_STATUSES.filter((s) => s >= 'retracted')).toEqual(['retracted']);
     });
 
     test('a different launch takes what was found to it', async () => {

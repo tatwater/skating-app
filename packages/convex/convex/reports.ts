@@ -983,6 +983,9 @@ function keptAccident(stored: Accident, skateEndTime: number): AccidentInput {
  * to another one loses it at once and is given the new hour's (`conditions.autofillConditions`): in
  * between, and when nothing can be looked up, it says nothing rather than the wrong day's. What the author
  * gave is theirs, and stays wherever the report goes. Taking theirs back asks for the looked-up one again.
+ *
+ * An edit that sends none has none of its author's: the sheet opened before the lookup landed, or they
+ * went back to the looked-up weather. That never takes off what was looked up for this very hour.
  */
 function editedWeather(
   existing: Pick<Doc<'reports'>, 'conditions' | 'skateEndTime'>,
@@ -990,8 +993,11 @@ function editedWeather(
 ): { conditions: Doc<'reports'>['conditions']; lookUp: boolean } {
   const conditions = mergeEditedConditions(existing.conditions, next.conditions);
   const moved = weatherHourOf(next.skateEndTime) !== weatherHourOf(existing.skateEndTime);
-  if (conditions === undefined)
-    return { conditions, lookUp: moved || existing.conditions?.source === 'user' };
+  if (conditions === undefined) {
+    const lookedUp = existing.conditions?.source === 'openmeteo';
+    if (lookedUp && !moved) return { conditions: existing.conditions, lookUp: false };
+    return { conditions, lookUp: moved || existing.conditions !== undefined };
+  }
   if (moved && conditions.source === 'openmeteo') return { conditions: undefined, lookUp: true };
   return { conditions, lookUp: false };
 }

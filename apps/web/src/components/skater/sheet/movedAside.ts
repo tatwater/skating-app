@@ -1,5 +1,6 @@
 import {
   type AssignCandidate,
+  type ChipTier,
   findPhoto,
   type Mint,
   movePhotoToReport,
@@ -108,10 +109,17 @@ export function useMoved(): readonly MovedAside[] {
   );
 }
 
-/** What the author has said on a Report: not its folds, nor an end time the sheet only guessed. */
+/**
+ * What the author has said on a Report: not its folds, nor an end time the sheet only guessed, nor what
+ * it offers them, such as others' answers, which come in as soon as it's looked at.
+ */
 function said(report: SheetReport): string {
-  const { collapsed: _folds, ...sheet } = withoutGuess(report).sheet;
-  return JSON.stringify([sheet, spotOf(report) ?? null, report.activityId ?? null]);
+  const { collapsed: _folds, fields, ...sheet } = withoutGuess(report).sheet;
+  const answers = Object.entries(fields).map(([key, field]) => [
+    key,
+    { ...field, chips: (field.chips as { tier: ChipTier }[]).filter((c) => c.tier !== 'ghost') },
+  ]);
+  return JSON.stringify([sheet, answers, spotOf(report) ?? null, report.activityId ?? null]);
 }
 
 const at = (post: PostSheet, id: string) => post.reports.find((r) => r.id === id);
