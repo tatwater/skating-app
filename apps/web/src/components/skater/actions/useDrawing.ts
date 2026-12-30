@@ -20,10 +20,24 @@ import {
   resizeSpot,
   undo,
 } from './drawingEdit';
-import { applyMapClick, type BodyPolygon, FULL_WORDS, isFull, resize } from './hazardFlowModel';
+import {
+  applyMapClick,
+  type BodyPolygon,
+  FULL_WORDS,
+  isFull,
+  resize,
+  settle,
+} from './hazardFlowModel';
 
 /** What a person is told of an end of a stretch of shore dropped out on the lake. */
 export const SHORE_TOO_FAR_WORDS = 'That’s too far from the shore. Drop it closer in.';
+
+/**
+ * "Is it the same one?" was asked of the drawing as it was. Drawn differently it's a question for the
+ * next Post, or this one would send the new drawing as the answer about the old.
+ */
+const askAgain = (draft: HazardDraft): HazardDraft =>
+  draft.nearbyHazardId === null ? draft : settle({ ...draft, nearbyHazardId: null });
 
 /**
  * A hazard's drawing, as it's being changed: each change one step to take back, what a handle still
@@ -34,11 +48,14 @@ export function useDrawing({
   draft,
   apply,
   polygon,
+  locked = false,
 }: {
   draft: HazardDraft | null;
   /** Changes the draft there is now, whatever this render's was. */
   apply: (change: (current: HazardDraft) => HazardDraft) => void;
   polygon: BodyPolygon | null;
+  /** It's on its way to the server as it stands: nothing changes it until there's an answer. */
+  locked?: boolean;
 }) {
   const [history, setHistory] = useState(NO_HISTORY);
   // The drawing with a handle still held: shown, and nobody's draft until it's let go.
@@ -48,15 +65,18 @@ export function useDrawing({
   const draw = (change: (current: HazardDraft) => HazardDraft, how: { more?: boolean } = {}) =>
     apply((current) => {
       const next = change(current);
+      if (!drewSomething(current, next)) return next;
+      // Done still puts it down.
+      if (locked) return { ...current, placing: current.placing && next.placing };
       // A held arrow key is one step, however many times it repeats.
-      if (!how.more && drewSomething(current, next)) setHistory((h) => remember(h, current));
-      return next;
+      if (!how.more) setHistory((h) => remember(h, current));
+      return askAgain(next);
     });
   const step = (way: typeof undo) =>
     apply((current) => {
       const stepped = way(history, current);
       setHistory(stepped.history);
-      return stepped.draft;
+      return askAgain(stepped.draft);
     });
 
   const place = (coord: LatLng) => {
@@ -74,7 +94,7 @@ export function useDrawing({
   const answers = useRef<DrawingEdits | null>(null);
   answers.current = {
     hold: (handle, to, from) => {
-      if (draft !== null) setHeld(preview(draft, handle, to, from));
+      if (draft !== null && !locked) setHeld(preview(draft, handle, to, from));
     },
     drop: () => setHeld(null),
     move: (handle, to, from, how) => {
@@ -92,7 +112,7 @@ export function useDrawing({
       if (refused === null) forgetRefusedSpot();
       else sayRefusedSpot(refused);
     },
-    resize: (direction) => draw((d) => resize(d, direction, polygon)),
+    resize: (direction, how) => draw((d) => resize(d, direction, polygon), how),
     remove: (index) => draw((d) => removePoint(d, index)),
     close: () => draw(closeArea),
     tap: place,
@@ -120,8 +140,8 @@ export function useDrawing({
     edits,
     draw,
     place,
-    undoable: typed && canUndo(history, draft),
-    redoable: typed && canRedo(history),
+    undoable: typed && !locked && canUndo(history, draft),
+    redoable: typed && !locked && canRedo(history),
     undo: () => step(undo),
     redo: () => step(redo),
     /** Nothing before now to step back to. */

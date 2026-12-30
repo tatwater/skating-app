@@ -19,7 +19,7 @@ import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
 import type { Geometry } from 'geojson';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useBackToClose } from '@/lib/useBackToClose';
@@ -28,6 +28,7 @@ import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
+import type { DrawingEdits } from './DrawingEditor';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
   type BodyPolygon,
@@ -252,14 +253,25 @@ export function HazardFlow({
       useHazardDraftStore.getState().setDraft(change(current));
   };
 
-  const drawing = useDrawing({ draft, apply, polygon });
+  const drawing = useDrawing({ draft, apply, polygon, locked: submitting });
   const { draw } = drawing;
+  // Neither is worked out again for every step of a drag: a big lake's outline is thousands of points.
+  const offLake = useMemo(() => draft !== null && isOffLake(draft, polygon), [draft, polygon]);
+  const named = useMemo(() => namedBays(subAreas), [subAreas]);
+  const bay = useMemo(() => (draft === null ? null : bayOf(draft, named)), [draft, named]);
   // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
   const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
   const crossedAt = (at: LatLng, reachMeters: number) =>
     crossing ? onCrossable(at, crossables(liveHazards), reachMeters) : null;
   const place = (coord: LatLng, reachMeters = 0) =>
     drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
+  // A tap on a handle is a tap on the map under it, and goes on the ridge as one does.
+  const latestPlace = useRef(place);
+  latestPlace.current = place;
+  const edits = useMemo<DrawingEdits>(
+    () => ({ ...drawing.edits, tap: (...args) => latestPlace.current(...args) }),
+    [drawing.edits],
+  );
 
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
@@ -302,7 +314,7 @@ export function HazardFlow({
     // A handle still held is drawn untrimmed: cutting it to a large lake's shore takes longer than a
     // pointer takes to move again.
     outline: drawing.held ? null : polygon,
-    edits: drawing.edits,
+    edits,
     onCapture: place,
     onExit: () => draw(stopPlacing),
     onLeave: leave,
@@ -319,7 +331,7 @@ export function HazardFlow({
   usePutDownOnEscape(ready && draft.placing && !discarding && !drawing.held, () =>
     draw(stopPlacing),
   );
-  useUndoKeys(ready && !discarding && !submitting, {
+  useUndoKeys(ready && !discarding, {
     undo: () => drawing.undoable && drawing.undo(),
     redo: () => drawing.redoable && drawing.redo(),
   });
@@ -477,8 +489,8 @@ export function HazardFlow({
       {instrument === undefined && <RegionFlowSpec spec={map.spec} handlers={map.handlers} />}
       <HazardFlowView
         draft={draft}
-        offLake={isOffLake(draft, polygon)}
-        bay={bayOf(draft, namedBays(subAreas))}
+        offLake={offLake}
+        bay={bay}
         crossed={crossed}
         crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
         photos={photos}

@@ -98,7 +98,8 @@ export function HazardSheetFrame({
   const [mapState, setMapState] = useState<HazardFlowMapState | null>(null);
   const instrument = useMemo(() => ({ onMapState: setMapState }), []);
 
-  // Two quick taps while the map is listening are two points, however near: never one, and a zoom.
+  // A second tap right after the first isn't another point, and it isn't a zoom either: the map would
+  // jump from under the drawing.
   const capturing = mapState?.capturing === true;
   useEffect(() => {
     if (glMap === null || !capturing) return;

@@ -149,6 +149,9 @@ describe('dragging', () => {
       stop();
       expect(drawing.held).toBe(false);
       lift(150, 150);
+      // The click the lift ends in is the drag's, and chooses nothing.
+      fireEvent.click(handle('Point 1 of 2'), { clientX: 150, clientY: 150, detail: 1 });
+      expect(screen.queryByRole('button', { name: 'Remove point' })).toBeNull();
       expect(points()[0]).toEqual([100, 100]);
     }
     // The Esc was the drag's alone.
@@ -235,6 +238,18 @@ describe('a tap while the map is listening', () => {
     expect(points()).toHaveLength(5);
     act(() => drawing.undo());
     expect(draft).toMatchObject({ ringOpen: true, placing: true });
+  });
+
+  it('on any handle is the map’s, and says how near a press is meant', () => {
+    const tapped = vi.fn();
+    const spot = { ...through(chooseType(fresh, 'thin_ice'), [[300, 300]]), placing: true };
+    render(<DrawingEditor map={MAP} draft={spot} edits={{ ...drawing.edits, tap: tapped }} />);
+    tap(screen.getByRole('slider', { name: 'How big it is' }), 330, 300);
+    const [where, reach] = tapped.mock.lastCall as [LatLng, number];
+    expect([Math.round(xy(where).x), Math.round(xy(where).y)]).toEqual([330, 300]);
+    // Fourteen px of a map a meter or so to the px.
+    expect(reach).toBeGreaterThan(10);
+    expect(reach).toBeLessThan(18);
   });
 
   it('on the first corner closes it, though a corner beside it has the handle on top', () => {
@@ -328,6 +343,14 @@ describe('from the keyboard', () => {
     key(edge, 'ArrowLeft');
     key(edge, 'ArrowDown');
     expect(size()).toBeLessThan(before);
+    // Held down, it's one step to take back.
+    const smaller = size();
+    key(edge, 'ArrowUp');
+    key(edge, 'ArrowUp', { repeat: true });
+    key(edge, 'ArrowUp', { repeat: true });
+    expect(size()).toBeGreaterThan(before);
+    act(() => drawing.undo());
+    expect(size()).toBe(smaller);
     key(handle('The spot'), 'Delete');
     expect(points()).toHaveLength(1);
   });

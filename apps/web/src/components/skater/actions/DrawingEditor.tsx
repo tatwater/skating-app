@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import { type OverlayMap, useMapProjection } from '../sheet/InstrumentOverlay';
+import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from '../sheet/instrumentPick';
 import { canClose, type Handle, SPOT_RADIUS_RANGE_M, sidesOf } from './drawingEdit';
 import { drawnPoints, drawnSize, isClosedArea, sizeCopy } from './hazardFlowModel';
 
@@ -43,13 +44,13 @@ export interface DrawingEdits {
   drop: () => void;
   /** It was let go here. `more` when it's the same press going on: a held arrow key. */
   move: (handle: Handle, to: LatLng, from: LatLng, how?: { more?: boolean }) => void;
-  /** A spot, a size up or down. */
-  resize: (direction: 1 | -1) => void;
+  /** A spot, a size up or down. `more` as for a move. */
+  resize: (direction: 1 | -1, how?: { more?: boolean }) => void;
   remove: (index: number) => void;
   /** An area's last side. */
   close: () => void;
-  /** A tap that landed on a handle and was meant for the map under it. */
-  tap: (coord: LatLng) => void;
+  /** A tap that landed on a handle and was meant for the map under it, as sure as `reachMeters`. */
+  tap: (coord: LatLng, reachMeters: number) => void;
 }
 
 /** How far a press travels before it's a drag, px: a finger is never quite still. */
@@ -191,7 +192,11 @@ function Handles({
     letGo();
   };
   const onCancel = () => {
-    if (held.current?.dragging) edits.drop();
+    if (held.current?.dragging) {
+      // The button or the finger is still down: the click it ends in is this drag's too.
+      dragged.current = true;
+      edits.drop();
+    }
     letGo();
   };
 
@@ -291,8 +296,11 @@ function Handles({
           edits.close();
           return;
         }
-        if (byHand && draft.placing && handle.role === 'point') {
-          if (e.detail === 1) edits.tap(toCoord(e.clientX, e.clientY));
+        if (byHand && draft.placing) {
+          if (e.detail === 1) {
+            const reachPx = reach === 'coarse' ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX;
+            edits.tap(toCoord(e.clientX, e.clientY), reachPx / projection.pxPerMeter);
+          }
           return;
         }
         if (handle.role === 'between') {
@@ -306,7 +314,7 @@ function Handles({
         if (toward !== undefined && !e.altKey && !e.ctrlKey && !e.metaKey) {
           e.preventDefault();
           if (handle.role === 'size') {
-            edits.resize(toward[0] - toward[1] > 0 ? 1 : -1);
+            edits.resize(toward[0] - toward[1] > 0 ? 1 : -1, { more: e.repeat });
             return;
           }
           const by = e.shiftKey ? NUDGE_FAR_PX : NUDGE_PX;

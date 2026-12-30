@@ -201,6 +201,14 @@ describe('a crossing', () => {
     expect(screen.getByText('Placed in Shaker Bay.')).toBeInTheDocument();
   });
 
+  it('tapped on its own handle goes on the ridge as well', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    act(() => state()?.drawing?.edits.tap({ lat: 43.6302, lng: -72.15 }, 30));
+    expect(spot().coord).toEqual({ lat: expect.closeTo(43.63, 6), lng: expect.closeTo(-72.15, 6) });
+  });
+
   it('is the only thing a ridge draws to it', async () => {
     fakes.queries.set('hazards:listForBody', [RIDGE]);
     const { state } = mountFramed();
@@ -452,6 +460,24 @@ describe('the nearby nudge (3.8)', () => {
     });
   });
 
+  it('a change to the drawing asks again: the question was about the old one', async () => {
+    const create = vi.fn().mockResolvedValue('h_new');
+    fakes.mutations.set('hazards:create', create);
+    await raise();
+    fireEvent.click(screen.getByRole('button', { name: 'Bigger' }));
+    expect(screen.queryByText(/There is already/)).toBeNull();
+    expect(useHazardDraftStore.getState().draft).toMatchObject({
+      nearbyHazardId: null,
+      step: 'details',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    expect(await screen.findByText(/There is already/)).toBeInTheDocument();
+    // A step back is a change as much as a step on.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByText(/There is already/)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('a failed confirm takes the nudge down and says so', async () => {
     fakes.mutations.set('hazardConfirmations:confirm', vi.fn().mockRejectedValue(new Error('x')));
     await raise();
@@ -575,6 +601,35 @@ describe('the other ways to draw', () => {
     expect(useHazardDraftStore.getState().draft?.shape).toMatchObject({ coord: from });
   });
 
+  it('while it’s being sent, the drawing stays the one that was sent', async () => {
+    let fail: (e: Error) => void = () => {};
+    const create = vi.fn(() => new Promise((_, no) => (fail = no)));
+    fakes.mutations.set('hazards:create', create);
+    const { tap, state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    tap(43.63, -72.15);
+    fireEvent.click(screen.getByRole('button', { name: 'Bigger' }));
+    const shape = () => useHazardDraftStore.getState().draft?.shape;
+    const sent = shape();
+    fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
+    const [from, to] = [
+      { lat: 43.63, lng: -72.15 },
+      { lat: 43.631, lng: -72.149 },
+    ];
+    const edits = () => state()?.drawing?.edits;
+    act(() => edits()?.hold({ role: 'point', index: 0 }, to, from));
+    expect(state()?.drawing?.draft.shape).toEqual(sent);
+    act(() => edits()?.move({ role: 'point', index: 0 }, to, from));
+    act(() => edits()?.resize(1));
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    expect(shape()).toEqual(sent);
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    await act(async () => fail(new Error('offline')));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    act(() => edits()?.move({ role: 'point', index: 0 }, to, from));
+    expect(shape()).toMatchObject({ coord: to });
+  });
+
   it('a held arrow key is one step, and an end of shore dropped far out isn’t taken', async () => {
     const { tap, state } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
@@ -600,7 +655,7 @@ describe('the other ways to draw', () => {
     const { tap, state } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
     tap(43.63, -72.15);
-    act(() => state()?.drawing?.edits.tap({ lat: 43.631, lng: -72.15 }));
+    act(() => state()?.drawing?.edits.tap({ lat: 43.631, lng: -72.15 }, 0));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     act(() => state()?.drawing?.edits.remove(0));
     expect(state()?.capturing).toBe(true);
