@@ -50,7 +50,12 @@ export function useBodyHistoryControls(bodyId: string): HistoryControls<HistoryA
   });
   const who = r.who === undefined || r.who === null || isFailed(r.who) ? null : r.who;
   const people = useMemo(
-    () => (who?.people ?? []).map((p) => ({ id: p.userId as string, name: p.displayName })),
+    () =>
+      (who?.people ?? []).map((p) => ({
+        id: p.userId as string,
+        name: p.displayName,
+        src: p.profileImageUrl ?? null,
+      })),
     [who],
   );
   if (!audit) return null;

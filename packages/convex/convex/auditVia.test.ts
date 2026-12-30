@@ -54,6 +54,7 @@ describe('via — what a person made a write through (D256)', () => {
     const t = convexTest(schema, modules);
     const founder = await seedUser(t, 'founder', 'admin');
     const member = await seedUser(t, 'member', 'member');
+    await t.run((ctx) => ctx.db.patch(founder, { profileImageUrl: 'https://img/founder' }));
     const script = t.withIdentity({ subject: 'founder', via: 'seed-destinations' });
 
     await script.mutation(api.admin.grantRole, { userId: member, role: 'moderator', reason: 'x' });
@@ -65,6 +66,7 @@ describe('via — what a person made a write through (D256)', () => {
       .query(api.moderation.listActions, { targetType: 'user', targetId: member });
     expect(view?.via).toBe('seed-destinations');
     expect(view?.actor?.displayName).toBe('Teagan Atwater');
+    expect(view?.actor?.profileImageUrl).toBe('https://img/founder');
   });
 
   test('a write from a signed-in session records none', async () => {

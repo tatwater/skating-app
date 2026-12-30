@@ -76,19 +76,24 @@ export function staffOf(
   rows: readonly Pick<ActionRow, 'actor'>[],
   more = false,
 ): {
-  people: { id: string; name: string }[];
+  people: { id: string; name: string; src: string | null }[];
   machine: boolean;
   capped: boolean;
 } {
-  const people = new Map<string, string>();
+  const people = new Map<string, { name: string; src: string | null }>();
   let machine = false;
   for (const row of rows) {
     if (row.actor === null) machine = true;
-    else people.set(row.actor.userId, row.actor.displayName ?? row.actor.username ?? 'Someone');
+    else {
+      people.set(row.actor.userId, {
+        name: row.actor.displayName ?? row.actor.username ?? 'Someone',
+        src: row.actor.profileImageUrl,
+      });
+    }
   }
   return {
     people: [...people]
-      .map(([id, name]) => ({ id, name }))
+      .map(([id, who]) => ({ id, ...who }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     machine,
     capped: more,
