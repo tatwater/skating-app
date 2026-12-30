@@ -260,6 +260,47 @@ export function placeNameLayers(
 }
 
 /**
+ * **Hazard footprints**, as every map of a lake draws them: approximate by design, dashed while
+ * provisional (D54), fading with age but floored, since a stale hazard never reads as an all-clear (D3).
+ */
+export function hazardLayers(
+  palette: MapPalette,
+  source: string,
+  prefix = '',
+): LayerSpecification[] {
+  const hazardColor = hazardColorExpression(palette.hazard) as never;
+  return [
+    {
+      id: `${prefix}${HAZARD_FILL_LAYER}`,
+      type: 'fill',
+      source,
+      paint: {
+        'fill-color': hazardColor,
+        'fill-opacity': hazardFillOpacityExpression() as never,
+      },
+    },
+    {
+      id: `${prefix}hazard-outline-provisional`,
+      type: 'line',
+      source,
+      filter: PROVISIONAL_HAZARD_FILTER as never,
+      paint: {
+        'line-color': hazardColor,
+        'line-width': 1.4,
+        'line-dasharray': [...PROVISIONAL_DASH_ARRAY],
+      },
+    },
+    {
+      id: `${prefix}hazard-outline-confirmed`,
+      type: 'line',
+      source,
+      filter: CONFIRMED_HAZARD_FILTER as never,
+      paint: { 'line-color': hazardColor, 'line-width': 1.4 },
+    },
+  ];
+}
+
+/**
  * The layers, bottom to top. The order is the safety argument as much as the look: depth is
  * decoration under everything (D82) — the band fills on the water, the contour lines on the bands —
  * then the community tracks' marks, the lake's names, the walk, one report's own track, and the
@@ -423,35 +464,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
         'line-dasharray': [4, 2],
       },
     },
-    // Hazard footprints: approximate by design, dashed while provisional (D54), fading with age but
-    // floored — a stale hazard never reads as an all-clear (D3).
-    {
-      id: HAZARD_FILL_LAYER,
-      type: 'fill',
-      source: SOURCES.hazards,
-      paint: {
-        'fill-color': hazardColor,
-        'fill-opacity': hazardFillOpacityExpression() as never,
-      },
-    },
-    {
-      id: 'hazard-outline-provisional',
-      type: 'line',
-      source: SOURCES.hazards,
-      filter: PROVISIONAL_HAZARD_FILTER as never,
-      paint: {
-        'line-color': hazardColor,
-        'line-width': 1.4,
-        'line-dasharray': [...PROVISIONAL_DASH_ARRAY],
-      },
-    },
-    {
-      id: 'hazard-outline-confirmed',
-      type: 'line',
-      source: SOURCES.hazards,
-      filter: CONFIRMED_HAZARD_FILTER as never,
-      paint: { 'line-color': hazardColor, 'line-width': 1.4 },
-    },
+    ...hazardLayers(palette, SOURCES.hazards),
     // A report's placed photos, numbered as the card numbers them (`properties.n`): the pin wide
     // enough to carry its digit, the digit in the ground color over the track's.
     {

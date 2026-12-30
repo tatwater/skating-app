@@ -1,11 +1,15 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  type CrossableHazard,
+  crossedName,
   duplicateNudge,
   findDuplicateCandidate,
   HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
+  type LatLng,
+  onCrossable,
   photosLeftOutWords,
   relativeWhen,
   SERVER_TROUBLE_WORDS,
@@ -14,6 +18,7 @@ import {
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
+import type { Geometry } from 'geojson';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
@@ -30,6 +35,7 @@ import {
   chooseDrawKind,
   chooseType,
   clearType,
+  drawnPoints,
   flipShore,
   hasWork,
   isCrossingTooOld,
@@ -48,6 +54,8 @@ import { type HazardInstrument, RegionFlowSpec, useHazardMap } from './useHazard
 export interface HazardFlowResult {
   outcome: 'filed' | 'confirmed';
   hazardId: string;
+  /** What was filed. */
+  type?: HazardType;
 }
 
 export interface HazardFlowProps {
@@ -109,6 +117,26 @@ function refusedInToast(error: unknown): boolean {
 function polygonOf(geometry: unknown): BodyPolygon | null {
   const type = (geometry as { type?: string } | null)?.type;
   return type === 'Polygon' || type === 'MultiPolygon' ? (geometry as BodyPolygon) : null;
+}
+
+/** A crossing this near a ridge's line is on it: the rounding of one put there, and no more. */
+const ON_IT_M = 2;
+
+/** The ridges and cracks that are up on this lake, as what a crossing can be on. */
+function crossables(
+  rows: FunctionReturnType<typeof api.hazards.listForBody> | undefined,
+): CrossableHazard[] {
+  return (rows ?? [])
+    .filter((h) => h.status === 'active')
+    .map((h) => ({
+      id: h._id,
+      type: h.type,
+      shape: {
+        geometryKind: h.geometryKind,
+        geometry: h.geometry as Geometry,
+        ...(h.radiusMeters !== undefined ? { radiusMeters: h.radiusMeters } : {}),
+      },
+    }));
 }
 
 /** The bays there are to name, largest first, as they're listed. */
@@ -226,6 +254,12 @@ export function HazardFlow({
 
   const drawing = useDrawing({ draft, apply, polygon });
   const { draw } = drawing;
+  // A crossing is on the ridge or crack it crosses: pressed beside one, it goes on it.
+  const crossing = draft?.drawKind === 'spot' && draft.hazardType === 'ridge_crossing';
+  const crossedAt = (at: LatLng, reachMeters: number) =>
+    crossing ? onCrossable(at, crossables(liveHazards), reachMeters) : null;
+  const place = (coord: LatLng, reachMeters = 0) =>
+    drawing.place(crossedAt(coord, reachMeters)?.at ?? coord);
 
   // Every way out runs once, whichever got there first.
   const left = useRef(false);
@@ -269,7 +303,7 @@ export function HazardFlow({
     // pointer takes to move again.
     outline: drawing.held ? null : polygon,
     edits: drawing.edits,
-    onCapture: drawing.place,
+    onCapture: place,
     onExit: () => draw(stopPlacing),
     onLeave: leave,
   });
@@ -329,7 +363,7 @@ export function HazardFlow({
       });
       // Photos a limit left off: the hazard went without them, and the person hears so (D3, D268).
       if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
-      finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
+      finish({ outcome: 'filed', hazardId: String(hazardId), type }, current.draftId);
     } catch (e) {
       // The draft stays as it is.
       if (refusedInToast(e)) return;
@@ -433,6 +467,9 @@ export function HazardFlow({
     leave();
   };
 
+  const marked = drawing.shown === null ? undefined : drawnPoints(drawing.shown)[0];
+  const on = marked === undefined ? null : crossedAt(marked, ON_IT_M);
+  const crossed = on === null ? null : crossedName(on.type);
   const lostPhotos = restored && photoFiles.length === 0 ? draft.photoCount : 0;
 
   return (
@@ -442,6 +479,7 @@ export function HazardFlow({
         draft={draft}
         offLake={isOffLake(draft, polygon)}
         bay={bayOf(draft, namedBays(subAreas))}
+        crossed={crossed}
         crossingTooOld={isCrossingTooOld(draft, seenAt, Date.now())}
         photos={photos}
         lostPhotos={lostPhotos}

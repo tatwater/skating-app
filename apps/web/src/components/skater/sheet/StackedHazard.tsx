@@ -1,5 +1,5 @@
 import { reportEndMs, sheetReducer, updateReport } from '@skating/core';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { HazardSheetFrame } from './HazardSheetFrame';
@@ -62,24 +62,41 @@ export function StackedHazard({
   // Back shuts the sheet from outside the flow, which then can't know it was left: a Post still on its
   // way would come back saying the sheet is open.
   const goneBack = useRef(false);
+  // Filed, with the sheet still up to ask who crossed it. What follows a filing can take this sheet's own
+  // opener off the page (the photo's tile), so it waits for the sheet to go, whichever way it goes.
+  const owed = useRef(false);
+  const filed = useRef(onFiled);
+  filed.current = onFiled;
+  const settle = useRef(() => {
+    if (!owed.current) return;
+    owed.current = false;
+    filed.current?.();
+  });
+  useEffect(() => settle.current, []);
+  const close = () => {
+    settle.current();
+    onClose();
+  };
   useSheetLayer(() => {
     goneBack.current = true;
-    onClose();
+    close();
   });
   return (
     <HazardSheetFrame
       waterBodyId={waterBodyId}
       stacked
       container={container}
-      onClose={onClose}
-      onDone={(result, { open }) => {
+      onClose={close}
+      onDone={(result, { open, asking }) => {
         if (result.outcome === 'filed') {
           carryHazard(reportId, result.hazardId);
-          onFiled?.();
+          owed.current = true;
+          // Gone before it landed, there's nobody left to ask.
+          if (!asking || goneBack.current) settle.current();
         }
         // A Post that lands after the skater left has nothing of its own to close; closing here
         // would shut whatever hazard sheet the opener has shown since.
-        if (open && !goneBack.current) onClose();
+        if (open && !goneBack.current) close();
       }}
       {...(seeds !== undefined ? { seedPhotos: seeds } : {})}
       {...(seenAt !== undefined ? { seenAt } : {})}

@@ -12,6 +12,7 @@ import { LakeSidebar, SidebarBody } from '../lake/LakeSidebar';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { type Mode, SkaterPair } from '../storySupport';
 import { BountyView, type BountyViewProps } from './BountyPane';
+import { CrossingOffer } from './CrossingOffer';
 import { HazardFlowView } from './HazardFlowView';
 import {
   applyMapClick,
@@ -337,6 +338,30 @@ export const HazardRestored: Story = {
     await expect(
       within(darkQuad(canvasElement)).getByText(/The 2 photos you added didn’t come with it/),
     ).toBeVisible();
+  },
+};
+
+const onMark = fn();
+
+/** Once a ridge or a crack is posted: did anyone get across it? Asked, never said of the ice. */
+export const HazardDidYouGetAcross: Story = {
+  render: () =>
+    pair(() => (
+      <SidebarFrame label="Mascoma Lake">
+        <div className="p-(--space-4)">
+          <CrossingOffer type="pressure_ridge" onMark={onMark} onDone={fn()} />
+        </div>
+      </SidebarFrame>
+    )),
+  play: async ({ canvasElement }) => {
+    onMark.mockClear();
+    const q = within(darkQuad(canvasElement));
+    await expect(q.getByRole('region', { name: 'Did you get across it?' })).toHaveTextContent(
+      /Your pressure ridge is posted.*never says anyone still can/,
+    );
+    await expect(q.getByRole('button', { name: 'No, I’m done' })).toBeVisible();
+    await userEvent.click(q.getByRole('button', { name: 'Mark where someone crossed' }));
+    await expect(onMark).toHaveBeenCalledOnce();
   },
 };
 

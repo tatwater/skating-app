@@ -4,6 +4,7 @@ import {
   type BBox,
   type FeedCardData,
   type HazardType,
+  hazardsToFeatureCollection,
   type LakePlace,
   type LatLng,
   lakePlace,
@@ -17,7 +18,7 @@ import {
   sunTimes,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import type { MultiPolygon, Polygon } from 'geojson';
+import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { useEffect, useMemo } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
@@ -59,6 +60,8 @@ export interface SheetBody {
   putIns: SheetAccessPoint[];
   parking: SheetAccessPoint[];
   hazards: SheetHazard[];
+  /** What those hazards cover, as the lake's page draws it. */
+  hazardShapes?: FeatureCollection;
   /** The body's recent cards — the peer lines' input (§4.4). */
   recentCards: FeedCardData[];
   /** Civil sunrise/sunset at the body for `atMs`, for the end-time row's daylight gate (D192). */
@@ -128,6 +131,10 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       ),
     [waterBodyId, bays, landmarkRows, access],
   );
+  const hazardShapes = useMemo(
+    () => hazardsToFeatureCollection((hazardRows ?? []).filter((h) => h.status === 'active')),
+    [hazardRows],
+  );
   const result = useMemo<SheetBody | null>(() => {
     if (waterBodyId === undefined) return null;
     const body =
@@ -184,6 +191,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
         kind: 'parking' as const,
       })),
       hazards,
+      hazardShapes,
       recentCards: recent ?? [],
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
@@ -199,6 +207,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     recent,
     timeZone,
     places,
+    hazardShapes,
   ]);
   // The outline, for the photo pool's location rules (A10-7): recorded the moment it lands.
   const polygon = result?.polygon ?? null;

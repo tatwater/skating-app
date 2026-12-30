@@ -165,6 +165,51 @@ describe('a spot off the lake (D508)', () => {
   });
 });
 
+describe('a crossing', () => {
+  const RIDGE = {
+    _id: 'h_ridge',
+    status: 'active',
+    type: 'pressure_ridge',
+    geometryKind: 'line',
+    geometry: {
+      type: 'LineString',
+      coordinates: [
+        [-72.158, 43.63],
+        [-72.142, 43.63],
+      ],
+    },
+    bufferMeters: 10,
+    bbox: { minLat: 43.63, maxLat: 43.63, minLng: -72.158, maxLng: -72.142 },
+  };
+  const spot = () => useHazardDraftStore.getState().draft?.shape as { coord: unknown };
+
+  it('pressed beside the ridge it crosses goes on it, and says so; further off, it stays', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE, { ...RIDGE, _id: 'gone', status: 'healed' }]);
+    fakes.queries.set('subAreas:listForBody', [
+      { _id: 'bay', name: 'Shaker Bay', polygon: { type: 'Polygon', coordinates: [RING] } },
+    ]);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: /^Ridge crossing/ }));
+    expect(state()?.mode?.line).toBe('Click where someone got across');
+    // Some 22 m north of it, where a press may be 30 m off.
+    act(() => state()?.onCapture({ lat: 43.6302, lng: -72.15 }, 30));
+    expect(spot().coord).toEqual({ lat: expect.closeTo(43.63, 6), lng: expect.closeTo(-72.15, 6) });
+    expect(screen.getByText('Placed on the pressure ridge, in Shaker Bay.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Move on map' }));
+    act(() => state()?.onCapture({ lat: 43.6302, lng: -72.15 }, 10));
+    expect(spot().coord).toEqual({ lat: 43.6302, lng: -72.15 });
+    expect(screen.getByText('Placed in Shaker Bay.')).toBeInTheDocument();
+  });
+
+  it('is the only thing a ridge draws to it', async () => {
+    fakes.queries.set('hazards:listForBody', [RIDGE]);
+    const { state } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    act(() => state()?.onCapture({ lat: 43.6302, lng: -72.15 }, 30));
+    expect(spot().coord).toEqual({ lat: 43.6302, lng: -72.15 });
+  });
+});
+
 describe('opening', () => {
   it('starts a fresh draft for the account and says where it came from', async () => {
     mount();
@@ -808,7 +853,10 @@ describe('leaving', () => {
     await act(async () => land('h_late'));
     // Never restores to be filed twice; the host that carries the result still hears of it.
     expect(useHazardDraftStore.getState().draft).toBeNull();
-    expect(onDone).toHaveBeenCalledWith({ outcome: 'filed', hazardId: 'h_late' }, { open: false });
+    expect(onDone).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'filed', hazardId: 'h_late' }),
+      { open: false },
+    );
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -866,7 +914,10 @@ describe('leaving', () => {
 
     // The old Post lands now.
     await act(async () => land('h_old'));
-    expect(onDone).toHaveBeenCalledWith({ outcome: 'filed', hazardId: 'h_old' }, { open: false });
+    expect(onDone).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: 'filed', hazardId: 'h_old' }),
+      { open: false },
+    );
     // The new draft and its photo are untouched.
     expect(useHazardDraftStore.getState().draft).toMatchObject({
       draftId: fresh,
@@ -969,7 +1020,7 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith(
-        { outcome: 'filed', hazardId: 'h_stacked' },
+        expect.objectContaining({ outcome: 'filed', hazardId: 'h_stacked' }),
         { open: true },
       ),
     );

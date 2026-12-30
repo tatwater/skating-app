@@ -94,6 +94,9 @@ describe('the instrument’s map', () => {
     expect(h.map?.layers).toEqual([
       'instrument-lake-fill',
       'instrument-lake-line',
+      'instrument-hazard-fill',
+      'instrument-hazard-outline-provisional',
+      'instrument-hazard-outline-confirmed',
       'instrument-track',
       'instrument-landmark-label',
       'instrument-bay-label',
@@ -131,12 +134,14 @@ describe('the instrument’s map', () => {
     expect(map.fitBounds).toHaveBeenCalledTimes(before + 1);
   });
 
-  it('writes the names its lake’s page has', () => {
+  it('writes the names its lake’s page has, and draws what its hazards cover', () => {
     const places = {
       landmarks: { type: 'FeatureCollection' as const, features: [] },
       bays: { type: 'FeatureCollection' as const, features: [] },
     };
-    render(<InstrumentMapCanvas input={{ ...input, places }} />);
+    const hazardShapes = { type: 'FeatureCollection' as const, features: [] };
+    render(<InstrumentMapCanvas input={{ ...input, places, hazardShapes }} />);
+    expect(h.map?.sources.get(INSTRUMENT_SOURCES.hazards)).toBe(hazardShapes);
     expect(h.map?.sources.get(INSTRUMENT_SOURCES.landmarks)).toBe(places.landmarks);
     expect(h.map?.sources.get(INSTRUMENT_SOURCES.bays)).toBe(places.bays);
   });

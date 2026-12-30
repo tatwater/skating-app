@@ -1,4 +1,10 @@
-import { isPassageMarker, type LatLng } from '@skating/core';
+import {
+  crossedName,
+  type HazardType,
+  isPassageExpired,
+  isPassageMarker,
+  type LatLng,
+} from '@skating/core';
 import type { FeatureCollection } from 'geojson';
 import type * as maplibregl from 'maplibre-gl';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,15 +12,20 @@ import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { Kbd } from '@/components/kit/kbd';
 import { MapModeBar } from '@/components/kit/map-controls';
+import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
+import { CrossingOffer } from '../actions/CrossingOffer';
 import { DrawingEditor } from '../actions/DrawingEditor';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
+import { chooseType, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
+import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX } from './instrumentPick';
+import { mapProjection } from './instrumentProjection';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
 import { useSheetBody } from './useSheetBody';
@@ -32,8 +43,11 @@ export interface HazardSheetFrameProps {
   container?: HTMLElement | null;
   /** Left by Close, Esc, Back or Cancel — the draft kept unless Cancel threw it away. */
   onClose: () => void;
-  /** Filed or confirmed (`HazardFlow`'s `onDone`). Defaults to `onClose`. */
-  onDone?: (result: HazardFlowResult, how: { open: boolean }) => void;
+  /**
+   * Filed or confirmed (`HazardFlow`'s `onDone`). Defaults to `onClose`. `asking`: filed, and the sheet
+   * stays up to ask who got across it; `onClose` is what ends it then, or a second one filed.
+   */
+  onDone?: (result: HazardFlowResult, how: { open: boolean; asking?: boolean }) => void;
   /** Photos to start the hazard with (a report photo's *This is a hazard…*). */
   seedPhotos?: readonly File[];
   /** When it was seen (`HazardFlow`'s `seenAt`): the report's end time, when stacked on one. */
@@ -127,12 +141,42 @@ export function HazardSheetFrame({
         ...(h.healing ? { healing: true } : {}),
       })),
       photos: [],
+      ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),
     }),
     [body, frameOn],
   );
+  const coarse = useCoarsePointer();
   const onPick = (coord: LatLng) => {
-    if (mapState?.capturing) mapState.onCapture(coord);
+    if (!mapState?.capturing || glMap === null) return;
+    const { pxPerMeter } = mapProjection(glMap);
+    mapState.onCapture(coord, (coarse ? PIN_SNAP_TOUCH_PX : PIN_SNAP_PX) / pxPerMeter);
+  };
+
+  // A ridge or a crack that has just gone up is asked about before this closes: did anyone cross it?
+  const [crossable, setCrossable] = useState<HazardType | null>(null);
+  const [round, setRound] = useState(0);
+  const onFlowDone = (result: HazardFlowResult, how: { open: boolean }) => {
+    const { type } = result;
+    const ask =
+      how.open &&
+      result.outcome === 'filed' &&
+      type !== undefined &&
+      crossedName(type) !== null &&
+      !isPassageExpired('ridge_crossing', seenAt ?? Date.now(), Date.now());
+    if (ask) {
+      // Theirs already: carried on with, and nothing to close yet.
+      onDone?.(result, { open: false, asking: true });
+      setCrossable(type);
+    } else if (onDone) onDone(result, how);
+    else if (how.open) onClose();
+  };
+  const markCrossing = () => {
+    useHazardDraftStore
+      .getState()
+      .setDraft(chooseType(startDraft(waterBodyId, stacked), 'ridge_crossing'));
+    setCrossable(null);
+    setRound((n) => n + 1);
   };
   const name = body?.name ?? '';
 
@@ -206,17 +250,22 @@ export function HazardSheetFrame({
             )
           }
         >
-          <HazardFlow
-            waterBodyId={waterBodyId}
-            {...(subAreaId !== undefined ? { subAreaId } : {})}
-            stacked={stacked}
-            instrument={instrument}
-            container={frame}
-            onClose={onClose}
-            {...(onDone !== undefined ? { onDone } : {})}
-            {...(seenAt !== undefined ? { seenAt } : {})}
-            {...(drawnInReport !== undefined ? { drawnInReport } : {})}
-          />
+          {crossable !== null ? (
+            <CrossingOffer type={crossable} onMark={markCrossing} onDone={onClose} />
+          ) : (
+            <HazardFlow
+              key={round}
+              waterBodyId={waterBodyId}
+              {...(subAreaId !== undefined ? { subAreaId } : {})}
+              stacked={stacked}
+              instrument={instrument}
+              container={frame}
+              onClose={onClose}
+              onDone={onFlowDone}
+              {...(seenAt !== undefined ? { seenAt } : {})}
+              {...(drawnInReport !== undefined ? { drawnInReport } : {})}
+            />
+          )}
         </HazardSheetChrome>
       </DialogContent>
     </Dialog>

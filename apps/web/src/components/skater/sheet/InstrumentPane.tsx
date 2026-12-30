@@ -152,6 +152,7 @@ export function InstrumentPane({
       ),
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),
+      ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
     }),
     [body, sheet.scalars, mode, report.photos, track],

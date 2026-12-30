@@ -14,6 +14,7 @@ import {
   hazardOnWater,
   hazardTypeLabel,
   isPassageExpired,
+  isPassageMarker,
   type LatLng,
   offersShoreBand,
   pointInPolygon,
@@ -441,6 +442,8 @@ export function whereLine(
   press: Press = 'click',
   offLake = false,
   bay: string | null = null,
+  /** What a crossing stands on, in a sentence ("pressure ridge"). */
+  crossed: string | null = null,
 ): string {
   const shape = draft.shape;
   if (shape === null) return 'Not placed yet.';
@@ -468,6 +471,7 @@ export function whereLine(
       ? `Drawn with ${n} ${n === 1 ? 'corner' : 'corners'} — an area needs at least three.`
       : `About ${drawnSize(draft)}, with ${n} corners${inBay}.`;
   }
+  if (crossed) return `Placed on the ${crossed}${inBay}.`;
   return bay ? `Placed in ${bay}.` : 'Placed on the map.';
 }
 
@@ -624,6 +628,8 @@ function placingMode(draft: HazardDraft, does: 'Click' | 'Tap'): MapMode | null 
       };
     }
     default:
-      return { mode: 'Placing a spot', line: `${does} where it is` };
+      return isPassageMarker(draft.hazardType)
+        ? { mode: 'Placing a crossing', line: `${does} where someone got across` }
+        : { mode: 'Placing a spot', line: `${does} where it is` };
   }
 }

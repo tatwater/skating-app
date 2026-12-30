@@ -37,6 +37,8 @@ export interface InstrumentInput {
   pins: readonly InstrumentPin[];
   chosenPinId?: string;
   hazards: readonly InstrumentHazard[];
+  /** What each of them covers, as its lake's page draws it: under its mark. */
+  hazardShapes?: FeatureCollection;
   photos: readonly { id: string; coord: LatLng }[];
   /** `[lng, lat]` pairs of the linked track. */
   track?: readonly (readonly number[])[];

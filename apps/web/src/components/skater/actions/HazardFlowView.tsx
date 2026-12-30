@@ -91,6 +91,8 @@ export interface HazardFlowViewProps {
   offLake?: boolean;
   /** The bay the whole of it is in, by name. */
   bay?: string | null;
+  /** The ridge or crack a crossing stands on, as it's called in a sentence. */
+  crossed?: string | null;
   /** A crossing from longer ago than one stays on the map (`isCrossingTooOld`). */
   crossingTooOld?: boolean;
   photos: readonly PhotoPreview[];
@@ -523,6 +525,7 @@ function WhereBody({
   draft,
   offLake,
   bay,
+  crossed,
   container,
   onChooseDrawKind,
   onFlipShore,
@@ -575,7 +578,7 @@ function WhereBody({
           aria-live="polite"
           className="m-0 min-w-[12rem] flex-1 text-row text-fg2 [text-wrap:pretty]"
         >
-          {whereLine(draft, press, offLake, bay)}
+          {whereLine(draft, press, offLake, bay, crossed)}
         </p>
         <div className="flex flex-wrap gap-(--space-1_5)">
           {!drawingInFoot && <DrawingButtons draft={draft} {...rest} />}

@@ -34,8 +34,8 @@ export interface HazardFlowMapState {
   drawing: HazardDrawing | null;
   /** True while a left-click belongs to the flow: a spot, a point, a corner, the shore's two ends. */
   capturing: boolean;
-  /** A left-click while `capturing`. */
-  onCapture: (coord: LatLng) => void;
+  /** A left-click while `capturing`, and how far on the ground a press there may be off, meters. */
+  onCapture: (coord: LatLng, reachMeters?: number) => void;
   /** The mode bar's exit (its Esc cap): puts the drawing down, and keeps it. */
   onExitMode: () => void;
   /** The host's own Close: the flow's way out, whatever the map is doing. */
@@ -117,7 +117,7 @@ export function useHazardMap({
   instrument?: HazardInstrument;
   /** What the handles over the map do. The same object for as long as the flow is open. */
   edits: DrawingEdits;
-  onCapture: (coord: LatLng) => void;
+  onCapture: (coord: LatLng, reachMeters?: number) => void;
   /** Out of the drawing. */
   onExit: () => void;
   /** Out of the flow. */
@@ -153,7 +153,8 @@ export function useHazardMap({
   );
   const handlers = useMemo(
     () => ({
-      onCapture: (coord: LatLng) => latest.current.onCapture(coord),
+      onCapture: (coord: LatLng, reachMeters?: number) =>
+        latest.current.onCapture(coord, reachMeters),
       onExitMode: () => latest.current.onExit(),
     }),
     [latest],

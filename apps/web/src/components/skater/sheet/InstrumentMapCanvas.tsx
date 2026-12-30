@@ -3,7 +3,7 @@ import type * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { leaveControls, MapOverlay, onOpenMap } from '@/components/skater/map/MapOverlay';
-import { placeNameLayers } from '@/components/skater/map/mapLayers';
+import { hazardLayers, placeNameLayers } from '@/components/skater/map/mapLayers';
 import { mapPalette } from '@/components/skater/map/mapPalette';
 import { useTheme } from '@/components/theme-provider';
 import { env } from '@/lib/env';
@@ -20,6 +20,7 @@ import {
 
 export const INSTRUMENT_SOURCES = {
   lake: 'instrument-lake',
+  hazards: 'instrument-hazards',
   track: 'instrument-track',
   landmarks: 'instrument-landmarks',
   bays: 'instrument-bays',
@@ -100,6 +101,9 @@ export default function InstrumentMapCanvas({
         source: INSTRUMENT_SOURCES.lake,
         paint: { 'line-color': palette.selected, 'line-width': 1.4 },
       });
+      for (const layer of hazardLayers(palette, INSTRUMENT_SOURCES.hazards, 'instrument-')) {
+        map.addLayer(layer);
+      }
       map.addLayer({
         id: 'instrument-track',
         type: 'line',
@@ -128,7 +132,7 @@ export default function InstrumentMapCanvas({
 
   const lake = useMemo(() => lakeFeatures(input.polygon), [input.polygon]);
   const track = useMemo(() => trackFeatures(input.track), [input.track]);
-  const { places } = input;
+  const { hazardShapes, places } = input;
   const boundsKey = JSON.stringify(bounds);
 
   useEffect(() => {
@@ -138,9 +142,10 @@ export default function InstrumentMapCanvas({
       (map.getSource(id) as maplibregl.GeoJSONSource | undefined)?.setData(data as never);
     set(INSTRUMENT_SOURCES.lake, lake);
     set(INSTRUMENT_SOURCES.track, track);
+    set(INSTRUMENT_SOURCES.hazards, hazardShapes ?? EMPTY);
     set(INSTRUMENT_SOURCES.landmarks, places?.landmarks ?? EMPTY);
     set(INSTRUMENT_SOURCES.bays, places?.bays ?? EMPTY);
-  }, [liveMap, lake, track, places]);
+  }, [liveMap, lake, track, hazardShapes, places]);
 
   useEffect(() => {
     onMapRef.current?.(liveMap());
