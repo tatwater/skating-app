@@ -1,6 +1,7 @@
 import {
   dayStartOf,
   endNotYet,
+  endRoundedUp,
   endTimeRow,
   formatSkateTime,
   freshnessRefusal,
@@ -72,6 +73,10 @@ const NOON_MS = 12 * 3600_000;
 
 /** Said of an end time that hasn't come yet. */
 export const NOT_YET_WORDS = 'It isn’t that late yet. Put in the time you got off the ice.';
+
+/** Said of one a few minutes ahead, which goes out as it was given. */
+export const aheadWords = (time: string) =>
+  `That’s a few minutes from now. Your report will say ${time}, so change it if you got off sooner.`;
 
 export function EndTimePanel({
   report,
@@ -171,7 +176,10 @@ export function EndTimePanel({
   const tooOld =
     !editing && !gps && chosen !== undefined && freshnessRefusal(chosen.ms, now) === 'too_old';
   // Not by `now`, which is up to a minute behind: the minute it is can be typed.
-  const notYet = endNotYet(chosen, Math.max(now, Date.now()));
+  const clockNow = Math.max(now, Date.now());
+  const notYet = endNotYet(chosen, clockNow);
+  // Rounded up, 4:00 at 3:52: it posts as they gave it, and they're told.
+  const ahead = endRoundedUp(chosen, clockNow);
   const refused = tooOld || notYet;
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
@@ -284,7 +292,9 @@ export function EndTimePanel({
               />
             ) : null}
             <div id={limitId} role="status" className="empty:hidden">
-              {refused || earliest !== null ? (
+              {ahead && chosen !== undefined ? (
+                <SheetHint>{aheadWords(clock(chosen.ms, timeZone))}</SheetHint>
+              ) : refused || earliest !== null ? (
                 <p
                   data-slot="end-limit"
                   className={cn('m-0 text-assist leading-body', refused ? 'text-warn' : 'text-fg3')}

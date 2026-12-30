@@ -21,7 +21,7 @@ import { setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
-import { EndTimePanel, NOT_YET_WORDS } from './EndTimePanel';
+import { aheadWords, EndTimePanel, NOT_YET_WORDS } from './EndTimePanel';
 import { LakeNameSearch, NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT, titleHint } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
@@ -1144,8 +1144,8 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     render(<Panel />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
     const box = screen.getByLabelText('The minute you got off the ice');
-    fireEvent.change(box, { target: { value: '12:10' } });
-    expect(at(ends()[0])).toMatch(/12:10 PM$/);
+    fireEvent.change(box, { target: { value: '12:08' } });
+    expect(at(ends()[0])).toMatch(/12:08 PM$/);
     expect(box).toBeInvalid();
     expect(box).toHaveAccessibleDescription(NOT_YET_WORDS);
     // The minute it is, is no slip.
@@ -1155,6 +1155,22 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     fireEvent.change(box, { target: { value: '15:00' } });
     fireEvent.click(screen.getByRole('button', { name: /^When/ }));
     expect(screen.getByRole('button', { name: /^When/ })).toHaveTextContent('Not yet');
+  });
+
+  it('a time rounded up a few minutes stands as typed, and says what the report will say', () => {
+    vi.setSystemTime(Date.UTC(2027, 0, 16, 16, 52, 20)); // 11:52:20 AM on the lake
+    render(<Panel />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    const box = screen.getByLabelText('The minute you got off the ice');
+    fireEvent.change(box, { target: { value: '12:00' } });
+    expect(at(ends()[0])).toMatch(/12:00 PM$/);
+    expect(box).toBeValid();
+    expect(screen.getByRole('status')).toHaveTextContent(aheadWords('12:00 PM'));
+    // Off the ladder it stays up with the picker closed.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
+    expect(screen.getByRole('status')).toHaveTextContent(aheadWords('12:00 PM'));
+    fireEvent.click(screen.getByRole('button', { name: /^When/ }));
+    expect(screen.getByRole('button', { name: /^When/ })).not.toHaveTextContent('Not yet');
   });
 
   it('How long says one length, in the box and beside it', () => {

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DUSK_MARGIN_MS,
   dayStartOf,
+  END_ROUNDED_UP_MS,
   END_TIME_LADDER_STEPS,
   endNotYet,
+  endRoundedUp,
   endTimeRow,
   FRESHNESS_WINDOW_MS,
   floorToLocalHalfHour,
@@ -202,8 +204,25 @@ describe('endNotYet', () => {
     const now = 1_000_000;
     expect(endNotYet(undefined, now)).toBe(false);
     expect(endNotYet({ ms: now, precision: 'minute' }, now)).toBe(false);
-    expect(endNotYet({ ms: now + 1, precision: 'minute' }, now)).toBe(true);
-    expect(endNotYet({ ms: now + 1, precision: 'gps' }, now)).toBe(false);
+    const past = now + END_ROUNDED_UP_MS + 1;
+    expect(endNotYet({ ms: past, precision: 'minute' }, now)).toBe(true);
+    expect(endNotYet({ ms: past, precision: 'gps' }, now)).toBe(false);
+  });
+
+  it('takes a time rounded up by a quarter of an hour, and knows it was', () => {
+    const now = 1_000_000;
+    const ahead = (ms: number, precision: 'minute' | 'gps' = 'minute') => {
+      const end = { ms: now + ms, precision };
+      return [endNotYet(end, now), endRoundedUp(end, now)];
+    };
+    expect(ahead(0)).toEqual([false, false]);
+    expect(ahead(1)).toEqual([false, true]);
+    expect(ahead(END_ROUNDED_UP_MS)).toEqual([false, true]);
+    expect(ahead(END_ROUNDED_UP_MS + 1)).toEqual([true, false]);
+    expect(ahead(1, 'gps')).toEqual([false, false]);
+    expect(endRoundedUp(undefined, now)).toBe(false);
+    // Whatever the sheet lets go, the server takes.
+    expect(freshnessRefusal(now + END_ROUNDED_UP_MS, now)).toBeNull();
   });
 });
 

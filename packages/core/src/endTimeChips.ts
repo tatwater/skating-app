@@ -195,16 +195,23 @@ export function freshnessRefusal(skateEndTime: number, nowMs: number): Freshness
   return null;
 }
 
+/** How far ahead of the clock a time somebody gave may be: 4:00, typed at 3:46, is 4:00 as people say it. */
+export const END_ROUNDED_UP_MS = 15 * MINUTE_MS;
+
+type GivenEnd = { ms: number; precision?: SkateEndPrecision | undefined } | undefined;
+
 /**
  * Has this end time not come yet, by the clock it was typed on? The hour's tolerance above is for two
  * clocks that disagree, a server's and a phone's, or a watch's: a time given on this device has only
- * this one to go by, so a minute ahead of it is a slip.
+ * this one to go by, so further ahead of it than people round to is a slip.
  */
-export function endNotYet(
-  end: { ms: number; precision?: SkateEndPrecision | undefined } | undefined,
-  nowMs: number,
-): boolean {
-  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs;
+export function endNotYet(end: GivenEnd, nowMs: number): boolean {
+  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs + END_ROUNDED_UP_MS;
+}
+
+/** Is it ahead of the clock by no more than that? It posts as it was given, and the sheet says so. */
+export function endRoundedUp(end: GivenEnd, nowMs: number): boolean {
+  return end !== undefined && end.precision !== 'gps' && end.ms > nowMs && !endNotYet(end, nowMs);
 }
 
 /** The precision a chosen instant carries: the chip that produced it, else the picker's half hour. */
