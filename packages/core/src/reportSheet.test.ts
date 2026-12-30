@@ -648,9 +648,11 @@ describe('sections', () => {
 import { isValidThicknessReading, validateReportInput } from './report';
 import {
   confirmableVerdict,
+  hasUnreadThickness,
   PASSED_VERDICTS,
   sheetFromReport,
   THICKNESS_BANDS,
+  type TypedThickness,
   thicknessBandKey,
   thicknessBandOf,
   thicknessBandOfKey,
@@ -707,6 +709,30 @@ describe('setBody', () => {
       },
     ].reduce(sheetReducer, s);
     expect(sheetReducer(same, { type: 'setBody', waterBodyId: 'wb-2' })).toBe(same);
+  });
+});
+
+describe('a thickness nobody could read (`typedThickness`)', () => {
+  const typed: TypedThickness = {
+    mode: 'single',
+    method: 'measured',
+    value: '3 or so',
+    min: '',
+    max: '',
+    pokes: '',
+  };
+  it('is kept by its reading, let go of when put right, and never on the report', () => {
+    const blank = emptySheet(0, 'wb1');
+    const one = sheetReducer(blank, { type: 'typeThickness', key: 'reading:1', typed });
+    const two = sheetReducer(one, { type: 'typeThickness', key: 'reading:2', typed });
+    expect(hasUnreadThickness(blank)).toBe(false);
+    expect(hasUnreadThickness(two)).toBe(true);
+    expect(toReportInput(two)).toEqual(toReportInput(blank));
+    expect(JSON.stringify(toReportInput(two))).not.toContain('or so');
+    const left = sheetReducer(two, { type: 'typeThickness', key: 'reading:2' });
+    expect(left).toEqual(one);
+    expect(sheetReducer(left, { type: 'typeThickness', key: 'reading:1' })).toEqual(blank);
+    expect(sheetReducer(blank, { type: 'typeThickness', key: 'reading:1' })).toBe(blank);
   });
 });
 

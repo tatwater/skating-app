@@ -59,6 +59,7 @@ import {
   toLocatedChip,
 } from './reportFields';
 import { humanizeEnum } from './reportView';
+import type { ThicknessBoxes, ThicknessMode } from './thicknessEntry';
 import {
   audienceChoices,
   audienceFor,
@@ -78,6 +79,7 @@ import type {
   SnowImpediment,
   Suitability,
   SurfaceTag,
+  ThicknessMethod,
   ThicknessScope,
 } from './types';
 import { cmToInches, inchesToCm } from './units';
@@ -211,6 +213,19 @@ export function confirmableVerdict(
   return verdict === 'didnt_look' ? null : verdict;
 }
 
+/**
+ * A thickness reading's boxes as they stand while one of them holds text nobody could read, or a range
+ * that runs backward. The text isn't a figure, so no chip has it; this keeps it through a draft, for its
+ * author to put right. It never leaves the sheet: `toReportInput` doesn't read it.
+ */
+export interface TypedThickness extends ThicknessBoxes {
+  mode: ThicknessMode;
+  method: ThicknessMethod;
+  pokes: string;
+  /** Its place, while the reading has no chip to hold one. */
+  where?: Where;
+}
+
 export interface ReportSheetState {
   waterBodyId?: string;
   /** The minute the sheet was opened — the pinned end-time chip's instant, kept across a resume (D192). */
@@ -255,6 +270,8 @@ export interface ReportSheetState {
   collapsed: Record<SheetSection, boolean>;
   /** The newest extraction applied; an older sequence is ignored. */
   extractionSeq: number;
+  /** By the reading's key: only the ones with something unread (`TypedThickness`). *Post* waits on them. */
+  typedThickness?: Record<string, TypedThickness>;
 }
 
 function emptyField<V>(multi: boolean): ChipField<V> {
@@ -386,6 +403,8 @@ export type SheetAction =
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
   /** The quick thickness row (D195): one band at most; `null` is *didn't check*. Precise readings are untouched. */
   | { type: 'selectThicknessBand'; band: ThicknessBand | null; where?: Where }
+  /** A reading's boxes hold something unread; without `typed`, they no longer do. */
+  | { type: 'typeThickness'; key: string; typed?: TypedThickness }
   /** Whether a reading's ice held them (D502), a band's included; absent takes the word back. */
   | { type: 'setHeld'; key: string; held?: boolean }
   | { type: 'setCollapsed'; section: SheetSection; collapsed: boolean };
@@ -615,6 +634,15 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
         return { ...field, chips, touched: true };
       });
 
+    case 'typeThickness': {
+      const { [action.key]: was, ...rest } = state.typedThickness ?? {};
+      if (action.typed !== undefined)
+        return { ...state, typedThickness: { ...rest, [action.key]: action.typed } };
+      if (was === undefined) return state;
+      const { typedThickness: _none, ...cleared } = state;
+      return Object.keys(rest).length > 0 ? { ...cleared, typedThickness: rest } : cleared;
+    }
+
     case 'setHeld':
       return withField(state, 'thickness', (field) => ({
         ...field,
@@ -633,6 +661,11 @@ export function sheetReducer(state: ReportSheetState, action: SheetAction): Repo
     case 'setCollapsed':
       return { ...state, collapsed: { ...state.collapsed, [action.section]: action.collapsed } };
   }
+}
+
+/** Does a thickness box on this sheet hold something that isn't on the report? *Post* waits on it. */
+export function hasUnreadThickness(state: ReportSheetState): boolean {
+  return Object.keys(state.typedThickness ?? {}).length > 0;
 }
 
 // ── The quick thickness path (D195) ─────────────────────────────────────────────────────────────

@@ -217,3 +217,16 @@ export function carryThicknessBoxes(
   };
   return { value: thicknessBoxText(both), min, max };
 }
+
+/** How a reading is being entered: one box, two, a poke count with a guess, or no figure at all. */
+export type ThicknessMode = 'single' | 'range' | 'poke' | 'spot';
+
+/** Do the boxes that `mode` shows hold something that isn't a thickness? */
+export function thicknessBoxesUnread(
+  mode: ThicknessMode,
+  { value, min, max }: ThicknessBoxes,
+): boolean {
+  if (mode === 'spot') return false;
+  if (mode === 'range') return [min, max].some((end) => thicknessTyped(end, false).unread);
+  return thicknessTyped(value, true).unread;
+}

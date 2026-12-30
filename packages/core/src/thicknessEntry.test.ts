@@ -5,6 +5,7 @@ import {
   carryThicknessBoxes,
   ONE_NUMBER_EACH,
   readThicknessEntry,
+  thicknessBoxesUnread,
   thicknessTyped,
   UNREAD_THICKNESS,
 } from './thicknessEntry';
@@ -346,6 +347,19 @@ describe('thicknessTyped', () => {
     });
     expect(thicknessTyped('11/2', false)).toEqual({ unread: true, says: UNREAD_THICKNESS });
     expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
+  });
+});
+
+describe('thicknessBoxesUnread', () => {
+  const boxes = { value: 'about 3', min: '3', max: '4' };
+  it('asks only the boxes on screen', () => {
+    expect(thicknessBoxesUnread('single', boxes)).toBe(true);
+    expect(thicknessBoxesUnread('poke', boxes)).toBe(true);
+    expect(thicknessBoxesUnread('spot', boxes)).toBe(false);
+    expect(thicknessBoxesUnread('range', boxes)).toBe(false);
+    expect(thicknessBoxesUnread('range', { ...boxes, max: '4ish' })).toBe(true);
+    expect(thicknessBoxesUnread('single', { ...boxes, value: '3-4' })).toBe(false);
+    expect(thicknessBoxesUnread('range', { ...boxes, min: '3-4' })).toBe(true);
   });
 });
 

@@ -6,6 +6,7 @@ import {
   DELETE_WITH_PINS_WORDS,
   type DraftPhoto,
   findPhoto,
+  hasUnreadThickness,
   hazardDayRefusal,
   isMinor,
   type PostSheet,
@@ -379,18 +380,23 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     setMessage(null);
     const now = Date.now();
     // A thickness nobody could read is on the screen and not in the report: posting would drop it.
-    if (!sent && active !== undefined && unreadThickness(column.current) !== null) {
+    // The open tab's first, so nobody is moved off the one in front of them.
+    const unread = sent
+      ? undefined
+      : [active, ...ordered].find((r) => r !== undefined && hasUnreadThickness(r.sheet));
+    if (unread !== undefined) {
       setMessage(UNREAD_THICKNESS_POST);
       updateSheet(
         (p) =>
           updateReport(
             p,
-            active.id,
+            unread.id,
             (x) => ({ ...x, sheet: openGaps(x.sheet, new Set(['thickness'])) }),
             { quiet: true },
           ),
         { quiet: true },
       );
+      setActiveId(unread.id);
       // A new one each time, so a second press goes back to it.
       setGoTo({ unread: true });
       return;

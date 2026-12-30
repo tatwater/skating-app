@@ -702,6 +702,36 @@ describe('posting (5.23–5.27)', () => {
     ).toEqual([3.5 * 2.54]);
   });
 
+  it('holds a Post over a thickness on another tab too, after a reload, and goes there', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const first = post.reports[0] as SheetReport;
+    setSheet({ ...post, reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }] });
+    const { unmount } = render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: /^Thickness/ }));
+    fireEvent.click(screen.getByRole('button', { name: '+ A measurement' }));
+    const box = () => screen.getByLabelText('Thickness in inches');
+    fireEvent.change(box(), { target: { value: '11/2' } });
+    // Typed and not read is still something they did: closing asks about it.
+    expect(getSheet()?.dirty).toBe(true);
+    unmount();
+    reloadPage('user_1');
+    const restored = await restoreStoredSheet(Date.now());
+    setSheet((restored as { sheet: PostSheet }).sheet);
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('tab', { name: /Crystal Lake/ }));
+    expect(screen.queryByLabelText('Thickness in inches')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNREAD_THICKNESS_POST);
+    expect(screen.getByRole('tab', { name: /Mascoma Lake/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(box()).toHaveValue('11/2');
+    expect(box()).toBeInvalid();
+    expect(box()).toHaveFocus();
+    expect(h.post).not.toHaveBeenCalled();
+  });
+
   it('is busy while a file given to the Post is on its way, and comes back once it’s in or refused', async () => {
     resetGpxRunsForTests();
     setSheet(withLake(openSheet()));

@@ -92,6 +92,10 @@ function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
         : withoutPlaces(key as SheetFieldKey, field as ChipField<unknown>),
     ]),
   ) as unknown as ReportSheetState['fields'];
+  const typed = Object.entries(sheet.typedThickness ?? {}).map(([key, { where: _, ...t }]) => [
+    key,
+    t,
+  ]);
   return {
     ...rest,
     idempotencyKey,
@@ -102,6 +106,7 @@ function withoutLake(report: SheetReport, idempotencyKey: string): SheetReport {
       ...sheet,
       fields,
       scalars: { ...scalars, hazardIds: [], passedVerdicts: {} },
+      ...(typed.length > 0 ? { typedThickness: Object.fromEntries(typed) } : {}),
     },
   };
 }
