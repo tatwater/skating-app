@@ -98,6 +98,26 @@ describe('hazardsToFeatureCollection — consensus rendering (D80)', () => {
     // the failure `safeFootprint` exists to prevent, one level up.
     expect(fc.features.map((f) => f.properties?.hazardId)).toContain('first');
   });
+
+  it('names every pin a group stands for, and only a group carries them', () => {
+    expect(hazardsToFeatureCollection(pair).features[0]?.properties?.memberIds).toEqual([
+      'first',
+      'second',
+    ]);
+    expect(hazardsToFeatureCollection([hazard()]).features[0]?.properties).not.toHaveProperty(
+      'memberIds',
+    );
+  });
+
+  it('reads as healing only once every pin in the group does', () => {
+    const healing = (states: (string | undefined)[]) =>
+      hazardsToFeatureCollection(
+        pair.map((h, i) => ({ ...h, healingState: states[i] as MappableHazard['healingState'] })),
+      ).features[0]?.properties?.healing;
+    expect(healing(['healing_unsafe', undefined])).toBe(false);
+    expect(healing([undefined, 'healing_unsafe'])).toBe(false);
+    expect(healing(['healing_unsafe', 'healing_unsafe'])).toBe(true);
+  });
 });
 
 describe('hazardsToFeatureCollection', () => {

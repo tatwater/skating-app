@@ -301,9 +301,11 @@ export function MapMarksLayer({
     const size = { width: container.clientWidth, height: container.clientHeight };
     const obstacles: Rect[] = [...(reserved?.() ?? [])];
     centers.current.clear();
-    const place = (key: string, lng: number, lat: number) => {
+    const place = (key: string, lng: number, lat: number, beside = 0) => {
       const node = markNodes.current.get(key);
-      const p = map.project([lng, lat]);
+      const at = map.project([lng, lat]);
+      // Marks on one spot stand side by side, so none of them covers another (D3).
+      const p = { x: at.x + beside * MARK_BOX, y: at.y };
       centers.current.set(key, { x: p.x, y: p.y });
       if (node) node.style.transform = `translate(${p.x - HALF}px, ${p.y - HALF}px)`;
       return p;
@@ -314,7 +316,7 @@ export function MapMarksLayer({
       marks.push(markObstacle(p.x, p.y));
     }
     for (const h of hazards) {
-      const p = place(hazardKey(h.id), h.lng, h.lat);
+      const p = place(hazardKey(h.id), h.lng, h.lat, h.beside);
       obstacles.push(markObstacle(p.x, p.y));
       marks.push(markObstacle(p.x, p.y));
     }
@@ -443,7 +445,10 @@ export function MapMarksLayer({
       })}
       {hazards.map((h) => {
         const key = hazardKey(h.id);
-        const selected = h.id === selectedHazardId;
+        // A mark that stands for several reports of one hazard is the open one's, whichever it is.
+        const selected =
+          selectedHazardId !== null &&
+          (h.id === selectedHazardId || h.memberIds?.includes(selectedHazardId) === true);
         const peeking = imagery && peekId === h.id;
         return (
           <button

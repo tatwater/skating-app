@@ -22,10 +22,8 @@ import {
   type ConsensusVote,
   clipFootprintToBody,
   clusterConsensus,
-  clusterHazards,
+  clusterDuplicates,
   confirmThresholdFor,
-  DUPLICATE_MATCH_METERS,
-  DUPLICATE_MAX_CLUSTER_SPREAD_M,
   type deriveHazardFreshness,
   FUTURE_HAZARD_MESSAGE,
   freshnessRefusal,
@@ -597,7 +595,7 @@ export async function poolConsensus(
   ctx: QueryCtx,
   hazards: readonly Doc<'hazards'>[],
 ): Promise<Map<string, HazardConsensus>> {
-  const clusters = clusterHazards(
+  const clusters = clusterDuplicates(
     hazards.map((h) => ({
       id: h._id,
       type: h.type,
@@ -610,11 +608,16 @@ export async function poolConsensus(
         : {}),
       bbox: h.bbox,
       firstReportedAt: h.firstReportedAt,
+      createdAt: h.createdAt,
       createdByUserId: h.createdByUserId,
+      ...(h.dismissedDuplicateOf !== undefined
+        ? { dismissedDuplicateOf: h.dismissedDuplicateOf }
+        : {}),
+      ...(h.noMergeWith !== undefined ? { noMergeWith: h.noMergeWith } : {}),
+      ...(h.mergedIntoHazardId !== undefined ? { mergedIntoHazardId: h.mergedIntoHazardId } : {}),
       confirmCount: h.confirmCount,
       lastConfirmedAt: h.lastConfirmedAt,
     })),
-    { matchMeters: DUPLICATE_MATCH_METERS, maxSpreadMeters: DUPLICATE_MAX_CLUSTER_SPREAD_M },
   );
 
   const pooled = new Map<string, HazardConsensus>();
@@ -728,7 +731,10 @@ async function renderInScope(
   ctx: QueryCtx,
   inScope: readonly Doc<'hazards'>[],
   now: number,
-  /** The lake's whole season, when `inScope` is one bay's: a pin folded in from the next bay keeps its mark. */
+  /**
+   * The lake's whole season, when `inScope` is one bay's: a pin folded in from the next bay keeps its
+   * mark, and one just past the bay's mouth still counts.
+   */
   season: readonly Doc<'hazards'>[] = inScope,
 ): Promise<HazardView[]> {
   // Tombstones are pooled but not rendered: the survivor carries the warning, with the union of the
@@ -736,8 +742,13 @@ async function renderInScope(
   const rendered = inScope.filter((h) => h.mergedIntoHazardId === undefined);
   // Pooled *before* the expiry drop and after the season filter, so a cluster is what one winter's
   // skaters actually reported on this lake — a pin from last February is not corroboration for one
-  // drawn this January, and the season axis is what says so.
-  const pooled = await poolConsensus(ctx, inScope);
+  // drawn this January, and the season axis is what says so. Over the whole lake's, and only what's
+  // still up (`clusterScopeFor`'s rule), or a bay's list and a hazard's own page would count
+  // different people.
+  const pooled = await poolConsensus(
+    ctx,
+    season.filter((h) => h.status === 'active'),
+  );
   const visibleIds = new Set(rendered.map((h) => h._id as string));
   const marks = await shownPinMarks(ctx, season);
   // A hidden or removed photo is no skater's to learn of, its id included (B01-5e).

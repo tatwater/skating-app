@@ -252,6 +252,34 @@ describe('hazardMarksFrom', () => {
     expect(marks[0]?.lng).toBeLessThanOrEqual(-71.99);
   });
 
+  it('stands marks on one spot side by side, and carries who a grouped mark stands for', () => {
+    const at = (id: string, lng: number, over: object = {}) => ({
+      type: 'Feature' as const,
+      geometry: square(lng, 43),
+      properties: { hazardId: id, hazardType: 'open_water', ...over },
+    });
+    const marks = hazardMarksFrom({
+      type: 'FeatureCollection',
+      features: [
+        at('a', -72, { memberIds: ['a', 'x'] }),
+        at('b', -72),
+        at('elsewhere', -71),
+        // Eight meters on: still the same spot to anyone looking at a map of a lake.
+        at('c', -71.9999),
+        at('beside elsewhere', -71),
+      ],
+    });
+    expect(marks.map((m) => [m.id, m.beside])).toEqual([
+      ['a', undefined],
+      ['b', 1],
+      ['elsewhere', undefined],
+      ['c', 2],
+      ['beside elsewhere', 1],
+    ]);
+    expect(marks[0]?.memberIds).toEqual(['a', 'x']);
+    expect(marks[1]).not.toHaveProperty('memberIds');
+  });
+
   it('boxes a mark with its halo and brackets', () => {
     expect(markObstacle(100, 50)).toEqual({ left: 84, top: 34, right: 116, bottom: 66 });
   });

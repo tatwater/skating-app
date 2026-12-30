@@ -14,6 +14,10 @@
  * Implemented by clustering the draft *with* the existing hazards rather than by a bespoke distance
  * check, so the nudge and the server's pooling can never disagree about what "the same ridge" means —
  * which is the entire reason D77 insists on one primitive.
+ *
+ * **Only a hazard of the same kind is offered.** Another kind is another hazard on the map
+ * (`areToldApart`), so there is nothing to ask, and *Confirm that one* would have said "still there" about
+ * open water for someone looking at thin ice.
  */
 
 import { polygonDistanceMeters } from './geometry';
@@ -60,7 +64,7 @@ export function findDuplicateCandidate<T extends ClusterableHazard>(
   // it can never reshuffle how the existing hazards cluster among themselves — the nudge sees exactly
   // the groups the map does, plus wherever the draft lands.
   const withDraft: ClusterableHazard[] = [
-    ...existing,
+    ...existing.filter((h) => h.type === draft.type),
     { ...draft, id: DRAFT_ID, firstReportedAt: Number.POSITIVE_INFINITY },
   ];
   const cluster = clusterHazards(withDraft, { matchMeters, maxSpreadMeters }).find((c) =>

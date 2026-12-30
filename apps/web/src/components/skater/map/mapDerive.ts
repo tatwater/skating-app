@@ -4,7 +4,13 @@
  * and no React, so every rule here has a test.
  */
 
-import { type MapRow, metersToFeet, metersToMiles, representativePoint } from '@skating/core';
+import {
+  haversineMeters,
+  type MapRow,
+  metersToFeet,
+  metersToMiles,
+  representativePoint,
+} from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
@@ -207,7 +213,17 @@ export interface HazardMarkModel {
   lat: number;
   tone: HazardTone;
   provisional: boolean;
+  /** Every hazard this mark stands for, when it stands for more than its own. */
+  memberIds?: readonly string[];
+  /** How many marks already stand on this very spot: this one is drawn that many places along. */
+  beside?: number;
 }
+
+/**
+ * Two marks nearer than this on the ground would cover each other at every zoom a skater uses, and only
+ * the top one could be read or tapped: two hazards placed on one bay land on exactly one point.
+ */
+const SAME_SPOT_METERS = 15;
 
 /**
  * One mark per drawn footprint, at a point on it — so a cluster of duplicates (D80) gets one mark,
@@ -233,9 +249,19 @@ export function hazardMarksFrom(fc: GeoJSON.FeatureCollection): HazardMarkModel[
       lat: at.lat,
       tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
       provisional: props.provisional === true,
+      ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
+      ...besideOthers(marks, at),
     });
   }
   return marks;
+}
+
+/** Which place along a mark takes, counting from the first mark on its spot; nothing when it's alone. */
+function besideOthers(marks: readonly HazardMarkModel[], at: LatLngLike): { beside?: number } {
+  const onSpot = (m: LatLngLike) => haversineMeters(m, at) < SAME_SPOT_METERS;
+  const first = marks.findIndex((m) => m.beside === undefined && onSpot(m));
+  if (first === -1) return {};
+  return { beside: marks.filter((m, i) => i === first || (m.beside && onSpot(m))).length };
 }
 
 /** The space a hazard mark takes, halo and selection brackets included — what a label must keep off. */

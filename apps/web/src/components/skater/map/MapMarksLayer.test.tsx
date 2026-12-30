@@ -160,6 +160,47 @@ describe('MapMarksLayer', () => {
     expect(onOpenHazard).toHaveBeenCalledWith('h1');
   });
 
+  it('draws two hazards on one spot side by side, each to be opened', () => {
+    const { map } = fakeMap();
+    const onOpenHazard = vi.fn();
+    render(
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[
+          hazard({ id: 'water' }),
+          hazard({ id: 'thin', hazardType: 'thin_ice', beside: 1 }),
+        ]}
+        onOpenHazard={onOpenHazard}
+      />,
+    );
+    const water = screen.getByRole('button', { name: 'Hazard: Open water / lead' });
+    const thin = screen.getByRole('button', { name: 'Hazard: Thin ice' });
+    expect(water.style.transform).toBe('translate(483px, 483px)');
+    expect(thin.style.transform).toBe('translate(517px, 483px)');
+    fireEvent.click(thin);
+    expect(onOpenHazard).toHaveBeenCalledWith('thin');
+  });
+
+  it('marks a group as the open one when any report in it is open', () => {
+    const { map } = fakeMap();
+    const drawn = (selectedHazardId: string) => (
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[hazard({ id: 'first', memberIds: ['first', 'second'] })]}
+        selectedHazardId={selectedHazardId}
+        onOpenHazard={vi.fn()}
+      />
+    );
+    const { rerender } = render(drawn('second'));
+    expect(screen.getByRole('button')).toHaveAttribute('aria-current', 'true');
+    rerender(drawn('another'));
+    expect(screen.getByRole('button')).not.toHaveAttribute('aria-current');
+  });
+
   it('names a hazard type it doesn’t know plainly', () => {
     const { map } = fakeMap();
     render(

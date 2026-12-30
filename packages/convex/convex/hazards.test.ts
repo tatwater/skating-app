@@ -1459,6 +1459,42 @@ describe('a nonsense season argument falls back rather than emptying the lake', 
   });
 });
 
+/** A named bay of `parent`, square, around `at`. */
+async function bay(
+  t: ReturnType<typeof convexTest>,
+  parent: Id<'waterBodies'>,
+  { name, lat, lng, half = 0.002 }: { name: string; lat: number; lng: number; half?: number },
+) {
+  const mod = (await seedUser(t, `mod-${name}`, { role: 'moderator' })).id;
+  return t.run((ctx) =>
+    ctx.db.insert('waterBodySubAreas', {
+      waterBodyId: parent,
+      name,
+      searchText: name,
+      polygon: {
+        type: 'Polygon' as const,
+        coordinates: [
+          [
+            [lng - half, lat - half],
+            [lng + half, lat - half],
+            [lng + half, lat + half],
+            [lng - half, lat + half],
+            [lng - half, lat - half],
+          ],
+        ],
+      },
+      bbox: { minLat: lat - half, minLng: lng - half, maxLat: lat + half, maxLng: lng + half },
+      centroid: { lat, lng },
+      surfaceAreaSqM: 1e5,
+      displayScore: 1,
+      minVisibleZoom: 10,
+      createdByUserId: mod,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }),
+  );
+}
+
 /**
  * Cluster pooling (A05c / D80) — the gates read what the *cluster* knows, not what one row does.
  *
@@ -1506,7 +1542,7 @@ describe('hazards.listForBody — cluster consensus', () => {
     }
   });
 
-  test('one person posting twice is still one witness', async () => {
+  test('one person’s two hazards stay two, and neither vouches for the other', async () => {
     const t = harness();
     const alex = await seedUser(t, 'alex');
     const waterBodyId = await seedBody(t);
@@ -1514,11 +1550,30 @@ describe('hazards.listForBody — cluster consensus', () => {
     await alex.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(30) }));
 
     const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed).toHaveLength(2);
     for (const h of listed) {
-      expect(h.clusterMemberIds).toHaveLength(2);
-      expect(h.clusterReporterCount).toBe(1);
-      expect(h.clusterConfirmCount).toBe(0);
+      expect(h.clusterMemberIds).toBeUndefined();
+      expect(h.clusterConfirmCount).toBeUndefined();
       expect(h.provisional).toBe(true); // D54's confirm-gate survives clustering intact
+    }
+  });
+
+  test('two kinds on one spot keep a mark and a name each', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    await sam.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { type: 'thin_ice', geometry: eastOf(5) }),
+    );
+
+    const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => h.type).sort()).toEqual(['open_water', 'thin_ice']);
+    for (const h of listed) {
+      expect(h.clusterMemberIds).toBeUndefined();
+      expect(h.provisional).toBe(true);
     }
   });
 
@@ -1527,9 +1582,10 @@ describe('hazards.listForBody — cluster consensus', () => {
     const alex = await seedUser(t, 'alex');
     const sam = await seedUser(t, 'sam');
     const kim = await seedUser(t, 'kim');
+    const lee = await seedUser(t, 'lee');
     const waterBodyId = await seedBody(t);
     const first = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
-    const second = await alex.as.mutation(
+    const second = await lee.as.mutation(
       api.hazards.create,
       createArgs(waterBodyId, { geometry: eastOf(30) }),
     );
@@ -1545,9 +1601,9 @@ describe('hazards.listForBody — cluster consensus', () => {
     });
 
     const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
-    // Two witnesses across the cluster, though each stored row still shows one — the stored counts are
-    // untouched, because pooling is a read-time judgment and never rewrites what somebody said.
-    for (const h of listed) expect(h.clusterConfirmCount).toBe(2);
+    // Three people besides each pin's own author, though each stored row still shows one — the stored
+    // counts are untouched, because pooling is a read-time judgment and never rewrites what was said.
+    for (const h of listed) expect(h.clusterConfirmCount).toBe(3);
     const stored = await t.run(async (ctx) => (await ctx.db.get(first))?.confirmCount);
     expect(stored).toBe(1);
   });
@@ -1632,6 +1688,52 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(inDrawer?.freshness).toBe(onMap?.freshness);
   });
 
+  test('a bay’s list counts the same people as the hazard’s own page, across the bay’s mouth', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    const cove = await bay(t, waterBodyId, { name: 'Cove', lat: 0.5, lng: 0.5 });
+    const inside = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    const past = await sam.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { geometry: eastOf(30) }),
+    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch(inside, { subAreaId: cove });
+      await ctx.db.patch(past, { subAreaId: undefined });
+    });
+
+    const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId, subAreaId: cove });
+    expect(listed.map((h) => h._id)).toEqual([inside]);
+    const page = await alex.as.query(api.hazards.get, { hazardId: inside });
+    expect(page?.clusterConfirmCount).toBe(1);
+    expect(listed[0]?.clusterConfirmCount).toBe(page?.clusterConfirmCount);
+    expect(listed[0]?.provisional).toBe(page?.provisional);
+  });
+
+  test('a retired marker beside a live one is no witness to it, in the list or on its page', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    const live = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    const gone = await sam.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { geometry: eastOf(30) }),
+    );
+    await t.run((ctx) => ctx.db.patch(gone, { status: 'archived' }));
+
+    const all = await alex.as.query(api.hazards.listForBody, {
+      waterBodyId,
+      includeArchived: true,
+    });
+    expect(all).toHaveLength(2);
+    for (const h of all) expect(h.clusterConfirmCount).toBeUndefined();
+    const page = await alex.as.query(api.hazards.get, { hazardId: live });
+    expect(page?.clusterConfirmCount).toBeUndefined();
+  });
+
   test('a crossing never pools, however many are drawn on one spot', async () => {
     // A passage marker is the one pin where escalating too readily is the anti-conservative direction:
     // "reported crossable" carries people onto ice. Excluded structurally, not by a threshold.
@@ -1672,17 +1774,17 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(await t.run(async (ctx) => (await ctx.db.get(second))?.dismissedDuplicateOf)).toBe(
       first,
     );
-    // **Dismissal blocks the merge, and only the merge** (founder call). It does not switch off
-    // pooling or consensus rendering, which are non-destructive: the union outline is never smaller
-    // than either member, so nothing is un-warned, and the drawer still lists both pins with their own
-    // reporters and descriptions. Two people independently marking something here is real evidence
-    // that something is here, whether or not they agree it is one thing.
-    //
-    // The residual tension, stated because a future reader will notice it: one outline is visually the
-    // same claim a merge makes. If that reads as overruling the skater, the lever is to carry
-    // `dismissedDuplicateOf` into `poolConsensus` as a cluster split, not to weaken the merge bar.
+    // And their hazard keeps its own mark, name and count: a group would draw one mark over both, and
+    // count each author as having seen what the other did, when one of them has said otherwise.
     const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
-    expect(listed.every((h) => h.clusterMemberIds?.length === 2)).toBe(true);
+    expect(listed).toHaveLength(2);
+    for (const h of listed) {
+      expect(h.clusterMemberIds).toBeUndefined();
+      expect(h.provisional).toBe(true);
+    }
+    const page = await alex.as.query(api.hazards.get, { hazardId: first });
+    expect(page?.clusterConfirmCount).toBeUndefined();
+    expect(page?.confirmCount).toBe(0);
   });
 
   test('the drawer can name every pin behind a consensus outline', async () => {
@@ -1963,26 +2065,26 @@ describe('hazards auto-merge', () => {
     expect(listed).toHaveLength(3);
   });
 
-  // The refusal is scoped to one hazard, not to the lake: a dismissal must not turn off deduplication
-  // for everything else the skater draws that session.
-  test('still merges a pin that has nothing to do with what was dismissed', async () => {
+  // The refusal is about what was on the map, not about the lake for good: somebody who comes along
+  // later may well mean this very hazard.
+  test('still merges a pin posted after the one that said it was different', async () => {
     const t = harness();
     const alex = await seedUser(t, 'alex');
     const sam = await seedUser(t, 'sam');
     const kim = await seedUser(t, 'kim');
     const waterBodyId = await seedBody(t);
     const shown = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
-    // Far enough east to be a different hazard entirely — its own cluster, its own identity.
-    const elsewhere = await sam.as.mutation(
+    const mine = await sam.as.mutation(
       api.hazards.create,
-      createArgs(waterBodyId, { geometry: eastOf(400) }),
+      createArgs(waterBodyId, { geometry: eastOf(70), dismissedDuplicateOf: shown }),
     );
-
-    const mine = await kim.as.mutation(
+    // Posted a while before Kim's, as it would be: one instant apart is what the rule reads.
+    await t.run((ctx) => ctx.db.patch(mine, { createdAt: Date.now() - 60_000 }));
+    const later = await kim.as.mutation(
       api.hazards.create,
-      createArgs(waterBodyId, { geometry: eastOf(400), dismissedDuplicateOf: shown }),
+      createArgs(waterBodyId, { geometry: eastOf(70) }),
     );
-    expect(mine).toBe(elsewhere);
+    expect(later).toBe(mine);
   });
 
   test('unmerge puts both pins back, and nothing re-merges them', async () => {
@@ -2514,42 +2616,6 @@ describe('hazards.refileToFootprintBody', () => {
     expect(onHere.map((h) => h._id)).toContain(hazardId);
     expect(onElsewhere.map((h) => h._id)).not.toContain(hazardId);
   });
-
-  /** A named bay of `parent`, square, around `at`. */
-  async function bay(
-    t: ReturnType<typeof convexTest>,
-    parent: Id<'waterBodies'>,
-    { name, lat, lng, half = 0.002 }: { name: string; lat: number; lng: number; half?: number },
-  ) {
-    const mod = (await seedUser(t, `mod-${name}`, { role: 'moderator' })).id;
-    return t.run((ctx) =>
-      ctx.db.insert('waterBodySubAreas', {
-        waterBodyId: parent,
-        name,
-        searchText: name,
-        polygon: {
-          type: 'Polygon' as const,
-          coordinates: [
-            [
-              [lng - half, lat - half],
-              [lng + half, lat - half],
-              [lng + half, lat + half],
-              [lng - half, lat + half],
-              [lng - half, lat - half],
-            ],
-          ],
-        },
-        bbox: { minLat: lat - half, minLng: lng - half, maxLat: lat + half, maxLng: lng + half },
-        centroid: { lat, lng },
-        surfaceAreaSqM: 1e5,
-        displayScore: 1,
-        minVisibleZoom: 10,
-        createdByUserId: mod,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      }),
-    );
-  }
 
   /**
    * The bay stamp is derived from the body, so it has to move with it. Carrying it over left the
