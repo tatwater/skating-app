@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bootCookieString } from './boot';
-import { likelySignedIn } from './skaterChunks';
+import { likelySignedIn, readLikelySignedIn } from './likelySignedIn';
 
 const cookie = (s: string) => s.split(';')[0] ?? '';
 
@@ -22,5 +22,16 @@ describe('likelySignedIn', () => {
   it('guesses signed out with neither', () => {
     expect(likelySignedIn('')).toBe(false);
     expect(likelySignedIn('theme=dark')).toBe(false);
+  });
+});
+
+describe('readLikelySignedIn', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('asks the browser its own cookies', () => {
+    vi.stubGlobal('document', { cookie: '__client_uat=1765000000' });
+    expect(readLikelySignedIn()).toBe(true);
+    vi.stubGlobal('document', { cookie: '' });
+    expect(readLikelySignedIn()).toBe(false);
   });
 });
