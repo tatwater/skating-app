@@ -159,6 +159,18 @@ describe('ThicknessPanel', () => {
     expect(p.chips()).toHaveLength(0);
   });
 
+  it('leaves what is above the editor alone while a number comes and goes, so its buttons stay put', () => {
+    const p = renderPanel();
+    click('+ A measurement');
+    const above = screen.getByRole('button', { name: 'Everywhere I tested' });
+    type('Thickness in inches', '4');
+    click('A range');
+    expect(p.readings()).toEqual([]);
+    expect(above).toBeInTheDocument();
+    click('Remove');
+    expect(above).not.toBeInTheDocument();
+  });
+
   it('says a band goes out as an estimate, where it is picked, and never of a measurement', () => {
     const p = renderPanel();
     expect(screen.queryByText(THICKNESS_BAND_HINT)).toBeNull();

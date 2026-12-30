@@ -237,7 +237,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           }}
         />
       </div>
-      {band !== null || precise.length > 0 ? (
+      {/* With an editor open too: coming and going with its first digit, it moved the row being pressed. */}
+      {band !== null || precise.length > 0 || addingKey !== null ? (
         <div className="flex flex-wrap items-center gap-2">
           {(Object.keys(SCOPE_LABELS) as ThicknessScope[]).map((s) => (
             <SheetChip
