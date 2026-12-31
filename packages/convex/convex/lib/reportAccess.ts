@@ -109,7 +109,7 @@ async function followDay(
 const PIN_HISTORY_READ = 50;
 
 /** Did a moderator ever stand behind it? One whose history is too long to read counts as if they had. */
-async function everPinned(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
+export async function pinnedEver(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
   if (alert.status === 'official') return true;
   const history = await ctx.db
     .query('moderationActions')
@@ -134,7 +134,7 @@ async function takeOff(
   dayOnly: boolean,
   now: number,
 ): Promise<void> {
-  if (alert.status === 'active' && !(await everPinned(ctx, alert)))
+  if (alert.status === 'active' && !(await pinnedEver(ctx, alert)))
     await applyRetraction(ctx, alert, alert.createdByUserId, now);
   // Nothing can ask the report after this, so whether to say the hour goes on the alert.
   else await ctx.db.patch(alert._id, { reportId: undefined, dayOnly });

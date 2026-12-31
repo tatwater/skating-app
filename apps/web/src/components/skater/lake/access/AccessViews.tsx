@@ -19,6 +19,17 @@ import {
 } from '@skating/core';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/kit/alert-dialog';
 import { Badge } from '@/components/kit/badge';
 import { Button, buttonVariants } from '@/components/kit/button';
 import { Field, FieldLabel } from '@/components/kit/input';
@@ -143,6 +154,7 @@ export function AccessAlertBox({
   error,
   onVote,
   onRetract,
+  takeBack,
 }: {
   alert: AccessAlertModel;
   busy: boolean;
@@ -150,6 +162,8 @@ export function AccessAlertBox({
   onVote: ((verdict: 'still_blocked' | 'open') => void) | null;
   /** A moderator's retract ("this never existed"); `null` for everyone else. */
   onRetract: (() => void) | null;
+  /** *Take it back*, on its author's own. */
+  takeBack?: ReactNode;
 }) {
   const votes = onVote ? accessAlertVoteControls(alert) : { stillBlocked: false, open: false };
   return (
@@ -162,7 +176,7 @@ export function AccessAlertBox({
         {alert.official && <span className="text-fg2"> · confirmed by a moderator</span>}
       </p>
       {alert.note && <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{alert.note}</p>}
-      {(votes.stillBlocked || votes.open || onRetract) && (
+      {(votes.stillBlocked || votes.open || onRetract || takeBack) && (
         <div className="flex flex-wrap gap-(--space-2)">
           {onVote && votes.stillBlocked && (
             <Button
@@ -196,6 +210,7 @@ export function AccessAlertBox({
               Retract
             </Button>
           )}
+          {takeBack}
         </div>
       )}
       {error && (
@@ -204,6 +219,59 @@ export function AccessAlertBox({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * The author takes down what they said of a launch or a lot, without saying it's open: they may not have
+ * been back. Asked first, since nothing brings it back.
+ */
+export function TakeBackAccess({
+  reason,
+  onTakeBack,
+  container,
+}: Container & {
+  /** What it says, as the box heads it: "Icy lot". */
+  reason: string;
+  /** Resolves `true` once it's down; `false` when it wasn't, which a toast has said. */
+  onTakeBack: () => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger
+        data-attr="access-alert-take-back"
+        aria-label={`Take it back: ${reason}`}
+        render={<Button size="sm" />}
+      >
+        Take it back
+      </AlertDialogTrigger>
+      <AlertDialogContent {...portal(container)}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Take this off the lake’s page?</AlertDialogTitle>
+          <AlertDialogDescription>
+            It comes off your report too, if that’s where you said it, and you can’t bring it back.
+            If it was true and has cleared since, “It’s open” tells people more.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction
+            destructive
+            loading={busy}
+            onClick={async () => {
+              setBusy(true);
+              const down = await onTakeBack();
+              setBusy(false);
+              if (down) setOpen(false);
+            }}
+          >
+            Take it back
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

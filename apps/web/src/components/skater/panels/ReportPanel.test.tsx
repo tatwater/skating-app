@@ -570,6 +570,34 @@ describe('ReportPanel', () => {
     expect(remove).toHaveBeenCalledWith({ reportId: 'r1' });
   });
 
+  it('says what stays up when the author deletes it: what it found at the launch, and a hazard still on the map', async () => {
+    seed();
+    const pin = {
+      id: 'h1',
+      type: 'open_water',
+      firstReportedAt: Date.now() - 3_600_000,
+      createdAt: Date.now(),
+      retired: false,
+      expired: false,
+      mayTakeBack: true,
+    };
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+    fakes.queries.set('accessAlerts:leftByReport', { count: 1, kept: 0 });
+    fakes.queries.set('hazards:listForReport', [
+      pin,
+      { ...pin, id: 'h2', retired: true },
+      { ...pin, id: 'h3', expired: true },
+      { ...pin, id: 'h4', ridgeGone: true },
+    ]);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    expect(dialog).toHaveTextContent('What you said about getting on stays on the lake’s page');
+    // The three that are off the map already have nothing to stay on.
+    expect(dialog).toHaveTextContent('The hazard from this report stays on the map');
+  });
+
   it('offers the author a share to their skating group, above the comments; nobody else', async () => {
     seed();
     fakes.queries.set('groupShares:forPost', {

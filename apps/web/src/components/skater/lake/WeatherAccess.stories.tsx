@@ -12,6 +12,7 @@ import {
   DerivedPutInCard,
   ParkingRow,
   PutInCard,
+  TakeBackAccess,
 } from './access/AccessViews';
 import { ACCESS_NOW, ICY_CHURCH_LOT, MASCOMA_ACCESS } from './access/accessFixtures';
 import {
@@ -376,6 +377,48 @@ export const GettingThere: Story = {
     // The last parking row has no rule under it.
     const rows = quad.querySelectorAll<HTMLElement>('[data-slot="parking-row"]');
     await expect(getComputedStyle(must(rows[rows.length - 1])).borderBottomWidth).toBe('0px');
+  },
+};
+
+/** On what they said themselves, its author can take it back without saying it's open. */
+export const TakeBackWhatYouSaid: Story = {
+  render: () => (
+    <SkaterPair height="24rem">
+      {(_, c) => (
+        <Frame tab="access">
+          <TabStack>
+            <AccessAlertBox
+              alert={must(
+                putInCards(MASCOMA_ACCESS, 'web', ACCESS_NOW, new Set(['alert-snow'])).flatMap(
+                  (card) => card.alerts,
+                )[0],
+              )}
+              busy={false}
+              error={null}
+              onVote={vote}
+              onRetract={null}
+              takeBack={
+                <TakeBackAccess
+                  reason="Snowed in"
+                  onTakeBack={() => Promise.resolve(true)}
+                  container={c}
+                />
+              }
+            />
+          </TabStack>
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(darkQuad(canvasElement));
+    await expect(q.getByRole('button', { name: 'It’s open' })).toBeVisible();
+    await userEvent.click(q.getByRole('button', { name: 'Take it back: Snowed in' }));
+    const dialog = await q.findByRole('alertdialog');
+    await waitFor(() => expect(getComputedStyle(dialog).opacity).toBe('1'));
+    await expect(within(dialog).getByText(/tells people more/)).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(q.queryByRole('alertdialog')).toBeNull());
   },
 };
 

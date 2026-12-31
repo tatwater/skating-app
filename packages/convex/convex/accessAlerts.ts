@@ -88,7 +88,7 @@ import { lotServesBody } from './lib/lots';
 import { enqueueModeratorDecision } from './lib/notificationQueue';
 import { ownContentRefusal } from './lib/ownContent';
 import { DOC_MAX, ReadBudget } from './lib/readBudget';
-import { accessNoteOf, alertsOfReport, keepsPutInBack } from './lib/reportAccess';
+import { accessNoteOf, alertsOfReport, keepsPutInBack, pinnedEver } from './lib/reportAccess';
 import { canSeePutIn, getViewableReport } from './lib/reportVisibility';
 import { signedOut } from './lib/signedIn';
 import { literals } from './lib/validators';
@@ -1111,6 +1111,38 @@ export const forReportEdit = query({
       conditions: [...new Set(alerts.map(({ reason }) => reason).filter(isAccessCondition))],
       ...(note !== undefined ? { note } : {}),
     };
+  },
+});
+
+/** What a report said of getting on that is still up on its lake, and outlives the report. */
+export interface AccessLeftUp {
+  count: number;
+  /** How many of them a moderator has stood behind, which their author can no longer take back (D248). */
+  kept: number;
+}
+
+/**
+ * What stays on the lake's page if the caller deletes this report, for *Delete this report?* to say. Its
+ * author's alone. One at a launch or lot that is no longer up is on no page, so it isn't counted.
+ */
+export const leftByReport = query({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<AccessLeftUp | null> => {
+    if (await signedOut(ctx)) return null;
+    const report = await getViewableReport(ctx, reportId);
+    const viewer = await getCurrentProfile(ctx);
+    if (report === null || viewer?._id !== report.authorId) return null;
+    const now = Date.now();
+    const left: AccessLeftUp = { count: 0, kept: 0 };
+    for (const alert of await alertsOfReport(ctx, reportId)) {
+      if (!accessAlertIsLive(alert, now)) continue;
+      const placeId = alert.parkingAreaId ?? alert.putInId;
+      const place = placeId === undefined ? null : await ctx.db.get(placeId);
+      if (place?.status !== 'visible') continue;
+      left.count += 1;
+      if (await pinnedEver(ctx, alert)) left.kept += 1;
+    }
+    return left;
   },
 });
 

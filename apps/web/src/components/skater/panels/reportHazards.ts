@@ -27,6 +27,13 @@ export interface ReportSpot {
   drawn: boolean;
 }
 
+/** The lake's map draws it now. */
+export const onTheMap = (hazard: ReportHazard, now: number): boolean =>
+  !hazard.retired &&
+  !hazard.expired &&
+  hazard.ridgeGone === undefined &&
+  seasonOf(hazard.firstReportedAt) === seasonOf(now);
+
 /** The spot a report gave for the accident, or `null`: which says nothing of where it was. */
 export function accidentSpotOf(
   hazards: readonly ReportHazard[] | undefined,
@@ -38,7 +45,7 @@ export function accidentSpotOf(
   return {
     story: { hazardId: spot.id, ...(placeLine !== undefined ? { place: placeLine } : {}) },
     coord,
-    drawn: !spot.retired && !spot.expired && seasonOf(spot.firstReportedAt) === seasonOf(now),
+    drawn: onTheMap(spot, now),
   };
 }
 

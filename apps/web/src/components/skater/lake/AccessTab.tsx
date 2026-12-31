@@ -18,6 +18,7 @@ import {
   DerivedPutInCard,
   ParkingRow,
   PutInCard,
+  TakeBackAccess,
 } from './access/AccessViews';
 import {
   type AccessAlertModel,
@@ -229,7 +230,7 @@ function MoreOnScroll({ onReach }: { onReach: () => void }) {
   return <div ref={ref} aria-hidden="true" data-slot="put-ins-more" className="h-px" />;
 }
 
-/** One live alert with its votes (and a moderator's retract). */
+/** One live alert with its votes, its author's *Take it back*, and a moderator's retract of anyone else's. */
 function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderator: boolean }) {
   const vote = useMutation(api.accessAlerts.vote);
   const retract = useMutation(api.accessAlerts.retract);
@@ -249,7 +250,29 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
       busy={busy}
       error={error}
       onVote={(verdict) => run(() => vote({ accessAlertId: id, verdict }))}
-      onRetract={moderator ? () => run(() => retract({ accessAlertId: id })) : null}
+      onRetract={moderator && !alert.isOwn ? () => run(() => retract({ accessAlertId: id })) : null}
+      // One a moderator stands behind isn't its author's to take back any more (D248).
+      takeBack={
+        alert.isOwn && !alert.official ? (
+          <TakeBackAccess
+            reason={alert.reason}
+            onTakeBack={async () => {
+              try {
+                await retract({ accessAlertId: id });
+              } catch (err) {
+                if (!toastServerRefusal(err))
+                  toast({
+                    title: 'We couldn’t take that back. Check your connection and try again.',
+                    tone: 'bad',
+                  });
+                return false;
+              }
+              toast({ title: 'That’s off the lake’s page.' });
+              return true;
+            }}
+          />
+        ) : null
+      }
     />
   );
 }

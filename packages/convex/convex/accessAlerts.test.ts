@@ -1479,6 +1479,49 @@ describe('what a report found at its lot (D197)', () => {
       expect(await who.as.query(api.accessAlerts.forReport, { reportId })).not.toBeNull();
   });
 
+  test('is counted for its author as what stays when the report goes, and still there after', async () => {
+    const { t, putInId, waterBodyId, author, reader, reportId, file } = await atSharedLot();
+    const left = () => author.as.query(api.accessAlerts.leftByReport, { reportId });
+    expect(await left()).toEqual({ count: 0, kept: 0 });
+    const plank = await file('plank_needed', putInId);
+    const icy = await file('icy_lot');
+    const snow = await file('snowed_in');
+    // Run out, so no longer on the lake's page.
+    await t.run((ctx) => ctx.db.patch(snow, { expiresAt: Date.now() - 1 }));
+    expect(await left()).toEqual({ count: 2, kept: 0 });
+    // One a moderator stands behind stays whatever its author would like.
+    const mod = await seedUser(t, 'mod', 'moderator');
+    await mod.as.mutation(api.accessAlerts.setOfficial, {
+      accessAlertId: icy,
+      official: true,
+      reason: 'x',
+    });
+    expect(await left()).toEqual({ count: 2, kept: 1 });
+    // Nobody else's to ask.
+    expect(await reader.as.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+    expect(await mod.as.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+    expect(await t.query(api.accessAlerts.leftByReport, { reportId })).toBeNull();
+
+    await author.as.mutation(api.reports.remove, { reportId });
+    expect(await left()).toBeNull();
+    const { alerts } = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(alerts.map((alert) => alert.reason).sort()).toEqual(['icy_lot', 'plank_needed']);
+    // And its author takes it down from there, with the report gone.
+    await author.as.mutation(api.accessAlerts.retract, { accessAlertId: plank });
+    const after = await reader.as.query(api.accessPoints.accessForBody, { waterBodyId });
+    expect(after.alerts.map((alert) => alert.reason)).toEqual(['icy_lot']);
+  });
+
+  test('isn’t counted at a launch that is no longer up', async () => {
+    const { t, putInId, author, reportId, file } = await atSharedLot();
+    await file('plank_needed', putInId);
+    await t.run((ctx) => ctx.db.patch(putInId, { status: 'hidden' }));
+    expect(await author.as.query(api.accessAlerts.leftByReport, { reportId })).toEqual({
+      count: 0,
+      kept: 0,
+    });
+  });
+
   describe('when its author edits the report (D538)', () => {
     // Mid-January, so no day here runs past the season's end.
     const NOW = Date.UTC(2026, 0, 15, 17);
