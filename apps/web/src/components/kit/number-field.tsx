@@ -96,7 +96,12 @@ const COMMA_IS_A_POINT: Pick<NumberFieldPrimitive.Input.Props, 'onChange' | 'onP
   onChange: (event) => {
     const text = decimalPoint(event.currentTarget.value);
     if (text === null || text.includes(',')) event.preventBaseUIHandler();
-    else if (text !== event.currentTarget.value) event.currentTarget.value = text;
+    else if (text !== event.currentTarget.value) {
+      // Setting it sends the caret to the end; it's as long as it was, so the caret goes back.
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      event.currentTarget.value = text;
+      event.currentTarget.setSelectionRange(selectionStart, selectionEnd);
+    }
   },
   // Pasted the browser's own way, it comes through the one above.
   onPaste: (event) => {

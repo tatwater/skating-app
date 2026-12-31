@@ -131,6 +131,11 @@ export const DecimalComma: Story = {
     await userEvent.type(el, '3,5');
     await expect(el).toHaveValue('3.5');
     await expect(args.onValueChange).toHaveBeenLastCalledWith(3.5, expect.anything());
+    // Put into the middle of a number, the caret stays where it was typed.
+    await userEvent.clear(el);
+    await userEvent.type(el, '35');
+    await userEvent.type(el, ',2', { initialSelectionStart: 1, initialSelectionEnd: 1 });
+    await expect(el).toHaveValue('3.25');
     await userEvent.clear(el);
     await userEvent.click(el);
     await userEvent.paste('1,000');

@@ -1571,11 +1571,12 @@ async function eraseReport(
         .query('accessAlerts')
         .withIndex('by_report', (q) => q.eq('reportId', report._id))
         .take(n),
-    // One from before it said so itself (`accessAlerts.dayOnly`) has nobody left to ask after this.
+    // Nobody is left to ask after this whether to say the hour, and one that was taken down when the report
+    // changed its mind says what it said before.
     (alert) =>
       ctx.db.patch(alert._id, {
         reportId: undefined,
-        dayOnly: alert.dayOnly ?? keepsPutInBack(report),
+        dayOnly: keepsPutInBack(report),
       }),
   );
   if (!alerts) return false;

@@ -191,7 +191,8 @@ export function EndTimePanel({
     timeZone,
     sunAt,
     coarsePointer: mobile,
-    chosenMs: chosen?.ms,
+    // The sheet's own guess is no answer: *now* stays on offer beside it.
+    chosenMs: chip?.defaulted === true ? undefined : chosen?.ms,
   });
   const choose = (ms: number, precision = precisionForChoice(row, ms), byDay = false) => {
     dispatch({ type: 'select', field: 'endTime', key: 'chosen', value: { ms, precision } });

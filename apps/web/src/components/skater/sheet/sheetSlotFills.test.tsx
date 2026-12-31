@@ -4,7 +4,6 @@ import {
   openPostSheet,
   type PostSheet,
   postSheetForEdit,
-  reassignPool,
   reportEndMs,
   type SheetReport,
   selectedValues,
@@ -28,7 +27,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastManager } from '@/components/kit/toast';
 import { forgetAccountScoped } from '@/lib/accountScoped';
 import { endGpxRunsFor, gpxDrafts, resetGpxRunsForTests } from '@/lib/gpxRuns';
-import { sheetCandidates } from '@/lib/sheetCandidates';
 import * as sheetStore from '@/lib/sheetStore';
 import {
   bindSheetOwner,
@@ -2243,10 +2241,33 @@ describe('PhotoSorter', () => {
       const home = lay('search', 'hand');
       h.convexQuery.mockResolvedValue(null);
       act(() => addSheetPhotos([shot('lunch', { lat: 43.9, lng: -71.5 })], { mascoma: POLY }));
-      await waitFor(() => expect(getSheet()?.photos?.[0]?.coordUnlisted).toBe(true));
-      act(() => updateSheet((p) => reassignPool(p, sheetCandidates(p, { mascoma: POLY }))));
+      await waitFor(() => expect(getSheet()?.photos).toEqual([]));
       expect(getSheet()?.reports.map((r) => r.id)).toEqual([home.id]);
       expect(getSheet()?.reports[0]?.photos.map((p) => p.id)).toEqual(['lunch']);
+    });
+
+    it('added with one from another lake, each goes its own way, and one with no answer waits', async () => {
+      const home = lay('search', 'hand');
+      const lunch = { lat: 43.7, lng: -71.8 };
+      const unknown = { lat: 43.8, lng: -71.7 };
+      h.convexQuery.mockImplementation(async (_ref, { coord }) => {
+        if (coord.lat === lunch.lat) return null;
+        if (coord.lat === unknown.lat) throw new Error('offline');
+        return { waterBodyId: 'crystal', name: 'Crystal Lake' };
+      });
+      act(() =>
+        addSheetPhotos(
+          [shot('lunch', lunch), shot('unknown', unknown), shot('away', { lat: 43.9, lng: -71.5 })],
+          { mascoma: POLY },
+        ),
+      );
+      await waitFor(() => expect(getSheet()?.reports).toHaveLength(2));
+      const [first, second] = (getSheet() as PostSheet).reports;
+      expect(first?.id).toBe(home.id);
+      expect(first?.photos.map((p) => p.id)).toEqual(['lunch']);
+      expect(second?.sheet.waterBodyId).toBe('crystal');
+      expect(second?.photos.map((p) => p.id)).toEqual(['away']);
+      expect(getSheet()?.photos?.map((p) => p.id)).toEqual(['unknown']);
     });
   });
 

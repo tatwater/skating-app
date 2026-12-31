@@ -1184,6 +1184,19 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(nowChip()).toHaveTextContent(`${clockOf(from + 15 * 60_000)} · now`);
   });
 
+  it('under a finger, now stays on offer beside the sheet’s own guess while the sheet is open', () => {
+    const from = Math.floor(NOW / 60_000) * 60_000;
+    vi.useFakeTimers({ now: from });
+    coarsePointer();
+    render(<Panel />);
+    const guessed = ends();
+    act(() => void vi.advanceTimersByTime(15 * 60_000));
+    expect(ends()).toEqual(guessed);
+    expect(nowChip()).toHaveTextContent(`${clockOf(from + 15 * 60_000)} · now`);
+    fireEvent.click(nowChip());
+    expect(ends()).toEqual([from + 15 * 60_000]);
+  });
+
   it('under a finger, coming back in the evening keeps the morning beside now and the guess', () => {
     coarsePointer();
     render(<Panel sunset={NOW + 3_600_000} />);

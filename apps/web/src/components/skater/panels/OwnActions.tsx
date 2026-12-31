@@ -28,13 +28,14 @@ import { writeError } from './RatingsRow';
  * soft and audited (A10-3) — it takes the report off the lake and the feed, so it asks first, and
  * it's red only once armed. What the report put up elsewhere doesn't go with it, and the question says so.
  */
-export function OwnActions({ reportId, leaves }: { reportId: string; leaves: LeftUp }) {
+export function OwnActions({ reportId, leaves }: { reportId: string; leaves: LeftUp | null }) {
   const navigate = useNavigate();
   const remove = useMutation(api.reports.remove);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const stays = staysUpWords(leaves);
+  // Until it's known what stays up, there's no deleting without having been told.
+  const stays = leaves === null ? [] : staysUpWords(leaves);
   return (
     <>
       <Button
@@ -84,6 +85,7 @@ export function OwnActions({ reportId, leaves }: { reportId: string; leaves: Lef
             <AlertDialogAction
               destructive
               loading={busy}
+              waiting={leaves === null}
               onClick={async () => {
                 setBusy(true);
                 setError(null);

@@ -207,6 +207,7 @@ describe('AccessTab', () => {
 
   it('lets the author take theirs back without saying it’s open, asking first', async () => {
     fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow']);
+    fakes.queries.set('accessAlerts:mayTakeBack', true);
     // A moderator's own is theirs the same way: *Retract* is for somebody else's.
     fakes.queries.set('profiles:current', { role: 'moderator' });
     const retract = vi
@@ -246,6 +247,12 @@ describe('AccessTab', () => {
 
   it('offers no *Take it back* on somebody else’s, nor on one a moderator stands behind', () => {
     fakes.queries.set('accessAlerts:myAlertIdsForBody', []);
+    const first = tab();
+    expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
+    first.unmount();
+    // Theirs, and pinned once: the pin is gone and the word stays.
+    fakes.queries.set('accessAlerts:myAlertIdsForBody', ['alert-snow']);
+    fakes.queries.set('accessAlerts:mayTakeBack', false);
     const { unmount } = tab();
     expect(screen.queryByRole('button', { name: /^Take it back/ })).toBeNull();
     unmount();

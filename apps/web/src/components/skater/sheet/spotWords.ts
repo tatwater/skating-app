@@ -53,9 +53,8 @@ function whichOfThem(pin: NamedPin, alike: readonly NamedPin[]): string {
   };
   if (new Set(alike.map(way)).size === alike.length) return `the ${way(pin)} one`;
   const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
-  const place = order.findIndex(
-    ({ coord }) => coord.lat === pin.coord.lat && coord.lng === pin.coord.lng,
-  );
+  // Itself, not another on the very same spot.
+  const place = order.indexOf(pin);
   return `${place + 1} of ${alike.length}`;
 }
 

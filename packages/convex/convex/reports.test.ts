@@ -676,22 +676,28 @@ describe('reports.create', () => {
     const { id } = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
     const next = async () => (await asUser.query(api.profiles.current, {}))?.showPutInDefault;
-    const post = (showPutIn?: false) =>
+    const post = (showPutIn?: boolean) =>
       asUser.mutation(api.reports.create, {
         ...OBSERVED,
         waterBodyId: id,
         skateEndTime: SKATE_TIME,
-        ...(showPutIn === false ? { showPutIn } : {}),
+        ...(showPutIn !== undefined ? { showPutIn } : {}),
       });
     const shown = await post();
-    expect(await next()).toBeUndefined(); // shown is where it starts, so nothing is written
+    expect(await next()).toBeUndefined();
 
     await post(false);
     expect(await next()).toBe(false);
 
-    // Kept off an old report: that report's own business.
+    // One that says nothing (a draft from before they turned it off) doesn't turn it on again.
     await post();
+    expect(await next()).toBe(false);
+    const said = await post(true);
     expect(await next()).toBe(true);
+    // Shown is a report with nothing to say about it, as they all were.
+    expect(await t.run((ctx) => ctx.db.get(said))).not.toHaveProperty('showPutIn');
+
+    // Kept off an old report: that report's own business.
     await asUser.mutation(api.reports.update, {
       reportId: shown,
       skateEndTime: SKATE_TIME,

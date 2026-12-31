@@ -77,6 +77,8 @@ describe('pinWords', () => {
     // Four in a row lie only two ways from their middle: their place in it, north to south.
     const row = [0.0009, 0.0003, -0.0003, -0.0009].map((d) => near(d, 0));
     expect(words(row)[1]).toBe('NE launch · near Shakoma Beach, 2 of 4');
+    // Two on the very same spot are still two chips.
+    expect(new Set(words([near(0, 0), near(0, 0)])).size).toBe(2);
     expect(new Set(words(row)).size).toBe(4);
   });
 });

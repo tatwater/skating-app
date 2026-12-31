@@ -1,9 +1,16 @@
 import { api } from '@skating/convex/api';
-import { type DraftPhoto, type LatLng, type PostSheet, unassignedPhotos } from '@skating/core';
+import {
+  type DraftPhoto,
+  type LatLng,
+  type PostSheet,
+  reassignPool,
+  unassignedPhotos,
+} from '@skating/core';
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { lakeZones } from '@/lib/lakeZones';
+import { sheetCandidates } from '@/lib/sheetCandidates';
 import { updateSheet } from '@/lib/sheetStore';
 import { sheetTracks } from '@/lib/sheetTracks';
 import { MovedNotes } from './MovedNotes';
@@ -140,8 +147,12 @@ export function PhotoSorter({
         }
       }
       if (!mounted.current) return;
+      // One whose lake couldn't be asked about waits: with the others it would go to a lake nobody said.
+      const answered = fresh.filter(
+        (p) => p.coord === undefined || lakes.get(coordKey(p.coord)) !== undefined,
+      );
       const tabs = sortPhotosIntoTabs(
-        fresh,
+        answered,
         (p) => (p.coord !== undefined ? (lakes.get(coordKey(p.coord)) ?? null) : null),
         timeZone,
       );
@@ -154,7 +165,14 @@ export function PhotoSorter({
       if (nowhere.size > 0) {
         const mark = (p: DraftPhoto) =>
           (nowhere.has(p.id) ? { ...p, coordUnlisted: true } : p) as DraftPhoto;
-        updateSheet((p) => ({ ...p, photos: (p.photos ?? []).map(mark) }), { quiet: true });
+        // At once, before the rest are laid out: lunch on the way is this skate's, not the other lake's.
+        updateSheet(
+          (p) => {
+            const marked = { ...p, photos: (p.photos ?? []).map(mark) };
+            return reassignPool(marked, sheetCandidates(marked, latest.current.outlines));
+          },
+          { quiet: true },
+        );
       }
       if (tabs.length === 0) return;
       let first: string | null = null;
@@ -181,7 +199,7 @@ export function PhotoSorter({
           open !== undefined && (!waiting || oneLake) ? activeId : null,
           {
             tabs,
-            added: fresh.length,
+            added: answered.length,
             timeZone,
           },
         );

@@ -364,10 +364,14 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       canChange ? (
         <OwnActions
           reportId={reportId}
-          leaves={{
-            access: accessLeft ?? { count: 0, kept: 0 },
-            hazards: (hazards ?? []).filter((hazard) => onTheMap(hazard, now)),
-          }}
+          leaves={
+            accessLeft === undefined || hazards === undefined
+              ? null
+              : {
+                  access: accessLeft ?? { count: 0, kept: 0 },
+                  hazards: hazards.filter((hazard) => onTheMap(hazard, now)),
+                }
+          }
         />
       ) : undefined
     ) : (

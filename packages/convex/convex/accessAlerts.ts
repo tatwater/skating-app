@@ -626,12 +626,15 @@ export async function unretractAlertImpl(
   const now = Date.now();
   const why = unretractRefusal(alert, { actorId: retractedBy }, prev, now);
   if (why !== null || !alert) throw new ConvexError(why ?? 'The alert no longer exists.');
+  const report = alert.reportId === undefined ? null : await ctx.db.get(alert.reportId);
   const restored = {
     status: prev.status,
     expiresAt: prev.expiresAt ?? undefined,
     pinnedByUserId: prev.pinnedByUserId ?? undefined,
     retractedByUserId: undefined,
     retractedAt: undefined,
+    // Its report may have been edited to keep the launch back while this was down, where no edit reaches.
+    ...(report !== null ? { dayOnly: keepsPutInBack(report) } : {}),
   };
   await ctx.db.patch(accessAlertId, restored);
   await refreshClockOf(ctx, new ReadBudget(), 'accessAlert', { ...alert, ...restored }, now);
@@ -1143,6 +1146,18 @@ export const leftByReport = query({
       if (await pinnedEver(ctx, alert)) left.kept += 1;
     }
     return left;
+  },
+});
+
+/** Can the caller still take this alert back? Its author's to ask, and not of one a moderator ever pinned. */
+export const mayTakeBack = query({
+  args: { accessAlertId: v.id('accessAlerts') },
+  handler: async (ctx, { accessAlertId }): Promise<boolean> => {
+    if (await signedOut(ctx)) return false;
+    const alert = await ctx.db.get(accessAlertId);
+    const viewer = await getCurrentProfile(ctx);
+    if (alert?.status !== 'active' || viewer?._id !== alert.createdByUserId) return false;
+    return !(await pinnedEver(ctx, alert));
   },
 });
 

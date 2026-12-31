@@ -1512,6 +1512,28 @@ describe('what a report found at its lot (D197)', () => {
     expect(after.alerts.map((alert) => alert.reason)).toEqual(['icy_lot']);
   });
 
+  test('is its author’s to take back until a moderator pins it, and not after the pin is gone', async () => {
+    const { t, author, reader, file } = await atSharedLot();
+    const icy = await file('icy_lot');
+    const may = (who: typeof author) =>
+      who.as.query(api.accessAlerts.mayTakeBack, { accessAlertId: icy });
+    expect(await may(author)).toBe(true);
+    expect(await may(reader)).toBe(false);
+    expect(await t.query(api.accessAlerts.mayTakeBack, { accessAlertId: icy })).toBe(false);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    for (const official of [true, false]) {
+      await mod.as.mutation(api.accessAlerts.setOfficial, {
+        accessAlertId: icy,
+        official,
+        reason: 'x',
+      });
+      expect(await may(author)).toBe(false);
+    }
+    await expect(
+      author.as.mutation(api.accessAlerts.retract, { accessAlertId: icy }),
+    ).rejects.toThrow();
+  });
+
   test('isn’t counted at a launch that is no longer up', async () => {
     const { t, putInId, author, reportId, file } = await atSharedLot();
     await file('plank_needed', putInId);
@@ -1609,6 +1631,25 @@ describe('what a report found at its lot (D197)', () => {
         const both = await seen(s);
         expect(both).toHaveLength(2);
         expect(both.every((alert) => alert.dayOnly)).toBe(true);
+      });
+
+      test('one a moderator took down while the switch changed says the day once it’s put back', async () => {
+        const s = await editable();
+        const plank = await s.file('plank_needed', s.putInId);
+        const mod = await seedUser(s.t, 'mod', 'moderator');
+        await mod.as.mutation(api.accessAlerts.retract, { accessAlertId: plank, reason: 'x' });
+        await s.edit({ showPutIn: false });
+        const [row] = await s.t.run((ctx) =>
+          ctx.db
+            .query('moderationActions')
+            .withIndex('by_target', (q) => q.eq('targetType', 'accessAlert').eq('targetId', plank))
+            .collect(),
+        );
+        await mod.as.mutation(api.undo.run, {
+          actionId: (row as { _id: Id<'moderationActions'> })._id,
+          reason: 'x',
+        });
+        expect((await seen(s))[0]).toMatchObject({ dayOnly: true });
       });
 
       test('one filed before this was kept asks its report', async () => {

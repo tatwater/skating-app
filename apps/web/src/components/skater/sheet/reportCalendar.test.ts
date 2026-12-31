@@ -409,6 +409,19 @@ describe('endChips — another day’s times are that day’s', () => {
     expect(hours(chips)).toEqual([16.5, 13.5, 10.5]);
   });
 
+  it('just past midnight, picking one of last night’s half hours keeps the others', () => {
+    const late = today + 24 * HOUR + 20 * MINUTE;
+    const at = { arrivedAt: late, now: late, coarsePointer: false };
+    const offered = ask(dayStartOf(late, NH), at).chips;
+    const picked = offered.find((c) => dayStartOf(c.ms, NH) === today);
+    expect(picked).toBeDefined();
+    expect(ask(today, { ...at, chosenMs: picked?.ms }).chips).toEqual(offered);
+    // Any other time of that day has that day's own.
+    expect(hours(ask(today, { ...at, chosenMs: today + 14 * HOUR }).chips)).toEqual([
+      16.5, 13.5, 10.5,
+    ]);
+  });
+
   it('offers no "now" on the day they opened it once it’s the next one, and one on that', () => {
     const past = today + 24 * HOUR + 5 * MINUTE;
     expect(ask(today, { now: past }).chips.some((c) => c.pinned)).toBe(false);

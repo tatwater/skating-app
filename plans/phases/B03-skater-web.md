@@ -1777,8 +1777,8 @@ The last leftovers of the report sheet, each seen by someone trying it on a phon
 for the web and the server; what's shared in core reaches the phone too. D568 is the founder's, D569 to D572 the
 builder's calls.
 
-**The schema** has one new optional field, `dayOnly` on `accessAlerts`, and nothing older is rewritten. There is one new
-query, `accessAlerts.leftByReport`. The server ships before the web.
+**The schema** has one new optional field, `dayOnly` on `accessAlerts`, and nothing older is rewritten. There are two
+new queries, `accessAlerts.leftByReport` and `accessAlerts.mayTakeBack`. The server ships before the web.
 
 **To run once on dev** after the merge, for lakes to be found by their towns:
 `pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function bodyLibrary:backfillAll`.
@@ -1790,7 +1790,7 @@ through the nightly repair, by about 2027-01-07; the same command there only mak
   back on the lake's page, under *Getting there* (D568).
 - What someone found at a launch they keep off the report says the day and not the time, and the sheet says so by the
   switch (D569).
-- The put-in switch is remembered from a new report and not from an edit, and only a new one says it will be.
+- The put-in switch is remembered from a new report whose author pressed it, never from an edit or an untouched switch.
 - *Change lake* and *Remove* call a number they were told "the thickness you gave", and a spot with no number "what you
   said of the ice". *Change lake* asks only when there is something to ask about, on every screen.
 - A chip says "near shore", never `near_shore`. A test reads every answer at every part of the lake.

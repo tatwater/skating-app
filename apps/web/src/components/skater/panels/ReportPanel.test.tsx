@@ -541,6 +541,8 @@ describe('ReportPanel', () => {
     seed();
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
     fakes.queries.set('bounties:answeredByMyReport', 2);
+    fakes.queries.set('accessAlerts:leftByReport', { count: 0, kept: 0 });
+    fakes.queries.set('hazards:listForReport', []);
     const remove = vi
       .fn()
       .mockRejectedValueOnce(new ConvexError('Already removed'))
@@ -568,6 +570,22 @@ describe('ReportPanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
     expect(remove).toHaveBeenCalledWith({ reportId: 'r1' });
+  });
+
+  it('holds the delete until it can say what stays up', async () => {
+    seed();
+    fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
+    fakes.queries.set('hazards:listForReport', []);
+    fakes.queries.delete('accessAlerts:leftByReport');
+    const remove = vi.fn().mockResolvedValue(null);
+    fakes.mutations.set('reports:remove', remove);
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const action = await screen.findByRole('button', { name: /Delete report/ });
+    expect(action).toBeDisabled();
+    await userEvent.click(action);
+    await userEvent.click(action);
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it('says what stays up when the author deletes it: what it found at the launch, and a hazard still on the map', async () => {

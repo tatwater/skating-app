@@ -46,7 +46,6 @@ import {
   reportErrorWords,
   reportPhotosRefusal,
   reportsAgree,
-  resolveShowPutInDefault,
   SIGHTINGS,
   SKATE_END_PRECISIONS,
   SKATE_QUALITIES,
@@ -166,7 +165,8 @@ export const reportContent = {
   parkingAreaId: v.optional(v.union(v.string(), v.null())),
   photoIds: v.optional(v.array(v.id('photos'))),
   // Private-property opt-out (Phase 04, decision #7): false suppresses this report's derived put-in
-  // marker (keeps the coarse `place` label). Default (undefined) shows it.
+  // marker (keeps the coarse `place` label). Default (undefined) shows it; `true` is the author having said
+  // so on this report, which a new one remembers for the next.
   showPutIn: v.optional(v.boolean()),
 };
 
@@ -634,7 +634,8 @@ export async function createReportRow(
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),
-    ...(args.showPutIn !== undefined ? { showPutIn: args.showPutIn } : {}),
+    // Shown is said by its absence, as on every row before the sheet could send it.
+    ...(args.showPutIn === false ? { showPutIn: false } : {}),
     ...(args.idempotencyKey !== undefined ? { idempotencyKey: args.idempotencyKey } : {}),
     moderationStatus: 'visible',
     photoIds,
@@ -758,7 +759,7 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
-  await rememberPutInChoice(ctx, profile, args.showPutIn);
+  if (args.showPutIn !== undefined) await rememberPutInChoice(ctx, profile, args.showPutIn);
 
   // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
@@ -822,17 +823,17 @@ export async function createReportRow(
 
 /**
  * Whether this report shows where they got on, kept as where the switch starts on their next one: what its
- * words on the sheet promise. A sheet sends the switch only when it's off, so a report without it shows.
+ * words on the sheet promise. A sheet sends *on* only when its author pressed it, so one that says nothing
+ * (an older app, a draft from before they turned it off in Settings) never shows a launch they've since asked
+ * to keep back. Written without a look at what's there: of two reports in a post, the later has the word.
  * An edit changes nothing here: it's about that report alone.
  */
 async function rememberPutInChoice(
   ctx: MutationCtx,
   profile: Doc<'profiles'>,
-  showPutIn: boolean | undefined,
+  showPutIn: boolean,
 ): Promise<void> {
-  const shown = showPutIn !== false;
-  if (shown === resolveShowPutInDefault(profile.showPutInDefault)) return;
-  await ctx.db.patch(profile._id, { showPutInDefault: shown });
+  await ctx.db.patch(profile._id, { showPutInDefault: showPutIn });
 }
 
 /**

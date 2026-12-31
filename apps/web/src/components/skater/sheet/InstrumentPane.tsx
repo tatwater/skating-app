@@ -24,6 +24,7 @@ import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
+import { guessedEndMs } from './endGuess';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
@@ -92,6 +93,7 @@ export function InstrumentPane({
   const sun = useMemo(() => body?.sunAt(endMs ?? dayMs ?? now) ?? null, [body, endMs, dayMs, now]);
   // D192's ladder as the ruler's ticks: the When panel's chips, the same instants (founder, 2026-11-07).
   const mobile = useCoarsePointer();
+  const guessed = guessedEndMs(report) !== undefined;
   const ladder = useMemo(() => {
     if (gps) return [];
     const { chips } = endChips({
@@ -101,10 +103,10 @@ export function InstrumentPane({
       timeZone,
       sunAt: (ms) => body?.sunAt(ms) ?? null,
       coarsePointer: mobile,
-      chosenMs: endMs,
+      chosenMs: guessed ? undefined : endMs,
     });
     return chips.map((c) => ({ ms: c.ms, pinned: c.pinned }));
-  }, [gps, dayMs, endMs, arrivedAt, now, timeZone, body, mobile]);
+  }, [gps, dayMs, endMs, guessed, arrivedAt, now, timeZone, body, mobile]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);

@@ -238,8 +238,12 @@ export function endChips({
   // A sheet left open past midnight: today isn't the day they came to it on.
   const from = dayDelta(arrivedAt, now, timeZone) === 0 ? arrivedAt : now;
   const row = endTimeRow({ openedAtMs: from, nowMs: now, timeZone, sun: sunAt(from) });
-  if (dayDelta(now, dayStartMs, timeZone) === 0) {
-    const chips = chipsAt(offeredEndChips(row, coarsePointer), now, chosenMs);
+  const opening = offeredEndChips(row, coarsePointer);
+  // Just past midnight today's row still has last night's half hours, and picking one is no reason to
+  // take the others away.
+  const ofTheRow = opening.some((c) => !c.pinned && c.ms === chosenMs);
+  if (ofTheRow || dayDelta(now, dayStartMs, timeZone) === 0) {
+    const chips = chipsAt(opening, now, chosenMs);
     return { row, chips, overTheDay: row.overTheDay !== undefined };
   }
   // A day that's over has its own light to go by. What time it is now says nothing about it.

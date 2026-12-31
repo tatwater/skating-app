@@ -114,7 +114,8 @@ describe('on a hazard’s own page', () => {
     offer(open({ until: Date.now() + 90_000 }));
     render(page());
     expect(screen.getByRole('button', BUTTON)).toBeInTheDocument();
-    act(() => void vi.advanceTimersByTime(120_000));
+    // The page's clock moves as each minute turns, so up to a minute past the time.
+    act(() => void vi.advanceTimersByTime(150_000));
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.getByText(RESHAPE_CLOSED_WORDS.time)).toBeInTheDocument();
   });

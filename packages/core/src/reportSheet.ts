@@ -1196,8 +1196,13 @@ export function toReportInput(state: ReportSheetState): ReportInput {
       : state.touchedScalars.parkingAreaId
         ? { parkingAreaId: null }
         : {}),
-    // Only the opt-out travels — the stored field is optional-defaults-to-shown.
-    ...(s.showPutIn === false ? { showPutIn: false } : {}),
+    // Off always travels, and on only when its author pressed it: shown is what a report without it is, and a
+    // switch nobody touched is no word on what they'd like next time.
+    ...(s.showPutIn === false
+      ? { showPutIn: false }
+      : s.showPutIn === true && state.touchedScalars.showPutIn
+        ? { showPutIn: true }
+        : {}),
     ...(s.conditions !== undefined && conditionsHasValue(s.conditions)
       ? { conditions: { ...s.conditions, source: s.conditions.source ?? ('user' as const) } }
       : {}),

@@ -15912,7 +15912,7 @@ can still say the gate was locked, and the lake's page showed that beside the mi
 
 - **It is shown by the day**: "reported Tue", with no time and no clock running down. Staff see the time.
 - **The sheet says so** under the switch while it is off.
-- **It follows the switch**: an edit that turns it on or off changes this too. Alerts from before are as they were.
+- **It follows the switch**: an edit that turns it on or off changes this too, and one from before says what its report's switch says now.
 
 **Why:** the lake, the launch and the minute together say who it was to anyone who saw the car.
 

@@ -10,6 +10,7 @@ import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
 import { useUnits } from '@/lib/units';
 import { toastLimitRefusal, toastServerRefusal } from '../../../lib/limitToast';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import {
   AccessAlertBox,
@@ -244,6 +245,11 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
       .finally(() => setBusy(false));
   };
   const id = alert.id as Id<'accessAlerts'>;
+  // One a moderator ever stood behind isn't its author's to take back any more (D248).
+  const mayTakeBack = useQuery(
+    api.accessAlerts.mayTakeBack,
+    useSignedInArgs(alert.isOwn && !alert.official ? { accessAlertId: id } : 'skip'),
+  );
   return (
     <AccessAlertBox
       alert={alert}
@@ -251,9 +257,8 @@ function ConnectedAlert({ alert, moderator }: { alert: AccessAlertModel; moderat
       error={error}
       onVote={(verdict) => run(() => vote({ accessAlertId: id, verdict }))}
       onRetract={moderator && !alert.isOwn ? () => run(() => retract({ accessAlertId: id })) : null}
-      // One a moderator stands behind isn't its author's to take back any more (D248).
       takeBack={
-        alert.isOwn && !alert.official ? (
+        mayTakeBack === true ? (
           <TakeBackAccess
             reason={alert.reason}
             onTakeBack={async () => {

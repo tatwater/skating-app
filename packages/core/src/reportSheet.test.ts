@@ -1247,7 +1247,12 @@ describe('the access and weather scalars serialize (A10-3)', () => {
       { type: 'setScalar', key: 'showPutIn', value: true },
       { type: 'setScalar', key: 'conditions', value: { windDir: '' } },
     ]);
-    expect(toReportInput(shown).showPutIn).toBeUndefined();
+    // Pressed on, it's their word for the next one; on because it started there, it's nobody's.
+    expect(toReportInput(shown).showPutIn).toBe(true);
+    expect(toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: true }))).not.toHaveProperty(
+      'showPutIn',
+    );
+    expect(toReportInput(emptySheet(OPENED, 'wb1', { showPutIn: false })).showPutIn).toBe(false);
     expect(toReportInput(shown).conditions).toBeUndefined();
   });
 });
