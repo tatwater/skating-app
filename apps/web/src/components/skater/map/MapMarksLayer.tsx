@@ -591,7 +591,11 @@ export function MapMarksLayer({
               setPeekId((current) => (current === h.id ? null : current));
               hidePlate();
             }}
-            onFocus={() => showHazard(key)}
+            // A number's own list says all its plate does, and hands the focus back as it's put away: by then
+            // the finger is somewhere else, and nothing would put the plate away.
+            onFocus={({ currentTarget }) => {
+              if (crowd === undefined || currentTarget.matches(':focus-visible')) showHazard(key);
+            }}
             onBlur={hidePlate}
             className={cn(
               'pointer-events-auto absolute top-0 left-0 cursor-pointer rounded-control outline-none focus-visible:shadow-focus',
