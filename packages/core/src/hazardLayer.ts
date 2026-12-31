@@ -82,8 +82,8 @@ const FOOTPRINTABLE = new Set(['Point', 'LineString', 'Polygon', 'MultiPolygon']
  * Hazards → a `FeatureCollection` of footprint polygons for the `hazards` source.
  *
  * Properties carried into the style: `freshness` and `provisional` drive opacity, `passage` flips
- * `ridge_crossing` to its distinct positive-but-cautious treatment, and `healing` marks a pin whose
- * latest verdict was "healing but unsafe".
+ * `ridge_crossing` to its distinct positive-but-cautious treatment, `healing` marks a danger whose
+ * latest verdict was "healing but unsafe", and `dicey` a crossing whose latest was that it's gotten worse.
  */
 export function hazardsToFeatureCollection(
   hazards: readonly MappableHazard[],
@@ -177,7 +177,9 @@ function hazardFeature(
       freshness: h.freshness,
       provisional: h.provisional,
       passage: isPassageMarker(h.type),
-      healing: h.healingState === 'healing_unsafe',
+      // The same stored answer says a danger has healed some and a crossing has gotten worse.
+      healing: h.healingState === 'healing_unsafe' && !isPassageMarker(h.type),
+      dicey: h.healingState === 'healing_unsafe' && isPassageMarker(h.type),
       // A suggested crossing somebody has reported closed (D64). Carried onto the feature so
       // the map can mark it without a second query; one vote short of retiring the marker, so
       // it is a caution on the pin rather than the pin's removal.

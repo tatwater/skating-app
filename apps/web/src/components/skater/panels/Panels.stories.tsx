@@ -17,6 +17,7 @@ import {
   BOARD_NOW,
   BOUNTY_MINE,
   BOUNTY_NORTH,
+  HAZARD_DICEY_CROSSING,
   HAZARD_LEAD,
   HAZARD_THIN,
   REPORT_PAT,
@@ -158,6 +159,27 @@ export const HazardYours: Story = {
         within(card).getByRole('button', { name: 'Take this hazard back' }),
       ).toBeVisible();
       await expect(within(card).getByRole('button', { name: 'Move or redraw it' })).toBeVisible();
+    }
+  },
+};
+
+/** A crossing somebody says has gotten worse: in a crossing's words, never a danger's "healing". */
+export const CrossingLooksDicey: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="80rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Hazard" foot={thumbs(0)}>
+          <HazardPanelView data={HAZARD_DICEY_CROSSING} onVerdict={() => {}} />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      await expect(within(card).getByText('Reported dicey')).toBeVisible();
+      await expect(card.textContent).not.toMatch(/healing/i);
     }
   },
 };

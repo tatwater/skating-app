@@ -531,6 +531,18 @@ describe('HazardPanel', () => {
       await screen.findByText(/Reported healing, but still called unsafe/),
     ).toBeInTheDocument();
   });
+
+  it('says a crossing somebody called dicey is dicey, and never that it’s healing', async () => {
+    seed({ healingState: 'healing_unsafe', type: 'ridge_crossing' });
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Reported dicey: the last skater who looked says this crossing has gotten worse.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Reported dicey')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/healing/i);
+  });
 });
 
 describe('taking back your own hazard', () => {

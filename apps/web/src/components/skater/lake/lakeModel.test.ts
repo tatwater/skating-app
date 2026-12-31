@@ -223,6 +223,10 @@ describe('a hazard row', () => {
     expect(hazardRowModel({ ...base, healingState: 'healing_unsafe' }, NOW).tags).toEqual([
       'Healing',
     ]);
+    // The same stored answer about a crossing says it's gotten worse.
+    expect(
+      hazardRowModel({ ...base, type: 'ridge_crossing', healingState: 'healing_unsafe' }, NOW).tags,
+    ).toEqual(['Crossing', 'Dicey']);
   });
 
   it('counts who marked it and who confirmed it apart, as the hazard’s page does', () => {

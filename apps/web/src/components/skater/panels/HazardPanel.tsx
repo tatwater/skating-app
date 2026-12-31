@@ -13,6 +13,7 @@ import {
   freshnessLabel,
   type HazardVerdict,
   hazardTypeLabel,
+  healingBadge,
   healingNote,
   isLeaving,
   isPassageMarker,
@@ -220,7 +221,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     notes.push(consensusSummary(hazard.clusterReporterCount ?? cluster.length, cluster.length));
   }
   if (hazard.promotedFeatureType !== undefined) notes.push(ALSO_A_KNOWN_FEATURE);
-  if (hazard.freshness !== 'fresh') notes.push(stalenessCaveat(hazard.type));
+  if (hazard.freshness !== 'fresh') notes.push(stalenessCaveat(hazard.type, hazard.healingState));
   // A disputed crossing outranks a healing note: it's the stronger claim (D64).
   if (disputed) notes.push(disputedNote());
   else if (healing) notes.push(healingNote(hazard.type));
@@ -228,7 +229,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const badges = [
     hazard.provisional ? 'Unconfirmed' : null,
     disputed ? 'Disputed' : null,
-    healing ? 'Reported healing' : null,
+    healing ? healingBadge(hazard.type) : null,
     passage ? 'Crossing point' : null,
     hazard.expired ? crossingOffMapBadge(hazard) : null,
     archived ? 'Retired' : null,

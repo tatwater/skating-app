@@ -3,15 +3,14 @@ import {
   bundledIds,
   haversineMeters,
   hazardTypeLabel,
-  isPassageMarker,
   type LatLng,
   NO_KNOWN_HAZARDS,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
-  type PassedVerdict,
   passedHazards,
+  passedVerdictLabel,
   sectionSummary,
   selectedValues,
   toggleBundleOptOut,
@@ -30,13 +29,6 @@ import { ReportHazardButton } from './sheetSlots';
 import { spotWords } from './spotWords';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import type { SheetHazard } from './useSheetBody';
-
-const VERDICT_LABELS: Record<PassedVerdict, string> = {
-  still_there: 'Still there',
-  healing_unsafe: 'Healing, not safe',
-  fully_healed: 'Fully healed',
-  didnt_look: "Didn't look",
-};
 
 /** How many of the body's hazards the no-track list offers — nearest to the put-in first (§6 (d)). */
 const NO_TRACK_LIST_MAX = 8;
@@ -207,7 +199,6 @@ export function HazardsPanel({
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
-            const crossing = isPassageMarker(hazard.type);
             const spot = instrument ? null : spotWords(centerOf(hazard), body);
             return (
               <div key={hazard.id} className="flex flex-col gap-1.5">
@@ -249,7 +240,7 @@ export function HazardsPanel({
                     <SheetChip
                       key={v}
                       compact
-                      label={crossing && v === 'still_there' ? 'Crossed here' : VERDICT_LABELS[v]}
+                      label={passedVerdictLabel(v, hazard.type)}
                       {...(verdict === v ? { tier: 'solid' as const } : {})}
                       onClick={() =>
                         dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })

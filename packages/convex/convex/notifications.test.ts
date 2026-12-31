@@ -1220,6 +1220,12 @@ describe('notifications — the inbox read path', () => {
       totalCount: 3,
     });
 
+    // A crossing's answers mean other things than a danger's, so its row says which it is.
+    expect(byType.get('hazard_confirmation')).not.toHaveProperty('crossing');
+    await t.run((ctx) => ctx.db.patch(hazardId, { type: 'ridge_crossing' }));
+    const crossed = new Map((await inbox(author.as)).page.map((n) => [n.type, n] as const));
+    expect(crossed.get('hazard_confirmation')).toMatchObject({ crossing: true });
+
     // A hazard hidden since renders degraded on both hazard-keyed views — no dead taps.
     await t.run((ctx) => ctx.db.patch(hazardId, { moderationStatus: 'hidden' }));
     const after = new Map((await inbox(author.as)).page.map((n) => [n.type, n] as const));

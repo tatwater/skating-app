@@ -157,9 +157,11 @@ function hazardName(type: string): string {
  * plate says only that nobody has confirmed it, never that it is probably fine (D3).
  */
 function hazardPlateBody(h: HazardMarkModel): string {
-  return h.provisional
-    ? `${hazardName(h.hazardType)} · Not yet confirmed`
-    : hazardName(h.hazardType);
+  return [
+    hazardName(h.hazardType),
+    ...(h.answered ? [h.answered] : []),
+    ...(h.provisional ? ['Not yet confirmed'] : []),
+  ].join(' · ');
 }
 
 export function MapMarksLayer({
@@ -492,7 +494,7 @@ export function MapMarksLayer({
             type="button"
             data-slot="hazard"
             data-pin={h.id}
-            aria-label={`Hazard: ${hazardName(h.hazardType)}${h.provisional ? ', not yet confirmed' : ''}`}
+            aria-label={`Hazard: ${hazardPlateBody(h).split(' · ').join(', ').replace('Not yet', 'not yet')}`}
             aria-current={selected ? 'true' : undefined}
             data-peek={peeking ? '' : undefined}
             onMouseDown={(e) => keepFocus(key, e)}

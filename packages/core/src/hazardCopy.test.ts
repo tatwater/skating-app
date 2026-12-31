@@ -19,11 +19,14 @@ import {
   freshnessLabel,
   hazardDayRefusal,
   hazardTypeLabel,
+  healingBadge,
   healingNote,
+  healingTag,
   indefiniteArticle,
   NO_ALERT_IS_NOT_ALL_CLEAR,
   NO_KNOWN_HAZARDS,
   ownAnswerLine,
+  passedVerdictLabel,
   relativeWhen,
   STALE_HAZARD_MESSAGE,
   stalenessCaveat,
@@ -33,8 +36,15 @@ import {
   warningHeadline,
 } from './hazardCopy';
 import type { HazardFreshness } from './hazardDecay';
-import { HAZARD_VERDICTS, type HazardVerdict } from './hazardLifecycle';
-import { HAZARD_TYPES, type HazardType } from './types';
+import {
+  HAZARD_LIFECYCLE_PHASES,
+  HAZARD_VERDICTS,
+  type HazardLifecyclePhase,
+  type HazardVerdict,
+} from './hazardLifecycle';
+import { describeNotification } from './notifications';
+import { PASSED_VERDICTS } from './reportSheet';
+import { HAZARD_TYPES, type HazardType, isPassageMarker } from './types';
 
 const FRESHNESSES: HazardFreshness[] = ['fresh', 'aging', 'stale'];
 /**
@@ -152,6 +162,84 @@ describe('staleness caveats say what the hazard probably became', () => {
     for (const type of ['spring_current', 'gas_hole', 'reef_hole'] as const) {
       expect(stalenessCaveat(type), type).toMatch(/permanent|every season/i);
     }
+  });
+});
+
+/**
+ * The two kinds share four stored answers, and one of them means opposite things: `healing_unsafe` is a danger
+ * that has healed some, or a crossing that has gotten worse. A crossing somebody warned about once read
+ * "Reported healing" to every other skater.
+ */
+describe('a crossing never speaks a danger’s words, nor a danger a crossing’s', () => {
+  const STATES = ['none', 'healing_unsafe', 'disputed'] as const;
+  /** Only a crossing can be disputed. */
+  const phasesOf = (type: HazardType) =>
+    HAZARD_LIFECYCLE_PHASES.filter((phase) => isPassageMarker(type) || phase !== 'disputed');
+  const title = (type: HazardType, phase: HazardLifecyclePhase) =>
+    describeNotification({
+      id: 'n1',
+      createdAt: 0,
+      type: 'hazard_confirmation',
+      target: { id: 'h', available: true },
+      body: { id: 'b', name: 'Lake Morey' },
+      phase,
+      ...(isPassageMarker(type) ? { crossing: true } : {}),
+    }).title;
+  /** Everything that can be said of one, whatever has been answered about it. */
+  const said = (type: HazardType) => [
+    ...STATES.map((state) => stalenessCaveat(type, state)),
+    healingNote(type),
+    healingBadge(type),
+    healingTag(type),
+    ...VERDICTS.map((v) => verdictHelp(v, type)),
+    verdictLabel('healing_unsafe', type),
+    ...PASSED_VERDICTS.map((v) => passedVerdictLabel(v, type)),
+    ...phasesOf(type).map((phase) => title(type, phase)),
+    ownAnswerLine('healing_unsafe', type, { day: 'today', isAuthor: false, more: 2 }),
+  ];
+
+  it('no word of getting better for a crossing, and none that somebody can still get over', () => {
+    for (const words of said('ridge_crossing')) {
+      expect(words).not.toMatch(/\bheal|better|improv|not safe|still there/i);
+      expect(words).not.toMatch(/passable|crossable|\bcan (still )?(cross|get across)/i);
+    }
+    expect(healingNote('ridge_crossing')).toBe(
+      'Reported dicey: the last skater who looked says this crossing has gotten worse.',
+    );
+    expect(healingBadge('ridge_crossing')).toBe('Reported dicey');
+    expect(healingTag('ridge_crossing')).toBe('Dicey');
+    expect(title('ridge_crossing', 'healing_unsafe')).toBe(
+      'A skater says the crossing you marked on Lake Morey looks dicey now',
+    );
+    expect(title('ridge_crossing', 'archived')).toBe(
+      'Skaters say there’s no crossing where you marked one on Lake Morey, so it’s off the map',
+    );
+  });
+
+  it('a danger keeps the words it had', () => {
+    for (const type of HAZARD_TYPES.filter((t) => !isPassageMarker(t))) {
+      for (const words of said(type)) expect(words).not.toMatch(/dicey|you marked/i);
+      expect(healingBadge(type)).toBe('Reported healing');
+      expect(healingTag(type)).toBe('Healing');
+      expect(healingNote(type)).toMatch(/^Reported healing/);
+      expect(PASSED_VERDICTS.map((v) => passedVerdictLabel(v, type))).toEqual([
+        'Still there',
+        'Healing, not safe',
+        'Fully healed',
+        "Didn't look",
+      ]);
+      // What was last said of it changes nothing about what an old one may have become.
+      for (const state of STATES) expect(stalenessCaveat(type, state)).toBe(stalenessCaveat(type));
+      expect(title(type, 'healing_unsafe')).toBe(
+        'Skaters say your hazard on Lake Morey is healing but not safe yet',
+      );
+    }
+  });
+
+  it('an aged crossing isn’t said to have been gotten across by somebody who said it looked worse', () => {
+    expect(stalenessCaveat('ridge_crossing')).toContain('Someone got across when this was seen');
+    expect(stalenessCaveat('ridge_crossing', 'healing_unsafe')).not.toContain('got across');
+    expect(stalenessCaveat('ridge_crossing', 'disputed')).not.toContain('got across');
   });
 });
 

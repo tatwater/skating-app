@@ -252,6 +252,21 @@ describe('hazardMarksFrom', () => {
     expect(marks[0]?.lng).toBeLessThanOrEqual(-71.99);
   });
 
+  it('carries what a crossing’s last answer said of it, in its page’s words, and nothing for a danger', () => {
+    const of = (properties: object) =>
+      hazardMarksFrom({
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', geometry: square(-72, 43), properties }],
+      })[0]?.answered;
+    expect(of({ hazardId: 'x', hazardType: 'ridge_crossing', passage: true, dicey: true })).toBe(
+      'Reported dicey',
+    );
+    expect(of({ hazardId: 'x', hazardType: 'ridge_crossing', passage: true, disputed: true })).toBe(
+      'Disputed',
+    );
+    expect(of({ hazardId: 'h', hazardType: 'thin_ice', healing: true })).toBeUndefined();
+  });
+
   it('says which marks share a spot, and carries who a grouped mark stands for', () => {
     const at = (id: string, lng: number, over: object = {}) => ({
       type: 'Feature' as const,

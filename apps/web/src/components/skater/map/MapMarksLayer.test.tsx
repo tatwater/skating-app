@@ -164,6 +164,32 @@ describe('MapMarksLayer', () => {
     expect(onOpenHazard).toHaveBeenCalledWith('h1');
   });
 
+  it('says a crossing has been called dicey, to whoever points at it and whoever hears it', () => {
+    const { map } = fakeMap();
+    render(
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[
+          hazard({
+            id: 'x1',
+            hazardType: 'ridge_crossing',
+            tone: 'passage',
+            answered: 'Reported dicey',
+            provisional: true,
+          }),
+        ]}
+        onOpenHazard={vi.fn()}
+      />,
+    );
+    const mark = screen.getByRole('button', {
+      name: 'Hazard: Ridge crossing, Reported dicey, not yet confirmed',
+    });
+    fireEvent.focus(mark);
+    expect(screen.getByText('Ridge crossing · Reported dicey · Not yet confirmed')).toBeVisible();
+  });
+
   it('draws two hazards on one spot side by side, each to be opened', () => {
     const { map } = fakeMap();
     const onOpenHazard = vi.fn();

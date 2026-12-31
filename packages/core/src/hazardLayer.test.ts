@@ -142,6 +142,18 @@ describe('hazardsToFeatureCollection', () => {
     });
   });
 
+  it('a crossing somebody called worse is dicey, and never in the color of a hazard healing over', () => {
+    const props = (over: Partial<MappableHazard>) =>
+      hazardsToFeatureCollection([hazard({ healingState: 'healing_unsafe', ...over })]).features[0]
+        ?.properties;
+    expect(props({ type: 'ridge_crossing' })).toMatchObject({
+      passage: true,
+      healing: false,
+      dicey: true,
+    });
+    expect(props({ type: 'pressure_ridge' })).toMatchObject({ healing: true, dicey: false });
+  });
+
   it('marks a ridge crossing as a passage rather than a danger', () => {
     const fc = hazardsToFeatureCollection([hazard({ type: 'ridge_crossing' })]);
     expect(fc.features[0]?.properties?.passage).toBe(true);

@@ -355,6 +355,10 @@ describe('HazardsPanel', () => {
   it('names a crossing marker’s “still there” as a crossing', () => {
     renderPanel(bodyWith([hazard('x1', 'ridge_crossing', 43.901)]));
     expect(screen.getByRole('button', { name: 'Crossed here' })).toBeInTheDocument();
+    // And the rest as a crossing's: a danger's "healing" is what one that's gotten worse is filed as.
+    expect(screen.getByRole('button', { name: 'Looks dicey now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ridge closed' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /heal/i })).toBeNull();
   });
 
   it('waits for the viewer before offering anything, and an edit can add one but bundles none', () => {

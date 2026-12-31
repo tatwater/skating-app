@@ -3,14 +3,13 @@ import {
   bundledIds,
   haversineMeters,
   hazardTypeLabel,
-  isPassageMarker,
   type LatLng,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
-  type PassedVerdict,
   passedHazards,
+  passedVerdictLabel,
   sectionSummary,
   selectedValues,
   toggleBundleOptOut,
@@ -27,13 +26,6 @@ import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
 import type { SheetHazard } from './useSheetBody';
-
-const VERDICT_LABELS: Record<PassedVerdict, string> = {
-  still_there: 'Still there',
-  healing_unsafe: 'Healing, not safe',
-  fully_healed: 'Fully healed',
-  didnt_look: "Didn't look",
-};
 
 /** How many of the body's hazards the no-track list offers — nearest to the put-in first (§6 (d)). */
 const NO_TRACK_LIST_MAX = 8;
@@ -189,7 +181,6 @@ export function HazardsSection({
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = sheet.scalars.passedVerdicts[hazard.id];
-            const crossing = isPassageMarker(hazard.type);
             return (
               <YStack key={hazard.id} gap="1-5">
                 <Text color="foreground" fontSize={13} fontWeight="600">
@@ -210,7 +201,7 @@ export function HazardsSection({
                     <SheetChip
                       key={v}
                       compact
-                      label={crossing && v === 'still_there' ? 'Crossed here' : VERDICT_LABELS[v]}
+                      label={passedVerdictLabel(v, hazard.type)}
                       tier={verdict === v ? 'solid' : undefined}
                       onPress={() =>
                         dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })
