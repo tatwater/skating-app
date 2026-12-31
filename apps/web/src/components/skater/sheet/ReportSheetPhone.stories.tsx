@@ -733,6 +733,9 @@ export const DrawingAHazardOnItsSide: Story = {
     await waitFor(() => expect(line.getBoundingClientRect().height).toBeLessThan(30));
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth);
     await reachable(line);
+    // The buttons move to the foot once the sheet has heard it's on a phone, a render after the screen is.
+    const foot = slot('hazard-flow-foot');
+    await waitFor(() => expect(foot).toContainElement(attr('hazard-done')));
     for (const name of ['hazard-undo', 'hazard-done']) await reachable(attr(name));
   },
 };
