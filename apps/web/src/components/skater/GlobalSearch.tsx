@@ -3,7 +3,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { useRouter } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
+import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { bucketQueryLength, type SearchOpenSurface, useAnalytics } from '@/lib/analytics';
@@ -20,6 +20,8 @@ import {
   buildResultGroups,
   cardBodyIds,
   MAX_SEARCH_ROWS,
+  type OutlinesKnown,
+  outlineAsks,
   parseBayPickId,
   pickKey,
   type RecentCard,
@@ -28,6 +30,7 @@ import {
   recentBodyIds,
   type SearchGroup,
   type SearchRow,
+  withOutlines,
 } from './searchModel';
 import { useDebounced } from './useDebounced';
 
@@ -183,12 +186,39 @@ export function GlobalSearch({
     useSignedInArgs(ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip'),
   ) as RecentCard[] | undefined;
 
+  // The shapes of the lakes and bays found (D576): the search's rows carry none, so they are one
+  // more read, for the few the plate shows. What's been answered is kept while the plate is open, so
+  // a lake still listed after another letter keeps its shape.
+  const asks = useMemo(() => (term ? outlineAsks(water ?? []) : []), [term, water]);
+  const answered = useQuery(
+    api.search.hitOutlines,
+    asks.length > 0
+      ? { hits: asks as FunctionArgs<typeof api.search.hitOutlines>['hits'] }
+      : 'skip',
+  );
+  const outlines = useRef<OutlinesKnown>(new Map());
+  const kept = useRef<typeof answered>(undefined);
+  if (answered !== undefined && answered !== kept.current) {
+    outlines.current = withOutlines(outlines.current, asks, answered);
+    kept.current = answered;
+  }
+  if (!open && outlines.current.size > 0) outlines.current = new Map();
+
   const now = Date.now();
   const settled = term !== null && water !== undefined && skaters !== undefined;
   const fresh: SearchGroup[] | null = showRecents
     ? buildRecentGroup(sent, resolvePicks(sent, recentRows), cards ?? [], now, undefined, units)
     : settled
-      ? buildResultGroups(term, water ?? [], skaters ?? [], cards ?? [], now, undefined, units)
+      ? buildResultGroups(
+          term,
+          water ?? [],
+          skaters ?? [],
+          cards ?? [],
+          now,
+          undefined,
+          units,
+          outlines.current,
+        )
       : null;
 
   // Stale while loading: the last answer stays up until the next one lands, so the plate never

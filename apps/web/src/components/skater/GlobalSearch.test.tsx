@@ -193,6 +193,77 @@ describe('GlobalSearch', () => {
     expect(sent()).toEqual([['search_no_results', { query_length_bucket: '6-11' }]]);
   });
 
+  it('draws each lake’s and bay’s shape once it is answered, waits empty until then, and pins one with none', async () => {
+    const shape = {
+      rings: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+      bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+    };
+    const pond = { ...lake, _id: 'w2', waterBodyId: 'w2', name: 'Mascoma Pond' };
+    const marsh = { ...lake, _id: 'w3', waterBodyId: 'w3', name: 'Mascoma Marsh' };
+    type Asked = { hits: { kind: string; id: string }[] };
+    let answering = false;
+    fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+      args.query === 'mas' ? [lake, pond, bay] : args.query === 'masc' ? [lake, marsh] : undefined,
+    );
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    // The pond has no shape to draw; the marsh's is never answered.
+    fakes.queries.set('search:hitOutlines', (args: Asked) =>
+      answering && !args.hits.some((h) => h.id === 'w3')
+        ? args.hits.map((h) => (h.id === 'w2' ? null : shape))
+        : undefined,
+    );
+    const slots = (name: string) => document.querySelectorAll(`[data-slot="${name}"]`).length;
+    act(() => useChromeStore.getState().setOverlay('search'));
+    const { rerender } = render(<GlobalSearch />);
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Pond/ });
+    // One read for the lot, by kind and id, signed in or not.
+    expect(fakes.calls.find((c) => c.name === 'search:hitOutlines')?.args).toEqual({
+      hits: [
+        { kind: 'sub_area', id: 's1' },
+        { kind: 'water_body', id: 'w1' },
+        { kind: 'water_body', id: 'w2' },
+      ],
+    });
+    expect(slots('global-search-mark-wait')).toBe(3);
+    expect(slots('global-search-pin')).toBe(0);
+
+    answering = true;
+    rerender(<GlobalSearch />);
+    expect(slots('global-search-outline')).toBe(2);
+    expect(slots('global-search-pin')).toBe(1);
+    expect(slots('global-search-mark-wait')).toBe(0);
+    // The shape has nearly the row's height.
+    expect(document.querySelector('[data-slot="global-search-outline"]')).toHaveAttribute(
+      'viewBox',
+      '0 0 44 40',
+    );
+
+    // Another letter: the lake still listed keeps its shape while the new hit's is fetched.
+    fireEvent.change(box, { target: { value: 'masc' } });
+    await screen.findByRole('option', { name: /Mascoma Marsh/ });
+    expect(slots('global-search-outline')).toBe(1);
+    expect(slots('global-search-mark-wait')).toBe(1);
+
+    // Closed and opened again, the plate starts from nothing known.
+    answering = false;
+    act(() => useChromeStore.getState().setOverlay(null));
+    act(() => useChromeStore.getState().setOverlay('search'));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Pond/ });
+    expect(slots('global-search-outline')).toBe(0);
+    expect(slots('global-search-mark-wait')).toBe(3);
+  });
+
   it('keeps the last results up while the next query loads', async () => {
     fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
       args.query === 'mas' ? [lake] : undefined,

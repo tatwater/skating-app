@@ -171,6 +171,103 @@ export const WITH_INACTIVE: SearchGroup[] = [
   },
 ];
 
+const tallBox = { minLat: 43.9, minLng: -72.16, maxLat: 43.94, maxLng: -72.14 };
+const tallRings: [number, number][][] = [
+  [
+    [-72.152, 43.94],
+    [-72.143, 43.93],
+    [-72.141, 43.915],
+    [-72.147, 43.9],
+    [-72.156, 43.905],
+    [-72.159, 43.922],
+    [-72.152, 43.94],
+  ],
+];
+const wideBox = { minLat: 44.5, minLng: -69.95, maxLat: 44.53, maxLng: -69.83 };
+const wideRings: [number, number][][] = [
+  [
+    [-69.95, 44.512],
+    [-69.91, 44.522],
+    [-69.87, 44.53],
+    [-69.83, 44.518],
+    [-69.86, 44.503],
+    [-69.9, 44.5],
+    [-69.935, 44.504],
+    [-69.95, 44.512],
+  ],
+];
+
+/**
+ * What a row leads with (D576): a tall lake's shape and a wide one's at nearly the row's height, a
+ * bay's, a slot waiting for its shape, and a pin where there is none.
+ */
+export const WITH_OUTLINES: SearchGroup[] = [
+  {
+    id: 'lakes',
+    label: 'Lakes',
+    items: [
+      {
+        key: 'water_body:morey',
+        kind: 'water_body',
+        name: 'Lake Morey',
+        sub: 'Fairlee',
+        subKeep: ', VT · 553 acres',
+        subWide: 'Lake or pond',
+        href: '/water/morey',
+        pick: { kind: 'water_body', id: 'morey' },
+        silhouette: { rings: tallRings, bbox: tallBox },
+      },
+      {
+        key: 'water_body:moreau',
+        kind: 'water_body',
+        name: 'Moreau Lake',
+        sub: 'Moreau',
+        subKeep: ', NY · 91 acres',
+        subWide: 'Lake or pond',
+        href: '/water/moreau',
+        pick: { kind: 'water_body', id: 'moreau' },
+        silhouette: { rings: wideRings, bbox: wideBox },
+      },
+      {
+        key: 'water_body:morewood',
+        kind: 'water_body',
+        name: 'Morewood Lake',
+        sub: 'Pittsfield',
+        subKeep: ', MA · 22 acres',
+        subWide: 'Lake or pond',
+        href: '/water/morewood',
+        pick: { kind: 'water_body', id: 'morewood' },
+        outlineAsked: true,
+      },
+      {
+        key: 'water_body:morehouse',
+        kind: 'water_body',
+        name: 'Morehouse Lake',
+        sub: 'Morehouse',
+        subKeep: ', NY · 106 acres',
+        subWide: 'Lake or pond',
+        href: '/water/morehouse',
+        pick: { kind: 'water_body', id: 'morehouse' },
+      },
+    ],
+  },
+  {
+    id: 'bays',
+    label: 'Bays',
+    items: [
+      {
+        key: 'sub_area:morey-north',
+        kind: 'sub_area',
+        name: 'Morey North',
+        sub: 'In Lake Morey',
+        href: '/water/morey?sub=north',
+        pick: { kind: 'sub_area', id: 'morey/north' },
+        silhouette: { rings: mascomaRings, bbox: box },
+      },
+    ],
+  },
+];
+
 export const RECENTS: SearchGroup[] = [
   {
     id: 'recent',

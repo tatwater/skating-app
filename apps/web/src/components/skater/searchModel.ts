@@ -49,6 +49,21 @@ export interface SkaterHit {
   reportCount?: number;
 }
 
+/** A shape at card scale, as a row draws it: the outline only, never anyone's track or put-in. */
+export type RowOutline = Pick<SilhouetteData, 'rings' | 'bbox'>;
+
+/** One hit's outline as `search.hitOutlines` is asked for it: a bay by its own sub-area id. */
+export interface OutlineAsk {
+  kind: 'water_body' | 'sub_area';
+  id: string;
+}
+
+/**
+ * The outlines the plate has been told, by row key: a shape, or `null` for a hit with none to draw.
+ * A key that isn't there hasn't been answered.
+ */
+export type OutlinesKnown = ReadonlyMap<string, RowOutline | null>;
+
 /** The slice of a recent-report card the sub-lines read. */
 export interface RecentCard {
   waterBodyId: string;
@@ -82,8 +97,13 @@ export interface SearchRow {
   href: string;
   /** What picking it records in the recents. */
   pick: RecentPick;
-  /** A lake's outline, when a recent report brought one; otherwise the row shows a pin. */
-  silhouette?: Pick<SilhouetteData, 'rings' | 'bbox'>;
+  /** A lake's or a bay's outline. Without one the row shows a pin. */
+  silhouette?: RowOutline;
+  /**
+   * Its outline was asked for and hasn't answered: the row keeps the slot empty, so a pin never
+   * flashes where the shape is about to be.
+   */
+  outlineAsked?: true;
   /** A skater's photo. */
   imageUrl?: string;
 }
@@ -143,6 +163,53 @@ function cardsInBay(cards: readonly RecentCard[], waterBodyId: string, bay: stri
       c.waterBodyId === waterBodyId &&
       (c.subAreaName === bay || (c.subAreaNames ?? []).includes(bay)),
   );
+}
+
+/** A water hit's row key, which is also what its outline is kept under. */
+const waterKey = (hit: Pick<WaterHit, 'kind' | '_id'>) =>
+  `${hit.kind === 'subArea' ? 'sub_area' : 'water_body'}:${hit._id}`;
+
+/**
+ * The outlines to ask for: every lake and bay the plate can show (D576), in a stable order so the
+ * same hits in another order are the same question.
+ */
+export function outlineAsks(water: readonly Pick<WaterHit, 'kind' | '_id'>[]): OutlineAsk[] {
+  return water
+    .slice(0, MAX_SEARCH_ROWS)
+    .map(
+      (hit): OutlineAsk => ({
+        kind: hit.kind === 'subArea' ? 'sub_area' : 'water_body',
+        id: hit._id,
+      }),
+    )
+    .sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
+}
+
+/**
+ * `known` with an answer to `asks` added. The answers are kept from one question to the next, so a
+ * lake still listed after another letter keeps its shape while the new hits' are fetched.
+ */
+export function withOutlines(
+  known: OutlinesKnown,
+  asks: readonly OutlineAsk[],
+  answer: readonly (RowOutline | null)[],
+): Map<string, RowOutline | null> {
+  const next = new Map(known);
+  asks.forEach((ask, i) => {
+    next.set(`${ask.kind}:${ask.id}`, answer[i] ?? null);
+  });
+  return next;
+}
+
+/** What a row's leading slot draws when no report brought the lake's shape: what was fetched. */
+function fetchedOutline(
+  key: string,
+  outlines: OutlinesKnown | undefined,
+): Pick<SearchRow, 'silhouette' | 'outlineAsked'> {
+  if (outlines === undefined) return {};
+  const outline = outlines.get(key);
+  if (outline === undefined) return { outlineAsked: true };
+  return outline === null ? {} : { silhouette: outline };
 }
 
 function outlineFrom(cards: readonly RecentCard[]): SearchRow['silhouette'] {
@@ -205,17 +272,21 @@ export function rowFromWaterHit(
   timeZone?: string,
   units: Units = 'us',
   said: LakeHitSaid = {},
+  /** The outlines fetched for the hits; left out, a row draws only what a report brought. */
+  outlines?: OutlinesKnown,
 ): SearchRow {
   const name = waterBodyDisplayName(hit.name);
+  const key = waterKey(hit);
   if (hit.kind === 'subArea') {
     const pick: RecentPick = { kind: 'sub_area', id: bayPickId(hit.waterBodyId, hit._id) };
     const meta = recentReportsLabel(cardsInBay(cards, hit.waterBodyId, hit.name), now, timeZone);
     return {
-      key: `sub_area:${hit._id}`,
+      key,
       kind: 'sub_area',
       name,
       sub: hit.parentName ? `In ${hit.parentName}` : 'A bay',
       ...(meta ? { meta } : {}),
+      ...fetchedOutline(key, outlines),
       href: hrefForPick(pick) as string,
       pick,
     };
@@ -225,12 +296,13 @@ export function rowFromWaterHit(
   const silhouette = outlineFrom(mine);
   const pick: RecentPick = { kind: 'water_body', id: hit._id };
   return {
-    key: `water_body:${hit._id}`,
+    key,
     kind: 'water_body',
     name,
     ...lakeSubLines(hit, units, said),
     ...(meta ? { meta } : {}),
-    ...(silhouette ? { silhouette } : {}),
+    // A report's card has the lake's shape already; otherwise it is the one fetched for the row.
+    ...(silhouette ? { silhouette } : fetchedOutline(key, outlines)),
     href: hrefForPick(pick) as string,
     pick,
   };
@@ -290,12 +362,15 @@ export function buildResultGroups(
   now: number,
   timeZone?: string,
   units: Units = 'us',
+  outlines?: OutlinesKnown,
 ): SearchGroup[] {
   const skaterRoom = Math.min(skaters.length, SKATER_SHARE);
   const waterShown = water.slice(0, MAX_SEARCH_ROWS - skaterRoom);
   const skatersShown = skaters.slice(0, MAX_SEARCH_ROWS - waterShown.length);
   const rowsOf = (hits: readonly WaterHit[]) =>
-    hits.map((h) => rowFromWaterHit(h, cards, now, timeZone, units, { underLabel: true }));
+    hits.map((h) =>
+      rowFromWaterHit(h, cards, now, timeZone, units, { underLabel: true }, outlines),
+    );
   const lakes = waterShown.filter((h) => h.kind === 'body');
   const groups: SearchGroup[] = [
     { id: 'lakes', label: 'Lakes', items: rowsOf(lakes.filter((h) => !h.inactive)) },
@@ -340,7 +415,7 @@ export type ResolvedPick =
       surfaceAreaSqM?: number;
       inactive?: boolean;
       /** The lake's outline at card scale, for a row no recent report brought one to. */
-      outline?: Pick<SilhouetteData, 'rings' | 'bbox'>;
+      outline?: RowOutline;
     }
   | { kind: 'sub_area'; name: string; parentName: string }
   | { kind: 'skater'; displayName: string; username: string; imageUrl?: string };

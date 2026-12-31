@@ -6,7 +6,14 @@ import { computedColor, sameColor } from '../kit/measure';
 import { must } from '../kit/storyKit';
 import { GlobalSearchView } from './GlobalSearchView';
 import type { SearchGroup } from './searchModel';
-import { fixtureSearch, RECENTS, RESULTS, SkaterPair, WITH_INACTIVE } from './storySupport';
+import {
+  fixtureSearch,
+  RECENTS,
+  RESULTS,
+  SkaterPair,
+  WITH_INACTIVE,
+  WITH_OUTLINES,
+} from './storySupport';
 
 /** Global search (3.17–3.20): results, recents, nothing found — centered under the field. */
 const meta = {
@@ -120,6 +127,59 @@ export const InactiveLakes: Story = {
       const sub = must(within(p).getByText('Somerville and Windsor').parentElement);
       await expect(sub).toHaveTextContent('Somerville and Windsor, ME · 505 acres · Lake or pond');
       await expect(within(p).queryByText(/Inactive ·/)).toBeNull();
+    }
+  },
+};
+
+/**
+ * What a row leads with: a lake's or a bay's shape at nearly the row's height, an empty slot while
+ * one is fetched, a pin where there is none. The rows are no taller for it.
+ */
+export const Outlines: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="30rem">
+      {(_, c) => <Open groups={WITH_OUTLINES} query="more" container={c} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
+      const p = await waitFor(() => must(plate(q)));
+      const rows = [...p.querySelectorAll<HTMLElement>('[data-slot="global-search-row"]')];
+      await expect(rows).toHaveLength(5);
+      const marks = rows.map((row) => must(row.firstElementChild as HTMLElement | null));
+      await expect(marks.map((m) => m.dataset.slot)).toEqual([
+        'global-search-outline',
+        'global-search-outline',
+        'global-search-mark-wait',
+        'global-search-pin',
+        'global-search-outline',
+      ]);
+      const names = rows.map((row) =>
+        must(row.querySelector<HTMLElement>('[data-slot="global-search-name"]')),
+      );
+      for (const [i, row] of rows.entries()) {
+        const mark = must(marks[i]).getBoundingClientRect();
+        const line = row.getBoundingClientRect();
+        // Every slot is one size, so every name starts at one edge whatever leads its row.
+        await expect([mark.width, mark.height]).toEqual([44, 40]);
+        await expect(line.height).toBe(48);
+        // Inside the row, with a little of its padding left above and below.
+        await expect(mark.top - line.top).toBe(4);
+        await expect(line.bottom - mark.bottom).toBe(4);
+        await expect(must(names[i]).getBoundingClientRect().left).toBe(
+          must(names[0]).getBoundingClientRect().left,
+        );
+      }
+      // The slot waiting for its shape draws nothing.
+      await expect(must(marks[2]).childElementCount).toBe(0);
+      // A tall lake has the slot's height, less the edge its line needs: it had 22 of 26 before.
+      const tall = must(marks[0]?.querySelector('path')).getBoundingClientRect();
+      await expect(tall.height).toBeGreaterThan(34);
+      await expect(tall.height).toBeLessThanOrEqual(40);
+      const wide = must(marks[1]?.querySelector('path')).getBoundingClientRect();
+      await expect(wide.width).toBeGreaterThan(38);
+      await expect(wide.width).toBeLessThanOrEqual(44);
     }
   },
 };

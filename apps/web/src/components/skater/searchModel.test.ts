@@ -7,10 +7,12 @@ import {
   cardBodyIds,
   hrefForPick,
   MAX_SEARCH_ROWS,
+  outlineAsks,
   parseBayPickId,
   pickKey,
   type RecentCard,
   type ResolvedPick,
+  type RowOutline,
   rankOf,
   recentBodyIds,
   recentReportsLabel,
@@ -18,6 +20,7 @@ import {
   rowFromWaterHit,
   splitMatch,
   type WaterHit,
+  withOutlines,
 } from './searchModel';
 
 const NOW = new Date('2027-01-16T17:00:00Z').getTime(); // Saturday, noon in New York
@@ -223,6 +226,107 @@ describe('rows', () => {
     expect(row.sub).toBe('Reservoir');
     expect(row).not.toHaveProperty('subKeep');
     expect(row).not.toHaveProperty('subWide');
+  });
+});
+
+describe('outlines fetched for the hits (D576)', () => {
+  const shape = (side: number): RowOutline => ({
+    rings: [
+      [
+        [0, 0],
+        [side, 0],
+        [side, side],
+        [0, 0],
+      ],
+    ],
+    bbox: { minLat: 0, minLng: 0, maxLat: side, maxLng: side },
+  });
+
+  it('asks for every lake and bay shown, a bay by its own id, in one order whatever the hits’', () => {
+    const asks = outlineAsks([lake('w2'), bay('s1', 'w1'), lake('w1')]);
+    expect(asks).toEqual([
+      { kind: 'sub_area', id: 's1' },
+      { kind: 'water_body', id: 'w1' },
+      { kind: 'water_body', id: 'w2' },
+    ]);
+    expect(outlineAsks([lake('w1'), lake('w2'), bay('s1', 'w1')])).toEqual(asks);
+    expect(outlineAsks([])).toEqual([]);
+    const many = Array.from({ length: MAX_SEARCH_ROWS + 3 }, (_, i) => lake(`w${i}`));
+    expect(outlineAsks(many)).toHaveLength(MAX_SEARCH_ROWS);
+  });
+
+  it('keeps what was answered before, and takes a missing answer for none', () => {
+    const first = withOutlines(new Map(), [{ kind: 'water_body', id: 'w1' }], [shape(1)]);
+    const next = withOutlines(
+      first,
+      [
+        { kind: 'sub_area', id: 's1' },
+        { kind: 'water_body', id: 'w2' },
+        { kind: 'water_body', id: 'w3' },
+      ],
+      [shape(2), null],
+    );
+    expect([...next.entries()]).toEqual([
+      ['water_body:w1', shape(1)],
+      ['sub_area:s1', shape(2)],
+      ['water_body:w2', null],
+      ['water_body:w3', null],
+    ]);
+    // The map handed in is left as it was.
+    expect(first.size).toBe(1);
+  });
+
+  it('draws a lake’s and a bay’s fetched shape, waits for one asked, and pins one with none', () => {
+    const known = new Map<string, RowOutline | null>([
+      ['water_body:w1', shape(1)],
+      ['sub_area:s1', shape(2)],
+      ['water_body:w3', null],
+    ]);
+    const row = (hit: WaterHit) => rowFromWaterHit(hit, [], NOW, ZONE, 'us', {}, known);
+    expect(row(lake('w1'))).toMatchObject({ silhouette: shape(1) });
+    expect(row(lake('w1'))).not.toHaveProperty('outlineAsked');
+    expect(row(bay('s1', 'w1'))).toMatchObject({ silhouette: shape(2) });
+    // Not answered yet: the slot waits.
+    expect(row(lake('w2'))).toMatchObject({ outlineAsked: true });
+    expect(row(lake('w2'))).not.toHaveProperty('silhouette');
+    expect(row(bay('s2', 'w1'))).toMatchObject({ outlineAsked: true });
+    // Answered with none: a pin, and nothing waited for.
+    expect(row(lake('w3'))).not.toHaveProperty('silhouette');
+    expect(row(lake('w3'))).not.toHaveProperty('outlineAsked');
+  });
+
+  it('draws the shape a report brought without waiting for the one asked', () => {
+    const card: RecentCard = {
+      waterBodyId: 'w1',
+      skateEndTime: NOW - HOUR,
+      silhouette: { ...shape(3), origin: { lat: 0.5, lng: 0.5 } },
+    };
+    const row = rowFromWaterHit(lake('w1'), [card], NOW, ZONE, 'us', {}, new Map());
+    expect(row.silhouette).toEqual(shape(3));
+    expect(row).not.toHaveProperty('outlineAsked');
+  });
+
+  it('hands the outlines to every group’s rows', () => {
+    const known = new Map<string, RowOutline | null>([['water_body:w2', shape(1)]]);
+    const groups = buildResultGroups(
+      'mas',
+      [lake('w1'), { ...lake('w2'), inactive: true }, bay('s1', 'w1')],
+      [],
+      [],
+      NOW,
+      ZONE,
+      'us',
+      known,
+    );
+    const rows = groups.flatMap((g) => g.items);
+    expect(rows.map((r) => [r.key, r.silhouette !== undefined, r.outlineAsked === true])).toEqual([
+      ['water_body:w1', false, true],
+      ['water_body:w2', true, false],
+      ['sub_area:s1', false, true],
+    ]);
+    // With none handed over, a row draws only what a report brought and waits for nothing.
+    const plain = buildResultGroups('mas', [lake('w1')], [], [], NOW, ZONE);
+    expect(plain[0]?.items[0]).not.toHaveProperty('outlineAsked');
   });
 });
 
