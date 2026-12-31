@@ -158,6 +158,21 @@ describe('timelineModel', () => {
     });
     expect(m.toMs - m.fromMs).toBeLessThanOrEqual(24 * HOUR);
   });
+
+  it('is longer than a day where the skate began the day before, and has its start where it was', () => {
+    const at = (startMs: number, endMs = local(16)) =>
+      timelineModel({ timeZone: TZ, nowMs: local(19, 38), endMs, startMs, sun });
+    for (const startMs of [local(-9), local(-7, 30), local(-3)]) {
+      const m = at(startMs);
+      expect(m.fromMs).toBeLessThan(startMs);
+      const start = m.marks.find((k) => k.kind === 'start');
+      expect(m.fromMs + (start?.fraction ?? 0) * (m.toMs - m.fromMs)).toBeCloseTo(startMs, -3);
+    }
+    // Typed as weeks, on the way to something else: the day it ended is still the ruler.
+    const m = at(local(16) - 500 * HOUR);
+    expect(m.toMs - m.fromMs).toBe(24 * HOUR);
+    expect(m.marks.find((k) => k.kind === 'start')?.fraction).toBe(0);
+  });
 });
 
 describe('timelineCaretBounds', () => {
