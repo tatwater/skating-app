@@ -388,7 +388,7 @@ describe('a lake typed with where it is', () => {
     expect((await ids(t, 'Long P'))[0]).toBe(pond);
   });
 
-  test('a dormant one is found by its state and by its town, and kept when its towns aren’t known', async () => {
+  test('a dormant one is found by its state, and kept when its towns aren’t known', async () => {
     const t = harness();
     const live = await lake(t, '1', 'Round Pond', ['NH'], ['Barrington']);
     const dormant = await lake(t, '2', 'Round Pond', ['NH'], ['Lyman'], { dormant: true });
@@ -522,9 +522,8 @@ describe('a lake typed with where it is', () => {
         await searchByNameImpl(ctx, { query: 'Silver Lake Barnard', limit: 7 });
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
-      // Bodies, library rows by name and by place, the bodies they name, survivors, the rows of the
-      // bodies left, bays and parents.
-      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 6 * 32 + 7 + 8 + 5 * 7 + 2 * 4 * 7);
+      // Bodies, library rows by name and by place, the bodies they name, survivors, bays and parents.
+      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 3 * 32 + 7 + 8 + 2 * 4 * 7);
     });
   });
 });
