@@ -11,6 +11,8 @@ import {
 } from './useHere';
 
 const toast = vi.hoisted(() => vi.fn());
+const device = vi.hoisted(() => ({ phone: true }));
+vi.mock('@/lib/useCoarsePointer', () => ({ useCoarsePointer: () => device.phone }));
 vi.mock('@/components/kit/toast', () => ({ toast }));
 
 /** A map a hundred-thousandth of a degree to the px, and what it's asked to do. */
@@ -67,6 +69,7 @@ const settled = () => act(async () => {});
 
 beforeEach(() => {
   vi.clearAllMocks();
+  device.phone = true;
   forgetHereForTests();
   may.mockResolvedValue({ state: 'prompt' });
   stub();
@@ -157,6 +160,39 @@ describe('where they’re standing', () => {
     stand(43.2, -71.5);
     expect(map.easeTo).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith({ title: NOT_BY_THE_LAKE_WORDS });
+  });
+
+  describe('the way there', () => {
+    const button = () => screen.queryByRole('button', { name: 'Your location' });
+
+    it('isn’t offered at a desk, unless they turn out to be by the lake', async () => {
+      device.phone = false;
+      may.mockResolvedValue({ state: 'granted' });
+      mount();
+      await waitFor(() => expect(geolocation.watchPosition).toHaveBeenCalledOnce());
+      expect(button()).toBeNull();
+      stand(43.2, -71.5);
+      expect(button()).toBeNull();
+      stand(43.697, -72.197);
+      expect(button()).toBeInTheDocument();
+    });
+
+    it('goes from a phone that turns out to be somewhere else', () => {
+      mount();
+      press();
+      stand(43.2, -71.5);
+      expect(toast).toHaveBeenCalledOnce();
+      expect(button()).toBeNull();
+    });
+
+    it('is said before the map sets off, so the map lets them', () => {
+      const goTo = vi.fn(() => expect(map.easeTo).not.toHaveBeenCalled());
+      render(<InstrumentDock map={map as never} polygon={LAKE} onGoTo={goTo} />);
+      press();
+      stand(43.703, -72.195);
+      expect(goTo).toHaveBeenCalledExactlyOnceWith({ lat: 43.703, lng: -72.195 });
+      expect(map.easeTo).toHaveBeenCalledOnce();
+    });
   });
 
   it('no answer is a toast for a press, and silence for one nobody made', async () => {

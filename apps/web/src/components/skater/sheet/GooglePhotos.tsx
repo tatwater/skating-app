@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import { type DraftPhoto, pickedPhotoTime } from '@skating/core';
+import { type DraftPhoto, type PickedPhoto, pickedPhotoTime } from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -17,9 +17,47 @@ export type Phase = 'idle' | 'waiting' | 'adding';
 const STATUS_MISSES = 6;
 const STATUS_RETRY_MS = 5_000;
 
-function release(drafts: readonly DraftPhoto[]): void {
-  for (const d of drafts) releaseSheetPhoto(d.id);
+/** What a form keeps of each photo that comes over, and how it lets go of ones it won't use. */
+export interface PickKeeper<T> {
+  /**
+   * Its window's name, one to a form: a report and the hazard written over it can each have a pick on,
+   * and by one name the second took the first's window, and closed it.
+   */
+  window: string;
+  keep: (file: File, item: PickedItem) => Promise<T>;
+  release: (kept: readonly T[]) => void;
 }
+
+type PickedItem = Pick<PickedPhoto, 'takenAtMs' | 'takenAtExact'>;
+
+/** The report's: processed on the way in, and timed, since a photo's time says which report it goes in. */
+export const FOR_A_REPORT: PickKeeper<DraftPhoto> = {
+  window: 'gli-google-photos',
+  keep: async (file, item) => {
+    const draft = await addSheetPhoto(file);
+    // The file's own EXIF time decides where on the track, and Google's capture time only
+    // when the file has none — a refused one is still a time, and places nothing
+    // (`pickedPhotoTime`, D478); the day goes by Google's when it has one.
+    const {
+      takenAtMs: _ms,
+      takenAtExact: _exact,
+      takenAtWall: _wall,
+      takenAtRefused: _refused,
+      ...rest
+    } = draft;
+    return { ...rest, ...pickedPhotoTime(draft, item) };
+  },
+  release: (drafts) => {
+    for (const d of drafts) releaseSheetPhoto(d.id);
+  },
+};
+
+/** A hazard's: the file as it came, processed at Post like one from the device (`uploadHazardPhotos`). */
+export const FOR_A_HAZARD: PickKeeper<File> = {
+  window: 'gli-google-photos-hazard',
+  keep: async (file) => file,
+  release: () => {},
+};
 
 /** The line under the button when some of a pick didn't come over; "the rest" only when some did. */
 export function missedWords(missed: number, added: number): string {
@@ -35,16 +73,17 @@ export function missedWords(missed: number, added: number): string {
 
 /**
  * *From Google Photos* (A10-8 §8.6, D207): the person picks inside Google's own Photos Picker, in a
- * window of its own, and the picked photos arrive in the Post's pool like any other — their capture
- * time from Google, no location (Google strips it, so place-mode is how). Each use is its own
- * consent; nothing is kept at Google's side or ours once the add is done.
+ * window of its own, and the picked photos arrive in the form like any other: a report's in the Post's
+ * pool, with their capture time from Google and no location (Google strips it, so place-mode is how), a
+ * hazard's as files (`keeper`). Each use is its own consent; nothing is kept at Google's side or ours
+ * once the add is done.
  *
  * The window opens **on the click**, before anything is awaited, or the browser's popup blocker
  * would take it; the consent URL arrives a moment later and the window is sent there. The page
  * never reads the window's state (Google's pages may sever it; see `googlePhotosPoll`): the pick
  * ends when the session does, or on *Cancel*.
  */
-export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
+export function useGooglePhotos<T>(onPhotos: (photos: T[]) => void, keeper: PickKeeper<T>) {
   const available = useQuery(api.googlePhotos.available, {}) === true;
   const begin = useMutation(api.googlePhotos.begin);
   const status = useAction(api.googlePhotos.status);
@@ -84,7 +123,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
 
   const start = useCallback(async () => {
     setError(null);
-    const win = window.open('about:blank', 'gli-google-photos', 'popup,width=760,height=840');
+    const win = window.open('about:blank', keeper.window, 'popup,width=760,height=840');
     if (!win) {
       setError(
         'Your browser blocked the Google Photos window. Allow pop-ups for Gli and try again.',
@@ -93,7 +132,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
     }
     const current = { state: null as string | null, win, cancelled: false };
     run.current = current;
-    const drafts: DraftPhoto[] = [];
+    const kept: T[] = [];
     setPhase('waiting');
     try {
       const { state, consentUrl } = await begin({});
@@ -140,18 +179,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
         // Each photo on its own: one Google won't hand over, or that won't decode, costs itself.
         try {
           const { bytes, mimeType } = await photo({ state, itemId: item.id });
-          const draft = await addSheetPhoto(new File([bytes], item.filename, { type: mimeType }));
-          // The file's own EXIF time decides where on the track, and Google's capture time only
-          // when the file has none — a refused one is still a time, and places nothing
-          // (`pickedPhotoTime`, D478); the day goes by Google's when it has one.
-          const {
-            takenAtMs: _ms,
-            takenAtExact: _exact,
-            takenAtWall: _wall,
-            takenAtRefused: _refused,
-            ...rest
-          } = draft;
-          drafts.push({ ...rest, ...pickedPhotoTime(draft, item) });
+          kept.push(await keeper.keep(new File([bytes], item.filename, { type: mimeType }), item));
         } catch (error) {
           // A limit's refusal says when more can come (B07-2), and every photo after it would meet the
           // same answer: stop asking, and count this one and the rest as missed.
@@ -162,10 +190,10 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
           missed += 1;
         }
       }
-      if (current.cancelled) release(drafts);
+      if (current.cancelled) keeper.release(kept);
       else {
-        if (drafts.length > 0) onPhotos(drafts);
-        if (missed > 0) setError(missedWords(missed, drafts.length));
+        if (kept.length > 0) onPhotos(kept);
+        if (missed > 0) setError(missedWords(missed, kept.length));
         // A pick Google handed back nothing usable from (videos only) still ends in words.
         else if (picked.length === 0) setError(NOTHING_PICKED_WORDS);
       }
@@ -173,11 +201,11 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
     } catch (error) {
       toastLimitRefusal(error);
       // What was already processed holds blobs nobody will add; let them go.
-      release(drafts);
+      keeper.release(kept);
       if (!current.cancelled) setError("Couldn't bring those photos over from Google Photos.");
       end(current);
     }
-  }, [begin, status, list, photo, end, onPhotos, abandon]);
+  }, [begin, status, list, photo, end, onPhotos, abandon, keeper]);
 
   const cancel = useCallback(() => {
     if (run.current) end(run.current);
@@ -198,7 +226,7 @@ export function GooglePhotosButton({
   onPhotos: (photos: DraftPhoto[]) => void;
   disabled?: boolean;
 }) {
-  const g = useGooglePhotos(onPhotos);
+  const g = useGooglePhotos(onPhotos, FOR_A_REPORT);
   if (!g.available) return null;
   return (
     <GooglePhotosView
@@ -216,12 +244,15 @@ export function GooglePhotosView({
   phase,
   error,
   disabled,
+  container,
   onStart,
   onCancel,
 }: {
   phase: Phase;
   error: string | null;
   disabled?: boolean;
+  /** A portal container for the tooltip; the body when absent. */
+  container?: HTMLElement | null;
   onStart: () => void;
   onCancel: () => void;
 }) {
@@ -236,7 +267,7 @@ export function GooglePhotosView({
               </Button>
             }
           />
-          <TooltipContent>
+          <TooltipContent {...(container !== undefined ? { container } : {})}>
             Pick photos in Google’s own window; only the ones you pick come here.
           </TooltipContent>
         </Tooltip>

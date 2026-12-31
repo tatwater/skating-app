@@ -5,6 +5,7 @@ import type { ConsoleMode } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import InstrumentMapCanvas from './InstrumentMapCanvas';
 import {
+  frameRing,
   geometryPath,
   InstrumentOverlay,
   type OverlayMap,
@@ -37,6 +38,8 @@ vi.mock('@/lib/mapCanvas', () => ({
         getMaxZoom: () => 20,
         getMinZoom: () => 3,
         fitBounds: () => {},
+        setTransformConstrain: () => {},
+        setMinZoom: () => {},
       };
       options.onLoad(h.map);
     }
@@ -691,9 +694,52 @@ describe('the where mode frames the lake inside the ring', () => {
     camera = { ...camera, zoom: camera.zoom + 1 };
     resize();
     expect(jumpTo).toHaveBeenCalledTimes(2);
+    // *Show the whole lake* gives it back, and it's kept in the frame again.
+    frameRing(map, SILHOUETTE);
+    expect(jumpTo).toHaveBeenCalledTimes(3);
+    resize();
+    expect(jumpTo).toHaveBeenCalledTimes(4);
     unmount();
     expect(heard.size).toBe(0);
     expect(jumpTo).toHaveBeenLastCalledWith({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
+  });
+
+  it('centers it under what lies over the frame’s top, and lets the map further out where it has to', () => {
+    let camera = { center: { lng: -72.7, lat: 43.8 }, zoom: 12 };
+    let floor = 11.9;
+    // What *Zoom out* reads as the map moves, which is the last it hears.
+    let floorAtMove = 0;
+    const map = {
+      ...overlayMap(),
+      getCenter: () => camera.center,
+      getZoom: () => camera.zoom,
+      getMinZoom: () => floor,
+      setMinZoom: (zoom: number) => {
+        floor = zoom;
+      },
+      jumpTo: (to: typeof camera) => {
+        camera = to;
+        floorAtMove = floor;
+      },
+    };
+    const { unmount } = render(
+      <InstrumentOverlay
+        map={map}
+        mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+        silhouette={SILHOUETTE}
+        marks={NO_MARKS}
+        headRoom={200}
+      />,
+    );
+    // 400 px less the 200 leaves the ring 52, for a lake that reaches 71.
+    expect(camera.zoom).toBeCloseTo(12 + Math.log2(52 / Math.hypot(50, 50)), 6);
+    expect(floor).toBe(camera.zoom);
+    // The middle of the pane is up the lake, so the lake is 100 px down it once it's that size.
+    expect((camera.center.lat - 43.8) * 1000 * 2 ** (camera.zoom - 12)).toBeCloseTo(100, 6);
+    unmount();
+    expect(camera).toEqual({ center: { lng: -72.7, lat: 43.8 }, zoom: 12 });
+    expect(floor).toBe(11.9);
+    expect(floorAtMove).toBe(11.9);
   });
 
   it('leaves a removed map alone, and frames nothing it can’t measure', () => {
@@ -715,14 +761,17 @@ describe('the where mode frames the lake inside the ring', () => {
     expect(() => unmount()).not.toThrow();
     const projection = mapProjection(overlayMap());
     expect(ringCamera(projection, { ...SILHOUETTE, rings: [] }, 12)).toBeNull();
+    expect(frameRing(overlayMap(), SILHOUETTE)).toBeNull();
   });
 
   it('stops short of the frame’s edge by the ring, and on a phone by the zoom buttons too', () => {
     expect(ringReachPx({ width: 900, height: 700 })).toBe(302);
     expect(ringReachPx({ width: 844, height: 390 })).toBe(147);
+    // What lies over its top is no room for the ring.
+    expect(ringReachPx({ width: 844, height: 390 }, 60)).toBe(117);
     for (const width of [320, 360, 390]) {
       const lettersOut = ringReachPx({ width, height: 520 }) + 38;
-      // The southeast pair's outer edge, against the column's inner one.
+      // The northeast pair's outer edge, against the column's inner one.
       expect(width / 2 + lettersOut * Math.SQRT1_2 + 11).toBeLessThanOrEqual(width - 56 + 1e-9);
     }
   });

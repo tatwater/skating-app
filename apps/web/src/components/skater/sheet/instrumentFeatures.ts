@@ -17,6 +17,7 @@ import type { FeatureCollection, LineString, MultiPolygon, Polygon } from 'geojs
 import { type MappableSubArea, subAreasToFeatureCollection } from '@/lib/waterMap';
 import type { MapKeyKind } from '../../kit/map-key';
 import { HAZARD_KEY_KIND, type HazardTone, hazardMarksFrom, withBayAngles } from '../map/mapDerive';
+import { boxAround } from './lakeLimits';
 
 export interface InstrumentPin {
   id: string;
@@ -227,11 +228,29 @@ export function framedBounds(
     ];
     if (chosen.every((at) => boxHolds(bay, at))) return bay;
   }
-  const [[w, s], [e, n]] = lake;
-  return [
-    [Math.min(w, ...chosen.map((c) => c.lng)), Math.min(s, ...chosen.map((c) => c.lat))],
-    [Math.max(e, ...chosen.map((c) => c.lng)), Math.max(n, ...chosen.map((c) => c.lat))],
-  ];
+  return boxAround(lake, chosen);
+}
+
+/** Everything the map draws that may be off the lake's water, and so has to be somewhere it can go. */
+export function reachOf(
+  lake: LngLatBox | null,
+  {
+    pins,
+    track,
+    chosen,
+    photos,
+    point,
+  }: Pick<InstrumentInput, 'pins' | 'track' | 'chosen' | 'point'> &
+    Partial<Pick<InstrumentInput, 'photos'>>,
+): LngLatBox | null {
+  if (lake === null) return null;
+  return boxAround(lake, [
+    ...pins.map((p) => p.coord),
+    ...(chosen ?? []),
+    ...(photos ?? []).map((p) => p.coord),
+    ...(point !== undefined ? [point] : []),
+    ...(track ?? []).map(([lng = 0, lat = 0]) => ({ lat, lng })),
+  ]);
 }
 
 /** The lake's bounds, or `null` with no outline. */
