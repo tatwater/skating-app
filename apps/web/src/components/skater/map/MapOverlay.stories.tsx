@@ -759,6 +759,47 @@ export const TapsInTheForms: Story = {
   },
 };
 
+/** On a phone the ring's letters and the scale are each clear of the buttons, and of each other. */
+export const TheRingBesideTheButtons: Story = {
+  render: () => <TheFormsOverARealMap />,
+  play: async ({ canvasElement }) => {
+    for (const [width, height] of [
+      [390, 520],
+      [360, 520],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(
+        () => {
+          const box = (el: Element) => el.getBoundingClientRect();
+          const apart = (a: DOMRect, b: DOMRect) =>
+            a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+          const letters = [
+            ...canvasElement.querySelectorAll('[data-slot="instrument-ring"] text'),
+          ].map(box);
+          const scale = box(must(canvasElement.querySelector('[data-slot="map-scale"]')));
+          const buttons = [
+            ...must(canvasElement.querySelector('[data-slot="instrument-dock"]')).querySelectorAll(
+              'button',
+            ),
+          ].map(box);
+          expect(letters).toHaveLength(8);
+          expect(buttons).toHaveLength(3);
+          expect(must(live).getContainer().clientWidth).toBe(width);
+          for (const button of buttons) {
+            expect(button.right).toBeLessThanOrEqual(width);
+            for (const one of [...letters, scale]) expect(apart(one, button)).toBe(true);
+          }
+          for (const one of letters) expect(apart(one, scale)).toBe(true);
+          expect(scale.left).toBeGreaterThanOrEqual(0);
+          expect(scale.bottom).toBeLessThanOrEqual(height);
+        },
+        { timeout: 10_000 },
+      );
+    }
+  },
+};
+
 /** The whole ring stays in sight when the screen changes size under it, until the map is moved by hand. */
 export const TheRingOnAScreenThatChanges: Story = {
   render: () => <TheFormsOverARealMap />,

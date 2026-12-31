@@ -71,16 +71,18 @@ export function InstrumentDock({
     <>
       {here !== null ? <YouAreHere here={here} projection={projection} /> : null}
       {/* Clear of the credits in the corner under it, and over the compass ring: an arc that slid under
-          the pointer as the map zoomed took the press. */}
+          the pointer as the map zoomed took the press. On a phone the scale has the other corner: beside
+          the buttons it was over the ring's letters. */}
       <MapDock
         data-slot="instrument-dock"
-        className="pointer-events-none bottom-[calc(var(--space-10)+var(--map-foot-room,0px))] z-(--z-tip) items-end"
+        className="pointer-events-none bottom-[calc(var(--space-10)+var(--map-foot-room,0px))] z-(--z-tip) items-end max-md:left-(--space-2_5) max-md:justify-end"
       >
         <MapScaleBar
           dress="halo"
           metersPerPixel={1 / projection.pxPerMeter}
           units={units}
           format={(m) => scaleWords(m, units)}
+          className="max-md:absolute max-md:-bottom-(--space-7) max-md:left-0 max-md:items-start"
         />
         <div className="pointer-events-auto flex flex-col gap-(--space-2)">
           <DockIconButton

@@ -43,6 +43,9 @@ export const PIN_SNAP_TOUCH_PX = 22;
 /** From the lake's farthest shore out to the ring, px: past a finger's miss either way. */
 export const RING_CLEAR_PX = 22;
 
+/** From the ring's arc out to its letters, px. */
+export const RING_LABEL_OFFSET_PX = 16;
+
 /** How far the lake reaches from its origin on this projection, px; `0` with nothing to measure. */
 export function lakeReachPx(
   projection: Projection,
@@ -73,7 +76,7 @@ export function instrumentRing(
   if (far === 0) return null;
   return compassRing(projection, silhouette.origin, {
     radius: far + RING_CLEAR_PX,
-    labelOffset: 16,
+    labelOffset: RING_LABEL_OFFSET_PX,
   });
 }
 

@@ -4,7 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConsoleMode } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import InstrumentMapCanvas from './InstrumentMapCanvas';
-import { geometryPath, InstrumentOverlay, type OverlayMap, ringCamera } from './InstrumentOverlay';
+import {
+  geometryPath,
+  InstrumentOverlay,
+  type OverlayMap,
+  ringCamera,
+  ringReachPx,
+} from './InstrumentOverlay';
 import { mapProjection } from './instrumentProjection';
 
 const h = vi.hoisted(() => ({ map: null as unknown, loaded: true }));
@@ -709,5 +715,15 @@ describe('the where mode frames the lake inside the ring', () => {
     expect(() => unmount()).not.toThrow();
     const projection = mapProjection(overlayMap());
     expect(ringCamera(projection, { ...SILHOUETTE, rings: [] }, 12)).toBeNull();
+  });
+
+  it('stops short of the frame’s edge by the ring, and on a phone by the zoom buttons too', () => {
+    expect(ringReachPx({ width: 900, height: 700 })).toBe(302);
+    expect(ringReachPx({ width: 844, height: 390 })).toBe(147);
+    for (const width of [320, 360, 390]) {
+      const lettersOut = ringReachPx({ width, height: 520 }) + 38;
+      // The southeast pair's outer edge, against the column's inner one.
+      expect(width / 2 + lettersOut * Math.SQRT1_2 + 11).toBeLessThanOrEqual(width - 56 + 1e-9);
+    }
   });
 });
