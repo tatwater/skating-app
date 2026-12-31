@@ -106,6 +106,19 @@ async function expectOnTop(dialog: HTMLElement) {
   await expect(covered).toEqual([]);
 }
 
+/** Nothing behind takes a press while it's up: wherever the dialog isn't, its scrim is. */
+async function expectCovered(dialog: HTMLElement) {
+  const reached = new Set<string>();
+  for (let x = 4; x < window.innerWidth; x += 24)
+    for (let y = 4; y < window.innerHeight; y += 24) {
+      const at = document.elementFromPoint(x, y);
+      if (at === null || dialog.contains(at)) continue;
+      if (!at.matches('[data-slot$="-scrim"], [data-base-ui-inert], [role="presentation"]'))
+        reached.add(`${at.tagName.toLowerCase()} ${at.getAttribute('data-slot') ?? ''}`.trim());
+    }
+  await expect([...reached]).toEqual([]);
+}
+
 const question = (key: keyof typeof QUESTIONS, phone?: [number, number]): Story => {
   const { press, ...parts } = QUESTIONS[key] as (typeof QUESTIONS)['flag'] & { body?: ReactNode };
   return {
@@ -132,7 +145,10 @@ const question = (key: keyof typeof QUESTIONS, phone?: [number, number]): Story 
         ),
       );
       await expectOnTop(dialog);
-      if (phone) return;
+      if (phone) {
+        await expectCovered(dialog);
+        return;
+      }
       // The map is under the scrim: a press there is the question's, not the map's.
       const beside = must(document.elementFromPoint(window.innerWidth - 8, 8));
       await expect(beside).not.toHaveTextContent('The map');
