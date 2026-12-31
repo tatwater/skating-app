@@ -291,6 +291,58 @@ describe('reports.listCardsByWaterBody (B03 §11)', () => {
     expect(cards[1]?.silhouette?.putIn).toEqual({ lat: 0.5, lng: 0.5 });
   });
 
+  test('says its post’s title, on each lake it covers, and never of one hidden or withdrawn', async () => {
+    const t = convexTest(schema, modules);
+    const author = await seedUser(t, 'author');
+    const [morey, fairlee] = [await seedBody(t), await seedBody(t)];
+    const seedPost = async (
+      waterBodyIds: Id<'waterBodies'>[],
+      post: Partial<Doc<'posts'>>,
+      report: Partial<Doc<'reports'>> = {},
+    ) => {
+      const reportIds: Id<'reports'>[] = [];
+      for (const id of waterBodyIds) reportIds.push(await seedReport(t, author.id, id, report));
+      const postId = await t.run((ctx) =>
+        ctx.db.insert('posts', {
+          authorId: author.id,
+          reportIds,
+          photoIds: [],
+          latestSkateEndTime: T0,
+          moderationStatus: 'visible',
+          createdAt: T0,
+          updatedAt: T0,
+          ...post,
+        }),
+      );
+      await t.run(async (ctx) => {
+        for (const id of reportIds) await ctx.db.patch(id, { postId });
+      });
+    };
+    await seedPost([morey, fairlee], { title: 'Two lakes before lunch', body: 'The whole story.' });
+    await seedPost([morey], { body: 'No title on this one.' }, { skateEndTime: T0 - 1 });
+    // The report is hidden with its post, or removed by its author: neither is listed, title and all.
+    const gone = { skateEndTime: T0 - 2, moderationStatus: 'hidden' } as const;
+    await seedPost([morey], { title: 'Hidden words', moderationStatus: 'hidden' }, gone);
+    await seedPost(
+      [morey],
+      { title: 'Withdrawn words', moderationStatus: 'removed', authorDeletedAt: T0 },
+      { ...gone, moderationStatus: 'removed' },
+    );
+    // Should a report ever outlast its post's visibility, the title still doesn't show.
+    await seedPost(
+      [morey],
+      { title: 'Left behind', moderationStatus: 'removed' },
+      { skateEndTime: T0 - 3 },
+    );
+    const as = t.withIdentity(READER);
+    const cards = await cardsFor(as, morey);
+    expect(cards.map((c) => c.postTitle)).toEqual(['Two lakes before lunch', undefined, undefined]);
+    expect((await cardsFor(as, fairlee)).map((c) => c.postTitle)).toEqual([
+      'Two lakes before lunch',
+    ]);
+    expect(JSON.stringify(cards)).not.toMatch(/story|words|behind/);
+  });
+
   test('narrows to a bay through the same join as the raw list', async () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'author');

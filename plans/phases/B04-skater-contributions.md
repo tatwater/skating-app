@@ -589,6 +589,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   since no launch stores one. *Not yet planned.*
 - **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
   together near the map's edge. *Fixed 2026-12-31 (B03 §8.28).*
+- **2026-12-31 · left by** the build of B03 §8.27 — **the phone app's lake page** doesn't show a report's title on its card
+  (D607). The server sends it (`postTitle`). Deleting a report there goes to the lake's page without saying it's deleted.
+  *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a county typed reaches past a name's namesakes for active lakes only** (D574).
+  A dormant lake is told by its county among the rows the search reads by name, and where more than those share its name
+  it may not be one of them. A town typed has no such limit (D605). *Not yet planned.*
 - **2026-12-31 · found by** the founder, reading the search rows' places — **the town a row leads with is the one
   holding the most shore**, which is the lake's belonging and not always how it is looked for: the town people think
   of first may be a bigger one that touches a corner. Typing any town the lake touches finds it either way; this is

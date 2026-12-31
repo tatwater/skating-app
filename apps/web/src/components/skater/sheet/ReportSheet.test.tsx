@@ -21,10 +21,19 @@ import {
   updateReport,
   WATCH_WORDS,
 } from '@skating/core';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
@@ -61,6 +70,8 @@ import { ReportSheet } from './ReportSheet';
 import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { UNREAD_THICKNESS_POST } from './ThicknessPanel';
+import { notPhotosWords } from './useAddPhotos';
+import { usePhotoDrop } from './usePhotoDrop';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -2485,5 +2496,167 @@ describe('someone went through the ice (D503)', () => {
       expect(screen.queryByRole('button', { name: ACCIDENT_WAIT.save })).toBeNull();
       expect(h.save).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('photos dropped on the sheet', () => {
+  const file = (name: string, type: string) => new File([name], name, { type });
+  const photo = file('bare.jpg', 'image/jpeg');
+  const root = () => document.querySelector('[data-slot="report-sheet"]') as HTMLElement;
+  const carrying = (...files: File[]) => ({ dataTransfer: { types: ['Files'], files } });
+  /** On the report, or waiting to be told which: these say neither where nor when. */
+  const photos = () => {
+    const post = getSheet();
+    return (post?.photos?.length ?? 0) + (post?.reports[0]?.photos.length ?? 0);
+  };
+  const said = () => toasts.toast.mock.calls.map(([t]) => t.title);
+  /** jsdom's drag events don't say where to. */
+  const leaveFor = (from: Element, to: Element | null) => {
+    const event = createEvent.dragLeave(from);
+    Object.defineProperty(event, 'relatedTarget', { value: to });
+    fireEvent(from, event);
+  };
+
+  it('takes them on the map, the words and the “+” alike, and is lit while one is over it', async () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    const spots = [
+      () => screen.getByRole('region', { name: /^Mascoma Lake/ }),
+      () => screen.getAllByRole('textbox')[0] as HTMLElement,
+      () => screen.getByRole('button', { name: 'Add photos' }),
+    ];
+    for (const [i, spot] of spots.entries()) {
+      fireEvent.dragOver(spot(), carrying(photo));
+      expect(root()).toHaveAttribute('data-dropping');
+      expect(screen.getByText('Drop to add to your photos')).toBeInTheDocument();
+      // Over to something else on it, it's still there; off it, it isn't.
+      leaveFor(spot(), root().firstElementChild);
+      expect(root()).toHaveAttribute('data-dropping');
+      fireEvent.drop(spot(), carrying(photo));
+      expect(root()).not.toHaveAttribute('data-dropping');
+      await waitFor(() => expect(photos()).toBe(i + 1));
+    }
+    fireEvent.dragOver(root(), carrying(photo));
+    leaveFor(root(), document.body);
+    expect(root()).not.toHaveAttribute('data-dropping');
+    expect(toasts.toast).not.toHaveBeenCalled();
+  });
+
+  it('says so of a file that’s no photo, and takes the ones beside it that are', async () => {
+    h.flag = true;
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(file('notes.pdf', 'application/pdf')));
+    fireEvent.drop(root(), carrying(photo, file('notes.pdf', 'application/pdf')));
+    fireEvent.drop(root(), carrying(file('skate.gpx', '')));
+    await waitFor(() => expect(photos()).toBe(1));
+    expect(said()).toEqual([
+      'That file isn’t a photo, so it wasn’t added.',
+      'One of those files isn’t a photo, so it was left out.',
+      'That’s a GPS track, not a photo. Drop it on “Add your GPS track” instead.',
+    ]);
+  });
+
+  it('sends a track to the card on Quick start before there’s a lake', () => {
+    h.flag = true;
+    setSheet(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID()));
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(file('skate.gpx', '')));
+    expect(said()).toEqual([
+      'That’s a GPS track, not a photo. Drop it on “From your devices” instead.',
+    ]);
+    expect(screen.getByRole('heading', { name: 'From your devices' })).toBeInTheDocument();
+  });
+
+  it('keeps the browser on the page when a file is let go over a question, and takes nothing', () => {
+    const took = vi.fn();
+    // A dialog is on the page beside the sheet, and what happens on it comes up through the sheet.
+    function Asked() {
+      const { over, handlers } = usePhotoDrop(took);
+      return (
+        <div data-testid="sheet" data-over={over} {...handlers}>
+          {createPortal(<p>Keep this draft?</p>, document.body)}
+        </div>
+      );
+    }
+    render(<Asked />);
+    const question = screen.getByText('Keep this draft?');
+    // `false`: the browser's own answer to it was called off.
+    expect(fireEvent.dragOver(question, carrying(photo))).toBe(false);
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-over', 'false');
+    expect(fireEvent.drop(question, carrying(photo))).toBe(false);
+    expect(took).not.toHaveBeenCalled();
+    fireEvent.drop(screen.getByTestId('sheet'), carrying(photo));
+    expect(took).toHaveBeenCalledExactlyOnceWith([photo]);
+  });
+
+  it('holds the “+” while a drop is being read', async () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(photo));
+    expect(screen.getByRole('button', { name: 'Add photos' })).toBeDisabled();
+    await waitFor(() => expect(photos()).toBe(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add photos' })).toBeEnabled());
+  });
+
+  it('puts them on the report being edited, and doesn’t send a track to a button that isn’t there', async () => {
+    h.flag = true;
+    const post = withLake(openSheet());
+    setSheet({ ...post, mode: { kind: 'edit', reportId: post.reports[0]?.id ?? '' } });
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(photo));
+    await waitFor(() => expect(photos()).toBe(1));
+    fireEvent.drop(root(), carrying(file('a.gpx', ''), file('b.gpx', '')));
+    expect(said()).toEqual(['Those files aren’t photos, so they weren’t added.']);
+  });
+
+  it('leaves alone words dragged into the story, and a picture of its own', () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.dragOver(root(), { dataTransfer: { types: ['text/plain'], files: [] } });
+    expect(root()).not.toHaveAttribute('data-dropping');
+    fireEvent.dragStart(root());
+    fireEvent.dragOver(root(), carrying(photo));
+    expect(root()).not.toHaveAttribute('data-dropping');
+    fireEvent.drop(root(), carrying(photo));
+    expect(photos()).toBe(0);
+    fireEvent.dragEnd(root());
+    fireEvent.dragOver(root(), carrying(photo));
+    expect(root()).toHaveAttribute('data-dropping');
+  });
+
+  it('takes nothing while the post is on its way', async () => {
+    h.post.mockReturnValue(new Promise(() => {}));
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(root()).toHaveAttribute('data-posting'));
+    const over = carrying(photo);
+    fireEvent.dragOver(root(), over);
+    expect(root()).not.toHaveAttribute('data-dropping');
+    fireEvent.drop(root(), over);
+    expect(photos()).toBe(0);
+  });
+});
+
+describe('notPhotosWords', () => {
+  it('counts what was left out, and says nothing where nothing was', () => {
+    const pdf = new File(['x'], 'a.pdf', { type: 'application/pdf' });
+    const gpx = new File(['x'], 'a.GPX');
+    const unnamed = new File(['x'], 'IMG_1');
+    expect(notPhotosWords([unnamed], 'the box')).toBeNull();
+    expect(notPhotosWords([unnamed, pdf, pdf], 'the box')).toBe(
+      '2 of those files aren’t photos, so they were left out.',
+    );
+    expect(notPhotosWords([gpx, pdf], 'the box')).toBe(
+      'Those files aren’t photos, so they weren’t added.',
+    );
+    expect(notPhotosWords([gpx, gpx], 'the box')).toBe(
+      'Those are GPS tracks, not photos. Drop them on “the box” instead.',
+    );
+    expect(notPhotosWords([gpx], null)).toBe('That file isn’t a photo, so it wasn’t added.');
   });
 });

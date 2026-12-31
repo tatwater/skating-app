@@ -37,6 +37,7 @@ import {
   seasonOf,
   seasonRecordSpan,
   seasonStartYear,
+  skatedByItsEvidence,
   validateSeasonWatchSettings,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -1099,7 +1100,7 @@ export const cliStatus = internalQuery({
 // row, the settings version, and — for the tiles — the season's stored lows and a bounded look at
 // its first reports. Nothing here says a lake froze or that ice is safe (D3): the watch is a
 // schedule for the machines, winter is a share of overnight air lows, and the first skate is a
-// report someone filed from on the ice.
+// report of a skate someone filed.
 
 /** The most reports the first-skate look reads before it says *not recorded*. */
 const FIRST_SKATE_SCAN = 500;
@@ -1276,7 +1277,10 @@ async function imagerySummary(
   };
 }
 
-/** The first visible report from on the ice in a season's record window, or what the look found. */
+/**
+ * The first visible report whose author skated (`skatedByItsEvidence`: they said so, or said nothing and
+ * it carries the track or both times) in a season's record window, or what the look found.
+ */
 async function firstOnIce(
   ctx: QueryCtx,
   season: number,
@@ -1296,7 +1300,7 @@ async function firstOnIce(
         .gte('skateEndTime', span.from)
         .lt('skateEndTime', span.to),
     )) {
-    if (r.observedFrom === 'on_ice') {
+    if (skatedByItsEvidence(r)) {
       hit = r;
       break;
     }
@@ -1332,8 +1336,8 @@ async function fieldFirstSkate(ctx: QueryCtx, season: number): Promise<SkateMark
 
 /**
  * A season's first skate (the founder, 2026-11-13: "I think we should rely on a first actual
- * report"): the first visible on-ice report from 1 October. The date staff entered on the Seasons
- * page is used only when the season has no on-ice report at all — the launch season, when someone
+ * report"): the first visible report of a skate from 1 October. The date staff entered on the Seasons
+ * page is used only when the season has no such report at all — the launch season, when someone
  * skated before the app could record it — and is marked as staff's. A report always wins.
  * `unknown` when the report look ran out before it could say there is none.
  */

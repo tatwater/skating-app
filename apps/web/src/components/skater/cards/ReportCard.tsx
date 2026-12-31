@@ -62,6 +62,8 @@ export interface ReportCardProps {
    * hours. A list's own heading never counts, since even its "Today" is the last 24 hours.
    */
   dayShown?: number;
+  /** What the author called the post it's in, where the list isn't of posts (the lake's Reports tab). */
+  title?: string;
   /** The words the row quotes — the post's body or the report's notes — clamped to three lines. */
   excerpt?: string;
   /** The public counts for the row's foot, when the list carries them. */
@@ -86,6 +88,7 @@ export function ReportCard({
   hideBody = false,
   creditShown = false,
   dayShown,
+  title,
   excerpt,
   helpfulCount,
   commentCount,
@@ -106,6 +109,7 @@ export function ReportCard({
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
     card.accidentLabel,
     card.thinIceLabel,
+    title ?? null,
   ]
     .filter((part) => part !== null)
     .join('. ');
@@ -139,6 +143,7 @@ export function ReportCard({
           now={now}
           showAuthor={showAuthor}
           hideBody={hideBody}
+          title={title}
           excerpt={excerpt}
           helpfulCount={helpfulCount}
           commentCount={commentCount}
@@ -206,6 +211,7 @@ function RowBody({
   now,
   showAuthor,
   hideBody,
+  title,
   excerpt,
   helpfulCount,
   commentCount,
@@ -217,6 +223,7 @@ function RowBody({
   now: number;
   showAuthor: boolean;
   hideBody: boolean;
+  title: string | undefined;
   excerpt: string | undefined;
   helpfulCount: number | undefined;
   commentCount: number | undefined;
@@ -255,6 +262,15 @@ function RowBody({
             </span>
           )}
           {card.isHikeIn && <HikeIn />}
+        </span>
+      )}
+      {/* What they called it, and the badges under it (founder): the link's own name says the warnings first. */}
+      {title !== undefined && (
+        <span
+          data-slot="report-title"
+          className="line-clamp-2 text-body leading-body font-semibold wrap-anywhere text-fg [text-wrap:pretty]"
+        >
+          {title}
         </span>
       )}
       <ClaimBadges claims={card} />

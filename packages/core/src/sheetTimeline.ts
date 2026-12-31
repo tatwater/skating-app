@@ -181,17 +181,19 @@ export function timelineFraction(
  * client: the ruler's ends, the other caret (the start is before the end by at least the ruler's
  * one-minute step — `resolveSkateWindow`'s rule, which refuses a zero-minute skate), and for the
  * end, *now* when it is on the ruler (D199 refuses a future end). One rule, drawn and typed alike.
+ * With `pair`, the start goes along with the end, so it's no bound of the end's.
  */
 export function timelineCaretBounds(
   model: Pick<TimelineModel, 'fromMs' | 'toMs' | 'marks'>,
   kind: 'start' | 'end',
+  pair = false,
 ): { min: number; max: number } {
   const at = (k: TimelineMark['kind']) => model.marks.find((m) => m.kind === k)?.ms;
   if (kind === 'start') {
     const end = at('end');
     return { min: model.fromMs, max: end !== undefined ? end - MINUTE_MS : model.toMs };
   }
-  const start = at('start');
+  const start = pair ? undefined : at('start');
   const now = at('now');
   return {
     min: start !== undefined ? start + MINUTE_MS : model.fromMs,

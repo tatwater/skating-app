@@ -1,8 +1,11 @@
 import type { api } from '@skating/convex/api';
 import {
   ACCESS_REASON_LABELS,
+  type AccessFindingClass,
   type AccessReason,
   type AccessTarget,
+  accessAlertAnswers,
+  accessFindingClass,
   chooseAccessTarget,
   type DirectionsPlatform,
   dayAndPart,
@@ -50,6 +53,10 @@ export interface AccessAlertModel {
   id: string;
   /** "Snowed in", "Gate locked" — core's reason words. */
   reason: string;
+  /** Whether it reads as a warning or a plain note, and never "blocked" of one that isn't (D609). */
+  finding: AccessFindingClass;
+  /** What the next skater can say of it: "Still blocked" and "It's open", or the plain pair. */
+  answers: { holds: string; over: string };
   /** "reported Thu · 3:15 PM", or "reported Thu" from a report that keeps its put-in to itself. */
   when: string;
   note: string | null;
@@ -126,6 +133,8 @@ function alertModel(
   return {
     id: alert.id,
     reason: reasonLabel(alert.reason),
+    finding: accessFindingClass(alert.reason),
+    answers: accessAlertAnswers(alert.reason),
     when: `reported ${when}`,
     note: alert.note ?? null,
     official: alert.official,

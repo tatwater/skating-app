@@ -1198,10 +1198,14 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(ends()).toEqual([]);
     rerender(<Panel photoEnd={taken} />);
     expect(ends()).toEqual([taken]);
-    // Reset puts the chips back rather than the same time again.
+    // Reset takes the time off rather than giving it again, and leaves the day it was on.
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(ends()).toEqual([]);
-    fireEvent.click(screen.getByRole('button', { name: /· now/ }));
+    expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    expect(dayStartOf(ends()[0] as number, NH)).toBe(dayStartOf(taken, NH));
     const chose = ends();
     rerender(<Panel photoEnd={taken - 60_000} />);
     expect(ends()).toEqual(chose);
@@ -1269,7 +1273,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     pass(5);
     // Still the minute they gave, in the same place, and nothing calls it now.
     expect(ends()).toEqual([given]);
-    expect(row().slice(0, 4)).toEqual([clockOf(given), ...rest]);
+    expect(row().slice(0, 3)).toEqual([clockOf(given), ...rest]);
     expect(screen.getByRole('button', { name: clockOf(given) })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -1304,9 +1308,9 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     const clocks = screen
       .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
       .map((b) => b.textContent)
-      .slice(0, 4);
+      .slice(0, 3);
     // The sun rose nine hours before it set here, so its morning is 7:00.
-    expect(clocks).toEqual(['3:52 PM · now', '12:30 PM', guessed, '7:00 AM']);
+    expect(clocks).toEqual(['3:52 PM · now', guessed, '7:00 AM']);
   });
 
   it('on a desk, coming back brings later half hours, and still no "now"', () => {
@@ -1404,6 +1408,22 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(chips).toEqual(endTimesOverTheDay(sunAround(sunset), NH).map((c) => clockOf(c.ms)));
   });
 
+  it('under a finger in the evening, the time that steps out of a narrow row is never the morning’s', () => {
+    coarsePointer();
+    const stepsOut = () =>
+      screen
+        .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+        // The row beside End, and not the one beside Started.
+        .slice(0, 3)
+        .map((chip) => /@max-/.test(chip.parentElement?.className ?? ''));
+    const { unmount } = render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    expect(stepsOut()).toEqual([false, true, false]);
+    unmount();
+    // By day it's the earliest.
+    render(<Panel />);
+    expect(stepsOut()).toEqual([false, false, true]);
+  });
+
   it('on a desk, picking a day answers which day, and never when', async () => {
     render(<Panel />);
     fireEvent.click(screen.getByRole('button', { name: /^Today/ }));
@@ -1424,7 +1444,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
   });
 
-  it('an end set off the chips collapses the row to the value, and Reset brings the chips back', () => {
+  it('an end set off the chips is said under them, and Reset has the guess back', () => {
     coarsePointer();
     render(<Panel />);
     // The ruler's drag lands on a half minute no chip offers.
@@ -1436,15 +1456,91 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
         value: { ms: Date.now() - 47 * 60_000 + 30_000, precision: 'minute' },
       });
     });
-    expect(screen.queryByRole('button', { name: /· now/ })).not.toBeInTheDocument();
-    // The end row's ladder and picker are gone; the one "Another time" left is the start row's.
-    expect(screen.getAllByRole('button', { name: 'Another time' })).toHaveLength(1);
+    // Its chips stay where they are, none of them pressed but the one for any other time.
+    expect(screen.getByRole('button', { name: /· now/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('button', { name: 'Another time' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Another time' })[0]).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    // Back to the default: the chips return and the pinned minute is selected again.
+    // Back to the default: the pinned minute is selected again.
     const [end] = selectedValues((latest as SheetReport).sheet, 'endTime');
     expect(end?.precision).toBe('minute');
-    expect(screen.getByRole('button', { name: /· now/ })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Another time' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /· now/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(`Your end time is ${clockOf(NOW)} again.`)).toBeInTheDocument();
+    // Said while it's so.
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M$/ })[0] as HTMLElement,
+    );
+    expect(screen.queryByText(/^Your end time is/)).toBeNull();
+  });
+
+  it('Reset beside End leaves the day and the start as they were, and says so', async () => {
+    render(<Panel />);
+    setTimes(threeBack + 60_000, threeBack - 90 * 60_000);
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    const began = start();
+    // Moved to another day the end is on none of its chips, and they're up all the same.
+    const chips = () => screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ });
+    expect(chips().length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0] as HTMLElement);
+    expect(ends()).toEqual([]);
+    expect(start()).toBe(began);
+    expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull();
+    expect(
+      screen.getByText(/^Your end time is off\. The day is still \w+, \w+ \d+\.$/),
+    ).toBeInTheDocument();
+    // Said of the day it named, and not of one picked since.
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    expect(ends()).toEqual([]);
+    expect(screen.queryByText(/^Your end time is off/)).toBeNull();
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
+    fireEvent.click(chips()[0] as HTMLElement);
+    expect(dayStartOf(ends()[0] as number, NH)).toBe(dayStartOf(began as number, NH));
+    expect(screen.queryByText(/^Your end time is off/)).toBeNull();
+  });
+
+  it('Reset beside Started takes the start off, and says the length went with it', () => {
+    render(<Panel />);
+    setTimes(threeBack, threeBack - 47 * 60_000);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset' }).at(-1) as HTMLElement);
+    expect(start()).toBeUndefined();
+    expect(ends()).toEqual([threeBack]);
+    expect(screen.getByText('Your start time is off, and how long with it.')).toBeInTheDocument();
+  });
+
+  it('a length they gave goes along with every end, and a start they gave stays', () => {
+    render(<Panel />);
+    setTimes(threeBack);
+    fireEvent.click(screen.getByRole('button', { name: 'How long' }));
+    const box = screen.getByLabelText('How long you were on the ice, in minutes');
+    fireEvent.change(box, { target: { value: '90' } });
+    const chip = () =>
+      screen.getAllByRole('button', { name: /^\d{1,2}:(00|30) [AP]M$/ })[0] as HTMLElement;
+    fireEvent.click(chip());
+    const [end] = ends() as [number];
+    expect(end).not.toBe(threeBack);
+    expect(start()).toBe(end - 90 * 60_000);
+    expect(box).toHaveValue('90');
+    // Said to be nothing: it's what they gave.
+    expect(screen.queryByText(/^Your start is now/)).toBeNull();
+    setTimes(threeBack, threeBack - 60 * 60_000);
+    fireEvent.click(chip());
+    expect(start()).toBe(threeBack - 60 * 60_000);
+  });
+
+  it('End’s help speaks of the ruler only where there is one', async () => {
+    const help = async () => {
+      const view = render(<Panel />);
+      fireEvent.click(screen.getByRole('button', { name: 'End' }));
+      const words = (await screen.findByText(/day’s ruler|clock at the lake/)).textContent;
+      view.unmount();
+      return words;
+    };
+    expect(await help()).toMatch(/ruler/);
+    h.phone = true;
+    expect(await help()).toBe('When you got off the ice, by the clock at the lake.');
   });
 
   it('Another time is a time-only input on the chosen day', () => {
@@ -1648,7 +1744,7 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(screen.queryByText(/^Your start is now/)).toBeNull();
   });
 
-  it('under a finger, Reset brings the start back to today with the end', async () => {
+  it('under a finger, Reset leaves the day, and the guess is back once today is', async () => {
     coarsePointer();
     render(<Panel />);
     const [now] = ends() as [number];
@@ -1662,6 +1758,10 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     });
     fireEvent.click(screen.getAllByRole('button', { name: 'Another time' })[0] as HTMLElement);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset' })[0] as HTMLElement);
+    expect(ends()).toEqual([]);
+    expect(screen.queryByRole('button', { name: /^Today/ })).toBeNull();
+    fireEvent.click((await openDays()).at(-1) as HTMLElement);
+    fireEvent.click(nowChip());
     expect(ends()).toEqual([now]);
     expect(start()).toBeLessThan(now);
     expect(start()).toBeGreaterThan(now - 24 * 3_600_000);

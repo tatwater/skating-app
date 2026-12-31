@@ -132,7 +132,12 @@ describe('the rows', () => {
         model={{
           status: 'ready',
           cards: [
-            { ...CARD_PAT, notesExcerpt: 'Black ice to the islands.', helpfulCount: 2 },
+            {
+              ...CARD_PAT,
+              postTitle: 'Two lakes before lunch',
+              notesExcerpt: 'Black ice to the islands.',
+              helpfulCount: 2,
+            },
             { ...CARD_SARAH, helpfulCount: 20, helpfulCountCapped: true, commentCount: 3 },
           ],
           canLoadMore: false,
@@ -147,6 +152,12 @@ describe('the rows', () => {
     const cards = document.querySelectorAll('[data-slot="report-card"]');
     expect(cards).toHaveLength(2);
     expect(cards[0]).toHaveTextContent('Black ice to the islands.');
+    // What its author called it, in the link to it; one without a title says nothing of it.
+    expect(cards[0]?.querySelector('[data-slot="report-title"]')).toHaveTextContent(
+      /^Two lakes before lunch$/,
+    );
+    expect(cards[0]).toHaveAccessibleName(/\. Two lakes before lunch$/);
+    expect(cards[1]?.querySelector('[data-slot="report-title"]')).toBeNull();
     expect(cards[0]).toHaveTextContent('Mascoma South');
     expect(cards[0]).toHaveAttribute('href', '/report/r1');
     // The server's cap carries through: a floor, not a total.

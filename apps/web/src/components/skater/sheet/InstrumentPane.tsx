@@ -2,10 +2,12 @@ import { api } from '@skating/convex/api';
 import {
   dayStartOf,
   type LatLng,
+  lengthGiven,
   reportEndMs,
   type SheetReport,
   selectedValues,
   sheetReducer,
+  startForEnd,
   timelineFraction,
   timelineModel,
   updateReport,
@@ -57,6 +59,7 @@ export function InstrumentPane({
   ordered,
   body,
   elsewhere = false,
+  editing = false,
   inert,
 }: {
   report: SheetReport;
@@ -65,6 +68,8 @@ export function InstrumentPane({
   body: SheetBody | null;
   /** Up for a photo from another lake than the open tab's, so the question says which this is. */
   elsewhere?: boolean;
+  /** The report is up already: what the ruler offers is held to no week. */
+  editing?: boolean;
   /** Posting, or a sent Post: shown, not offered. */
   inert: boolean;
 }) {
@@ -108,9 +113,10 @@ export function InstrumentPane({
       sunAt: (ms) => body?.sunAt(ms) ?? null,
       coarsePointer: mobile,
       chosenMs: guessed ? undefined : endMs,
+      editing,
     });
     return chips.map((c) => ({ ms: c.ms, pinned: c.pinned }));
-  }, [gps, dayMs, endMs, guessed, arrivedAt, now, timeZone, body, mobile]);
+  }, [gps, dayMs, endMs, guessed, arrivedAt, now, timeZone, body, mobile, editing]);
   const model = useMemo(() => {
     const others = ordered.flatMap((r, i) => {
       const e = r.id === report.id ? undefined : reportEndMs(r);
@@ -294,15 +300,19 @@ export function InstrumentPane({
           model={model}
           dim={mode !== null}
           endLocked={gps}
+          pair={lengthGiven(sheet) !== undefined}
           {...(!gps
             ? {
-                onSetEnd: (ms: number) =>
+                onSetEnd: (ms: number) => {
+                  const start = startForEnd(sheet, ms, timeZone);
                   dispatch({
                     type: 'select',
                     field: 'endTime',
                     key: 'chosen',
                     value: { ms, precision: 'minute' },
-                  }),
+                  });
+                  if (start !== null) dispatch(start);
+                },
                 onSetStart: (ms: number) =>
                   dispatch({ type: 'setScalar', key: 'skateStartTime', value: ms }),
               }

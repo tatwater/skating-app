@@ -201,6 +201,7 @@ skate time — peak temp, hours at/near freezing, hours of sun, total precipitat
 wind — from Open-Meteo history. Users draw their own conclusions.
 **Why:** Supports judgment (D3) without asserting anything about current ice.
 See `phases/10-weather.md` § 2 for the exact variable mapping (`04-integrations.md` § Weather for the sources).
+**Amended by D606 (2026-12-31):** a night below freezing is one between 6 PM and 6 AM on the lake's clock.
 
 ## D20 — Map default framing: home when browsing, water body when on the ice
 **Decided.** On app-open, after grabbing location (D12):
@@ -6047,6 +6048,8 @@ need no `posts` arm. And "zero visible Reports ⇒ the Post is not shown" is **s
 query time: hiding the last visible member hides the Post (an audit row names the member), and
 restoring a member of a Post hidden that way restores it — so the feed's moderation gate stays in
 the index, as it was for Reports. A Post a moderator hid on its own stays hidden.
+
+**Amended by D607 (2026-12-31):** a report's card on a lake's page shows its post's title. The story stays on the post.
 
 **Related:** D4, D13, D28, D59, D175.
 
@@ -15800,7 +15803,8 @@ never touched *How did you see it?* was stored as seen from on the ice.
 **Why:** how it was seen is there for a reader to weigh a report by. A guess of ours reads as their word.
 
 **Cost:** *What did you see but not skate?* shows after the question over it is answered. The console's first skate of
-the season counts only reports that say *On the ice*, so it will find fewer.
+the season counts only reports that say *On the ice*, so it will find fewer. **Amended by D611 (2026-12-31):** it counts
+an unanswered one that carries a track, or a start and an end.
 
 **Related:** D3, D189, D191, D210, [`phase-B03`](./phases/B03-skater-web.md) §8.20.
 
@@ -15904,6 +15908,7 @@ other row of the table in [`phase-B03`](./phases/B03-skater-web.md) §8.21.
 
 - **The group email is in US units for everyone.** One message goes to a whole group.
 - **So is a person's own notification email**, and the setting's own words say so. A push is in their units.
+  **Amended by D608 (2026-12-31):** a person's own email is in their units too.
 - **The staff console is as it was**, except that a correction in a report's history shows each reading in the unit it
   was typed in, where inches could round the change away.
 
@@ -16221,6 +16226,91 @@ the person who reported it", because the middle of the drawing had shifted.
 
 **Related:** D3, D544, D565, [`phase-B03`](./phases/B03-skater-web.md) §8.26.
 
+## D605 — A town typed finds the lakes in it whatever their standing (B03; extends D573)
+
+**Decided (2026-12-31, the builder's call):** "Mirror Lake Woodstock" listed the Mirror Lakes of other towns first, and
+"York" was sorted by size. A town was read only for a lake that is active, and most of the lakes we have are dormant.
+
+- **Every lake a search shows has its towns read**, dormant or not.
+- **The lakes on file in the town typed are asked for by the town itself**, whatever their standing, so they don't have
+  to be found by a name first.
+- **A town typed whole comes before one half typed.** "Lincoln" is Lincoln before it's Lincolnville. A county typed
+  whole beside a name (D574) is whole too: "Long Pond York" is the pond in York County before New York's.
+- **In a town typed whole, a dormant lake that is there comes before an active one that is only named like it.**
+  Everywhere else an active lake still leads.
+- **A lake proven to be in another town drops out.** One whose towns aren't on file stays, under the proven ones.
+
+**Why:** a town is typed to say which lake is meant, and the answer can't depend on whether anyone has reported there.
+
+**Cost:** a search reads more: 338 documents and 295 KB at the most in the test that crowds it, where it was 170 and
+146 KB.
+
+**Related:** D60, D573, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
+
+## D606 — A night is 6 PM to 6 AM on the lake's clock (B03; amends D19)
+
+**Decided (2026-12-31, the builder's call; the founder looked it over the same day and kept it):** a night
+ran from noon to noon, so any freezing hour of a morning made one. A report from 10:30 AM had "2 nights below freezing"
+behind it by 1 AM.
+
+- **Only the hours from 6 PM to 6 AM count toward a night**, and a night is one night on both sides of midnight.
+- **A night that has begun counts once an hour of it was below freezing**, so one night is said on the first evening.
+- Freezing hours, thaw and the rest of the line are as they were. The cold chain (D164) has a definition of its own and
+  isn't touched.
+
+**Not chosen:** sunset to sunrise. It's truer in December, when it's dark by half past four, and it makes a night a
+different length each week. The founder: "As built is fine... Sticking to a 12-hr window before sunrise feels like a safe
+bet."
+
+**Related:** D3, D19, D164, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
+
+## D607 — A report's card on a lake's page carries what its author called it (B03; amends D186)
+
+**Decided (2026-12-31, the founder).** A card on the lake's page said the ice and never the title, so "Black ice at last,
+bring a plank" was nowhere on the page of the lake it was about.
+
+- **The title is on the card, on two lines at most.** Not the story, whose first line is often about the drive.
+- **The order is who, where, the title, then the badges**: the author's line, the place and how long, what they called
+  it, and under that the row with *Went through the ice*, *Thin ice* and the rest, then the note. The founder, shown the
+  card with the badges over the title and with the title at the top, and told a cheerful title would be read before "Thin
+  ice": "I'd actually like to just tuck the badge row under the title, but keep the title under the user & location
+  lines."
+- To a screen reader the card's link still says the warnings before the title.
+- **It's the whole post's title.** One written over two lakes shows on both lakes' pages.
+- A post that's hidden or was deleted lends no title. In the feed nothing changes: a post's title is over its reports.
+
+**Related:** D3, D186, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
+
+## D608 — An email to one person is in the units they picked (B03; amends D562)
+
+**Decided (2026-12-31, the founder: "Yes").** Someone on centimeters got a push that said 4 cm and an email that said
+1.5″ about the same report.
+
+- **A notification email follows its reader's setting**, as a push does. With nothing picked it's US units.
+- **A group's email stays in US units**, whatever its author reads in, since one message goes to everyone (D562). So do
+  the emails to staff and the console.
+- **The setting says so:** "What you see and what you type, in the app and in the emails we send you. A group's email
+  stays in inches and miles."
+
+**Related:** D460, D558, D562, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
+
+## D609 — What was found at a launch is blocked, a caution or a note (B03; extends D197)
+
+**Decided (2026-12-31, the builder's call; the founder looked it over the same day and kept it):** "Walk in"
+and "Plowed trail" were drawn as warnings and asked the next skater "Still blocked / It's open".
+
+- **Every finding has one of three classes, in core.** A new kind of finding doesn't compile until it's given one.
+- **Blocked:** road closed, gate locked, not plowed, lot full, private, a problem in somebody's own words, mud at the
+  launch, snowed in. It's a warning, and asks "Still blocked / It's open".
+- **A caution:** an icy lot, a plank needed. It's a warning that never says blocked, and asks "Still true / Not any more".
+- **A note:** walk in, a plowed trail. It's plain, and asks "Still true / Not any more".
+- What demotes a launch in directions is as D197 has it.
+
+**Not chosen:** drawing the icy lot and the plank as plain notes too. Each can hurt someone who isn't told. The founder:
+"Keep amber."
+
+**Related:** D73, D197, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
+
 ## D610 — A number on the map says hazards are here only of ones that are here (B03; amends D549)
 
 **Decided (2026-12-31, the builder's call, for the founder to look over):** any hazards within 26 px of each other were
@@ -16240,6 +16330,25 @@ one mark, with a number that said "hazards here". With a whole lake on a phone, 
 which is more to read than a mark has room for.
 
 **Related:** D3, D517, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.26.
+
+## D611 — A season's first skate counts a report that carries the skate (B03; amends D555)
+
+**Decided (2026-12-31, the founder: "Yes").** Since D555 a report that leaves *How did you see it?* unanswered says
+nothing of it, and the console's *First skated* counted only the ones that said *On the ice*.
+
+- **An answer always wins.** A report from shore or secondhand is never a skate, whatever else it carries.
+- **Left unanswered, a track counts, and so do a start and an end time together.** An end time alone doesn't: that is
+  when somebody looked.
+- **One rule in core** (`skatedByItsEvidence`), and only *First skated* asks it. A reader is still told nothing about how
+  an unanswered report was seen (D555).
+- A date staff entered is still used only for a season with no such report.
+
+**Why:** a track is better evidence of a skate than a pressed button.
+
+**Cost:** none to read. It looks through the season's reports from the first, 500 at most, and stops at the first that
+counts, which is now sooner.
+
+**Related:** D3, D191, D485, D555, [`phase-B03`](./phases/B03-skater-web.md) §8.27.
 
 ## D612 — A row somebody can press never moves because of what they pressed (B03; extends D548)
 

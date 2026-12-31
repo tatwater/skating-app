@@ -37,8 +37,9 @@
  * only asks it.
  */
 
-import { type AccessConditionReason, isAccessCondition } from './accessAlert';
+import { ACCESS_REASON_LABELS, type AccessConditionReason, isAccessCondition } from './accessAlert';
 import { ACCIDENT_QUESTIONS, type AccidentInput } from './accident';
+import { startWithEnd } from './endTimeChips';
 import type { LatLng } from './geometry';
 import { type HazardVerdict, saysStillPresent } from './hazardLifecycle';
 import type { LakeAxis } from './lakeParts';
@@ -61,7 +62,14 @@ import {
   sightingsOf,
   toLocatedChip,
 } from './reportFields';
-import { humanizeEnum } from './reportView';
+import {
+  OBSERVED_FROM_LABELS,
+  SKATE_QUALITY_LABELS,
+  SNOW_COVERAGE_LABELS,
+  SUITABILITY_LABELS,
+  snowDriftWords,
+  snowImpedimentWords,
+} from './reportView';
 import { sightingKey } from './sightingHazards';
 import { type TypedBoxes, thicknessBoxesUnread } from './thicknessEntry';
 import {
@@ -284,6 +292,11 @@ export interface ReportSheetState {
    * ice: the times on offer are that day's. Any answer to that has its own day, and takes this one off.
    */
   endDayMs?: number;
+  /**
+   * They gave how long they were out, and the start is that read back from the end: it stands for as long
+   * as the start is the one it came to (`startForEnd`). A start given any other way is a time of its own.
+   */
+  givenLength?: { startMs: number; ms: number };
   /** They said they didn't check how thick it was. Only for the sheet: a report says it by saying nothing. */
   didntCheck?: true;
   /** By the reading's key: only the ones whose boxes hold what the reading doesn't (`TypedThickness`). */
@@ -424,6 +437,8 @@ export type SheetAction =
       where?: Where;
     }
   | { type: 'setScalar'; key: keyof ReportSheetState['scalars']; value: unknown }
+  /** How long they were out, with the start it comes to beside the end there is. */
+  | { type: 'giveLength'; startMs: number; ms: number }
   /** Suggestions from anyone but the author (D188): added as ghosts, never selected. */
   | {
       type: 'suggest';
@@ -487,6 +502,36 @@ function withoutEndDay(state: ReportSheetState): ReportSheetState {
   if (state.endDayMs === undefined) return state;
   const { endDayMs: _day, ...rest } = state;
   return rest;
+}
+
+/** The length the skater gave, while the start is still the one it came to. */
+export function lengthGiven(
+  state: Pick<ReportSheetState, 'givenLength' | 'scalars'>,
+): number | undefined {
+  const { givenLength, scalars } = state;
+  return givenLength !== undefined && givenLength.startMs === scalars.skateStartTime
+    ? givenLength.ms
+    : undefined;
+}
+
+/**
+ * What goes with an end moved to `toEndMs`, however it was moved: nothing where there's no start or it
+ * stays, else the start's own change. A length they gave is what they said, so the two move together; a
+ * start they gave stays, but for another day (`startWithEnd`).
+ */
+export function startForEnd(
+  state: ReportSheetState,
+  toEndMs: number,
+  timeZone: string,
+): SheetAction | null {
+  const startMs = state.scalars.skateStartTime;
+  if (startMs === undefined) return null;
+  const ms = lengthGiven(state);
+  if (ms !== undefined)
+    return toEndMs - ms === startMs ? null : { type: 'giveLength', startMs: toEndMs - ms, ms };
+  const [end] = selectedValues(state, 'endTime');
+  const value = startWithEnd(startMs, end?.ms, toEndMs, timeZone);
+  return value === startMs ? null : { type: 'setScalar', key: 'skateStartTime', value };
 }
 
 export function sheetReducer(state: ReportSheetState, action: SheetAction): ReportSheetState {
@@ -595,12 +640,21 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         return { ...field, chips: next, touched: true } as typeof field;
       });
 
-    case 'setScalar':
+    case 'setScalar': {
+      // A start of its own ends the length, even one put back on the very minute the length came to.
+      const { givenLength, ...rest } = state;
       return {
-        ...state,
+        ...(action.key === 'skateStartTime' || givenLength === undefined ? rest : state),
         scalars: { ...state.scalars, [action.key]: action.value },
         touchedScalars: { ...state.touchedScalars, [action.key]: true },
       };
+    }
+
+    case 'giveLength': {
+      const { startMs, ms } = action;
+      const given = reduce(state, { type: 'setScalar', key: 'skateStartTime', value: startMs });
+      return { ...given, givenLength: { startMs, ms } };
+    }
 
     case 'suggest':
       return withField(state, action.field, (field) => {
@@ -1348,14 +1402,16 @@ export function sectionSummary(
     case 'howWasIt': {
       const [q] = selectedValues(state, 'quality');
       const suit = sheetAudience(state);
-      return [q && humanizeEnum(q), suit && humanizeEnum(suit)].filter(Boolean).join(' · ');
+      return [q && SKATE_QUALITY_LABELS[q], suit && SUITABILITY_LABELS[suit]]
+        .filter(Boolean)
+        .join(' · ');
     }
     case 'observedFrom': {
       const [from] = selectedValues(state, 'observedFrom');
       const seen = selectedValues(state, 'sightings').map((chip) =>
         describeSighting(chip, undefined, axisDeg),
       );
-      return [from && humanizeEnum(from), ...seen].filter(Boolean).join(' · ');
+      return [from && OBSERVED_FROM_LABELS[from], ...seen].filter(Boolean).join(' · ');
     }
     case 'endTime': {
       const [t] = selectedValues(state, 'endTime');
@@ -1370,9 +1426,9 @@ export function sectionSummary(
       const [i] = selectedValues(state, 'snowImpediment');
       const [d] = selectedValues(state, 'snowDrifts');
       return [
-        c && `Snow: ${humanizeEnum(c).toLowerCase()}`,
-        i && humanizeEnum(i).toLowerCase(),
-        d && d !== 'none' && `drifts ${humanizeEnum(d).toLowerCase()}`,
+        c && `Snow: ${SNOW_COVERAGE_LABELS[c].toLowerCase()}`,
+        i && snowImpedimentWords(i),
+        d && snowDriftWords(d),
         s.plowedPath && 'plowed path',
       ]
         .filter(Boolean)
@@ -1395,7 +1451,7 @@ export function sectionSummary(
       return [
         s.putInId !== undefined && 'Put-in chosen',
         s.parkingAreaId !== undefined && 'Parking chosen',
-        ...selectedValues(state, 'accessConditions').map(humanizeEnum),
+        ...selectedValues(state, 'accessConditions').map((c) => ACCESS_REASON_LABELS[c]),
       ]
         .filter(Boolean)
         .join(' · ');

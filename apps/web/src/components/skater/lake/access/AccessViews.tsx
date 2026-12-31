@@ -144,8 +144,9 @@ export function PostedLines({
 // ── Alerts ────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * A live access alert on this launch or its lot, with the community's two answers. Confirming
+ * What someone found at this launch or its lot, with the community's two answers. Confirming
  * resets its clock; two "It's open" resolve it — being wrong about a gate costs a drive either way.
+ * "Walk in" and "Plowed trail" keep nobody out, so they are a plain note with answers that fit (D609).
  * A moderator's pinned alert takes no votes, except its own author's "It's open".
  */
 export function AccessAlertBox({
@@ -166,13 +167,19 @@ export function AccessAlertBox({
   takeBack?: ReactNode;
 }) {
   const votes = onVote ? accessAlertVoteControls(alert) : { stillBlocked: false, open: false };
+  const plain = alert.finding === 'note';
   return (
     <div
       data-slot="access-alert"
-      className="flex flex-col gap-(--space-2_5) border-0 border-l-2 border-solid border-warn bg-warn-wash px-(--space-3) py-(--space-2_5)"
+      data-finding={alert.finding}
+      className={cn(
+        'flex flex-col gap-(--space-2_5) border-0 border-l-2 border-solid px-(--space-3) py-(--space-2_5)',
+        plain ? 'border-line2 bg-raise' : 'border-warn bg-warn-wash',
+      )}
     >
       <p className="m-0 text-row text-fg1 [text-wrap:pretty]">
-        <span className="font-semibold text-warn">{alert.reason}</span> — {alert.when}
+        <span className={cn('font-semibold', plain ? 'text-fg' : 'text-warn')}>{alert.reason}</span>{' '}
+        — {alert.when}
         {alert.official && <span className="text-fg2"> · confirmed by a moderator</span>}
       </p>
       {alert.note && <p className="m-0 text-assist text-fg2 [text-wrap:pretty]">{alert.note}</p>}
@@ -185,7 +192,7 @@ export function AccessAlertBox({
               data-attr="access-alert-still-blocked"
               onClick={() => onVote('still_blocked')}
             >
-              Still blocked
+              {alert.answers.holds}
             </Button>
           )}
           {/* A pin takes no votes — except its author's own "it's open" (D248). */}
@@ -196,7 +203,7 @@ export function AccessAlertBox({
               data-attr="access-alert-open"
               onClick={() => onVote('open')}
             >
-              It’s open
+              {alert.answers.over}
             </Button>
           )}
           {onRetract && (
@@ -228,11 +235,14 @@ export function AccessAlertBox({
  */
 export function TakeBackAccess({
   reason,
+  over,
   onTakeBack,
   container,
 }: Container & {
   /** What it says, as the box heads it: "Icy lot". */
   reason: string;
+  /** The answer beside it that says it has cleared, as its button reads: "It’s open". */
+  over: string;
   /** Resolves `true` once it's down; `false` when it wasn't, which a toast has said. */
   onTakeBack: () => Promise<boolean>;
 }) {
@@ -252,7 +262,7 @@ export function TakeBackAccess({
           <AlertDialogTitle>Take this off the lake’s page?</AlertDialogTitle>
           <AlertDialogDescription>
             It comes off your report too, if that’s where you said it, and you can’t bring it back.
-            If it was true and has cleared since, “It’s open” tells people more.
+            If it was true and has cleared since, “{over}” tells people more.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

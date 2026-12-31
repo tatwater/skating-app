@@ -5,6 +5,7 @@ import {
   ONE_NUMBER_EACH,
   rangeBackward,
   readThicknessEntry,
+  thicknessAnswerTyped,
   thicknessBoxesIn,
   thicknessBoxesUnread,
   thicknessBoxText,
@@ -411,6 +412,28 @@ describe('thicknessTyped', () => {
       says: unreadThicknessWords(false),
     });
     expect(thicknessTyped('3-4', false)).toEqual({ unread: true, says: ONE_NUMBER_EACH });
+  });
+});
+
+describe('thicknessAnswerTyped', () => {
+  const none = {
+    mode: 'single',
+    method: 'measured',
+    value: '',
+    min: '',
+    max: '',
+    pokes: '',
+  } as const;
+  it('is only what is typed in the boxes they are answering in', () => {
+    const typed = (over: object) => thicknessAnswerTyped({ ...none, ...over });
+    expect(typed({})).toBe(false);
+    expect(typed({ value: ' ' })).toBe(false);
+    expect(typed({ value: 'about 4' })).toBe(true);
+    expect(typed({ mode: 'poke', value: '4' })).toBe(true);
+    expect(typed({ mode: 'spot', value: '4', min: '3', max: '4' })).toBe(false);
+    expect(typed({ mode: 'range', value: '4' })).toBe(false);
+    expect(typed({ mode: 'range', min: '4' })).toBe(true);
+    expect(typed({ mode: 'range', max: '4' })).toBe(true);
   });
 });
 

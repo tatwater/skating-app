@@ -394,6 +394,15 @@ export function thicknessWaiting({ mode, method, value, min, max, pokes }: Typed
   return mode === 'range' && filled(value) && !filled(min) && !filled(max);
 }
 
+/**
+ * Is there a thickness in the boxes they're answering in? One left behind *No number* or an empty range
+ * is only waiting there, and isn't their answer.
+ */
+export function thicknessAnswerTyped({ mode, value, min, max }: TypedBoxes): boolean {
+  if (mode === 'spot') return false;
+  return mode === 'range' ? filled(min) || filled(max) : filled(value);
+}
+
 /** Longer than this and what they typed isn't said back whole. */
 const QUOTED_MAX_CHARS = 24;
 

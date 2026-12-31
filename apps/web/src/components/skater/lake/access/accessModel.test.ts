@@ -88,6 +88,8 @@ describe('putInCards', () => {
       {
         id: 'alert-snow',
         reason: 'Snowed in',
+        finding: 'blocked',
+        answers: { holds: 'Still blocked', over: 'It’s open' },
         when: expect.stringMatching(/^reported Thu/),
         note: null,
         official: false,

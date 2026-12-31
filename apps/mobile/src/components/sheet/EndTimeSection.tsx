@@ -2,6 +2,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import {
   endTimeRow,
   formatSkateTime,
+  lengthGiven,
   precisionForChoice,
   reportEndMs,
   reportsInTimeOrder,
@@ -91,6 +92,8 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
   type Window = { startMs: number | undefined; endMs: number | undefined };
   const bringStart = (toEndMs: number, from: Window = { startMs, endMs }) => {
     if (from.startMs === undefined) return;
+    const ms = lengthGiven(sheet);
+    if (ms !== undefined) return dispatch({ type: 'giveLength', startMs: toEndMs - ms, ms });
     const value = startWithEnd(from.startMs, from.endMs, toEndMs, timeZone);
     if (value !== startMs) dispatch({ type: 'setScalar', key: 'skateStartTime', value });
   };
@@ -275,7 +278,12 @@ function StartWindow({ report, dispatch }: Pick<SectionProps, 'report' | 'dispat
     const result = resolveSkateWindow({ end: end.ms, ...input });
     // A start that can't stand beside the end is kept as they gave it, and said to be so while it is.
     setError(result.ok || result.skateStartTime !== undefined ? null : result.error);
-    dispatch({ type: 'setScalar', key: 'skateStartTime', value: result.skateStartTime });
+    const { skateStartTime: startMs } = result;
+    dispatch(
+      input.durationMinutes !== undefined && startMs !== undefined
+        ? { type: 'giveLength', startMs, ms: end.ms - startMs }
+        : { type: 'setScalar', key: 'skateStartTime', value: startMs },
+    );
   };
   const clear = () => {
     setMode('none');

@@ -36,12 +36,15 @@ function words(
 }
 
 describe('rulerWords', () => {
-  it('moves the sunset off a skate that ends beside it, and leaves the skate’s times alone', () => {
-    const { shifts } = words({ startMs: at(13), endMs: at(16) });
-    expect(shifts.get('end')).toBe(0);
-    expect(shifts.get('start')).toBe(0);
-    expect(shifts.get('sunset')).toBeGreaterThan(30);
-    expect(shifts.get('sunrise')).toBe(0);
+  it('keeps the sun’s words over their ticks, whatever ends or starts beside them', () => {
+    // An end twenty minutes before sunset, on a short skate and on one of 23 hours.
+    for (const startMs of [at(13), at(-7)]) {
+      const { shifts } = words({ startMs, endMs: at(16) });
+      expect(shifts.get('end')).toBe(0);
+      expect(shifts.get('start')).toBe(0);
+      expect(shifts.get('sunset')).toBe(0);
+      expect(shifts.get('sunrise')).toBe(0);
+    }
   });
 
   it('gives the hour under NOW to it', () => {

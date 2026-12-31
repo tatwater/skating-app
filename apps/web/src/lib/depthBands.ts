@@ -34,7 +34,6 @@ import {
   contourFilter,
   feetToMeters,
   HEIGHT_UNIT,
-  shownDepth,
   type Units,
 } from '@skating/core';
 
@@ -104,6 +103,14 @@ export function bandRangeLabel(band: LegendBand, units: Units = 'us'): string {
     : `${from}–${edgeFigure(band.maxDepthFt, units)} ${HEIGHT_UNIT[units]}`;
 }
 
-/** A band's edge as it's read. The bands are cut in feet, so theirs are said as they are. */
-export const edgeFigure = (depthFt: number, units: Units): string =>
-  String(units === 'us' ? depthFt : shownDepth(feetToMeters(depthFt), units));
+/**
+ * A band's edge as it's read. The bands are cut in feet, so theirs are said as they are. In meters it's
+ * the nearest half, and the nearest whole one from ten: a key says
+ * roughly where one color meets the next, and 6.1 there is only 20 ft read back.
+ */
+export function edgeFigure(depthFt: number, units: Units): string {
+  if (units === 'us') return String(depthFt);
+  const meters = feetToMeters(depthFt);
+  if (meters <= 0) return '0';
+  return String(meters < 10 ? Math.max(0.5, Math.round(meters * 2) / 2) : Math.round(meters));
+}

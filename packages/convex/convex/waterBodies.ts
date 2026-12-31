@@ -72,6 +72,7 @@ import {
   nameTooLong,
   pathToBody,
   placeAsks,
+  placeReads,
   pointInPolygon,
   polygonBBox,
   primaryReviewReason,
@@ -8661,6 +8662,9 @@ function otherNames(name: string, names: readonly string[]): string[] {
  * that is the clients' call. A hit on a body merged away stands for its survivor (once, if listed);
  * a removed or rejected body is found by no name.
  *
+ * The lakes of a typed town are read apart from those named, whatever their standing (`lakesThere`, which
+ * states its own reads, on top of these).
+ *
  * What fills the page, and in what order, is `rankLakes`' call. Documents read at most, for a page of
  * `max`: `4 * max` bodies, `ACTIVE_NAME_ROWS` library rows found by name, and by place as many again or
  * three times `PLACE_PART_ROWS`, `PLACE_PART_ROWS` more by county where more than a word was typed, the
@@ -8684,6 +8688,7 @@ export async function searchByNameImpl(
       .query('waterBodies')
       .withSearchIndex('search_name', (s) => s.search('searchText', term))
       .take(max * 4);
+    const there = await lakesThere(ctx, term, max, raw);
     // Sub-areas share the box (A02/D60). Searching a bay must reach it: S2 found Malletts under ten
     // spellings, and the northeast arm of Champlain is "the Inland Sea" — a name sharing no token
     // with anything the body index holds. Merged rather than a second box, because a skater typing
@@ -8704,7 +8709,7 @@ export async function searchByNameImpl(
     let survivorReads = 0;
     // The active lakes first, so a page of dormant namesakes never decides whether they are seen; a
     // body in both is one hit.
-    for (const hit of [...active, ...raw]) {
+    for (const hit of [...active, ...there.bodies, ...raw]) {
       // A merged-away duplicate's names are its survivor's now: the hit stands for the survivor, the
       // names it was found by carried as its aliases. The chain is followed as `getById` follows it
       // (a survivor merged away since), one read a hop, a few a search; a survivor already on the
@@ -8756,16 +8761,95 @@ export async function searchByNameImpl(
       shown.set(body._id, result);
     }
 
+    const located = new Map(places);
+    for (const row of await rowsToPlace(ctx, results, there.rows)) {
+      located.set(row.waterBodyId, { towns: row.towns, counties: row.counties });
+    }
     const page = rankLakes(
-      [...results, ...subAreaHits].map((hit) => candidateOf(hit, places)),
+      [...results, ...subAreaHits].map((hit) => candidateOf(hit, located)),
       term,
       max,
-    ).map((hit) => withMatchedAlias(hit, term, places));
+    ).map((hit) => withMatchedAlias(hit, term, located));
     if (!towns) return page;
     return Promise.all(
       page.map(async (hit) => ({ ...hit, ...(await placeNamesFor(ctx, hit.waterBodyId)) })),
     );
   }
+}
+
+/**
+ * **The lakes in a typed town, whatever their standing, best first** (D605) — at most `max`. Most of the
+ * corpus is dormant, so the one lake of a name in a town usually is too, and by its name alone it's lost
+ * among its namesakes. A town whose name is a word of a state's ("York") is asked for in each of the
+ * other states as well (`placeReads`). The row only picks, as in `activeBodiesNamed`.
+ *
+ * A county is asked for by none of this. Its lakes are only told apart among the rows read, so that a
+ * page of a name's lakes elsewhere isn't picked over the one in the county typed.
+ *
+ * Library rows read at most: three times `PLACE_PART_ROWS`, or `ACTIVE_NAME_ROWS` where no part of what
+ * was typed stands out as the town; and for each part that's a word of a state's, `PLACE_PART_ROWS` more
+ * in each of the other states. Then the `max` bodies they name, and in `rowsToPlace` a row for each dormant hit not among them.
+ */
+async function lakesThere(
+  ctx: QueryCtx,
+  term: string,
+  max: number,
+  held: readonly Doc<'waterBodies'>[],
+): Promise<{ bodies: Doc<'waterBodies'>[]; rows: Doc<'bodyLibraryRows'>[] }> {
+  const asks = placeReads(term);
+  // No part of it stands out as the town, so all of it is the one ask of every lake.
+  const oneAsk = asks.filter((ask) => ask.state === null).length === 1;
+  const read = await Promise.all(
+    asks.map(({ text, state }) =>
+      ctx.db
+        .query('bodyLibraryRows')
+        .withSearchIndex('search_place', (s) =>
+          s.search('placeText', text).eq('scope', state ?? SCOPE_ALL),
+        )
+        .take(oneAsk && state === null ? ACTIVE_NAME_ROWS : PLACE_PART_ROWS),
+    ),
+  );
+  const found = read.flat().filter((row) => row.lane !== 'removed');
+  const rows = [...new Map(found.map((row) => [row.waterBodyId, row])).values()];
+  const picked = rankLakes(
+    rows.map((row) => ({
+      hit: row,
+      names: [row.name, ...row.aliases],
+      states: row.states,
+      ...townsOn(row.towns),
+      ...countiesOn(row.counties),
+      areaSqM: row.areaSqM,
+      inactive: row.lane !== 'active',
+      placeOnly: true,
+    })),
+    term,
+    max,
+  );
+  const byId = new Map(held.map((body) => [body._id, body]));
+  const bodies = await Promise.all(
+    picked.map(async (row) => byId.get(row.waterBodyId) ?? (await ctx.db.get(row.waterBodyId))),
+  );
+  return { bodies: bodies.filter((body) => body !== null), rows };
+}
+
+/** The library rows that say where the lakes found are: those read already, and each other dormant hit's. */
+async function rowsToPlace(
+  ctx: QueryCtx,
+  hits: readonly SearchHit[],
+  read: readonly Doc<'bodyLibraryRows'>[],
+): Promise<Doc<'bodyLibraryRows'>[]> {
+  const have = new Set(read.map((row) => row.waterBodyId));
+  const rest = await Promise.all(
+    hits
+      .filter((hit) => hit.inactive === true && !have.has(hit.waterBodyId))
+      .map((hit) =>
+        ctx.db
+          .query('bodyLibraryRows')
+          .withIndex('by_body', (q) => q.eq('waterBodyId', hit.waterBodyId).eq('scope', SCOPE_ALL))
+          .first(),
+      ),
+  );
+  return [...read, ...rest.filter((row) => row !== null)];
 }
 
 /**
@@ -8873,7 +8957,7 @@ function countiesOn(counties: readonly string[] | undefined) {
 
 /**
  * Where a hit is, as the ranking reads it. A bay's lake may lie in towns the bay doesn't touch, so its
- * lake's aren't read as its own; a dormant lake's aren't looked up here. An active lake whose row wasn't
+ * lake's aren't read as its own; a dormant lake's are `rowsToPlace`'s. An active lake whose row wasn't
  * among those read is taken to be somewhere else: the reads for the town and the county didn't find it.
  */
 function whereOf(hit: SearchHit, places: PlacesFound) {

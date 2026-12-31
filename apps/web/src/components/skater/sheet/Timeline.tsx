@@ -30,8 +30,8 @@ const CARET_LABEL =
 /** Until it's measured, and where nothing measures: about what a laptop gives it. */
 const UNMEASURED = 800;
 
-/** How wide the ruler is, before it's painted and as its pane changes. */
-function useRulerWidth(ruler: RefObject<HTMLElement | null>): number {
+/** How wide the ruler is (or what stands under it), before it's painted and as its pane changes. */
+export function useRulerWidth(ruler: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(UNMEASURED);
   useLayoutEffect(() => {
     const el = ruler.current;
@@ -65,7 +65,7 @@ function useRulerWidth(ruler: RefObject<HTMLElement | null>): number {
  * with exactly what a release there would save — `caretLabel` on the dragged minute, in the lake's
  * zone, the one rule the settled caret uses — so the author drags to the time rather than until it
  * looks right. The label's box is a fixed width of tabular figures, so nothing shifts as the digits
- * change. No word is ever set over another: `rulerWords` places them by the ruler's own width, these two
+ * change. A length they gave holds while END is dragged: START goes along (`pair`). No word is ever set over another: `rulerWords` places them by the ruler's own width, these two
  * first, and leaves out what there's no room for. Each caret is a slider: arrows step a minute (Page Up / Page Down a quarter hour, Home /
  * End to the bounds) and commit each step, and its `aria-valuetext` is the minute and its day.
  */
@@ -75,6 +75,7 @@ export function Timeline({
   onSetStart,
   dim = false,
   endLocked = false,
+  pair = false,
 }: {
   model: TimelineModel;
   onSetEnd?: (ms: number) => void;
@@ -82,6 +83,8 @@ export function Timeline({
   dim?: boolean;
   /** A track's end is exact (`gps`) and is not dragged off it. */
   endLocked?: boolean;
+  /** They gave how long they were out: dragging END takes START along, by that much before it. */
+  pair?: boolean;
 }) {
   const ref = useRef<HTMLFieldSetElement>(null);
   const width = useRulerWidth(ref);
@@ -106,7 +109,7 @@ export function Timeline({
     };
   const drags = (e: ReactPointerEvent<HTMLButtonElement>) => {
     if (!drag) return;
-    const { min, max } = timelineCaretBounds(model, drag.kind);
+    const { min, max } = timelineCaretBounds(model, drag.kind, pair);
     const ms = Math.min(max, Math.max(min, timelineMsAt(model, fractionAt(e.clientX))));
     setDrag({ ...drag, ms, moved: true });
   };
@@ -133,7 +136,7 @@ export function Timeline({
     (e: ReactKeyboardEvent<HTMLButtonElement>) => {
       const commit = kind === 'end' ? (endLocked ? undefined : onSetEnd) : onSetStart;
       if (!commit) return;
-      const { min, max } = timelineCaretBounds(model, kind);
+      const { min, max } = timelineCaretBounds(model, kind, pair);
       const by: Record<string, number> = {
         ArrowLeft: -MINUTE_MS,
         ArrowDown: -MINUTE_MS,
@@ -159,7 +162,7 @@ export function Timeline({
     };
   /** A draggable caret's slider semantics, at the minute it stands on now (dragged or not). */
   const slider = (kind: 'start' | 'end', ms: number) => {
-    const { min, max } = timelineCaretBounds(model, kind);
+    const { min, max } = timelineCaretBounds(model, kind, pair);
     return {
       role: 'slider' as const,
       'aria-label': kind === 'end' ? 'End time' : 'Start time',
@@ -172,17 +175,30 @@ export function Timeline({
   };
 
   const pct = (fraction: number) => `${fraction * 100}%`;
-  const marks = model.marks.map((m) =>
-    drag && m.kind === drag.kind && (m.kind === 'start' || m.kind === 'end')
-      ? {
-          ...m,
-          ms: drag.ms,
-          fraction: timelineFraction(model, drag.ms),
-          label: caretLabel(m.kind, drag.ms, model.timeZone),
-        }
-      : m,
+  const [startAt, endAt] = (['start', 'end'] as const).map(
+    (kind) => model.marks.find((m) => m.kind === kind)?.ms,
   );
-  const endBounds = timelineCaretBounds(model, 'end');
+  /** Where a caret is while one is dragged: under the finger, or as far before it as it was. */
+  const dragged = (kind: 'start' | 'end'): number | undefined => {
+    if (drag === null) return undefined;
+    if (drag.kind === kind) return drag.ms;
+    return pair && kind === 'start' && startAt !== undefined && endAt !== undefined
+      ? drag.ms - (endAt - startAt)
+      : undefined;
+  };
+  const marks = model.marks.map((m) => {
+    if (m.kind !== 'start' && m.kind !== 'end') return m;
+    const ms = dragged(m.kind);
+    return ms === undefined
+      ? m
+      : {
+          ...m,
+          ms,
+          fraction: timelineFraction(model, ms),
+          label: caretLabel(m.kind, ms, model.timeZone),
+        };
+  });
+  const endBounds = timelineCaretBounds(model, 'end', pair);
   const mine = model.spans.find((s) => s.mine);
   const startMark = marks.find((m) => m.kind === 'start');
   const endMark = marks.find((m) => m.kind === 'end');
@@ -342,10 +358,7 @@ export function Timeline({
             >
               {shifts.has(m.kind) ? (
                 <span
-                  className={cn(
-                    'absolute left-0 whitespace-nowrap text-[10px] text-warning',
-                    narrow ? 'top-[-34px]' : 'top-[-16px]',
-                  )}
+                  className="absolute top-[-32px] left-0 whitespace-nowrap text-[10px] text-warning leading-none"
                   style={centered(m.kind)}
                 >
                   {m.label}

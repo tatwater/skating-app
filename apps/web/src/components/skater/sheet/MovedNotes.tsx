@@ -11,10 +11,12 @@ import {
   homeChanges,
   type MovedAside,
   photosHome,
+  photosThere,
   stillAside,
   trackCanGoHome,
   trackHome,
   useMoved,
+  wordsNow,
 } from './movedAside';
 import { placesThatGo } from './offItsLake';
 
@@ -86,8 +88,10 @@ export function MovedNotes({
         <span className="flex flex-wrap gap-(--space-2) pt-(--space-1)">
           {can ? (
             <Button size="xs" data-attr="moved-put-back" onClick={putHome}>
-              {aside.kind === 'track' || aside.photoIds.length === 1 ? 'Put it' : 'Put them'} on{' '}
-              {numbered(home.id)}
+              {aside.kind === 'track' || photosThere(post, aside).length === 1
+                ? 'Put it'
+                : 'Put them'}{' '}
+              on {numbered(home.id)}
             </Button>
           ) : null}
           {there !== undefined && there !== activeId ? (
@@ -105,7 +109,8 @@ export function MovedNotes({
       {shown.map((aside) => (
         <MovedNote
           key={aside.id}
-          words={aside.words}
+          // `stillAside` has them.
+          words={wordsNow(post, aside) ?? aside.words}
           // A track's is a toast as well, which has already read it out.
           quiet={aside.kind === 'track'}
           onDismiss={() => dismissMoved(aside.id)}

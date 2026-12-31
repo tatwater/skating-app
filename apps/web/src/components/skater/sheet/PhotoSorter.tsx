@@ -13,7 +13,7 @@ import { lakeZones } from '@/lib/lakeZones';
 import { updateSheet } from '@/lib/sheetStore';
 import { sheetTracks } from '@/lib/sheetTracks';
 import { MovedNotes } from './MovedNotes';
-import { photosAside, sayMoved } from './movedAside';
+import { photosAside, sayMoved, sortedOnto } from './movedAside';
 import {
   addPhotosByLakeAndDay,
   applySortedPool,
@@ -50,7 +50,10 @@ function saySorted(
     return;
   }
   const words = sortNote(tabs);
-  if (words !== null) sayMoved({ kind: 'words', draftId: after.draftId, homeId: '', words });
+  if (words !== null) {
+    const sorted = sortedOnto(after, tabs);
+    sayMoved({ kind: 'words', draftId: after.draftId, homeId: '', words, sorted });
+  }
 }
 
 /**

@@ -29,9 +29,12 @@ import {
   SKATE_QUALITIES,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
+  SNOW_COVERAGE_LABELS,
   SNOW_COVERAGES,
+  SNOW_DRIFT_LABELS,
   SNOW_DRIFTS,
   SNOW_DUSTING_CM,
+  SNOW_IMPEDIMENT_LABELS,
   SNOW_IMPEDIMENTS,
   type SnowCoverage,
   type SnowDrift,
@@ -64,6 +67,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Textarea } from '@/components/kit/textarea';
 import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { useUnits } from '@/lib/units';
+import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { AccessPanel } from './AccessPanel';
 import { AccidentPanel, type AccidentPanelProps } from './AccidentPanel';
@@ -473,9 +477,12 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   // that chip (founder call 2026-09-23).
   const [asking, setAsking] = useState(false);
   const [activeCard, setActiveCard] = useState<string | null>(null);
-  const peers = usePeers(body);
-  const iceLine = peers ? peerLine(peers.iceTypes, peers.reporters) : null;
-  const surfaceLine = peers ? peerLine(peers.surfaceTags, peers.reporters) : null;
+  // By the minute, and by the reader's clock: a sheet open past midnight says yesterday.
+  const now = useMinuteNow();
+  const peers = usePeers(body, now);
+  const clock = { now, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  const iceLine = peers ? peerLine(peers, 'iceTypes', clock) : null;
+  const surfaceLine = peers ? peerLine(peers, 'surfaceTags', clock) : null;
   const cards: WhereCard[] = [
     ...whereCardsFor(sheet, 'iceTypes', dispatch, { label: humanizeEnum }),
     ...whereCardsFor(sheet, 'surfaceTags', dispatch, { label: humanizeEnum }),
@@ -598,23 +605,6 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
 
 // ── Snow (D194) ──────────────────────────────────────────────────────────────────────────────────
 
-const COVERAGE_LABELS: Record<SnowCoverage, string> = {
-  none: 'None',
-  patches: 'Patches',
-  lanes: 'Lanes through it',
-  mostly: 'Mostly',
-  everywhere: 'Everywhere',
-};
-const IMPEDIMENT_LABELS: Record<SnowImpediment, string> = {
-  didnt_matter: "Didn't matter",
-  slowed_me: 'Slowed me',
-  avoided_areas: 'Avoided areas',
-};
-const DRIFT_LABELS: Record<SnowDrift, string> = {
-  none: 'No drifts',
-  avoidable: 'Avoidable',
-  everywhere: 'Everywhere',
-};
 const DEPTH_INCHES = [1, 2, 4, 6, 8, 12] as const;
 
 export function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
@@ -638,7 +628,7 @@ export function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
         sheet={sheet}
         field="snowCoverage"
         options={SNOW_COVERAGES}
-        label={(v) => COVERAGE_LABELS[v]}
+        label={(v) => SNOW_COVERAGE_LABELS[v]}
         onSelect={(v) => dispatch({ type: 'select', field: 'snowCoverage', key: v, value: v })}
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'snowCoverage', key })}
       />
@@ -649,7 +639,7 @@ export function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
             sheet={sheet}
             field="snowImpediment"
             options={SNOW_IMPEDIMENTS}
-            label={(v) => IMPEDIMENT_LABELS[v]}
+            label={(v) => SNOW_IMPEDIMENT_LABELS[v]}
             onSelect={(v) =>
               dispatch({ type: 'select', field: 'snowImpediment', key: v, value: v })
             }
@@ -660,7 +650,7 @@ export function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
             sheet={sheet}
             field="snowDrifts"
             options={SNOW_DRIFTS}
-            label={(v) => DRIFT_LABELS[v]}
+            label={(v) => SNOW_DRIFT_LABELS[v]}
             onSelect={(v) => dispatch({ type: 'select', field: 'snowDrifts', key: v, value: v })}
             onDeselect={(key) => dispatch({ type: 'deselect', field: 'snowDrifts', key })}
           />
@@ -755,15 +745,16 @@ export function Note({ report, dispatch, gaps, timeZone }: SectionProps) {
 
 // ── Peers (§4.4) ─────────────────────────────────────────────────────────────────────────────────
 
-function usePeers(body: SheetBody | null): PeerSuggestions | null {
+/** What others have said of it, as of `now`: the minute they're read, unless the caller's clock moves. */
+function usePeers(body: SheetBody | null, now?: number): PeerSuggestions | null {
   const me = useQuery(api.profiles.current, {});
   return useMemo(() => {
     if (!body || body.recentCards.length === 0) return null;
     return peerSuggestions(body.recentCards, {
-      now: Date.now(),
+      now: now ?? Date.now(),
       ...(me?.username !== undefined ? { authorUsername: me.username } : {}),
     });
-  }, [body, me?.username]);
+  }, [body, me?.username, now]);
 }
 
 /** Offer the peers' values as ghosts (D188), once per body — a click makes one solid; nothing else does. */

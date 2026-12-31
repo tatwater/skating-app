@@ -50,7 +50,7 @@ import { type PaginationResult, paginationOptsValidator } from 'convex/server';
 import { ConvexError, type ObjectType, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { internal } from './_generated/api';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { resolvePlaceForCoord } from './adminAreas';
 import { attachHazardsOnEdit, HAZARD_MAX_PER_REPORT } from './hazards';
@@ -201,7 +201,8 @@ export const listByWaterBody = query({
  * card surface share, so the lake's list carries the thickness summary, the notes excerpt, the
  * tallies, the put-in name and the silhouette with every visibility rule those already honor (the
  * put-in opt-out, the blocked-author flag). Per report rather than per Post: a Post can span lakes,
- * and a lake's list is that lake's reports.
+ * and a lake's list is that lake's reports. Each says its post's title, the same one on each lake of a
+ * post over several (D607), and never the post's story.
  *
  * Beside `listByWaterBody` rather than replacing it: installed mobile builds read the raw documents
  * from that one, and a deployed function's shape is a contract with every APK in the field.
@@ -213,20 +214,31 @@ export const listCardsByWaterBody = query({
     const result = await pageBodyReports(ctx, args);
     const viewer = await loadFeedViewer(ctx, undefined);
     const page: FeedCardData[] = [];
+    // One post's reports of the lake (a morning and an afternoon) are one read.
+    const titles = new Map<Id<'posts'>, string | undefined>();
     for (const r of result.page) {
-      page.push(
-        await toFeedCard(
-          ctx,
-          r,
-          viewer.caches,
-          { blocked: viewer.blocked, favorites: viewer.favorites },
-          viewer.now,
-        ),
+      const card = await toFeedCard(
+        ctx,
+        r,
+        viewer.caches,
+        { blocked: viewer.blocked, favorites: viewer.favorites },
+        viewer.now,
       );
+      if (r.postId !== undefined && !titles.has(r.postId)) {
+        titles.set(r.postId, postTitleOf(await ctx.db.get(r.postId)));
+      }
+      const postTitle = r.postId === undefined ? undefined : titles.get(r.postId);
+      page.push({ ...card, ...(postTitle !== undefined ? { postTitle } : {}) });
     }
     return { ...result, page };
   },
 });
+
+/** A post's title for the cards of its reports, and none from one that is hidden or withdrawn (D607). */
+function postTitleOf(post: Doc<'posts'> | null): string | undefined {
+  if (post === null || post.moderationStatus !== 'visible') return undefined;
+  return post.authorDeletedAt === undefined ? post.title : undefined;
+}
 
 /** One page of a body's (or bay's) visible reports for a season — the read both lists share. */
 async function pageBodyReports(

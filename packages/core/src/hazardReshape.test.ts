@@ -396,10 +396,11 @@ describe('two drawings', () => {
       type: 'Polygon' as const,
       coordinates: [[pos(0, 0), pos(900, 0), pos(900, 900), pos(400, 780), pos(0, 900), pos(0, 0)]],
     };
-    // Each depth is drawn once: there are 56, and drawing one is most of what this costs.
-    const drawnAt = new Map<number, HazardShape | null>();
+    // Each depth is drawn once: drawing is nearly all this costs, and two hundred of them for the
+    // fifty-six depths there are ran past the time limit on a slow machine.
+    const drawn = new Map<number, HazardShape | null>();
     const stretch = (halfWidthMeters: number): HazardShape | null => {
-      const already = drawnAt.get(halfWidthMeters);
+      const already = drawn.get(halfWidthMeters);
       if (already !== undefined) return already;
       const band = deriveShoreBand(lake, at(700, 0), at(300, 810), { halfWidthMeters });
       const shape = band.ok
@@ -407,7 +408,7 @@ describe('two drawings', () => {
             [...band.band.vertices, band.band.vertices[0] as LatLng].map((p) => [p.lng, p.lat]),
           ])
         : null;
-      drawnAt.set(halfWidthMeters, shape);
+      drawn.set(halfWidthMeters, shape);
       return shape;
     };
     const depth = fc.integer({ min: 5, max: 60 });

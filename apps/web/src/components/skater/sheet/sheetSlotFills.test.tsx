@@ -1,9 +1,11 @@
 import { api } from '@skating/convex/api';
 import {
+  dropPhoto,
   limitRefusal,
   openPostSheet,
   type PostSheet,
   postSheetForEdit,
+  removeReport,
   reportEndMs,
   type SheetReport,
   selectedValues,
@@ -622,6 +624,22 @@ describe('GPX import (flag on)', () => {
     );
     expect(reportEndMs(again.reports[0] as never)).toBe(200);
     expect(again.reports[0]?.bodyName).toBe('Mascoma Lake');
+    // A length given beside a phone's guess is counted back from the track's end, not the guess's.
+    const guessed = updateReport(blank, id, (r) => ({
+      ...r,
+      sheet: [
+        {
+          type: 'select',
+          field: 'endTime',
+          key: 'pinned',
+          value: { ms: 10_000, precision: 'minute' },
+          defaulted: true,
+        } as const,
+        { type: 'giveLength', startMs: 9_940, ms: 60 } as const,
+      ].reduce(sheetReducer, r.sheet),
+    }));
+    const tracked = seedFromTrack(guessed, id, 'a4', { startTime: 100, endTime: 200 }, null);
+    expect(tracked.reports[0]?.sheet.scalars.skateStartTime).toBe(140);
     // On no lake we know: the lake is the author's to pick, and to change.
     const nowhere = seedFromTrack(blank, id, 'a3', { startTime: 100, endTime: 200 }, null);
     expect(lakeIsTracks(nowhere.reports[0] as never)).toBe(false);
@@ -2112,6 +2130,9 @@ describe('PhotoSorter', () => {
       'Mascoma Lake',
       'Crystal Lake',
     ]);
+    // It counts the photos that are still there.
+    act(() => updateSheet((p) => dropPhoto(p, 'c')));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Your 2 photos were taken on two lakes/);
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -2363,6 +2384,10 @@ describe('PhotoSorter', () => {
       ['now'],
     ]);
     expect(h.convexQuery).not.toHaveBeenCalled();
+    // With one of them removed, the photos didn't start two.
+    const [first] = (sheet as PostSheet | null)?.reports ?? [];
+    act(() => updateSheet((p) => removeReport(p, first?.id as string)));
+    expect(screen.queryByText(/^Your 2 photos were taken/)).toBeNull();
     // Another Post has none of it, and one visit's photos have no line.
     act(() => setSheet(lakeSheet()));
     expect(screen.queryByRole('status')).toBeNull();

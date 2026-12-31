@@ -1,10 +1,17 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type HourlyWeather, summarizeWeatherSince, weatherExplainsIceChange } from './weather';
+import { zonedInstant, zonedParts, zoneOffsetMs } from './zonedTime';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const refNightIndex = (startMs: number) => Math.floor((startMs - 12 * HOUR_MS) / DAY_MS);
+/** The evening a local hour's night began on, by its clock: null between 6 AM and 6 PM. */
+const refNight = (startMs: number): number | null => {
+  const at = new Date(startMs);
+  const hour = at.getUTCHours() + at.getUTCMinutes() / 60;
+  const day = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+  return hour >= 18 ? day : hour + 1 <= 6 ? day - DAY_MS : null;
+};
 
 describe('summarizeWeatherSince (D19 / D56)', () => {
   it('returns an empty summary for no data', () => {
@@ -108,7 +115,7 @@ describe('summarizeWeatherSince (D19 / D56)', () => {
     const evening = { temperatureC: -5, precipitationMm: 0, windSpeedKph: 0, startMs: at(23) };
     const morning = { temperatureC: 1, precipitationMm: 0, windSpeedKph: 0, startMs: at(29) }; // 05:00 next day
     // Same night bucket → one freezing night, not two.
-    expect(refNightIndex(at(23))).toBe(refNightIndex(at(29)));
+    expect(refNight(at(23))).toBe(refNight(at(29)));
     expect(summarizeWeatherSince([evening, morning]).nightsBelowFreezing).toBe(1);
   });
 
@@ -341,13 +348,81 @@ describe('summarizeWeatherSince (D19 / D56)', () => {
           }
           const nightMin = new Map<number, number>();
           for (const h of hours) {
-            const n = refNightIndex(h.startMs as number);
-            nightMin.set(n, Math.min(nightMin.get(n) ?? Infinity, h.temperatureC));
+            const n = refNight(h.startMs as number);
+            if (n !== null) nightMin.set(n, Math.min(nightMin.get(n) ?? Infinity, h.temperatureC));
           }
           const expected = [...nightMin.values()].filter((m) => m < 0).length;
           expect(s.nightsBelowFreezing).toBe(expected);
         },
       ),
     );
+  });
+
+  describe('nights since a report', () => {
+    /** Every hour from the one a report's time falls in to now, at one temperature, as the fetch has them. */
+    const since = (reportMs: number, now: number, zone: string, temperatureC = -5) => {
+      const hours: HourlyWeather[] = [];
+      for (let ts = Math.floor(reportMs / HOUR_MS) * HOUR_MS; ts <= now; ts += HOUR_MS)
+        hours.push({
+          temperatureC,
+          precipitationMm: 0,
+          windSpeedKph: 0,
+          startMs: ts + zoneOffsetMs(ts, zone),
+          utcMs: ts,
+        });
+      return hours;
+    };
+    const nights = (reportMs: number, now: number, zone = 'America/New_York') =>
+      summarizeWeatherSince(since(reportMs, now, zone)).nightsBelowFreezing;
+    const NY = (month: number, day: number, hour: number, minute = 0) =>
+      zonedInstant(2026, month, day, hour * 60 + minute, 'America/New_York');
+
+    it('are the ones that have come: a freezing morning is no night', () => {
+      // 10:30 AM yesterday, read at 1:20 AM: one night, still going.
+      expect(nights(NY(12, 30, 10, 30), NY(12, 31, 1, 20))).toBe(1);
+      expect(nights(NY(12, 30, 10, 30), NY(12, 30, 17, 59))).toBe(0);
+      expect(nights(NY(12, 30, 10, 30), NY(12, 30, 18, 0))).toBe(1);
+      // The rest of a night counts for a report made in it, and no more than once.
+      expect(nights(NY(12, 30, 5, 30), NY(12, 30, 17))).toBe(1);
+      expect(nights(NY(12, 30, 6, 0), NY(12, 30, 17))).toBe(0);
+      expect(nights(NY(12, 29, 14), NY(12, 31, 14))).toBe(2);
+    });
+
+    it('never one more than have come, in any zone, across a clock change (property)', () => {
+      const zones = [
+        'America/New_York',
+        'America/St_Johns',
+        'Asia/Kathmandu',
+        'Europe/Helsinki',
+        'Australia/Lord_Howe',
+        'UTC',
+      ];
+      // Two of a year's changes are never far off: the clocks move in March, April, October, November.
+      const start = Date.UTC(2026, 0, 1);
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: 2 * 365 * 24 * 60 }),
+          fc.integer({ min: 6 * 60, max: 14 * 24 * 60 }),
+          fc.constantFrom(...zones),
+          (reportMin, sinceMin, zone) => {
+            const report = start + reportMin * 60_000;
+            const now = report + sinceMin * 60_000;
+            const from = zonedParts(report - DAY_MS, zone);
+            let come = 0;
+            for (let d = 0; d <= Math.ceil(sinceMin / 1440) + 2; d++) {
+              const evening = zonedInstant(from.year, from.month, from.day + d, 18 * 60, zone);
+              const morning = zonedInstant(from.year, from.month, from.day + d + 1, 6 * 60, zone);
+              if (evening <= now && morning > report) come += 1;
+            }
+            const counted = nights(report, now, zone) as number;
+            expect(counted).toBeLessThanOrEqual(come);
+            // The hours are the clock's own where the zone is whole hours off, so there it is all of them.
+            if (zone === 'America/New_York' || zone === 'Europe/Helsinki' || zone === 'UTC')
+              expect(counted).toBe(come);
+            else expect(counted).toBeGreaterThanOrEqual(come - 2);
+          },
+        ),
+      );
+    });
   });
 });

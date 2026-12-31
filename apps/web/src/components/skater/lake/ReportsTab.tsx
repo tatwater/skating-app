@@ -95,6 +95,7 @@ export function ReportsListView({
               href={`/report/${card.reportId}`}
               onOpen={() => onOpen(card.reportId)}
               hideBody
+              {...(card.postTitle !== undefined ? { title: card.postTitle } : {})}
               {...(card.notesExcerpt !== undefined ? { excerpt: card.notesExcerpt } : {})}
               {...(card.helpfulCount !== undefined ? { helpfulCount: card.helpfulCount } : {})}
               {...(card.commentCount !== undefined ? { commentCount: card.commentCount } : {})}

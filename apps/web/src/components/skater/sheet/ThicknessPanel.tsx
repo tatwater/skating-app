@@ -36,7 +36,7 @@ import {
   type Units,
   type Where,
 } from '@skating/core';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { disarmResend } from '@/lib/sheetStore';
@@ -80,6 +80,8 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   const [addingKey, setAddingKey] = useState<string | null>(typedAlone ?? null);
   /** The fresh editor was opened as a spot with no figure (*+ A spot that held or didn't*). */
   const [addingSpot, setAddingSpot] = useState(false);
+  /** What it asks for is their own measuring, whether or not there's a reading yet to say so. */
+  const [addingMeasures, setAddingMeasures] = useState(true);
   const [whereFor, setWhereFor] = useState<string | null>(null);
   const scope = sheet.scalars.thicknessScope;
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
@@ -194,7 +196,11 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   ) => {
     const newSpot = key === addingKey && addingSpot && adding === null;
     const question =
-      newSpot || onlyHeld(reading) || reading.method === 'told'
+      newSpot ||
+      (key === addingKey && !addingMeasures) ||
+      onlyHeld(reading) ||
+      reading.method === 'told' ||
+      sheet.typedThickness?.[key]?.mode === 'spot'
         ? 'Where was that?'
         : 'Where did you measure?';
     return openKey === key ? (
@@ -363,6 +369,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
               closeAdding();
               afterRemoval();
             }}
+            onMeasures={setAddingMeasures}
             fresh
           />
           {placeOf(addingKey, freshReading, (where) => {
@@ -499,6 +506,7 @@ function ReadingEditor({
   onTyped,
   onChange,
   onEmpty,
+  onMeasures,
   onRemove,
   fresh = false,
   spot = false,
@@ -511,6 +519,8 @@ function ReadingEditor({
   onChange: (next: ThicknessReadingInput) => void;
   /** A fresh reading with nothing left in it. */
   onEmpty?: () => void;
+  /** Whether it's asking for a thickness they measured: not under *No number*, nor of someone else's. */
+  onMeasures?: (measures: boolean) => void;
   onRemove: () => void;
   fresh?: boolean;
   /** Open as a spot with no figure. */
@@ -543,6 +553,9 @@ function ReadingEditor({
     typed?.pokes ?? (reading.pokeCount === undefined ? '' : String(reading.pokeCount)),
   );
   const [supportable, setSupportable] = useState(reading.supportable);
+
+  const measures = mode === 'poke' || (mode !== 'spot' && method !== 'told');
+  useEffect(() => onMeasures?.(measures), [measures, onMeasures]);
 
   // What the boxes opened on, exactly: a change to the rest of the reading must not round it.
   const [opened] = useState(reading);

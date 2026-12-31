@@ -380,6 +380,56 @@ export const GettingThere: Story = {
   },
 };
 
+/**
+ * What keeps nobody out is a plain note: "Walk in" and "Plowed trail" beside a launch that's snowed in.
+ * Each has the two answers that fit it, for the next skater there.
+ */
+export const FindingsThatBlockNobody: Story = {
+  render: () => (
+    <SkaterPair height="30rem">
+      {() => (
+        <Frame tab="access">
+          <TabStack>
+            {(['snowed_in', 'icy_lot', 'walk_in', 'plowed_trail'] as const).map((reason) => (
+              <AccessAlertBox
+                key={reason}
+                alert={must(
+                  putInCards(
+                    {
+                      ...MASCOMA_ACCESS,
+                      alerts: MASCOMA_ACCESS.alerts.map((found) => ({ ...found, reason })),
+                    },
+                    'web',
+                    ACCESS_NOW,
+                  ).flatMap((card) => card.alerts)[0],
+                )}
+                busy={false}
+                error={null}
+                onVote={vote}
+                onRetract={null}
+              />
+            ))}
+          </TabStack>
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = darkQuad(canvasElement);
+    const box = (words: string) =>
+      must(within(quad).getByText(words).closest<HTMLElement>('[data-slot="access-alert"]'));
+    const edge = (words: string) => getComputedStyle(box(words)).borderLeftColor;
+    await expect(within(box('Snowed in')).getByRole('button', { name: 'It’s open' })).toBeVisible();
+    await expect(edge('Icy lot')).toBe(edge('Snowed in'));
+    await expect(edge('Walk in')).not.toBe(edge('Snowed in'));
+    await expect(edge('Plowed trail')).toBe(edge('Walk in'));
+    for (const words of ['Icy lot', 'Walk in', 'Plowed trail']) {
+      await expect(within(box(words)).getByRole('button', { name: 'Still true' })).toBeVisible();
+      await expect(within(box(words)).getByRole('button', { name: 'Not any more' })).toBeVisible();
+    }
+  },
+};
+
 /** On what they said themselves, its author can take it back without saying it's open. */
 export const TakeBackWhatYouSaid: Story = {
   render: () => (
@@ -400,6 +450,7 @@ export const TakeBackWhatYouSaid: Story = {
               takeBack={
                 <TakeBackAccess
                   reason="Snowed in"
+                  over="It’s open"
                   onTakeBack={() => Promise.resolve(true)}
                   container={c}
                 />

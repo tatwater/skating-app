@@ -2452,6 +2452,30 @@ describe('seasonWatch.tape and seasonWatch.homeSummary — for moderators', () =
     });
   });
 
+  test('a skate nobody said was one counts by its track or its times, and an answer from shore never does', async () => {
+    const t = harness();
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const ada = await seedUser(t, 'ada');
+    const crystal = await seedBody(t, 'Crystal Lake');
+    const first = async () =>
+      (await mod.as.query(api.seasonWatch.homeSummary, {})).firstSkate?.first ?? null;
+    const at = (day: number) => NOW - day * DAY;
+    // Seen from shore with all the evidence, and one time alone with no answer: neither is a skate.
+    await seedReport(t, ada.id, crystal, at(9), {
+      observedFrom: 'shore',
+      source: 'activity',
+      skateStartTime: at(9) - 3_600_000,
+    });
+    await seedReport(t, ada.id, crystal, at(8));
+    expect(await first()).toBeNull();
+    await seedReport(t, ada.id, crystal, at(3), { observedFrom: 'on_ice' });
+    expect(await first()).toMatchObject({ at: at(3) });
+    await seedReport(t, ada.id, crystal, at(5), { skateStartTime: at(5) - 3_600_000 });
+    expect(await first()).toMatchObject({ at: at(5) });
+    await seedReport(t, ada.id, crystal, at(6), { source: 'activity' });
+    expect(await first()).toEqual({ source: 'report', at: at(6), body: 'Crystal Lake' });
+  });
+
   test('looks for the first skate through the page’s day — within a few minutes of the server’s', async () => {
     const t = harness();
     const mod = await seedUser(t, 'mod', 'moderator');
