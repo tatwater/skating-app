@@ -17,6 +17,7 @@ import {
   type HazardDraft,
   useHazardDraftStore,
 } from '@/stores/hazardDraftStore';
+import { pinBoardClock } from '@/test/pinBoardClock';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 import type { ConsoleMode } from './ConsoleMode';
 import { SHEET_HAZARD_WORDS } from './SheetHazards';
@@ -144,6 +145,9 @@ function renderPanel(
     mode: () => mode,
   };
 }
+
+// The rows say days ("yesterday"), by a clock the panel reads itself.
+pinBoardClock();
 
 beforeEach(() => {
   resetFakes();
@@ -492,6 +496,14 @@ describe('HazardsPanel', () => {
     fireEvent.click(chip('Healing, not safe'));
     expect(chip('Still there')).toHaveAttribute('aria-pressed', 'false');
     expect(p.verdicts()).toEqual({ h1: 'healing_unsafe' });
+  });
+
+  it('an edit offers no way to unsay an answer while what it said isn’t known yet', () => {
+    const post = openPostSheet('page', {}, NOW, () => 'id');
+    setSheet({ ...post, mode: { kind: 'edit', reportId: 'rep-1' } });
+    renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), { editing: true });
+    expect(screen.getByRole('button', { name: 'Still there' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: "Didn't look" })).toBeNull();
   });
 
   it('says what was last said of each, and what they said of it before', () => {

@@ -302,9 +302,12 @@ export function HazardsPanel({
                   </p>
                 ) : null}
                 <div className="flex flex-wrap gap-1.5">
-                  {/* One the posted report gave can be changed, but saying they didn't look wouldn't undo it. */}
+                  {/* One the posted report gave can be changed, but saying they didn't look wouldn't undo it.
+                      Until what it gave is in, that isn't known of any of them. */}
                   {PASSED_VERDICTS.filter(
-                    (v) => v !== 'didnt_look' || given[hazard.id] === undefined,
+                    (v) =>
+                      v !== 'didnt_look' ||
+                      (given[hazard.id] === undefined && !(editing && posted === undefined)),
                   ).map((v) => (
                     <SheetChip
                       key={v}
