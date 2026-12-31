@@ -11,7 +11,7 @@ vi.mock('./SkaterMapCanvas', async () => {
   return {
     default: function FakeCanvas() {
       useEffect(() => {
-        if (!webgl) throw new Error('Failed to initialize WebGL');
+        if (!webgl) throw Object.assign(new Error('no'), { name: 'GPUInitializationError' });
         canvasMounts++;
       }, []);
       return <div data-testid="canvas" />;
@@ -72,6 +72,7 @@ describe('SkaterMap', () => {
       useSkaterMapStore.getState().declareMapSpec('view', exploreMapSpec());
     });
     expect(await screen.findByText(/The map couldn’t start/)).toBeInTheDocument();
+    expect(screen.getByText(/hardware acceleration/)).toBeInTheDocument();
     expect(screen.getByText('the lake')).toBeInTheDocument();
     webgl = true;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

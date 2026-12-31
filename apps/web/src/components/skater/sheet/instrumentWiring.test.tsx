@@ -126,6 +126,7 @@ describe('the instrument map, suspended', () => {
       <InstrumentMap
         input={{ polygon: null, pins: [], hazards: [], photos: [] }}
         label="Mascoma Lake"
+        without=""
         suspended
       >
         <p>overlay</p>

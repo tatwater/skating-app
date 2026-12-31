@@ -27,6 +27,7 @@ import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
 import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
+import { hazardWithoutMap } from './withoutMap';
 
 export interface HazardSheetFrameProps {
   waterBodyId: string;
@@ -198,6 +199,7 @@ export function HazardMapSheet({
   title = 'Report a hazard',
   asideLabel,
   mapLabel = 'where the hazard is',
+  without,
   stacked = false,
   container,
   ownsAddress = !stacked,
@@ -216,6 +218,8 @@ export function HazardMapSheet({
   /** What the pane beside the map is about, and what the map shows, for someone hearing them. */
   asideLabel?: string;
   mapLabel?: string;
+  /** What the map's place says if it can't start, when it isn't a new hazard that's being drawn. */
+  without?: string;
   stacked?: boolean;
   container?: HTMLElement | null;
   /** The address opened it, or what's in it answers Back by itself: the kit leaves Back alone. */
@@ -321,6 +325,7 @@ export function HazardMapSheet({
                 aim={mapState?.capturing === true}
                 headRoom={HEAD_ROOM_PX}
                 label={`${name}: ${mapLabel}`}
+                without={without ?? hazardWithoutMap(mapState, stacked)}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
                 <InstrumentOverlay

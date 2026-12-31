@@ -2181,6 +2181,39 @@ crossing up. The other writes here add one short entry to a report, and don't gr
 rest has its tests. On a real phone, look at answering two or three hazards in a row, *More parking* bringing the keyboard
 up, *Remove point* near each edge, and *Fully healed?* coming into view.
 
+### 8.29 A browser that can't draw a map (2026-12-31)
+
+A tester on Edge got no map. MapLibre asks the browser for WebGL2 and throws when it gets none
+(`GPUInitializationError`). Edge could draw one: its graphics process had crashed three times since the browser was
+opened, and Edge then turns graphics off until it is opened again. Chrome and Edge used to draw in software at that
+point, and no longer do (Microsoft: from Edge 144), so more people will meet this.
+
+**What it found.** The region map already said it couldn't start and left the page alone (D507). The map in a sheet
+(`InstrumentMap`) had nothing around it, so opening a report or a hazard on a lake threw the whole page away for the
+crash screen. Nobody in such a browser could post a report, though the note on the region map said everything else worked.
+
+**What was built.**
+- One boundary for every map a skater sees (`MapBoundary`). The sheet stays up, and the map's place says it couldn't
+  start and what can still be done there (`withoutMap`): a part of the lake, a launch from the list, a photo with no
+  spot. A report posts without its map.
+- A hazard can't be posted without the map, since it is drawn on it. The sheet says so, and says to try another browser
+  or device, or to describe it in a report. The same goes for moving one. One drawn before the map stopped can be: its
+  draft comes back with its drawing, *Post* is lit for it, and the sheet says that instead.
+- What has a spot already keeps it, and the note says that too: a photo placed by its own location is never said to be
+  going without one.
+- Where the browser gave no graphics, the note says what usually brings the map back: closing the browser all the way
+  and opening it again, then the acceleration setting on a computer. Any other failure doesn't blame the graphics.
+- *Try again* fetches the map's code anew where that is what failed (`lazyAgain`). React's `lazy` keeps a failed fetch, so
+  a connection that dropped for a moment left the button doing nothing until a reload.
+- Sentry gets the browser's own reason (`statusMessage`) under the tag `map: no-graphics`. MapLibre's words are the same
+  whatever the cause.
+
+**Checked** in Edge 159 with its graphics turned off, which gives the error the tester's did; `NoMap.stories.tsx` refuses
+the real MapLibre its WebGL2 in the real sheets, and fails without the boundary.
+
+**What it left.** What crashed the tester's graphics process isn't known, and it may have been our map. A map that loses
+its graphics after it has started is a different path, and this doesn't change it.
+
 ## 9. The onboarding and the season check (added 2026-11-24)
 
 > **Status:** built 2026-11-24, all three stages integrated on `phase-b03-onboarding` and shipped in

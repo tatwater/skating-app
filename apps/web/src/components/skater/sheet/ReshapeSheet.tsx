@@ -6,6 +6,7 @@ import { RESHAPE_LABEL } from '../actions/reshapeModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { HazardMapSheet } from './HazardSheetFrame';
 import { useSheetBody } from './useSheetBody';
+import { MOVE_WITHOUT_MAP } from './withoutMap';
 
 /**
  * *Move or redraw it*: a hazard its author posted, opened in the sheet it was drawn in, on a map with its
@@ -34,6 +35,7 @@ export function ReshapeSheet({
       ref={setFrame}
       body={body}
       title={RESHAPE_LABEL}
+      without={MOVE_WITHOUT_MAP}
       // The flow answers Back, at every width: it asks first when there's something to lose.
       ownsAddress
       placing={mapState?.capturing === true}

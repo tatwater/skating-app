@@ -10,19 +10,22 @@ import { lakeMapSpec } from '../map/mapSpec';
 import type { InstrumentInput } from './instrumentFeatures';
 import type { SheetBody } from './useSheetBody';
 
-const h = vi.hoisted(() => ({ input: null as unknown, pick: null as unknown }));
+const h = vi.hoisted(() => ({ input: null as unknown, pick: null as unknown, without: '' }));
 vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     input,
     onPick,
     onMap,
+    without,
   }: {
     input: unknown;
     onPick: unknown;
+    without: string;
     onMap: (map: unknown) => void;
   }) => {
     h.input = input;
     h.pick = onPick;
+    h.without = without;
     useEffect(
       () =>
         onMap({
@@ -99,13 +102,17 @@ const drawn = (at: LatLng | null): HazardFlowMapState => {
     mode: null,
     draft: draftOverlay(shape, 'thin_ice'),
     drawing: { draft: { ...draft, shape }, edits: {} as never },
+    postable: at !== null,
     capturing: true,
     onCapture: vi.fn(),
     onExitMode: vi.fn(),
     onLeave: vi.fn(),
   };
 };
-const sheet = (mapState: HazardFlowMapState | null, over: { subAreaId?: string } = {}) => (
+const sheet = (
+  mapState: HazardFlowMapState | null,
+  over: { subAreaId?: string; stacked?: boolean } = {},
+) => (
   <HazardMapSheet
     body={body}
     stacked
@@ -143,6 +150,25 @@ describe('the lake’s name', () => {
     expect(screen.getByText(/Enfield.*NH/)).toBeInTheDocument();
     rerender(at({ ...drawn(null), mode: { mode: 'Placing a spot', line: 'Click where it is' } }));
     expect(screen.queryByText('Mascoma Lake')).toBeNull();
+  });
+});
+
+describe('what a hazard’s sheet says when its map can’t start', () => {
+  it('that it can’t be posted, until it’s one that was drawn already', () => {
+    const { rerender } = render(sheet(null));
+    expect(h.without).toMatch(/can’t be posted from here.*describe it in your report/);
+    rerender(sheet(drawn(null)));
+    expect(h.without).toMatch(/can’t be posted from here/);
+    rerender(sheet(drawn(IN_BAY)));
+    expect(h.without).toMatch(/you can still post it/);
+    // A line's first point is drawn too, and is no hazard yet.
+    rerender(sheet({ ...drawn(IN_BAY), postable: false }));
+    expect(h.without).toMatch(/can’t be posted from here/);
+  });
+
+  it('to describe it in a report, when it isn’t in one', () => {
+    render(sheet(null, { stacked: false }));
+    expect(h.without).toMatch(/describe it in a report/);
   });
 });
 

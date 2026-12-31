@@ -25,6 +25,7 @@ import { PMTiles, Protocol } from 'pmtiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isConfigured } from './env';
 import { FoldedAttributionControl } from './mapAttribution';
+import { isNoGraphics } from './noGraphics';
 import { boundsToViewport, buildMapStyle, type MapFlavor, zoomForViewport } from './waterMap';
 
 // MapLibre v6 needs Vite to bundle and serve the worker separately from the map.
@@ -255,6 +256,19 @@ function reportLoadStall(stall: LoadStall): void {
 }
 
 /**
+ * A browser that gave MapLibre no graphics to draw with, sent with the browser's own reason: the error's
+ * words are the same whatever the cause, and Sentry reads only those. Sent from here, where every map
+ * is built. The boundary that catches it sends it too, and Sentry drops an error it has already had.
+ */
+function reportNoGraphics(error: unknown): void {
+  if (!isConfigured.sentry || !isNoGraphics(error)) return;
+  Sentry.captureException(error, {
+    tags: { map: 'no-graphics' },
+    extra: { statusMessage: error.statusMessage, mapsBuilt },
+  });
+}
+
+/**
  * The class every MapLibre container in this app wears — **a height and a width, never a position**.
  *
  * MapLibre's own stylesheet declares `.maplibregl-map { position: relative }`, and it is loaded
@@ -379,10 +393,17 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       maplibregl.addProtocol('pmtiles', sharedProtocol.tile);
     }
     pmtilesUsers++;
+    const letGoOfProtocol = () => {
+      pmtilesUsers = Math.max(0, pmtilesUsers - 1);
+      if (pmtilesUsers === 0) {
+        maplibregl.removeProtocol('pmtiles');
+        sharedProtocol = null;
+      }
+    };
 
     const initialView = initialViewRef.current;
     const style = buildMapStyle({ regionUrl: pmtilesUrl, worldUrl: worldPmtilesUrl, flavor });
-    const map = new maplibregl.Map({
+    const mapOptions: maplibregl.MapOptions = {
       container,
       style,
       // Restore pan/zoom across a theme-driven re-create; else the caller's initial framing.
@@ -402,7 +423,16 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       dragRotate: false,
       pitchWithRotate: false,
       touchPitch: false,
-    });
+    };
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map(mapOptions);
+    } catch (error) {
+      // An effect that throws has no cleanup, so what it took is given back here.
+      letGoOfProtocol();
+      reportNoGraphics(error);
+      throw error;
+    }
     mapRef.current = map;
     // The other two rotation paths, which are handler methods rather than constructor options: the
     // two-finger twist (the accidental one) and shift+arrows on the keyboard. `touchZoomRotate` stays
@@ -502,11 +532,7 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       map.remove();
       mapRef.current = null;
       attributionRef.current = null;
-      pmtilesUsers = Math.max(0, pmtilesUsers - 1);
-      if (pmtilesUsers === 0) {
-        maplibregl.removeProtocol('pmtiles');
-        sharedProtocol = null;
-      }
+      letGoOfProtocol();
     };
     // `initialCenter` / `initialZoom` / `minZoom` are deliberately absent — see `initialViewRef`.
   }, [pmtilesUrl, worldPmtilesUrl, flavor, boundsKey, fitKey, navigationControl]);

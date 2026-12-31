@@ -43,6 +43,7 @@ import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
 import { WeatherBand } from './WeatherBand';
+import { withoutMapWords } from './withoutMap';
 
 /**
  * The left pane (5.1): the lake on its own map, edge to edge with its name over it, the day's ruler under
@@ -266,6 +267,7 @@ export function InstrumentPane({
                 }
               : {})}
             label={`${name}, with your put-in and any photos you placed`}
+            without={withoutMapWords(mode)}
             className="absolute inset-0"
           >
             <InstrumentOverlay
