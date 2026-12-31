@@ -13,6 +13,7 @@ import {
   thicknessInBoxes,
   thicknessRangeOf,
   thicknessTyped,
+  thicknessUnitBeside,
   thicknessWaiting,
   thicknessWaitingWords,
   unreadThicknessWords,
@@ -655,5 +656,28 @@ describe('thicknessBoxesIn', () => {
       min: '',
       max: '8+ cm',
     });
+  });
+});
+
+describe('the unit beside what’s typed', () => {
+  it('is there with a number in the box, and not where the text or the placeholder says one', () => {
+    for (const typed of ['4', '3 1/2', '3-4', '3 to 4', 'at least 4', '4 or more', 'x']) {
+      expect(thicknessUnitBeside(typed, 'us')).toBe('in');
+      expect(thicknessUnitBeside(typed, 'metric')).toBe('cm');
+    }
+    for (const typed of [
+      '',
+      ' ',
+      '4 in',
+      '4in',
+      '4"',
+      '3″–4″',
+      "4''",
+      '4 inches',
+      '8 cm',
+      '8cm',
+      '8 centimeters',
+    ])
+      expect(thicknessUnitBeside(typed, 'us')).toBeNull();
   });
 });

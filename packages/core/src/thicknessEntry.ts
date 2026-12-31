@@ -220,6 +220,15 @@ export const THICKNESS_BOX_UNIT: Record<Units, { name: string; short: string }> 
   metric: { name: 'centimeters', short: 'cm' },
 };
 
+const NAMES_UNIT = /in(?:\b|ch)|cm|centi|["″”]|''/i;
+
+/**
+ * The unit to set beside what's typed: a placeholder says it only until the first digit, and then nothing
+ * would. `null` for an empty box, whose placeholder still does, and for text with a unit of its own.
+ */
+export const thicknessUnitBeside = (typed: string, units: Units): string | null =>
+  typed.trim() === '' || NAMES_UNIT.test(typed) ? null : THICKNESS_BOX_UNIT[units].short;
+
 const UNREAD = 'We couldn’t read that as a thickness, so it isn’t on your report yet.';
 const UNREAD_TRY: Record<Units, { one: string; range: string }> = {
   us: {
