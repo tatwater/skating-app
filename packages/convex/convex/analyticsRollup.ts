@@ -476,9 +476,8 @@ export async function rollupDayHazards(
   );
 
   // --- Hazard merges (A05c / D80) -------------------------------------------
-  // Auto-merge is the one mechanism in the phase that changes a row without a human, and the unmerge
-  // rate is the only empirical check on its bar. Read off the audit table's day slice — every merge
-  // writes a row precisely so this can be counted rather than guessed.
+  // Only a moderator folds pins together now (D548); the app's own from before that are counted apart.
+  // Read off the audit table's day slice: every merge writes a row.
   // The day's audit rows on hazards (every merge and unmerge is one, `lib/hazardMerge`), at most the
   // cap of them: a filter in the query would read every action of the day past it, unbounded.
   const hazardActions = await capped(

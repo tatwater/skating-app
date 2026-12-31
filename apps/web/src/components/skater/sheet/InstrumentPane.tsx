@@ -26,7 +26,7 @@ import { AddTrack, INSTRUMENT_ADD_TRACK } from './AddTrack';
 import { useConsoleMode } from './ConsoleMode';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
-import type { InstrumentInput } from './instrumentFeatures';
+import { type InstrumentInput, middleOf } from './instrumentFeatures';
 import { useInstrumentHeld } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
@@ -64,6 +64,8 @@ export function InstrumentPane({
   inert: boolean;
 }) {
   const { mode, exit, highlightPinId } = useConsoleMode();
+  // *look* points at a hazard the map already draws: they all stay, the others stepped back.
+  const asking = mode !== null && mode.kind !== 'look';
   const held = useInstrumentHeld();
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const sheet = report.sheet;
@@ -158,18 +160,21 @@ export function InstrumentPane({
       polygon: body?.polygon ?? null,
       // A track may leave the bay, and it's the skate.
       ...(bay !== undefined && track === undefined ? { frame: bay } : {}),
-      // Not by the question that's up: one asked and left has chosen nothing new.
+      // Not by the question that's up: one asked and left has chosen nothing new. *See on map* has.
       chosen: [
         ...pins.flatMap((p) => (p.id === putInId || p.id === parkingAreaId ? [p.coord] : [])),
         ...(point !== undefined ? [point] : []),
         ...spots.map((s) => s.point.coord),
         ...photos.map((p) => p.coord),
+        ...(body?.hazards ?? []).flatMap((h) =>
+          mode?.kind === 'look' && h.id === mode.hazardId ? [middleOf(h)] : [],
+        ),
       ],
       pins,
       ...(putInId !== undefined || parkingAreaId !== undefined
         ? { chosenPinId: putInId ?? parkingAreaId }
         : {}),
-      hazards: mode
+      hazards: asking
         ? []
         : (body?.hazards ?? []).map((h) => ({
             id: h.id,
@@ -180,12 +185,12 @@ export function InstrumentPane({
       photos,
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),
-      ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.hazardShapes && !asking ? { hazardShapes: body.hazardShapes } : {}),
       ...(point !== undefined ? { point } : {}),
       // While a question has the map, only its own answer is on it.
       ...(mode === null ? { spots } : {}),
     };
-  }, [body, bay, sheet, mode, report.photos, track, units]);
+  }, [body, bay, sheet, mode, asking, report.photos, track, units]);
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
   const onPick = (coord: LatLng) => {
@@ -219,7 +224,9 @@ export function InstrumentPane({
           }
         : mode?.kind === 'putIn'
           ? { t: 'Where did you get on?', s: 'Click a launch, or the shore for somewhere else' }
-          : null;
+          : mode?.kind === 'look'
+            ? { t: mode.label, s: 'Where it was reported' }
+            : null;
 
   return (
     <section
@@ -266,7 +273,7 @@ export function InstrumentPane({
             input={input}
             onPick={onPick}
             onMap={setGlMap}
-            aim={mode !== null && mode.kind !== 'look'}
+            aim={asking}
             suspended={held}
             keyDim={mode !== null}
             label={`${name}, with your put-in and any photos you placed`}

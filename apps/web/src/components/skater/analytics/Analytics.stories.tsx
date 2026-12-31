@@ -311,6 +311,7 @@ function MapPage({ mode }: { mode: Mode }) {
                 provisional: h.provisional,
               }))}
               onOpenHazard={noop}
+              onChooseHazard={fn()}
             />
             <MapDockControls
               controls={

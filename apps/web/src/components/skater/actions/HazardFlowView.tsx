@@ -330,6 +330,16 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             {blocker}.
           </p>
         )}
+        {inFoot === 'post' && blocker === null && (
+          // Read before the press it's about, whichever size the screen is.
+          <p
+            data-slot="hazard-post-public"
+            className="m-0 basis-full text-assist text-fg2 [text-wrap:pretty]"
+          >
+            This goes on the map as soon as you post it, for everyone to see.
+            {draft.stackedInReport ? ' It doesn’t wait for your report.' : ''}
+          </p>
+        )}
         {inFoot === 'post' && (
           <Button data-attr="hazard-cancel" disabled={submitting} onClick={props.onCancel}>
             Cancel

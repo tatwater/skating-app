@@ -88,6 +88,7 @@ function PhoneMap({ at }: { at?: { x: number; y: number } }) {
           putIns={[{ id: 'p', name: LONG, lng: at.x, lat: at.y }]}
           hazards={[]}
           onOpenHazard={fn()}
+          onChooseHazard={fn()}
           onOpenPutIn={fn()}
           reserved={reserved}
         />
@@ -240,6 +241,7 @@ function CrowdedMap() {
           putIns={[]}
           hazards={CROWD}
           onOpenHazard={openHazard}
+          onChooseHazard={fn()}
         />
       )}
     </div>

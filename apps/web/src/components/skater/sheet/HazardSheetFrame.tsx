@@ -14,11 +14,13 @@ import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import { chooseType, drawnPoints, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
+import { useLatest } from '../map/useMapSpec';
 import { InstrumentMap } from './InstrumentMap';
 import { InstrumentOverlay } from './InstrumentOverlay';
 import type { InstrumentInput } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { mapProjection } from './instrumentProjection';
+import { keepInSight } from './keepInSight';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
 import { useBayBehind } from './useBayBehind';
@@ -236,6 +238,17 @@ export function HazardMapSheet({
     glMap.doubleClickZoom.disable();
     return () => glMap.doubleClickZoom.enable();
   }, [glMap, capturing]);
+
+  // The questions take room from the map as a phone's spot goes down, and what was drawn stays in it.
+  const drawn = useLatest(mapState?.draft?.data);
+  useEffect(() => {
+    if (glMap === null) return;
+    const onResize = () => {
+      if (drawn.current) keepInSight(glMap, drawn.current);
+    };
+    glMap.on('resize', onResize);
+    return () => void glMap.off('resize', onResize);
+  }, [glMap, drawn]);
 
   const frameOn = useBayBehind(body, subAreaId);
   // What was drawn before it was opened: a draft come back to, a hazard being moved. Never what's drawn

@@ -102,9 +102,8 @@ export interface QueuedHazard {
    * **Queued rather than dropped, and that is the whole point of the field existing.** The nudge fires
    * hardest exactly where there is no signal — two skaters, one ridge, both flagging it — so the
    * offline path is where a dismissal is most likely to be made and, without this, most likely to be
-   * lost. A pin that flushes an hour later without it would be auto-merged into the very hazard the
-   * skater looked at and rejected: the machine overruling a person who was standing on the ice, which
-   * is the one thing `dismissedDuplicateOf` exists to prevent.
+   * lost. A pin that flushes an hour later without it says nothing of the other hazard its author
+   * looked at, standing on the ice, and said theirs wasn't.
    *
    * Same discipline as `capturedAt` and a confirmation's `observedAt`: what the skater decided on the
    * ice must survive the round trip to signal unchanged.

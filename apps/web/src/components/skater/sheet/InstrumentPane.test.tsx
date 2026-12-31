@@ -208,6 +208,10 @@ describe('InstrumentPane (5.1)', () => {
     expect(chosen()).toBe(all);
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(chosen()).toBe(all);
+    // *See on map* is a hazard anywhere on the lake, a bay's page behind or not.
+    act(() => mode.set({ kind: 'look', hazardId: 'h1', label: 'Open water' }));
+    expect(chosen()).toBe(`${all} 43.65,-72.15`);
+    act(() => mode.set(null));
     act(() =>
       setSheet({
         ...post,

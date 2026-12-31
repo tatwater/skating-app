@@ -1,10 +1,10 @@
-import type { SeenAnswer } from '@skating/core';
+import { type SeenAnswer, STALE_SIGHTING_MESSAGE } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-import { WhenSeen, whenSeenLine } from './WhenSeen';
+import { NOT_SEEN_YET_WORDS, WhenSeen, whenSeenLine } from './WhenSeen';
 
 const HOUR = 3_600_000;
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -98,16 +98,61 @@ describe('When did you see it?', () => {
     expect(screen.queryByLabelText('The time you saw it')).toBeNull();
   });
 
+  it('takes the time it asks for under the day that was tapped', () => {
+    const seen = open();
+    fireEvent.click(chip('Yesterday'));
+    const time = screen.getByLabelText('The time you saw it');
+    fireEvent.change(time, { target: { value: '16:20' } });
+    expect(seen.answer).toEqual({ at: on(15, 16, 20), exact: true });
+    // Still yesterday's, in the same field: the next digit goes where the last did.
+    expect(chip('Yesterday')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('The time you saw it')).toBe(time);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(line()).toBe('Goes up as seen yesterday, 4:20 PM.');
+  });
+
+  it('says a time hasn’t come yet, and takes one rounded up as it was typed', () => {
+    const seen = open();
+    fireEvent.click(chip('Earlier today'));
+    const time = screen.getByLabelText('The time you saw it');
+    fireEvent.change(time, { target: { value: '23:15' } });
+    expect(line()).toBe(NOT_SEEN_YET_WORDS);
+    expect(time).toBeInvalid();
+    fireEvent.change(time, { target: { value: '15:15' } });
+    expect(seen.answer).toEqual({ at: on(16, 15, 15), exact: true });
+    expect(time).toBeValid();
+    expect(line()).toBe(
+      'That’s a few minutes from now, so it goes up as seen just now. Change it if you saw it sooner.',
+    );
+    fireEvent.change(time, { target: { value: '15:16' } });
+    expect(line()).toBe(NOT_SEEN_YET_WORDS);
+    expect(whenSeenLine({ at: on(9, 13), exact: true }, undefined, NOW)).toBe(
+      STALE_SIGHTING_MESSAGE,
+    );
+  });
+
   it('a draft that comes back shows its answer, or says when it was begun', () => {
     open({ at: on(16, 9, 30), exact: true });
     expect(screen.getByLabelText('The time you saw it')).toHaveValue('09:30');
-    expect(chip('Earlier today')).toHaveAttribute('aria-pressed', 'false');
+    expect(chip('Earlier today')).toHaveAttribute('aria-pressed', 'true');
     expect(whenSeenLine(undefined, on(15, 15, 15), NOW)).toBe(
       'You started this yesterday, 3:15 PM. Leave this and it goes up as seen then.',
     );
   });
 
   it('offers no earlier today in the day’s first hour', () => {
+    const { unmount } = render(
+      <WhenSeen
+        answer={{ at: on(16, 0, 10), exact: true }}
+        unanswered={undefined}
+        now={on(16, 0, 30)}
+        timeZone={ZONE}
+        onAnswer={() => {}}
+      />,
+    );
+    // One given for today all the same is the picker's.
+    expect(chip('Another time')).toHaveAttribute('aria-pressed', 'true');
+    unmount();
     open(undefined, { now: on(16, 0, 30) });
     expect(screen.queryByRole('button', { name: 'Earlier today' })).toBeNull();
     expect(chip('Yesterday')).toBeInTheDocument();

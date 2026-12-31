@@ -13,6 +13,7 @@ import {
   drawnCoversDerived,
   fitToVertexCap,
   landmarkPointsOf,
+  mayBeSameHazard,
   sightingHazardShape,
   sightingKey,
   sightingPinKey,
@@ -176,6 +177,23 @@ describe('sightingHazardShape (D210) — the pin a located open or skim sighting
     expect(wedge?.shape.geometryKind).toBe('polygon');
     expect(wedge?.shape.geometry).not.toEqual(bay);
     expect(sightingHazardShape({ type: 'open', where: { subAreaId: 'gone' } }, withBay)).toBeNull();
+  });
+
+  it('works each part out once for a lake, and no differently for the ones asked before it', () => {
+    const bay = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx)?.shape
+      .geometry as Polygon;
+    const lake = { ...ctx, bays: { bay, cove: bay } };
+    const wheres = ['N', 'S', 'middle'].flatMap((sector) =>
+      [undefined, 'bay', 'cove'].map((subAreaId) => ({
+        sector: sector as 'N',
+        ...(subAreaId ? { subAreaId } : {}),
+      })),
+    );
+    for (const where of [...wheres, { subAreaId: 'bay' }]) {
+      const open = sightingHazardShape({ type: 'open', where }, lake);
+      expect(sightingHazardShape({ type: 'skim', where }, lake)?.shape).toBe(open?.shape);
+      expect(open).toEqual(sightingHazardShape({ type: 'open', where }, { ...lake }));
+    }
   });
 
   it('derives nothing where no shape is named, or the state is not a hazard', () => {
@@ -387,5 +405,52 @@ describe('sightingPinKey (B07)', () => {
     // Another lake is another pin: a Report moved since is pinned afresh where it now is.
     expect(sightingPinKey('r1', 'wb-2', north)).not.toBe(key('r1', north));
     expect(sightingPinKey('r1', undefined, north)).not.toBe(key('r1', north));
+  });
+});
+
+describe('mayBeSameHazard — whether to ask, never whether it is', () => {
+  const [lng, lat] = [-72.05, 44.75];
+  const spot = (type: 'open_water' | 'thin_ice', east = 0, radiusMeters = 40) => ({
+    type,
+    shape: {
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [lng + east / 79_000, lat] },
+      radiusMeters,
+    },
+  });
+  const seen = spot('open_water');
+
+  it('asks about one of the same kind that covers it, however much bigger', () => {
+    expect(mayBeSameHazard(seen, spot('open_water', 10))).toBe(true);
+    expect(mayBeSameHazard(seen, spot('open_water', 500, 900))).toBe(true);
+  });
+
+  it('not of another kind, nor beside it, nor over only some of it', () => {
+    expect(mayBeSameHazard(seen, spot('thin_ice', 10))).toBe(false);
+    expect(mayBeSameHazard(seen, spot('open_water', 90))).toBe(false);
+    expect(mayBeSameHazard(spot('open_water', 0, 300), spot('open_water', 310, 40))).toBe(false);
+  });
+
+  it('a side of the lake is asked about only of one that covers it all', () => {
+    const south = sightingHazardShape({ type: 'open', where: { sector: 'S' } }, ctx);
+    if (!south) throw new Error('fixture has a south end');
+    const over = (polygon: Polygon | MultiPolygon) => ({
+      type: south.type,
+      shape: { geometryKind: 'polygon' as const, geometry: polygon },
+    });
+    expect(mayBeSameHazard(south, over(WILLOUGHBY.polygon))).toBe(true);
+    expect(mayBeSameHazard(south, spot('open_water'))).toBe(false);
+    const north = sightingHazardShape({ type: 'open', where: { sector: 'N' } }, ctx);
+    if (!north) throw new Error('fixture has a north end');
+    expect(mayBeSameHazard(south, north)).toBe(false);
+    // One that can't be measured is asked about by nobody.
+    expect(mayBeSameHazard(south, over({ type: 'Polygon', coordinates: [[]] }))).toBe(false);
+  });
+
+  it('counts what it shows as, too: the ice a fold gave it', () => {
+    const wide = hazardFootprint(spot('open_water', 200, 260).shape);
+    const small = spot('open_water', 400, 20);
+    expect(mayBeSameHazard(seen, small)).toBe(false);
+    expect(mayBeSameHazard(seen, { ...small, shown: wide })).toBe(true);
   });
 });

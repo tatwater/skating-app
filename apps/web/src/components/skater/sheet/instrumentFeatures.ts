@@ -25,6 +25,12 @@ export interface InstrumentPin {
   kind: 'putIn' | 'parking';
 }
 
+/** The middle of what a hazard covers: where its row says it is, and what brings it into view. */
+export const middleOf = ({ bbox }: { bbox: BBox }): LatLng => ({
+  lat: (bbox.minLat + bbox.maxLat) / 2,
+  lng: (bbox.minLng + bbox.maxLng) / 2,
+});
+
 export interface InstrumentHazard {
   id: string;
   bbox: BBox;

@@ -166,9 +166,9 @@ describe('a merge’s words', () => {
     expect(seasonEndDay(2025)).toBe('1 Jul');
   });
   it('says the count line, capped and empty', () => {
-    expect(countLine(null)).toBe('Folded automatically when two pins overlap');
+    expect(countLine(null)).toBe('The app no longer folds pins by itself');
     expect(countLine({ count: 0, capped: false })).toBe(
-      'No merges yet · folded automatically when two pins overlap',
+      'No merges yet · the app no longer folds pins by itself',
     );
     expect(countLine({ count: 1, capped: false })).toMatch(/^1 merge · /);
     expect(countLine({ count: 1000, capped: true })).toMatch(/^1,000\+ merges · /);

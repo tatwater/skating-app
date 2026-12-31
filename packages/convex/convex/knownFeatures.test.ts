@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { NO_SUCH_TAB } from './corpusTasks';
+import { foldTogether } from './hazardFold.testing';
 import { refreshBodyLibrary } from './lib/bodyLibrary';
 import * as featureRule from './lib/corpusRules/knownFeatures';
 import {
@@ -950,7 +951,7 @@ describe('a lit hazard’s folded pins and their unmerge (GR47)', () => {
     coordinates: [0.5 + meters / 111_320, 0.5],
   });
 
-  /** Two skaters' pins a few meters apart on one lake: the second folds into the first. */
+  /** Two skaters' pins a few meters apart on one lake, the second folded into the first. */
   async function merged() {
     const t = harness();
     const waterBodyId = await lake(t, 'Shelburne Pond');
@@ -964,7 +965,8 @@ describe('a lit hazard’s folded pins and their unmerge (GR47)', () => {
       radiusMeters: 40,
     };
     const first = await alex.as.mutation(api.hazards.create, { ...args, geometry: eastOf(0) });
-    await sam.as.mutation(api.hazards.create, { ...args, geometry: eastOf(5) });
+    const second = await sam.as.mutation(api.hazards.create, { ...args, geometry: eastOf(5) });
+    await foldTogether(t, first, second);
     const loser = (await t.run((ctx) => ctx.db.query('hazards').collect())).find(
       (h) => h.mergedIntoHazardId !== undefined,
     );

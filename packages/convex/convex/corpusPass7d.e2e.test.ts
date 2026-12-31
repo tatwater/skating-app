@@ -13,6 +13,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -339,11 +340,12 @@ describe('the Pre-Season Pass, end to end (B01-7d)', () => {
       geometry: { type: 'Point' as const, coordinates: [0.5, 0.5] },
       radiusMeters: 40,
     };
-    await alex.as.mutation(api.hazards.create, args);
-    await sam.as.mutation(api.hazards.create, {
+    const first = await alex.as.mutation(api.hazards.create, args);
+    const second = await sam.as.mutation(api.hazards.create, {
       ...args,
       geometry: { type: 'Point' as const, coordinates: [0.5 + 5 / 111_320, 0.5] },
     });
+    await foldTogether(t, first, second);
     const pins = () => t.run((ctx) => ctx.db.query('hazards').collect());
     const merged = (await pins()).find((h) => h.mergedIntoHazardId !== undefined) as Doc<'hazards'>;
     const survivor = merged.mergedIntoHazardId as Id<'hazards'>;

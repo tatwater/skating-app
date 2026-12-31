@@ -28,6 +28,7 @@ import {
 } from '../test/accidentFixtures';
 import { api, internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
 /**
@@ -226,9 +227,14 @@ describe('what closes it', () => {
     await closed(w, 'answered');
   });
 
-  test('someone else’s mark on the same place', async () => {
+  test('joined with someone else’s mark, and never by one that’s only close to it', async () => {
     const w = await world();
-    await w.other.as.mutation(api.hazards.create, { waterBodyId: w.lake, ...pinArgs() } as never);
+    const theirs = await w.other.as.mutation(api.hazards.create, {
+      waterBodyId: w.lake,
+      ...pinArgs(),
+    } as never);
+    expect(await w.offer()).toMatchObject({ open: true, spot: true });
+    await foldTogether(w.t, w.spot, theirs as Id<'hazards'>);
     await closed(w, 'joined');
   });
 

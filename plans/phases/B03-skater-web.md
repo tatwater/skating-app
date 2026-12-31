@@ -1537,8 +1537,8 @@ both forms use it. Changing one that's up keeps its own draft, so it can't take 
 - A stretch of shore is stored as an area of up to hundreds of points. Past sixty, their handles are on top of each
   other, so one like that is moved whole or drawn again; and an area in two pieces, or with a hole, is only drawn again,
   with its old mark left on the map to go by.
-- A hazard drawn as one with a neighbor's, though never folded into it, counts as joined: moving it would have lowered
-  how many people that mark says saw it.
+- A hazard drawn as one with a neighbor's, though never folded into it, counted as joined: moving it would have lowered
+  how many people that mark says saw it. §8.19 ended that kind of drawing as one, and this went with it.
 - A crossing past its time comes back when somebody says they got across, so one goes along with its ridge even then.
 - The lake's list puts old marks behind a button, and would have hidden a ridge while showing its crossing.
 - Of two handles closer together than a finger, the one drawn last took every press. The nearest middle takes it now.
@@ -1587,6 +1587,77 @@ limit, on three shores (a corner every 5, 15 and 30 m) and from 60 m off the sho
 
 **Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at dragging a posted ridge from its
 page, a stretch of shore opened again, Back out of a half-made change, and a ridge moved with a crossing on it.
+
+### 8.19 Which hazard is which: what the first round left
+
+A check of §8.15 in a browser, on a laptop and at a phone's size, on 2026-12-30. No schema change. One new query
+(`sightingMatches.toAskAbout`), a new optional argument on posting and editing a report (`sameAs`) and one on answering
+a hazard (`sightings`), and one new field on what a hazard reads as (`seenAgainByReporter`), so the server goes out
+before the web.
+
+| | Found | Now |
+| --- | --- | --- |
+| **A report's "still open"** | freshened somebody else's hazard 850 m off, unasked, and had no mark of its own | asks *Is that the one you mean?*; unanswered, it is its own hazard (D548) |
+| **Marks close together** | 34 px apart at any zoom: up to 780 m off, on land | within 15 m of the hazard, or one mark with a number (D549) |
+| **Areas over each other** | only the top one could be opened | a press asks which (D549) |
+| ***Did you see any of these?*** | no place and no *See on map* on a laptop | both, on every size |
+| **Leaving an edit** | "The report stays as it was" after a hazard had gone up or come down | says those stay, where there was one |
+| **Who sees a hazard** | in a tip on a label, after it was up | over the form's *Post*, and on the page in the report's list |
+| **The list and the page** | "last seen today" on one, "by the same skater" only on the other | one sentence (`hazardSentence`), on the map's list too |
+| **When did you see it?** | a time later today was read back as fine while *Post* went gray | the report's rule: up to 15 minutes ahead as typed, later is said to be so |
+
+Smaller: the time has a field under *Earlier today* and *Yesterday*, where the line asks for it; choosing a place
+in *Where was it still open?* no longer moves *Done*; a spot low on a phone's map stays in it as the map
+shrinks; and an edit draws a put-in only where its author placed one.
+
+**What the build found.**
+- Two rules joined hazards by nearness, not one: the grouping every reader shares, and a merge as a pin was posted.
+  Fixing the first alone would have left the second folding two skaters' pins with no word from either.
+- The put-in in mid-lake was the lake's middle, stored for a report that gave no point and read back into *Edit* as
+  the author's. The server already knew the difference (`pointPlaced`).
+- The page worked out *by the same skater* from the answers it reads. The list reads none, so the server says it. It
+  reads answers only for a hazard seen again that nobody else has confirmed.
+- The form's own question missed a hazard drawn right over, at the end of a row of close ones: it was matched
+  through its neighbors, and the row together was too long to be one thing. Each is now held up alone.
+- One hazard can be asked about twice in a report, as what a sighting was and in *Did you see any of these?* The last
+  answer stands and takes the other with it, so the two never say different things.
+- Tried on a throwaway local backend, the question ran past the one second a function is given, even on a lake with no
+  hazards. Three things did it: each side of the lake was cut from its shoreline again for every answer, every stored
+  hazard's ring was checked again for crossings, and shapes were worked out before looking whether there was anything
+  to ask about. All three are gone. One question now compares at most 30 times (`COMPARED_MAX`), and what it doesn't
+  reach is a hazard of its own.
+- A question that failed would have taken the report down with it. Now it is one that wasn't asked.
+- With §8.18, a hazard may have moved between the question and the answer. *Yes* is held to where it stands now: about
+  one no longer there, the sighting still gets a hazard of its own, and the moved one gets no confirmation from somebody
+  who never saw it there. A moved hazard's mark is on its new shape at every
+  zoom, and a crossing and its ridge under one mark wear the ridge's.
+
+**Tried at the edge of its refusal**, on that backend, which was then deleted. The shoreline is the 596-point one we
+test with. A report holds 30 answers and makes at most 25 hazards; 31 answers are refused, and nothing is written.
+Convex allows 4,096 index ranges, 32,000 documents, 16 MB read and one second. The laptop was busy, so the times are the
+slow end.
+
+| | Time | Ranges | Documents read | Read | Written |
+| --- | --- | --- | --- | --- | --- |
+| The question, 9 sides of the lake, 200 hazards | 0.2–0.3 s | 97 | 201 | 1.9 MB | |
+| The question, 30 answers, 200 outlines round the whole lake | 0.4–0.5 s | 97 | 391 | 5.0 MB | |
+| The question, 30 parts of bays, the same lake | 0.5–0.7 s | 102 | 404 | 5.1 MB | |
+| The lake's list, 200 hazards each seen again by its author | 0.4–0.9 s | 297 | 401 | 1.9–4.2 MB | |
+| Posting, 1 answer | 0.3–0.7 s | 818 | 1,081 | 4.3 MB | 27 |
+| Posting, 30 answers, 25 new hazards | 0.8–1.1 s | 816 | 1,518 | 6.2 MB | 51 |
+| Posting, 30 answers, each said to be one already up and held to be | 0.6–0.8 s | 921 | 1,217 | 13.4 MB | 25 |
+| Posting, 30 answers, each a different part of a bay | 1.1–1.5 s, some refused | 863 | 1,577 | 6.6 MB | 51 |
+
+Saying *yes* costs a read and a comparison, and saves writing a hazard. The 13.4 MB is that lake's 200 outlines of 500
+points, which any report posted there reads more than once, whatever it says. The list reads one more range for each
+hazard seen again by its author and nobody else. **Posting runs close to the second**, once a report puts hazards on
+nine or more parts of a large lake: each is cut to the shore as it's filed. That was so before this. The shapes
+of nine sides now take a third less work, and the rest is on the running list.
+
+**What it left** is on [the running list](./B04-skater-contributions.md#the-running-list).
+
+**Not tried:** any of it in a signed-in app or on a phone. On a real phone, look at the number mark with a finger:
+one press, two quick ones, and a pinch that begins on it.
 
 ### 8.20 What a look at the sheet and the map tools in a browser turned up
 
@@ -1711,7 +1782,7 @@ first**, and one function is run once on each deployment after it
 | --- | --- | --- |
 | **Where someone went through, marked wrong** | it stays where it was marked | *Move it*, from the report or the spot's page, for a day (D563); nothing is sent (D564) |
 | **A hazard that was moved** | nothing says so | "Moved by the person who reported it, 2 hours ago" on its page (D565) |
-| **A ridge folded in twice** | dropped out of the outline | drawn from every mark under it, however deep (D566) |
+| **A ridge once folded in twice** | dropped out of the outline | drawn from every mark under it, however deep (D566) |
 | **Too much to draw as one** | — | the marks stay two (D567) |
 | **"Crossing looks dicey now"** | the crossing read *Healing*, and its author was told it was "healing but not safe yet" | *Reported dicey*, everywhere (D546) |
 | **A button pressed twice to confirm** | moved up from under the finger when the note came in | stays put |
@@ -1737,6 +1808,11 @@ came to read *Healing*:
 | *No crossing here* | `never_existed` | *Disputed* after one | the same two, and a moderator is told |
 
 **What the build found.**
+- §8.19 landed while this was being built, and nothing folds marks by itself any more (D548). The merges made before
+  that are still on the map, which is what D566 puts right, and a moderator can put one back, which is what D567 holds.
+  Being close to somebody else's mark no longer closes a move either.
+- A mark that stands for several hazards names each of them, so a crossing that looks dicey is one there too: "Ridge
+  crossing (reported dicey)".
 - The accident spot had to close on a moderator's decision and not on staff reading the report, or it would have closed
   within minutes every time. What counts is what's done to the spot itself.
 - Moving the spot writes to four tables and none of them can send. A test compares every table and everything scheduled
@@ -1767,7 +1843,8 @@ lake had an outline of 8,000 corners with 27 islands, 14 bays and 300 other haza
 | **Most read, by any of them** | 16.8 MB | 1.07 MB | 1.05 MB | — |
 | **Most index ranges** | 4,096 | 17 | 53 | — |
 
-The times are the backend's own. None of these went over a second.
+The times are the backend's own. None of these went over a second. They were taken before §8.19 was joined in; the merge,
+the unmerge and the redraw are the same code after it.
 
 - **It didn't start there.** The cap was 7,000 corners, and three merges in six took over a second. At 2,000 the pair still
   did when the laptop was busy. It's 1,500.

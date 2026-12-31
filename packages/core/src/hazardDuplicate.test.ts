@@ -77,6 +77,15 @@ describe('findDuplicateCandidate', () => {
     expect(found?.hazard.id).toBe('newer');
   });
 
+  it('asks about the one drawn over, however long a row of others it ends', () => {
+    // A shore of leads each within reach of the next: together they span far more than one hazard may.
+    const shore = Array.from({ length: 12 }, (_, i) =>
+      circle(`s${i}`, 'open_water', i * 50, i + 1),
+    );
+    expect(findDuplicateCandidate(draft('open_water', 555), shore)?.hazard.id).toBe('s11');
+    expect(findDuplicateCandidate(draft('open_water', 245), shore)?.hazard.id).toBe('s5');
+  });
+
   it('says nothing on an empty lake', () => {
     expect(findDuplicateCandidate(draft('thin_ice', 0), [])).toBeNull();
   });

@@ -10,6 +10,7 @@ import { describe, expect, test } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { ALERT_NOT_PINNED } from './accessAlerts';
+import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -930,7 +931,8 @@ describe('undo: hazard merges (D226)', () => {
     };
     const first = await alex.as.mutation(api.hazards.create, { ...args, geometry: POINT });
     const before = await t.run((ctx) => ctx.db.get(first));
-    await sam.as.mutation(api.hazards.create, { ...args, geometry: eastOf(5) });
+    const second = await sam.as.mutation(api.hazards.create, { ...args, geometry: eastOf(5) });
+    await foldTogether(t, first, second);
     const loser = (await t.run((ctx) => ctx.db.query('hazards').collect())).find(
       (h) => h.mergedIntoHazardId !== undefined,
     );

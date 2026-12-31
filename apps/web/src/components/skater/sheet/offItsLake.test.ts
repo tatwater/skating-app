@@ -6,6 +6,7 @@ import {
   type SheetAction,
   type SheetReport,
   sheetReducer,
+  sheetSightingKey,
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
@@ -273,6 +274,19 @@ describe('what changing the lake is said to do', () => {
     expect(words).toContain(
       'The 2 thicknesses you measured at spots there keep their numbers and lose their spots.',
     );
+  });
+
+  it('which of its hazards a sighting was goes too', () => {
+    const seen = {
+      type: 'open' as const,
+      where: { point: { coord: { lat: 43.65, lng: -72.15 }, radiusMeters: 75 } },
+    };
+    const r = report(
+      { type: 'select', field: 'sightings', key: 'open', value: seen },
+      { type: 'answerSame', sighting: sheetSightingKey(seen) as string, hazardId: 'hz' },
+    );
+    expect(change(r)).toContain('and your answers about its hazards.');
+    expect(withoutLake(r, 'new').sheet.scalars).not.toHaveProperty('sameAs');
   });
 
   it('says one thing alone, and one reading', () => {

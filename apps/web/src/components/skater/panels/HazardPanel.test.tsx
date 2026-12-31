@@ -154,10 +154,13 @@ describe('the reader’s own answer', () => {
 
 describe('what the page says of who saw it, and when', () => {
   it('gives the author’s own “still here” as a later sighting, and nobody’s confirmation', async () => {
-    seed({ firstReportedAt: now - 9 * DAY, createdAt: now, lastConfirmedAt: now, confirmCount: 0 });
-    fakes.queries.set('hazardConfirmations:listForHazard', [
-      { verdict: 'still_there', isAuthor: true, displayName: 'Sarah Berman' },
-    ]);
+    seed({
+      firstReportedAt: now - 9 * DAY,
+      createdAt: now,
+      lastConfirmedAt: now,
+      confirmCount: 0,
+      seenAgainByReporter: true,
+    });
     renderPanel();
     expect(
       await screen.findByText(

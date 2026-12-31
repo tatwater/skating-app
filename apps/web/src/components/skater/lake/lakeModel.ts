@@ -1,6 +1,5 @@
 import {
   AREA_UNIT,
-  evidenceClause,
   formatDepth,
   freshnessLabel,
   type HazardFreshness,
@@ -24,7 +23,7 @@ import {
   yearIfOld,
 } from '@skating/core';
 
-import { hazardSeenParts } from '../panels/panelTime';
+import { type HazardStory, hazardSentence } from '../panels/panelTime';
 
 /**
  * The lake sidebar's rules, as pure functions (B03 §1.1): what the header's facts say, what an In
@@ -233,20 +232,13 @@ export function hazardListCopy(itemCount: number): HazardListCopy {
 export const ONLY_OLDER_MARKERS = 'Nothing reported recently — only older, unverified markers.';
 
 /** A hazard as the lake's list reads it (`hazards.listForBody`'s view, the fields used). */
-export interface HazardRowInput {
+export interface HazardRowInput extends HazardStory {
   _id: string;
   type: HazardType;
   freshness: HazardFreshness;
   provisional: boolean;
   healingState?: 'none' | 'healing_unsafe' | 'disputed';
   subAreaName?: string;
-  firstReportedAt: number;
-  createdAt: number;
-  lastConfirmedAt: number;
-  confirmCount: number;
-  clusterConfirmCount?: number;
-  clusterReporterCount?: number;
-  clusterLastConfirmedAt?: number;
   /** For a crossing: the ridge it's on. */
   crossesHazardId?: string;
 }
@@ -267,11 +259,9 @@ export interface HazardRowModel {
 }
 
 export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
-  // The page's own words for both dates: a count of hours put one a day off its own page after midnight.
-  const { when, again } = hazardSeenParts(h, now);
-  const line = [h.subAreaName, when, again, evidenceClause([], h)]
-    .filter((p): p is string => typeof p === 'string' && p.length > 0)
-    .join(' · ');
+  // The page's own sentence, whole: the two said different things of the same hazard.
+  const sentence = hazardSentence(h, now);
+  const line = h.subAreaName ? `${h.subAreaName} · ${sentence}` : sentence;
   const tags: string[] = [];
   if (isPassageMarker(h.type)) tags.push('Crossing');
   if (h.healingState === 'disputed') tags.push('Disputed');

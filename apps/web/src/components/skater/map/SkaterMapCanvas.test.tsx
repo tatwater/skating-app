@@ -6,7 +6,7 @@
  */
 
 import { pointInPolygon } from '@skating/core';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -1473,6 +1473,85 @@ describe('clicks', () => {
     });
     click([{ layer: { id: 'water-fill' }, source: 'water', properties: { _id: 'crystal' } }]);
     expect(navigate).toHaveBeenLastCalledWith({ to: '/water/$id', params: { id: 'crystal' } });
+  });
+
+  describe('on more than one hazard', () => {
+    const hazard = (id: string, lng: number, lat: number, over = {}) => ({
+      _id: id,
+      type: 'open_water',
+      geometryKind: 'line',
+      geometry: ring(lng, lat, 0.002),
+      freshness: 'fresh',
+      provisional: true,
+      firstReportedAt: BOARD_NOON,
+      lastConfirmedAt: BOARD_NOON,
+      confirmCount: 0,
+      ...over,
+    });
+    const area = (id: string) => ({ layer: { id: 'hazard-fill' }, properties: { hazardId: id } });
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-choice]')];
+    const twoLeads = async () => {
+      results.set('hazards:listForBody', [
+        hazard('h1', -72.14, 43.61),
+        hazard('h2', -72.1399, 43.61, { geometryKind: 'polygon' }),
+      ]);
+      await mount();
+      navigate.mockClear();
+    };
+
+    it('asks which, where their areas lie over each other, and opens the one chosen', async () => {
+      await twoLeads();
+      // The same area drawn twice over is one hazard; the one under it is another.
+      click([area('h1'), area('h1'), area('h2')]);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(rows().map((row) => row.dataset.choice)).toEqual(['h1', 'h2']);
+      fireEvent.click(rows()[1] as HTMLElement, { detail: 1 });
+      expect(navigate).toHaveBeenLastCalledWith({
+        to: '/hazard/$id',
+        params: { id: 'h2' },
+        state: { panelSource: 'map' },
+      });
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('asks which from their one mark, and takes the question away when the map moves', async () => {
+      await twoLeads();
+      const mark = screen.getByRole('button', { name: /^2 hazards here/ });
+      fireEvent.click(mark, { detail: 0 });
+      expect(rows()).toHaveLength(2);
+      // By key, too.
+      fireEvent.click(rows()[0] as HTMLElement, { detail: 0 });
+      expect(navigate).toHaveBeenCalledOnce();
+      fireEvent.click(mark, { detail: 0 });
+      expect(rows()).toHaveLength(2);
+      act(() => map().fire('movestart', {}));
+      expect(rows()).toHaveLength(0);
+    });
+
+    it('takes the question away at Escape, with nothing opened', async () => {
+      await twoLeads();
+      click([area('h1'), area('h2')]);
+      fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'Escape' });
+      await waitFor(() => expect(rows()).toHaveLength(0));
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('goes closer in when they’re on different lakes', async () => {
+      results.set('hazards:listForBody', [hazard('h1', -72.1, 43.61)]);
+      results.set('hazards:listInViewport', {
+        hazards: [hazard('h9', -72.09, 43.61, { waterBodyId: 'crystal' })],
+        truncated: false,
+      });
+      await mount();
+      navigate.mockClear();
+      map().fitBounds.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      expect(rows()).toHaveLength(0);
+      expect(map().fitBounds).toHaveBeenCalledOnce();
+      const [[[west], [east]]] = map().fitBounds.mock.calls[0] as [[[number], [number]]];
+      expect(west).toBeLessThan(east);
+      expect(navigate).not.toHaveBeenCalled();
+    });
   });
 
   it('asks for a lake on unlisted water, never in the URL', async () => {

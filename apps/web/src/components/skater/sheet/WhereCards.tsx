@@ -44,7 +44,7 @@ export function WhereCards({
   activeId: string | null;
   onActivate: (id: string) => void;
 }) {
-  const { setMode, instrument } = useConsoleMode();
+  const { setMode, disarm, instrument } = useConsoleMode();
   const [placing, setPlacing] = useState(false);
   const active = useMemo(
     () => cards.find((c) => c.id === activeId) ?? cards[0] ?? null,
@@ -68,7 +68,7 @@ export function WhereCards({
     // The map isn't beside the sheet (a phone): the picker's own chip opens it, one question at a time.
     if (!instrument) return;
     if (!open || activeCardId === undefined || activeLabel === undefined) {
-      setMode(null);
+      disarm('where');
       return;
     }
     setMode({
@@ -81,8 +81,8 @@ export function WhereCards({
       },
       onExit: () => handlers.current.onClose(),
     });
-    return () => setMode(null);
-  }, [open, activeCardId, activeWhere, activeLabel, instrument, setMode]);
+    return () => disarm('where');
+  }, [open, activeCardId, activeWhere, activeLabel, instrument, setMode, disarm]);
 
   if (!open || !active) return null;
   const openMap = () =>

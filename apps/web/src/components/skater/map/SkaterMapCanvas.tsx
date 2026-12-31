@@ -44,6 +44,8 @@ import {
 import { effectiveMapSpec, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { askForPutIn } from '../lake/access/putInAsked';
 import { pinLinkState } from '../panels/panelNavigation';
+import { HazardChooser } from './HazardChooser';
+import { standsFor, worthZoomingTo } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
@@ -84,7 +86,7 @@ import {
   mapClickAction,
   resolveMapSpec,
 } from './mapSpec';
-import { pressOpened } from './openedPress';
+import { forgetPress, pressOpened } from './openedPress';
 import { activeMapHandlers, publishMapInstance, useLatest } from './useMapSpec';
 import { useSkaterMapData, type ViewportQuery } from './useSkaterMapData';
 
@@ -213,6 +215,31 @@ export default function SkaterMapCanvas() {
     navigate({ to: '/hazard/$id', params: { id }, state: pinLinkState(page, focus) });
   }
 
+  /** One press meant several hazards: which of them, and where in the window it was. */
+  const [choice, setChoice] = useState<{
+    ids: readonly string[];
+    at: { x: number; y: number };
+  } | null>(null);
+  const marksRef = useLatest(data.hazardMarks);
+  function chooseHazard(ids: readonly string[], at: { x: number; y: number }) {
+    const map = liveMap();
+    const marks = marksRef.current.filter((mark) => ids.includes(mark.id));
+    const zoomsLeft = map ? map.getMaxZoom() - map.getZoom() : 0;
+    // On several lakes, they're places to go to: closer in, each has its own mark.
+    if (map && worthZoomingTo((lngLat) => map.project(lngLat), marks, zoomsLeft)) {
+      const [lngs, lats] = [marks.map((m) => m.lng), marks.map((m) => m.lat)];
+      map.fitBounds(
+        [
+          [Math.min(...lngs), Math.min(...lats)],
+          [Math.max(...lngs), Math.max(...lats)],
+        ],
+        { padding: fitPaddingFor(useMapCover.getState().bottom) },
+      );
+      return;
+    }
+    setChoice({ ids, at });
+  }
+
   // ── Handlers, bound once per instance; they read the spec at event time ───────────────────
   function bindHandlers(map: maplibregl.Map) {
     // A click's canvas point, in the viewport: where a dialog about it can open.
@@ -258,6 +285,9 @@ export default function SkaterMapCanvas() {
       const current = specRef.current;
       const hits = hitsAt(e.point);
       const ours = (layer: string) => hits.filter((h) => h.layerId === layer);
+      const hazardIds = [
+        ...new Set(ours(HAZARD_FILL_LAYER).map((h) => String(h.properties?.hazardId))),
+      ];
       const onUnlistedWater = isUnlistedWater(hits);
       const action = mapClickAction(current.interactions, {
         hazardId: hitProperty(ours(HAZARD_FILL_LAYER), 'hazardId'),
@@ -272,7 +302,9 @@ export default function SkaterMapCanvas() {
         // A hazard's area or a lake, pressed twice: the second is no press of what slid under it.
         case 'hazard':
           pressOpened(e.originalEvent, () => inWindow(map, [coord.lng, coord.lat]));
-          openHazard(action.hazardId);
+          // Where the areas of several lie over each other, only the top one would ever open.
+          if (hazardIds.length > 1) chooseHazard(hazardIds, screenOf(e.point));
+          else openHazard(action.hazardId);
           break;
         case 'body':
           pressOpened(e.originalEvent, () => inWindow(map, [coord.lng, coord.lat]));
@@ -312,6 +344,8 @@ export default function SkaterMapCanvas() {
       if (specRef.current.interactions.click === 'navigate') map.getCanvas().style.cursor = '';
     });
     map.on('movestart', (e) => {
+      // What was pressed isn't there any more.
+      setChoice(null);
       if (e.originalEvent) movedByHand.current = true;
     });
     // Camera → store, once it rests: this session's view, never the URL (D242).
@@ -715,6 +749,9 @@ export default function SkaterMapCanvas() {
   const cramped = cover > 0 && room < CRAMPED_MAP;
   const dock = cramped && spec.dock.zoom ? { ...spec.dock, zoom: false } : spec.dock;
 
+  const chosen = choice
+    ? data.hazardMarks.filter((mark) => choice.ids.some((id) => standsFor(mark, id)))
+    : [];
   const map = mapRef.current;
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
@@ -731,6 +768,7 @@ export default function SkaterMapCanvas() {
             hazards={data.hazardMarks}
             selectedHazardId={spec.focus?.hazardId ?? null}
             onOpenHazard={openHazard}
+            onChooseHazard={chooseHazard}
             {...(focusId !== undefined
               ? {
                   onOpenPutIn: (putIn: PutInMarkModel) => {
@@ -769,6 +807,22 @@ export default function SkaterMapCanvas() {
             {spec.mode.line}
           </MapModeBar>
         )}
+        {chosen.length > 0 && choice && spec.visible ? (
+          <HazardChooser
+            hazards={chosen}
+            at={choice.at}
+            openId={spec.focus?.hazardId ?? null}
+            now={now}
+            onChoose={(id, press) => {
+              // The list goes, so a second press would be on whatever it was over.
+              if (press.detail === 0) forgetPress();
+              else pressOpened(press, () => null);
+              setChoice(null);
+              openHazard(id);
+            }}
+            onClose={() => setChoice(null)}
+          />
+        ) : null}
         <div ref={dockRef}>
           <MapDockControls
             controls={dock}

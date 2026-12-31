@@ -14,6 +14,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 
 /**
  * **The pin an answer puts on the map** (*Still open*, right there): it stands for the lead the author
@@ -86,12 +87,14 @@ describe('an answer about a lead the author drew', () => {
   });
 
   test('added in an edit, it’s the one drawn in the report, though that was folded into someone else’s', async () => {
-    const { lake, author, reader } = await world();
+    const { t, lake, author, reader } = await world();
     const theirs = await reader.as.mutation(api.hazards.create, {
       waterBodyId: lake,
       ...lead({ seenAt: NOW - DAY }),
     } as never);
     const reportId = await post(author, lake, { ...PLAIN, hazards: [lead({}, 5)] });
+    const [own] = (await reportOf(t, reportId)).hazardIdsCreated as [Id<'hazards'>];
+    await foldTogether(t, theirs, own);
     await edit(author, reportId, { ...PLAIN, sightings: [openAt(10)] });
     expect(await onMap(reader, lake)).toEqual([theirs]);
   });

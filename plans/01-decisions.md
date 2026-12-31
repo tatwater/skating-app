@@ -2585,6 +2585,9 @@ one failure here a skater cannot undo. It is bounded by the union footprint (a m
 warned area), by archival staying per-row, and by an admin panel plus an **unmerge-rate chart**, which is
 the only empirical test of whether the bar is set right.
 
+> **Amended 2026-12-30 (D548).** Layer 1 is what's left: the question. Layers 2 to 4 read, drew and merged pins as one
+> by where they were, and nobody had said they were. A moderator's merge and everything it does stands.
+
 ## D53 amendment (2026-07-30, A05c) — supersession is a backlink, not a hiding mechanism; and `shallow_bay_early_thaw` → `shallow_early_thaw`
 
 **Founder call at A05c scoping**, in these words: *"A hazard from previous seasons that has been promoted
@@ -15253,6 +15256,9 @@ mark.
 
 **Cost:** two skaters who call one danger by two kinds leave two marks, and neither counts for the other.
 
+> **Amended the same day.** Pins aren't grouped by being near at all, only when someone says they are one (D548), and
+> marks stand side by side only while that keeps them within 15 m of their hazards (D549).
+
 **Related:** D3, D77, D78, D80, [`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md),
 [`phase-B03`](./phases/B03-skater-web.md) §8.15.
 
@@ -15587,8 +15593,8 @@ point after which modifying isn't allowed anymore." The day, and what counts as 
 It closes at the first of these, and for good:
 
 - **Another skater has answered on it**, whatever they said, or marked where they got across it.
-- **It's one mark with somebody else's**: folded together, or drawn and counted as one. Theirs is as sure as it is
-  partly by this one, and one person can't dim another's warning (D3).
+- **It's one mark with somebody else's**, folded together. Theirs is as sure as it is partly by this one, and one
+  person can't dim another's warning (D3). Two that are only close are two hazards (D548), and close nothing.
 - **A moderator has ruled on it**: hidden it, put it back, taken it out of a merge, answered a flag on it, or made it
   a feature of the lake. A flag nobody has answered closes nothing, and isn't given away.
 - **Twenty-four hours since it was posted**, one setting (`HAZARD_RESHAPE_WINDOW_H`, by the other hazard settings).
@@ -15615,7 +15621,7 @@ faded by and its photos all stay. A hazard three days old is three days old wher
 as new (D3).
 
 - **The kind can't change.** A kind fades at its own rate, so another kind is another hazard: take it back and mark it.
-- **It joins nothing.** Posting folds a drawing into one it lands on; a correction isn't absorbed into someone else's.
+- **It joins nothing**, any more than posting does (D548): a correction isn't absorbed into someone else's.
 - **It tells nobody.** Posting a hazard tells nobody either; what does is another skater's answer, which closes this.
 - **A save over a drawing it never showed is refused**: two windows can't undo each other. So is one that would
   move or take off a crossing its author marked since and wasn't told about.
@@ -15680,6 +15686,54 @@ goes by (`crossingAfter`). What closes a crossing (D543) closes its ridge too, s
 ridge would carry that answer somewhere it was never given.
 
 **Related:** D3, D543, D546, [`phase-B03`](./phases/B03-skater-web.md) §8.18.
+
+## D548 — What one skater says is a sighting of another's hazard only when they say it is (B03; amends D77, D80, D527, D529)
+
+**Decided (2026-12-30, the builder's call on the coordinator's brief, for the founder to look over):** a browser check
+of D527 posted a report with "still open" tapped in a small cove. It was never asked whether it was a hazard already on
+the map. Another skater's half-lake of open water, 850 m away by its mark, went from *Not confirmed recently* to
+*Recently seen · marked by 2 skaters*, and the new sighting had no mark of its own. Two rules did it: pins of one
+kind by two people within 25 m, edge to edge, were read as one hazard, and pins that covered most of each other were
+merged as they were posted. A half-lake's edge is within 25 m of nearly everything.
+
+- **Nothing pools or merges by being near.** Two pins are one hazard only when a person said so: *Yes, that one* or
+  *Confirm that one* from the skater, or a moderator's merge. Pins merged before this stay merged.
+- **A report asks, as the hazard form does.** Where an *Open water* or *Thin ice* answer lies on a live hazard of its
+  kind that isn't the skater's own: *Is that the one you mean?*, with *See on map*. It is asked of a point, a
+  part of the lake and a landmark alike, and again when an edit adds such an answer.
+- **Yes is a confirmation**, dated by the report's day and never past it, as *Still there* is (D518, D530). It makes no
+  hazard of its own. **No, or nothing said, makes one**, with its own mark where it was seen.
+- **An answer about a lead drawn in the same report is still that lead** (D529): it is their own.
+- **An answer to that question holds for the place it was asked about.** Moved, or on another lake, it is asked again.
+  If the hazard is what moved (D543), the server counts a *yes* only while the sighting could still be of it.
+- **The server holds the rule**, not the form: an app that never asks files a hazard of its own.
+
+**Why:** a warning that looks more confirmed, or more lately seen, than anybody made it is false comfort about the
+others on the lake, and the new sighting was hidden behind it (D3). Two marks for one lead cost a second look.
+
+**Cost:** two skaters who mark one lead and never say so are two unconfirmed hazards, so neither wakes the stronger alert
+on the ice until somebody answers one of them. D80 pooled them for that. The question is there to make it rare.
+
+**Related:** D3, D77, D80, D518, D527, D529, D530,
+[`hazard-decay-and-lifecycle`](../docs/hazard-decay-and-lifecycle.md), [`phase-B03`](./phases/B03-skater-web.md) §8.19.
+
+## D549 — A hazard's mark is on its hazard at every zoom, and several in one place are one mark that asks which (B03; amends D527)
+
+**Decided (2026-12-30, the builder's call):** marks on one spot were moved 34 px apart whatever the zoom. With a whole
+lake in view that is hundreds of meters: the third of three hazards within 12 m stood on land.
+
+- **A mark moves only while the move is small on the ground**: up to 15 m, one setting (`HAZARD_NUDGE_MAX_M`). While
+  that holds, marks that would cover each other stand side by side.
+- **Farther out they are one mark with their number in it**, on the point of one of them: the open hazard, else the most
+  dangerous. Its color is the worst of them.
+- **Pressing it lists them**, each with its kind, its shape and when it was seen, and a row opens its hazard. Hazards of
+  different lakes are places to go to, so there the map moves in instead.
+- **Areas that lie over each other ask the same**, where only the top one could be opened.
+- **The open hazard is always marked on its own point.** The others make room.
+
+**Why:** a mark says *here*. In the wrong place it warns about good ice and says nothing of the bad (D3).
+
+**Related:** D3, D517, D527, [`phase-B03`](./phases/B03-skater-web.md) §8.19.
 
 ## D553 — One report is one skate, less than a day long, and times that can't stand are kept and said (B03; extends D192)
 
@@ -15851,8 +15905,8 @@ down?" What closes it, and how it's done, are the builder's.
 
 - **From the report's form or the spot's own page**, with *Move it*: one tap on the lake and *Save*. Not its kind, its
   size or its shape.
-- **It closes as any hazard's drawing does** (D543): another skater's answer, a mark joined or counted as one with
-  somebody else's, a moderator's decision, or a day since it went on the map.
+- **It closes as any hazard's drawing does** (D543): another skater's answer, a mark joined with somebody else's, a
+  moderator's decision, or a day since it went on the map. A mark that's only close to it closes nothing (D548).
 - **A moderator's decision is one on the spot itself**: hiding it, putting it back, answering a flag on it, taking it
   out of a merge, making it a feature of the lake. Staff are told of an accident at once and always look. Reading the
   report, clearing its rescue words, hiding how they are, ending its notice, or hiding the report itself closes nothing.
@@ -15893,8 +15947,9 @@ hazard is on the map. The words, where it goes and how long it stays are the bui
 
 ## D566 — A hazard is drawn from every mark folded into it, however deep (B03; amends D80)
 
-**Decided 2026-12-30 (builder; a bug since A05c).** When a report seen earlier arrives late, it takes in the hazard that
-was there, which may have taken in others. The outline was made of the two and left those others out.
+**Decided 2026-12-30 (builder; a bug since A05c).** While the app still folded marks by itself (until D548), a report seen
+earlier that arrived late took in the hazard that was there, which could have taken in others. The outline was made of the
+two and left those others out. Those merges stay as they were made, so they have to be drawn right.
 
 - **The outline is every drawing under it, to any depth**, cut to the lake once. One that's nowhere on the lake is
   kept whole, as it would be alone.
@@ -15909,15 +15964,16 @@ was there, which may have taken in others. The outline was made of the two and l
 
 ## D567 — A merge that can't be drawn as one isn't made (B03; amends D80)
 
-**Decided 2026-12-30 (builder).** Drawing a group again takes longer the more there is in it, and a save has a second.
+**Decided 2026-12-30 (builder).** Drawing a group again takes longer the more there is in it, and a save has a second. The
+one merge still made is a moderator putting back one that was taken apart (D548).
 
 - **Twenty marks at most**, and 1,500 corners between them once each is grown by its margin (`MERGE_GROUP_MAX`,
   `MERGE_CORNERS_MAX`). Twenty ordinary spots are 1,300.
-- **Past either, or if the outline can't be worked out, the marks stay two**, each drawn whole. A moderator putting a
-  merge back is told so.
+- **Past either, or if the outline can't be worked out, the marks stay two**, each drawn whole, and the moderator is
+  told so.
 - **A group already past them keeps the outline it has** when one is taken out. That warns about more than it needs to.
 
-**Why:** two marks for one ridge cost a second look. The other ways out were a save that fails, which loses the report,
-or an outline with something missing.
+**Why:** two marks for one ridge cost a second look. The other ways out were a save that fails with nothing said, or an
+outline with something missing.
 
 **Related:** D3, D80, D566, [`phase-B03`](./phases/B03-skater-web.md) §8.22.

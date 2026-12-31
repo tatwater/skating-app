@@ -2,9 +2,11 @@ import {
   hasEarlierToday,
   SEEN_DAYS,
   type SeenAnswer,
+  STALE_SIGHTING_MESSAGE,
   seenDaysAgo,
   seenMinute,
   seenOnDay,
+  seenRefusal,
 } from '@skating/core';
 import { useId, useState } from 'react';
 
@@ -18,8 +20,12 @@ import {
 } from '@/components/kit/select';
 import { timeInputToMinuteOfDay, toTimeInput } from '@/lib/reportForm';
 
+import { cn } from '@/lib/utils';
 import { clockLabel, dayInSentence, dayLabel } from '../panels/panelTime';
 import { AnswerChip, OPTIONAL, Question } from './HazardFlowView';
+
+/** Said of a time that hasn't come yet, in the report's words for one of its own. */
+export const NOT_SEEN_YET_WORDS = 'It isn’t that late yet. Put in the time you saw it.';
 
 /** What the hazard will say, in words: the answer read back, or what leaving it means. */
 export function whenSeenLine(
@@ -29,6 +35,11 @@ export function whenSeenLine(
   now: number,
 ): string {
   if (answer !== undefined) {
+    const refused = seenRefusal(answer.at, now);
+    if (refused !== null)
+      return refused === 'in_future' ? NOT_SEEN_YET_WORDS : STALE_SIGHTING_MESSAGE;
+    if (answer.at > now)
+      return 'That’s a few minutes from now, so it goes up as seen just now. Change it if you saw it sooner.';
     const day = dayInSentence(answer.at, now);
     return answer.exact
       ? `Goes up as seen ${day}, ${clockLabel(answer.at)}.`
@@ -63,9 +74,11 @@ export function WhenSeen({
 }) {
   const lineId = useId();
   const daysAgo = answer === undefined ? null : seenDaysAgo(answer.at, now, timeZone);
-  // An answer the two chips can't say is the picker's, a draft's that came back included.
+  // A day the two chips can't say is the picker's, a draft's that came back included.
   const [opened, setOpened] = useState(false);
-  const picking = opened || (answer !== undefined && (answer.exact || (daysAgo ?? 0) > 1));
+  const earlierToday = hasEarlierToday(now, timeZone);
+  const picking = opened || (daysAgo !== null && (daysAgo > 1 || (daysAgo === 0 && !earlierToday)));
+  const refused = seenRefusal(answer?.at, now) !== null;
   const minute = seenMinute(answer, timeZone);
   const day = daysAgo ?? 0;
   const days = Array.from({ length: SEEN_DAYS }, (_, ago) => ({
@@ -91,7 +104,7 @@ export function WhenSeen({
   return (
     <Question title="When did you see it?" done={answer !== undefined} dim={dim} aside={OPTIONAL}>
       <div className="flex gap-(--space-1_5)">
-        {hasEarlierToday(now, timeZone) && chip(0, 'Earlier today', 'hazard-seen-today')}
+        {earlierToday && chip(0, 'Earlier today', 'hazard-seen-today')}
         {chip(1, 'Yesterday', 'hazard-seen-yesterday')}
         <AnswerChip
           on={picking}
@@ -105,36 +118,40 @@ export function WhenSeen({
           Another time
         </AnswerChip>
       </div>
-      {picking && (
+      {/* Whichever way the day was given, there's somewhere to put the time the line asks for. */}
+      {(picking || answer !== undefined) && (
         <div className="flex items-center gap-(--space-2)">
-          <Select
-            items={days}
-            value={day}
-            onValueChange={(next) => {
-              if (next !== null) onAnswer(seenOnDay(next, minute, now, timeZone));
-            }}
-          >
-            <SelectTrigger
-              aria-label="The day you saw it"
-              data-attr="hazard-seen-day"
-              className="min-w-0 flex-1 text-row"
+          {picking && (
+            <Select
+              items={days}
+              value={day}
+              onValueChange={(next) => {
+                if (next !== null) onAnswer(seenOnDay(next, minute, now, timeZone));
+              }}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent {...(container ? { container } : {})}>
-              {days.map((each) => (
-                <SelectItem key={each.value} value={each.value}>
-                  {each.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                aria-label="The day you saw it"
+                data-attr="hazard-seen-day"
+                className="min-w-0 flex-1 text-row"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent {...(container ? { container } : {})}>
+                {days.map((each) => (
+                  <SelectItem key={each.value} value={each.value}>
+                    {each.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Input
             type="time"
             className="max-w-36"
             aria-label="The time you saw it"
             data-attr="hazard-seen-time"
             value={answer?.exact ? toTimeInput(answer.at, timeZone) : ''}
+            {...(refused ? { 'aria-invalid': true, 'aria-describedby': lineId } : {})}
             onChange={(event) => {
               const typed = timeInputToMinuteOfDay(event.target.value);
               onAnswer(seenOnDay(day, Number.isFinite(typed) ? typed : null, now, timeZone));
@@ -146,7 +163,7 @@ export function WhenSeen({
         id={lineId}
         data-slot="hazard-seen-line"
         aria-live="polite"
-        className="m-0 text-assist text-fg2 [text-wrap:pretty]"
+        className={cn('m-0 text-assist [text-wrap:pretty]', refused ? 'text-warn' : 'text-fg2')}
       >
         {whenSeenLine(answer, unanswered, now)}
       </p>

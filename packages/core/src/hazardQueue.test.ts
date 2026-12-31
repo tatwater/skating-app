@@ -131,9 +131,8 @@ describe('flushHazardItem — hazards', () => {
 
   // The nudge fires hardest where there is no signal — two skaters, one ridge, both flagging it — so a
   // dismissal is most likely to be *made* offline and, if the queue drops it, most likely to be lost.
-  // A pin that flushed without it would be auto-merged into the very hazard the skater looked at and
-  // said was different: the machine overruling a person standing on the ice, which is the one thing
-  // this field exists to stop.
+  // A pin that flushed without it would say nothing of the hazard the skater looked at, standing on the
+  // ice, and said theirs wasn't.
   it('carries an offline duplicate dismissal to the server rather than dropping it', async () => {
     const { eff } = effects();
     await flushHazardItem(hazard({ dismissedDuplicateOf: 'other-pin' }), eff, NOW);

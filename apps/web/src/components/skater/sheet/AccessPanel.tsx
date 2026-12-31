@@ -80,7 +80,7 @@ export function AccessPanel({
   const { putInId, parkingAreaId, point } = sheet.scalars;
   const [asking, setAsking] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const { setMode, instrument } = useConsoleMode();
+  const { setMode, disarm, instrument } = useConsoleMode();
   // A folded section's chips stay mounted (its effects are the sheet's), but point at nothing.
   const pointable = instrument && !sheet.collapsed.access;
 
@@ -161,8 +161,8 @@ export function AccessPanel({
       onPickShore: (coord) => handlers.current.chooseShore(coord),
       onExit: () => setAsking(false),
     });
-    return () => setMode(null);
-  }, [asking, instrument, setMode]);
+    return () => disarm('putIn');
+  }, [asking, instrument, setMode, disarm]);
   // Without the map in view, every launch is named: the one you want may be past the nearest few.
   const named = instrument ? nearest.slice(0, NAMED_PUT_INS) : nearest;
   const elsewhereSet = putInId === undefined && point !== undefined;

@@ -16,9 +16,8 @@
  * through is no different (D563): its report is what alerts people and mails staff, when it's posted and when
  * its answers change, and moving the spot writes nothing to the report and schedules nothing.
  *
- * **It never joins one hazard to another.** Posting folds a drawing into one it lands on; an edit doesn't, so
- * a correction can't be absorbed into somebody else's mark. Two that stand on each other afterwards are drawn
- * and counted as one, as any two are.
+ * **It never joins one hazard to another**, any more than posting does (D548): one moved onto somebody
+ * else's mark is still a hazard of its own, and counts for nothing about theirs.
  *
  * What it was before goes to `contentRevisions`, where a moderator reads it, as an edited report's does.
  */
@@ -27,14 +26,12 @@ import {
   CROSSINGS_CHANGED_WORDS,
   type CrossingMark,
   closedWords,
-  clusterDuplicates,
   crossingAfter,
   describeSighting,
   type HazardShape,
   haversineMeters,
   isMinor,
   isPassageExpired,
-  isPassageMarker,
   type LatLng,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
@@ -53,7 +50,7 @@ import { ConvexError, v } from 'convex/values';
 import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
-import { clusterRowOf, clusterScopeFor, placeDrawing, toShape } from './hazards';
+import { placeDrawing, toShape } from './hazards';
 import { isJoined, withdrawHazard } from './hazardWithdrawal';
 import { assertCanPostHazards, currentContributor, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -124,22 +121,6 @@ async function moderatorRuled(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<bo
   return flag !== null;
 }
 
-/**
- * Is it one mark with another: folded together (`isJoined`, which stays closed when it can't tell), or drawn
- * and counted as one with somebody else's nearby? Theirs is as sure as it is partly by this one, and moving
- * this one away would leave it less so: nobody dims another person's warning (D3).
- */
-async function joinedWithAnother(ctx: QueryCtx, hazard: Doc<'hazards'>): Promise<boolean> {
-  if ((await isJoined(ctx, hazard)) !== false) return true;
-  // Two crossings are never one (D64).
-  if (isPassageMarker(hazard.type)) return false;
-  const nearby = await clusterScopeFor(ctx, hazard);
-  const mark = clusterDuplicates(nearby.map(clusterRowOf)).find((cluster) =>
-    cluster.members.some((member) => member.id === hazard._id),
-  );
-  return mark?.members.some((m) => m.createdByUserId !== hazard.createdByUserId) ?? false;
-}
-
 /** Is this crossing on the map, for its author to see move? */
 const isShown = (crossing: Doc<'hazards'>, now: number): boolean =>
   crossing.status === 'active' &&
@@ -170,7 +151,8 @@ async function reshapeFacts(
       (await ridgeGone(ctx, hazard)),
     answered,
     crossed: await othersCross(ctx, hazard),
-    joined: await joinedWithAnother(ctx, hazard),
+    // Closed as well when it can't tell. Two that are only close are two hazards (D548).
+    joined: (await isJoined(ctx, hazard)) !== false,
     moderated,
     crowded: more,
     crossings,

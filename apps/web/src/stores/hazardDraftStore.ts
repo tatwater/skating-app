@@ -102,8 +102,8 @@ export interface HazardDraft {
   /** The open hazard the nudge offered (3.8), while it's on screen. */
   nearbyHazardId: string | null;
   /**
-   * The nearby hazard this skater said was a *different* one. Rides along to `hazards.create` so
-   * auto-merge can't overrule a person who was looking at it (D80).
+   * The nearby hazard this skater said was a *different* one. Goes to `hazards.create` with
+   * the pin, to stay on record (D80).
    */
   dismissedDuplicateOf: string | null;
   /** True when the flow is stacked inside the report sheet (board 5.10.1). */

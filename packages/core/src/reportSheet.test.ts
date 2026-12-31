@@ -7,8 +7,10 @@ import {
   emptySheet,
   FIELD_SECTION,
   hasExtracted,
+  hazardAnswers,
   nextPlaceKey,
   ownConditions,
+  type PassedVerdict,
   type ReportSheetState,
   reviveSheetState,
   SHEET_SECTIONS,
@@ -21,6 +23,8 @@ import {
   sheetAudienceReason,
   sheetGaps,
   sheetReducer,
+  sheetSightingKey,
+  sightingsSaidToBe,
   toReportInput,
 } from './reportSheet';
 import { formatThickness } from './thicknessShown';
@@ -731,6 +735,114 @@ describe('passed-hazard verdicts (D52 + didn’t look)', () => {
     ]);
     expect(confirmableVerdict('didnt_look')).toBeNull();
     expect(confirmableVerdict('fully_healed')).toBe('fully_healed');
+  });
+});
+
+describe('is that the one you mean? (`answerSame`)', () => {
+  const at = (lng: number) => ({
+    type: 'open' as const,
+    where: { point: { coord: { lat: 44.7, lng }, radiusMeters: 75 } },
+  });
+  const cove = at(-72.05);
+  const seen = (...sightings: ReturnType<typeof at>[]) =>
+    sightings.reduce(
+      (s, value, i) =>
+        sheetReducer(s, { type: 'select', field: 'sightings', key: `open#${i}`, value }),
+      emptySheet(OPENED, 'wb-1'),
+    );
+  const key = sheetSightingKey(cove) as string;
+  const same = (s: ReturnType<typeof seen>, hazardId: string | null) =>
+    sheetReducer(s, { type: 'answerSame', sighting: key, hazardId });
+
+  it('says nothing about anyone’s hazard until it’s answered, nor when it’s a different one', () => {
+    for (const s of [seen(cove), same(seen(cove), null), same(same(seen(cove), 'h1'), null)]) {
+      expect(hazardAnswers(s)).toEqual({});
+      expect(toReportInput(s)).not.toHaveProperty('sameAs');
+    }
+  });
+
+  it('*that one* is their still there about it, sent with which sighting it was, and counted', () => {
+    const s = same(seen(cove, at(-72.06)), 'h1');
+    expect(hazardAnswers(s)).toEqual({ h1: 'still_there' });
+    expect(toReportInput(s).sameAs).toEqual([{ sighting: key, hazardId: 'h1' }]);
+    expect(sectionFilled(s, 'hazards')).toBe(true);
+    // The one sighting it rests on, and nothing for a hazard no sighting was said to be.
+    expect(sightingsSaidToBe(s, 'h1')).toEqual([cove]);
+    expect(sightingsSaidToBe(s, 'h2')).toEqual([]);
+  });
+
+  it('goes with its sighting: taken off, or moved, it answers nothing', () => {
+    const s = same(seen(cove), 'h1');
+    const off = sheetReducer(s, { type: 'deselect', field: 'sightings', key: 'open#0' });
+    const moved = sheetReducer(s, {
+      type: 'select',
+      field: 'sightings',
+      key: 'open#0',
+      value: at(-72.2),
+    });
+    for (const none of [off, moved]) {
+      expect(hazardAnswers(none)).toEqual({});
+      expect(toReportInput(none)).not.toHaveProperty('sameAs');
+    }
+  });
+
+  it('what they last said of a hazard stands, wherever they said it, so the two never disagree', () => {
+    const say = (s: ReturnType<typeof seen>, verdict: PassedVerdict, hazardId = 'h1') =>
+      sheetReducer(s, { type: 'answerPassed', hazardId, verdict });
+    const healing = say(same(seen(cove), 'h1'), 'healing_unsafe');
+    expect(hazardAnswers(healing)).toEqual({ h1: 'healing_unsafe' });
+    expect(toReportInput(healing).sameAs).toHaveLength(1);
+    // Healing is still there to be seen, so *that one* leaves it said.
+    expect(hazardAnswers(same(healing, 'h1'))).toEqual({ h1: 'healing_unsafe' });
+    for (const verdict of ['fully_healed', 'didnt_look'] as const) {
+      // Gone, they said, or never looked: what they saw isn't it, and needs a warning of its own.
+      const after = say(same(seen(cove), 'h1'), verdict);
+      expect(after.scalars.sameAs).toEqual({});
+      expect(toReportInput(after)).not.toHaveProperty('sameAs');
+      // And said the other way round, it was there after all.
+      const other = say(say(seen(cove), verdict), 'fully_healed', 'h2');
+      expect(hazardAnswers(same(other, 'h1'))).toEqual({ h1: 'still_there', h2: 'fully_healed' });
+      expect(hazardAnswers(same(other, null))).toEqual({ h1: verdict, h2: 'fully_healed' });
+    }
+  });
+
+  it('however they’re answered, a sighting is only sent as a hazard the report says is there', () => {
+    const verdict = fc.constantFrom<PassedVerdict>(
+      'still_there',
+      'healing_unsafe',
+      'fully_healed',
+      'didnt_look',
+    );
+    const step = fc.oneof(
+      fc.record({
+        type: fc.constant('answerPassed' as const),
+        hazardId: fc.constantFrom('h1', 'h2'),
+        verdict,
+      }),
+      fc.record({
+        type: fc.constant('answerSame' as const),
+        sighting: fc.constant(key),
+        hazardId: fc.constantFrom('h1', 'h2', null),
+      }),
+    );
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
+        const s = steps.reduce(sheetReducer, seen(cove));
+        const answers = hazardAnswers(s);
+        for (const { hazardId } of toReportInput(s).sameAs ?? [])
+          expect(['still_there', 'healing_unsafe']).toContain(answers[hazardId]);
+      }),
+    );
+  });
+
+  it('naming the spot is the same sighting; another lake has none of these hazards', () => {
+    const named = {
+      ...cove,
+      where: { point: { ...cove.where.point, name: 'Mill Cove' } },
+    };
+    expect(sheetSightingKey(named)).toBe(key);
+    const s = sheetReducer(same(seen(cove), 'h1'), { type: 'setBody', waterBodyId: 'wb-2' });
+    expect(s.scalars).not.toHaveProperty('sameAs');
   });
 });
 

@@ -3,6 +3,7 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -484,6 +485,55 @@ describe('an answer that it’s gone leaves the clock alone', () => {
       expect((await pin()).status).toBe('archived');
     },
   );
+
+  test('says whose the later sightings are, on the list as on the page, while they’re all one person’s', async () => {
+    const { t, author, hazardId, waterBodyId } = await setup();
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 96 * HOUR,
+        lastConfirmedAt: now - 96 * HOUR,
+      }),
+    );
+    const other = await seedUser(t, 'other');
+    const say = (who: { as: typeof author.as }, verdict: Said) =>
+      who.as.mutation(api.hazardConfirmations.confirm, { hazardId, verdict, ...VIA });
+    // Both read it off the one rule, so neither can say what the other doesn't.
+    const same = async () => {
+      const [row] = await author.as.query(api.hazards.listForBody, { waterBodyId });
+      const page = await author.as.query(api.hazards.get, { hazardId });
+      expect(row?.seenAgainByReporter).toBe(page?.seenAgainByReporter);
+      return page?.seenAgainByReporter;
+    };
+    expect(await same()).toBeUndefined();
+    await say(author, 'still_there');
+    expect(await same()).toBe(true);
+    // “It's healing” counts for nobody, and it is still somebody else having looked.
+    await say(other, 'healing_unsafe');
+    expect(await same()).toBeUndefined();
+    await say(other, 'fully_healed');
+    expect(await same()).toBeUndefined();
+    await say(other, 'still_there');
+    expect(await same()).toBeUndefined();
+  });
+
+  test('and once a pin is folded into it, by whose pin that was', async () => {
+    const { t, author, hazardId, waterBodyId } = await setup();
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(hazardId, {
+        firstReportedAt: now - 96 * HOUR,
+        lastConfirmedAt: now - 96 * HOUR,
+      }),
+    );
+    const said = async () =>
+      (await author.as.query(api.hazards.get, { hazardId }))?.seenAgainByReporter;
+    // Their own second pin moves what the page dates it by, though the row's own clock hasn't moved.
+    await foldTogether(t, hazardId, await seedHazard(author, waterBodyId));
+    expect(await said()).toBe(true);
+    await foldTogether(t, hazardId, await seedHazard(await seedUser(t, 'other'), waterBodyId));
+    expect(await said()).toBeUndefined();
+  });
 
   test('one who saw it and then says it’s gone doesn’t take their own sighting back', async () => {
     const { say, other, pin, seen, now, t, author, hazardId } = await aged();
@@ -1028,18 +1078,11 @@ describe('named confirmers (D65)', () => {
 /**
  * Corroboration credit reads the **cluster**, not the row (A05c / D80, §2.2).
  *
- * This is the gate duplicates were splitting most quietly: a real ridge marked by three people and
- * confirmed by a fourth cleared the bar in the community's eyes and cleared it on no single pin, so
- * nobody was ever credited for it. The fix credits every person who independently *drew* the thing,
- * which is the same argument §2.4 makes for the merge case — drawing it is stronger evidence than a
- * confirm tap, not weaker.
+ * Two pins folded into one split this gate otherwise: a ridge drawn by two people and confirmed by a
+ * third clears the bar on neither pin alone. Everyone who *drew* it is credited, since drawing it is no
+ * weaker than a confirm tap.
  */
 describe('corroboration credit across a cluster', () => {
-  /**
-   * 30 m apart with 40 m radii: the footprints overlap, so they cluster — and their IoU is well under
-   * `AUTOMERGE_MIN_FOOTPRINT_IOU`, so they stay two rows. That combination is the case the pooling
-   * layers exist for, and the one a merge-only fix would never reach.
-   */
   const eastOf = (meters: number) => ({
     type: 'Point' as const,
     coordinates: [0.5 + meters / 111_320, 0.5],
@@ -1058,8 +1101,7 @@ describe('corroboration credit across a cluster', () => {
       geometry: eastOf(30),
       radiusMeters: 40,
     });
-    // Two rows, not one: near enough to be the same ridge, not overlapping enough to merge on a guess.
-    expect(second).not.toBe(first);
+    await foldTogether(t, first, second);
     return { t, alex, sam, waterBodyId, first, second };
   }
 
@@ -1084,7 +1126,7 @@ describe('corroboration credit across a cluster', () => {
     });
 
     // One confirm tap, and the row it landed on has a `confirmCount` of 1 — below the bar of 2. What
-    // clears the bar is the cluster: kim confirmed, and sam drew the same ridge independently.
+    // clears the bar is the cluster: kim confirmed, and sam drew the same ridge.
     expect(await t.run(async (ctx) => (await ctx.db.get(first))?.confirmCount)).toBe(1);
     expect(await creditsFor(t, alex.id)).toHaveLength(1);
     // Sam is credited too, and for *their own* pin — the award is keyed per row, so it can never be
@@ -1104,13 +1146,14 @@ describe('corroboration credit across a cluster', () => {
     const waterBodyId = await seedBody(t);
     const first = await seedHazard(alex, waterBodyId);
     // Alex again, 30 m east: same ridge, second pin, one person.
-    await alex.as.mutation(api.hazards.create, {
+    const second = await alex.as.mutation(api.hazards.create, {
       waterBodyId,
       type: 'open_water' as const,
       geometryKind: 'point_radius' as const,
       geometry: eastOf(30),
       radiusMeters: 40,
     });
+    await foldTogether(t, first, second);
     for (const who of ['kim', 'dana']) {
       const peer = await seedUser(t, who);
       await peer.as.mutation(api.hazardConfirmations.confirm, {

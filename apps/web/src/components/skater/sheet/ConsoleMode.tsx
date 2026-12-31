@@ -28,8 +28,10 @@ import {
  *
  * On a phone there is no center column: the map opens over the sheet for one question at a time
  * (`PlacingFrame`), so there a mode is entered by asking for the map, and answered on *Done* rather
- * than on the tap. Two more questions exist only there, because beside the sheet the map already
- * answers them: **lot** (which "Parking" is mine) and **look** (which hazard is this one).
+ * than on the tap. One more question exists only there, because beside the sheet the map already
+ * answers it: **lot** (which "Parking" is mine).
+ *
+ * **look** asks nothing: it shows which hazard a row or a question is about, on either map.
  */
 export type ConsoleMode = (
   | {
@@ -87,6 +89,10 @@ interface ConsoleModeValue {
    */
   instrument: boolean;
   setMode: (mode: ConsoleMode | null) => void;
+  /** Put down the mode a question armed, and only that one: another may have taken the map since. */
+  disarm: (kind: ConsoleMode['kind']) => void;
+  /** Show which hazard is meant (`look`), closing whatever question the map was up for. */
+  look: (hazardId: string, label: string) => void;
   /** Leave the mode from outside the question — and close the question that opened it. */
   exit: () => void;
   /**
@@ -124,6 +130,10 @@ export function ConsoleModeProvider({
     (next: ConsoleMode | null) => setStored(next === null ? null : { mode: next, instrument }),
     [instrument],
   );
+  const disarm = useCallback(
+    (kind: ConsoleMode['kind']) => setStored((cur) => (cur?.mode.kind === kind ? null : cur)),
+    [],
+  );
   // So does a pointed pin — dropped, not just hidden, so it can't come back when the window widens
   // with the chip that set it long since left.
   if (!instrument && pointed !== null) setPointed(null);
@@ -136,6 +146,11 @@ export function ConsoleModeProvider({
       mode,
       instrument,
       setMode,
+      disarm,
+      look: (hazardId: string, label: string) => {
+        mode?.onExit?.();
+        setMode({ kind: 'look', hazardId, label });
+      },
       exit: () => {
         mode?.onExit?.();
         setMode(null);
@@ -143,7 +158,7 @@ export function ConsoleModeProvider({
       highlightPinId: instrument ? pointed : null,
       setHighlightPinId,
     }),
-    [mode, instrument, pointed, setMode, setHighlightPinId],
+    [mode, instrument, pointed, setMode, disarm, setHighlightPinId],
   );
   return <Ctx value={value}>{children}</Ctx>;
 }
@@ -160,6 +175,8 @@ const NO_MODE: ConsoleModeValue = {
   mode: null,
   instrument: true,
   setMode: () => {},
+  disarm: () => {},
+  look: () => {},
   exit: () => {},
   highlightPinId: null,
   setHighlightPinId: () => {},

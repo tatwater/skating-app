@@ -47,7 +47,13 @@ import {
   selectedValues,
   toReportInput,
 } from './reportSheet';
-import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
+import {
+  type SentPin,
+  sightingKey,
+  sightingPinKey,
+  sightingPinKeys,
+  sightingsMakePins,
+} from './sightingHazards';
 import {
   type PlacementKnown,
   type RowPlacement,
@@ -434,11 +440,32 @@ export function reportPinState(r: ReportPins): PinState {
     return { onMap: legacy, owed: legacy > 0 ? 0 : pinning.length, stranded: 0 };
   }
   const byKey = new Map(r.sentPins.map((p) => [p.key, p]));
+  const said = saidSameByPinKey(r);
+  // One that needed no pin because they said it was a hazard already up needs one once they don't.
+  const settled = (k: string) => {
+    const sent = byKey.get(k);
+    return sent !== undefined && (sent.saidSame === undefined || sent.saidSame === said.get(k));
+  };
   return {
     onMap: keys.filter((k) => byKey.get(k)?.id !== undefined).length,
-    owed: pinning.filter((k) => !byKey.has(k)).length,
+    owed: pinning.filter((k) => !settled(k)).length,
     stranded: r.sentPins.filter((p) => p.id !== undefined && !keys.includes(p.key)).length,
   };
+}
+
+/** The hazard each sighting was said to be (`ReportInput.sameAs`), by the key its own pin would go under. */
+function saidSameByPinKey(r: ReportPins): Map<string, string> {
+  const input = reportDraftInput(r as ReportDraft, '');
+  const hazardOf = new Map(input?.sameAs?.map((s) => [s.sighting, s.hazardId]));
+  const lake = r.sheet?.waterBodyId ?? r.waterBodyId;
+  return new Map(
+    normalizeSightings(input?.sightings ?? []).flatMap((sighting) => {
+      const hazardId = hazardOf.get(sightingKey(sighting));
+      return hazardId === undefined
+        ? []
+        : [[sightingPinKey(r.idempotencyKey, lake, sighting), hazardId] as const];
+    }),
+  );
 }
 
 /** A Post's pins, every Report's together (`reportPinState`). */
@@ -868,6 +895,7 @@ export interface PostFlushEffects {
     skateEndTime?: number;
     observedFrom?: ReportInput['observedFrom'];
     sightings: NonNullable<ReportInput['sightings']>;
+    sameAs?: ReportInput['sameAs'];
     coveredBy: string[];
   }): Promise<SentPin[]>;
   /** Create the Post with its Reports inline (`posts.create`, idempotent on the Post's key). */
@@ -1031,11 +1059,17 @@ export async function flushPost(
           ...(input !== null ? { skateEndTime: input.skateEndTime } : {}),
           ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
           sightings: input?.sightings ?? [],
+          ...(input?.sameAs !== undefined ? { sameAs: input.sameAs } : {}),
           coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),
         });
         const fresh = new Set(filed.map((p) => p.key));
         const kept = (original.sentPins ?? []).filter((p) => !fresh.has(p.key));
-        await saveReport({ ...original, sentPins: [...kept, ...filed] });
+        const said = saidSameByPinKey(original);
+        const settled = filed.map((p): SentPin => {
+          const saidSame = p.id === undefined ? said.get(p.key) : undefined;
+          return saidSame === undefined ? p : { ...p, saidSame };
+        });
+        await saveReport({ ...original, sentPins: [...kept, ...settled] });
       } catch {
         // Still owed: the next failure sends it again, and the words say it isn't up.
       }

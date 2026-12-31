@@ -4038,11 +4038,10 @@ export default defineSchema({
     // second pin on the same spot. Omitted by web/online callers.
     idempotencyKey: v.optional(v.string()),
     // The pin this skater was shown at draw time and told was a **different** hazard (A05c / D80).
-    // Recorded because the nudge promised not to argue: auto-merge is a strictly stronger claim than
-    // the nudge's 25 m match, so without this a skater who tapped "no, this is different" could have
-    // their pin silently merged a second later — the same argument, held quietly. A moderator can
-    // still merge the pair by hand; what this blocks is the machine overruling a person who was
-    // standing on the ice looking at it.
+    // Recorded because the nudge promised not to argue: a person who was standing on the ice looking at
+    // it has said these are two, and nothing the app does by itself may say otherwise. It folds no pins
+    // together now (D548), so this is what was said, for whoever looks at the pair. A moderator can
+    // still merge them by hand.
     dismissedDuplicateOf: v.optional(v.id('hazards')),
     // MERGE — a fourth axis, and like the other three it means one specific thing (A05c / D80). Set when
     // this pin was folded into another as a duplicate: the survivor carries the warning with the
@@ -5006,11 +5005,11 @@ export default defineSchema({
     /**
      * The moderator/admin who acted — **absent when the system did** (A05c / D80).
      *
-     * Auto-merge writes rows here, deliberately: a mechanism that folds one safety pin into another
-     * without leaving an audit row is a mechanism nobody can check, and this one is explicitly meant
-     * to be watched before it is trusted. But it has no human actor, and putting the *creating
-     * skater* here would name a member as having taken a moderation action they never took. Absent is
-     * the honest value, and "no actor" reads as "automatic" everywhere it is rendered.
+     * What the app does by itself is written here too, so it can be checked: a lake folded into its twin
+     * by a load, and, until it stopped (D548), one hazard's pin into another. It has no human actor, and
+     * putting the *creating skater* here would name a member as having taken a moderation action they
+     * never took. Absent is the honest value, and "no actor" reads as "automatic" everywhere it is
+     * rendered.
      *
      * `by_actor` is only ever an equality read for a specific moderator, so an unset value simply
      * never matches — no sparse-index trap here (the `lte`-on-optional problem needs a range).
@@ -5051,10 +5050,9 @@ export default defineSchema({
     .index('by_target', ['targetType', 'targetId'])
     .index('by_undoes', ['undoesActionId'])
     .index('by_actor', ['actorId'])
-    // The 07-2 rollup's day slice (A05c). Auto-merge is the one mechanism that changes a row without a
-    // human, and its unmerge rate is the only empirical check on the bar — which means counting merges
-    // per day, which means reading this table by time. Without the index that is a scan of an
-    // append-only audit log, i.e. the exact unbounded-growth shape the Phase 07-2 rule forbids.
+    // The 07-2 rollup's day slice (A05c): merges and unmerges are counted per day, which means reading
+    // this table by time. Without the index that is a scan of an append-only audit log, i.e. the exact
+    // unbounded-growth shape the Phase 07-2 rule forbids.
     .index('by_created_at', ['createdAt'])
     // ── B01-3: a body's history filtered by verb (Access's rulings, a tab's receipts) — an equality
     // on all three, so the filter is a range rather than a filter over a capped page. ──

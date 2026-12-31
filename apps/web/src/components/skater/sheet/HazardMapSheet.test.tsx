@@ -32,6 +32,8 @@ vi.mock('./InstrumentMap', () => ({
           getZoom: () => 14,
           getCenter: () => ({ lat: 43.63, lng: -72.15 }),
           doubleClickZoom: { enable: () => {}, disable: () => {} },
+          on: () => {},
+          off: () => {},
         }),
       [onMap],
     );
