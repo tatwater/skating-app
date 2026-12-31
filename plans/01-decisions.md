@@ -16185,8 +16185,9 @@ happened to bring one.
   Saint-François, whose own is 14,151). A bay is read whole.
 - **The gates are the search's own.** A lake that is listed and not removed has a shape, a dormant one included; a
   bay has one while it is live on an active lake. Read without sign-in, as the search and the map's outlines are.
-- **While a shape is being fetched its slot is empty**, and a pin is drawn only where there is no shape to draw. A
-  pin that turned into a shape a moment later, on every letter, would be the busier of the two.
+- **While a shape is being fetched its slot shows the kit's skeleton** (founder, the same day: a loading state, not
+  a blank), in the box the shape will take, and a pin is drawn only where there is no shape to draw. A
+  pin there would read as the answer, and then turn into a shape a moment later, on every letter.
 - **What's been answered is kept while the plate is open**, so a lake still listed after another letter keeps its
   shape. Closing the plate forgets it.
 - **The slot is 44 × 40** in a row that stays 48 tall; it was 36 × 26. A pin and a person's circle sit in the same

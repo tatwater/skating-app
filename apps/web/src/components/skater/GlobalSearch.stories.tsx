@@ -132,8 +132,8 @@ export const InactiveLakes: Story = {
 };
 
 /**
- * What a row leads with: a lake's or a bay's shape at nearly the row's height, an empty slot while
- * one is fetched, a pin where there is none. The rows are no taller for it.
+ * What a row leads with: a lake's or a bay's shape at nearly the row's height, the kit's skeleton in
+ * its box while one is fetched, a pin where there is none. The rows are no taller for it.
  */
 export const Outlines: Story = {
   args: {} as never,
@@ -171,8 +171,13 @@ export const Outlines: Story = {
           must(names[0]).getBoundingClientRect().left,
         );
       }
-      // The slot waiting for its shape draws nothing.
-      await expect(must(marks[2]).childElementCount).toBe(0);
+      // The slot waiting for its shape is the kit's skeleton, in the shape's box: a wash that says
+      // loading, and nothing for a reader.
+      const waiting = must(marks[2]);
+      await expect(waiting).toHaveAttribute('aria-hidden', 'true');
+      await expect(getComputedStyle(waiting).backgroundColor).toEqual(
+        sameColor(computedColor(waiting, 'var(--lift-08)')),
+      );
       // A tall lake has the slot's height, less the edge its line needs: it had 22 of 26 before.
       const tall = must(marks[0]?.querySelector('path')).getBoundingClientRect();
       await expect(tall.height).toBeGreaterThan(34);

@@ -2064,7 +2064,8 @@ plate's words: "Long Pond  Lincoln, ME · 715 acres · Reservoir". Web only; the
   1,000 points, and the smallest of them is 4.4 km across, where 25 m is under a quarter of a pixel of the picture.
   Their coarse outlines are a quarter to a half as long as their own and aren't capped at 1,000: 13 are past it, the
   longest 4,985 points (Lac Saint-François, whose own is 14,151).
-- **The slot waits empty** while its shape is fetched, and the answers are kept while the plate is open, so the
+- **The slot shows the kit's skeleton** while its shape is fetched (it waited empty at first; the founder asked for
+  a loading state), and the answers are kept while the plate is open, so the
   shapes of lakes still listed don't blink on each letter. The model's rows say which is which (`outlineAsked`).
 - **44 × 40 in the 48-tall row**, from 36 × 26. A tall lake's shape goes from 22 to 36 high. Pins and people's circles
   sit in the same slot, so names moved 8 to the right, all together.

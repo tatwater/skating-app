@@ -17,6 +17,7 @@ import {
   SearchSpinner,
   SearchStatus,
 } from '../kit/search-parts';
+import { Skeleton } from '../kit/skeleton';
 import { SearchTrigger } from '../kit/top-bar-parts';
 import { type SearchGroup, type SearchRow, splitMatch } from './searchModel';
 import { PLATE } from './styles';
@@ -355,8 +356,11 @@ function RowMark({ row }: { row: SearchRow }) {
     );
   }
   if (row.silhouette) return <Outline rings={row.silhouette.rings} bbox={row.silhouette.bbox} />;
-  // Its outline is on the way: the slot waits empty rather than flash a pin.
-  if (row.outlineAsked) return <span data-slot="global-search-mark-wait" className={MARK_BOX} />;
+  // Its outline is on the way: the slot shows it is loading, in the box the shape will take, rather
+  // than flash a pin.
+  if (row.outlineAsked) {
+    return <Skeleton data-slot="global-search-mark-wait" className={MARK_BOX} />;
+  }
   return (
     <span
       data-slot="global-search-pin"

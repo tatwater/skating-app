@@ -100,7 +100,7 @@ export interface SearchRow {
   /** A lake's or a bay's outline. Without one the row shows a pin. */
   silhouette?: RowOutline;
   /**
-   * Its outline was asked for and hasn't answered: the row keeps the slot empty, so a pin never
+   * Its outline was asked for and hasn't answered: the slot shows it is loading, so a pin never
    * flashes where the shape is about to be.
    */
   outlineAsked?: true;

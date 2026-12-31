@@ -47,6 +47,8 @@ const bay = {
 const person = { userId: 'u1', username: 'mochs', displayName: 'Matt Ochs' };
 
 beforeEach(() => {
+  // jsdom has no Web Animations, and a slot waiting for its shape is the kit's skeleton, which shimmers.
+  Element.prototype.animate ??= (() => ({ cancel() {}, startTime: 0 })) as never;
   resetFakes();
   localStorage.clear();
   useChromeStore.setState({ overlay: null });
@@ -193,7 +195,7 @@ describe('GlobalSearch', () => {
     expect(sent()).toEqual([['search_no_results', { query_length_bucket: '6-11' }]]);
   });
 
-  it('draws each lake’s and bay’s shape once it is answered, waits empty until then, and pins one with none', async () => {
+  it('draws each lake’s and bay’s shape once it is answered, shows it loading until then, and pins one with none', async () => {
     const shape = {
       rings: [
         [
