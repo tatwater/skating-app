@@ -501,11 +501,11 @@ describe('beside a point', () => {
   });
 
   it('has the place of one thing that can wait, only when it would be out of reach else', () => {
-    // A flat line along the top: the point in it, and the handle for the whole of it right under.
-    const point = [195, 30] as const;
-    const whole = handleAt([195, 70]);
+    // A flat line in the top corner, its first point chosen: the handle for the whole of it is right under.
+    const point = [15, 30] as const;
+    const whole = handleAt([57, 70]);
     const far = (at: { left: number; top: number }) => farFrom(point, { ...at, ...SIZE });
-    const sides = [handleAt([120, 30]), handleAt([270, 30])];
+    const sides = [handleAt([57, 30]), handleAt([99, 30])];
     expect(far(besidePoint(point, SIZE, 30, [...sides, whole], MAP))).toBeGreaterThan(45);
     const at = besidePointOver(point, SIZE, 30, sides, whole, MAP);
     expect(at.over).toBe(true);

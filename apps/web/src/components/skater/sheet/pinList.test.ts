@@ -53,6 +53,19 @@ describe('pinNames', () => {
   });
 });
 
+it('never calls a launch near the place it’s named after, and still tells it from its namesakes', () => {
+  const pins = [
+    lot('beach', 43.7, 'Doe Point'),
+    lot('other', 43.42, 'Doe Point'),
+    lot('third', 43.6, 'Doe Point'),
+  ];
+  const said = pinNames(pins, LAKE);
+  expect(said.get('beach')).toBe('Doe Point');
+  expect(said.get('third')).toBe('Doe Point · near Wolfeboro');
+  expect([...said.values()].join()).not.toMatch(/Doe Point · near Doe Point/);
+  for (const each of pins) expect(said.get(each.id)).toBe(pinWords(each, pins, LAKE));
+});
+
 describe('pinsNamed', () => {
   it('finds one by its name, its bay, a town, or a place near it', () => {
     expect(found('state')).toEqual(['wolfe']);

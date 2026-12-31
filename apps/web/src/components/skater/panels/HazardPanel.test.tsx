@@ -406,6 +406,10 @@ describe('HazardPanel', () => {
     expect(document.querySelector('[data-slot="healed-confirm"]')).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: /^Fully healed/ }));
+    // The second of two quick presses was meant for what was there before.
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, I don’t see it anymore' }));
+    expect(fakes.mutations.get('hazardConfirmations:confirm')).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, I don’t see it anymore' }));
     expect(fakes.mutations.get('hazardConfirmations:confirm')).toHaveBeenCalledWith(
       expect.objectContaining({ verdict: 'fully_healed' }),

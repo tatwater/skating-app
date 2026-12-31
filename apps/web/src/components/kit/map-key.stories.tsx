@@ -5,7 +5,7 @@ import { expect, within } from 'storybook/test';
 import { MapPane } from './map-controls';
 import { MAP_FOOT_ROOM, MAP_KEY_ORDER, MapKey, type MapKeyKind } from './map-key';
 import { computedColor, JUNCTION_TOLERANCE_PX, resolvePx, sameColor } from './measure';
-import { faceLoaded, must, settled } from './storyKit';
+import { faceLoaded, must } from './storyKit';
 
 const meta = {
   title: 'Kit/MapKey',
@@ -16,7 +16,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The map key: a slim bar along a map’s foot, each kind the map is drawing right now as its own mark at 12 px and a name. A map lists only what it shows, in the key’s own order. A pane that holds a key makes room for it (`MAP_FOOT_ROOM` sets `--map-foot-room`), so the credits and plates on the bottom edge rise above it. At phone width the row scrolls rather than wraps; while a mode has the map, the key steps back (`dim`).',
+          'The map key: a slim bar along a map’s foot, each kind the map is drawing right now as its own mark at 12 px and a name. A map lists only what it shows, in the key’s own order. A pane that holds a key makes room for it (`MAP_FOOT_ROOM` sets `--map-foot-room`), so the credits and plates on the bottom edge rise above it. At phone width the row scrolls rather than wraps, and it stays at full strength whatever the map is asking: it explains the marks that are on it.',
       },
     },
   },
@@ -26,15 +26,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /** A pane the key docks on: the ground the marks' halo reads (`--map-ground`), and the foot room. */
-function Pane({
-  kinds,
-  dim = false,
-  width = '40rem',
-}: {
-  kinds: readonly MapKeyKind[];
-  dim?: boolean;
-  width?: string;
-}) {
+function Pane({ kinds, width = '40rem' }: { kinds: readonly MapKeyKind[]; width?: string }) {
   return (
     <MapPane
       className={MAP_FOOT_ROOM}
@@ -42,7 +34,7 @@ function Pane({
         { width, maxWidth: '100%', height: '7.5rem', '--map-ground': 'var(--bg)' } as CSSProperties
       }
     >
-      <MapKey kinds={kinds} dim={dim} />
+      <MapKey kinds={kinds} />
     </MapPane>
   );
 }
@@ -52,7 +44,7 @@ const pane = (root: HTMLElement) => must(root.querySelector<HTMLElement>('[data-
 
 /** Every kind, in the key's order, each the map's own mark small, on the pane's foot. */
 export const EveryKind: Story = {
-  render: ({ kinds, dim }) => <Pane kinds={kinds} dim={dim ?? false} />,
+  render: ({ kinds }) => <Pane kinds={kinds} />,
   play: async ({ canvasElement }) => {
     const key = keyIn(canvasElement);
     const items = within(key).getAllByRole('listitem');
@@ -132,17 +124,6 @@ export const Nothing: Story = {
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByRole('list', { name: 'Map key' })).toBeNull();
     await expect(resolvePx(pane(canvasElement), 'var(--map-foot-room, 0px)')).toBe(0);
-  },
-};
-
-/** While a mode has the map, the key steps back with the rest of the pane. */
-export const Dimmed: Story = {
-  args: { kinds: ['putIn', 'hazard', 'track'], dim: true },
-  render: ({ kinds, dim }) => <Pane kinds={kinds} dim={dim ?? false} />,
-  play: async ({ canvasElement }) => {
-    const key = keyIn(canvasElement);
-    await settled(key);
-    await expect(Number(getComputedStyle(key).opacity)).toBeCloseTo(0.3, 2);
   },
 };
 

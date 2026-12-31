@@ -23,7 +23,6 @@ export function InstrumentMap({
   onMap,
   aim = false,
   suspended = false,
-  keyDim = false,
   headRoom,
   onWholeLake,
   label,
@@ -38,8 +37,6 @@ export function InstrumentMap({
   aim?: boolean;
   /** A stacked sheet holds the GL slot (`instrumentLease`): no canvas until it gives it back. */
   suspended?: boolean;
-  /** A sub-mode has the map: the key steps back. */
-  keyDim?: boolean;
   /** What lies over the map's top, px: the lake opens clear of it. */
   headRoom?: number;
   /** *Show the whole lake*, for a question that draws round the lake and so frames it wider: whether it could. */
@@ -74,7 +71,7 @@ export function InstrumentMap({
             {...(onWholeLake !== undefined ? { onWholeLake } : {})}
           >
             {/* One finger slides it along itself where it's longer than the map (`leaveControls`). */}
-            <MapKey kinds={instrumentKeyKinds(input)} dim={keyDim} className="touch-pan-x" />
+            <MapKey kinds={instrumentKeyKinds(input)} className="touch-pan-x" />
             {children}
           </InstrumentMapCanvas>
         </Suspense>

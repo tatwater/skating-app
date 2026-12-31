@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ReactNode } from 'react';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import type { Mode } from '../../../../.storybook/theme';
 import { must, phoneScreen } from '../../kit/storyKit';
@@ -12,8 +12,9 @@ import { BountyAnswers } from './BountyPanel';
 import { BountyPanelView } from './BountyPanelView';
 import { FlagDialogView } from './FlagDialog';
 import { GroupShareView } from './GroupShare';
+import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
-import { BOUNTY_NORTH, REPORT_PAT } from './panelFixtures';
+import { BOUNTY_NORTH, HAZARD_THIN, REPORT_PAT } from './panelFixtures';
 import { cardFit, overlaysBox } from './panelPhoneFit';
 import { RatingsRowView } from './RatingsRow';
 import { ReportPanelView } from './ReportPanelView';
@@ -220,5 +221,63 @@ export const ReplyAddress320: Story = {
     await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
     await expect(address.getBoundingClientRect().right).toBeLessThanOrEqual(320 - 16);
     await expect(within(sheet).getByRole('link', { name: 'Change' })).toBeVisible();
+  },
+};
+
+const verdict = fn();
+/**
+ * *Fully healed* pressed at the foot of what can be seen: its question comes up whole, both answers clear of
+ * the bar along the foot, and the second of two quick presses answers nothing.
+ */
+export const FullyHealed: Story = {
+  args: {} as never,
+  render: () => (
+    <Phone>
+      <InsetCard
+        backTo="Mascoma Lake"
+        onClose={fn()}
+        returnKey="story"
+        label="Hazard"
+        foot={thumbs}
+      >
+        <HazardPanelView data={HAZARD_THIN} onVerdict={verdict} />
+      </InsetCard>
+    </Phone>
+  ),
+  play: async () => {
+    await phoneScreen(390, 844);
+    verdict.mockClear();
+    const sheet = await sheetAtRest();
+    const q = within(sheet);
+    const foot = must(sheet.querySelector<HTMLElement>('[data-slot="inset-card-foot"]'));
+    const row = q.getByRole('button', { name: /^Fully healed/ });
+    // All the way up, which is where a page this long is read: a press on it brings it there.
+    await userEvent.click(q.getByText(/^Seen this recently/));
+    await waitFor(() => expect(sheet.getBoundingClientRect().top).toBeLessThan(150));
+    await sheetAtRest();
+    await expect(foot.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    row.scrollIntoView({ block: 'end' });
+    await expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      foot.getBoundingClientRect().top + 1,
+    );
+    await userEvent.dblClick(row);
+    const yes = await q.findByRole('button', { name: 'Yes, I don’t see it anymore' });
+    const no = q.getByRole('button', { name: 'Cancel' });
+    await waitFor(() => {
+      for (const answer of [yes, no]) {
+        const box = answer.getBoundingClientRect();
+        expect(box.bottom).toBeLessThanOrEqual(
+          Math.min(foot.getBoundingClientRect().top, window.innerHeight),
+        );
+        const under = document.elementFromPoint(box.left + box.width / 2, box.top + 4);
+        expect(answer.contains(under)).toBe(true);
+      }
+    });
+    await expect(verdict).not.toHaveBeenCalled();
+    await userEvent.click(yes);
+    await expect(verdict).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await userEvent.click(yes);
+    await expect(verdict).toHaveBeenCalledExactlyOnceWith('fully_healed');
   },
 };

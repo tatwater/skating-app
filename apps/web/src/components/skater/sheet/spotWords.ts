@@ -26,6 +26,19 @@ export function spotWords(coord: LatLng, body: LakePlaces | null): string | null
 export type NamedPin = { name: string; coord: LatLng };
 
 /**
+ * Where a launch or lot is, beside its own name. `''` where that would only be its name again: the beach a
+ * launch is named after is where the launch is, and "Brewster Beach · near Brewster Beach" says nothing.
+ */
+export function pinSpot(pin: NamedPin, body: LakePlaces | null): string | null {
+  const spot = spotWords(pin.coord, body);
+  return spot?.toLowerCase() === `near ${pin.name.trim().toLowerCase()}` ? '' : spot;
+}
+
+/** Its name with where it is, and with which of several said alike it is. */
+export const pinSaid = (name: string, spot: string | null, which?: string): string =>
+  `${name}${spot ? ` · ${spot}` : ''}${which === undefined ? '' : `, ${which}`}`;
+
+/**
  * A launch or lot's name for a chip: its own name, and where it is when another one here is named the
  * same. Two of a name near the same place are told apart by which way each lies from the rest of them.
  */
@@ -36,9 +49,8 @@ export function pinWords(
 ): string {
   const namesakes = among.filter((p) => p.name === pin.name);
   if (namesakes.length < 2) return pin.name;
-  const spot = spotWords(pin.coord, body);
+  const spot = pinSpot(pin, body);
   if (spot === null) return pin.name;
-  const words = `${pin.name} · ${spot}`;
-  const alike = namesakes.filter((p) => spotWords(p.coord, body) === spot);
-  return alike.length < 2 ? words : `${words}, ${whichOfAlike(pin, alike)}`;
+  const alike = namesakes.filter((p) => pinSpot(p, body) === spot);
+  return pinSaid(pin.name, spot, alike.length < 2 ? undefined : whichOfAlike(pin, alike));
 }

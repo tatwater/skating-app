@@ -1,5 +1,5 @@
 import { haversineMeters, keepOrder, type LatLng, whichOfAlike } from '@skating/core';
-import { type LakePlaces, type NamedPin, spotWords } from './spotWords';
+import { type LakePlaces, type NamedPin, pinSaid, pinSpot } from './spotWords';
 import type { SheetAccessPoint, SheetBody } from './useSheetBody';
 
 /** How many launches or lots are named before the rest are asked for. */
@@ -36,13 +36,10 @@ export function pinNames(
       for (const pin of namesakes) names.set(pin.id, name);
       continue;
     }
-    for (const [spot, alike] of by(namesakes, (p) => spotWords(p.coord, body))) {
-      const words = spot === null ? name : `${name} · ${spot}`;
+    for (const [spot, alike] of by(namesakes, (p) => pinSpot(p, body))) {
+      const told = spot !== null && alike.length > 1;
       for (const pin of alike)
-        names.set(
-          pin.id,
-          spot === null || alike.length < 2 ? words : `${words}, ${whichOfAlike(pin, alike)}`,
-        );
+        names.set(pin.id, pinSaid(name, spot, told ? whichOfAlike(pin, alike) : undefined));
     }
   }
   return names;
