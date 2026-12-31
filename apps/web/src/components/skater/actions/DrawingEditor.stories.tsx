@@ -681,6 +681,51 @@ export const RemovingAPointAlongTheTop: Story = {
   },
 };
 
+/**
+ * The handle that moves it all is over no point and no *Add a point*, wherever on the map the drawing is: a
+ * finger on two of them took hold of whichever was on top.
+ */
+export const MovingItWholeIsClearOfThePoints: Story = {
+  tags: ['!dev'],
+  render: () => <Drawing initial={drawnRidge} inForm />,
+  play: async ({ canvasElement }) => {
+    const pressed = { 1280: 24, 390: 44 } as const;
+    for (const [width, height] of [
+      [1280, 800],
+      [390, 420],
+    ] as const) {
+      await phoneScreen(width, height);
+      const { map, button } = await ready(canvasElement);
+      const point = must(RIDGE[1]);
+      await waitFor(() => expect(map.getContainer().getBoundingClientRect().width).toBe(width));
+      for (const zoom of [15, 14, 13, 12.5])
+        for (const [x, y] of [
+          [width / 2, height / 2],
+          [30, height / 2],
+          [width / 2, 30],
+          [width / 2, height - 40],
+          [width - 30, height - 40],
+        ] as const) {
+          map.jumpTo({ center: [point.lng, point.lat], zoom });
+          map.panBy([width / 2 - x, height / 2 - y], { animate: false });
+          await waitFor(() => near(middle(button('Point 2 of 3')), { x, y }));
+          const whole = middle(button('Move the whole line'));
+          const others = [
+            ...canvasElement.querySelectorAll('[data-slot="drawing-editor"] button'),
+          ].filter((other) => other.ariaLabel !== 'Move the whole line');
+          await expect(others.length).toBeGreaterThanOrEqual(3);
+          for (const other of others) {
+            const at = middle(other as HTMLElement);
+            await expect(
+              Math.max(Math.abs(at.x - whole.x), Math.abs(at.y - whole.y)),
+              `${other.ariaLabel}, at ${x}, ${y} of ${width} by ${height}, zoom ${zoom}`,
+            ).toBeGreaterThanOrEqual(pressed[width] - 0.5);
+          }
+        }
+    }
+  },
+};
+
 const smallSpot = along('thin_ice', RIDGE.slice(1, 2));
 const small: HazardDraft = {
   ...smallSpot,

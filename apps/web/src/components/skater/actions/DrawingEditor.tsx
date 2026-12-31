@@ -24,6 +24,7 @@ import {
   besidePointOver,
   CROSSING_SNAP_PX,
   canClose,
+  clearOfHandles,
   type Handle,
   pulledEdge,
   SPOT_RADIUS_RANGE_M,
@@ -438,7 +439,13 @@ function Handles({
   const edgePx = spot === null ? 0 : spot.radiusMeters * projection.pxPerMeter;
   // Far enough out to be told from the middle, however small the spot is on screen.
   const stoodPx = Math.max(edgePx, SIDE_ROOM_PX[reach] / 2);
-  const whole = kind !== 'spot' && points.length >= 2 ? wholeAt(px, projection, reach) : null;
+  const whole =
+    kind !== 'spot' && points.length >= 2
+      ? wholeAt(px, projection, reach, [
+          ...(isDense(draft) ? [] : px),
+          ...sides.map(({ at }) => projection.toXY([at.lng, at.lat])),
+        ])
+      : null;
   /** *Remove point* has the place its handle was in: the handle's back once the point's let go of. */
   const [wholeUnder, setWholeUnder] = useState(false);
   const chosenAt = chosen === null || !shaped || draft.placing ? undefined : px[chosen];
@@ -648,26 +655,34 @@ const coordAt = (projection: Projection, xy: readonly [number, number]): LatLng 
 };
 
 /**
- * Where the handle for the whole drawing stands: under it, and kept inside the map while any of the
- * drawing is. `from` is the point it moves about, which is the same place.
+ * Where the handle for the whole drawing stands: under it, clear of the other handles, and kept inside the
+ * map while any of the drawing is. `from` is the point it moves about, which is the same place.
  */
 function wholeAt(
   px: readonly (readonly [number, number])[],
   projection: Projection,
   reach: 'fine' | 'coarse',
+  handles: readonly (readonly [number, number])[],
 ): { at: [number, number]; from: [number, number] } | null {
   const xs = px.map(([x]) => x);
   const ys = px.map(([, y]) => y);
   const [left, right] = [Math.min(...xs), Math.max(...xs)];
   const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
   if (right < 0 || left > projection.width || bottom < 0 || top > projection.height) return null;
-  const gap = reach === 'coarse' ? 40 : 28;
+  const gap = reach === 'coarse' ? 44 : 28;
   // Clear of the map's own key along its foot.
   const [pad, foot] = [gap, gap + 30];
-  const at: [number, number] = [
-    Math.min(projection.width - pad, Math.max(pad, (left + right) / 2)),
-    Math.min(projection.height - foot, Math.max(pad, bottom + gap)),
-  ];
+  const room = {
+    left: pad,
+    right: projection.width - pad,
+    top: pad,
+    bottom: projection.height - foot,
+  };
+  const under = [
+    Math.min(room.right, Math.max(room.left, (left + right) / 2)),
+    Math.min(room.bottom, Math.max(room.top, bottom + gap)),
+  ] as const;
+  const at = clearOfHandles(under, HANDLE_PX[reach], handles, room);
   return { at, from: at };
 }
 

@@ -278,6 +278,36 @@ export function besidePointOver(
   return { ...chosen, over: sharedBy({ ...chosen, ...size }, yields) > 0 };
 }
 
+/** How far the handle for the whole drawing goes from under it to be clear of the rest, in handles. */
+const WHOLE_REACH = 5;
+
+/**
+ * Where the handle that moves the whole drawing stands: where it would like to (`at`), or the nearest place to
+ * that, on the map, where it's over none of the other handles. A finger on two of them at once had moved a
+ * point, or added one, that they meant to leave. With nowhere clear within reach, where it would like to.
+ */
+export function clearOfHandles(
+  at: readonly [number, number],
+  span: number,
+  handles: readonly (readonly [number, number])[],
+  room: { left: number; right: number; top: number; bottom: number },
+): [number, number] {
+  const clear = ([x, y]: readonly [number, number]) =>
+    handles.every(([hx, hy]) => Math.max(Math.abs(hx - x), Math.abs(hy - y)) >= span);
+  if (clear(at)) return [at[0], at[1]];
+  const far = WHOLE_REACH * span;
+  let best: { x: number; y: number; off: number } | null = null;
+  // Under the drawing before over it, as it's looked for: only a nearer one takes its place.
+  for (let dy = far; dy >= -far; dy -= LOOK_PX / 2)
+    for (let dx = -far; dx <= far; dx += LOOK_PX / 2) {
+      const [x, y, off] = [at[0] + dx, at[1] + dy, Math.hypot(dx, dy)];
+      if (off > far || (best !== null && off >= best.off)) continue;
+      if (x < room.left || x > room.right || y < room.top || y > room.bottom) continue;
+      if (clear([x, y])) best = { x, y, off };
+    }
+  return best === null ? [at[0], at[1]] : [best.x, best.y];
+}
+
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────
 
 /**

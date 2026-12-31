@@ -19,6 +19,7 @@ import {
   canClose,
   canRedo,
   canUndo,
+  clearOfHandles,
   closeArea,
   drewSomething,
   farFrom,
@@ -521,5 +522,53 @@ describe('beside a point', () => {
     const at = besidePoint([380, 280], SIZE, 30, wall, MAP);
     expect(at.left + SIZE.width).toBeLessThanOrEqual(MAP.width);
     expect(at.top + SIZE.height).toBeLessThanOrEqual(MAP.height);
+  });
+});
+
+describe('the handle that moves the whole drawing', () => {
+  const ROOM = { left: 44, right: 346, top: 44, bottom: 210 };
+  const SPAN = 44;
+  const over = ([x, y]: readonly number[], [a, b]: readonly [number, number]) =>
+    Math.abs((x ?? 0) - a) < SPAN && Math.abs((y ?? 0) - b) < SPAN;
+
+  it('stands under the drawing where nothing else is', () => {
+    expect(clearOfHandles([195, 150], SPAN, [[195, 100]], ROOM)).toEqual([195, 150]);
+  });
+
+  it('goes beside the points of a tall shape on the map’s foot, not over the lowest', () => {
+    // Its lowest point is on the foot, so the place under it is the place it's in.
+    const at = clearOfHandles(
+      [195, 210],
+      SPAN,
+      [
+        [195, 205],
+        [195, 60],
+      ],
+      ROOM,
+    );
+    expect(over(at, [195, 205])).toBe(false);
+    expect(Math.hypot(at[0] - 195, at[1] - 210)).toBeLessThan(2 * SPAN);
+  });
+
+  it('is on the map and over no other handle wherever there’s room in reach (property)', () => {
+    const place = fc.tuple(fc.integer({ min: 0, max: 390 }), fc.integer({ min: 0, max: 285 }));
+    const under = fc.tuple(fc.integer({ min: 44, max: 346 }), fc.integer({ min: 44, max: 210 }));
+    fc.assert(
+      fc.property(under, fc.array(place, { maxLength: 4 }), (want, handles) => {
+        const at = clearOfHandles(want, SPAN, handles, ROOM);
+        expect(at[0]).toBeGreaterThanOrEqual(ROOM.left);
+        expect(at[0]).toBeLessThanOrEqual(ROOM.right);
+        expect(at[1]).toBeGreaterThanOrEqual(ROOM.top);
+        expect(at[1]).toBeLessThanOrEqual(ROOM.bottom);
+        // Four can't fill the map, so there's always somewhere, and it's in reach of the drawing.
+        for (const handle of handles) expect(over(at, handle)).toBe(false);
+        expect(Math.hypot(at[0] - want[0], at[1] - want[1])).toBeLessThanOrEqual(5 * SPAN);
+      }),
+    );
+  });
+
+  it('with nowhere clear in reach, stays where it would like to be', () => {
+    const wall = Array.from({ length: 200 }, (_, i) => [(i % 20) * 20, Math.floor(i / 20) * 30]);
+    expect(clearOfHandles([195, 150], SPAN, wall as [number, number][], ROOM)).toEqual([195, 150]);
   });
 });
