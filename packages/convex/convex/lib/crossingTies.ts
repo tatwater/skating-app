@@ -126,8 +126,13 @@ export async function tieFor(
   const on = crossingOnto(markOf(shape), pins.map(crossableOf));
   if (ridge !== null && on === null) return undefined;
   if (ridge === null || !holds(ridge, crossing)) throw new ConvexError(CROSSING_RIDGE_GONE_WORDS);
-  // One that was taken down itself is still in the outline, and would take the crossing down with it.
-  return pins.find((pin) => pin._id === on?.id && stands(pin, crossing))?._id ?? ridge._id;
+  // One that was taken down itself is still in the outline, and would take the crossing down with it. So would
+  // one folded into it, since the crossing is looked for along every pin between (`ridgeUnder`).
+  const up = new Set([ridge._id]);
+  for (const pin of pins)
+    if (pin.mergedIntoHazardId && up.has(pin.mergedIntoHazardId) && stands(pin, crossing))
+      up.add(pin._id);
+  return pins.find((pin) => pin._id === on?.id && up.has(pin._id))?._id ?? ridge._id;
 }
 
 /**

@@ -85,6 +85,8 @@ import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
 import {
+  foldedPins,
+  holdsFoldedPins,
   refreshMergedFootprint,
   resolveHazardSurvivor,
   tryAutoMerge,
@@ -1704,6 +1706,9 @@ export async function loadVisibleHazard(
  */
 const REFILE_MARGIN_M = 300;
 
+/** Every pin folded into the one that moves goes with it, far past what one outline is made of now. */
+const REFILE_FOLDED_MAX = 500;
+
 /**
  * File a hazard under the body its footprint is actually on.
  *
@@ -1779,9 +1784,9 @@ export const refileToFootprintBody = internalMutation({
     // **Every row that moves gets all of it**, which is why this is a helper rather than three
     // patches on the survivor. The pins folded into this one are hidden from every list, so it is
     // tempting to move only their id — but `unmergeHazard` restores one as a standalone, visible
-    // pin and refreshes only the *survivor*. A folded pin left half-moved would come back carrying
-    // the old lake's clip and the old lake's bay: the same disagreement between a pin and its lake
-    // that this repair exists to end, waiting for a moderator to trigger it.
+    // pin and draws it again on whatever lake it names, with the bay it was given. A folded pin left
+    // half-moved would come back under the old lake's bay: the same disagreement between a pin and
+    // its lake that this repair exists to end, waiting for a moderator to trigger it.
     const refile = async (row: Doc<'hazards'>) => {
       await ctx.db.patch(row._id, { waterBodyId: matchId });
       const moved = await ctx.db.get(row._id);
@@ -1797,10 +1802,7 @@ export const refileToFootprintBody = internalMutation({
       });
     };
 
-    const chain = await ctx.db
-      .query('hazards')
-      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
-      .collect();
+    const chain = await foldedPins(ctx, hazardId, REFILE_FOLDED_MAX);
     await refile(hazard);
     for (const folded of chain) await refile(folded);
     // Both ends: the lake losing the pin stops counting it, the lake gaining it starts.
@@ -1811,6 +1813,38 @@ export const refileToFootprintBody = internalMutation({
     // between two active lakes changes nothing.
     await activateOnEvidence(ctx, matchId, 'hazard');
     return { moved: true as const, reason: 'refiled', ...now };
+  },
+});
+
+/**
+ * **Draws again every hazard with others folded into it more than one link down**, which until this shipped
+ * were left out of its outline (D80). For running once on each deployment after that; one that's drawn right
+ * comes out the same, so running it again changes nothing. One folded pin a call, since drawing a group can
+ * take most of the time a call has, and each schedules the next.
+ */
+export const redrawFolded = internalMutation({
+  args: { cursor: v.optional(v.string()), drawn: v.optional(v.number()) },
+  handler: async (ctx, { cursor, drawn = 0 }) => {
+    const page = await ctx.db
+      .query('hazards')
+      // The lower bound leaves out every pin that isn't folded: they sort first on an optional field.
+      .withIndex('by_merged_into', (q) => q.gt('mergedIntoHazardId', undefined))
+      .paginate({ cursor: cursor ?? null, numItems: 1 });
+    let now = drawn;
+    for (const pin of page.page) {
+      if (!(await holdsFoldedPins(ctx, pin._id))) continue;
+      const onMap = await resolveHazardSurvivor(ctx, pin._id);
+      if (onMap === null) continue;
+      await refreshMergedFootprint(ctx, onMap);
+      now++;
+    }
+    if (page.isDone) console.log(`hazards.redrawFolded: finished, ${now} drawn again`);
+    else
+      await ctx.scheduler.runAfter(0, internal.hazards.redrawFolded, {
+        cursor: page.continueCursor,
+        drawn: now,
+      });
+    return { drawn: now, isDone: page.isDone };
   },
 });
 

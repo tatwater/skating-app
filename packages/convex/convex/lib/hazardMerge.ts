@@ -13,10 +13,11 @@ import {
   hazardBbox,
   hazardFootprintOf,
   MERGE_CHAIN_MAX_HOPS,
+  MERGE_GROUP_MAX,
   type MergeCandidate,
+  mergedOutline,
   mergeOverlapOf,
   mergeSurvivorOf,
-  polygonUnion,
   seasonOf,
   shouldAutoMerge,
 } from '@skating/core';
@@ -56,12 +57,36 @@ export async function resolveHazardSurvivor(
   return hazard?.mergedIntoHazardId !== undefined ? null : hazard;
 }
 
-/** The pins folded into this one: with its own, the drawings its outline on the map is made of. */
-export const foldedPins = (ctx: QueryCtx, hazardId: Id<'hazards'>): Promise<Doc<'hazards'>[]> =>
-  ctx.db
-    .query('hazards')
-    .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
-    .collect();
+/**
+ * Every pin folded into this one, and into those, however deep: with its own, the drawings its outline on the
+ * map is made of. A report seen earlier that arrives late takes in the pin that was there, others and all, so
+ * reading one link down would leave those others out. The nearest first, and no more than
+ * {@link MERGE_GROUP_MAX}: with its own that's one too many to draw, so a full answer means more than fit.
+ */
+export async function foldedPins(
+  ctx: QueryCtx,
+  hazardId: Id<'hazards'>,
+  most: number = MERGE_GROUP_MAX,
+): Promise<Doc<'hazards'>[]> {
+  const found: Doc<'hazards'>[] = [];
+  const seen = new Set([hazardId]);
+  const into = [hazardId];
+  for (let next = into.shift(); next !== undefined; next = into.shift()) {
+    const holder = next;
+    const folded = await ctx.db
+      .query('hazards')
+      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', holder))
+      .take(most - found.length);
+    for (const pin of folded) {
+      if (seen.has(pin._id)) continue;
+      seen.add(pin._id);
+      found.push(pin);
+      into.push(pin._id);
+    }
+    if (found.length >= most) break;
+  }
+  return found;
+}
 
 /** The shape a hazard row was authored as — what the footprint math reads. */
 function shapeOf(hazard: Doc<'hazards'>): HazardShape {
@@ -104,6 +129,16 @@ function toCandidate(hazard: Doc<'hazards'>): MergeCandidate {
   };
 }
 
+/** These pins drawn as one, on the lake the first of them is on. `null` when they can't be (`mergedOutline`). */
+async function outlineOf(
+  ctx: QueryCtx,
+  pins: readonly Doc<'hazards'>[],
+): Promise<Polygon | MultiPolygon | null> {
+  const [first] = pins;
+  const body = first && (await ctx.db.get(first.waterBodyId));
+  return mergedOutline(pins.map(shapeOf), (body?.polygon ?? null) as Polygon | MultiPolygon | null);
+}
+
 /**
  * Recompute a survivor's stored footprint as the **union of its whole chain**, clipped to the lake.
  *
@@ -111,11 +146,14 @@ function toCandidate(hazard: Doc<'hazards'>): MergeCandidate {
  * The union of two footprints is never smaller than either, so folding pins together can only ever
  * warn about more ice, never less — and because render, the stored bbox and the proximity evaluator
  * all read `clippedFootprint` when it is set, the drawn halo and the measured distance stay one shape
- * without a single client change.
+ * without a single client change. **The whole chain, at every depth** ({@link foldedPins}).
  *
  * The survivor's own `geometry` / `radiusMeters` / `bufferMeters` are left untouched: those are what a
  * person drew, and a merge is not a correction of their drawing. That is also what lets `unmerge`
  * restore the original footprint by simply recomputing from them.
+ *
+ * **When one outline can't be made of them, the stored one stays.** It was made of these and more (a pin
+ * has just been taken out), so it warns about at least as much.
  *
  * **Exported because a refile needs it too** (`hazards.refileToFootprintBody`). Moving a pin to
  * another lake has to re-clip its footprint against that lake, and "the footprint" on a survivor is
@@ -145,19 +183,19 @@ export async function refreshMergedFootprint(
     return;
   }
 
-  const footprints = [survivor, ...chain]
-    .map(drawnFootprintOf)
-    .filter((f): f is Polygon | MultiPolygon => f !== null);
-  const merged = polygonUnion(footprints);
-  if (!merged) return; // clipper failure ⇒ leave the survivor's own footprint, which warns about less
-  const body = await ctx.db.get(survivor.waterBodyId);
-  const clipped = body ? clipFootprintToBody(merged, body.polygon as Polygon | MultiPolygon) : null;
-  const stored = clipped ?? merged;
-  await ctx.db.patch(survivor._id, {
-    clippedFootprint: stored,
-    bbox: hazardBbox(own, stored),
-  });
+  const outline = await outlineOf(ctx, [survivor, ...chain]);
+  if (outline !== null) await storeOutline(ctx, survivor, outline);
 }
+
+const storeOutline = (
+  ctx: MutationCtx,
+  survivor: Doc<'hazards'>,
+  outline: Polygon | MultiPolygon,
+): Promise<void> =>
+  ctx.db.patch(survivor._id, {
+    clippedFootprint: outline,
+    bbox: hazardBbox(shapeOf(survivor), outline),
+  });
 
 /**
  * The footprint of what this person actually **drew** — the stored `clippedFootprint` deliberately
@@ -185,7 +223,9 @@ export function drawnFootprintOf(hazard: Doc<'hazards'>): Polygon | MultiPolygon
 /**
  * Fold `loser` into `survivor`. Never called without `shouldAutoMerge` (or a moderator) saying yes.
  *
- * Writes the tombstone, then recomputes the survivor's union footprint. Confirmations are untouched
+ * Writes the tombstone and the survivor's union footprint. **Answers `false`, with nothing written, when the
+ * two groups can't be drawn as one** (`mergedOutline`): they stay two hazards, each with its own outline, so
+ * what can't be drawn is never folded away. Confirmations are untouched
  * by design — the pooling read path counts the chain, so the survivor's consensus already includes
  * everyone who spoke about the loser, and every one of those statements stays attached to the pin the
  * person was actually looking at.
@@ -210,7 +250,14 @@ export async function mergeHazards(
      */
     triggerId?: Id<'hazards'>;
   },
-): Promise<void> {
+): Promise<boolean> {
+  const outline = await outlineOf(ctx, [
+    survivor,
+    ...(await foldedPins(ctx, survivor._id)),
+    loser,
+    ...(await foldedPins(ctx, loser._id)),
+  ]);
+  if (outline === null) return false;
   // Merged away: when it left the lake as its own pin, stamped once (B01-3b).
   await ctx.db.patch(loser._id, {
     mergedIntoHazardId: survivor._id,
@@ -221,8 +268,7 @@ export async function mergeHazards(
   // review found a caller that forgot, and `mergedIntoHazardId` now has exactly two writers. Callers
   // may recompute again afterwards; the recompute short-circuits when nothing changed.
   await recomputeBodySummary(ctx, loser.waterBodyId, undefined, undefined, false);
-  const fresh = await ctx.db.get(survivor._id);
-  if (fresh) await refreshMergedFootprint(ctx, fresh);
+  await storeOutline(ctx, survivor, outline);
   // Every merge is audited, including the automatic ones — that is the whole reason auto-merge is
   // acceptable to ship. `actorId` is absent when the machine did it, because naming the creating
   // skater would record a member as having taken a moderation action they never took.
@@ -247,6 +293,7 @@ export async function mergeHazards(
   // in hand), so its unmerge — which the drift repair's open-task lap would never revisit — can bring
   // it back. Automatic merges included: one pass read and a key lookup a pin.
   await syncPassTasks(ctx, 'candidate', [loser._id, survivor._id]);
+  return true;
 }
 
 /**
@@ -262,8 +309,9 @@ export type UnmergePrev = {
 };
 
 /**
- * Separate a merged pair, and remember that a human did — so nothing re-merges them. Its row records
- * what it changed (`prev`, B01-7d); answers the row, or `null` for a pin that wasn't merged.
+ * Separate a merged pair, and remember that a human did — so nothing re-merges them. The pin comes back with
+ * whatever was folded into it, drawn from those; and the one left on the map, however many links up it is, is
+ * drawn again without them. Its row records what it changed (`prev`, B01-7d); answers the row, or `null` for a pin that wasn't merged.
  */
 export async function unmergeHazard(
   ctx: MutationCtx,
@@ -294,7 +342,12 @@ export async function unmergeHazard(
     await ctx.db.patch(survivor._id, {
       noMergeWith: [...(survivor.noMergeWith ?? []), loser._id],
     });
-    const fresh = await ctx.db.get(survivor._id);
+  }
+  // The two on the map now: this one, and the one the pin it was in goes by, however many links up. Any
+  // between them are drawn again when they come out themselves, which is the next time theirs is seen.
+  const onMap = (await resolveHazardSurvivor(ctx, survivorId))?._id ?? survivorId;
+  for (const id of [loser._id, onMap]) {
+    const fresh = await ctx.db.get(id);
     if (fresh) await refreshMergedFootprint(ctx, fresh);
   }
   const actionId = await writeAudit(ctx, {
@@ -331,15 +384,14 @@ export const REMERGE_SURVIVOR_MERGED =
   'The report it was merged into has been merged into another since.';
 export const REMERGE_HIDDEN = 'One of these reports has been hidden since.';
 export const REMERGE_MOVED = 'One of these reports has moved to another lake since.';
-export const REMERGE_HOLDS_OTHERS =
-  'Other reports have been folded into that one since; unmerge them first.';
+export const REMERGE_HOLDS_OTHERS = 'Other reports are folded into that one; unmerge them first.';
+export const REMERGE_TOO_MUCH = 'There’s too much here to draw as one hazard, so these stay two.';
 
 /**
  * **Why the pair an unmerge separated can't be merged again now**, or `null` (GR47), from the rows as
  * they stand: either pin gone, the loser merged elsewhere, the survivor merged into another, either
- * hidden, either on another lake than the unmerge left them, or the loser holding pins of its own
- * folded in since (merging it would strand them a link further down the chain, where the survivor's
- * footprint no longer counts them). Pure: one rule for the undo's offer (read through its budget) and
+ * hidden, either on another lake than the unmerge left them, or the loser holding pins of its own (what
+ * was undone was one pin's merge, and this would be a group's). Pure: one rule for the undo's offer (read through its budget) and
  * its run ({@link remergeRefusal}).
  */
 export function remergeRefusalOf(
@@ -414,7 +466,10 @@ export async function remergeHazards(
   const freshLoser = await ctx.db.get(loser._id);
   const freshSurvivor = await ctx.db.get(survivor._id);
   if (freshLoser === null || freshSurvivor === null) throw new ConvexError(REMERGE_GONE);
-  await mergeHazards(ctx, freshSurvivor, freshLoser, { actorId, reason });
+  // Asked here and not in the offer: it takes drawing them, and thrown it takes the entries back too.
+  if (!(await mergeHazards(ctx, freshSurvivor, freshLoser, { actorId, reason }))) {
+    throw new ConvexError(REMERGE_TOO_MUCH);
+  }
 }
 
 /**
@@ -457,11 +512,13 @@ export async function tryAutoMerge(
     const survivorIsOther = mergeSurvivorOf(candidate, toCandidate(other)).id === other._id;
     const survivor = survivorIsOther ? other : fresh;
     const loser = survivorIsOther ? fresh : other;
-    await mergeHazards(ctx, survivor, loser, {
+    const folded = await mergeHazards(ctx, survivor, loser, {
       reason: 'Footprints overlap above the automatic-merge bar (D80).',
       overlap: mergeOverlapOf(candidate, toCandidate(other)),
       triggerId: hazardId,
     });
+    // Too much to draw as one: it's a hazard of its own, and trying the next would only take as long.
+    if (!folded) break;
     return { survivorId: survivor._id, mergedLoserId: loser._id };
   }
   return { survivorId: hazardId };

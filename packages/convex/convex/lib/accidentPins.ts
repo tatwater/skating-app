@@ -8,13 +8,13 @@
  * What a report writes onto its pins, this mark among it, is `lib/reportPins`.
  */
 
+import { MERGE_CHAIN_MAX_HOPS } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 
 const DAY_MS = 24 * 3_600_000;
 /** A report may be a week old and its accident a day before that; a pin's mark can be no older. */
 const MARK_BEFORE_PIN_MS = 8 * DAY_MS;
-const MERGE_HOPS = 10;
 
 /**
  * A mark's time as it is kept: never in the future, and none at all when it isn't a time or is older than
@@ -59,7 +59,7 @@ export async function shownPinMarks(
     const { originReportId: reportId, wentThroughAt: at } = pin;
     if (at === undefined || (reportId !== undefined && !(await stands(reportId)))) continue;
     let drawn = pin._id;
-    for (let hops = 0, next = pin.mergedIntoHazardId; next && hops < MERGE_HOPS; hops++) {
+    for (let hops = 0, next = pin.mergedIntoHazardId; next && hops < MERGE_CHAIN_MAX_HOPS; hops++) {
       drawn = next;
       next = (byId.get(next) ?? (await ctx.db.get(next)))?.mergedIntoHazardId;
     }

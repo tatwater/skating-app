@@ -57,7 +57,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { type PointTown, townAtPoint } from './adminAreas';
 import { requireCapability } from './lib/auth';
 import { photoOf } from './lib/authorView';
-import { drawnFootprintOf } from './lib/hazardMerge';
+import { drawnFootprintOf, resolveHazardSurvivor } from './lib/hazardMerge';
 import {
   CHARGED_QUERY_BUDGET,
   type ReadBudget,
@@ -582,8 +582,9 @@ export type MergePinShape = { drawn: Outline | null; shown: Outline | null };
 
 /**
  * **The merge's map** — each pin's own drawing and what the map draws for it now (the kept pin's
- * union while merged; a pin's own outline once apart), and the lake they're on. Two hazard reads;
- * the lake's shore is the console's `waterBodies.get`. `null` for an id that names no merge.
+ * union while merged; a pin's own outline once apart), and the lake they're on. Two hazard reads,
+ * and one more for each hazard the kept one is under; the lake's shore is the console's
+ * `waterBodies.get`. `null` for an id that names no merge.
  */
 export const shapes = query({
   args: { actionId: v.string() },
@@ -603,14 +604,16 @@ export const shapes = query({
       reads.hazard(row.targetId),
       reads.hazard(metaOf(row).survivorId),
     ]);
-    const shapeOf = (h: Doc<'hazards'> | null): MergePinShape | null => {
+    const shapeOf = (h: Doc<'hazards'> | null, onMap = h): MergePinShape | null => {
       if (h === null) return null;
       const drawn = drawnFootprintOf(h);
-      return { drawn, shown: (h.clippedFootprint as Outline | undefined) ?? drawn };
+      return { drawn, shown: (onMap?.clippedFootprint as Outline | undefined) ?? drawn };
     };
+    // One that was kept and folded into another since is on the map as that one.
+    const onMap = survivor && (await resolveHazardSurvivor(ctx, survivor._id));
     return {
       lakeId: survivor?.waterBodyId ?? loser?.waterBodyId ?? null,
-      kept: shapeOf(survivor),
+      kept: shapeOf(survivor, onMap ?? survivor),
       folded: shapeOf(loser),
     };
   },

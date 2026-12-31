@@ -7,6 +7,7 @@ import {
   hazardBbox,
   isValidHazardShape,
   LIMITS,
+  MERGE_GROUP_MAX,
   polygonShape,
   STALE_HAZARD_MESSAGE,
   STALE_SIGHTING_MESSAGE,
@@ -1984,6 +1985,24 @@ describe('hazards auto-merge', () => {
     expect(listed.map((h) => h._id)).toEqual([first]);
   });
 
+  test('one that would be too many to draw as one stays a hazard of its own', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    const first = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    for (let i = 1; i < MERGE_GROUP_MAX; i++) {
+      const mark = createArgs(waterBodyId, { geometry: eastOf(i) });
+      expect(await sam.as.mutation(api.hazards.create, mark)).toBe(first);
+    }
+    const before = await t.run((ctx) => ctx.db.get(first));
+    const last = await sam.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    expect(last).not.toBe(first);
+    expect(await t.run((ctx) => ctx.db.get(first))).toEqual(before);
+    const listed = await alex.as.query(api.hazards.listForBody, { waterBodyId });
+    expect(listed.map((h) => h._id).sort()).toEqual([first, last].sort());
+  });
+
   test('the survivor takes the union, so a merge never shrinks the warned area', async () => {
     const t = harness();
     const alex = await seedUser(t, 'alex');
@@ -2611,8 +2630,7 @@ describe('hazards.refileToFootprintBody', () => {
       hazardId: survivor,
       apply: true,
     });
-    // A moderator separates it afterwards. `unmergeHazard` refreshes only the survivor, so whatever
-    // the repair left on this row is what a skater now sees.
+    // A moderator separates it afterwards, and it's drawn on the lake the repair left it on.
     const mod = await seedUser(t, 'mod', { role: 'moderator' });
     await mod.as.mutation(api.hazards.unmerge, {
       hazardId: folded,
