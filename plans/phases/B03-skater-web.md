@@ -2077,14 +2077,17 @@ lakes to be found by their towns, §8.23's `bodyLibrary:backfillAll` has to have
 
 **When.**
 - *Reset* beside End leaves the day alone, and the one beside Started leaves the end alone. Each says what it did.
-- **A length somebody gave goes along with the end**, by a drag or by a press. A start they gave by the clock stays.
-- The day's times are one line of chips at every width. On the narrowest phones the third steps out. Just past midnight
+- **A length somebody gave goes along with the end**, by a drag, by a press or with a track's. A start they gave by the
+  clock stays.
+- The day's times are one line of chips at every width. On the narrowest phones one steps out, never the
+  morning's in the evening. Just past midnight
   there are none of last night's under *Today*: they are yesterday's.
 - The ruler's sunrise and sunset have a line of their own. The weather's cards are a row to scroll once an hour is
   narrower than a card.
 
 **Which photos.** The cards, the + and the drop are one way in. The Garmin box beside them wasn't touched: a track
-dropped on the photos is told where tracks go.
+dropped on the photos is told where tracks go. A file let go over a question on the sheet is taken by nothing, and the
+browser no longer leaves the page to open it.
 
 **Which lakes a town finds.** A lake's towns are written with its library row: when a moderator changes it, by the queue
 that runs each minute, and by the nightly repair, which takes about a week to get round. To see from the search whether
