@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
+  besidePoint,
   canClose,
   canRedo,
   canUndo,
@@ -367,5 +368,57 @@ describe('property: undo and redo', () => {
     let long = NO_HISTORY;
     for (let i = 0; i < 150; i++) long = remember(long, spot);
     expect(long.past).toHaveLength(100);
+  });
+});
+
+describe('beside a point', () => {
+  const MAP = { width: 390, height: 285 };
+  const SIZE = { width: 150, height: 40 };
+  const handleAt = ([x, y]: readonly [number, number]) => ({
+    left: x - 22,
+    top: y - 22,
+    width: 44,
+    height: 44,
+  });
+  const apart = (at: { left: number; top: number }, box: ReturnType<typeof handleAt>) =>
+    at.left + SIZE.width <= box.left ||
+    box.left + box.width <= at.left ||
+    at.top + SIZE.height <= box.top ||
+    box.top + box.height <= at.top;
+
+  it('stands over it, and under it where there’s no room', () => {
+    expect(besidePoint([195, 140], SIZE, 30, [], MAP)).toEqual({ left: 120, top: 70 });
+    expect(besidePoint([195, 20], SIZE, 30, [], MAP)).toEqual({ left: 120, top: 50 });
+    expect(besidePoint([195, 140], SIZE, 30, [handleAt([195, 80])], MAP)).toEqual({
+      left: 120,
+      top: 170,
+    });
+  });
+
+  it('is whole on the map and over no other handle, wherever they are (property)', () => {
+    const place = fc.tuple(fc.integer({ min: 0, max: 390 }), fc.integer({ min: 0, max: 285 }));
+    fc.assert(
+      fc.property(place, fc.array(place, { maxLength: 6 }), (point, others) => {
+        const at = besidePoint(point, SIZE, 30, others.map(handleAt), MAP);
+        expect(at.left).toBeGreaterThanOrEqual(0);
+        expect(at.top).toBeGreaterThanOrEqual(0);
+        expect(at.left + SIZE.width).toBeLessThanOrEqual(MAP.width);
+        expect(at.top + SIZE.height).toBeLessThanOrEqual(MAP.height);
+        // Six fingers' worth can leave nowhere clear; then it covers as little as it can.
+        const free = [];
+        for (let left = 0; left <= 240; left += 8)
+          for (let top = 0; top <= 245; top += 8)
+            if ([point, ...others].every((p) => apart({ left, top }, handleAt(p)))) free.push(left);
+        fc.pre(free.length > 200);
+        for (const other of others) expect(apart(at, handleAt(other))).toBe(true);
+      }),
+    );
+  });
+
+  it('with nowhere clear it’s still on the map', () => {
+    const wall = [{ left: 0, top: 0, width: 390, height: 285 }];
+    const at = besidePoint([380, 280], SIZE, 30, wall, MAP);
+    expect(at.left + SIZE.width).toBeLessThanOrEqual(MAP.width);
+    expect(at.top + SIZE.height).toBeLessThanOrEqual(MAP.height);
   });
 });

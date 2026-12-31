@@ -190,6 +190,63 @@ export function closeArea(draft: HazardDraft): HazardDraft {
   return canClose(draft) ? { ...settle({ ...draft, ringOpen: false }), placing: false } : draft;
 }
 
+// ── Beside a point ────────────────────────────────────────────────────────────────────────────
+
+/** A box on the map, px from its top left. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const sharedBy = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
+  Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+
+/** How finely the map is gone over for a free place, px. */
+const LOOK_PX = 8;
+
+/**
+ * Where a button about a point stands: over it, or under it, or to a side, and failing those the nearest
+ * place on the map that's clear of everything else there is to press. Whole on the map always. With nowhere
+ * clear, where it covers least.
+ */
+export function besidePoint(
+  [x, y]: readonly [number, number],
+  { width, height }: Pick<Box, 'width' | 'height'>,
+  gap: number,
+  taken: readonly Box[],
+  map: Pick<Box, 'width' | 'height'>,
+): { left: number; top: number } {
+  const [right, foot] = [Math.max(0, map.width - width), Math.max(0, map.height - height)];
+  const on = ([left, top]: readonly [number, number]) => ({
+    left: Math.min(right, Math.max(0, left)),
+    top: Math.min(foot, Math.max(0, top)),
+  });
+  const own: Box = { left: x - gap, top: y - gap, width: 2 * gap, height: 2 * gap };
+  const covers = (at: { left: number; top: number }) =>
+    [own, ...taken].reduce((sum, box) => sum + sharedBy({ ...at, width, height }, box), 0);
+  const beside = [
+    on([x - width / 2, y - gap - height]),
+    on([x - width / 2, y + gap]),
+    on([x + gap, y - height / 2]),
+    on([x - gap - width, y - height / 2]),
+  ];
+  const clear = beside.find((at) => covers(at) === 0);
+  if (clear !== undefined) return clear;
+  const anywhere: { left: number; top: number }[] = [];
+  for (let top = 0; top <= foot; top += LOOK_PX)
+    for (let left = 0; left <= right; left += LOOK_PX) anywhere.push({ left, top });
+  const off = ({ left, top }: { left: number; top: number }) =>
+    Math.hypot(left + width / 2 - x, top + height / 2 - y);
+  anywhere.sort((a, b) => off(a) - off(b));
+  return (
+    anywhere.find((at) => covers(at) === 0) ??
+    [...beside, ...anywhere].reduce((best, at) => (covers(at) < covers(best) ? at : best))
+  );
+}
+
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────
 
 /** What a step back puts back: the drawing alone, never the words, the photos or the type. */
