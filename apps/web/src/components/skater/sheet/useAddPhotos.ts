@@ -1,5 +1,5 @@
 import { type SheetReport, updateReport } from '@skating/core';
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
@@ -12,12 +12,17 @@ const mayBePhoto = (file: File) =>
   file.type.startsWith('image/') || (file.type === '' && !isTrack(file));
 const isTrack = (file: File) => /\.(gpx|fit|tcx)$/i.test(file.name);
 
-/** What to say of files left out for not being photos; `null` when all of them were. */
-export function notPhotosWords(files: readonly File[], trackGoesOn: boolean): string | null {
+/**
+ * What to say of files left out for not being photos; `null` when all of them were. `trackGoesOn` is what
+ * takes a GPS track, by its name on the page, where anything does.
+ */
+export function notPhotosWords(files: readonly File[], trackGoesOn: string | null): string | null {
   const others = files.filter((file) => !mayBePhoto(file));
   if (others.length === 0) return null;
-  if (trackGoesOn && others.every(isTrack))
-    return 'That’s a GPS track, not a photo. Drop it on “Add your GPS track” instead.';
+  if (trackGoesOn !== null && others.every(isTrack))
+    return others.length === 1
+      ? `That’s a GPS track, not a photo. Drop it on “${trackGoesOn}” instead.`
+      : `Those are GPS tracks, not photos. Drop them on “${trackGoesOn}” instead.`;
   if (others.length < files.length)
     return others.length === 1
       ? 'One of those files isn’t a photo, so it was left out.'
@@ -32,6 +37,20 @@ const unreadWords = (count: number) =>
     ? 'We couldn’t read one of those files, so it wasn’t added.'
     : `We couldn’t read ${count} of those files, so they weren’t added.`;
 
+/** Lots being read, whichever way they came in: the other ways wait for them too. */
+let reading = 0;
+const listeners = new Set<() => void>();
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+const count = (by: 1 | -1) => {
+  reading += by;
+  for (const l of listeners) l();
+};
+
 /**
  * Photos from the author's own files, by every way in: the cards, the strip's *+*, and a drop anywhere on
  * the sheet. What can't be taken is said in a toast, wherever on the sheet they are.
@@ -39,16 +58,26 @@ const unreadWords = (count: number) =>
 export function useAddPhotos(
   activeReport: Pick<SheetReport, 'id'> | undefined,
   editing: boolean,
-): { add: (files: File[], opts?: { trackGoesOn?: boolean }) => Promise<void>; busy: boolean } {
+): {
+  add: (files: File[], opts?: { trackGoesOn?: string | null }) => Promise<void>;
+  busy: boolean;
+} {
   const outlines = useBodyOutlines();
   const { capture } = useAnalytics();
-  const [busy, setBusy] = useState(false);
-  const add = async (files: File[], { trackGoesOn = false } = {}) => {
+  const busy = useSyncExternalStore(
+    subscribe,
+    () => reading > 0,
+    () => false,
+  );
+  const add = async (
+    files: File[],
+    { trackGoesOn = null }: { trackGoesOn?: string | null } = {},
+  ) => {
     const words = notPhotosWords(files, trackGoesOn);
     if (words !== null) toast({ title: words, tone: 'warn' });
     const picked = files.filter(mayBePhoto);
     if (picked.length === 0) return;
-    setBusy(true);
+    count(1);
     try {
       const read = await Promise.allSettled(picked.map(addSheetPhoto));
       const drafts = read.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : []));
@@ -65,7 +94,7 @@ export function useAddPhotos(
       }
       capture('report_photos_added', { source: 'device', count: drafts.length });
     } finally {
-      setBusy(false);
+      count(-1);
     }
   };
   return { add, busy };

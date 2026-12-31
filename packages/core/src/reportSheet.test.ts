@@ -1006,6 +1006,9 @@ describe('how long they were out (`givenLength`)', () => {
     });
     const track = { ...given, scalars: { ...given.scalars, skateStartTime: start } };
     expect(lengthGiven(track)).toBeUndefined();
+    // Dragged off and back onto the minute the length came to, it's a start they gave all the same.
+    const back = sheetReducer(dragged, { ...setScalar, value: end - 2 * HOUR });
+    expect(startForEnd(back, end + 10 * 60_000, TZ)).toBeNull();
     const none = sheetReducer(given, { ...setScalar, value: undefined });
     expect(startForEnd(none, end + HOUR, TZ)).toBeNull();
   });

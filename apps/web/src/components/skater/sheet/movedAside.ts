@@ -59,6 +59,8 @@ export type PhotosAside = Aside & {
   kind: 'photos';
   photoIds: readonly string[];
   went: readonly Went[];
+  /** What to say once one lot is all that's left of several: why it's on the Report it's on. */
+  alone?: (tab: PhotoTab) => string;
 };
 export type TrackAside = Aside &
   Pick<TrackToPlace, 'activityId' | 'plan' | 'lake'> & {
@@ -141,16 +143,26 @@ export const sortedOnto = (post: PostSheet, tabs: readonly PhotoTab[]): Sorted =
 
 /**
  * What it says on the Post as it stands, or `null` when that's no longer so: photos taken off, or put
- * on another Report, aren't counted, and photos on one Report didn't start two.
+ * on another Report, aren't counted, and photos on one Report didn't start two. One lot left on another
+ * Report than it was given to is still news, in the words for one.
  */
-export function wordsNow(post: PostSheet, { words, sorted }: MovedAside): string | null {
+export function wordsNow(post: PostSheet, aside: MovedAside): string | null {
+  const { words, sorted, homeId } = aside;
   if (sorted === undefined) return words;
   const there = (id: string) => {
     const now = findPhoto(post, id);
     return now !== null && now.reportId === sorted.on.get(id);
   };
-  const tabs = sorted.tabs.map((t) => ({ ...t, photoIds: t.photoIds.filter(there) }));
-  return sortNote(tabs.filter((t) => t.photoIds.length > 0));
+  const tabs = sorted.tabs
+    .map((t) => ({ ...t, photoIds: t.photoIds.filter(there) }))
+    .filter((t) => t.photoIds.length > 0);
+  const [only] = tabs;
+  if (aside.kind === 'photos' && tabs.length === 1 && only !== undefined) {
+    return sorted.on.get(only.photoIds[0] as string) === homeId
+      ? null
+      : (aside.alone?.(only) ?? null);
+  }
+  return sortNote(tabs);
 }
 
 const at = (post: PostSheet, id: string) => post.reports.find((r) => r.id === id);
@@ -165,7 +177,8 @@ export function stillAside(post: PostSheet, aside: MovedAside): boolean {
     : photosThere(post, aside).length > 0;
 }
 
-const photosThere = (post: PostSheet, { photoIds, went }: PhotosAside) =>
+/** The photos still on a Report they went to. */
+export const photosThere = (post: PostSheet, { photoIds, went }: PhotosAside) =>
   photoIds.filter((id) => {
     const on = findPhoto(post, id)?.reportId;
     return went.some((w) => w.after.id === on);
@@ -196,27 +209,31 @@ export function photosAside(
     before: at(before, id) ?? null,
     after: at(after, id) as SheetReport,
   }));
-  const [only] = went;
   const tab = tabs.find((t) => t.photoIds.includes(moved[0]?.id as string)) as PhotoTab;
   const counted = sortNote(tabs);
+  const one = (of: PhotoTab, moved: number, added: number) =>
+    ownReportPhotoWords({
+      moved,
+      added,
+      opened: went.find((w) => w.after.id === where.get(of.photoIds[0] as string))?.before === null,
+      from:
+        of.waterBodyId === home.sheet.waterBodyId && of.startMs !== undefined
+          ? { day: longDay(of.startMs, timeZone) }
+          : { lake: of.name },
+    });
   return {
     kind: 'photos',
     draftId: after.draftId,
     homeId,
     photoIds: moved.map((m) => m.id),
     went,
-    ...(counted !== null ? { sorted: sortedOnto(after, tabs) } : {}),
-    words:
-      counted ??
-      ownReportPhotoWords({
-        moved: moved.length,
-        added,
-        opened: only?.before === null,
-        from:
-          tab.waterBodyId === home.sheet.waterBodyId && tab.startMs !== undefined
-            ? { day: longDay(tab.startMs, timeZone) }
-            : { lake: tab.name },
-      }),
+    ...(counted !== null
+      ? {
+          sorted: sortedOnto(after, tabs),
+          alone: (left: PhotoTab) => one(left, left.photoIds.length, left.photoIds.length),
+        }
+      : {}),
+    words: counted ?? one(tab, moved.length, added),
   };
 }
 

@@ -55,11 +55,8 @@ export function WeatherBand({
 } & Pick<SectionProps, 'report' | 'dispatch'>) {
   const units = useUnits();
   const cells = weatherCells(windowHours, timeZone, sun, units);
-  const cards = useRef<HTMLUListElement>(null);
-  const width = useRulerWidth(cards);
   const summary = weatherRunSummary(cells, units);
   const at = hours && endMs !== undefined ? hourAt(hours, endMs) : null;
-  const HOUR = 3600_000;
   const out = (
     <WeatherOut
       summary={summary}
@@ -95,55 +92,76 @@ export function WeatherBand({
       </div>
     );
   }
+  return (
+    <div className={cn('flex flex-col', dim && 'sheet-dim')}>
+      <WeatherCards cells={cells} fractionOf={fractionOf} />
+      {out}
+    </div>
+  );
+}
+
+const HOUR = 3600_000;
+
+/**
+ * The cards themselves, once there are hours to draw: on the page only then, so it's here that how wide
+ * they have it is measured.
+ */
+function WeatherCards({
+  cells,
+  fractionOf,
+}: {
+  cells: ReturnType<typeof weatherCells>;
+  fractionOf: (ms: number) => number;
+}) {
+  const units = useUnits();
+  const cards = useRef<HTMLUListElement>(null);
+  const width = useRulerWidth(cards);
   const [first] = cells;
   const underTheRuler =
     first === undefined ||
     (fractionOf(first.startMs + HOUR) - fractionOf(first.startMs)) * width >= CARD_MIN_PX;
+  // A tablet's ruler is too short to stand the cards under their hours: there they're a row.
   return (
-    <div className={cn('flex flex-col', dim && 'sheet-dim')}>
-      {/* A tablet's ruler is too short to stand the cards under their hours: there they're a row. */}
-      <ul
-        ref={cards}
-        data-slot="weather-cards"
-        className={cn(
-          'relative mx-9 h-[92px] list-none p-0',
-          underTheRuler ? 'max-lg:mx-4 max-lg:flex max-lg:overflow-x-auto' : 'flex overflow-x-auto',
-        )}
-      >
-        {cells.map((cell) => {
-          const left = fractionOf(cell.startMs) * 100;
-          const right = fractionOf(cell.startMs + HOUR) * 100;
-          return (
-            <li
-              key={cell.startMs}
-              className={cn(
-                'flex h-[84px] flex-col items-center justify-center gap-0.5 whitespace-nowrap border-border border-y border-l last:border-r',
-                underTheRuler
-                  ? 'absolute top-1 max-lg:static max-lg:mt-1 max-lg:min-w-14 max-lg:flex-1 max-lg:px-1'
-                  : 'mt-1 min-w-14 flex-1 px-1',
-              )}
-              style={{ left: `${left}%`, width: `${right - left}%` }}
-              aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperature}${TEMPERATURE_UNIT[units]}${
-                cell.wind !== undefined
-                  ? `, wind ${cell.windFrom ?? ''} ${cell.wind} ${WIND_UNIT[units]}`
-                  : ''
-              }${cell.amount ? `, ${cell.amount}` : ''}`}
-            >
-              <span className="font-mono text-[10px] text-foreground-muted">{cell.label}</span>
-              <ConditionIcon glyph={cell.glyph} label={cell.conditionLabel} size="text-sm" />
-              <span className="text-foreground text-sm tabular-nums">{cell.temperature}°</span>
-              <span className="h-3 font-mono text-[10px] text-foreground-muted leading-3 tabular-nums">
-                {cell.amount ?? ''}
-              </span>
-              <span className="font-mono text-[10px] text-foreground-muted tabular-nums">
-                {cell.wind !== undefined ? `${cell.windFrom ?? ''} ${cell.wind}` : ''}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {out}
-    </div>
+    <ul
+      ref={cards}
+      data-slot="weather-cards"
+      className={cn(
+        'relative mx-9 h-[92px] list-none p-0',
+        underTheRuler ? 'max-lg:mx-4 max-lg:flex max-lg:overflow-x-auto' : 'flex overflow-x-auto',
+      )}
+    >
+      {cells.map((cell) => {
+        const left = fractionOf(cell.startMs) * 100;
+        const right = fractionOf(cell.startMs + HOUR) * 100;
+        return (
+          <li
+            key={cell.startMs}
+            className={cn(
+              'flex h-[84px] flex-col items-center justify-center gap-0.5 whitespace-nowrap border-border border-y border-l last:border-r',
+              underTheRuler
+                ? 'absolute top-1 max-lg:static max-lg:mt-1 max-lg:min-w-14 max-lg:flex-1 max-lg:px-1'
+                : 'mt-1 min-w-14 flex-1 px-1',
+            )}
+            style={{ left: `${left}%`, width: `${right - left}%` }}
+            aria-label={`${cell.label}, ${cell.conditionLabel}, ${cell.temperature}${TEMPERATURE_UNIT[units]}${
+              cell.wind !== undefined
+                ? `, wind ${cell.windFrom ?? ''} ${cell.wind} ${WIND_UNIT[units]}`
+                : ''
+            }${cell.amount ? `, ${cell.amount}` : ''}`}
+          >
+            <span className="font-mono text-[10px] text-foreground-muted">{cell.label}</span>
+            <ConditionIcon glyph={cell.glyph} label={cell.conditionLabel} size="text-sm" />
+            <span className="text-foreground text-sm tabular-nums">{cell.temperature}°</span>
+            <span className="h-3 font-mono text-[10px] text-foreground-muted leading-3 tabular-nums">
+              {cell.amount ?? ''}
+            </span>
+            <span className="font-mono text-[10px] text-foreground-muted tabular-nums">
+              {cell.wind !== undefined ? `${cell.windFrom ?? ''} ${cell.wind}` : ''}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

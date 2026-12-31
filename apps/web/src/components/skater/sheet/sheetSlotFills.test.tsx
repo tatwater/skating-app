@@ -624,6 +624,22 @@ describe('GPX import (flag on)', () => {
     );
     expect(reportEndMs(again.reports[0] as never)).toBe(200);
     expect(again.reports[0]?.bodyName).toBe('Mascoma Lake');
+    // A length given beside a phone's guess is counted back from the track's end, not the guess's.
+    const guessed = updateReport(blank, id, (r) => ({
+      ...r,
+      sheet: [
+        {
+          type: 'select',
+          field: 'endTime',
+          key: 'pinned',
+          value: { ms: 10_000, precision: 'minute' },
+          defaulted: true,
+        } as const,
+        { type: 'giveLength', startMs: 9_940, ms: 60 } as const,
+      ].reduce(sheetReducer, r.sheet),
+    }));
+    const tracked = seedFromTrack(guessed, id, 'a4', { startTime: 100, endTime: 200 }, null);
+    expect(tracked.reports[0]?.sheet.scalars.skateStartTime).toBe(140);
     // On no lake we know: the lake is the author's to pick, and to change.
     const nowhere = seedFromTrack(blank, id, 'a3', { startTime: 100, endTime: 200 }, null);
     expect(lakeIsTracks(nowhere.reports[0] as never)).toBe(false);

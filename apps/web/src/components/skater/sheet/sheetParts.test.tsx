@@ -1313,6 +1313,22 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(chips).toEqual(endTimesOverTheDay(sunAround(sunset), NH).map((c) => clockOf(c.ms)));
   });
 
+  it('under a finger in the evening, the time that steps out of a narrow row is never the morning’s', () => {
+    coarsePointer();
+    const stepsOut = () =>
+      screen
+        .getAllByRole('button', { name: /^\d{1,2}:\d{2} [AP]M/ })
+        // The row beside End, and not the one beside Started.
+        .slice(0, 3)
+        .map((chip) => /@max-/.test(chip.parentElement?.className ?? ''));
+    const { unmount } = render(<Panel sunset={NOW - 3 * 3_600_000} />);
+    expect(stepsOut()).toEqual([false, true, false]);
+    unmount();
+    // By day it's the earliest.
+    render(<Panel />);
+    expect(stepsOut()).toEqual([false, false, true]);
+  });
+
   it('on a desk, picking a day answers which day, and never when', async () => {
     render(<Panel />);
     fireEvent.click(screen.getByRole('button', { name: /^Today/ }));
@@ -1380,6 +1396,11 @@ describe('EndTimePanel — the day and the ladder (5.6/5.7)', () => {
     expect(
       screen.getByText(/^Your end time is off\. The day is still \w+, \w+ \d+\.$/),
     ).toBeInTheDocument();
+    // Said of the day it named, and not of one picked since.
+    fireEvent.click((await openDays()).at(-3) as HTMLElement);
+    expect(ends()).toEqual([]);
+    expect(screen.queryByText(/^Your end time is off/)).toBeNull();
+    fireEvent.click((await openDays()).at(-2) as HTMLElement);
     fireEvent.click(chips()[0] as HTMLElement);
     expect(dayStartOf(ends()[0] as number, NH)).toBe(dayStartOf(began as number, NH));
     expect(screen.queryByText(/^Your end time is off/)).toBeNull();

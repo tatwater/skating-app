@@ -598,7 +598,7 @@ describe('ReportPanel', () => {
   });
 
   describe('once it’s deleted', () => {
-    const deleteIt = async (panel: () => ReactNode) => {
+    const deleteIt = async (panel: () => ReactNode, meanwhile = () => {}) => {
       seed();
       fakes.queries.set('profiles:current', {
         _id: 'u1',
@@ -615,6 +615,7 @@ describe('ReportPanel', () => {
           // What the page reads is gone before the answer is in, as on the real server.
           fakes.queries.set('reports:get', null);
           gone();
+          meanwhile();
         }),
       );
       const { rerender } = render(panel());
@@ -648,6 +649,11 @@ describe('ReportPanel', () => {
       expect(panelFakes.navigate).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ to: '/u/$username', params: { username: 'placasse' } }),
       );
+    });
+
+    it('leaves them where they went while it was being deleted', async () => {
+      await deleteIt(card, () => cleanup());
+      expect(panelFakes.navigate).not.toHaveBeenCalled();
     });
 
     it('closes the drawer it was opened in over Latest', async () => {

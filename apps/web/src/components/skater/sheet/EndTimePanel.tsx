@@ -243,11 +243,16 @@ export function EndTimePanel({
   const limitId = useId();
   const earliest = editing ? null : earliestEndOn(day, now, timeZone);
   /** What *Reset* did, for as long as it's so. */
-  const [reset, setReset] = useState<{ on: string; words: string; ms: number | undefined } | null>(
-    null,
-  );
+  const [reset, setReset] = useState<{
+    on: string;
+    words: string;
+    ms: number | undefined;
+    day: number;
+  } | null>(null);
   const resetWords =
-    reset !== null && reset.on === report.id && reset.ms === chosenMs ? reset.words : null;
+    reset !== null && reset.on === report.id && reset.ms === chosenMs && reset.day === day
+      ? reset.words
+      : null;
   // The end alone, and never the day it's on, which has its own row. On a phone the minute they opened
   // this at is the end again, where that's the day; not a photo's, which isn't on a chip: selecting it
   // again would leave the row as it was.
@@ -265,6 +270,7 @@ export function EndTimePanel({
     setReset({
       on: report.id,
       ms: back ? preMs : undefined,
+      day,
       words: back
         ? `Your end time is ${clock(preMs, timeZone)} again.`
         : day === openDay
@@ -349,6 +355,8 @@ export function EndTimePanel({
                 chosen: offLadder,
                 onClick: () => setPicking((p) => !p),
               }}
+              // In the evening the last is the morning's, and the only one that says it.
+              keepsLast={overTheDay}
             />
             {offLadder && !picking ? (
               <SetTime label={clock(chosen.ms, timeZone)} onReset={resetEnd} />
@@ -428,10 +436,23 @@ interface TimeChip {
 
 /**
  * A row of times and *Another time*, on one line whatever the width (founder, 2026-11-07). Where three
- * times don't fit, the last of them nobody has chosen steps out: *Another time* has it still.
+ * times don't fit, the last of them nobody has chosen steps out, or the one before it (`keepsLast`):
+ * *Another time* has it still.
  */
-function ChipLine({ chips, other }: { chips: readonly TimeChip[]; other: Omit<TimeChip, 'key'> }) {
-  const spare = chips.length < WHEN_CHIP_COUNT ? -1 : chips.map((c) => c.chosen).lastIndexOf(false);
+function ChipLine({
+  chips,
+  other,
+  keepsLast = false,
+}: {
+  chips: readonly TimeChip[];
+  other: Omit<TimeChip, 'key'>;
+  keepsLast?: boolean;
+}) {
+  const last = chips.length - 1;
+  const spare =
+    chips.length < WHEN_CHIP_COUNT
+      ? -1
+      : chips.map((c, i) => c.chosen || (keepsLast && i === last)).lastIndexOf(false);
   // "12:30 PM · now" is wider than a plain time by about its last word.
   const longer = chips.some((c) => c.label.includes('now'));
   const draw = ({ label, chosen, onClick }: Omit<TimeChip, 'key'>) => (

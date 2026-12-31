@@ -33,6 +33,7 @@ import {
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
@@ -70,6 +71,7 @@ import { closeTopSheetLayer } from './sheetLayers';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { UNREAD_THICKNESS_POST } from './ThicknessPanel';
 import { notPhotosWords } from './useAddPhotos';
+import { usePhotoDrop } from './usePhotoDrop';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -2555,6 +2557,48 @@ describe('photos dropped on the sheet', () => {
     ]);
   });
 
+  it('sends a track to the card on Quick start before there’s a lake', () => {
+    h.flag = true;
+    setSheet(openPostSheet('page', {}, Date.now(), () => crypto.randomUUID()));
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(file('skate.gpx', '')));
+    expect(said()).toEqual([
+      'That’s a GPS track, not a photo. Drop it on “From your devices” instead.',
+    ]);
+    expect(screen.getByRole('heading', { name: 'From your devices' })).toBeInTheDocument();
+  });
+
+  it('keeps the browser on the page when a file is let go over a question, and takes nothing', () => {
+    const took = vi.fn();
+    // A dialog is on the page beside the sheet, and what happens on it comes up through the sheet.
+    function Asked() {
+      const { over, handlers } = usePhotoDrop(took);
+      return (
+        <div data-testid="sheet" data-over={over} {...handlers}>
+          {createPortal(<p>Keep this draft?</p>, document.body)}
+        </div>
+      );
+    }
+    render(<Asked />);
+    const question = screen.getByText('Keep this draft?');
+    // `false`: the browser's own answer to it was called off.
+    expect(fireEvent.dragOver(question, carrying(photo))).toBe(false);
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-over', 'false');
+    expect(fireEvent.drop(question, carrying(photo))).toBe(false);
+    expect(took).not.toHaveBeenCalled();
+    fireEvent.drop(screen.getByTestId('sheet'), carrying(photo));
+    expect(took).toHaveBeenCalledExactlyOnceWith([photo]);
+  });
+
+  it('holds the “+” while a drop is being read', async () => {
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    fireEvent.drop(root(), carrying(photo));
+    expect(screen.getByRole('button', { name: 'Add photos' })).toBeDisabled();
+    await waitFor(() => expect(photos()).toBe(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add photos' })).toBeEnabled());
+  });
+
   it('puts them on the report being edited, and doesn’t send a track to a button that isn’t there', async () => {
     h.flag = true;
     const post = withLake(openSheet());
@@ -2603,13 +2647,16 @@ describe('notPhotosWords', () => {
     const pdf = new File(['x'], 'a.pdf', { type: 'application/pdf' });
     const gpx = new File(['x'], 'a.GPX');
     const unnamed = new File(['x'], 'IMG_1');
-    expect(notPhotosWords([unnamed], true)).toBeNull();
-    expect(notPhotosWords([unnamed, pdf, pdf], true)).toBe(
+    expect(notPhotosWords([unnamed], 'the box')).toBeNull();
+    expect(notPhotosWords([unnamed, pdf, pdf], 'the box')).toBe(
       '2 of those files aren’t photos, so they were left out.',
     );
-    expect(notPhotosWords([gpx, pdf], true)).toBe(
+    expect(notPhotosWords([gpx, pdf], 'the box')).toBe(
       'Those files aren’t photos, so they weren’t added.',
     );
-    expect(notPhotosWords([gpx], false)).toBe('That file isn’t a photo, so it wasn’t added.');
+    expect(notPhotosWords([gpx, gpx], 'the box')).toBe(
+      'Those are GPS tracks, not photos. Drop them on “the box” instead.',
+    );
+    expect(notPhotosWords([gpx], null)).toBe('That file isn’t a photo, so it wasn’t added.');
   });
 });

@@ -74,6 +74,7 @@ import { useConnection } from '@/lib/useConnection';
 import { useMinuteNow } from '@/lib/useMinuteNow';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
+import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 import { cornerDay } from '../panels/panelTime';
 import { ReshapeHazard } from '../panels/ReshapeHazard';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
@@ -556,8 +557,13 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       ? null
       : (files) =>
           void photos.add(files, {
-            // Its button is on the lake's map, once there's a lake and until there's a track.
-            trackGoesOn: gpxOn && !editing && !waitingForLake && active?.activityId === undefined,
+            // A card of *Quick start*, then a button on the lake's map until there's a track.
+            trackGoesOn:
+              !gpxOn || editing || active?.activityId !== undefined
+                ? null
+                : waitingForLake
+                  ? WATCH_CARD_WORDS.title
+                  : 'Add your GPS track',
           }),
   );
 
@@ -971,9 +977,12 @@ export function SheetTop({
   const { anotherReport } = useSheetSlots();
   const many = ordered.length > 1;
   const row = useRef<HTMLDivElement>(null);
-  // More lakes than the row holds: the open one is brought into it, and again as its tab grows (a time
-  // set, its lake picked).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ordered` is what the tabs draw.
+  // More lakes than the row holds: the open one is brought into it, and again as a tab grows (a time
+  // set, its lake picked), but not as the rest of the sheet is answered.
+  const drawn = ordered
+    .map((r) => [r.id, r.bodyName, reportEndMs(r), r.sheet.scalars.skateStartTime].join())
+    .join(';');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `drawn` is what the tabs say.
   useEffect(() => {
     const bringIn = () =>
       row.current
@@ -983,7 +992,7 @@ export function SheetTop({
     // Turned on its side and back, the row is as wide as before and scrolled somewhere else.
     window.addEventListener('resize', bringIn);
     return () => window.removeEventListener('resize', bringIn);
-  }, [activeId, ordered]);
+  }, [activeId, drawn]);
   // Two reports on two days say which: the hours alone read as one day's.
   const ends = ordered.flatMap((report) => reportEndMs(report) ?? []);
   const now = Date.now();

@@ -3,7 +3,7 @@ import { faRoute } from '@fortawesome/sharp-light-svg-icons';
 import { faPlus } from '@fortawesome/sharp-regular-svg-icons';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
-import { type PostSheet, sheetReducer, updateReport } from '@skating/core';
+import { lengthGiven, type PostSheet, sheetReducer, updateReport } from '@skating/core';
 import { useConvex, useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { type ReactNode, type Ref, useImperativeHandle, useRef } from 'react';
@@ -113,7 +113,11 @@ export function seedFromTrack(
       key: 'gps',
       value: { ms: plan.endTime, precision: 'gps' },
     });
-    if (r.sheet.scalars.skateStartTime === undefined)
+    // A length they gave is counted back from the end the track says, not from the one it takes over from.
+    const ms = lengthGiven(r.sheet);
+    if (ms !== undefined)
+      sheet = sheetReducer(sheet, { type: 'giveLength', startMs: plan.endTime - ms, ms });
+    else if (r.sheet.scalars.skateStartTime === undefined)
       sheet = sheetReducer(sheet, {
         type: 'setScalar',
         key: 'skateStartTime',

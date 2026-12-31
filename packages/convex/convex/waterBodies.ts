@@ -8783,8 +8783,8 @@ export async function searchByNameImpl(
  * other states as well (`placeReads`). The row only picks, as in `activeBodiesNamed`.
  *
  * Library rows read at most: three times `PLACE_PART_ROWS`, or `ACTIVE_NAME_ROWS` where no part of what
- * was typed stands out as the town, and four times `PLACE_PART_ROWS` more for a state's word. Then the
- * `max` bodies they name, and in `rowsToPlace` a row for each dormant hit not among them.
+ * was typed stands out as the town; and for each part that's a word of a state's, `PLACE_PART_ROWS` more
+ * in each of the other states. Then the `max` bodies they name, and in `rowsToPlace` a row for each dormant hit not among them.
  */
 async function lakesThere(
   ctx: QueryCtx,
@@ -8919,7 +8919,7 @@ function townsOn(towns: readonly string[] | undefined) {
 
 /**
  * Where a hit is, as the ranking reads it. A bay's lake may lie in towns the bay doesn't touch, so its
- * lake's aren't read as its own; a dormant lake's aren't looked up here. An active lake whose row wasn't
+ * lake's aren't read as its own. A dormant lake's are `rowsToPlace`'s. An active lake whose row wasn't
  * among those read is taken to be somewhere else: the reads for the town didn't find it.
  */
 function whereOf(hit: SearchHit, townsOf: TownsFound) {

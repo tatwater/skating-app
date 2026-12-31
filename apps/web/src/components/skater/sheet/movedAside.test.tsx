@@ -1,5 +1,6 @@
 import {
   type DraftPhoto,
+  dropPhoto,
   openPostSheet,
   type PostSheet,
   type SheetAction,
@@ -167,6 +168,22 @@ describe('photos from another day', () => {
     // Going there undoes nothing, and the line stays for a change of mind.
     expect(photosOn(started as string)).toEqual(['a']);
     expect(screen.getByRole('status')).toBeInTheDocument();
+  });
+
+  it('of two days are still news once one day’s are taken off, in the words for one', () => {
+    const home = open(good, ended(NOW - HOUR));
+    render(<Notes activeId={home} />);
+    add(photo('a', NOW - DAY), photo('b', NOW - 2 * DAY), photo('c', NOW - 2 * DAY + HOUR));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Your 3 photos were taken on one lake/);
+    act(() => updateSheet((p) => dropPhoto(p, 'b')));
+    expect(screen.getByRole('status')).toHaveTextContent(/^Your 2 photos were taken on one lake/);
+    act(() => updateSheet((p) => dropPhoto(p, 'a')));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      `That photo is from ${day(NOW - 2 * DAY)}, so it has its own report.`,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Put it on report/ }));
+    expect(photosOn(home)).toEqual(['c']);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('leave a report behind that something has been said on since', () => {

@@ -80,6 +80,31 @@ describe('WeatherBand', () => {
     expect(drawn(26)).toBe(true);
   });
 
+  it('measures the room its cards have once there are hours, however long that took', () => {
+    const wide = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const hours = Array.from({ length: 12 }, (_, i) => hour(i + 4));
+    const band = (known: WindowHour[] | null) => (
+      <WeatherBand
+        hours={known}
+        windowHours={known ?? []}
+        endMs={local(16)}
+        timeZone={TZ}
+        sun={sun}
+        fractionOf={(ms) => (ms - local(4)) / (12 * 3600_000)}
+        report={report}
+        dispatch={() => {}}
+      />
+    );
+    const { rerender, container } = render(band(null));
+    expect(screen.getByText(/Reading the archive/)).toBeInTheDocument();
+    rerender(band(hours));
+    // An hour is 33 px of a ruler this wide.
+    expect(container.querySelector('[data-slot="weather-cards"]')?.className).toMatch(
+      / overflow-x-auto/,
+    );
+    wide.mockRestore();
+  });
+
   it('says why there is nothing: no end time, the archive still reading, no hours', () => {
     const { rerender } = render(
       <WeatherBand

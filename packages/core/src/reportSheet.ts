@@ -638,12 +638,15 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
         return { ...field, chips: next, touched: true } as typeof field;
       });
 
-    case 'setScalar':
+    case 'setScalar': {
+      // A start of its own ends the length, even one put back on the very minute the length came to.
+      const { givenLength, ...rest } = state;
       return {
-        ...state,
+        ...(action.key === 'skateStartTime' || givenLength === undefined ? rest : state),
         scalars: { ...state.scalars, [action.key]: action.value },
         touchedScalars: { ...state.touchedScalars, [action.key]: true },
       };
+    }
 
     case 'giveLength': {
       const { startMs, ms } = action;
