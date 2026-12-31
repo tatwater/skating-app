@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
-import { type LakeHitWords, lakeHitWords, lakePlace } from '@skating/core';
+import { type LakeHitWords, lakeHitWords, lakePlace, waterBodyDisplayName } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -186,7 +186,12 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                     {hit.kind === 'subArea' ? (
                       <ResultWords name={hit.name} lake={hit.parentName} words={bayWords(hit)} />
                     ) : (
-                      <ResultWords name={hit.name} words={lakeHitWords(hit, units)} />
+                      // A lake with no name on file is called what the plate calls it. That is for
+                      // the eye: what's picked is still the lake's own name.
+                      <ResultWords
+                        name={waterBodyDisplayName(hit.name)}
+                        words={lakeHitWords(hit, units)}
+                      />
                     )}
                   </button>
                 </li>

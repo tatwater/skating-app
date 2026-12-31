@@ -490,10 +490,10 @@ describe('LakeNameSearch — the keyboard path', () => {
       ...(more.acres === undefined ? {} : { surfaceAreaSqM: more.acres * ACRE }),
       ...(more.inactive ? { inactive: true } : {}),
     });
-    const rowsFor = async (hits: unknown[], last: RegExp) => {
+    /** The rows, once the one named `last` is up. */
+    const rowsFor = async (last: RegExp) => {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'long' } });
       await screen.findByRole('button', { name: last });
-      expect(hits).not.toHaveLength(0);
       return screen.getAllByRole('button');
     };
 
@@ -521,7 +521,7 @@ describe('LakeNameSearch — the keyboard path', () => {
         return hits;
       });
       render(<LakeNameSearch onPick={vi.fn()} />);
-      const rows = await rowsFor(hits, /Kennebec/);
+      const rows = await rowsFor(/Kennebec/);
       expect(asked).toMatchObject({ towns: true });
       expect(rows.map((b) => b.textContent)).toEqual([
         'Long PondLincoln, ME · 715 acres · Reservoir',
@@ -534,27 +534,47 @@ describe('LakeNameSearch — the keyboard path', () => {
       ]);
     });
 
-    it('says a lake is inactive as the search plate does, and a bay’s state where no town is on file', async () => {
+    it('says a lake is inactive as the search plate does, and a bay’s state with its town or alone', async () => {
+      const bay = (id: string, name: string, towns: string[]) => ({
+        ...pond(id, towns, ['NH'], { acres: 12 }),
+        kind: 'subArea',
+        name,
+        parentName: 'Big',
+      });
       const hits = [
         pond('b7', ['Lincoln'], ['ME'], { acres: 628, inactive: true }),
         pond('b9', [], ['ME'], { acres: 40, inactive: true }),
-        { ...pond('b8', [], ['NH']), kind: 'subArea', name: 'Far Cove', parentName: 'Big' },
+        bay('b10', 'Near Cove', ['Northwood']),
+        bay('b8', 'Far Cove', []),
       ];
       h.queries.set('waterBodies:searchByName', () => hits);
       render(<LakeNameSearch onPick={vi.fn()} />);
-      const rows = await rowsFor(hits, /Far Cove/);
+      const rows = await rowsFor(/Far Cove/);
       expect(rows.map((b) => b.textContent)).toEqual([
         'Long PondInactive · Lincoln, ME · 628 acres · Reservoir',
         'Long PondInactive · ME · 40 acres · Reservoir',
+        'Near CoveBig· Northwood, NH',
         'Far CoveBig· NH',
       ]);
+    });
+
+    it('calls a lake with no name what the search plate calls it, and picks it by its own', async () => {
+      const hits = [{ ...pond('b1', ['Lincoln'], ['ME'], { acres: 4 }), name: '' }];
+      h.queries.set('waterBodies:searchByName', () => hits);
+      const onPick = vi.fn();
+      render(<LakeNameSearch onPick={onPick} />);
+      const [row] = await rowsFor(/Unnamed water/);
+      expect(row?.textContent).toBe('Unnamed waterLincoln, ME · 4 acres · Reservoir');
+      fireEvent.click(row as HTMLElement);
+      // The words are for the eye: nothing stored is made from them.
+      expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: '' });
     });
 
     it('keeps the state and the size apart from the place, which is all that is cut short', async () => {
       const hits = [pond('b1', ['Lincoln'], ['ME'], { acres: 715 }), pond('b3', [], ['NH', 'VT'])];
       h.queries.set('waterBodies:searchByName', () => hits);
       render(<LakeNameSearch onPick={vi.fn()} />);
-      const [first, second] = await rowsFor(hits, /NH, VT/);
+      const [first, second] = await rowsFor(/NH, VT/);
       const part = (row: HTMLElement | undefined, slot: string) =>
         row?.querySelector(`[data-slot="${slot}"]`);
       expect(part(first, 'lake-name-where')).toHaveTextContent(/^Lincoln$/);
@@ -577,7 +597,7 @@ describe('LakeNameSearch — the keyboard path', () => {
           <LakeNameSearch onPick={vi.fn()} />
         </UnitsProvider>,
       );
-      const [row] = await rowsFor(hits, /Long Pond/);
+      const [row] = await rowsFor(/Long Pond/);
       expect(row?.textContent).toBe('Long PondLincoln, ME · 289 hectares · Reservoir');
     });
   });
