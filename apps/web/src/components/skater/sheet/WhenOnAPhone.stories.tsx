@@ -15,8 +15,8 @@ import type { SheetBody } from './useSheetBody';
 /** Five hours behind all year, so the clocks changing never makes it another time. */
 const TZ = 'Etc/GMT+5';
 const HOUR = 3_600_000;
-/** A day whose times have all come, by its own midnight. */
-const DAY = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR - 24 * HOUR + 5 * HOUR;
+/** The midnight of a day gone by, on a report being edited: those aren't held to the week. */
+const DAY = Date.UTC(2026, 0, 16, 5);
 const BODY = {
   sunAt: () => ({ sunriseMs: DAY + 7.3 * HOUR, sunsetMs: DAY + 16.3 * HOUR }),
   timeZone: TZ,
@@ -52,7 +52,7 @@ function Column({ above, below }: { above: string; below: string }) {
             }
             setReport={(update) => setReport(update)}
             gaps={new Set()}
-            editing={false}
+            editing
             timeZone={TZ}
             photoEnd={null}
           />
