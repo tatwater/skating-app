@@ -242,7 +242,7 @@ async function apply(w: World, e: Ev): Promise<void> {
         if (!d || d.dedupStatus === 'merged') return;
         await ctx.db.patch(w.drawn, { reviewStatus: e.approved ? 'approved' : 'pending' });
         await syncBodyTasks(ctx, w.drawn);
-        if (e.approved) await keepMissedPairs(ctx, d);
+        if (e.approved) await keepMissedPairs(ctx, w.drawn);
       });
       return;
     }
@@ -407,6 +407,196 @@ describe('the pair kind, pinned histories', () => {
       { k: 'review', approved: true },
       { k: 'undo', i: 0 },
     ]);
+  });
+
+  /**
+   * Lake 2 merged into lake 0, then lake 0's other pair dismissed: its flags have moved since the
+   * merge, so the merge's undo puts lake 2's flag back and leaves lake 0's alone — a pair only lake 2
+   * names.
+   */
+  const ONE_SIDED_ONCE_UNMERGED: Ev[] = [
+    { k: 'campaign', b: 2, dup: true, twice: false, partners: 3 },
+    { k: 'campaign', b: 0, dup: false, twice: true, partners: 3 },
+    { k: 'decide', i: 0, verb: 0 },
+    { k: 'decide', i: 4, verb: 2 },
+  ];
+  /** The pair tasks of lakes `a` and `b`, by status. */
+  const pairTasks = async (t: T, a: number, b: number) => {
+    const [x, y] = [await bodyOf(t, a), await bodyOf(t, b)];
+    if (!x || !y) throw new Error('no such lake');
+    const key = pairKeyOf(x._id, y._id);
+    const rows = await t.run((ctx) =>
+      ctx.db
+        .query('corpusTasks')
+        .withIndex('by_key', (q) => q.eq('key', key))
+        .collect(),
+    );
+    return rows.map((r) => r.status).sort();
+  };
+
+  test('a merge undone while the surviving lake is removed: its restore asks about the pair, once', async () => {
+    // CI's draw on #375: seed -217521628, path "2".
+    const w = await world();
+    const steps: Ev[] = [
+      ...ONE_SIDED_ONCE_UNMERGED,
+      { k: 'remove', b: 0 },
+      { k: 'undo', i: 0 },
+      { k: 'restore', b: 0 },
+    ];
+    for (const e of steps) {
+      await apply(w, e);
+      expect(await invariants(w.t), JSON.stringify(e)).toEqual([]);
+    }
+    expect(await pairTasks(w.t, 0, 2)).toEqual(['decided', 'left', 'open']);
+    // The pair dismissed earlier stays dismissed: its flag is gone, so nothing asks about it again.
+    expect(await pairTasks(w.t, 0, 1)).toEqual(['decided']);
+    // Asked, answered *Not duplicates*, and the lake gone and back: not asked a third time.
+    const at = await w.t.run(async (ctx) => {
+      const open = await ctx.db
+        .query('corpusTasks')
+        .withIndex('by_status_lane_rank', (q) => q.eq('status', 'open').eq('lane', 'duplicates'))
+        .collect();
+      return open.findIndex((x) => x.kind === 'pair');
+    });
+    await apply(w, { k: 'decide', i: at, verb: 2 });
+    expect(await pairTasks(w.t, 0, 2)).toEqual(['decided', 'decided', 'left']);
+    await apply(w, { k: 'remove', b: 0 });
+    await apply(w, { k: 'restore', b: 0 });
+    expect(await pairTasks(w.t, 0, 2)).toEqual(['decided', 'decided', 'left']);
+    expect(await invariants(w.t)).toEqual([]);
+  });
+
+  test.each<[string, Ev[]]>([
+    [
+      'undone after the restore',
+      [
+        { k: 'remove', b: 0 },
+        { k: 'restore', b: 0 },
+        { k: 'undo', i: 0 },
+      ],
+    ],
+    [
+      'the merged-away lake removed instead',
+      [
+        { k: 'remove', b: 2 },
+        { k: 'undo', i: 0 },
+        { k: 'restore', b: 2 },
+      ],
+    ],
+    [
+      'both removed, the survivor back first',
+      [
+        { k: 'remove', b: 0 },
+        { k: 'remove', b: 2 },
+        { k: 'undo', i: 0 },
+        { k: 'restore', b: 0 },
+        { k: 'restore', b: 2 },
+      ],
+    ],
+    [
+      'both removed, the merged-away lake back first',
+      [
+        { k: 'remove', b: 0 },
+        { k: 'remove', b: 2 },
+        { k: 'undo', i: 0 },
+        { k: 'restore', b: 2 },
+        { k: 'restore', b: 0 },
+      ],
+    ],
+    [
+      'removed and restored again after',
+      [
+        { k: 'remove', b: 0 },
+        { k: 'undo', i: 0 },
+        { k: 'restore', b: 0 },
+        { k: 'remove', b: 0 },
+        { k: 'remove', b: 2 },
+        { k: 'restore', b: 0 },
+        { k: 'restore', b: 2 },
+      ],
+    ],
+    [
+      'the merge undone while it is removed, the dismissal once it is back',
+      [
+        { k: 'remove', b: 0 },
+        { k: 'undo', i: 0 },
+        { k: 'undo', i: 1 },
+        { k: 'restore', b: 0 },
+        { k: 'undo', i: 1 },
+      ],
+    ],
+  ])('a merge undone around a removal, the pair asked whatever the order: %s', async (_, after) => {
+    await run([...ONE_SIDED_ONCE_UNMERGED, ...after]);
+  });
+
+  test('a removed lake flagged, the lake it names removed before it is back: the pair is asked once both are', async () => {
+    // A flag names live lakes only, so lake 1, removed, is the only one naming the other.
+    const w = await world();
+    const steps: Ev[] = [
+      { k: 'remove', b: 1 },
+      { k: 'reconcile', a: 0, b: 1 },
+      { k: 'remove', b: 0 },
+      { k: 'restore', b: 1 },
+      { k: 'restore', b: 0 },
+    ];
+    for (const e of steps) {
+      await apply(w, e);
+      expect(await invariants(w.t), JSON.stringify(e)).toEqual([]);
+    }
+    expect(await pairTasks(w.t, 0, 1)).toEqual(['left', 'open']);
+  });
+
+  test('two drawings in review, one matched to the other: approving both asks about the pair', async () => {
+    const w = await world();
+    const second = await w.t.run(async (ctx) => {
+      const { _id, _creationTime, ...first } = (await ctx.db.get(w.drawn)) as Doc<'waterBodies'>;
+      await ctx.db.patch(_id, { reviewStatus: 'pending' });
+      return ctx.db.insert('waterBodies', {
+        ...first,
+        reviewStatus: 'pending',
+        dedupStatus: 'suspected_duplicate',
+        duplicateCandidateIds: [_id],
+      });
+    });
+    // The matcher is approved first, while the drawing it lists is still in review.
+    for (const id of [second, w.drawn]) {
+      await w.mod.mutation(api.waterBodies.approve, { waterBodyId: id });
+      expect(await invariants(w.t)).toEqual([]);
+    }
+  });
+
+  test('a dismissal undone while the drawing is in review again: its approval asks about the pair', async () => {
+    const w = await world();
+    await apply(w, { k: 'drawnFlag', b: 0 });
+    // The flag on the lake's side alone: only the lake names the drawing.
+    await w.t.run(async (ctx) => {
+      const lake = await ctx.db
+        .query('waterBodies')
+        .withIndex('by_osm_id', (q) => q.eq('osmId', OSM[0]))
+        .first();
+      if (!lake) throw new Error('no lake');
+      await ctx.db.patch(lake._id, {
+        dedupStatus: 'suspected_duplicate',
+        duplicateCandidateIds: [w.drawn],
+      });
+      await ctx.db.patch(w.drawn, { dedupStatus: 'clean', duplicateCandidateIds: undefined });
+    });
+    expect(await invariants(w.t)).toEqual([]);
+    const pair = await w.t.run(async (ctx) =>
+      (await ctx.db.query('corpusTasks').collect()).find((x) => x.kind === 'pair'),
+    );
+    const done = await w.mod.mutation(
+      api.corpusDuplicates.decideDuplicate,
+      await drawnNow(w.t, {
+        taskId: (pair as Doc<'corpusTasks'>)._id,
+        verb: 'notDuplicates' as const,
+      }),
+    );
+    await apply(w, { k: 'review', approved: false });
+    await w.mod.mutation(api.undo.run, { actionId: done.actionId, reason: 'Two waters' });
+    expect(await invariants(w.t)).toEqual([]);
+    await apply(w, { k: 'review', approved: true });
+    expect(await invariants(w.t)).toEqual([]);
   });
 
   test('the pair a drawing missed is kept once, uncounted, and only once the drawing is approved', async () => {
