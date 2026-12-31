@@ -584,7 +584,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   active ones (D575), and its page offers *Ask for this lake back*; a report, a recorded skate, a hazard or a put-in brings
   one back at once. What is still hard is coming across one without knowing its name: it draws on the map only at
   zoom 16. To weigh: a lower zoom for them, a switch that shows them, or a line under *Inactive lakes* saying a
-  report brings one back. *Not yet planned.*
+  report brings one back. *Ruled 2026-12-31 (the founder, with D576): none of the three. A search finds one, and its
+  page offers the request to bring it back and a report; that is enough until a season says otherwise.*
 - **2026-12-31 · left by** the build of D575 — **the phone app's report picks its lake from a list that says only its
   class and states** (`BodyPicker`): no towns, no size and no label over the inactive ones, unlike the map search
   beside it. *Not yet planned.*

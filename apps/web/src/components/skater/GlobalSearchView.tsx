@@ -17,6 +17,7 @@ import {
   SearchSpinner,
   SearchStatus,
 } from '../kit/search-parts';
+import { Skeleton } from '../kit/skeleton';
 import { SearchTrigger } from '../kit/top-bar-parts';
 import { type SearchGroup, type SearchRow, splitMatch } from './searchModel';
 import { PLATE } from './styles';
@@ -334,11 +335,18 @@ export function ResultRow({
   );
 }
 
-/** The leading slot, 36 × 26: a lake's outline, a pin, or the person's circle. */
+/**
+ * The leading slot, {@link MARK_W} × {@link MARK_H}: a lake's or a bay's outline, a pin, or the
+ * person's circle. The outline has nearly the row's whole height (D576): the row is 48 tall.
+ */
+const MARK_W = 44;
+const MARK_H = 40;
+const MARK_BOX = 'h-10 w-11 shrink-0';
+
 function RowMark({ row }: { row: SearchRow }) {
   if (row.kind === 'skater') {
     return (
-      <span className="flex w-9 shrink-0 justify-center">
+      <span className="flex w-11 shrink-0 justify-center">
         <Avatar
           name={row.name}
           {...(row.imageUrl ? { src: row.imageUrl } : {})}
@@ -348,8 +356,16 @@ function RowMark({ row }: { row: SearchRow }) {
     );
   }
   if (row.silhouette) return <Outline rings={row.silhouette.rings} bbox={row.silhouette.bbox} />;
+  // Its outline is on the way: the slot shows it is loading, in the box the shape will take, rather
+  // than flash a pin.
+  if (row.outlineAsked) {
+    return <Skeleton data-slot="global-search-mark-wait" className={MARK_BOX} />;
+  }
   return (
-    <span className="flex h-[1.625rem] w-9 shrink-0 items-center justify-center text-fg2">
+    <span
+      data-slot="global-search-pin"
+      className={cn(MARK_BOX, 'flex items-center justify-center text-fg2')}
+    >
       <FontAwesomeIcon icon={faLocationDot} aria-hidden="true" className="h-[0.9375rem]" />
     </span>
   );
@@ -357,15 +373,15 @@ function RowMark({ row }: { row: SearchRow }) {
 
 /** A lake's shape, small: the outline only, never anyone's track or put-in. */
 function Outline({ rings, bbox }: NonNullable<SearchRow['silhouette']>) {
-  const W = 36;
-  const H = 26;
+  const W = MARK_W;
+  const H = MARK_H;
   const p = silhouetteProjection(bbox, W, H, 2);
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
       aria-hidden="true"
       data-slot="global-search-outline"
-      className="h-[1.625rem] w-9 shrink-0"
+      className={MARK_BOX}
     >
       <path
         d={ringsToPath(rings, p)}

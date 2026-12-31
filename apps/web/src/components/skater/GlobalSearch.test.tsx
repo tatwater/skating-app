@@ -47,6 +47,8 @@ const bay = {
 const person = { userId: 'u1', username: 'mochs', displayName: 'Matt Ochs' };
 
 beforeEach(() => {
+  // jsdom has no Web Animations, and a slot waiting for its shape is the kit's skeleton, which shimmers.
+  Element.prototype.animate ??= (() => ({ cancel() {}, startTime: 0 })) as never;
   resetFakes();
   localStorage.clear();
   useChromeStore.setState({ overlay: null });
@@ -191,6 +193,117 @@ describe('GlobalSearch', () => {
     fireEvent.change(box, { target: { value: 'mud pond ' } });
     await act(async () => {});
     expect(sent()).toEqual([['search_no_results', { query_length_bucket: '6-11' }]]);
+  });
+
+  it('draws each lake’s and bay’s shape once it is answered, shows it loading until then, and pins one with none', async () => {
+    const shape = {
+      rings: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+      bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+    };
+    const pond = { ...lake, _id: 'w2', waterBodyId: 'w2', name: 'Mascoma Pond' };
+    const marsh = { ...lake, _id: 'w3', waterBodyId: 'w3', name: 'Mascoma Marsh' };
+    type Asked = { hits: { kind: string; id: string }[] };
+    let answering = false;
+    fakes.queries.set('waterBodies:searchByName', (args: { query: string }) =>
+      args.query === 'mas' ? [lake, pond, bay] : args.query === 'masc' ? [lake, marsh] : undefined,
+    );
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    // The pond has no shape to draw; the marsh's is never answered.
+    fakes.queries.set('search:hitOutlines', (args: Asked) =>
+      answering && !args.hits.some((h) => h.id === 'w3')
+        ? args.hits.map((h) => (h.id === 'w2' ? null : shape))
+        : undefined,
+    );
+    const slots = (name: string) => document.querySelectorAll(`[data-slot="${name}"]`).length;
+    act(() => useChromeStore.getState().setOverlay('search'));
+    const { rerender } = render(<GlobalSearch />);
+    const box = await screen.findByRole('combobox');
+    fireEvent.change(box, { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Pond/ });
+    // One read for the lot, by kind and id, signed in or not.
+    expect(fakes.calls.find((c) => c.name === 'search:hitOutlines')?.args).toEqual({
+      hits: [
+        { kind: 'sub_area', id: 's1' },
+        { kind: 'water_body', id: 'w1' },
+        { kind: 'water_body', id: 'w2' },
+      ],
+    });
+    expect(slots('global-search-mark-wait')).toBe(3);
+    expect(slots('global-search-pin')).toBe(0);
+
+    answering = true;
+    rerender(<GlobalSearch />);
+    expect(slots('global-search-outline')).toBe(2);
+    expect(slots('global-search-pin')).toBe(1);
+    expect(slots('global-search-mark-wait')).toBe(0);
+    // Each answer is on its own row: the pin is the pond's, whatever order they were asked in.
+    const mark = (name: RegExp) => screen.getByRole('option', { name }).firstElementChild;
+    expect(mark(/^Mascoma Pond/)).toHaveAttribute('data-slot', 'global-search-pin');
+    expect(mark(/^Mascoma Lake/)).toHaveAttribute('data-slot', 'global-search-outline');
+    expect(mark(/^Mascoma North/)).toHaveAttribute('data-slot', 'global-search-outline');
+    // The shape has nearly the row's height.
+    expect(document.querySelector('[data-slot="global-search-outline"]')).toHaveAttribute(
+      'viewBox',
+      '0 0 44 40',
+    );
+
+    // Another letter: the lake still listed keeps its shape while the new hit's is fetched.
+    fireEvent.change(box, { target: { value: 'masc' } });
+    await screen.findByRole('option', { name: /Mascoma Marsh/ });
+    expect(slots('global-search-outline')).toBe(1);
+    expect(slots('global-search-mark-wait')).toBe(1);
+
+    // Closed and opened again, the plate starts from nothing known.
+    answering = false;
+    act(() => useChromeStore.getState().setOverlay(null));
+    act(() => useChromeStore.getState().setOverlay('search'));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Pond/ });
+    expect(slots('global-search-outline')).toBe(0);
+    expect(slots('global-search-mark-wait')).toBe(3);
+  });
+
+  it('draws an answer the client still holds when the plate is opened again', async () => {
+    // Convex hands back the very same result for a question asked again before the server has
+    // dropped it: one array, whichever render asks.
+    const held = [
+      {
+        rings: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 0],
+          ],
+        ],
+        bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+      },
+    ];
+    fakes.queries.set('waterBodies:searchByName', [lake]);
+    fakes.queries.set('profiles:searchProfiles', []);
+    fakes.queries.set('reports:recentCardsForBodies', []);
+    fakes.queries.set('search:hitOutlines', held);
+    const slots = (name: string) => document.querySelectorAll(`[data-slot="${name}"]`).length;
+    act(() => useChromeStore.getState().setOverlay('search'));
+    render(<GlobalSearch />);
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Lake/ });
+    expect(slots('global-search-outline')).toBe(1);
+
+    act(() => useChromeStore.getState().setOverlay(null));
+    act(() => useChromeStore.getState().setOverlay('search'));
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'mas' } });
+    await screen.findByRole('option', { name: /Mascoma Lake/ });
+    expect(slots('global-search-outline')).toBe(1);
+    expect(slots('global-search-mark-wait')).toBe(0);
   });
 
   it('keeps the last results up while the next query loads', async () => {
@@ -367,6 +480,17 @@ describe('GlobalSearch', () => {
         waterBodyId: 'w1',
         name: 'Mascoma North',
         parentName: 'Mascoma Lake',
+        outline: {
+          rings: [
+            [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+              [0, 0],
+            ],
+          ],
+          bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+        },
       },
       {
         kind: 'skater',
@@ -381,6 +505,10 @@ describe('GlobalSearch', () => {
     await screen.findByText('Recent');
     expect(screen.getByText('Mascoma North')).toBeInTheDocument();
     expect(screen.getByText('@placasse')).toBeInTheDocument();
+    // A recent bay draws the shape its read brought; the lake here was sent none, and has a pin.
+    const mark = (name: RegExp) => screen.getByRole('option', { name }).firstElementChild;
+    expect(mark(/^Mascoma North/)).toHaveAttribute('data-slot', 'global-search-outline');
+    expect(mark(/^Mascoma Lake/)).toHaveAttribute('data-slot', 'global-search-pin');
     // A recent lake reads as its search hit did: where it is, how big, and what it is apart.
     const sub = screen.getByText('Enfield and Lebanon').parentElement as HTMLElement;
     expect(sub).toHaveTextContent('Enfield and Lebanon, NH · 1,143 acres · Reservoir');
@@ -564,6 +692,7 @@ describe('recentArgs and resolvePicks', () => {
         waterBodyId: 'w1',
         name: 'Mascoma North',
         parentName: 'Mascoma Lake',
+        outline,
       },
       { kind: 'skater', id: 'kd', username: 'kd', displayName: 'Kate Donovan', trustClass: 'new' },
       {
@@ -591,6 +720,13 @@ describe('recentArgs and resolvePicks', () => {
       counties: ['Grafton County'],
       surfaceAreaSqM: 40_000,
       inactive: true,
+      outline,
+    });
+    // A bay's outline comes with it too, so its recent row draws its shape.
+    expect(resolved.get('sub_area:w1/s1')).toEqual({
+      kind: 'sub_area',
+      name: 'Mascoma North',
+      parentName: 'Mascoma Lake',
       outline,
     });
     expect(resolved.get('skater:photo')).toMatchObject({ imageUrl: 'https://x/p.png' });
