@@ -7,10 +7,13 @@ import type { HazardShape } from './hazardGeometry';
 import {
   CROSSING_REACH_M,
   CROSSING_RIDGE_GONE_WORDS,
+  carriedTo,
   closedWords,
   crossingAfter,
   crossingOnto,
+  middleOfDrawing,
   movedLine,
+  onlyCarried,
   RESHAPE_CLOSED,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
@@ -264,5 +267,50 @@ describe('two drawings', () => {
     const drawn = line([0, 0], [9, 9]);
     expect(sameDrawing(drawn, { ...drawn, bufferMeters: 4 })).toBe(false);
     expect(sameDrawing(drawn, spot(0, 10))).toBe(false);
+  });
+
+  const ring = [pos(0, 0), pos(40, 0), pos(40, 30), pos(0, 0)];
+  const area = (coordinates: number[][][]): HazardShape => ({
+    geometryKind: 'polygon',
+    geometry: { type: 'Polygon', coordinates },
+    bufferMeters: 4,
+  });
+  const both: HazardShape = {
+    ...area([]),
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[ring], [ring.map(([x = 0, y = 0]) => [x + 1, y])]],
+    },
+  };
+  const drawings = [spot(0, 10), line([0, 0], [90, 20], [160, -40]), area([ring, ring]), both];
+
+  it('one carried goes where it’s put, and is the same drawing there (property)', () => {
+    const meters = fc.double({ min: -5000, max: 5000, noNaN: true });
+    fc.assert(
+      fc.property(fc.constantFrom(...drawings), meters, meters, (was, east, north) => {
+        const now = carriedTo(was, at(east, north));
+        expect(haversineMeters(middleOfDrawing(now), at(east, north))).toBeLessThan(1);
+        expect(onlyCarried(was, now)).toBe(true);
+        expect(onlyCarried(now, was)).toBe(true);
+      }),
+    );
+  });
+
+  it('one redrawn, resized or made something else isn’t only carried', () => {
+    const [mark, drawn] = [spot(0, 10), line([0, 0], [90, 20], [160, -40])];
+    const others: [HazardShape, HazardShape][] = [
+      [mark, spot(50, 11)],
+      [drawn, { ...drawn, bufferMeters: 9 }],
+      [drawn, line([0, 0], [90, 20])],
+      [drawn, line([0, 0], [90, 22], [160, -40])],
+      [drawn, { ...drawn, geometryKind: 'polygon' }],
+      [area([ring]), { ...area([ring]), geometry: both.geometry }],
+      [drawn, line()],
+      [mark, drawn],
+    ];
+    for (const [was, now] of others) {
+      expect(onlyCarried(was, now)).toBe(false);
+      expect(onlyCarried(now, was)).toBe(false);
+    }
   });
 });

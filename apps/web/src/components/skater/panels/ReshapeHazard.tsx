@@ -11,7 +11,7 @@ import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 import type { OpenOffer } from '../actions/ReshapeFlow';
 import { RESHAPE_LABEL } from '../actions/reshapeModel';
-import { isSpotOffer, MoveSpotSheet } from '../sheet/MoveSpotSheet';
+import { MoveSpotSheet } from '../sheet/MoveSpotSheet';
 import { ReshapeSheet } from '../sheet/ReshapeSheet';
 
 /**
@@ -69,7 +69,7 @@ export function ReshapeHazard({
         />
       ) : null}
       {/* Kept open whatever becomes of the offer: a save says why it can't be, and what's drawn isn't lost. */}
-      {opened !== null && isSpotOffer(opened) ? (
+      {opened?.spot === true ? (
         <MoveSpotSheet
           hazardId={hazardId}
           waterBodyId={waterBodyId}

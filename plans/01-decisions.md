@@ -15904,7 +15904,7 @@ other row of the table in [`phase-B03`](./phases/B03-skater-web.md) §8.21.
 down?" What closes it, and how it's done, are the builder's.
 
 - **From the report's form or the spot's own page**, with *Move it*: one tap on the lake and *Save*. Not its kind, its
-  size or its shape.
+  size or its shape: one the phone drew as a line or an area goes there whole.
 - **It closes as any hazard's drawing does** (D543): another skater's answer, a mark joined with somebody else's, a
   moderator's decision, or a day since it went on the map. A mark that's only close to it closes nothing (D548).
 - **A moderator's decision is one on the spot itself**: hiding it, putting it back, answering a flag on it, taking it

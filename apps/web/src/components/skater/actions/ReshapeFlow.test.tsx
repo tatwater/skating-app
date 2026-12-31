@@ -308,20 +308,28 @@ describe('a stretch of shore', () => {
     expect(east.lng).toBeCloseTo(TO.lng + 0.003, 5);
   });
 
-  it('one drawn past its own depth, as they once were, never comes in when it’s changed', async () => {
-    const send = reshape();
-    const { points, move } = mount(thin(stored(15, 10)));
+  it.each([
     // Fifteen and ten more: what's on the map is what it says.
-    expect(screen.getByText('about 80 ft out from the shoreline')).toBeInTheDocument();
-    expect(screen.getByText(`${NOTHING_CHANGED}.`)).toBeInTheDocument();
-    const [, end] = points() as [LatLng, LatLng];
-    move(1, end.lat, end.lng + 0.001);
-    save();
-    await waitFor(() => expect(send).toHaveBeenCalledOnce());
-    expect(send.mock.calls[0]?.[0].bufferMeters).toBe(0);
-    const lats = send.mock.calls[0]?.[0].geometry.coordinates[0].map(([, lat]: number[]) => lat);
-    expect((Math.max(...lats) - 43.62) * 111_195).toBeCloseTo(25, 0);
-  });
+    [15, 25, 'about 80 ft out from the shoreline', false],
+    // The furthest out a stretch could go, and ten more: past every step, so there's only in from here.
+    [60, 70, 'about 230 ft out from the shoreline', true],
+  ])(
+    'one drawn past its own depth, as they once were, never comes in when it’s changed: %s m',
+    async (half, out, words, widest) => {
+      const send = reshape();
+      const { points, move } = mount(thin(stored(half, 10)));
+      expect(screen.getByText(words)).toBeInTheDocument();
+      expect(button('Wider').getAttribute('aria-disabled') === 'true').toBe(widest);
+      expect(screen.getByText(`${NOTHING_CHANGED}.`)).toBeInTheDocument();
+      const [, end] = points() as [LatLng, LatLng];
+      move(1, end.lat, end.lng + 0.001);
+      save();
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      expect(send.mock.calls[0]?.[0].bufferMeters).toBe(0);
+      const lats = send.mock.calls[0]?.[0].geometry.coordinates[0].map(([, lat]: number[]) => lat);
+      expect((Math.max(...lats) - 43.62) * 111_195).toBeCloseTo(out, 0);
+    },
+  );
 
   it('is told once the lake’s outline is here, and never over a change already begun', () => {
     const lake = fakes.queries.get('waterBodies:get');

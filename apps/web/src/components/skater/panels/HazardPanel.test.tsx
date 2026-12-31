@@ -210,6 +210,21 @@ describe('a hazard its author has moved (D565)', () => {
     expect(byline).not.toMatch(/moved/i);
   });
 
+  it('a day after it was marked and seen again by the same skater, each says its own thing', async () => {
+    const seen = { firstReportedAt: now - 9 * DAY, lastConfirmedAt: now - DAY, confirmCount: 0 };
+    seed({ ...seen, seenAgainByReporter: true });
+    fakes.queries.set('hazardConfirmations:listForHazard', []);
+    const { unmount } = renderPanel();
+    const sighting = (await screen.findByText(/last seen .* by the same skater/)).textContent;
+    unmount();
+    // Moved since that look: the last sighting isn't a minute newer for it.
+    seed({ ...seen, seenAgainByReporter: true, movedAt: now - 2 * HOUR });
+    renderPanel();
+    expect((await screen.findByText(/last seen .* by the same skater/)).textContent).toBe(sighting);
+    expect(line()).toBe('Moved by the person who reported it, 2 hours ago');
+    expect(line()).not.toMatch(/seen|look|confirm|check|found|still/i);
+  });
+
   it('is the author’s own to them, and a spot where someone went in', async () => {
     seed({ movedAt: now - 2 * HOUR });
     fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Sarah' });

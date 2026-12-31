@@ -298,6 +298,25 @@ describe('retypeDraft', () => {
     );
   });
 
+  it('one tap of a line that stays one is as wide as the new type is, unless somebody said', () => {
+    const tapped = applyDraftMapClick(draftForType('wet_crack'), A);
+    const line = (bufferMeters: number) => ({ geometryKind: 'line', vertices: [A], bufferMeters });
+    expect(retypeDraft(tapped, 'pressure_ridge', 'wet_crack')).toEqual(
+      line(HAZARD_DEFAULT_BUFFER_M.pressure_ridge),
+    );
+    const wider = resizeDraft(tapped, 1);
+    expect(retypeDraft(wider, 'pressure_ridge', 'wet_crack')).toEqual(wider);
+    // The first corner of an area, as a kind that's usually a line.
+    const corner: HazardDraft = {
+      geometryKind: 'polygon',
+      vertices: [A],
+      bufferMeters: HAZARD_DEFAULT_BUFFER_M.wet_crack,
+    };
+    expect(retypeDraft(corner, 'pressure_ridge', 'wet_crack')).toEqual(
+      line(HAZARD_DEFAULT_BUFFER_M.pressure_ridge),
+    );
+  });
+
   it('changes the buffer when re-typing between two linear types', () => {
     let draft = draftForType('wet_crack');
     draft = applyDraftMapClick(applyDraftMapClick(draft, A), B);

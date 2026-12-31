@@ -1,6 +1,8 @@
 import {
   ACCIDENT_OUTCOMES,
   type AccidentOutcome,
+  carriedTo,
+  type HazardShape,
   type ReshapeClosed,
   reshapeUntil,
   revisionHistory,
@@ -49,7 +51,7 @@ afterEach(() => {
 type HazardId = Id<'hazards'>;
 const AT = OFF_ICE - HOUR;
 
-async function world(outcome?: AccidentOutcome) {
+async function world(outcome?: AccidentOutcome, drawn: Record<string, unknown> = {}) {
   const t = harness();
   const lake = await seedLake(t);
   const author = await seedPerson(t, 'Pat');
@@ -59,7 +61,7 @@ async function world(outcome?: AccidentOutcome) {
   const accident = { ...WENT_IN, at: AT, ...(outcome !== undefined ? { outcome } : {}) };
   const reportId = await post(author, lake, {
     accident,
-    hazards: [pinArgs({ wentThroughAt: AT })],
+    hazards: [pinArgs({ wentThroughAt: AT, ...drawn })],
   });
   const [spot] = (await reportOf(t, reportId)).hazardIdsCreated;
   if (spot === undefined) throw new Error('no spot');
@@ -150,6 +152,51 @@ describe('moving the spot where someone went through', () => {
     ).rejects.toThrow(literally(SPOT_MOVES_ONLY_WORDS));
     expect(await w.row()).toEqual(before);
   });
+
+  // The phone's map of where someone went in can draw one as more than a spot.
+  test.each([
+    ['line', 'LineString'],
+    ['polygon', 'Polygon'],
+  ] as const)(
+    'one drawn as a %s is carried whole, and never redrawn',
+    async (geometryKind, type) => {
+      const path = [
+        [0.5, 0.5],
+        [0.5005, 0.5002],
+        [0.5009, 0.4999],
+      ];
+      const bent = path.map(([x = 0, y = 0], i) => [x + (i === 1 ? 0.0002 : 0), y]);
+      const shape = (points: number[][]): HazardShape => ({
+        geometryKind,
+        geometry: {
+          type,
+          coordinates: type === 'LineString' ? points : [[...points, points[0] as number[]]],
+        } as HazardShape['geometry'],
+        bufferMeters: 15,
+      });
+      const drawn = shape(path);
+      const w = await world(undefined, { ...drawn, radiusMeters: undefined });
+      expect(await w.offer()).toMatchObject({ open: true, spot: true, drawing: drawn });
+      const save = (to: HazardShape) => w.move(0, { radiusMeters: undefined, ...to });
+      const before = await w.row();
+      for (const other of [
+        shape(bent),
+        shape(path.slice(0, 2).concat([[0.501, 0.501]])),
+        { ...drawn, bufferMeters: 4 },
+        { ...drawn, ...pinArgs(), type: undefined },
+      ]) {
+        const { type: _none, ...to } = other as HazardShape & { type?: undefined };
+        await expect(save(to)).rejects.toThrow(literally(SPOT_MOVES_ONLY_WORDS));
+      }
+      expect(await w.row()).toEqual(before);
+      const there = carriedTo(drawn, { lat: 0.502, lng: 0.503 });
+      expect(await save(there)).toMatchObject({ changed: true });
+      const after = await w.row();
+      expect(after).toMatchObject({ geometry: there.geometry, bufferMeters: 15 });
+      expect(after.movedAt).toBeDefined();
+      expect(after.wentThroughAt).toBe(AT);
+    },
+  );
 
   test('is its author’s, whoever else asks', async () => {
     const w = await world();

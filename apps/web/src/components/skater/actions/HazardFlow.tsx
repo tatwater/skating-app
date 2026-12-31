@@ -463,10 +463,10 @@ export function HazardFlow({
         undoable={drawing.undoable}
         redoable={drawing.redoable}
         onChooseType={(type) => {
-          // A stretch of shore left behind is a step to take back. Anything else is still what's drawn.
+          // A stretch of shore left behind, or brought back, is a step to take back. Anything else is still
+          // what's drawn.
           const pick = (d: HazardDraft) => chooseType(d, type);
-          const left = pick(draft).stretch !== undefined && draft.drawKind === 'shore';
-          if (left) draw(pick);
+          if (pick(draft).stretch !== draft.stretch) draw(pick);
           else apply(pick);
         }}
         onClearType={() => apply(clearType)}

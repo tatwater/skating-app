@@ -11,11 +11,11 @@
  * sighting, no newer than it was.
  */
 
-import type { Geometry, MultiPolygon, Polygon } from 'geojson';
+import type { Geometry, MultiPolygon, Polygon, Position } from 'geojson';
 import { type CrossableHazard, type OnCrossable, onCrossable } from './crossings';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
-import { type HazardShape, pointRadiusShape, storableShape } from './hazardGeometry';
+import { type HazardShape, hazardBbox, pointRadiusShape, storableShape } from './hazardGeometry';
 import { hazardOnWater } from './pinPlacement';
 import type { HazardType } from './types';
 
@@ -212,6 +212,68 @@ export function crossingAfter(
   const spot = pointRadiusShape(at, mark.radiusMeters);
   const held = outline === null ? spot : hazardOnWater(spot, outline);
   return held === null ? { how: 'off', why: 'ashore' } : { how: 'along', shape: held };
+}
+
+/** The middle of the ground a drawing covers: where it is, when it's said as one place. */
+export function middleOfDrawing(shape: HazardShape): LatLng {
+  if (shape.geometry.type === 'Point') {
+    const [lng = 0, lat = 0] = shape.geometry.coordinates as Position;
+    return { lat, lng };
+  }
+  const { minLat, maxLat, minLng, maxLng } = hazardBbox(shape);
+  return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+}
+
+/**
+ * Points moved together, each as far on the ground as `from` is to `to`: a degree of longitude is shorter
+ * further north, so carrying the degrees over would squeeze a shape as it went.
+ */
+export function carried(points: readonly LatLng[], from: LatLng, to: LatLng): LatLng[] {
+  const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
+  const stretch = cos(from.lat) / cos(to.lat);
+  return points.map((p) => ({
+    lat: to.lat + (p.lat - from.lat),
+    lng: to.lng + (p.lng - from.lng) * stretch,
+  }));
+}
+
+const isPosition = (value: unknown): value is Position =>
+  Array.isArray(value) && typeof value[0] === 'number';
+
+/** Every position of a drawing, however its kind nests them. */
+const positionsOf = (coordinates: unknown): LatLng[] =>
+  isPosition(coordinates)
+    ? [{ lat: coordinates[1] as number, lng: coordinates[0] as number }]
+    : (coordinates as unknown[]).flatMap(positionsOf);
+
+/** A drawing carried whole to where its middle is `to`: the same shape and size, somewhere else. */
+export function carriedTo(shape: HazardShape, to: LatLng): HazardShape {
+  const all = carried(positionsOf(shape.geometry.coordinates), middleOfDrawing(shape), to);
+  let next = 0;
+  const put = (value: unknown): unknown => {
+    if (!isPosition(value)) return (value as unknown[]).map(put);
+    const { lat, lng } = all[next++] as LatLng;
+    return [lng, lat];
+  };
+  const coordinates = put(shape.geometry.coordinates);
+  return { ...shape, geometry: { ...shape.geometry, coordinates } as HazardShape['geometry'] };
+}
+
+/** Is this the same drawing as before, somewhere else: as big, as wide, and no point of it out of place? */
+export function onlyCarried(was: HazardShape, now: HazardShape): boolean {
+  if (
+    was.geometryKind !== now.geometryKind ||
+    was.geometry.type !== now.geometry.type ||
+    was.radiusMeters !== now.radiusMeters ||
+    was.bufferMeters !== now.bufferMeters
+  )
+    return false;
+  const [before, after] = [was, now].map((shape) => positionsOf(shape.geometry.coordinates));
+  const [from, to] = [before?.[0], after?.[0]];
+  if (!before || !after || !from || !to || before.length !== after.length) return false;
+  return carried(before, from, to).every(
+    (at, i) => haversineMeters(at, after[i] as LatLng) < SAME_PLACE_M,
+  );
 }
 
 /** Two drawings of a hazard: the same one, position for position? */

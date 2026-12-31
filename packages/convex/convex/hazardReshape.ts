@@ -33,6 +33,8 @@ import {
   isMinor,
   isPassageExpired,
   type LatLng,
+  middleOfDrawing,
+  onlyCarried,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
   type ReshapeFacts,
@@ -58,7 +60,6 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import {
   crossingMarkOf,
   drawnShapeOf,
-  markOf,
   othersCross,
   ownCrossings,
   ridgeGone,
@@ -162,7 +163,8 @@ async function reshapeFacts(
 /**
  * Is it where someone went through the ice (D503)? Its author can move it for as long as any hazard (D563:
  * "in case the author needs to make a quick revision when emotions calm down"), and only move it: how big a
- * spot it warns of isn't a thing to correct on a map. Staff reading its report, or acting on the report,
+ * spot it warns of isn't a thing to correct on a map. One drawn as a line or an area, as the phone can, is
+ * carried whole. Staff reading its report, or acting on the report,
  * closes nothing here; what they do to the spot itself does, as on any hazard.
  */
 const isAccidentSpot = (hazard: Doc<'hazards'>): boolean => hazard.wentThroughAt !== undefined;
@@ -261,7 +263,9 @@ async function redraw(
   );
   const stamp = stampAfter(hazard, now);
   const drawing = drawnShapeOf(placed);
-  const moved = haversineMeters(markOf(drawnShapeOf(hazard)), markOf(drawing)) >= SAME_PLACE_M;
+  const moved =
+    haversineMeters(middleOfDrawing(drawnShapeOf(hazard)), middleOfDrawing(drawing)) >=
+    SAME_PLACE_M;
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,
@@ -388,10 +392,7 @@ export const reshape = mutation({
     if (why !== null) throw refusal('reshape_closed', closedWords(why, spot));
     if (args.basedOn !== (hazard.reshapedAt ?? null))
       throw refusal('reshape_overtaken', RESHAPE_OVERTAKEN_WORDS);
-    if (
-      spot &&
-      (args.geometryKind !== hazard.geometryKind || args.radiusMeters !== hazard.radiusMeters)
-    )
+    if (spot && !onlyCarried(drawnShapeOf(hazard), drawn))
       throw new ConvexError(SPOT_MOVES_ONLY_WORDS);
     // Marked or moved on another screen since: nothing comes off the map that they weren't told would. The
     // editor has it by now and says so, and the same save goes through. One gone since isn't news.
@@ -400,7 +401,7 @@ export const reshape = mutation({
       told !== undefined &&
       facts.crossings
         .filter((crossing) => isShown(crossing, now))
-        .map((crossing) => markOf(drawnShapeOf(crossing)))
+        .map((crossing) => middleOfDrawing(drawnShapeOf(crossing)))
         .some((mark) => !told.some((at) => haversineMeters(at, mark) < SAME_PLACE_M))
     )
       throw new ConvexError(CROSSINGS_CHANGED_WORDS);

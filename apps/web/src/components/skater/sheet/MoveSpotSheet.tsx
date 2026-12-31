@@ -2,15 +2,15 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ACCIDENT_QUESTIONS,
-  HAZARD_DEFAULT_RADIUS_M,
+  carriedTo,
   HAZARD_OFF_WATER_WORDS,
-  type HazardShape,
   type HazardType,
   haversineMeters,
+  hazardOnWater,
   type LatLng,
+  middleOfDrawing,
   reshapeEnded,
   SAME_PLACE_M,
-  spotOnWater,
 } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +23,7 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { toastServerRefusal } from '@/lib/limitToast';
 import { useBackToClose } from '@/lib/useBackToClose';
 
+import { shapeDraftOf } from '../actions/hazardFlowModel';
 import type { OpenOffer } from '../actions/ReshapeFlow';
 import { draftOverlay, type HazardFlowMapState } from '../actions/useHazardMap';
 import { HazardMapSheet } from './HazardSheetFrame';
@@ -30,18 +31,12 @@ import { holdInstrument } from './instrumentLease';
 import { openSheetLayer } from './sheetLayers';
 import { useSheetBody } from './useSheetBody';
 
-/** What moving the spot starts from: the server's yes, with the one point it's drawn at. */
-export type SpotOffer = OpenOffer & {
-  drawing: HazardShape & { geometry: { type: 'Point'; coordinates: number[] } };
-};
-export const isSpotOffer = (offer: OpenOffer): offer is SpotOffer =>
-  offer.spot === true && offer.drawing.geometry.type === 'Point';
-
 /**
  * *Where was it?*, for a spot that's on the map already (D563): the lake, where someone went through, and
  * one thing to do. A tap moves it there and Save keeps it. No kind, no size and nothing else to answer, as
- * when it was first picked (`AccidentSpotFrame`): the rest is the report's. Leaving without saving leaves it
- * where it was, and isn't asked about: it was one tap.
+ * when it was first picked (`AccidentSpotFrame`): the rest is the report's. One drawn as a line or an area, as
+ * the phone can, goes there whole. Leaving without saving leaves it where it was, and isn't asked about: it
+ * was one tap.
  */
 export function MoveSpotSheet({
   hazardId,
@@ -56,7 +51,7 @@ export function MoveSpotSheet({
   hazardId: string;
   waterBodyId: string;
   type: HazardType;
-  offer: SpotOffer;
+  offer: OpenOffer;
   /** Opened from the report's own form: over it, inside its element. */
   stacked?: boolean;
   container?: HTMLElement | null;
@@ -68,15 +63,13 @@ export function MoveSpotSheet({
   const body = useSheetBody(waterBodyId, hazardId);
   const outline = body?.polygon ?? null;
   const save = useMutation(api.hazardReshape.reshape);
-  const [first] = useState<LatLng>(() => {
-    const [lng, lat] = offer.drawing.geometry.coordinates as [number, number];
-    return { lat, lng };
-  });
+  const [first] = useState<LatLng>(() => middleOfDrawing(offer.drawing));
   const [coord, setCoord] = useState(first);
   const [stood] = useState(() => [first]);
   const [saving, setSaving] = useState(false);
-  const radius = offer.drawing.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[type];
   const moved = haversineMeters(first, coord) >= SAME_PLACE_M;
+  const { drawing } = offer;
+  const there = useMemo(() => carriedTo(drawing, coord), [drawing, coord]);
 
   const latest = useRef(onClose);
   latest.current = onClose;
@@ -95,13 +88,9 @@ export function MoveSpotSheet({
   const send = async () => {
     setSaving(true);
     try {
-      const { drawing } = offer;
       await save({
         hazardId: hazardId as Id<'hazards'>,
-        geometryKind: drawing.geometryKind,
-        geometry: { type: 'Point', coordinates: [coord.lng, coord.lat] },
-        ...(drawing.radiusMeters !== undefined ? { radiusMeters: drawing.radiusMeters } : {}),
-        ...(drawing.bufferMeters !== undefined ? { bufferMeters: drawing.bufferMeters } : {}),
+        ...there,
         basedOn: offer.basedOn,
       });
       toast({ title: ACCIDENT_WEB_WORDS.moved });
@@ -118,23 +107,21 @@ export function MoveSpotSheet({
   const mapState = useMemo<HazardFlowMapState>(
     () => ({
       mode: null,
-      draft: draftOverlay(
-        { geometryKind: 'point_radius', coord, radiusMeters: radius },
-        type,
-        outline,
-      ),
+      draft: draftOverlay(shapeDraftOf(type, there), type, outline),
       drawing: null,
       capturing: !saving,
       onCapture: (at) => {
-        const spot = outline === null ? at : spotOnWater(at, radius, outline);
-        if (spot === null) return sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
+        const here = carriedTo(drawing, at);
+        const held = outline === null ? here : hazardOnWater(here, outline);
+        if (held === null) return sayRefusedSpot(HAZARD_OFF_WATER_WORDS);
         forgetRefusedSpot();
-        setCoord(spot);
+        // A spot tapped on the bank has been brought to the shore. Anything else is where it was put.
+        setCoord(held.geometry.type === 'Point' ? middleOfDrawing(held) : at);
       },
       onExitMode: () => {},
       onLeave: () => latest.current(),
     }),
-    [coord, radius, type, outline, saving],
+    [there, drawing, type, outline, saving],
   );
 
   return (

@@ -148,27 +148,38 @@ const typeSize = (kind: HazardAuthorableKind, type: HazardType): number =>
   kind === 'point_radius' ? HAZARD_DEFAULT_RADIUS_M[type] : HAZARD_DEFAULT_BUFFER_M[type];
 
 /**
- * Re-type an in-progress draft: what's drawn is kept, whatever it's drawn as.
- *
- * Picking another kind says *what* it is and nothing of *where*. Every kind can be drawn every way, so
- * there's no shape a new one can't have, and one turned back into the kind's usual shape threw away the
- * line somebody had traced. The size follows the new kind only while nobody has set it: `from` is the kind
- * it was drawn as, and a size that isn't that one's own was somebody's answer. (A stretch of shore has none
+ * A drawing at the size `type` is drawn at, if it was still at the one `from` is: a size that isn't that
+ * kind's own was somebody's answer, and stays. Nothing else about it changes. (A stretch of shore has no size
  * of its own to swap.)
- *
- * One tap isn't a drawing yet, unless it's a spot: it's carried on with as the new kind is usually drawn.
  */
-export function retypeDraft(draft: HazardDraft, type: HazardType, from?: HazardType): HazardDraft {
-  const count = draftPlacementCount(draft);
-  if (count === 0) return draftForType(type);
-  if (draft.geometryKind !== 'point_radius' && count === 1)
-    return switchDraftKind(draft, draftForType(type).geometryKind, type);
+export function sizedFor(draft: HazardDraft, type: HazardType, from?: HazardType): HazardDraft {
   const was = draft.geometryKind === 'point_radius' ? draft.radiusMeters : draft.bufferMeters;
   if (was <= 0 || (from !== undefined && was !== typeSize(draft.geometryKind, from))) return draft;
   const size = typeSize(draft.geometryKind, type);
   return draft.geometryKind === 'point_radius'
     ? { ...draft, radiusMeters: size }
     : { ...draft, bufferMeters: size };
+}
+
+/**
+ * Re-type an in-progress draft: what's drawn is kept, whatever it's drawn as.
+ *
+ * Picking another kind says *what* it is and nothing of *where*. Every kind can be drawn every way, so
+ * there's no shape a new one can't have, and one turned back into the kind's usual shape threw away the
+ * line somebody had traced. The size follows the new kind only while nobody has set it ({@link sizedFor}):
+ * `from` is the kind it was drawn as.
+ *
+ * One tap isn't a drawing yet, unless it's a spot: it's carried on with as the new kind is usually drawn.
+ */
+export function retypeDraft(draft: HazardDraft, type: HazardType, from?: HazardType): HazardDraft {
+  const count = draftPlacementCount(draft);
+  if (count === 0) return draftForType(type);
+  if (draft.geometryKind === 'point_radius' || count > 1) return sizedFor(draft, type, from);
+  const usual = draftForType(type).geometryKind;
+  // A spot made of it has the new kind's size already.
+  return usual === 'point_radius'
+    ? switchDraftKind(draft, usual, type)
+    : sizedFor(switchDraftKind(draft, usual, type), type, from);
 }
 
 /**

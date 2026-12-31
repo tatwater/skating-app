@@ -1,8 +1,10 @@
 import {
+  carried,
   type HazardType,
   type LatLng,
   offersShoreBand,
   shorePointNear,
+  sizedFor,
   spotOnWater,
 } from '@skating/core';
 
@@ -65,19 +67,6 @@ export function sidesOf(draft: HazardDraft): { index: number; at: LatLng }[] {
     const to = points[index + 1] ?? (isClosedArea(draft) ? points[0] : undefined);
     return to === undefined ? [] : [{ index, at: middleOf(from, to) }];
   });
-}
-
-/**
- * Points moved together, each as far on the ground as `from` is to `to`: a degree of longitude is
- * shorter further north, so carrying the degrees over would squeeze a shape as it went.
- */
-export function carried(points: readonly LatLng[], from: LatLng, to: LatLng): LatLng[] {
-  const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
-  const stretch = cos(from.lat) / cos(to.lat);
-  return points.map((p) => ({
-    lat: to.lat + (p.lat - from.lat),
-    lng: to.lng + (p.lng - from.lng) * stretch,
-  }));
 }
 
 function withPoints(draft: HazardDraft, points: LatLng[]): HazardDraft {
@@ -329,7 +318,13 @@ function put(draft: HazardDraft, drawing: Drawing): HazardDraft {
         ? {}
         : leftBehind(draft)
       : { stretch };
-  const next = settle({ ...rest, ...waiting, ...drawn, ...typed });
+  // It was drawn for the kind it was then. Under another, its size goes as it does when one's picked.
+  const now = typed.hazardType ?? draft.hazardType ?? draft.drawnAs;
+  const shape =
+    drawn.shape !== null && hazardType !== null && now != null
+      ? sizedFor(drawn.shape, now, hazardType)
+      : drawn.shape;
+  const next = settle({ ...rest, ...waiting, ...drawn, shape, ...typed });
   return { ...next, placing: listening(next, draft.placing) };
 }
 

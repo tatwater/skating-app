@@ -1,4 +1,6 @@
 import {
+  carried,
+  HAZARD_DEFAULT_BUFFER_M,
   HAZARD_TYPES,
   type HazardType,
   haversineMeters,
@@ -16,7 +18,6 @@ import {
   canClose,
   canRedo,
   canUndo,
-  carried,
   closeArea,
   drewSomething,
   type Handle,
@@ -375,6 +376,36 @@ describe('property: undo and redo', () => {
     let long = NO_HISTORY;
     for (let i = 0; i < 150; i++) long = remember(long, spot);
     expect(long.past).toHaveLength(100);
+  });
+});
+
+describe('a step back past another kind', () => {
+  const from: HazardType = 'wet_crack';
+  const wide = (draft: HazardDraft) =>
+    draft.shape?.geometryKind === 'line' ? draft.shape.bufferMeters : null;
+
+  it('is drawn as wide as the kind it is now, there and back', () => {
+    const one = tapped(chooseType(fresh, from), [A]);
+    const history = remember(NO_HISTORY, one);
+    const two = chooseType(clearType(tapped(one, [B])), 'pressure_ridge');
+    expect(wide(two)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+    const back = undo(history, two);
+    expect(drawnPoints(back.draft)).toEqual([A]);
+    expect(back.draft.hazardType).toBe('pressure_ridge');
+    expect(wide(back.draft)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+    const crack = chooseType(clearType(back.draft), from);
+    const on = redo(back.history, crack);
+    expect(drawnPoints(on.draft)).toEqual([A, B]);
+    expect(wide(on.draft)).toBe(HAZARD_DEFAULT_BUFFER_M[from]);
+    // While another's being picked, it's still the last one's.
+    expect(wide(undo(history, clearType(two)).draft)).toBe(HAZARD_DEFAULT_BUFFER_M.pressure_ridge);
+  });
+
+  it('keeps a width somebody set', () => {
+    const wider = resize(tapped(chooseType(fresh, from), [A, B]), 1, LAKE);
+    const history = remember(NO_HISTORY, wider);
+    const three = chooseType(tapped(wider, [C]), 'pressure_ridge');
+    expect(wide(undo(history, three).draft)).toBe(wide(wider));
   });
 });
 

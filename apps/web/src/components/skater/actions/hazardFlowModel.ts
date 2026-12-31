@@ -124,7 +124,7 @@ export function startDraft(
 }
 
 /** A stored drawing as core's draft, or `null` for one no way of drawing makes: more than one ring. */
-function shapeDraftOf(type: HazardType, drawn: HazardShape): HazardShapeDraft | null {
+export function shapeDraftOf(type: HazardType, drawn: HazardShape): HazardShapeDraft | null {
   const { geometry } = drawn;
   const toLatLng = ([lng, lat]: readonly number[]): LatLng => ({
     lat: lat as number,
@@ -176,7 +176,7 @@ export function draftOfHazard(
  * goes. What's drawn is left exactly as it is until one of them is changed. Anything else is as it was.
  *
  * One from before a stretch went only as far out as its form said is drawn past that: it opens at the next
- * step up, so changing it never quietly brings it in (D3).
+ * step up, or as far out as it goes where that's past them all, so changing it never brings it in (D3).
  */
 export function asStretch(draft: HazardDraft, polygon: BodyPolygon | null): HazardDraft {
   const { hazardType, shape } = draft;
@@ -191,7 +191,7 @@ export function asStretch(draft: HazardDraft, polygon: BodyPolygon | null): Haza
     drawKind: 'shore',
     shore: {
       taps: [...ends],
-      halfWidthMeters: HAZARD_BUFFER_STEPS_M.find((step) => step >= out) ?? halfWidthMeters,
+      halfWidthMeters: HAZARD_BUFFER_STEPS_M.find((step) => step >= out) ?? out,
       theOtherWay,
       refusal: null,
       arcLengthMeters,

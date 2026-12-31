@@ -1,4 +1,11 @@
-import { RESHAPE_CLOSED_WORDS, SPOT_CLOSED_WORDS } from '@skating/core';
+import {
+  type HazardShape,
+  haversineMeters,
+  middleOfDrawing,
+  onlyCarried,
+  RESHAPE_CLOSED_WORDS,
+  SPOT_CLOSED_WORDS,
+} from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
 import { useEffect } from 'react';
@@ -147,6 +154,64 @@ describe('moving the spot where someone went through (D563)', () => {
     });
     expect(toasts.toast).toHaveBeenCalledExactlyOnceWith({ title: W.moved });
   });
+
+  it.each([
+    [
+      'line',
+      'LineString',
+      [
+        [-72.151, 43.63],
+        [-72.149, 43.63],
+      ],
+    ],
+    [
+      'polygon',
+      'Polygon',
+      [
+        [
+          [-72.151, 43.629],
+          [-72.149, 43.629],
+          [-72.149, 43.631],
+          [-72.151, 43.631],
+          [-72.151, 43.629],
+        ],
+      ],
+    ],
+    // One no way of drawing makes still goes whole, with nothing drawn of it but where it was.
+    [
+      'polygon',
+      'MultiPolygon',
+      [-72.151, -72.149].map((west) => [
+        [
+          [west, 43.63],
+          [west + 0.0005, 43.63],
+          [west + 0.0005, 43.6305],
+          [west, 43.63],
+        ],
+      ]),
+    ],
+  ])(
+    'one drawn as a %s (%s) on the phone goes there whole, by the same one tap',
+    async (geometryKind, type, coordinates) => {
+      const save = saves(async () => ({ changed: true, crossings: { moved: 0, removed: 0 } }));
+      const drawing = { geometryKind, geometry: { type, coordinates }, bufferMeters: 10 };
+      offer({ ...OFFER, drawing });
+      render(page());
+      const sheet = await open();
+      expect(sheet.queryByRole('button', { name: /Wider|Larger|Line|Area/ })).toBeNull();
+      // Nowhere near the water, with none of it reaching back.
+      tap({ lat: 43.7, lng: -72.15 });
+      expect(toasts.toast).toHaveBeenCalledOnce();
+      tap(THERE);
+      fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(save).toHaveBeenCalledOnce());
+      const sent = (save.mock.calls as unknown[][])[0]?.[0] as typeof drawing & HazardShape;
+      expect(sent).toMatchObject({ geometryKind, bufferMeters: 10 });
+      expect(sent).not.toHaveProperty('radiusMeters');
+      expect(onlyCarried(drawing as unknown as HazardShape, sent)).toBe(true);
+      expect(haversineMeters(middleOfDrawing(sent), THERE)).toBeLessThan(1);
+    },
+  );
 
   it('off the lake isn’t taken, and back where it was there’s nothing to save', async () => {
     render(page());

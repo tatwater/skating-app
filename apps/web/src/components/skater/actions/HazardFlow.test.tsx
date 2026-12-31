@@ -790,6 +790,26 @@ describe('the other ways to draw', () => {
     expect(draft()).toMatchObject({ hazardType: 'thin_ice', shore: { halfWidthMeters: 25 } });
   });
 
+  it('one brought back by picking its kind again is a step to take back too', async () => {
+    mount();
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const draft = () => useHazardDraftStore.getState().draft;
+    fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
+    press('Along the shore');
+    capture(43.62, -72.158);
+    capture(43.62, -72.145);
+    const { shape, shore } = draft() ?? {};
+    press('Pick a different type');
+    press('Shell ice');
+    press('Pick a different type');
+    press('Open water / lead');
+    expect(draft()).toMatchObject({ hazardType: 'open_water', drawKind: 'shore', shape, shore });
+    press('Undo');
+    expect(draft()).toMatchObject({ hazardType: 'shell_area', drawKind: 'spot', shore: null });
+    press('Undo');
+    expect(draft()).toMatchObject({ hazardType: 'thin_ice', drawKind: 'shore', shape, shore });
+  });
+
   it('what a handle does is the drawing’s next step, and what it’s doing is only shown', async () => {
     const { tap, state } = mountFramed();
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
