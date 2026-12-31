@@ -872,6 +872,27 @@ describe('is that the one you mean? (`answerSame`)', () => {
     }
   });
 
+  it('an answer taken back says nothing of it, wherever on the sheet it was given', () => {
+    const back = (s: ReturnType<typeof seen>, hazardId = 'h1') =>
+      sheetReducer(s, { type: 'unanswerPassed', hazardId });
+    const said = sheetReducer(same(seen(cove), 'h1'), {
+      type: 'answerPassed',
+      hazardId: 'h2',
+      verdict: 'fully_healed',
+    });
+    expect(hazardAnswers(back(said))).toEqual({ h2: 'fully_healed' });
+    expect(toReportInput(back(said))).not.toHaveProperty('sameAs');
+    expect(hazardAnswers(back(said, 'h2'))).toEqual({ h1: 'still_there' });
+    // One answered in both places is gone from both, and there's nothing in taking back what wasn't said.
+    const twice = sheetReducer(said, {
+      type: 'answerPassed',
+      hazardId: 'h1',
+      verdict: 'healing_unsafe',
+    });
+    expect(hazardAnswers(back(twice))).toEqual({ h2: 'fully_healed' });
+    expect(back(seen(cove)).scalars).toEqual(seen(cove).scalars);
+  });
+
   it('however they’re answered, a sighting is only sent as a hazard the report says is there', () => {
     const verdict = fc.constantFrom<PassedVerdict>(
       'still_there',
@@ -889,6 +910,10 @@ describe('is that the one you mean? (`answerSame`)', () => {
         type: fc.constant('answerSame' as const),
         sighting: fc.constant(key),
         hazardId: fc.constantFrom('h1', 'h2', null),
+      }),
+      fc.record({
+        type: fc.constant('unanswerPassed' as const),
+        hazardId: fc.constantFrom('h1', 'h2'),
       }),
     );
     fc.assert(

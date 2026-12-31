@@ -406,6 +406,10 @@ describe('HazardPanel', () => {
     expect(document.querySelector('[data-slot="healed-confirm"]')).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: /^Fully healed/ }));
+    // The second of two quick presses was meant for what was there before.
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, I don’t see it anymore' }));
+    expect(fakes.mutations.get('hazardConfirmations:confirm')).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 1100));
     await userEvent.click(screen.getByRole('button', { name: 'Yes, I don’t see it anymore' }));
     expect(fakes.mutations.get('hazardConfirmations:confirm')).toHaveBeenCalledWith(
       expect.objectContaining({ verdict: 'fully_healed' }),
@@ -810,7 +814,7 @@ describe('a crossing another skater called dicey', () => {
     renderPanel();
     expect(
       await screen.findByText(
-        'Someone else has answered on the crossing you marked on this one, so both stay put.',
+        'Someone else has answered on the crossing you marked on this one, so neither can be moved now.',
       ),
     ).toBeInTheDocument();
   });

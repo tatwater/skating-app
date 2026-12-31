@@ -454,6 +454,8 @@ export type SheetAction =
       fields: Partial<{ [K in SheetFieldKey]: ExtractedValue<FieldValue<K>>[] }>;
     }
   | { type: 'answerPassed'; hazardId: string; verdict: PassedVerdict }
+  /** The answer about a hazard taken back, however it was given: nothing is said of it. */
+  | { type: 'unanswerPassed'; hazardId: string }
   /** *Is that the one you mean?*, of a sighting: that hazard, or `null` for a different one. */
   | { type: 'answerSame'; sighting: string; hazardId: string | null }
   /**
@@ -750,6 +752,21 @@ function reduce(state: ReportSheetState, action: SheetAction): ReportSheetState 
           ...state.scalars,
           passedVerdicts: { ...state.scalars.passedVerdicts, [action.hazardId]: action.verdict },
           ...(sameAs !== undefined && !saysSeen(action.verdict)
+            ? { sameAs: without(sameAs, (hazardId) => hazardId === action.hazardId) }
+            : {}),
+        },
+      };
+    }
+
+    case 'unanswerPassed': {
+      const { passedVerdicts, sameAs } = state.scalars;
+      return {
+        ...state,
+        scalars: {
+          ...state.scalars,
+          passedVerdicts: without(passedVerdicts, (_verdict, id) => id === action.hazardId),
+          // A sighting said to be this one goes back to being asked about: left, it would still say *still there*.
+          ...(sameAs !== undefined
             ? { sameAs: without(sameAs, (hazardId) => hazardId === action.hazardId) }
             : {}),
         },

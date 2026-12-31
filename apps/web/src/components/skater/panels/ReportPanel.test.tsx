@@ -702,6 +702,14 @@ describe('ReportPanel', () => {
     fakes.queries.set('hazardAnswers:inReport', [
       { id: 'a1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
       { id: 'a2', type: 'thin_ice', verdict: 'still_there', retired: true },
+      // Answered about again since, somewhere else: this report's answer isn't there to stay.
+      {
+        id: 'a3',
+        type: 'overflow',
+        verdict: 'fully_healed',
+        againAt: Date.now(),
+        firstReportedAt: Date.now(),
+      },
       // Folded into the one it put up: that one's said to stay, and it isn't another.
       { id: 'h1', type: 'open_water', verdict: 'still_there', firstReportedAt: Date.now() },
     ]);
@@ -717,7 +725,7 @@ describe('ReportPanel', () => {
     expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
     // The one that's off the map has no page to change an answer on.
     expect(dialog).toHaveTextContent(
-      'You answered “Still here” about another hazard, and that answer stays. Change it on that hazard’s own page.',
+      'You answered “Still there” about another hazard, and that answer stays. Change it on that hazard’s own page.',
     );
     expect(dialog).toHaveTextContent('What you said about getting on stays on the lake’s page');
     // The three that are off the map already have nothing to stay on.

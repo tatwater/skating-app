@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   ALSO_A_KNOWN_FEATURE,
+  answeredAgainWords,
   BODY_FEATURE_CAVEAT,
   CROSSING_PAST_MESSAGE,
   confirmerClause,
@@ -17,7 +18,9 @@ import {
   FOOTPRINT_IS_APPROXIMATE,
   FUTURE_HAZARD_MESSAGE,
   freshnessLabel,
+  givenAnswerNote,
   hazardDayRefusal,
+  hazardTags,
   hazardTypeLabel,
   healingBadge,
   healingNote,
@@ -214,6 +217,13 @@ describe('a crossing never speaks a danger’s words, nor a danger a crossing’
     );
     expect(healingBadge('ridge_crossing')).toBe('Reported dicey');
     expect(healingTag('ridge_crossing')).toBe('Dicey');
+    const type = 'ridge_crossing';
+    expect(hazardTags({ type, healingState: 'healing_unsafe', provisional: true })).toEqual([
+      'Dicey',
+      'Unconfirmed',
+    ]);
+    expect(hazardTags({ type, healingState: 'disputed' })).toEqual(['Disputed']);
+    expect(hazardTags({ type, healingState: 'none', provisional: false })).toEqual([]);
     expect(title('ridge_crossing', 'healing_unsafe')).toBe(
       'A skater says the crossing you marked on Lake Morey looks dicey now',
     );
@@ -532,6 +542,17 @@ describe('reportAnswerWords', () => {
   });
 });
 
+describe('answeredAgainWords', () => {
+  it('says when, and never what either answer was', () => {
+    expect(answeredAgainWords('Thursday', { own: false })).toBe(
+      'They answered about this one again on Thursday',
+    );
+    expect(answeredAgainWords('yesterday', { own: true })).toBe(
+      'You answered about this one again yesterday, and that answer is the one that stands',
+    );
+  });
+});
+
 describe('duplicateNudge', () => {
   it('names the type and when it was reported, so the skater can judge it', () => {
     const line = duplicateNudge('pressure_ridge', { reportedAgo: '2 days ago' });
@@ -745,6 +766,16 @@ describe('why a hazard stays up though its author would take it back', () => {
     );
   });
 
+  it('held by an answer on the crossing its author marked on it, it says which it was on', () => {
+    const ridge = { type: 'pressure_ridge' as const };
+    expect(staysUpLine('crossing_answered', { ...ridge, said: 'healing_unsafe' })).toBe(
+      'Another skater answered “Crossing looks dicey now” on the crossing you marked on this one, so it stays on the map.',
+    );
+    expect(staysUpLine('crossing_answered', ridge)).toBe(
+      'Another skater has answered on the crossing you marked on this one, so it stays on the map.',
+    );
+  });
+
   it('where a hazard has both answers, it’s the one to be warier of', () => {
     expect(holdingAnswers('ridge_crossing')[0]).toBe('healing_unsafe');
     expect(holdingAnswers('thin_ice')[0]).toBe('still_there');
@@ -753,7 +784,7 @@ describe('why a hazard stays up though its author would take it back', () => {
   it('every reason says it stays on the map, and nothing of the ice', () => {
     for (const why of STAYS_UP)
       for (const type of HAZARD_TYPES)
-        for (const said of [undefined, ...holdingAnswers(type)]) {
+        for (const said of [undefined, ...VERDICTS]) {
           const line = staysUpLine(why, { type, said });
           expect(line).toMatch(/, so it stays on the map\.$/);
           expect(line).not.toMatch(/\bsafe\b|skateable|good to go|all clear/i);
@@ -786,5 +817,16 @@ describe('expiredCrossingNote', () => {
 
   it('tells the skater how to bring it back — a crossing revives on evidence', () => {
     expect(expiredCrossingNote()).toMatch(/comes back/i);
+  });
+});
+
+describe('givenAnswerNote', () => {
+  it.each([
+    ['still_there', false, false, 'Goes in with your report. Press it again to take it back.'],
+    ['fully_healed', true, false, 'Goes in when you save. Press it again to take it back.'],
+    ['didnt_look', false, false, 'Nothing goes in about this one. Press it again to take it back.'],
+    ['still_there', true, true, 'Your report says this. Choose another to change it.'],
+  ] as const)('%s, editing %s, posted %s', (verdict, editing, posted, words) => {
+    expect(givenAnswerNote(verdict, { editing, posted })).toBe(words);
   });
 });

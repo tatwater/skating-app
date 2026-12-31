@@ -310,6 +310,17 @@ async function redraw(
     redrawnAt: stamp,
     reshapedAt: stamp,
   });
+  if (moved) await noteMovedSighting(ctx, hazard);
+}
+
+/** The report whose answer put it up stops saying where that was: it's where the map has it now. */
+async function noteMovedSighting(
+  ctx: MutationCtx,
+  { fromSighting: key, originReportId }: Doc<'hazards'>,
+): Promise<void> {
+  const report = originReportId === undefined ? null : await ctx.db.get(originReportId);
+  if (key === undefined || report === null || report.movedSightings?.includes(key)) return;
+  await ctx.db.patch(report._id, { movedSightings: [...(report.movedSightings ?? []), key] });
 }
 
 /** What became of the crossings its author had marked on a ridge that moved. */

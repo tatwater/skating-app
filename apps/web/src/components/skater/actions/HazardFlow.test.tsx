@@ -170,6 +170,30 @@ describe('a spot off the lake (D508)', () => {
   });
 });
 
+describe('what the frame is told can be posted', () => {
+  it('a line from its second point on, its kind taken back or not', async () => {
+    const { state, tap } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    tap(43.63, -72.15);
+    const clear = () => act(() => useHazardDraftStore.getState().updateDraft({ hazardType: null }));
+    clear();
+    expect(state()).toMatchObject({ drawing: null, postable: false });
+    act(() => useHazardDraftStore.getState().updateDraft({ hazardType: 'pressure_ridge' }));
+    tap(43.631, -72.151);
+    expect(state()?.postable).toBe(true);
+    clear();
+    expect(state()).toMatchObject({ drawing: null, postable: true });
+  });
+
+  it('nothing drawn wholly off the lake', async () => {
+    const { state, tap } = mountFramed();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    tap(43.63, -72.12);
+    tap(43.631, -72.121);
+    expect(state()?.postable).toBe(false);
+  });
+});
+
 describe('a crossing', () => {
   const RIDGE = {
     _id: 'h_ridge',

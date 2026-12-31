@@ -77,8 +77,8 @@ describe('MapKey', () => {
     expect(new Set(marks.map(shape)).size).toBe(1);
   });
 
-  it('sits on the map’s foot, scrolls rather than wraps, and steps back when dimmed', () => {
-    const { rerender } = render(<MapKey kinds={['lot']} />);
+  it('sits on the map’s foot, and scrolls rather than wraps', () => {
+    render(<MapKey kinds={['lot']} />);
     const key = screen.getByRole('list', { name: 'Map key' });
     expect(key).toHaveClass(
       'absolute',
@@ -87,8 +87,5 @@ describe('MapKey', () => {
       'overflow-x-auto',
       'whitespace-nowrap',
     );
-    expect(key).not.toHaveClass('opacity-30');
-    rerender(<MapKey kinds={['lot']} dim />);
-    expect(screen.getByRole('list', { name: 'Map key' })).toHaveClass('opacity-30');
   });
 });

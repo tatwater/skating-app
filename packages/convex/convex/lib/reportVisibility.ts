@@ -149,7 +149,7 @@ export async function redactPutIn(
  * **A report as anyone may be handed it**: every query that returns a report's row returns this, never
  * the row. On top of {@link redactPutIn}, how everyone is after an accident (D503) is for its author and
  * staff, so it leaves here for nobody else until a moderator shows it — and the stamps that say who was
- * told never do.
+ * told never do. Nor does what it said of hazards its author has answered on again, "it's gone" among it.
  */
 export async function servedReport(
   ctx: QueryCtx,
@@ -166,6 +166,7 @@ export async function servedReport(
     accidentAlertSkippedAt: _skipped,
     accidentStaffMailed: _mailed,
     accidentAddedAt: _added,
+    answeredAgain: _again,
     ...rest
   } = shown;
   return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };

@@ -588,7 +588,7 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-31 · left by** the same build — **a launch can't be searched by its town**, only by a named place near it,
   since no launch stores one. *Not yet planned.*
 - **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
-  together near the map's edge. *Not yet planned.*
+  together near the map's edge. *Fixed 2026-12-31 (B03 §8.28).*
 - **2026-12-31 · left by** the build of B03 §8.27 — **the phone app's lake page** doesn't show a report's title on its card
   (D607). The server sends it (`postTitle`). Deleting a report there goes to the lake's page without saying it's deleted.
   *Not yet planned.*
@@ -601,6 +601,21 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   about which name the row shows. Ordering by how well known a town is needs a population for each town, and none is
   loaded (the Census publishes one with the boundaries already used). The founder is fine with shore order for now.
   *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.28 — **the phone app** says on a report neither that a hazard was moved nor
+  that its author has answered about one again since (D614, D615). It does say "Still open, part of the lake" where the
+  first place was. Core has the words (`movedLine`, `answeredAgainWords`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a ridge marked with more than 25 crossings by its own author** can't be taken
+  back until some are, and the count includes ones past their 72 hours, which the map doesn't show (D613). *Not yet
+  planned.*
+- **2026-12-31 · left by** the same build — **an answer dated by a report** moves with that report's day, and nothing asks
+  again which of two reports' answers is the later, so one can say it was "answered again" on a day before its own
+  (D614). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **zooming out with −** on the full-screen map of a phone's sheet can leave the
+  lake under the map's key or the sheet's edge, and **the hour's weather** takes its height from the map beside it at a
+  desk. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **a bent stretch of shore** can't always be read back from its outline (1 in 4 of
+  those 60 m deep), and one that can't still says "An area about 900 ft across" (D616). Storing the shore's two ends when
+  one is drawn would settle it, for new ones. *Not yet planned.*
 
 ---
 

@@ -321,6 +321,41 @@ describe('MapMarksLayer', () => {
       expect(plate()).toHaveTextContent('3 hazards here');
     });
 
+    it('its plate goes with the press that takes the map in, and isn’t put back where it stops', () => {
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      const { map, onChooseHazard } = crowded({
+        hazards: [hazard({ id: 'one' }), hazard({ id: 'two', lng: 5.05 })],
+      });
+      const mark = () =>
+        screen.getByRole('button', { name: /^2 hazards in this part of the lake/ });
+      // Pointed at, pressed and focused, as a mouse does it.
+      fireEvent.pointerEnter(mark(), { pointerType: 'mouse' });
+      act(() => mark().focus());
+      expect(plate()).toHaveTextContent('2 hazards in this part of the lake');
+      fireEvent.click(mark(), { detail: 1, clientX: 500, clientY: 500 });
+      expect(onChooseHazard).toHaveBeenCalledOnce();
+      expect(plate()).toBeNull();
+      act(() => map.zoom(110));
+      act(() => map.rest());
+      expect(plate()).toBeNull();
+      // Pointed at again, it says what it is.
+      fireEvent.pointerEnter(mark(), { pointerType: 'mouse' });
+      expect(plate()).toHaveTextContent('2 hazards in this part of the lake');
+    });
+
+    it('nor does the mark that takes the focus over, when the zoom puts them together the other way', () => {
+      const plate = () => document.querySelector('[data-slot="map-hover-plate"]');
+      const { redraw } = crowded({
+        hazards: [hazard({ id: 'one' }), hazard({ id: 'two', lng: 5.05 })],
+      });
+      const mark = () => screen.getByRole('button', { name: /^2 hazards/ });
+      act(() => mark().focus());
+      fireEvent.click(mark(), { detail: 1, clientX: 500, clientY: 500 });
+      redraw({ selectedHazardId: mark().dataset.pin === 'one' ? 'two' : 'one' });
+      expect(mark()).toHaveFocus();
+      expect(plate()).toBeNull();
+    });
+
     it('is the open one’s, on that one’s own point, when one of them is open', () => {
       const { redraw } = crowded();
       expect(one()).not.toHaveAttribute('aria-current');

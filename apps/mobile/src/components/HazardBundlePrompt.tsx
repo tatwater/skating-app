@@ -1,6 +1,11 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type HazardType, hazardTypeLabel, queuedBundleCandidates } from '@skating/core';
+import {
+  type HazardType,
+  hazardTags,
+  hazardTypeLabel,
+  queuedBundleCandidates,
+} from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useMemo } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
@@ -22,6 +27,9 @@ export interface BundleCandidate {
   _id: string;
   type: HazardType;
   firstReportedAt: number;
+  /** What's been said of it since: a crossing it was called dicey on is dicey here too. */
+  healingState?: 'none' | 'healing_unsafe' | 'disputed';
+  provisional?: boolean;
 }
 
 export function HazardBundlePromptView({
@@ -58,7 +66,7 @@ export function HazardBundlePromptView({
               onPress={() => onToggle(candidate._id, !selected)}
             >
               {selected ? '✓ ' : ''}
-              {hazardTypeLabel(candidate.type)}
+              {[hazardTypeLabel(candidate.type), ...hazardTags(candidate)].join(' · ')}
             </Button>
           </XStack>
         );

@@ -1,9 +1,13 @@
 import { api } from '@skating/convex/api';
 import {
   bundledIds,
-  haversineMeters,
+  givenAnswerNote,
   hazardTypeLabel,
   type LatLng,
+  NO_KNOWN_HAZARDS,
+  NOTHING_OFFERED,
+  type OfferedList,
+  offeredHazards,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
@@ -16,7 +20,7 @@ import {
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { accidentCandidateIds, accidentSpotOf } from '../../lib/accidentPin';
 import { getTrack } from '../../lib/draftStore';
@@ -25,10 +29,6 @@ import { spotRow } from './AccidentSpot';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
 import type { SectionProps } from './sectionProps';
-import type { SheetHazard } from './useSheetBody';
-
-/** How many of the body's hazards the no-track list offers — nearest to the put-in first (§6 (d)). */
-const NO_TRACK_LIST_MAX = 8;
 
 /**
  * *Hazards* (A10 §6). Three things, top to bottom: *mark one here* (the map's `HazardCapture`,
@@ -37,7 +37,8 @@ const NO_TRACK_LIST_MAX = 8;
  * (§6.2, the track ∩ each active hazard's footprint), else **did you see any of these?** over the
  * body's active hazards nearest the chosen put-in (§6 (d)). Each answer is one of D52's three
  * verdicts or *didn't look*, and silence is never a vote: only an answer files a confirmation
- * (`via: 'report_flow'`), at Post, through the hazard queue.
+ * (`via: 'report_flow'`), at Post, through the hazard queue. One press gives one, and the same press takes
+ * it back; its rows never change places under a finger (D612, core's `offeredHazards`).
  */
 export function HazardsSection({
   report,
@@ -88,20 +89,30 @@ export function HazardsSection({
     sheet.scalars.point ??
     body?.putIns.find((p) => p.id === sheet.scalars.putInId)?.coord ??
     body?.frame?.origin;
-  const offered: { hazard: SheetHazard; passed?: PassedHazard }[] = useMemo(() => {
-    if (passed.length > 0) {
-      return passed.flatMap((p) => {
-        const hazard = others.find((h) => h.id === p.hazardId);
-        return hazard ? [{ hazard, passed: p }] : [];
-      });
-    }
-    if (!anchor) return others.slice(0, NO_TRACK_LIST_MAX).map((hazard) => ({ hazard }));
-    return [...others]
-      .map((hazard) => ({ hazard, meters: haversineMeters(anchor, centerOf(hazard)) }))
-      .sort((a, b) => a.meters - b.meters)
-      .slice(0, NO_TRACK_LIST_MAX)
-      .map(({ hazard }) => ({ hazard }));
-  }, [passed, others, anchor]);
+  // Settled once and kept, for this report on this lake: a launch chosen below never moves a row.
+  const listFor = `${report.id}:${body?.waterBodyId}`;
+  const kept = useRef<{ for: string; list: OfferedList }>({ for: listFor, list: NOTHING_OFFERED });
+  const waiting = report.activityId !== undefined && mine === undefined;
+  const { rows, list } = offeredHazards(
+    kept.current.for === listFor ? kept.current.list : NOTHING_OFFERED,
+    {
+      open: !sheet.collapsed.hazards,
+      // One of their own goes again once it's known whose it is, which it isn't offline.
+      up: others.map((h) => h.id),
+      // Their track says which of these they went past, so the list waits for one that's on its way.
+      hazards: waiting ? [] : others,
+      passed: passed.map((p) => p.hazardId),
+      answered: Object.keys(sheet.scalars.passedVerdicts),
+      near: anchor,
+    },
+  );
+  useLayoutEffect(() => {
+    kept.current = { for: listFor, list };
+  });
+  const offered = rows.flatMap((id) => {
+    const hazard = body?.hazards.find((h) => h.id === id);
+    return hazard ? [{ hazard, passed: passed.find((p) => p.hazardId === id) }] : [];
+  });
 
   const bundle = bundledIds(report);
   // The accident's pin is the section's (D503), so it isn't asked about here. Keyed on the ids: its
@@ -177,7 +188,7 @@ export function HazardsSection({
       {offered.length > 0 ? (
         <YStack gap="2-5">
           <SubLabel>
-            {passed.length > 0 ? 'You skated past these' : 'Did you see any of these?'}
+            {offered.every((o) => o.passed) ? 'You skated past these' : 'Did you see any of these?'}
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = sheet.scalars.passedVerdicts[hazard.id];
@@ -204,26 +215,28 @@ export function HazardsSection({
                       label={passedVerdictLabel(v, hazard.type)}
                       tier={verdict === v ? 'solid' : undefined}
                       onPress={() =>
-                        dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })
+                        dispatch(
+                          verdict === v
+                            ? { type: 'unanswerPassed', hazardId: hazard.id }
+                            : { type: 'answerPassed', hazardId: hazard.id, verdict: v },
+                        )
                       }
                     />
                   ))}
                 </XStack>
+                {verdict !== undefined ? (
+                  <Text color="foregroundMuted" fontSize={12}>
+                    {givenAnswerNote(verdict, { editing, posted: false })}
+                  </Text>
+                ) : null}
               </YStack>
             );
           })}
           <SheetHint>Only what you answer is sent. Not answering is not a vote.</SheetHint>
         </YStack>
       ) : body && body.hazards.length === 0 ? (
-        <SheetHint>No open hazards on this lake right now.</SheetHint>
+        <SheetHint>{NO_KNOWN_HAZARDS}</SheetHint>
       ) : null}
     </SheetSection>
   );
-}
-
-function centerOf(hazard: SheetHazard): LatLng {
-  return {
-    lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
-    lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
-  };
 }

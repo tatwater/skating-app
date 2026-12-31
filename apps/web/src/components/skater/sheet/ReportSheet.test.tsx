@@ -171,16 +171,16 @@ vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     label,
     input,
-    keyDim,
+    aim,
     onPick,
   }: {
     label: string;
     input: { polygon: { coordinates: number[][][] } | null };
-    keyDim?: boolean;
+    aim?: boolean;
     onPick?: (at: { lat: number; lng: number }) => void;
   }) => (
     <section aria-label={label} data-west={input.polygon?.coordinates[0]?.[0]?.[0]}>
-      {onPick && (keyDim || /went through|\?$/.test(label)) ? (
+      {onPick && (aim || /went through|\?$/.test(label)) ? (
         <button type="button" onClick={() => onPick({ lat: 43.65, lng: -72.15 })}>
           Tap the map
         </button>

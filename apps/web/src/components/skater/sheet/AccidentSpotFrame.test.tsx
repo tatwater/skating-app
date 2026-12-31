@@ -7,15 +7,26 @@ const h = vi.hoisted(() => ({
   phone: false,
   pick: null as null | ((c: { lat: number; lng: number }) => void),
   toast: vi.fn(),
-  frame: null as null | { spotFor?: (c: { lat: number; lng: number }) => unknown },
+  without: '',
+  frame: null as null | {
+    spotFor?: (c: { lat: number; lng: number }) => unknown;
+    words?: { without: string };
+  },
 }));
 vi.mock('./sheetLayout', async (load) => ({
   ...(await load<typeof import('./sheetLayout')>()),
   useSheetPhone: () => h.phone,
 }));
 vi.mock('./InstrumentMap', () => ({
-  InstrumentMap: ({ onPick }: { onPick: (c: { lat: number; lng: number }) => void }) => {
+  InstrumentMap: ({
+    onPick,
+    without,
+  }: {
+    onPick: (c: { lat: number; lng: number }) => void;
+    without: string;
+  }) => {
     h.pick = onPick;
+    h.without = without;
     return null;
   },
 }));
@@ -30,6 +41,7 @@ vi.mock('@/components/kit/toast', async (load) => ({
   toast: h.toast,
 }));
 
+import { withSpot } from '@/lib/accidentSpot';
 import { AccidentSpotFrame } from './AccidentSpotFrame';
 
 const body = {
@@ -59,11 +71,11 @@ const ON: LatLng = { lat: 43.65, lng: -72.15 };
 const OFF: LatLng = { lat: 43.65, lng: -72 };
 const WORDS = { title: 'That’s off the lake. Pick a spot on the water.' };
 
-function open(over: SheetBody | null = body) {
+function open(over: SheetBody | null = body, on = report) {
   const onPlace = vi.fn();
   render(
     <AccidentSpotFrame
-      report={report}
+      report={on}
       body={over}
       container={null}
       onPlace={onPlace}
@@ -98,4 +110,17 @@ describe('where someone went through is on the lake (D508)', () => {
     open(null);
     expect(h.frame?.spotFor?.(OFF)).toEqual(OFF);
   });
+});
+
+it('a map that can’t start says the spot can be left out, or that one picked before stays', () => {
+  const picked = withSpot(report, { coord: ON, key: 'k1' });
+  open();
+  expect(h.without).toMatch(/leave the spot out/);
+  open(body, picked);
+  expect(h.without).toMatch(/you picked stays/);
+  h.phone = true;
+  open();
+  expect(h.frame?.words?.without).toMatch(/leave the spot out/);
+  open(body, picked);
+  expect(h.frame?.words?.without).toMatch(/you picked stays/);
 });

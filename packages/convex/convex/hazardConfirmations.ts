@@ -41,7 +41,13 @@ import { fileOrBumpAutoFlag } from './lib/autoFlag';
 import { recomputeBodySummary } from './lib/bodySummary';
 import { ridgeGone } from './lib/crossingTies';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
-import { answerKeys, hazardVotes, lastSawIt, redateVote } from './lib/hazardVotes';
+import {
+  answerKeys,
+  hazardVotes,
+  lastSawIt,
+  REPORT_ANSWERS_READ,
+  redateVote,
+} from './lib/hazardVotes';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
@@ -148,11 +154,22 @@ export const confirm = mutation({
     // The look this report gave before, which what it says now replaces.
     const replaced = existing && again ? lastSawIt(existing) : undefined;
     let firstContribution: boolean;
+    // A skater has the one answer, so of two reports' only one stands: the other's page says there's a
+    // later one (D614), whichever of them was sent first.
+    const stands = existing === null || at >= existing.createdAt;
+    if (existing && !again) {
+      const [name, said] = stands ? [existing.fromReport, existing.verdict] : [fromReport, verdict];
+      await noteAnsweredAgain(ctx, name, {
+        userId: profile._id,
+        hazardId: targetId,
+        verdict: said,
+      });
+    }
     if (existing) {
       // This skater already has a vote on this hazard: refresh it, unless what they say now is about
       // an earlier look than the one it holds (a late offline replay, or an old skate written up). Their
       // newer look stands, words and time: Thursday's answer dated Saturday would be one nobody gave.
-      if (at >= existing.createdAt) {
+      if (stands) {
         // What they'd said before it, for a clock that can't be read off this answer alone: one that says
         // it's gone, or one whose report can still be dated earlier. What this same report said last isn't
         // another sighting: it's the answer being put right.
@@ -302,6 +319,33 @@ async function reportNames(
   const id = ctx.db.normalizeId('reports', fromReport);
   const report = id === null ? null : await ctx.db.get(id);
   return report?.authorId === authorId ? answerKeys(report) : [fromReport];
+}
+
+/**
+ * Leaves word on the report named, if it's this skater's and up, that they've answered about this hazard
+ * again: what it said of it, once. The row it was is another answer's now.
+ */
+async function noteAnsweredAgain(
+  ctx: MutationCtx,
+  name: string | undefined,
+  {
+    userId,
+    ...answer
+  }: Pick<Doc<'hazardConfirmations'>, 'hazardId' | 'verdict'> & { userId: Id<'profiles'> },
+): Promise<void> {
+  if (name === undefined) return;
+  const id = ctx.db.normalizeId('reports', name);
+  const report =
+    id !== null
+      ? await ctx.db.get(id)
+      : await ctx.db
+          .query('reports')
+          .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', name))
+          .first();
+  if (report?.authorId !== userId) return;
+  const rest = (report.answeredAgain ?? []).filter((a) => a.hazardId !== answer.hazardId);
+  if (rest.length >= REPORT_ANSWERS_READ) return;
+  await ctx.db.patch(report._id, { answeredAgain: [...rest, answer] });
 }
 
 /**

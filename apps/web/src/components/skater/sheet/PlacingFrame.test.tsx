@@ -1,4 +1,4 @@
-import type { LatLng, SheetReport, Where } from '@skating/core';
+import { emptySheet, type LatLng, type SheetReport, sheetReducer, type Where } from '@skating/core';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { lakeMapSpec } from '@/components/skater/map/mapSpec';
@@ -84,20 +84,28 @@ const body = {
   sunAt: () => null,
   timeZone: 'America/New_York',
 } as unknown as SheetBody;
-const report = { id: 'r1', photos: [], sheet: { waterBodyId: 'wb1' } } as unknown as SheetReport;
+const report = {
+  id: 'r1',
+  photos: [],
+  sheet: { ...emptySheet(0), waterBodyId: 'wb1' },
+} as unknown as SheetReport;
 
 const tap = (at: LatLng) => act(() => h.pick?.(at));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 function open(
   mode: ConsoleMode,
-  over: { body?: SheetBody | null; spotFor?: (c: LatLng) => LatLng | null } = {},
+  over: {
+    body?: SheetBody | null;
+    report?: SheetReport;
+    spotFor?: (c: LatLng) => LatLng | null;
+  } = {},
 ) {
   const onClose = vi.fn();
   const view = render(
     <PlacingFrameView
       mode={mode}
-      report={report}
+      report={over.report ?? report}
       body={over.body === undefined ? body : over.body}
       container={null}
       onClose={onClose}
@@ -190,6 +198,34 @@ it('draws the hazards that are up whatever is being placed, open water among it'
     expect(hazardShapes).toBeDefined();
     view.unmount();
   }
+});
+
+it('shows where they’ve said something was already while they place the next, and not for any other question', () => {
+  const said = (lat: number) =>
+    ({
+      type: 'open',
+      where: { point: { coord: { lat, lng: -72.15 }, radiusMeters: 75 } },
+    }) as const;
+  const sheet = [said(43.65), said(43.64)].reduce(
+    (state, value, i) =>
+      sheetReducer(state, { type: 'select', field: 'sightings', key: `open${i}`, value }),
+    report.sheet,
+  );
+  const spots = (mode: ConsoleMode) => {
+    const { view } = open(mode, { report: { ...report, sheet } });
+    const { spots: shown = [] } = h.input as InstrumentInput;
+    view.unmount();
+    return shown.map((spot) => [spot.said, spot.point.coord.lat]);
+  };
+  const where = (at?: Where) =>
+    ({ kind: 'where', label: 'Still open', where: at, onChange: vi.fn() }) as ConsoleMode;
+  expect(spots(where())).toEqual([
+    ['Still open', 43.65],
+    ['Still open', 43.64],
+  ]);
+  // The one that's being moved is drawn as the answer, wherever it's moved to.
+  expect(spots(where(said(43.64).where))).toEqual([['Still open', 43.65]]);
+  expect(spots(photoMode().mode)).toEqual([]);
 });
 
 function photoMode(over: Partial<ConsoleMode> = {}) {

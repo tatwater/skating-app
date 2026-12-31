@@ -195,7 +195,7 @@ export interface Box {
   height: number;
 }
 
-const sharedBy = (a: Box, b: Box): number =>
+export const sharedBy = (a: Box, b: Box): number =>
   Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
   Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
 
@@ -244,6 +244,38 @@ export function besidePoint(
     anywhere.find((at) => covers(at) === 0) ??
     [...beside, ...anywhere].reduce((best, at) => (covers(at) < covers(best) ? at : best))
   );
+}
+
+/** How far a box stands from a point, px: none when the point's in it. */
+export const farFrom = ([x, y]: readonly [number, number], box: Box): number =>
+  Math.hypot(
+    Math.max(box.left - x, 0, x - box.left - box.width),
+    Math.max(box.top - y, 0, y - box.top - box.height),
+  );
+
+/** So many times the way it would like to be from a point, and a button is out of a finger's reach of it. */
+const OUT_OF_REACH = 1.5;
+
+/**
+ * The same, with one thing in the way that can give its place up: only when the button's out of reach else.
+ * Along the top of the map the handle for the whole drawing had the place under the point, and the button
+ * dropped below both.
+ */
+export function besidePointOver(
+  at: readonly [number, number],
+  size: Pick<Box, 'width' | 'height'>,
+  gap: number,
+  taken: readonly Box[],
+  yields: Box | null,
+  map: Pick<Box, 'width' | 'height'>,
+): { left: number; top: number; over: boolean } {
+  const all = besidePoint(at, size, gap, yields === null ? taken : [...taken, yields], map);
+  if (yields === null) return { ...all, over: false };
+  const far = farFrom(at, { ...all, ...size });
+  if (far <= gap * OUT_OF_REACH) return { ...all, over: false };
+  const without = besidePoint(at, size, gap, taken, map);
+  const chosen = farFrom(at, { ...without, ...size }) < far ? without : all;
+  return { ...chosen, over: sharedBy({ ...chosen, ...size }, yields) > 0 };
 }
 
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────

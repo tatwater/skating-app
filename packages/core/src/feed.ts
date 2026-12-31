@@ -10,7 +10,7 @@
 
 import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
-import { type ChipInput, sightingsOf } from './reportFields';
+import type { ChipInput } from './reportFields';
 import {
   humanizeEnum,
   OBSERVED_FROM_LABELS,
@@ -19,6 +19,7 @@ import {
   timeOnIce,
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
+import { describeSightings } from './sightingHazards';
 import { type ThinIce, thinIceMark } from './thinIce';
 import type {
   IceType,
@@ -30,7 +31,6 @@ import type {
   ThicknessMethod,
 } from './types';
 import type { Units } from './units';
-import { describeSighting } from './where';
 
 /**
  * A feed/report author's public attribution + cosmetic trust (D50). `trustClass` drives the `TrustAvatar`
@@ -199,6 +199,8 @@ export interface FeedCardData {
    * the stored list (a pre-D210 row's single `sighting` is read through `sightingsOf`).
    */
   sightings?: ChipInput<Sighting>[];
+  /** The ones whose hazard has been moved since (`describeSightings`). */
+  movedSightings?: string[];
   /** @deprecated pre-D210 rows mid-backfill. */
   sighting?: Sighting;
   photoThumbUrls: string[];
@@ -630,7 +632,7 @@ export function buildFeedCardView(
         ? OBSERVED_FROM_LABELS[data.observedFrom]
         : null,
     // Two that read the same (two bays the card cannot name) are one line on a card.
-    sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
+    sightingLabels: describeSightings(data),
     isDontGo: data.suitability === 'dont_go',
     thinIceLabel: data.thinIce ? thinIceMark(data.thinIce, units) : null,
     accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,

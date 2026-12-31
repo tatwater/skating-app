@@ -117,8 +117,10 @@ export const CROSSING_CLOSED_WORDS: Readonly<Record<ReshapeClosed, string>> = {
  * and saying it had one would read as somebody else having seen it.
  */
 export const HELD_BY_CROSSING_WORDS: Readonly<Partial<Record<ReshapeClosed, string>>> = {
-  moderated: 'A moderator has looked at the crossing you marked on this one, so both stay put.',
-  answered: 'Someone else has answered on the crossing you marked on this one, so both stay put.',
+  moderated:
+    'A moderator has looked at the crossing you marked on this one, so neither can be moved now.',
+  answered:
+    'Someone else has answered on the crossing you marked on this one, so neither can be moved now.',
 };
 
 /** Which hazard the reason is about, and what it's a drawing of. */

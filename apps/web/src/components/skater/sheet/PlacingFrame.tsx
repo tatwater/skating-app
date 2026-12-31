@@ -14,23 +14,27 @@ import { Button } from '@/components/kit/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { forgetRefusedSpot, sayRefusedSpot } from '@/components/skater/refusedSpot';
 import { INK_PRIMARY } from '@/components/skater/styles';
+import { useUnits } from '@/lib/units';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import type { ConsoleMode, Placed } from './ConsoleMode';
 import { INSTRUMENT_BOX } from './InstrumentDock';
 import { InstrumentMap } from './InstrumentMap';
 import { frameRing, InstrumentOverlay } from './InstrumentOverlay';
-import { type InstrumentInput, instrumentHazards } from './instrumentFeatures';
+import { type InstrumentInput, type InstrumentSpot, instrumentHazards } from './instrumentFeatures';
 import { holdInstrument } from './instrumentLease';
 import { PIN_SNAP_PX, PIN_SNAP_TOUCH_PX, pickOnInstrument } from './instrumentPick';
 import { mapProjection } from './instrumentProjection';
+import { placedSpots, spotsBeside } from './placedSpots';
 import { SheetChip } from './SheetChip';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { pinWords } from './spotWords';
 import { useBayBehind } from './useBayBehind';
+import { useMovedSightings } from './useMovedSightings';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 import { partsToOffer, patchPart, patchWhere } from './WherePicker';
+import { withoutMapWords } from './withoutMap';
 
 /** What the map is asked for, and how to answer it. */
 const ASKS = {
@@ -110,6 +114,8 @@ function marksFor(
   report: SheetReport,
   /** The spot is drawn as something else (`draftOf`), so not as the photo's mark too. */
   drafted: boolean,
+  /** What the report has said of other places, for a question of where something was. */
+  spots: readonly InstrumentSpot[],
 ): InstrumentInput {
   const placed = pending.placed;
   const coord = placed !== null && 'coord' in placed ? placed.coord : undefined;
@@ -136,6 +142,7 @@ function marksFor(
           ]
         : photos,
     ...(mode.kind === 'putIn' && coord !== undefined ? { point: coord } : {}),
+    ...(spots.length > 0 ? { spots } : {}),
     ...(body?.places ? { places: body.places } : {}),
     ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
   };
@@ -149,7 +156,7 @@ interface PlacingProps {
   container: HTMLElement | null;
   onClose: () => void;
   /** Another question's words (*Where was it?*), over the mode's own. */
-  words?: { question: string; hint: string; picked: string };
+  words?: { question: string; hint: string; picked: string; without: string };
   /** What to draw at the spot, when it isn't one of the map's marks. */
   draftOf?: (coord: LatLng) => FeatureCollection;
   /** Where a spot stands, when it can't be just anywhere: `null` for one that isn't taken. */
@@ -171,7 +178,8 @@ interface PlacingProps {
  */
 export function PlacingFrame(props: PlacingProps) {
   const body = useSheetBody(props.report.sheet.waterBodyId);
-  return <PlacingFrameView {...props} body={body} />;
+  const moved = useMovedSightings();
+  return <PlacingFrameView {...props} body={body} moved={moved} />;
 }
 
 /** The frame over a lake it is given: Convex-free, for the stories. */
@@ -184,7 +192,12 @@ export function PlacingFrameView({
   words,
   draftOf,
   spotFor,
-}: PlacingProps & { body: SheetBody | null }) {
+  moved,
+}: PlacingProps & {
+  body: SheetBody | null;
+  /** The sightings whose hazard has been moved since, by key (`placedSpots`). */
+  moved?: ReadonlySet<string | null>;
+}) {
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const [partsOpen, setPartsOpen] = useState(false);
   const partsId = useId();
@@ -202,12 +215,18 @@ export function PlacingFrameView({
     behind !== undefined && (openedOn === null || (openedOn !== 'lake' && inBox(openedOn, behind)))
       ? behind
       : undefined;
+  const units = useUnits();
+  // The one being asked about is the map's to move; it was where the question had it.
+  const spots = useMemo(
+    () => spotsBeside(placedSpots(report.sheet, units, moved), mode),
+    [report.sheet, units, moved, mode],
+  );
   const input = useMemo(
     () => ({
-      ...marksFor(mode, pending, body, report, drafted),
+      ...marksFor(mode, pending, body, report, drafted, spots),
       ...(bay !== undefined ? { frame: bay } : {}),
     }),
-    [mode, pending, body, report, drafted, bay],
+    [mode, pending, body, report, drafted, spots, bay],
   );
   // The same question as the sheet asked, answered here first: what a tap means stays one rule
   // (`pickOnInstrument`), and the report hears of it on Done.
@@ -323,6 +342,7 @@ export function PlacingFrameView({
                 ? { onWholeLake: () => frameRing(glMap, silhouette) !== null }
                 : {})}
               label={`${name}: ${asks.question}`}
+              without={words?.without ?? withoutMapWords(mode)}
               className="absolute inset-0"
             >
               <InstrumentOverlay

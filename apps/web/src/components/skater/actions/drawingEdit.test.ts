@@ -15,11 +15,13 @@ import type { HazardDraft } from '@/stores/hazardDraftStore';
 
 import {
   besidePoint,
+  besidePointOver,
   canClose,
   canRedo,
   canUndo,
   closeArea,
   drewSomething,
+  farFrom,
   type Handle,
   moveHandle,
   NO_HISTORY,
@@ -496,6 +498,22 @@ describe('beside a point', () => {
       for (let top = 0; top <= 245; top += 8)
         if ([handleAt([370, 262]), ...taken].every((box) => apart({ left, top }, box)))
           expect(off(at)).toBeLessThanOrEqual(off({ left, top }) + 0.001);
+  });
+
+  it('has the place of one thing that can wait, only when it would be out of reach else', () => {
+    // A flat line in the top corner, its first point chosen: the handle for the whole of it is right under.
+    const point = [15, 30] as const;
+    const whole = handleAt([57, 70]);
+    const far = (at: { left: number; top: number }) => farFrom(point, { ...at, ...SIZE });
+    const sides = [handleAt([57, 30]), handleAt([99, 30])];
+    expect(far(besidePoint(point, SIZE, 30, [...sides, whole], MAP))).toBeGreaterThan(45);
+    const at = besidePointOver(point, SIZE, 30, sides, whole, MAP);
+    expect(at.over).toBe(true);
+    expect(far(at)).toBeLessThanOrEqual(30);
+    // With room above it, or nothing to give way, it's where it was.
+    const low = besidePointOver([195, 140], SIZE, 30, sides, handleAt([195, 180]), MAP);
+    expect(low).toEqual({ left: 120, top: 70, over: false });
+    expect(besidePointOver(point, SIZE, 30, sides, null, MAP).over).toBe(false);
   });
 
   it('with nowhere clear it’s still on the map', () => {

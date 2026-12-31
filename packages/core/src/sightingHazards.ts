@@ -37,9 +37,11 @@ import {
   storableShape,
 } from './hazardGeometry';
 import type { PartitionSector } from './lakeParts';
+import { sightingsOf } from './reportFields';
+import { SIGHTING_LABELS } from './reportView';
 import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
-import type { Where } from './where';
+import { describeSighting, type Where } from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
@@ -105,6 +107,31 @@ export function sightingKey(sighting: { type: Sighting; where?: Where }): string
   const spot = point && { coord: point.coord, radiusMeters: point.radiusMeters };
   const text = JSON.stringify([sighting.type, sorted({ ...place, point: spot })]);
   return `${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
+}
+
+/** What an edit says beside a sighting whose hazard has been moved on the map since. */
+export const MOVED_SIGHTING_HINT =
+  'You’ve moved a hazard this put on the map. Your report says where it is now, not where you first put it.';
+
+/**
+ * A report's sightings in words, each once, with where each was. **One whose hazard its author has moved since
+ * says only that it's part of the lake** (D615): where it is now is the hazard's to say, and where it was
+ * put first would read as a second one.
+ */
+export function describeSightings(
+  report: Parameters<typeof sightingsOf>[0] & { movedSightings?: readonly string[] },
+  bayNames?: Readonly<Record<string, string>>,
+): string[] {
+  const moved = new Set(report.movedSightings);
+  return [
+    ...new Set(
+      sightingsOf(report).map((s) =>
+        moved.has(sightingKey(s))
+          ? `${SIGHTING_LABELS[s.type]}, part of the lake`
+          : describeSighting(s, bayNames),
+      ),
+    ),
+  ];
 }
 
 /** A value with every object's keys in order, and the absent ones left out. */

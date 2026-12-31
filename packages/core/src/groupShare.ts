@@ -35,6 +35,7 @@ import {
   SUITABILITY_LABELS,
   type ThicknessReading,
 } from './reportView';
+import { sightingKey } from './sightingHazards';
 import { cleanHeaderText } from './supportEmail/headers';
 import {
   type ThinIceContext,
@@ -258,6 +259,8 @@ export interface ShareFact {
 export interface ShareReportWords {
   observedFrom?: ObservedFrom;
   sightings?: readonly ChipInput<Sighting>[];
+  /** The ones (`sightingKey`) whose hazard its author has moved since: the map says where those are (D615). */
+  movedSightings?: readonly string[];
   iceTypes?: readonly ChipInput<string>[];
   surfaceTags?: readonly ChipInput<string>[];
   iceThickness?: {
@@ -292,8 +295,11 @@ function chipPlace(
   chip: ChipInput<string>,
   bayNames: Readonly<Record<string, string>>,
   sighting: boolean,
+  moved: readonly string[] = [],
 ): string | undefined {
   if (typeof chip === 'string' || chip.where === undefined) return undefined;
+  if (sighting && moved.includes(sightingKey({ type: chip.type as Sighting, where: chip.where })))
+    return 'part of the lake';
   const place = describeWhere(chip.where, bayNames);
   if (place) return place;
   return sighting && !whereCoversBody(chip.where) ? 'part of the lake' : undefined;
@@ -311,11 +317,12 @@ function chipFact(
   word: (key: string) => string,
   bayNames: Readonly<Record<string, string>>,
   sighting = false,
+  moved?: readonly string[],
 ): ShareFact | null {
   const list = (chips ?? []).filter((c) => chipType(c) !== '');
   if (list.length === 0) return null;
   const named = (c: ChipInput<string>): string => {
-    const place = chipPlace(c, bayNames, sighting);
+    const place = chipPlace(c, bayNames, sighting, moved);
     return place !== undefined ? `${word(chipType(c))}, ${place}` : word(chipType(c));
   };
   if (list.length === 1) {
@@ -328,7 +335,7 @@ function chipFact(
       ...(note !== undefined ? { note: ` ${note}` } : {}),
     };
   }
-  const placed = list.some((c) => chipPlace(c, bayNames, sighting) !== undefined);
+  const placed = list.some((c) => chipPlace(c, bayNames, sighting, moved) !== undefined);
   const value = list
     .map((c) => {
       const note = chipNote(c);
@@ -366,6 +373,7 @@ export function groupShareFacts(
       (k) => SIGHTING_LABELS[k as Sighting] ?? humanizeEnum(k),
       bayNames,
       true,
+      words.movedSightings,
     ),
   );
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));

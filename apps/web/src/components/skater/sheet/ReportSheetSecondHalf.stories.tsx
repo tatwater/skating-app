@@ -12,6 +12,7 @@ import { ConvexProvider, ConvexProviderWithAuth, ConvexReactClient } from 'conve
 import type { Polygon } from 'geojson';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { HazardBundlePromptView } from '@/components/HazardBundlePrompt';
 import { Button } from '@/components/kit/button';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
 import { setSheet, useSheet } from '@/lib/sheetStore';
@@ -665,6 +666,7 @@ export const HazardsOnTheMap: Story = {
                   extentMeters: 366,
                   firstReportedAt: NOW - 86_400_000,
                   createdAt: NOW,
+                  movedAt: NOW - 2 * 3_600_000,
                   retired: false,
                   expired: false,
                   mayTakeBack: true,
@@ -688,8 +690,9 @@ export const HazardsOnTheMap: Story = {
                   type: 'thin_ice',
                   placeLine: 'North Cove',
                   coord: { lat: 43.63, lng: -72.15 },
-                  geometryKind: 'point_radius',
-                  extentMeters: 12,
+                  geometryKind: 'polygon',
+                  extentMeters: 276,
+                  shore: { alongMeters: 268, outMeters: 25 },
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -726,6 +729,12 @@ export const HazardsOnTheMap: Story = {
       await expect(list).toHaveTextContent(
         'The Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
       );
+      // The one moved since is said where it is, and that it was moved.
+      await expect(within(list).getByText('Moved by you, 2 hours ago')).toBeVisible();
+      // One along the shore is said by how much of it and how far out.
+      await expect(list).toHaveTextContent(
+        'A stretch of shore about 880 ft long, reaching about 80 ft out',
+      );
       await expect(list).toHaveTextContent('by Shaker Bridge, the south one · Reported today');
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });
@@ -743,6 +752,52 @@ export const HazardsOnTheMap: Story = {
         .getBoundingClientRect();
       await expect(words.bottom).toBeLessThanOrEqual(box.top);
       await expect(box.right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
+    }
+  },
+};
+
+/** The ones they flagged from the ice, offered into the report: each with what's been said of it since. */
+export const YouFlaggedThese: Story = {
+  render: () => (
+    <ConvexProvider client={NO_BACKEND}>
+      <SkaterPair height="16rem">
+        {() => (
+          <div className="w-[26rem] max-w-full p-(--space-6)">
+            <HazardBundlePromptView
+              candidates={[
+                {
+                  _id: 'c1',
+                  type: 'ridge_crossing',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  subAreaName: 'The Narrows',
+                  geometryKind: 'point_radius',
+                  healingState: 'healing_unsafe',
+                },
+                {
+                  _id: 'c2',
+                  type: 'pressure_ridge',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  subAreaName: 'The Narrows',
+                  geometryKind: 'line',
+                  provisional: true,
+                },
+              ]}
+              selectedIds={['c1', 'c2']}
+              onToggle={fn()}
+              onLook={fn()}
+            />
+          </div>
+        )}
+      </SkaterPair>
+    </ConvexProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
+      await expect(within(quad).getByText('Dicey')).toBeVisible();
+      await expect(within(quad).getByText('Unconfirmed')).toBeVisible();
+      await expect(quad).not.toHaveTextContent(/healing/i);
     }
   },
 };
