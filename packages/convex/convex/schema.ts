@@ -7945,6 +7945,16 @@ export default defineSchema({
      */
     towns: v.optional(v.array(v.string())),
     placeText: v.optional(v.string()),
+    /**
+     * The counties the lake lies in, as stored ("Kennebec County"), and `countyText`: its names and
+     * those counties' own names, so a lake is found by its name and its county. Apart from
+     * `placeText`, because a county holds hundreds of lakes and many share a name with a town: in one
+     * text, the lakes of Warren County would crowd the lakes of the towns of Warren out of a read.
+     * `counties` is absent on a row from before it, whose county can't be ruled out; `countyText` is
+     * absent there and on a lake with no county on file.
+     */
+    counties: v.optional(v.array(v.string())),
+    countyText: v.optional(v.string()),
     bodyClass: literals(WATER_BODY_CLASSES),
     classKey: v.string(),
     states: v.array(v.string()),
@@ -8018,7 +8028,8 @@ export default defineSchema({
     .index('by_scope_lane_changed_asc', ['scope', 'lane', 'changedAsc', 'nameKey'])
     .index('by_scope_lane_changed_desc', ['scope', 'lane', 'changedDesc', 'nameKey'])
     .searchIndex('search_text', { searchField: 'searchText', filterFields: ['scope', 'lane'] })
-    .searchIndex('search_place', { searchField: 'placeText', filterFields: ['scope', 'lane'] }),
+    .searchIndex('search_place', { searchField: 'placeText', filterFields: ['scope', 'lane'] })
+    .searchIndex('search_county', { searchField: 'countyText', filterFields: ['scope', 'lane'] }),
 
   /**
    * **Each listed body's folded name keys, by state** (B01-7c, D325 amended): one row per key a body

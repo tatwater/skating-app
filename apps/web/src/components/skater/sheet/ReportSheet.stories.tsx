@@ -77,17 +77,18 @@ type Story = StoryObj<typeof meta>;
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const NH = 'America/New_York';
 
-/** Seven lakes to find, one more than the search lists. */
+/** Seven lakes to find, one more than the search lists: each with its towns and its acres. */
 const LAKES = [
-  ['Mascoma Lake', 'NH', ['Enfield', 'Lebanon']],
-  ['Mascot Pond', 'NH', ['Gorham']],
-  ['Mascuppic Lake', 'MA', ['Dracut', 'Tyngsborough']],
-  ['Massabesic Lake', 'NH', ['Auburn', 'Manchester']],
-  ['Massapoag Lake', 'MA', ['Sharon']],
-  ['Massasecum Lake', 'NH', ['Bradford']],
+  ['Mascoma Lake', 'NH', ['Enfield', 'Lebanon'], 1143],
+  ['Mascot Pond', 'NH', ['Gorham'], 4],
+  ['Mascuppic Lake', 'MA', ['Dracut', 'Tyngsborough'], 209],
+  ['Massabesic Lake', 'NH', ['Auburn', 'Manchester'], 2561],
+  ['Massapoag Lake', 'MA', ['Sharon'], 353],
+  ['Massasecum Lake', 'NH', ['Bradford'], 402],
   // Its town isn't on file.
-  ['Massawepie Lake', 'NY', []],
+  ['Massawepie Lake', 'NY', [], 472],
 ] as const;
+const SQ_M_PER_ACRE = 4046.8564224;
 /** Six bays with names too long for a phone's row, in a lake with a long name. */
 const LONG_BAYS = [
   'North',
@@ -100,14 +101,15 @@ const LONG_BAYS = [
 const hitsFor = (query: string) => {
   const has = (name: string) => name.toLowerCase().includes(query.toLowerCase());
   return [
-    ...LAKES.filter(([name]) => has(name)).map(([name, state, towns]) => ({
+    ...LAKES.filter(([name]) => has(name)).map(([name, state, towns, acres]) => ({
       kind: 'body',
       _id: name,
       waterBodyId: name,
       name,
-      type: 'lake',
+      type: 'reservoir',
       states: [state],
       towns,
+      surfaceAreaSqM: acres * SQ_M_PER_ACRE,
     })),
     ...LONG_BAYS.filter(has).map((name) => ({
       kind: 'subArea',
@@ -322,6 +324,16 @@ export const WhichLakeSearching: Story = {
       const field = q.getByRole('searchbox', { name: 'Find a lake by name' });
       await userEvent.type(field, 'mas');
       await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(6));
+      // A lake's row says the search plate's words: where, how big, and on a desk what it is.
+      const [mascoma] = within(card).getAllByRole('button', { name: /Mascoma Lake/ });
+      await expect(mascoma).toHaveTextContent(
+        'Mascoma LakeEnfield and Lebanon, NH · 1,143 acres · Reservoir',
+      );
+      for (const slot of ['lake-name-where', 'lake-name-keep', 'lake-name-kind']) {
+        const part = must(mascoma?.querySelector<HTMLElement>(`[data-slot="${slot}"]`));
+        await expect(part).toBeVisible();
+        await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+      }
       const open = height(card);
       await expect(open).toBeGreaterThan(resting);
       await expect(height(devices)).toBe(over);
@@ -482,6 +494,43 @@ export const WhichLakeSearchingLongNames: Story = {
     await userEvent.type(field, 'e');
     await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
     await expect(height()).toBe(open);
+  },
+};
+
+/**
+ * The search on a phone, finding lakes: each row is one line with the lake's name whole. The town
+ * gives way first, the state and the size never do, and what the lake is isn't said.
+ */
+export const WhichLakeSearchingOnAPhone: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <div data-phone="" className="flex h-[52rem] w-[24.375rem] bg-bg">
+      <ConnectPage onContinue={fn()} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    const card = q.getByRole('region', { name: 'From a search' });
+    const field = q.getByRole('searchbox', { name: 'Find a lake by name' });
+    await userEvent.type(field, 'mas');
+    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(6));
+    const rows = within(card).getAllByRole('button', { name: /^Mas/ });
+    await expect(rows).toHaveLength(6);
+    const whole = (el: HTMLElement) => expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+    for (const row of rows) {
+      await whole(row);
+      await whole(must(row.querySelector<HTMLElement>('span')));
+      const keep = must(row.querySelector<HTMLElement>('[data-slot="lake-name-keep"]'));
+      await expect(keep).toHaveTextContent(/, (NH|MA) · [\d,]+ acres$/);
+      await whole(keep);
+      const kind = must(row.querySelector<HTMLElement>('[data-slot="lake-name-kind"]'));
+      await expect(getComputedStyle(kind).display).toBe('none');
+    }
+    // Two towns don't fit beside a name this long: they are what's cut, and some of them still shows.
+    const towns = must(rows[0]?.querySelector<HTMLElement>('[data-slot="lake-name-where"]'));
+    await expect(towns).toHaveTextContent('Enfield and Lebanon');
+    await expect(towns.scrollWidth).toBeGreaterThan(towns.clientWidth);
+    await expect(towns.clientWidth).toBeGreaterThan(24);
   },
 };
 
