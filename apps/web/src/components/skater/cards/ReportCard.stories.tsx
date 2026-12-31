@@ -89,6 +89,7 @@ export const Rows: Story = {
 /**
  * On a lake's page a report says what its author called it, over the note about the lake: at the
  * sidebar's width and a phone's, a long one cut on its second line, and none where there's no title.
+ * Its badges are under it, and right under the place where there's none.
  */
 export const Titled: Story = {
   args: {} as never,
@@ -135,6 +136,17 @@ export const Titled: Story = {
       const line = Number.parseFloat(getComputedStyle(title).lineHeight);
       await expect(title.getBoundingClientRect().height).toBeLessThanOrEqual(line * 2 + 1);
       await expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
+    }
+    // The badges are as far under the title as under the place, and nothing's kept for a title that isn't there.
+    const cards = [...canvasElement.querySelectorAll<HTMLElement>('[data-slot="report-card"]')];
+    for (const card of cards) {
+      const badges = must(card.querySelector<HTMLElement>('[data-slot="claim-badges"]'));
+      const over = must(badges.previousElementSibling);
+      await expect(over.matches('[data-slot="report-title"]')).toBe(
+        card.querySelector('[data-slot="report-title"]') !== null,
+      );
+      const gap = badges.getBoundingClientRect().top - over.getBoundingClientRect().bottom;
+      await expect(gap).toBeCloseTo(Number.parseFloat(getComputedStyle(card).rowGap), 0);
     }
     // On a phone the long one is more than its two lines hold.
     const long = must(titles[3]);

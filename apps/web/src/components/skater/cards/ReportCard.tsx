@@ -264,8 +264,7 @@ function RowBody({
           {card.isHikeIn && <HikeIn />}
         </span>
       )}
-      <ClaimBadges claims={card} />
-      {/* Under what the report claims, so a cheerful title never comes before "Went through the ice". */}
+      {/* What they called it, and the badges under it (founder): the link's own name says the warnings first. */}
       {title !== undefined && (
         <span
           data-slot="report-title"
@@ -274,6 +273,7 @@ function RowBody({
           {title}
         </span>
       )}
+      <ClaimBadges claims={card} />
       {excerpt !== undefined && excerpt !== '' && (
         <span className="line-clamp-3 text-body leading-body text-fg1 [text-wrap:pretty]">
           {excerpt}
