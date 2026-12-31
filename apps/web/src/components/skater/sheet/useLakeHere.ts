@@ -10,26 +10,22 @@ import { useEffect, useRef, useState } from 'react';
 import { currentPosition } from '../settings/currentPosition';
 import { LOCATION_FAILED_WORDS } from './useHere';
 
+/** When their browser has been told not to say where they are: nothing this site does brings it back. */
+export const LOCATION_REFUSED_WORDS = 'Your browser isn’t sharing your location with this site.';
 /** What a person who asked for the lake they're at is told when it can't be looked up. */
 export const LAKE_HERE_FAILED_WORDS = 'Couldn’t look up the lake you’re at.';
 
 /** The lake, `null` for none near, or `undefined` until it's been asked and answered. */
 type LakeHere = { waterBodyId: string; name: string } | null | undefined;
 
-/** Can the browser say where they are, and hasn't been told not to? One that can't be asked may. */
-async function mayAsk(): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) return false;
-  try {
-    return (await navigator.permissions.query({ name: 'geolocation' })).state !== 'denied';
-  } catch {
-    return true;
-  }
-}
+/** `GeolocationPositionError.PERMISSION_DENIED`, which jsdom has no constructor for. */
+const DENIED = 1;
 
 /**
  * **The lake the author is at, when they press for it**: a skater who reports from the ice shouldn't
  * have to type its name. Until `find`, nothing reads where they are and nothing is sent, whatever the
- * browser already allows; `offered` asks it only whether it has been refused.
+ * browser already allows. It's `offered` wherever the browser could say at all: one that has been told
+ * not to says so when it's pressed, where a row that isn't there would explain nothing.
  *
  * A press reads the position once and sends it once, rounded (`lakeLookupCoord`), as the argument of one
  * bounded read: the lake within a parking lot's walk, or none. It is held in that call and nowhere
@@ -54,18 +50,16 @@ export function useLakeHere(onTrouble: (words: string) => void): {
   const press = useRef(0);
 
   useEffect(() => {
-    let gone = false;
-    const offer = () =>
-      void mayAsk().then((may) => {
-        if (!gone) setOffered(may);
-      });
-    offer();
+    setOffered(Boolean(navigator.geolocation));
     let trouble = LOCATION_FAILED_WORDS;
     const made = createLocateRead<NonNullable<LakeHere> | null>({
       read: async () => {
         const mine = press.current;
         trouble = LOCATION_FAILED_WORDS;
-        const at = await currentPosition();
+        const at = await currentPosition().catch((error: { code?: number }) => {
+          if (error.code === DENIED) trouble = LOCATION_REFUSED_WORDS;
+          throw error;
+        });
         if (mine !== press.current) throw new Error('superseded');
         trouble = LAKE_HERE_FAILED_WORDS;
         return latest.current.convex.query(api.waterBodies.resolveBodyForCoord, {
@@ -77,15 +71,12 @@ export function useLakeHere(onTrouble: (words: string) => void): {
         if (next !== 'failed') return;
         press.current++;
         latest.current.onTrouble(trouble);
-        // They may have just said no.
-        offer();
       },
       onFix: setFound,
       dropAtGiveUp: true,
     });
     read.current = made;
     return () => {
-      gone = true;
       press.current++;
       made.dispose();
       read.current = null;

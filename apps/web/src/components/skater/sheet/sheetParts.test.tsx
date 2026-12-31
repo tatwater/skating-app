@@ -784,12 +784,7 @@ describe('LakeNameSearch — the keyboard path', () => {
       },
     );
 
-    it('isn’t offered where the browser has refused, or can’t say where anyone is', async () => {
-      may = 'denied';
-      const { unmount } = await open();
-      expect(row()).toBeNull();
-      unmount();
-      may = 'granted';
+    it('isn’t offered where the browser can’t say where anyone is', async () => {
       browser(null);
       await open();
       expect(row()).toBeNull();
@@ -858,24 +853,29 @@ describe('LakeNameSearch — the keyboard path', () => {
       expect(h.toast).not.toHaveBeenCalled();
     });
 
-    it('refused, says so in a toast, sends nothing, and leaves them in the search', async () => {
-      may = 'prompt';
-      locate.mockImplementation((_ok: unknown, no: (e: unknown) => void) => {
-        may = 'denied';
-        no({ code: 1 });
-      });
-      await open();
-      (row() as HTMLElement).focus();
-      await press();
-      expect(h.toast).toHaveBeenCalledExactlyOnceWith({
-        title: 'Couldn’t get your location.',
-        description: 'Search for it by name instead.',
-        tone: 'bad',
-      });
-      expect(h.lookup).not.toHaveBeenCalled();
-      expect(row()).toBeNull();
-      expect(screen.getByRole('searchbox')).toHaveFocus();
-    });
+    it.each(['prompt', 'denied'] as const)(
+      'refused, now or before, says so in a toast each time it’s pressed, and sends nothing (%s)',
+      async (state) => {
+        may = state;
+        locate.mockImplementation((_ok: unknown, no: (e: unknown) => void) => {
+          may = 'denied';
+          no({ code: 1 });
+        });
+        await open();
+        (row() as HTMLElement).focus();
+        await press();
+        expect(h.toast).toHaveBeenCalledExactlyOnceWith({
+          title: 'Your browser isn’t sharing your location with this site.',
+          description: 'Search for the lake by name instead.',
+          tone: 'bad',
+        });
+        // The row stays, with the keyboard on it, and pressing again gets the same answer.
+        expect(row()).toHaveFocus();
+        await press();
+        expect(h.toast).toHaveBeenCalledTimes(2);
+        expect(h.lookup).not.toHaveBeenCalled();
+      },
+    );
 
     it('with no position to be had, or no answer, says which in a toast and can be pressed again', async () => {
       locate.mockImplementationOnce((_ok: unknown, no: (e: unknown) => void) => no({ code: 3 }));

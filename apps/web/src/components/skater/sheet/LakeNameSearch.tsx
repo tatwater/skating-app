@@ -51,7 +51,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
   const [active, setActive] = useState(0);
   const [all, setAll] = useState(false);
   const here = useLakeHere((words) =>
-    toast({ title: words, description: 'Search for it by name instead.', tone: 'bad' }),
+    toast({ title: words, description: 'Search for the lake by name instead.', tone: 'bad' }),
   );
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,15 +72,6 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-
-  // Refused, the row goes; the keyboard that was on it is back in the field.
-  const offered = useRef(false);
-  useEffect(() => {
-    if (offered.current && !here.offered && document.activeElement === document.body) {
-      inputRef.current?.focus({ preventScroll: true });
-    }
-    offered.current = here.offered;
-  }, [here.offered]);
 
   const open = term.length >= 2;
   useEffect(() => {
