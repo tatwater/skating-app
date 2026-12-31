@@ -386,6 +386,31 @@ describe('a point chosen', () => {
     act(() => drawing.undo());
     expect(points()).toHaveLength(3);
   });
+
+  it('its way out keeps clear of what the map has over it now, not what it had', () => {
+    const own = document.createElement('button');
+    let box = new DOMRect(0, 0, 0, 0);
+    own.getBoundingClientRect = () => box;
+    frame.append(own);
+    render(<Host initial={done(tracing([300, 300], [300, 500]))} />);
+    const top = () => Number(/, (\d+)px\)/.exec(handle('Remove point').style.transform)?.[1]);
+    tap(handle('Point 1 of 2'), 300, 300);
+    // Over it, where there's nothing else.
+    expect(top()).toBeLessThan(300);
+    // A key opened there since, and the next point's is worked out with it there.
+    press(document.body, 590, 590);
+    box = new DOMRect(150, 150, 300, 140);
+    tap(handle('Point 1 of 2'), 300, 300);
+    expect(top()).toBeGreaterThan(300);
+    // And without it, once the map has moved.
+    box = new DOMRect(0, 0, 0, 0);
+    const moved = MAP.on.mock.calls.filter(([event]) => event === 'move').map(([, heard]) => heard);
+    act(() => {
+      for (const heard of moved) heard();
+    });
+    expect(top()).toBeLessThan(300);
+    own.remove();
+  });
 });
 
 describe('from the keyboard', () => {

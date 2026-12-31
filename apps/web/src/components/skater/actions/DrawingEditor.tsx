@@ -554,19 +554,22 @@ function RemovePoint({
   const [size, setSize] = useState<Pick<Box, 'width' | 'height'>>(REMOVE_PX);
   const [controls, setControls] = useState<readonly Box[]>([]);
   const own = useRef<HTMLButtonElement>(null);
+  const [x, y] = at;
+  // Measured again for every point and every move of the map: its things come, go and grow with both.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what's read is the page, as it stands after each
   useLayoutEffect(() => {
     const { offsetWidth: width, offsetHeight: height } = own.current as HTMLButtonElement;
-    if (width > 0) setSize({ width, height });
+    if (width > 0)
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
     const frame = map.getContainer().getBoundingClientRect();
-    setControls(
-      Array.from(map.getContainer().querySelectorAll(MAPS_OWN))
-        .filter((el) => el.closest('[data-slot="drawing-editor"]') === null)
-        .map((el) => {
-          const { left, top, width, height } = el.getBoundingClientRect();
-          return { left: left - frame.left, top: top - frame.top, width, height };
-        }),
-    );
-  }, [map]);
+    const now = Array.from(map.getContainer().querySelectorAll(MAPS_OWN))
+      .filter((el) => el.closest('[data-slot="drawing-editor"]') === null)
+      .map((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return { left: left - frame.left, top: top - frame.top, width, height };
+      });
+    setControls((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
+  }, [map, projection, x, y]);
   const span = HANDLE_PX[reach];
   const taken = handles.map(({ xy: [x, y] }) => ({
     left: x - span / 2,
