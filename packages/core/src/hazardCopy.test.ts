@@ -20,6 +20,7 @@ import {
   freshnessLabel,
   givenAnswerNote,
   hazardDayRefusal,
+  hazardTags,
   hazardTypeLabel,
   healingBadge,
   healingNote,
@@ -216,6 +217,13 @@ describe('a crossing never speaks a danger’s words, nor a danger a crossing’
     );
     expect(healingBadge('ridge_crossing')).toBe('Reported dicey');
     expect(healingTag('ridge_crossing')).toBe('Dicey');
+    const type = 'ridge_crossing';
+    expect(hazardTags({ type, healingState: 'healing_unsafe', provisional: true })).toEqual([
+      'Dicey',
+      'Unconfirmed',
+    ]);
+    expect(hazardTags({ type, healingState: 'disputed' })).toEqual(['Disputed']);
+    expect(hazardTags({ type, healingState: 'none', provisional: false })).toEqual([]);
     expect(title('ridge_crossing', 'healing_unsafe')).toBe(
       'A skater says the crossing you marked on Lake Morey looks dicey now',
     );

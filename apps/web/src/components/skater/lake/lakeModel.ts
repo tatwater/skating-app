@@ -9,8 +9,8 @@ import {
   type HazardType,
   HEIGHT_UNIT,
   hazardDetailLine,
+  hazardTags,
   hazardTypeLabel,
-  healingTag,
   isHazardVisibleByDefault,
   isMeasuredDepthSource,
   isPassageMarker,
@@ -280,17 +280,6 @@ export const tellRowsApart = (
     place,
     units,
   );
-
-/** The state a hazard's row wears beside its name, in the words of its page. */
-export function hazardTags(
-  h: Pick<HazardRowInput, 'type' | 'healingState' | 'provisional'>,
-): string[] {
-  const tags: string[] = [];
-  if (h.healingState === 'disputed') tags.push('Disputed');
-  if (h.healingState === 'healing_unsafe') tags.push(healingTag(h.type));
-  if (h.provisional) tags.push('Unconfirmed');
-  return tags;
-}
 
 export function hazardRowModel(
   h: HazardRowInput,

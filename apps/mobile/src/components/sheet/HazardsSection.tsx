@@ -4,6 +4,7 @@ import {
   givenAnswerNote,
   hazardTypeLabel,
   type LatLng,
+  NO_KNOWN_HAZARDS,
   NOTHING_OFFERED,
   type OfferedList,
   offeredHazards,
@@ -234,7 +235,7 @@ export function HazardsSection({
           <SheetHint>Only what you answer is sent. Not answering is not a vote.</SheetHint>
         </YStack>
       ) : body && body.hazards.length === 0 ? (
-        <SheetHint>No open hazards on this lake right now.</SheetHint>
+        <SheetHint>{NO_KNOWN_HAZARDS}</SheetHint>
       ) : null}
     </SheetSection>
   );

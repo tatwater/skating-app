@@ -6,6 +6,7 @@ import {
   type HazardVerdict,
   hazardAnswers,
   hazardDetailLine,
+  hazardTags,
   hazardTypeLabel,
   type LatLng,
   NO_KNOWN_HAZARDS,
@@ -29,7 +30,6 @@ import { useSignedInArgs } from '@/lib/signedInArgs';
 import { useUnits } from '@/lib/units';
 import { useHeldRead } from '@/lib/useHeldRead';
 import { cn } from '@/lib/utils';
-import { hazardTags } from '../lake/lakeModel';
 import { dayInSentence, hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
@@ -288,13 +288,11 @@ export function HazardsPanel({
                 <div className="flex items-start justify-between gap-(--space-3)">
                   <p className="font-semibold text-foreground text-sm">
                     {hazardTypeLabel(hazard.type)}
-                    {hazardTags({ ...hazard, provisional: hazard.provisional === true }).map(
-                      (tag) => (
-                        <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
-                          {tag}
-                        </Badge>
-                      ),
-                    )}
+                    {hazardTags(hazard).map((tag) => (
+                      <Badge key={tag} variant="outline" className="ml-(--space-1_5)">
+                        {tag}
+                      </Badge>
+                    ))}
                     {p ? (
                       <span className="font-normal text-foreground-muted text-xs">
                         {'  '}

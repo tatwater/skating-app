@@ -12,6 +12,7 @@ import { ConvexProvider, ConvexProviderWithAuth, ConvexReactClient } from 'conve
 import type { Polygon } from 'geojson';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { HazardBundlePromptView } from '@/components/HazardBundlePrompt';
 import { Button } from '@/components/kit/button';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
 import { setSheet, useSheet } from '@/lib/sheetStore';
@@ -727,6 +728,52 @@ export const HazardsOnTheMap: Story = {
         .getBoundingClientRect();
       await expect(words.bottom).toBeLessThanOrEqual(box.top);
       await expect(box.right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
+    }
+  },
+};
+
+/** The ones they flagged from the ice, offered into the report: each with what's been said of it since. */
+export const YouFlaggedThese: Story = {
+  render: () => (
+    <ConvexProvider client={NO_BACKEND}>
+      <SkaterPair height="16rem">
+        {() => (
+          <div className="w-[26rem] max-w-full p-(--space-6)">
+            <HazardBundlePromptView
+              candidates={[
+                {
+                  _id: 'c1',
+                  type: 'ridge_crossing',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  subAreaName: 'The Narrows',
+                  geometryKind: 'point_radius',
+                  healingState: 'healing_unsafe',
+                },
+                {
+                  _id: 'c2',
+                  type: 'pressure_ridge',
+                  firstReportedAt: NOW,
+                  createdAt: NOW,
+                  subAreaName: 'The Narrows',
+                  geometryKind: 'line',
+                  provisional: true,
+                },
+              ]}
+              selectedIds={['c1', 'c2']}
+              onToggle={fn()}
+              onLook={fn()}
+            />
+          </div>
+        )}
+      </SkaterPair>
+    </ConvexProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
+      await expect(within(quad).getByText('Dicey')).toBeVisible();
+      await expect(within(quad).getByText('Unconfirmed')).toBeVisible();
+      await expect(quad).not.toHaveTextContent(/healing/i);
     }
   },
 };

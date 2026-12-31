@@ -224,6 +224,19 @@ export const healingBadge = (type: HazardType): string =>
 export const healingTag = (type: HazardType): string =>
   isPassageMarker(type) ? 'Dicey' : 'Healing';
 
+/** The state a hazard wears beside its name on any list of them, in the words of its page. */
+export function hazardTags(h: {
+  type: HazardType;
+  healingState?: 'none' | 'healing_unsafe' | 'disputed' | undefined;
+  provisional?: boolean | undefined;
+}): string[] {
+  const tags: string[] = [];
+  if (h.healingState === 'disputed') tags.push('Disputed');
+  if (h.healingState === 'healing_unsafe') tags.push(healingTag(h.type));
+  if (h.provisional) tags.push('Unconfirmed');
+  return tags;
+}
+
 /**
  * The report sheet's short answers about a hazard somebody else marked, as its chips say them. A crossing's
  * are its own, for the reason `verdictLabel`'s are.
