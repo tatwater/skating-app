@@ -116,7 +116,9 @@ describe('an area drawn as a stretch of shore', () => {
     expect(shore?.alongMeters).toBeCloseTo(268, 0);
   });
 
-  it('never says another depth than it was drawn with, nor far off the shore it follows (property)', () => {
+  it('never says another depth than it was drawn with, nor far off the shore it follows (property)', {
+    timeout: 60_000,
+  }, () => {
     let known = 0;
     let asked = 0;
     fc.assert(

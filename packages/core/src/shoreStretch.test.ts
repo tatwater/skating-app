@@ -5,7 +5,7 @@ import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { haversineMeters, type LatLng } from './geometry';
 import { HAZARD_BUFFER_STEPS_M } from './hazardDraft';
-import { deriveShoreBand } from './shoreBand';
+import { deriveShoreBand, pathLengthMeters } from './shoreBand';
 import { type ShoreStretch, shoreStretchOf } from './shoreStretch';
 
 const LAT = 43.6;
@@ -44,7 +44,9 @@ const endsApart = (one: readonly LatLng[], other: readonly LatLng[]): number => 
 
 const steps = fc.constantFrom(...HAZARD_BUFFER_STEPS_M);
 const stretches = fc.record({
-  seed: fc.double({ min: 0, max: 6, noNaN: true }),
+  // Not 0, where a lake is its own mirror image: which corner a simpler shore keeps is then a tie, settled by the
+  // last digit of where its ends are. No real lake is.
+  seed: fc.double({ min: 0.01, max: 6, noNaN: true }),
   corners: fc.integer({ min: 20, max: 1500 }),
   radius: fc.integer({ min: 300, max: 4000 }),
   rough: fc.double({ min: 0, max: 0.1, noNaN: true }),
@@ -86,6 +88,9 @@ describe('a stretch of shore read back from its drawing', () => {
       fc.property(stretches, (how) => {
         const { body, ends, band } = drawn(how);
         fc.pre(band !== null);
+        // Exactly halfway round, neither way is the other one.
+        const round = pathLengthMeters((body.coordinates[0] as Position[]).map(latLng));
+        fc.pre(Math.abs(round - 2 * (band?.arcLengthMeters ?? 0)) > 1);
         const read = shoreStretchOf(body, band?.vertices ?? []);
         expect(read).toMatchObject({
           halfWidthMeters: how.halfWidthMeters,
@@ -96,6 +101,63 @@ describe('a stretch of shore read back from its drawing', () => {
       }),
       { numRuns: 150 },
     );
+  });
+
+  // Long ones, kept simpler than the shore to fit: each was found by the property above, or the one below.
+  it.each([
+    [
+      'the ends come off the shore the other way about, and the band from there keeps other corners',
+      {
+        corners: 521,
+        radius: 836,
+        rough: 0.09987497220375913,
+        first: 0,
+        last: 3,
+        halfWidthMeters: 2,
+      },
+    ],
+    [
+      'an end is cut a few degrees off square to its band',
+      {
+        corners: 813,
+        radius: 390,
+        rough: 0.09941371679649094,
+        first: 219,
+        last: 211,
+        halfWidthMeters: 2,
+      },
+    ],
+    [
+      'it’s twice as wide',
+      { corners: 1351, radius: 3512, rough: 0.1, first: 469, last: 536, halfWidthMeters: 4 },
+    ],
+    [
+      'the shore leaves its band so often that its own two ends are far down the list',
+      { corners: 808, radius: 1836, rough: 0.1, first: 463, last: 563, halfWidthMeters: 2 },
+    ],
+    [
+      'an end is cut 20° off square, and off the middle',
+      {
+        seed: 0.435,
+        corners: 525,
+        radius: 2871,
+        rough: 0.0995,
+        first: 492,
+        last: 418,
+        along: 0.5,
+        halfWidthMeters: 2,
+      },
+    ],
+  ] as const)('nearly all the way round a lake, when %s', (_, long) => {
+    const how = { seed: 0, along: 0, theOtherWay: true, ...long };
+    const { body, ends, band } = drawn(how);
+    const read = shoreStretchOf(body, band?.vertices ?? []);
+    expect(read).toMatchObject({ halfWidthMeters: how.halfWidthMeters, theOtherWay: true });
+    expect(endsApart(read?.ends ?? [], ends)).toBeLessThan(0.5);
+    // And from the ends in the order they're given, it's the same band to the corner.
+    const [a, b] = (read as ShoreStretch).ends;
+    const again = deriveShoreBand(body, a, b, how);
+    expect(again.ok && again.band.vertices.length).toBe(band?.vertices.length);
   });
 
   it('is still one after any number of changes, and one that changes nothing moves nothing', {

@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -12,10 +12,18 @@ export default defineConfig({
      * at once on a machine already doing something else, and CI is measured at ~8x slower than
      * local. Bounding whichever test happened to lose is chasing the symptom.
      *
-     * This does not hide a hang: a hang is unbounded and still fails, 15 seconds later. What it
-     * stops is a green suite reporting red for reasons that have nothing to do with the code.
+     * What it stops is a green suite reporting red for reasons that have nothing to do with the code.
+     *
+     * **It doesn't stop a test that never awaits.** The timeout is a timer in the test's own thread, so
+     * it can't fire until the test lets go of it: a synchronous test fails for being late only once
+     * it's done, however late that is. The two below are for those, and `ci.yml`'s time limit on the
+     * job is behind them.
      */
     testTimeout: 20_000,
+    // A failed property is reported 30 s after it failed, not when it's done shrinking.
+    setupFiles: ['./test/setup.ts'],
+    // Vitest's own, and one that names the files still running every two minutes.
+    reporters: [...configDefaults.reporters, './test/stillRunning.ts'],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
