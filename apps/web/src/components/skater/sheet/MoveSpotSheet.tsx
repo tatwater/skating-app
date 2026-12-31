@@ -30,6 +30,7 @@ import { HazardMapSheet } from './HazardSheetFrame';
 import { holdInstrument } from './instrumentLease';
 import { openSheetLayer } from './sheetLayers';
 import { useSheetBody } from './useSheetBody';
+import { MOVE_WITHOUT_MAP } from './withoutMap';
 
 /**
  * *Where was it?*, for a spot that's on the map already (D563): the lake, where someone went through, and
@@ -134,6 +135,7 @@ export function MoveSpotSheet({
       title={ACCIDENT_QUESTIONS.where}
       asideLabel="The spot"
       mapLabel="where someone went through"
+      without={MOVE_WITHOUT_MAP}
       stacked={stacked}
       {...(container !== undefined ? { container } : {})}
       placing

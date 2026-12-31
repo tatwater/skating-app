@@ -31,6 +31,7 @@ import { pinWords } from './spotWords';
 import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 import { partsToOffer, patchPart, patchWhere } from './WherePicker';
+import { withoutMapWords } from './withoutMap';
 
 /** What the map is asked for, and how to answer it. */
 const ASKS = {
@@ -149,7 +150,7 @@ interface PlacingProps {
   container: HTMLElement | null;
   onClose: () => void;
   /** Another question's words (*Where was it?*), over the mode's own. */
-  words?: { question: string; hint: string; picked: string };
+  words?: { question: string; hint: string; picked: string; without: string };
   /** What to draw at the spot, when it isn't one of the map's marks. */
   draftOf?: (coord: LatLng) => FeatureCollection;
   /** Where a spot stands, when it can't be just anywhere: `null` for one that isn't taken. */
@@ -323,6 +324,7 @@ export function PlacingFrameView({
                 ? { onWholeLake: () => frameRing(glMap, silhouette) !== null }
                 : {})}
               label={`${name}: ${asks.question}`}
+              without={words?.without ?? withoutMapWords(mode)}
               className="absolute inset-0"
             >
               <InstrumentOverlay

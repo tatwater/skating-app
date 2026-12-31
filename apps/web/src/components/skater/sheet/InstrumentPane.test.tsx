@@ -33,6 +33,7 @@ vi.mock('./useSkateWeather', () => ({ useSkateWeather: () => [], useSkateWindowH
 vi.mock('./InstrumentMap', () => ({
   InstrumentMap: ({
     label,
+    without,
     onPick,
     onMap,
     input,
@@ -40,6 +41,7 @@ vi.mock('./InstrumentMap', () => ({
     children,
   }: {
     label: string;
+    without: string;
     onPick: (c: { lat: number; lng: number }) => void;
     onMap: (map: unknown) => void;
     input: {
@@ -57,6 +59,7 @@ vi.mock('./InstrumentMap', () => ({
     return (
       <section
         aria-label={label}
+        data-without={without}
         data-key-dim={keyDim ? '' : undefined}
         data-healing={input.hazards.filter((x) => x.tone === 'healing').length}
         data-hazards={input.hazards.length}
@@ -184,6 +187,15 @@ describe('InstrumentPane (5.1)', () => {
     act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
     expect(screen.queryByText('Enfield and Lebanon, NH')).toBeNull();
     expect(screen.getByText('Where did you get on?')).toBeInTheDocument();
+  });
+
+  it('has the map say what’s left to do without it, by the question that’s up', () => {
+    renderPane();
+    const without = () =>
+      screen.getByRole('region', { name: /with your put-in/ }).getAttribute('data-without');
+    expect(without()).toMatch(/fill in your report and post it/);
+    act(() => mode.set({ kind: 'putIn', onPickPin: vi.fn(), onPickShore: vi.fn() }));
+    expect(without()).toMatch(/pick your launch from the list/);
   });
 
   it('puts the question in the map once it’s up, so a wheel over it is the map’s', () => {

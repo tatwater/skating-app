@@ -33,7 +33,11 @@ class FakeMap {
   touchZoomRotate = { disableRotation: () => this.rotationDisabled.push('touch') };
   keyboard = { disableRotation: () => this.rotationDisabled.push('keyboard') };
 
+  /** What building the next map throws: a browser with no graphics to give it. */
+  static refuses: Error | null = null;
+
   constructor(options: Record<string, unknown>) {
+    if (FakeMap.refuses !== null) throw FakeMap.refuses;
     this.options = options;
     FakeMap.instances.push(this);
   }
@@ -214,6 +218,7 @@ function PaintHost({ flavor, seen }: { flavor: 'white' | 'dark'; seen: (FakeMap 
 
 beforeEach(() => {
   FakeMap.instances = [];
+  FakeMap.refuses = null;
   addProtocol.mockClear();
   removeProtocol.mockClear();
   sentry.captureException.mockClear();
@@ -392,6 +397,43 @@ describe('useMapCanvas', () => {
     unmount();
     expect(FakeMap.instances[0]?.removed).toBe(true);
     expect(removeProtocol).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a map the browser won’t build', () => {
+    const refused = (name: string) =>
+      Object.assign(new Error('no'), { name, statusMessage: 'GPU access is disabled' });
+    const attempt = (error: Error) => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => logged.mockRestore());
+      FakeMap.refuses = error;
+      expect(() => render(<Host tick={0} />)).toThrow(error);
+    };
+
+    it('goes to Sentry with the browser’s own reason, when it gave no graphics', () => {
+      const error = refused('GPUInitializationError');
+      attempt(error);
+      expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(error, {
+        tags: { map: 'no-graphics' },
+        extra: expect.objectContaining({ statusMessage: 'GPU access is disabled' }),
+      });
+    });
+
+    it('leaves any other error to the boundary that catches it, and sends none with no DSN', () => {
+      attempt(refused('TypeError'));
+      sentryDsn.set = false;
+      attempt(refused('GPUInitializationError'));
+      expect(sentry.captureException).not.toHaveBeenCalled();
+    });
+
+    it('gives the pmtiles protocol back, so the next map registers its own', () => {
+      attempt(refused('GPUInitializationError'));
+      expect(removeProtocol).toHaveBeenCalledTimes(1);
+      FakeMap.refuses = null;
+      const { unmount } = render(<Host tick={0} />);
+      expect(addProtocol).toHaveBeenCalledTimes(2);
+      unmount();
+      expect(removeProtocol).toHaveBeenCalledTimes(2);
+    });
   });
 
   /**

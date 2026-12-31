@@ -8,9 +8,10 @@ type ReadBoundaryProps = {
   resetKey: string;
   /**
    * What stands in for what failed — its own failure note, not the console's crash screen. Handed
-   * `retry`, for the note's *Try again*: it runs `onRetry` and draws the children again.
+   * `retry`, for the note's *Try again*: it runs `onRetry` and draws the children again. And what was
+   * thrown, for a note that can say what to do about it.
    */
-  fallback: (retry: () => void) => ReactNode;
+  fallback: (retry: () => void, error: unknown) => ReactNode;
   /** Runs before the children are drawn again on *Try again* (re-runs their reads). */
   onRetry?: () => void;
   children: ReactNode;
@@ -26,14 +27,17 @@ type ReadBoundaryProps = {
  * catches anything thrown below it, not only a read, so a bug drawn as *couldn't be shown* is
  * never a bug nobody hears about. A new `resetKey` draws the children again.
  */
-class ReadBoundary extends Component<ReadBoundaryProps, { failed: boolean; resetKey: string }> {
+class ReadBoundary extends Component<
+  ReadBoundaryProps,
+  { failed: boolean; error: unknown; resetKey: string }
+> {
   constructor(props: ReadBoundaryProps) {
     super(props);
-    this.state = { failed: false, resetKey: props.resetKey };
+    this.state = { failed: false, error: null, resetKey: props.resetKey };
   }
 
-  static getDerivedStateFromError(): { failed: true } {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): { failed: true; error: unknown } {
+    return { failed: true, error };
   }
 
   static getDerivedStateFromProps(
@@ -53,7 +57,8 @@ class ReadBoundary extends Component<ReadBoundaryProps, { failed: boolean; reset
   };
 
   override render(): ReactNode {
-    return this.state.failed ? this.props.fallback(this.retry) : this.props.children;
+    const { failed, error } = this.state;
+    return failed ? this.props.fallback(this.retry, error) : this.props.children;
   }
 }
 
