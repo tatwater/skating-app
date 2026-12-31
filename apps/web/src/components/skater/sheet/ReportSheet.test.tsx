@@ -15,6 +15,7 @@ import {
   type PostSheet,
   reportEndMs,
   type SheetReport,
+  SPOT_CLOSED_WORDS,
   STALE_HAZARD_MESSAGE,
   sheetReducer,
   updateReport,
@@ -948,6 +949,36 @@ describe('posting (5.23–5.27)', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Crystal Lake');
       expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Crystal Lake');
       expect(document.activeElement?.closest('[data-gap]')).not.toBeNull();
+    });
+
+    it('goes to the first of two things to put right, and opens the section it’s in', async () => {
+      const bare = withEnd(withLake(openSheet()));
+      const [first] = bare.reports as [SheetReport];
+      const sheet = [
+        { type: 'setScalar' as const, key: 'accident' as const, value: { who: ['me' as const] } },
+        {
+          type: 'select' as const,
+          field: 'sightings' as const,
+          key: 'open',
+          value: { type: 'open' as const },
+        },
+        {
+          type: 'select' as const,
+          field: 'thickness' as const,
+          key: 'reading:1',
+          value: { method: 'measured' as const },
+        },
+        { type: 'setCollapsed' as const, section: 'observedFrom' as const, collapsed: true },
+        { type: 'setCollapsed' as const, section: 'thickness' as const, collapsed: true },
+      ].reduce(sheetReducer, first.sheet);
+      setSheet({ ...bare, reports: [{ ...first, sheet }] });
+      render(<Connected />);
+      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'false');
+      post();
+      await screen.findByRole('alert');
+      expect(needed('section-seen')).toHaveAttribute('aria-expanded', 'true');
+      expect(document.activeElement).toHaveTextContent('On the ice');
+      expect(document.activeElement).toBeVisible();
     });
 
     it('goes to the search while a report has no lake', async () => {
@@ -2389,6 +2420,37 @@ describe('someone went through the ice (D503)', () => {
       save();
       await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
       expect(h.save.mock.calls[0]?.[2]).toEqual(['h-2']);
+    });
+
+    it('a spot that’s on the map can be moved from here while it’s open, and stays with its line after', async () => {
+      const start = edit({ who: ['me'] });
+      const [r, ...rest] = start.reports;
+      const up = withSpot(r as PostSheet['reports'][number], {
+        coord: { lat: 43.65, lng: -72.15 },
+        key: 'k-up',
+        hazardId: 'h-9',
+      });
+      setSheet({ ...start, reports: [up, ...rest] });
+      const drawing = {
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72.15, 43.65] },
+        radiusMeters: 40,
+      };
+      h.queries.set('hazardReshape:offer', {
+        open: true,
+        spot: true,
+        until: Date.now() + 3_600_000,
+        drawing,
+        basedOn: null,
+        crossings: [],
+      });
+      const { rerender } = render(<Connected />);
+      expect(screen.getByText(ACCIDENT_QUESTIONS.pinned)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeEnabled();
+      h.queries.set('hazardReshape:offer', { open: false, spot: true, why: 'answered' });
+      rerender(<Connected />);
+      expect(screen.queryByRole('button', { name: ACCIDENT_WEB_WORDS.moveSpot })).toBeNull();
+      expect(screen.getByText(SPOT_CLOSED_WORDS.answered)).toBeInTheDocument();
     });
 
     it('a refused spot is said, and the words are saved all the same', async () => {

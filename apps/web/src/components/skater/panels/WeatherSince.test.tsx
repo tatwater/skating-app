@@ -45,16 +45,35 @@ describe('WeatherSince', () => {
   it('asks the action once, by id, and renders its summary', async () => {
     const fetch = vi.fn().mockResolvedValue({ any: 'summary' });
     panelFakes.actions.set('weather:getWeatherSinceForBody', fetch);
-    render(<WeatherSince reportId="r1" label="Weather since this report" />);
+    render(<WeatherSince reportId="r1" label="Weather since this report" from={1} />);
     expect(await screen.findByText('18°F · NW 9 mph · no new snow')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith({ reportId: 'r1' });
+  });
+
+  it('asks again when its window starts later, and shows nothing of the old one meanwhile', async () => {
+    const fetch = vi.fn().mockResolvedValue({ any: 'summary' });
+    panelFakes.actions.set('weather:getWeatherSinceForBody', fetch);
+    const strip = (from: number) => (
+      <WeatherSince hazardId="h1" label="Recent weather here" from={from} />
+    );
+    const { container, rerender } = render(strip(1));
+    await screen.findByText('18°F · NW 9 mph · no new snow');
+    rerender(strip(1));
+    expect(fetch).toHaveBeenCalledOnce();
+    let land = (_: unknown) => {};
+    fetch.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    rerender(strip(2));
+    expect(container).toBeEmptyDOMElement();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    land({ any: 'summary' });
+    expect(await screen.findByText('18°F · NW 9 mph · no new snow')).toBeInTheDocument();
   });
 
   it('stays quiet when the fetch fails, and drops a late answer after unmount', async () => {
     const fetch = vi.fn().mockRejectedValue(new Error('down'));
     panelFakes.actions.set('weather:getWeatherSinceForBody', fetch);
     const { container, unmount } = render(
-      <WeatherSince hazardId="h1" label="Recent weather here" />,
+      <WeatherSince hazardId="h1" label="Recent weather here" from={1} />,
     );
     await waitFor(() => expect(fetch).toHaveBeenCalledWith({ hazardId: 'h1' }));
     expect(container).toBeEmptyDOMElement();
@@ -66,7 +85,12 @@ describe('WeatherSince', () => {
       vi.fn(() => new Promise((r) => (resolve = r))),
     );
     const late = render(
-      <WeatherSince hazardId="h1" label="Recent weather here" caveat="Possibly snow-hidden." />,
+      <WeatherSince
+        hazardId="h1"
+        label="Recent weather here"
+        from={1}
+        caveat="Possibly snow-hidden."
+      />,
     );
     late.unmount();
     resolve({ any: 'summary' });

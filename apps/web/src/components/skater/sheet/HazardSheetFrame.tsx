@@ -12,7 +12,7 @@ import { CrossingOffer } from '../actions/CrossingOffer';
 import { DrawingEditor } from '../actions/DrawingEditor';
 import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
-import { chooseType, startDraft } from '../actions/hazardFlowModel';
+import { chooseType, drawnPoints, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { useLatest } from '../map/useMapSpec';
 import { InstrumentMap } from './InstrumentMap';
@@ -23,6 +23,7 @@ import { mapProjection } from './instrumentProjection';
 import { keepInSight } from './keepInSight';
 import { SHEET_CLIP, SHEET_FRAME } from './sheetFrame';
 import { useSheetPhone } from './sheetLayout';
+import { useBayBehind } from './useBayBehind';
 import { type SheetBody, useSheetBody } from './useSheetBody';
 
 export interface HazardSheetFrameProps {
@@ -193,11 +194,14 @@ export function HazardMapSheet({
   body,
   subAreaId,
   title = 'Report a hazard',
+  asideLabel,
+  mapLabel = 'where the hazard is',
   stacked = false,
   container,
   ownsAddress = !stacked,
   placing,
   mapState,
+  stood,
   capturing,
   onExit,
   children,
@@ -207,6 +211,9 @@ export function HazardMapSheet({
   subAreaId?: string;
   /** What the sheet is for: its name, and what's written at its top left. */
   title?: string;
+  /** What the pane beside the map is about, and what the map shows, for someone hearing them. */
+  asideLabel?: string;
+  mapLabel?: string;
   stacked?: boolean;
   container?: HTMLElement | null;
   /** The address opened it, or what's in it answers Back by itself: the kit leaves Back alone. */
@@ -214,6 +221,8 @@ export function HazardMapSheet({
   /** The map is being drawn on: a narrow frame gives it the larger share. */
   placing: boolean;
   mapState: HazardFlowMapState | null;
+  /** Where a mark with no handles to it was as this opened. */
+  stood?: readonly LatLng[];
   /** A second tap is part of the drawing, never a zoom. */
   capturing: boolean;
   /** Close, and Esc once nothing on the map wants it. */
@@ -241,12 +250,17 @@ export function HazardMapSheet({
     return () => void glMap.off('resize', onResize);
   }, [glMap, drawn]);
 
-  // From a bay's page, the map opens on that bay.
-  const frameOn = body?.bays.find((b) => b.id === subAreaId)?.bbox;
+  const frameOn = useBayBehind(body, subAreaId);
+  // What was drawn before it was opened: a draft come back to, a hazard being moved. Never what's drawn
+  // here, which was put down in sight.
+  const [drawnBefore, setDrawnBefore] = useState<readonly LatLng[] | null>(null);
+  if (drawnBefore === null && mapState?.draft != null)
+    setDrawnBefore(mapState.drawing ? drawnPoints(mapState.drawing.draft) : (stood ?? []));
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
       ...(frameOn !== undefined ? { frame: frameOn } : {}),
+      chosen: drawnBefore ?? [],
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       hazards: (body?.hazards ?? []).map((h) => ({
         id: h.id,
@@ -258,10 +272,11 @@ export function HazardMapSheet({
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),
     }),
-    [body, frameOn],
+    [body, frameOn, drawnBefore],
   );
   const onPick = (coord: LatLng) => {
     if (!mapState?.capturing || glMap === null) return;
+    if (drawnBefore === null) setDrawnBefore([]);
     const { pxPerMeter } = mapProjection(glMap);
     mapState.onCapture(coord, CROSSING_SNAP_PX / pxPerMeter);
   };
@@ -295,6 +310,7 @@ export function HazardMapSheet({
         <HazardSheetChrome
           name={name}
           title={title}
+          {...(asideLabel !== undefined ? { asideLabel } : {})}
           placing={placing}
           onClose={onExit}
           map={
@@ -304,7 +320,7 @@ export function HazardMapSheet({
                 onPick={onPick}
                 onMap={setGlMap}
                 aim={mapState?.capturing === true}
-                label={`${name}: where the hazard is`}
+                label={`${name}: ${mapLabel}`}
                 className={cn('absolute inset-0', mapState?.capturing && 'cursor-crosshair')}
               >
                 <InstrumentOverlay
@@ -312,7 +328,13 @@ export function HazardMapSheet({
                   mode={null}
                   silhouette={null}
                   marks={input}
-                  draft={mapState?.draft ? footprintsOf(mapState.draft.data) : null}
+                  draft={
+                    mapState?.draft
+                      ? mapState.drawing === null
+                        ? mapState.draft.data
+                        : footprintsOf(mapState.draft.data)
+                      : null
+                  }
                 />
                 {mapState?.drawing ? <DrawingEditor map={glMap} {...mapState.drawing} /> : null}
                 {mapState?.mode ? (
@@ -345,7 +367,7 @@ export function HazardMapSheet({
   );
 }
 
-/** The draft's shading alone: its points are the handles' to draw. */
+/** The draft's shading alone: its points are the handles' to draw, where it has any. */
 function footprintsOf(data: FeatureCollection): FeatureCollection {
   return { ...data, features: data.features.filter((f) => f.geometry.type !== 'Point') };
 }

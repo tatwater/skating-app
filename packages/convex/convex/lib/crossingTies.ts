@@ -20,11 +20,10 @@ import {
   crossingOnto,
   HAZARD_DEFAULT_RADIUS_M,
   type HazardShape,
-  hazardBbox,
   hoursToMs,
   isPassageMarker,
-  type LatLng,
   MERGE_CHAIN_MAX_HOPS,
+  middleOfDrawing,
   PASSAGE_EXPIRY_H,
 } from '@skating/core';
 import { ConvexError } from 'convex/values';
@@ -69,12 +68,6 @@ export async function sameRidge(
   return one !== null && one._id === other?._id;
 }
 
-/** Where a crossing stands: the middle of the ground it marks. */
-export function markOf(shape: HazardShape): LatLng {
-  const { minLat, maxLat, minLng, maxLng } = hazardBbox(shape);
-  return { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
-}
-
 /** Where a crossing stands and how big it is: one drawn as anything but a spot goes by its kind's size. */
 export function crossingMarkOf(
   crossing: Pick<
@@ -83,7 +76,7 @@ export function crossingMarkOf(
   >,
 ): CrossingMark {
   return {
-    ...markOf(drawnShapeOf(crossing)),
+    ...middleOfDrawing(drawnShapeOf(crossing)),
     radiusMeters: crossing.radiusMeters ?? HAZARD_DEFAULT_RADIUS_M[crossing.type],
   };
 }
@@ -123,11 +116,16 @@ export async function tieFor(
   const ridge = await resolveHazardSurvivor(ctx, crossing.crossesHazardId);
   // The ridge's own drawing first, so it has the crossing where two lie over each other.
   const pins = ridge === null ? [] : [ridge, ...(await foldedPins(ctx, ridge._id))];
-  const on = crossingOnto(markOf(shape), pins.map(crossableOf));
+  const on = crossingOnto(middleOfDrawing(shape), pins.map(crossableOf));
   if (ridge !== null && on === null) return undefined;
   if (ridge === null || !holds(ridge, crossing)) throw new ConvexError(CROSSING_RIDGE_GONE_WORDS);
-  // One that was taken down itself is still in the outline, and would take the crossing down with it.
-  return pins.find((pin) => pin._id === on?.id && stands(pin, crossing))?._id ?? ridge._id;
+  // One that was taken down itself is still in the outline, and would take the crossing down with it. So would
+  // one folded into it, since the crossing is looked for along every pin between (`ridgeUnder`).
+  const up = new Set([ridge._id]);
+  for (const pin of pins)
+    if (pin.mergedIntoHazardId && up.has(pin.mergedIntoHazardId) && stands(pin, crossing))
+      up.add(pin._id);
+  return pins.find((pin) => pin._id === on?.id && up.has(pin._id))?._id ?? ridge._id;
 }
 
 /**

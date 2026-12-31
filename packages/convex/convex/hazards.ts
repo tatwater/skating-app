@@ -85,7 +85,14 @@ import { foldedAmong, ridgeAmong } from './lib/crossingShown';
 import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
-import { refreshMergedFootprint, resolveHazardSurvivor, unmergeHazard } from './lib/hazardMerge';
+import {
+  drawAlone,
+  foldedPins,
+  holdsFoldedPins,
+  refreshMergedFootprint,
+  resolveHazardSurvivor,
+  unmergeHazard,
+} from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS, HAZARD_TYPES_VALIDATOR } from './lib/hazardValidators';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
@@ -506,6 +513,12 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
    */
   wentThroughReportId?: Id<'reports'>;
   /**
+   * When its author last put it somewhere else, and last changed its drawing (D565), while it's on the map:
+   * for the line that says so (core's `movedLine`). Never when it was seen, and nothing here reads it.
+   */
+  movedAt?: number;
+  redrawnAt?: number;
+  /**
    * A **suggested crossing** past its own window (D64) — expired, and so dropped from `listForBody`.
    * Always `false` for a hazard: absence of evidence keeps a danger alive, and only a passage marker
    * inverts that. Kept on the view so a permalink can say the marker aged out rather than 404.
@@ -610,9 +623,12 @@ function toView(
     wentThroughAt: _stored,
     drawnInReport: _madeIn,
     fromSighting: _said,
-    reshapedAt: _redrawn,
+    reshapedAt: _stamp,
+    movedAt,
+    redrawnAt,
     ...row
   } = hazard;
+  const up = hazard.status === 'active';
   // The gates read the **cluster**, not the row (D80). Absent consensus ⇒ the row's own values, which
   // is also exactly what a singleton cluster returns — so there is one code path and no special case.
   const confirmCount = consensus?.confirmCount ?? hazard.confirmCount;
@@ -621,6 +637,8 @@ function toView(
     ...row,
     ...(mark !== undefined ? { wentThroughAt: mark.at } : {}),
     ...(mark?.reportId !== undefined ? { wentThroughReportId: mark.reportId } : {}),
+    ...(up && movedAt !== undefined ? { movedAt } : {}),
+    ...(up && redrawnAt !== undefined ? { redrawnAt } : {}),
     // Weather-adjusted freshness (D56): the decay cron (§6) stores a time-independent `decayMultiplier`;
     // this query recomputes the live bucket from it + the always-current elapsed. Absent ⇒ 1 (fail-open =
     // plain base decay). Freshness itself is still never stored — only the weather *input* is.
@@ -1706,6 +1724,12 @@ export async function loadVisibleHazard(
  */
 const REFILE_MARGIN_M = 300;
 
+/** Every pin folded into the one that moves goes with it, far past what one outline is made of now. */
+const REFILE_FOLDED_MAX = 500;
+/** Read by whoever runs it: nothing has moved. */
+export const REFILE_TOO_MUCH =
+  'There’s too much folded into this one to draw it on the other lake. Unmerge some of it first.';
+
 /**
  * File a hazard under the body its footprint is actually on.
  *
@@ -1781,13 +1805,17 @@ export const refileToFootprintBody = internalMutation({
     // **Every row that moves gets all of it**, which is why this is a helper rather than three
     // patches on the survivor. The pins folded into this one are hidden from every list, so it is
     // tempting to move only their id — but `unmergeHazard` restores one as a standalone, visible
-    // pin and refreshes only the *survivor*. A folded pin left half-moved would come back carrying
-    // the old lake's clip and the old lake's bay: the same disagreement between a pin and its lake
-    // that this repair exists to end, waiting for a moderator to trigger it.
+    // pin and draws it again on whatever lake it names, with the bay it was given. A folded pin left
+    // half-moved would come back under the old lake's bay: the same disagreement between a pin and
+    // its lake that this repair exists to end, waiting for a moderator to trigger it. Each is drawn as it
+    // would be by itself, since only the one on the map wears the union, and an unmerge draws one again
+    // with whatever is in it.
     const refile = async (row: Doc<'hazards'>) => {
       await ctx.db.patch(row._id, { waterBodyId: matchId });
-      const moved = await ctx.db.get(row._id);
-      if (moved) await refreshMergedFootprint(ctx, moved);
+      const moved = { ...row, waterBodyId: matchId };
+      if (row._id !== hazardId) await drawAlone(ctx, moved);
+      // An outline that can't be made here would stay cut to the lake it left, which may be none of its ice.
+      else if (!(await refreshMergedFootprint(ctx, moved))) throw new ConvexError(REFILE_TOO_MUCH);
       const reclipped = (await ctx.db.get(row._id)) ?? row;
       const subArea = await resolveSubAreaForPoint(ctx, matchId, {
         lat: (reclipped.bbox.minLat + reclipped.bbox.maxLat) / 2,
@@ -1799,10 +1827,7 @@ export const refileToFootprintBody = internalMutation({
       });
     };
 
-    const chain = await ctx.db
-      .query('hazards')
-      .withIndex('by_merged_into', (q) => q.eq('mergedIntoHazardId', hazardId))
-      .collect();
+    const chain = await foldedPins(ctx, hazardId, REFILE_FOLDED_MAX);
     await refile(hazard);
     for (const folded of chain) await refile(folded);
     // Both ends: the lake losing the pin stops counting it, the lake gaining it starts.
@@ -1813,6 +1838,45 @@ export const refileToFootprintBody = internalMutation({
     // between two active lakes changes nothing.
     await activateOnEvidence(ctx, matchId, 'hazard');
     return { moved: true as const, reason: 'refiled', ...now };
+  },
+});
+
+/**
+ * **Draws again every hazard with others folded into it more than one link down**, which until this shipped
+ * were left out of its outline (D80). For running once on each deployment after that; one that's drawn right
+ * comes out the same, so running it again changes nothing. One folded pin a call, since drawing a group can
+ * take most of the time a call has, and each schedules the next. One too big to draw as one (`mergedOutline`)
+ * keeps the outline it has, and the last line says how many did.
+ */
+export const redrawFolded = internalMutation({
+  args: {
+    cursor: v.optional(v.string()),
+    drawn: v.optional(v.number()),
+    tooBig: v.optional(v.number()),
+  },
+  handler: async (ctx, { cursor, drawn = 0, tooBig = 0 }) => {
+    const page = await ctx.db
+      .query('hazards')
+      // The lower bound leaves out every pin that isn't folded: they sort first on an optional field.
+      .withIndex('by_merged_into', (q) => q.gt('mergedIntoHazardId', undefined))
+      .paginate({ cursor: cursor ?? null, numItems: 1 });
+    const now = { drawn, tooBig };
+    for (const pin of page.page) {
+      if (!(await holdsFoldedPins(ctx, pin._id))) continue;
+      const onMap = await resolveHazardSurvivor(ctx, pin._id);
+      if (onMap === null) continue;
+      now[(await refreshMergedFootprint(ctx, onMap)) ? 'drawn' : 'tooBig']++;
+    }
+    if (page.isDone)
+      console.log(
+        `hazards.redrawFolded: finished, ${now.drawn} drawn again, ${now.tooBig} too big to`,
+      );
+    else
+      await ctx.scheduler.runAfter(0, internal.hazards.redrawFolded, {
+        cursor: page.continueCursor,
+        ...now,
+      });
+    return { ...now, isDone: page.isDone };
   },
 });
 

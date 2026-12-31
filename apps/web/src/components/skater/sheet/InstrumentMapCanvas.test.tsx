@@ -13,7 +13,15 @@ class FakeMap {
   sources = new Map<string, unknown>();
   layers: string[] = [];
   handlers = new Map<string, (e: unknown) => void>();
-  fitBounds = vi.fn();
+  /** What it shows: the last box it was fitted to. */
+  shown: [[number, number], [number, number]] = [
+    [-180, -90],
+    [180, 90],
+  ];
+  fitBounds = vi.fn((box: FakeMap['shown']) => {
+    this.shown = box;
+  });
+  getBounds = () => ({ toArray: () => this.shown });
   keyboard = { enable: vi.fn(), disable: vi.fn() };
   canvas = Object.assign(document.createElement('canvas'), { tabIndex: 0 });
   inside = document.createElement('div');
@@ -136,6 +144,52 @@ describe('the instrument’s map', () => {
     expect(map.fitBounds).toHaveBeenCalledTimes(before + 1);
   });
 
+  describe('what was just chosen', () => {
+    const frame = { minLat: 43.61, minLng: -72.14, maxLat: 43.63, maxLng: -72.12 };
+    const BAY = [
+      [-72.14, 43.61],
+      [-72.12, 43.63],
+    ];
+    const WHOLE = [
+      [-72.2, 43.6],
+      [-72.1, 43.7],
+    ];
+    const inBay = { lat: 43.62, lng: -72.13 };
+    const across = { lat: 43.6, lng: -72.19 };
+    const upTheRoad = { lat: 43.59, lng: -72.21 };
+    const canvas = (chosen: { lat: number; lng: number }[]) => (
+      <InstrumentMapCanvas input={{ ...input, frame, chosen }} />
+    );
+    const fits = () => (h.map as FakeMap).fitBounds.mock.calls.map((c) => c[0]);
+
+    it('opens on the bay while it’s all in there, and on the lake when some isn’t', () => {
+      render(canvas([inBay]));
+      expect(fits()).toEqual([BAY]);
+      h.map = null;
+      render(canvas([inBay, across]));
+      expect(fits()).toEqual([WHOLE]);
+    });
+
+    it('comes into view when it’s elsewhere on the lake, even on a map somebody moved', () => {
+      const { rerender } = render(canvas([]));
+      rerender(canvas([inBay]));
+      // In view already: the map stays where they had it.
+      expect(fits()).toEqual([BAY]);
+      (h.map as FakeMap).handlers.get('movestart')?.({ originalEvent: {} });
+      rerender(canvas([inBay, across]));
+      expect(fits()).toEqual([BAY, WHOLE]);
+      // Taken back, nothing new has to be seen.
+      rerender(canvas([inBay]));
+      expect(fits()).toHaveLength(2);
+      // A lot off the water has room made for it.
+      rerender(canvas([inBay, upTheRoad]));
+      expect(fits().at(-1)).toEqual([
+        [-72.21, 43.59],
+        [-72.1, 43.7],
+      ]);
+    });
+  });
+
   it('writes the names its lake’s page has, and draws what its hazards cover', () => {
     const places = {
       landmarks: { type: 'FeatureCollection' as const, features: [] },
@@ -198,6 +252,28 @@ describe('the instrument’s map', () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith({ lat: 43.66, lng: -72.16 });
     act(() => map.canvas.blur());
     expect(cross()).toBeNull();
+    map.inside.remove();
+  });
+
+  it('puts nothing down on Enter for someone tracing by mouse, until the cross has been seen', () => {
+    const onPick = vi.fn();
+    render(<InstrumentMapCanvas input={input} onPick={onPick} aim />);
+    const map = h.map as FakeMap;
+    map.inside.append(map.canvas);
+    document.body.append(map.inside);
+    const cross = () => screen.queryByText(/Enter marks the cross/);
+    act(() => map.canvas.focus());
+    // A press gives the map the keyboard, and the cross isn't up for it.
+    fireEvent.pointerDown(map.canvas);
+    expect(cross()).toBeNull();
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    expect(onPick).not.toHaveBeenCalled();
+    expect(cross()).toBeInTheDocument();
+    fireEvent.keyDown(map.canvas, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(map.canvas);
+    fireEvent.keyDown(map.canvas, { key: 'ArrowUp' });
+    expect(cross()).toBeInTheDocument();
     map.inside.remove();
   });
 

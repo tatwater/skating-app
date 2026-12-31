@@ -195,7 +195,20 @@ export function InstrumentOverlay({
         mode={mode}
         pointed={pointed}
       />
-      {where !== null || named !== undefined || showDraft || spots.length > 0 ? (
+      {showDraft ? (
+        // Over the marks and under everything pressed: the handles of what's drawn, and the map's own controls.
+        <svg
+          data-slot="instrument-draft-layer"
+          aria-hidden
+          width={projection.width}
+          height={projection.height}
+          viewBox={`0 0 ${projection.width} ${projection.height}`}
+          className="pointer-events-none absolute inset-0 z-(--z-raised) size-full overflow-visible"
+        >
+          <Draft projection={projection} draft={draft} />
+        </svg>
+      ) : null}
+      {where !== null || named !== undefined || spots.length > 0 ? (
         <svg
           data-slot="instrument-overlay"
           aria-hidden
@@ -241,7 +254,6 @@ export function InstrumentOverlay({
               chosenPinId={marks.chosenPinId}
             />
           ) : null}
-          {showDraft ? <Draft projection={projection} draft={draft} /> : null}
         </svg>
       ) : null}
     </>

@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useState,
 } from 'react';
 
@@ -39,6 +40,9 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
  *   *arms* it (red label and dots, "· again", and the foot says "Press again within 3 s"); only a
  *   second press inside the window acts. The window lapses back to rest on its own, and the foot
  *   says that nothing was done.
+ * - **What it's pressed at doesn't move between the two.** The room for those words and for the longer
+ *   label is there from the start: on a phone the dialog is centered, and a line more in its foot moved
+ *   the action up from under the finger and Cancel into its place.
  * - **⌘⏎ (or Ctrl+⏎) confirms** from anywhere in the dialog — it presses the action, so a
  *   destructive one still takes two, and a waiting one takes none. A held key counts once — the
  *   chord anywhere in the dialog, ⏎ on the focused action — so holding either arms a destructive
@@ -50,7 +54,8 @@ import { OverlayRoot, useNestedScrim } from './overlay-nesting';
 /** How long an armed destructive action waits for its second press. */
 const ARM_WINDOW_MS = 3000;
 
-/** What the foot says once it has waited that long. */
+/** What the foot says while it waits, and once it has waited that long. */
+const ARMED_NOTE = 'Press again within 3 s';
 const LAPSED_NOTE = 'Nothing’s changed. Press twice to confirm.';
 
 type ArmState = {
@@ -59,6 +64,9 @@ type ArmState = {
   /** The last arming ran out with no second press. */
   lapsed: boolean;
   lapse: () => void;
+  /** The dialog's action takes two presses, so the foot keeps room for what it will say. */
+  twice: boolean;
+  setTwice: (twice: boolean) => void;
 };
 // The default only serves an action rendered outside `AlertDialogContent` — a misuse, not a case
 // worth a test.
@@ -68,6 +76,8 @@ const Arm = createContext<ArmState>({
   setArmed: () => {},
   lapsed: false,
   lapse: () => {},
+  twice: false,
+  setTwice: () => {},
 });
 
 /** ⌘⏎ or Ctrl+⏎: the dialog's confirm. */
@@ -167,9 +177,10 @@ function ArmScope({ children }: { children: ReactNode }) {
     setArming((now) => (armed ? 'armed' : now === 'armed' ? 'rest' : now));
   }, []);
   const lapse = useCallback(() => setArming('lapsed'), []);
+  const [twice, setTwice] = useState(false);
   const armed = arming === 'armed';
   return (
-    <Arm.Provider value={{ armed, setArmed, lapsed: arming === 'lapsed', lapse }}>
+    <Arm.Provider value={{ armed, setArmed, lapsed: arming === 'lapsed', lapse, twice, setTwice }}>
       {children}
     </Arm.Provider>
   );
@@ -212,13 +223,32 @@ function AlertDialogDescription({ className, ...props }: AlertDialogPrimitive.De
 /** The body: the reason, any extra fields, a refusal. Reserves its size while it loads. */
 const AlertDialogBody = DialogBody;
 
+/** Room for words not said yet: laid out and never seen, read out or found on the page. */
+function Room({ words, className }: { words: string; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-words={words}
+      className={cn('invisible before:content-[attr(data-words)]', className)}
+    />
+  );
+}
+
 /**
  * The foot. While the action is armed, its note says how to finish, in the action's own red; once that
  * runs out, that nothing was done. Both are read out: the button's own new words may not be.
  */
 function AlertDialogFooter({ note, ...props }: DialogFooterProps) {
-  const { armed, lapsed } = useContext(Arm);
-  const says = armed ? 'Press again within 3 s' : lapsed ? LAPSED_NOTE : null;
+  const { armed, lapsed, twice } = useContext(Arm);
+  const says = armed ? ARMED_NOTE : lapsed ? LAPSED_NOTE : null;
+  const said =
+    says === null ? (
+      note
+    ) : (
+      <span aria-hidden="true" className={cn('leading-snug', armed && 'text-bad')}>
+        {says}
+      </span>
+    );
   return (
     <>
       <span data-slot="alert-dialog-said" aria-live="polite" className="sr-only">
@@ -226,12 +256,20 @@ function AlertDialogFooter({ note, ...props }: DialogFooterProps) {
       </span>
       <DialogFooter
         note={
-          says === null ? (
-            note
-          ) : (
-            <span aria-hidden="true" className={cn('leading-snug', armed && 'text-bad')}>
-              {says}
+          twice ? (
+            <span className="grid items-center *:[grid-area:1/1]">
+              <Room words={ARMED_NOTE} className="leading-snug" />
+              <Room words={LAPSED_NOTE} className="leading-snug" />
+              {/* The caller's own note too, so it takes no room back once it's said over. */}
+              {says !== null && note != null ? (
+                <span aria-hidden="true" className="invisible">
+                  {note}
+                </span>
+              ) : null}
+              {said == null ? null : <span>{said}</span>}
             </span>
+          ) : (
+            said
           )
         }
         {...props}
@@ -252,7 +290,7 @@ function AlertDialogCancel({ children = 'Cancel', ...props }: ButtonProps) {
   );
 }
 
-type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed'> & {
+type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed' | 'style'> & {
   /** Takes something away for good: rests outlined, arms red on the first press, acts on the second. */
   destructive?: boolean;
   /** Inert until the dialog has what it needs (a reason, a typed word). */
@@ -265,6 +303,13 @@ type AlertDialogActionProps = Omit<ButtonProps, 'variant' | 'armed'> & {
    */
   armedFor?: string;
 };
+
+/** What an armed action's label ends in. */
+const AGAIN = ' · again';
+
+/** The label and what follows it, as the Button lays its own out. */
+const LABEL =
+  'inline-flex items-center gap-[inherit] skater-narrow:flex-wrap skater-narrow:justify-center';
 
 /**
  * The one action. Not a close: it calls `onClick` and the caller closes the dialog when the work
@@ -281,9 +326,16 @@ function AlertDialogAction({
   children,
   ...props
 }: AlertDialogActionProps) {
-  const { armed, setArmed, lapse } = useContext(Arm);
+  const { armed, setArmed, lapse, setTwice } = useContext(Arm);
   const isArmed = destructive && armed;
+  /** Its width as it was pressed: the armed label can be the narrower, and Cancel sits beside it. */
+  const [pressedWidth, setPressedWidth] = useState<number>();
   const inert = waiting || disabled === true;
+
+  useLayoutEffect(() => {
+    setTwice(destructive);
+    return () => setTwice(false);
+  }, [destructive, setTwice]);
 
   useEffect(() => {
     if (!isArmed) return;
@@ -311,6 +363,7 @@ function AlertDialogAction({
       aria-keyshortcuts="Meta+Enter Control+Enter"
       onClick={(event) => {
         if (destructive && !armed) {
+          setPressedWidth(event.currentTarget.offsetWidth);
           setArmed(true);
           return;
         }
@@ -327,15 +380,26 @@ function AlertDialogAction({
         if (event.key === 'Enter' && event.repeat) event.preventDefault();
       }}
       {...props}
+      style={isArmed ? { minWidth: pressedWidth } : undefined}
     >
-      {children}
-      {isArmed ? (
-        <span data-slot="alert-dialog-again"> · again</span>
-      ) : (
-        <Kbd variant="dim" aria-hidden="true" disabled={inert}>
-          ⌘⏎
-        </Kbd>
-      )}
+      <span className="grid items-center justify-items-center gap-[inherit] *:[grid-area:1/1]">
+        {destructive && typeof children === 'string' ? (
+          <span aria-hidden="true" className={LABEL}>
+            <Room words={children} />
+            <Room words={AGAIN} />
+          </span>
+        ) : null}
+        <span className={LABEL}>
+          {children}
+          {isArmed ? (
+            <span data-slot="alert-dialog-again">{AGAIN}</span>
+          ) : (
+            <Kbd variant="dim" aria-hidden="true" disabled={inert}>
+              ⌘⏎
+            </Kbd>
+          )}
+        </span>
+      </span>
     </Button>
   );
 }

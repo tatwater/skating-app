@@ -4,6 +4,7 @@ import { BOARD_NOON } from '@/test/boardNow';
 
 import {
   ageLabel,
+  agoInSentence,
   clockLabel,
   dayLabel,
   daysBetween,
@@ -72,6 +73,19 @@ describe('panelTime', () => {
     expect(ageLabel(at(16, 9), now)).toBe('3 h');
     expect(ageLabel(at(14, 15), now)).toBe('Thu');
     expect(ageLabel(at(4, 9), now)).toBe('Jan 4');
+  });
+
+  it('says how long ago something was done, then the day it was', () => {
+    const minute = 60_000;
+    expect(agoInSentence(now + minute, now)).toBe('just now');
+    expect(agoInSentence(now - 59_000, now)).toBe('just now');
+    expect(agoInSentence(now - minute, now)).toBe('1 minute ago');
+    expect(agoInSentence(now - 59 * minute, now)).toBe('59 minutes ago');
+    expect(agoInSentence(now - 119 * minute, now)).toBe('1 hour ago');
+    expect(agoInSentence(at(15, 13), now)).toBe('23 hours ago');
+    expect(agoInSentence(at(15, 9), now)).toBe('yesterday');
+    expect(agoInSentence(at(14, 15), now)).toBe('Thursday');
+    expect(agoInSentence(at(4, 9), now)).toBe('Jan 4');
   });
 
   /**

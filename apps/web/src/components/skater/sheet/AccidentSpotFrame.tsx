@@ -28,6 +28,7 @@ import { PlacingFrame } from './PlacingFrame';
 import { SHEET_CLIP } from './sheetFrame';
 import { useSheetLayer } from './sheetLayers';
 import { useSheetPhone } from './sheetLayout';
+import { useBayBehind } from './useBayBehind';
 import type { SheetBody } from './useSheetBody';
 
 /**
@@ -119,9 +120,12 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
   useSheetLayer(onClose);
   const spot = spotOf(report);
   const spotFor = useSpotOnLake(report, body);
+  const bay = useBayBehind(body);
   const input: InstrumentInput = useMemo(
     () => ({
       polygon: body?.polygon ?? null,
+      ...(bay !== undefined ? { frame: bay } : {}),
+      chosen: spot === undefined ? [] : [spot.coord],
       pins: [...(body?.putIns ?? []), ...(body?.parking ?? [])],
       hazards: (body?.hazards ?? []).map((h) => ({
         id: h.id,
@@ -133,7 +137,7 @@ function AccidentSpotSheet({ report, body, container, onPlace, onClose }: Accide
       ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
       ...(body?.places ? { places: body.places } : {}),
     }),
-    [body],
+    [body, bay, spot],
   );
   const draft = useMemo(
     () => (spot === undefined ? null : pinDraft(report, spot.coord, body)),

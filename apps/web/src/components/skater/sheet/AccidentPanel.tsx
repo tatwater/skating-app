@@ -22,7 +22,7 @@ import {
   THIN_ICE_GEAR_LABELS,
   THIN_ICE_QUESTIONS,
 } from '@skating/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Input } from '@/components/kit/input';
 import { Note } from '@/components/kit/note';
@@ -55,6 +55,8 @@ export interface AccidentPanelProps {
   spot: AccidentSpotActions;
   /** A refused *Post* needs who went in (D189). */
   needsWho: boolean;
+  /** Moving a spot that's on the map already, or why it stays (D563): its own read, so handed in. */
+  movePin?: (hazardId: string) => ReactNode;
   /** An author whose hazards staff turned off isn't asked for a spot they can't put down. */
   canPin: boolean;
 }
@@ -142,6 +144,7 @@ function AccidentSection({
   needsWho,
   lead,
   canPin,
+  movePin,
   accident,
 }: AccidentPanelProps & {
   accident: AccidentInput;
@@ -256,7 +259,12 @@ function AccidentSection({
             className="flex flex-col gap-(--space-2)"
           >
             <SubLabel>{ACCIDENT_QUESTIONS.where}</SubLabel>
-            <SpotActions report={report} spot={spot} offerNow={isGraveOutcome(accident.outcome)} />
+            <SpotActions
+              report={report}
+              spot={spot}
+              offerNow={isGraveOutcome(accident.outcome)}
+              movePin={movePin}
+            />
           </div>
         ) : null}
 
@@ -419,21 +427,26 @@ export function SpotActions({
   report,
   spot,
   offerNow,
+  movePin,
 }: {
   report: SheetReport;
   offerNow: boolean;
+  movePin?: AccidentPanelProps['movePin'];
   spot: Pick<AccidentSpotActions, 'pick' | 'pinNow' | 'pinning' | 'checking'>;
 }) {
   const placed = spotOf(report);
   if (placed?.hazardId !== undefined) {
     return (
-      <p
-        role="status"
-        className="m-0 flex items-center gap-(--space-2) text-row leading-body text-fg"
-      >
-        <StatusSquare state="ice" />
-        {ACCIDENT_QUESTIONS.pinned}
-      </p>
+      <>
+        <p
+          role="status"
+          className="m-0 flex items-center gap-(--space-2) text-row leading-body text-fg"
+        >
+          <StatusSquare state="ice" />
+          {ACCIDENT_QUESTIONS.pinned}
+        </p>
+        {movePin?.(placed.hazardId)}
+      </>
     );
   }
   return (

@@ -16,7 +16,7 @@
  * boundary, so imprecision is rendered as the honest message rather than hidden behind a crisp pin.
  */
 
-import { polygonUnion } from './geometry';
+import { type LatLng, polygonUnion } from './geometry';
 import type { HazardFreshness } from './hazardDecay';
 import { draftToShape, draftVertices, type HazardDraft } from './hazardDraft';
 import { clipFootprintToBody, type HazardShape, hazardFootprint } from './hazardGeometry';
@@ -82,8 +82,8 @@ const FOOTPRINTABLE = new Set(['Point', 'LineString', 'Polygon', 'MultiPolygon']
  * Hazards → a `FeatureCollection` of footprint polygons for the `hazards` source.
  *
  * Properties carried into the style: `freshness` and `provisional` drive opacity, `passage` flips
- * `ridge_crossing` to its distinct positive-but-cautious treatment, and `healing` marks a pin whose
- * latest verdict was "healing but unsafe".
+ * `ridge_crossing` to its distinct positive-but-cautious treatment, `healing` marks a danger whose
+ * latest verdict was "healing but unsafe", and `dicey` a crossing whose latest was that it's gotten worse.
  */
 export function hazardsToFeatureCollection(
   hazards: readonly MappableHazard[],
@@ -177,7 +177,9 @@ function hazardFeature(
       freshness: h.freshness,
       provisional: h.provisional,
       passage: isPassageMarker(h.type),
-      healing: h.healingState === 'healing_unsafe',
+      // The same stored answer says a danger has healed some and a crossing has gotten worse.
+      healing: h.healingState === 'healing_unsafe' && !isPassageMarker(h.type),
+      dicey: h.healingState === 'healing_unsafe' && isPassageMarker(h.type),
       // A suggested crossing somebody has reported closed (D64). Carried onto the feature so
       // the map can mark it without a second query; one vote short of retiring the marker, so
       // it is a caution on the pin rather than the pin's removal.
@@ -256,8 +258,29 @@ export function hazardDraftToFeatureCollection(
   outline?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
 ): GeoJSON.FeatureCollection {
   if (!draft) return { type: 'FeatureCollection', features: [] };
+  return drawnOnLake(draftToShape(draft), draftVertices(draft), type, outline);
+}
+
+/**
+ * A whole hazard being put somewhere, as the draft source draws one: its footprint where it would stand, and
+ * the middle of a circle. For one that's only ever moved, however it was drawn: a drawing the tools can't take
+ * up, in pieces or with a hole, is shown as well as any.
+ */
+export function hazardShapeToFeatureCollection(
+  shape: HazardShape,
+  type: HazardType,
+  outline?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
+): GeoJSON.FeatureCollection {
+  return drawnOnLake(shape, [], type, outline);
+}
+
+function drawnOnLake(
+  drawn: HazardShape | null,
+  placed: readonly LatLng[],
+  type: HazardType | null,
+  outline: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
+): GeoJSON.FeatureCollection {
   const passage = type !== null && isPassageMarker(type);
-  const drawn = draftToShape(draft);
   const shape = (drawn && outline && hazardOnWater(drawn, outline)) || drawn;
   const whole = shape ? hazardFootprint(shape) : null;
   const footprint = whole
@@ -272,7 +295,7 @@ export function hazardDraftToFeatureCollection(
   const vertices =
     shape?.geometry.type === 'Point'
       ? [{ lng: shape.geometry.coordinates[0] ?? 0, lat: shape.geometry.coordinates[1] ?? 0 }]
-      : draftVertices(draft);
+      : placed;
   return {
     type: 'FeatureCollection',
     features: [

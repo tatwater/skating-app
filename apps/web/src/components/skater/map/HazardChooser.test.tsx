@@ -88,6 +88,18 @@ describe('HazardChooser', () => {
 });
 
 describe('hazardChoiceLine', () => {
+  it('says a crossing somebody warned about has been warned about, before when it was seen', () => {
+    const way = hazard('way', {
+      hazardType: 'ridge_crossing',
+      tone: 'passage',
+      answered: 'Reported dicey',
+      geometryKind: 'point_radius',
+      seen: seen(4, 0),
+    });
+    expect(hazardChoiceLine(way, NOW)).toMatch(/^Reported dicey · A spot · Reported /);
+    expect(hazardChoiceLine(way, NOW)).not.toMatch(/heal/i);
+  });
+
   it('says only what’s known, and never that one is fine (D3)', () => {
     expect(hazardChoiceLine(hazard('a'), NOW)).toBe('');
     expect(hazardChoiceLine(hazard('a', { geometryKind: 'other' }), NOW)).toBe('');

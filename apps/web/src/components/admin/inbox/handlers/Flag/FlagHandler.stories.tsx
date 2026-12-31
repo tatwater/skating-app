@@ -821,7 +821,7 @@ export const RidgeCrossingVotes: Story = {
     await expect(slots(canvasElement, 'hazard-verdict').map((r) => r.textContent)).toEqual([
       '1I got across here',
       '2Crossing looks dicey now',
-      '3Ridge closed / healed',
+      '3Ridge closed here',
       '4No crossing here',
     ]);
   },

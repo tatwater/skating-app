@@ -174,6 +174,33 @@ describe('MapMarksLayer', () => {
     expect(onOpenHazard).toHaveBeenCalledWith('h1');
   });
 
+  it('says a crossing has been called dicey, to whoever points at it and whoever hears it', () => {
+    const { map } = fakeMap();
+    render(
+      <MapMarksLayer
+        map={map}
+        labels={[]}
+        putIns={[]}
+        hazards={[
+          hazard({
+            id: 'x1',
+            hazardType: 'ridge_crossing',
+            tone: 'passage',
+            answered: 'Reported dicey',
+            provisional: true,
+          }),
+        ]}
+        onOpenHazard={vi.fn()}
+        onChooseHazard={vi.fn()}
+      />,
+    );
+    const mark = screen.getByRole('button', {
+      name: 'Hazard: Ridge crossing, Reported dicey, not yet confirmed',
+    });
+    fireEvent.focus(mark);
+    expect(screen.getByText('Ridge crossing · Reported dicey · Not yet confirmed')).toBeVisible();
+  });
+
   describe('where hazards crowd', () => {
     /** Three on one spot, and one well away from it. */
     const spot = [
@@ -227,6 +254,21 @@ describe('MapMarksLayer', () => {
       fireEvent.click(one(), { detail: 0 });
       expect(onChooseHazard).toHaveBeenCalledTimes(2);
       expect(onOpenHazard).not.toHaveBeenCalled();
+    });
+
+    it('says a crossing in it has been warned about, and never that it’s healing', () => {
+      crowded({
+        hazards: spot.map((h) =>
+          h.hazardType === 'ridge_crossing' ? { ...h, answered: 'Reported dicey' } : h,
+        ),
+      });
+      expect(one()).toHaveAccessibleName(
+        '3 hazards here: Pressure ridge, Open water / lead, Ridge crossing (reported dicey)',
+      );
+      fireEvent.pointerEnter(one(), { pointerType: 'mouse' });
+      const plate = document.querySelector('[data-slot="map-hover-plate"]');
+      expect(plate).toHaveTextContent('Ridge crossing (reported dicey)');
+      expect(plate).not.toHaveTextContent(/heal/i);
     });
 
     it('its plate says how many and what kinds', () => {

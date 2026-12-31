@@ -229,6 +229,7 @@ export * from './shareMap';
 export * from './sharePercent';
 export * from './sheetTimeline';
 export * from './shoreBand';
+export * from './shoreStretch';
 export * from './sightingHazards';
 export * from './signInName';
 export * from './skateInvite';

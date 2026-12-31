@@ -51,18 +51,27 @@ export function ridgeAmong(
   };
 }
 
-/** Of a lake's hazards already read, the pins folded into each: what it's drawn as, besides its own drawing. */
+/**
+ * Of a lake's hazards already read, the pins folded into each, however deep: what it's drawn as, besides its own
+ * drawing (`foldedPins` in `lib/hazardMerge` is the same walk, over rows not read yet).
+ */
 export function foldedAmong(
   rows: readonly Doc<'hazards'>[],
 ): (hazard: Doc<'hazards'>) => readonly Doc<'hazards'>[] {
-  const folded = new Map<string, Doc<'hazards'>[]>();
+  const directly = new Map<string, Doc<'hazards'>[]>();
   for (const row of rows) {
     if (row.mergedIntoHazardId === undefined) continue;
-    const into = folded.get(row.mergedIntoHazardId);
+    const into = directly.get(row.mergedIntoHazardId);
     if (into) into.push(row);
-    else folded.set(row.mergedIntoHazardId, [row]);
+    else directly.set(row.mergedIntoHazardId, [row]);
   }
-  return (hazard) => folded.get(hazard._id) ?? [];
+  return (hazard) => {
+    const found = new Set(directly.get(hazard._id));
+    // A set hands on what's added to it while it's read, so this ends once nothing new is.
+    for (const pin of found) for (const under of directly.get(pin._id) ?? []) found.add(under);
+    found.delete(hazard);
+    return [...found];
+  };
 }
 
 /** Which of a lake's hazards are crossings with no ridge up among them. */

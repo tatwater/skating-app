@@ -17,6 +17,7 @@ import {
   freshnessLabel,
   type HazardVerdict,
   hazardTypeLabel,
+  healingBadge,
   healingNote,
   isLeaving,
   isPassageMarker,
@@ -241,7 +242,9 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         </Badge>
         {hazard.provisional ? <Badge>Unconfirmed</Badge> : null}
         {hazard.healingState === 'disputed' ? <Badge>Disputed</Badge> : null}
-        {hazard.healingState === 'healing_unsafe' ? <Badge>Reported healing</Badge> : null}
+        {hazard.healingState === 'healing_unsafe' ? (
+          <Badge>{healingBadge(hazard.type)}</Badge>
+        ) : null}
         {passage ? <Badge>Crossing point</Badge> : null}
         {hazard.expired ? <Badge>{crossingOffMapBadge(hazard)}</Badge> : null}
         {archived ? <Badge>Retired</Badge> : null}
@@ -330,7 +333,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
       {/* Freshness is confidence, never safety — a stale pin still says "unverified", not "clear". */}
       <Paragraph color="foregroundMuted" fontSize={13}>
-        {stalenessCaveat(hazard.type)}
+        {stalenessCaveat(hazard.type, hazard.healingState)}
       </Paragraph>
 
       {/* A disputed crossing outranks a healing note — "the ridge is closed here" is the stronger

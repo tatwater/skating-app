@@ -1,6 +1,14 @@
-import { type LatLng, shorePointNear, spotOnWater } from '@skating/core';
+import {
+  carried,
+  type HazardType,
+  type LatLng,
+  offersShoreBand,
+  shorePointNear,
+  sizedFor,
+  spotOnWater,
+} from '@skating/core';
 
-import type { HazardDraft } from '@/stores/hazardDraftStore';
+import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 
 import {
   type BodyPolygon,
@@ -9,6 +17,7 @@ import {
   isClosedArea,
   isDense,
   isFull,
+  leftBehind,
   settle,
   shapeOf,
   undoPlacement,
@@ -58,19 +67,6 @@ export function sidesOf(draft: HazardDraft): { index: number; at: LatLng }[] {
     const to = points[index + 1] ?? (isClosedArea(draft) ? points[0] : undefined);
     return to === undefined ? [] : [{ index, at: middleOf(from, to) }];
   });
-}
-
-/**
- * Points moved together, each as far on the ground as `from` is to `to`: a degree of longitude is
- * shorter further north, so carrying the degrees over would squeeze a shape as it went.
- */
-export function carried(points: readonly LatLng[], from: LatLng, to: LatLng): LatLng[] {
-  const cos = (lat: number) => Math.cos((lat * Math.PI) / 180);
-  const stretch = cos(from.lat) / cos(to.lat);
-  return points.map((p) => ({
-    lat: to.lat + (p.lat - from.lat),
-    lng: to.lng + (p.lng - from.lng) * stretch,
-  }));
 }
 
 function withPoints(draft: HazardDraft, points: LatLng[]): HazardDraft {
@@ -189,10 +185,72 @@ export function closeArea(draft: HazardDraft): HazardDraft {
   return canClose(draft) ? { ...settle({ ...draft, ringOpen: false }), placing: false } : draft;
 }
 
+// ── Beside a point ────────────────────────────────────────────────────────────────────────────
+
+/** A box on the map, px from its top left. */
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const sharedBy = (a: Box, b: Box): number =>
+  Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
+  Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+
+/** How finely the map is gone over for a free place, px. */
+const LOOK_PX = 8;
+
+/**
+ * Where a button about a point stands: over it, or under it, or to a side, and failing those the nearest
+ * place on the map that's clear of everything else there is to press. Whole on the map always. With nowhere
+ * clear, where it covers least.
+ */
+export function besidePoint(
+  [x, y]: readonly [number, number],
+  { width, height }: Pick<Box, 'width' | 'height'>,
+  gap: number,
+  taken: readonly Box[],
+  map: Pick<Box, 'width' | 'height'>,
+): { left: number; top: number } {
+  const [right, foot] = [Math.max(0, map.width - width), Math.max(0, map.height - height)];
+  const on = ([left, top]: readonly [number, number]) => ({
+    left: Math.min(right, Math.max(0, left)),
+    top: Math.min(foot, Math.max(0, top)),
+  });
+  const own: Box = { left: x - gap, top: y - gap, width: 2 * gap, height: 2 * gap };
+  const covers = (at: { left: number; top: number }) =>
+    [own, ...taken].reduce((sum, box) => sum + sharedBy({ ...at, width, height }, box), 0);
+  const beside = [
+    on([x - width / 2, y - gap - height]),
+    on([x - width / 2, y + gap]),
+    on([x + gap, y - height / 2]),
+    on([x - gap - width, y - height / 2]),
+  ];
+  const clear = beside.find((at) => covers(at) === 0);
+  if (clear !== undefined) return clear;
+  const anywhere: { left: number; top: number }[] = [];
+  for (let top = 0; top <= foot; top += LOOK_PX)
+    for (let left = 0; left <= right; left += LOOK_PX) anywhere.push({ left, top });
+  const off = ({ left, top }: { left: number; top: number }) =>
+    Math.hypot(left + width / 2 - x, top + height / 2 - y);
+  anywhere.sort((a, b) => off(a) - off(b));
+  return (
+    anywhere.find((at) => covers(at) === 0) ??
+    [...beside, ...anywhere].reduce((best, at) => (covers(at) < covers(best) ? at : best))
+  );
+}
+
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────
 
-/** What a step back puts back: the drawing alone, never the words, the photos or the type. */
-type Drawing = Pick<HazardDraft, 'drawKind' | 'shape' | 'shore'> & { ringOpen: boolean };
+/**
+ * What a step back puts back: the drawing alone, never the words or the photos. Nor the kind, unless one of
+ * them is a stretch of shore the other's kind isn't drawn along: those go back and forward together.
+ */
+type Drawing = Pick<HazardDraft, 'drawKind' | 'shape' | 'shore' | 'hazardType'> & {
+  ringOpen: boolean;
+};
 
 export interface DrawingHistory {
   past: readonly Drawing[];
@@ -204,10 +262,19 @@ export const NO_HISTORY: DrawingHistory = { past: [], future: [] };
 /** More steps than anyone takes back, and few enough to hold. */
 const MAX_STEPS = 100;
 
-const drawingOf = ({ drawKind, shape, shore, ringOpen }: HazardDraft): Drawing => ({
+const drawingOf = ({
   drawKind,
   shape,
   shore,
+  ringOpen,
+  hazardType,
+  drawnAs,
+}: HazardDraft): Drawing => ({
+  drawKind,
+  shape,
+  shore,
+  // While another's being picked, it's still a drawing of what it was.
+  hazardType: hazardType ?? drawnAs ?? null,
   ringOpen: ringOpen === true,
 });
 
@@ -238,7 +305,26 @@ function listening(draft: HazardDraft, was: boolean): boolean {
 }
 
 function put(draft: HazardDraft, drawing: Drawing): HazardDraft {
-  const next = settle({ ...draft, ...drawing });
+  const { hazardType, ...drawn } = drawing;
+  const fits = (kind: HazardDrawKind | null, type: HazardType | null) =>
+    kind !== 'shore' || (type !== null && offersShoreBand(type));
+  const together = fits(drawing.drawKind, draft.hazardType) && fits(draft.drawKind, hazardType);
+  const typed = together || hazardType === null ? {} : { hazardType, drawnAs: hazardType };
+  // One that's back on the map isn't waiting to be.
+  const { stretch, ...rest } = draft;
+  const waiting =
+    drawn.drawKind === 'shore' || stretch === undefined
+      ? together
+        ? {}
+        : leftBehind(draft)
+      : { stretch };
+  // It was drawn for the kind it was then. Under another, its size goes as it does when one's picked.
+  const now = typed.hazardType ?? draft.hazardType ?? draft.drawnAs;
+  const shape =
+    drawn.shape !== null && hazardType !== null && now != null
+      ? sizedFor(drawn.shape, now, hazardType)
+      : drawn.shape;
+  const next = settle({ ...rest, ...waiting, ...drawn, shape, ...typed });
   return { ...next, placing: listening(next, draft.placing) };
 }
 

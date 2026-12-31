@@ -532,8 +532,8 @@ export interface ReportRefusal {
   gaps: MinimumSetTerm[];
   /** The sentence, in the server's words. */
   message: string;
-  /** Where the thing to put right is, when nothing is missing. */
-  section?: SheetSection;
+  /** Where each thing to put right is, down the page, when nothing is missing. */
+  sections?: SheetSection[];
 }
 
 /** What *Post* says while the line for the next skater is past its limit. */
@@ -586,15 +586,19 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
     const held = post.mode.kind === 'edit' ? post.mode.held : undefined;
     const validation = validateReportInput(input, { now, ...(held ? { held } : {}) });
     if (!validation.ok) {
+      const sections: SheetSection[] = [
+        ...(validation.errors.some((e) => e.field === 'sightings')
+          ? (['observedFrom'] as const)
+          : []),
+        ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
+          ? (['thickness'] as const)
+          : []),
+      ];
       out.push({
         reportId: r.id,
         bodyName,
         gaps: validation.errors.some((e) => e.field === 'skateEndTime') ? ['endTime'] : [],
-        ...(validation.errors.some((e) => e.field.startsWith('iceThickness'))
-          ? { section: 'thickness' as const }
-          : validation.errors.some((e) => e.field === 'sightings')
-            ? { section: 'observedFrom' as const }
-            : {}),
+        ...(sections.length > 0 ? { sections } : {}),
         message: reportErrorWords(validation.errors),
       });
       continue;
@@ -605,7 +609,7 @@ export function postRefusals(post: PostSheet, now: number): ReportRefusal[] {
         reportId: r.id,
         bodyName,
         gaps: [],
-        section: 'access',
+        sections: ['access'],
         message: ACCESS_LINE_TOO_LONG,
       });
       continue;

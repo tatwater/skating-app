@@ -2521,8 +2521,7 @@ describe('hazards.refileToFootprintBody', () => {
       hazardId: survivor,
       apply: true,
     });
-    // A moderator separates it afterwards. `unmergeHazard` refreshes only the survivor, so whatever
-    // the repair left on this row is what a skater now sees.
+    // A moderator separates it afterwards, and it's drawn on the lake the repair left it on.
     const mod = await seedUser(t, 'mod', { role: 'moderator' });
     await mod.as.mutation(api.hazards.unmerge, {
       hazardId: folded,

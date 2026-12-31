@@ -4,15 +4,14 @@ import {
   haversineMeters,
   hazardAnswers,
   hazardTypeLabel,
-  isPassageMarker,
   type LatLng,
   NO_KNOWN_HAZARDS,
   optOutsFromSavedRefs,
   PASSED_VERDICTS,
   type PassedHazard,
   type PassedTrackPoint,
-  type PassedVerdict,
   passedHazards,
+  passedVerdictLabel,
   sectionSummary,
   selectedValues,
   toggleBundleOptOut,
@@ -22,6 +21,7 @@ import { useCallback, useMemo } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
+import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHazards } from './SheetHazards';
@@ -31,13 +31,6 @@ import { ReportHazardButton } from './sheetSlots';
 import { spotWords } from './spotWords';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import type { SheetHazard } from './useSheetBody';
-
-const VERDICT_LABELS: Record<PassedVerdict, string> = {
-  still_there: 'Still there',
-  healing_unsafe: 'Healing, not safe',
-  fully_healed: 'Fully healed',
-  didnt_look: "Didn't look",
-};
 
 /** How many of the body's hazards the no-track list offers — nearest to the put-in first (§6 (d)). */
 const NO_TRACK_LIST_MAX = 8;
@@ -209,8 +202,7 @@ export function HazardsPanel({
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
-            const crossing = isPassageMarker(hazard.type);
-            const spot = spotWords(centerOf(hazard), body);
+            const spot = spotWords(middleOf(hazard), body);
             return (
               <div key={hazard.id} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-(--space-3)">
@@ -243,7 +235,7 @@ export function HazardsPanel({
                     <SheetChip
                       key={v}
                       compact
-                      label={crossing && v === 'still_there' ? 'Crossed here' : VERDICT_LABELS[v]}
+                      label={passedVerdictLabel(v, hazard.type)}
                       {...(verdict === v ? { tier: 'solid' as const } : {})}
                       onClick={() =>
                         dispatch({ type: 'answerPassed', hazardId: hazard.id, verdict: v })
@@ -283,7 +275,7 @@ function offeredHazards(
   }
   if (!anchor) return others.slice(0, NO_TRACK_LIST_MAX).map((hazard) => ({ hazard }));
   return [...others]
-    .map((hazard) => ({ hazard, meters: haversineMeters(anchor, centerOf(hazard)) }))
+    .map((hazard) => ({ hazard, meters: haversineMeters(anchor, middleOf(hazard)) }))
     .sort((a, b) => a.meters - b.meters)
     .slice(0, NO_TRACK_LIST_MAX)
     .map(({ hazard }) => ({ hazard }));
@@ -291,11 +283,4 @@ function offeredHazards(
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
-}
-
-function centerOf(hazard: SheetHazard): LatLng {
-  return {
-    lat: (hazard.bbox.minLat + hazard.bbox.maxLat) / 2,
-    lng: (hazard.bbox.minLng + hazard.bbox.maxLng) / 2,
-  };
 }

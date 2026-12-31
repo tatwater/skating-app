@@ -26,8 +26,10 @@ import {
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  SHORE_BAND_TYPES,
   shoreBandDraft,
   shorePointNear,
+  shoreStretchOf,
   spotOnWater,
   stepSize,
   switchDraftKind,
@@ -169,6 +171,34 @@ export function draftOfHazard(
     : settle({ ...blank, shape, drawKind: drawKindOf(shape), placing: false });
 }
 
+/**
+ * An area that's a stretch of its lake's shore, taken up as one: its two ends to drag, and how far out it
+ * goes. What's drawn is left exactly as it is until one of them is changed. Anything else is as it was.
+ *
+ * One from before a stretch went only as far out as its form said is drawn past that: it opens at the next
+ * step up, or as far out as it goes where that's past them all, so changing it never brings it in (D3).
+ */
+export function asStretch(draft: HazardDraft, polygon: BodyPolygon | null): HazardDraft {
+  const { hazardType, shape } = draft;
+  if (polygon === null || hazardType === null || !offersShoreBand(hazardType)) return draft;
+  if (!isClosedArea(draft) || shape?.geometryKind !== 'polygon') return draft;
+  const stretch = shoreStretchOf(polygon, shape.vertices);
+  if (stretch === null) return draft;
+  const { ends, halfWidthMeters, theOtherWay, arcLengthMeters } = stretch;
+  const out = halfWidthMeters + shape.bufferMeters;
+  return settle({
+    ...draft,
+    drawKind: 'shore',
+    shore: {
+      taps: [...ends],
+      halfWidthMeters: HAZARD_BUFFER_STEPS_M.find((step) => step >= out) ?? out,
+      theOtherWay,
+      refusal: null,
+      arcLengthMeters,
+    },
+  });
+}
+
 /** Can this drawing be changed piece by piece, or only drawn again? */
 export const couldLoad = (type: HazardType, drawn: HazardShape): boolean =>
   shapeDraftOf(type, drawn) !== null;
@@ -212,6 +242,7 @@ export function hasWork(draft: HazardDraft): boolean {
   return (
     (draft.shape !== null && draftPlacementCount(draft.shape) > 0) ||
     (draft.shore?.taps.length ?? 0) > 0 ||
+    draft.stretch !== undefined ||
     draft.note.trim() !== '' ||
     draft.photoCount > 0
   );
@@ -273,26 +304,78 @@ function emptyShore(): ShorePick {
   };
 }
 
+/** Is a stretch of shore drawn? One end picked, or one that was refused, isn't one yet. */
+const hasStretch = ({ drawKind, shape }: HazardDraft): boolean =>
+  drawKind === 'shore' && shape !== null && draftPlacementCount(shape) > 0;
+
+/** The stretch of shore drawn here, to put by for a kind that isn't drawn along one. */
+export const leftBehind = (draft: HazardDraft): Pick<HazardDraft, 'stretch'> =>
+  hasStretch(draft) && draft.shape !== null && draft.shore !== null
+    ? { stretch: { shape: draft.shape, shore: draft.shore } }
+    : {};
+
 /**
- * What you saw (3.1). Re-typing keeps whatever was placed and adopts the new type's primitive and
- * size (core's `retypeDraft`) — except a shore band, which was derived *for* a shore-shaped type and
- * starts over, so a pressure ridge never ends up shaped exactly like a shoreline. Nothing placed yet
- * ⇒ the map starts listening at once.
+ * What you saw (3.1). Picking another kind keeps whatever was drawn, however it was drawn (core's
+ * `retypeDraft`): what it is has changed, and not where. Nothing placed yet ⇒ the map starts listening
+ * at once.
+ *
+ * Except a stretch of shore, which only goes with the kinds that are drawn along one: a ridge or a crossing
+ * must never come out the shape of a shoreline. It's put by, for such a kind to be picked again, and
+ * {@link stretchLine} says so.
  */
 export function chooseType(draft: HazardDraft, type: HazardType): HazardDraft {
-  const keep = draft.shape !== null && draft.drawKind !== 'shore';
-  const shape = keep && draft.shape ? retypeDraft(draft.shape, type) : draftForType(type);
-  return settle({
+  const typed = {
     ...draft,
     hazardType: type,
-    shape,
-    drawKind: drawKindOf(shape),
-    shore: null,
-    placing: draftPlacementCount(shape) === 0,
+    drawnAs: type,
     // Matching is per type family, so a "different hazard" answer doesn't carry across a retype.
     nearbyHazardId: null,
     dismissedDuplicateOf: null,
-  });
+  };
+  const alongShore = offersShoreBand(type);
+  if (draft.drawKind === 'shore' && draft.shore !== null && alongShore)
+    return settle({ ...typed, placing: draft.shore.taps.length < 2 });
+  const none = draft.shape === null || draftPlacementCount(draft.shape) === 0;
+  if (alongShore && none && draft.stretch !== undefined) {
+    const { stretch, ...rest } = typed;
+    return settle({ ...rest, ...stretch, drawKind: 'shore', ringOpen: false, placing: false });
+  }
+  const shape =
+    draft.shape === null || draft.drawKind === 'shore'
+      ? draftForType(type)
+      : retypeDraft(draft.shape, type, draft.drawnAs);
+  const next = {
+    ...typed,
+    shape,
+    drawKind: drawKindOf(shape),
+    shore: null,
+    ringOpen: draft.ringOpen === true && shape.geometryKind === 'polygon',
+    ...leftBehind(draft),
+  };
+  // Half drawn, it's carried on with. A finished area has nothing left to tap.
+  return settle({ ...next, placing: shapeOf(next) === null && !isClosedArea(next) });
+}
+
+/** The kinds drawn along the shore, in a sentence. */
+const SHORE_KINDS = SHORE_BAND_TYPES.map((type) =>
+  hazardTypeLabel(type).split(' / ')[0]?.toLowerCase(),
+).join(' or ');
+
+/**
+ * That a stretch of shore doesn't go with every kind: said while another's being picked, and once one has
+ * been that it was left behind for, with how to have it back. `null` when none's at stake.
+ */
+export function stretchLine(draft: HazardDraft, undoable: boolean): string | null {
+  const { hazardType, stretch } = draft;
+  if (hazardType === null)
+    return hasStretch(draft)
+      ? `The stretch of shore you drew only goes with ${SHORE_KINDS}. For anything else you’ll mark where it is again.`
+      : null;
+  if (stretch === undefined || offersShoreBand(hazardType)) return null;
+  if (draft.shape !== null && draftPlacementCount(draft.shape) > 0) return null;
+  return `This kind isn’t drawn along the shore, so the stretch you drew was left out. ${
+    undoable ? 'Undo brings it back.' : `Pick ${SHORE_KINDS} to have it back.`
+  }`;
 }
 
 /**
@@ -586,6 +669,9 @@ export function whereLine(
   return bay ? `Placed in ${bay}.` : 'Placed on the map.';
 }
 
+/** A side too short on the screen has no handle in its middle (`DrawingEditor`), and the form can't see which. */
+const NO_HANDLE = 'If a side has nothing to drag, zoom in.';
+
 /** What the handles on the map are for, once there's something drawn to change; `null` before. */
 export function adjustLine(draft: HazardDraft): string | null {
   if (draft.placing || drawnPoints(draft).length === 0) return null;
@@ -597,9 +683,9 @@ export function adjustLine(draft: HazardDraft): string | null {
     case 'shore':
       return drawnPoints(draft).length < 2 ? null : 'Drag either end to move it.';
     case 'line':
-      return 'Drag a point to move it, or the middle of a side to add one.';
+      return `Drag a point to move it, or the middle of a side to add one. ${NO_HANDLE}`;
     default:
-      return 'Drag a corner to move it, or the middle of a side to add one.';
+      return `Drag a corner to move it, or the middle of a side to add one. ${NO_HANDLE}`;
   }
 }
 
@@ -623,6 +709,23 @@ export interface SizeCopy {
   tip: string;
   narrower: string;
   wider: string;
+  /** Said once a step can't take it any further, and which step that is. */
+  end: { at: 1 | -1; words: string } | null;
+}
+
+/** The size a step changes. */
+const sizeOf = (draft: HazardDraft): number | undefined =>
+  draft.drawKind === 'shore' && draft.shore
+    ? draft.shore.halfWidthMeters
+    : draft.shape?.geometryKind === 'point_radius'
+      ? draft.shape.radiusMeters
+      : draft.shape?.bufferMeters;
+
+/** The end of the ladder it's at, if it is: asked of the step itself, so the two can't disagree. */
+function endOf(draft: HazardDraft, least: string, most: string): SizeCopy['end'] {
+  const stuck = (direction: 1 | -1) => sizeOf(resize(draft, direction, null)) === sizeOf(draft);
+  if (stuck(-1)) return { at: -1, words: `That’s the ${least} it goes.` };
+  return stuck(1) ? { at: 1, words: `That’s the ${most} it goes.` } : null;
 }
 
 /** The size stepper's words (3.7). The explanation is a tooltip, not a standing paragraph. */
@@ -638,6 +741,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
       tip: 'An estimate is fine — the band shows roughly how far out the ice is affected, not an exact edge. The part that falls on land is trimmed off.',
       narrower: 'Narrower',
       wider: 'Wider',
+      end: endOf(draft, 'narrowest', 'widest'),
     };
   }
   if (shape.geometryKind === 'line') {
@@ -647,6 +751,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
       tip: 'An estimate is fine — the band shows roughly how far the hazard reaches, not an exact edge. A folded pressure ridge is far wider than a hairline crack.',
       narrower: 'Narrower',
       wider: 'Wider',
+      end: endOf(draft, 'narrowest', 'widest'),
     };
   }
   return {
@@ -661,6 +766,7 @@ export function sizeCopy(draft: HazardDraft, units: Units = 'us'): SizeCopy | nu
     tip: 'An estimate is fine — the marker is drawn as an approximate area, not an exact edge.',
     narrower: 'Smaller',
     wider: 'Bigger',
+    end: endOf(draft, 'smallest', 'biggest'),
   };
 }
 

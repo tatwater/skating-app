@@ -4081,6 +4081,13 @@ export default defineSchema({
      * what it was before is in `contentRevisions`.
      */
     reshapedAt: v.optional(v.number()),
+    /**
+     * When its author last put it somewhere else, and when they last changed its drawing at all (D565): what
+     * its page tells other skaters. Kept apart from `reshapedAt`, which a change of ridge stamps with nothing
+     * redrawn. Neither is ever read as a sighting. Absent on one moved before they were kept.
+     */
+    movedAt: v.optional(v.number()),
+    redrawnAt: v.optional(v.number()),
     // When someone went through the ice here (D503). The pin warns in full from the start; the story is
     // the report's, read through `originReportId`.
     wentThroughAt: v.optional(v.number()),

@@ -21,7 +21,14 @@ import { Button } from './button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './dialog';
 import { Field, FieldLabel, Input } from './input';
 import { computedColor, JUNCTION_TOLERANCE_PX, resolvePx, sameColor } from './measure';
-import { closeWithEscape, must, openWith, realKeyboard, useQuadOpen } from './storyKit';
+import {
+  closeWithEscape,
+  must,
+  openWith,
+  phoneScreen,
+  realKeyboard,
+  useQuadOpen,
+} from './storyKit';
 
 const meta = {
   title: 'Kit/AlertDialog',
@@ -216,7 +223,7 @@ export const DestructiveTwoPress: Story = {
     await expect(remove).not.toHaveAttribute('data-armed');
     const bad = computedColor(remove, 'var(--bad)');
     await expect(getComputedStyle(remove).color).not.toEqual(sameColor(bad));
-    await expect(dialog.querySelector('[data-slot="dialog-note"]')).toBeNull();
+    await expect(part(dialog, 'dialog-note').textContent).toBe('');
 
     await userEvent.click(remove);
     await expect(confirmed).not.toHaveBeenCalled();
@@ -231,6 +238,53 @@ export const DestructiveTwoPress: Story = {
     await waitFor(() => expect(popup()).toBeNull());
   },
 };
+
+/**
+ * What's pressed stays where it was: at rest, armed and lapsed, the action and Cancel are in one place, so
+ * a second press where the first was is the action's. On a phone, where the dialog is centered over a
+ * stacked foot, a line more in it once moved the action up and Cancel under the finger.
+ */
+const holdsStill = (verb: string, screen?: [number, number]): Story => ({
+  // The screen's size and touch come from the browser, which only the story tests hold.
+  ...(screen ? { tags: ['!dev'] } : {}),
+  globals: { surface: 'skater', mode: 'light' },
+  render: () => <ReasonDialog {...REMOVE} verb={verb} armFor={400} />,
+  beforeEach: () => confirmed.mockClear(),
+  play: async ({ canvasElement }) => {
+    if (screen) await phoneScreen(...screen);
+    await openWith(canvasElement, REMOVE.trigger);
+    const dialog = await waitFor(() => must(popup()));
+    await waitFor(() => expect(getComputedStyle(dialog).opacity).toBe('1'));
+    const act = action(dialog);
+    const boxes = () =>
+      [act, part(dialog, 'alert-dialog-cancel'), dialog].map((el) => {
+        const { left, top, right, bottom } = el.getBoundingClientRect();
+        return { left, top, right, bottom };
+      });
+    const same = async (was: ReturnType<typeof boxes>) => {
+      for (const [i, now] of boxes().entries())
+        for (const side of ['left', 'top', 'right', 'bottom'] as const)
+          await expect(Math.abs(now[side] - must(was[i])[side])).toBeLessThan(1);
+    };
+    const rest = boxes();
+    const low = must(rest[0]).bottom - 3;
+    const middle = (must(rest[0]).left + must(rest[0]).right) / 2;
+    await userEvent.click(act);
+    await expect(act).toHaveAttribute('data-armed');
+    await same(rest);
+    await expect(act.contains(document.elementFromPoint(middle, low))).toBe(true);
+    await waitFor(() => expect(act).not.toHaveAttribute('data-armed'), { timeout: 2000 });
+    await expect(part(dialog, 'dialog-note')).toHaveTextContent('Nothing’s changed.');
+    await same(rest);
+    await closeWithEscape(popup);
+  },
+});
+export const HoldsStill: Story = holdsStill('Remove');
+export const HoldsStillOnAPhone: Story = holdsStill('Remove hazard', [390, 844]);
+export const HoldsStillOnASmallPhone: Story = holdsStill(
+  'Remove every one of these hazards',
+  [320, 568],
+);
 
 /** A destructive dialog with a choice that widens what it does, its key given or not. */
 function WideningDialog({ keyed }: { keyed: boolean }) {
@@ -496,7 +550,7 @@ export const CancelDisarms: Story = {
     const dialog = await waitFor(() => must(popup()));
     const remove = action(dialog);
     await expect(remove).not.toHaveAttribute('data-armed');
-    await expect(dialog.querySelector('[data-slot="dialog-note"]')).toBeNull();
+    await expect(part(dialog, 'dialog-note').textContent).toBe('');
     await userEvent.click(remove);
     await expect(confirmed).not.toHaveBeenCalled();
     await expect(remove).toHaveAttribute('data-armed');

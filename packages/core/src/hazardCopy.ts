@@ -23,7 +23,8 @@
  */
 
 import type { HazardFreshness } from './hazardDecay';
-import type { HazardVerdict } from './hazardLifecycle';
+import type { HazardHealingState, HazardVerdict } from './hazardLifecycle';
+import type { PassedVerdict } from './reportSheet';
 import { HAZARD_TYPE_LABELS, type HazardType, isPassageMarker } from './types';
 
 /** The human label for a hazard type — "Open water / lead", not `open_water`. */
@@ -53,7 +54,15 @@ export function freshnessLabel(freshness: HazardFreshness): string {
  * The types that "heal" are exactly the types whose healed state is still dangerous, so each one names
  * what it probably became rather than implying it went away.
  */
-export function stalenessCaveat(type: HazardType): string {
+export function stalenessCaveat(
+  type: HazardType,
+  /** What the last skater to look said of it, as the hazard carries it. */
+  healingState: HazardHealingState = 'none',
+): string {
+  // Seen again since, by someone who didn't say they got across: the words for one who did aren't true of it.
+  if (isPassageMarker(type) && healingState !== 'none') {
+    return 'Crossings change hour to hour. What was last said about this one says nothing about now.';
+  }
   switch (type) {
     case 'open_water':
       return 'May have skinned over since — a refrozen lead is thin ice.';
@@ -99,7 +108,7 @@ export function verdictLabel(verdict: HazardVerdict, type: HazardType): string {
       case 'healing_unsafe':
         return 'Crossing looks dicey now';
       case 'fully_healed':
-        return 'Ridge closed / healed';
+        return 'Ridge closed here';
       case 'never_existed':
         return 'No crossing here';
     }
@@ -188,12 +197,46 @@ export function disputedNote(): string {
   return 'The safety of this crossing has been disputed — someone reported the ridge closed here. Judge it yourself before you rely on it.';
 }
 
-/** The annotation shown on a pin whose latest verdict was "healing but unsafe". */
+/**
+ * The annotation shown on a pin whose latest verdict was `healing_unsafe`: a danger that has healed some,
+ * **or a crossing that has gotten worse**. The two share a stored word and nothing else. Said in the danger's
+ * words, a crossing somebody warned about read as getting better (D3), so every surface that shows this state
+ * takes its words from here or from the two below, by type.
+ */
 export function healingNote(type: HazardType): string {
+  if (isPassageMarker(type)) {
+    return 'Reported dicey: the last skater who looked says this crossing has gotten worse.';
+  }
   if (type === 'pressure_ridge' || type === 'ice_heave') {
     return 'Reported healing — likely refrozen blocks ("ice sharks"). Still a fall hazard.';
   }
   return 'Reported healing, but still called unsafe by the last skater who looked.';
+}
+
+/** The same, as the mark beside its name on its own page. */
+export const healingBadge = (type: HazardType): string =>
+  isPassageMarker(type) ? 'Reported dicey' : 'Reported healing';
+
+/** And as the one word a row in a list has room for. */
+export const healingTag = (type: HazardType): string =>
+  isPassageMarker(type) ? 'Dicey' : 'Healing';
+
+/**
+ * The report sheet's short answers about a hazard somebody else marked, as its chips say them. A crossing's
+ * are its own, for the reason `verdictLabel`'s are.
+ */
+export function passedVerdictLabel(verdict: PassedVerdict, type: HazardType): string {
+  const crossing = isPassageMarker(type);
+  switch (verdict) {
+    case 'still_there':
+      return crossing ? 'Crossed here' : 'Still there';
+    case 'healing_unsafe':
+      return crossing ? 'Looks dicey now' : 'Healing, not safe';
+    case 'fully_healed':
+      return crossing ? 'Ridge closed' : 'Fully healed';
+    case 'didnt_look':
+      return "Didn't look";
+  }
 }
 
 /**

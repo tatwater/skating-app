@@ -2577,6 +2577,9 @@ mirroring `resolveSurvivor`), the survivor is the **earliest** `firstReportedAt`
 publicly, so a confirmation is a named person's statement about a *specific* pin, and rewriting its
 `hazardId` would edit that statement; the chain is read *through* instead.
 
+**Amended 2026-12-30:** the outline is made of every drawing under the pin that's left, however deep (D566), and a merge
+that can't be drawn as one isn't made (D567).
+
 **The residual risk, stated plainly:** a wrong merge costs a distinct hazard its separate identity — the
 one failure here a skater cannot undo. It is bounded by the union footprint (a merge can never shrink
 warned area), by archival staying per-row, and by an admin panel plus an **unmerge-rate chart**, which is
@@ -15596,9 +15599,10 @@ It closes at the first of these, and for good:
   a feature of the lake. A flag nobody has answered closes nothing, and isn't given away.
 - **Twenty-four hours since it was posted**, one setting (`HAZARD_RESHAPE_WINDOW_H`, by the other hazard settings).
 
-It isn't offered on the spot where someone went through (D503), which goes by its report. The rule is core's
-(`reshapeClosed`), asked by the page to decide what to show and by the save in its own transaction, so an answer that
-lands while a corner is being dragged wins. When it's closed the page says why in a line. Taking it back and marking
+**Amended the same day:** the spot where someone went through (D503) has it too, in a form of its own (D563).
+
+The rule is core's (`reshapeClosed`), asked by the page to decide what to show and by the save in its own transaction, so
+an answer that lands while a corner is being dragged wins. When it's closed the page says why in a line. Taking it back and marking
 it again is as it was (D516), but it isn't offered where the server would refuse it: once another skater has confirmed
 the hazard or marked a crossing on it (D546), or it's one with others or a feature of the lake, the page and the report's
 list say in a line why it stays.
@@ -15629,7 +15633,8 @@ as new (D3).
 
 **Decided 2026-12-30 (builder).** Each change keeps the drawing it replaced in `contentRevisions`, where an edited
 report's words go. A moderator reads it from the hazard's page: when, from where to where, and how far, in the units
-they picked (D558). It is erased with the hazard. Skaters aren't told that one was moved.
+they picked (D558). It is erased with the hazard. **Amended the same day:** skaters are told that one was moved, by its
+author, and when (D565). Not from where.
 
 **Why:** "never there" about a hazard that has since moved is a different thing to rule on.
 
@@ -15662,6 +15667,9 @@ both. The rest is the builder's, but where it says otherwise.
   one a phone kept until it had a signal included.
 - **What's said on one is what the person did.** *Still crossable* was the app's word for the ice. It is *I got across
   here*, and the line under it says that it never says anyone still can. The notes and notices follow it.
+- **Amended the same day:** *Crossing looks dicey now* reads "Reported dicey" on its page, the list, the map and in the
+  note to whoever marked it. It's stored under the name a danger's *Healing, not safe yet* has, and was worded as that:
+  the opposite of what was said (§8.22 has what each answer does).
 - **One with no tie stands by itself**, as before: from the phone, or from before this. Nothing guesses at a tie for
   one already up: it leaves within 72 hours of the last person who said they got across.
 
@@ -15889,6 +15897,88 @@ other row of the table in [`phase-B03`](./phases/B03-skater-web.md) §8.21.
   was typed in, where inches could round the change away.
 
 **Related:** D460, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.21.
+
+## D563 — The spot where someone went through can be moved by the person who reported it, for a day (B03; amends D503, D543)
+
+**Decided 2026-12-30 (founder):** "Probably this, in case the author needs to make a quick revision when emotions calm
+down?" What closes it, and how it's done, are the builder's.
+
+- **From the report's form or the spot's own page**, with *Move it*: one tap on the lake and *Save*. Not its kind, its
+  size or its shape: one the phone drew as a line or an area goes there whole.
+- **It closes as any hazard's drawing does** (D543): another skater's answer, a mark joined with somebody else's, a
+  moderator's decision, or a day since it went on the map. A mark that's only close to it closes nothing (D548).
+- **A moderator's decision is one on the spot itself**: hiding it, putting it back, answering a flag on it, taking it
+  out of a merge, making it a feature of the lake. Staff are told of an accident at once and always look. Reading the
+  report, clearing its rescue words, hiding how they are, ending its notice, or hiding the report itself closes nothing.
+- **The day and time it happened stay**, as does how old the hazard is. It's never a new accident.
+- When it's closed, a line says it stays where it is and why, without who.
+
+**Why:** the first mark is made with cold hands by someone who has just been in the water, and the next skater goes by
+where it is.
+
+**Related:** D3, D503, D542, D543, D544, [`phase-B03`](./phases/B03-skater-web.md) §8.22.
+
+## D564 — Moving that spot tells nobody, and staff read that it moved (B03; extends D503, D545)
+
+**Decided 2026-12-30 (builder).** An accident sends five things: the email to staff, the one alert to skaters who asked
+for them, the notice on the lake, what a group is sent, and what any report sends. Moving its spot sends none of them,
+and never sends one again. The form says so before it's saved.
+
+- **Staff read it beside the accident**, in the inbox and on the report's page: when, from where to where, how far.
+- An alert on its way when the spot moves goes to the same people with the same words. None of them says where the spot is.
+
+**Why:** a second alert would read as a second accident, and someone who thinks a correction rings phones won't make it.
+
+**Related:** D503, D545, [`phase-B03`](./phases/B03-skater-web.md) §8.22.
+
+## D565 — A hazard's page says when its author moved it (B03; amends D545)
+
+**Decided 2026-12-30 (founder: "Let's do this").** "Moved by the person who reported it, 2 hours ago", for as long as the
+hazard is on the map. The words, where it goes and how long it stays are the builder's.
+
+- **It sits by the note that the place is approximate**, away from who saw it and when. A move changes neither, nor how
+  far the hazard has faded, and the line has no word for seeing or checking (D3).
+- **"Redrawn"** when its shape changed and its middle didn't. **"Spot moved"** on the spot where someone went through.
+  **"Moved by you"** to its author.
+- **On its page only.** The lake's list and the map's card have one line, and it's for who saw it and when (D528).
+- It never says from where.
+
+**Related:** D3, D528, D544, D545, [`phase-B03`](./phases/B03-skater-web.md) §8.22.
+
+## D566 — A hazard is drawn from every mark folded into it, however deep (B03; amends D80)
+
+**Decided 2026-12-30 (builder; a bug since A05c).** While the app still folded marks by itself (until D548), a report seen
+earlier that arrived late took in the hazard that was there, which could have taken in others. The outline was made of the
+two and left those others out. Those merges stay as they were made, so they have to be drawn right.
+
+- **The outline is every drawing under it, to any depth**, cut to the lake once. One that's nowhere on the lake is
+  kept whole, as it would be alone.
+- **Taken apart, the pin comes back with whatever was in it**, and the one left on the map is drawn again without
+  them, however many links up it is. A pin with nothing left in it is drawn exactly as it was.
+- **A crossing is measured against all of those lines** (D546), and is never tied through a mark that was taken down.
+- **What older merges left out is put back once**, by `hazards.redrawFolded`, after this ships.
+
+**Why:** a merge must never shrink the ice it warns about.
+
+**Related:** D3, D80, D546, D567, [`phase-B03`](./phases/B03-skater-web.md) §8.22.
+
+## D567 — A merge that can't be drawn as one isn't made (B03; amends D80)
+
+**Decided 2026-12-30 (builder).** Drawing a group again takes longer the more there is in it, and a save has a second. The
+one merge still made is a moderator putting back one that was taken apart (D548).
+
+- **Twenty marks at most**, and 1,500 corners between them once each is grown by its margin (`MERGE_GROUP_MAX`,
+  `MERGE_CORNERS_MAX`). Twenty ordinary spots are 1,300.
+- **Past either, or if the outline can't be worked out, the marks stay two**, each drawn whole, and the moderator is
+  told so.
+- **A group already past them keeps the outline it has** when one is taken out. That warns about more than it needs to.
+- **A mark that holds a group past them can't be taken out whole**: its own outline may leave some of them out, and
+  nothing else would warn there. What's in it comes out first, from the season's merges in the console.
+
+**Why:** two marks for one ridge cost a second look. The other ways out were a save that fails with nothing said, or an
+outline with something missing.
+
+**Related:** D3, D80, D566, [`phase-B03`](./phases/B03-skater-web.md) §8.22.
 
 ## D568 — What someone said about getting on stays when their report is deleted, and the question says so (B03; extends D248)
 

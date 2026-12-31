@@ -26,9 +26,18 @@ export const hazardName = (type: string): string =>
 export const hazardsHere = (count: number): string =>
   `${count} ${count === 1 ? 'hazard' : 'hazards'} here`;
 
-/** What tells one from another: how it was drawn, and when it was seen, in its page's own sentence. */
+/** A hazard's name, and what was last said of a crossing with it: "Ridge crossing (reported dicey)". */
+export const hazardCalled = (hazard: HazardMarkModel): string =>
+  hazardName(hazard.hazardType) +
+  (hazard.answered === undefined ? '' : ` (${hazard.answered.toLowerCase()})`);
+
+/**
+ * What tells one from another: how it was drawn, and when it was seen, in its page's own sentence. What was
+ * said of a crossing comes first, or a warning about it would read as one more sighting (D3).
+ */
 export function hazardChoiceLine(hazard: HazardMarkModel, now: number): string {
   return [
+    hazard.answered,
     hazard.geometryKind === undefined ? undefined : DRAWN[hazard.geometryKind],
     hazard.seen && hazardSentence(hazard.seen, now),
   ]

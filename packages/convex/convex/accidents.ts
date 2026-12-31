@@ -11,7 +11,11 @@ import {
   accidentStrip,
   bandForCoord,
   type FeedCardData,
+  haversineMeters,
+  hazardCenterPoint,
   isFavoriteReport,
+  type LatLng,
+  SAME_PLACE_M,
   validateAccident,
   viewerDriveTime,
 } from '@skating/core';
@@ -36,6 +40,7 @@ import { getCurrentProfile, requireCapability, requireContributor } from './lib/
 import { resolveSurvivor } from './lib/bodies';
 import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './lib/feedCards';
 import { lakeClock, lakeTimeZone } from './lib/lakeTimeZone';
+import { PINS_READ } from './lib/reportPins';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { signedOut } from './lib/signedIn';
@@ -152,6 +157,48 @@ export interface StaffAccident {
   timeZone: string | null;
   /** The strip above Latest could still show it, so there is something to take it out of. */
   inStrip: boolean;
+  /** Each time the author moved the spot (D563), oldest first: when, and from where to where. */
+  spotMoves: SpotMove[];
+}
+
+/** One move of the spot where someone went through. */
+export interface SpotMove {
+  at: number;
+  from: LatLng;
+  to: LatLng;
+  meters: number;
+}
+
+/** Moves read for one spot. More than the day and the hourly limit on moving one leave room for. */
+const SPOT_MOVES_READ = 200;
+
+/**
+ * Where a report's spot has been. Each move kept where it was before (`contentRevisions`), so the next one
+ * along, and the pin itself for the last, is where it went.
+ */
+async function spotMovesOf(ctx: QueryCtx, reportId: Id<'reports'>): Promise<SpotMove[]> {
+  const pins = await ctx.db
+    .query('hazards')
+    .withIndex('by_origin_report', (q) => q.eq('originReportId', reportId))
+    .take(PINS_READ);
+  const moves: SpotMove[] = [];
+  for (const pin of pins) {
+    if (pin.wentThroughAt === undefined || pin.movedAt === undefined) continue;
+    const before = await ctx.db
+      .query('contentRevisions')
+      .withIndex('by_target', (q) => q.eq('targetType', 'hazard').eq('targetId', pin._id))
+      .take(SPOT_MOVES_READ);
+    before.sort((a, b) => a.replacedAt - b.replacedAt);
+    before.forEach((row, i) => {
+      const next = before[i + 1]?.snapshot ?? pin;
+      const from = hazardCenterPoint((row.snapshot as Partial<Doc<'hazards'>>).geometry);
+      const to = hazardCenterPoint((next as Partial<Doc<'hazards'>>).geometry);
+      if (from === null || to === null) return;
+      const meters = haversineMeters(from, to);
+      if (meters >= SAME_PLACE_M) moves.push({ at: row.replacedAt, from, to, meters });
+    });
+  }
+  return moves.sort((a, b) => a.at - b.at);
 }
 
 /**
@@ -171,6 +218,7 @@ export const forStaff = query({
       timeZone: lake ? await lakeTimeZone(ctx, lake) : null,
       inStrip:
         report.moderationStatus === 'visible' && (await inAccidentStrip(ctx, reportId, Date.now())),
+      spotMoves: await spotMovesOf(ctx, reportId),
     };
   },
 });

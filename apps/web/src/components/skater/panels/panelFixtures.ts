@@ -1,4 +1,10 @@
-import { conditionsSourceLine, type FeedCardData, type PostCardData } from '@skating/core';
+import {
+  conditionsSourceLine,
+  type FeedCardData,
+  healingBadge,
+  healingNote,
+  type PostCardData,
+} from '@skating/core';
 
 import { BOARD_NOON } from '@/test/boardNow';
 import type { BountyPanelData } from './BountyPanelView';
@@ -52,6 +58,18 @@ export const HAZARD_THIN: HazardPanelData = {
   ],
   description:
     'Gray, wet-looking patch off the point where the brook comes in. Rang hollow under the pole.',
+  photos: [],
+};
+
+/** A crossing the last skater who looked said had gotten worse. */
+export const HAZARD_DICEY_CROSSING: HazardPanelData = {
+  ...HAZARD_LEAD,
+  hazardId: 'h3',
+  type: 'ridge_crossing',
+  title: 'Ridge crossing',
+  freshnessLabel: 'Recently seen',
+  badges: ['Unconfirmed', healingBadge('ridge_crossing'), 'Crossing point'],
+  notes: [healingNote('ridge_crossing')],
   photos: [],
 };
 

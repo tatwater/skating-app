@@ -52,6 +52,7 @@ import { resetConsoleReads } from '../reads/consoleReads';
 import { AccidentForStaff, AccidentForStaffView } from './AccidentForStaff';
 import { AccidentStaffActions } from './AccidentStaffActions';
 import { ACCIDENT_ADMIN_WORDS as W } from './accidentAdminWords';
+import type { SpotMove } from './SpotMoves';
 
 const answer = (ref: Parameters<typeof getFunctionName>[0], v: unknown) =>
   m.results.set(getFunctionName(ref), v);
@@ -65,6 +66,7 @@ const told = (accident: Accident, timeZone: string | null = ZONE) => ({
   skateEndTime: OFF_ICE,
   timeZone,
   inStrip: true,
+  spotMoves: [] as SpotMove[],
 });
 
 beforeEach(() => {
@@ -140,6 +142,25 @@ describe('read for one report', () => {
     answer(api.accidents.forStaff, told(ACCIDENT, null));
     drawn();
     expect(screen.getByRole('heading', { name: ACCIDENT_STORY_TITLE })).toBeInTheDocument();
+  });
+
+  it('says each time the author moved the spot, and nothing of it when they haven’t', () => {
+    const [from, to] = [
+      { lat: 43.65, lng: -72.15 },
+      { lat: 43.65, lng: -72.1451 },
+    ];
+    answer(api.accidents.forStaff, told(ACCIDENT));
+    const { unmount } = drawn();
+    expect(screen.queryByText(W.spotMoved)).toBeNull();
+    unmount();
+    answer(api.accidents.forStaff, {
+      ...told(ACCIDENT),
+      spotMoves: [{ at: OFF_ICE, from, to, meters: 394 }],
+    });
+    drawn();
+    expect(screen.getByText(W.spotMoved)).toBeInTheDocument();
+    expect(screen.getByText(/ · about 1,300 ft$/)).toBeInTheDocument();
+    expect(screen.getByText('From 43.65000, -72.15000 to 43.65000, -72.14510')).toBeInTheDocument();
   });
 
   it('offers the strip only while it could be there', () => {

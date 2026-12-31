@@ -164,6 +164,19 @@ export function ageLabel(ms: number, now: number): string {
   return dateLabel(ms, now);
 }
 
+/**
+ * How long ago something was done, at the end of a sentence: "just now", "25 minutes ago", "2 hours ago",
+ * then the day it was. For what somebody did to a mark, never for how recently ice was seen.
+ */
+export function agoInSentence(ms: number, now: number): string {
+  const diff = now - ms;
+  if (diff < MINUTE) return 'just now';
+  if (diff >= DAY) return dayInSentence(ms, now);
+  const [count, unit] =
+    diff < HOUR ? [Math.floor(diff / MINUTE), 'minute'] : [Math.floor(diff / HOUR), 'hour'];
+  return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+}
+
 /** The day in a corner: "Today", "Thu" inside the week, then "Jan 4". */
 export function cornerDay(ms: number, now: number): string {
   const days = daysBetween(ms, now);

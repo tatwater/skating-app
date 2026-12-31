@@ -14,7 +14,7 @@ import { HazardMark, MARK_BOX, PutInMark } from '@/components/kit/map-marks';
 import { type LabelPlacement, layoutLakeLabels, type Rect } from '@/lib/lakeLabelLayout';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
-import { hazardName, hazardsHere } from './HazardChooser';
+import { hazardCalled, hazardName, hazardsHere } from './HazardChooser';
 import { type PlacedMark, placeHazards, standsFor, worstTone } from './hazardCrowds';
 import { LakeLabel } from './LakeLabel';
 import { type HazardMarkModel, type LakeLabelModel, markObstacle } from './mapDerive';
@@ -133,9 +133,11 @@ const PEEK = 'opacity-35';
  * plate says only that nobody has confirmed it, never that it is probably fine (D3).
  */
 function hazardPlateBody(h: HazardMarkModel): string {
-  return h.provisional
-    ? `${hazardName(h.hazardType)} · Not yet confirmed`
-    : hazardName(h.hazardType);
+  return [
+    hazardName(h.hazardType),
+    ...(h.answered ? [h.answered] : []),
+    ...(h.provisional ? ['Not yet confirmed'] : []),
+  ].join(' · ');
 }
 
 export function MapMarksLayer({
@@ -281,10 +283,9 @@ export function MapMarksLayer({
       ? { title: 'Hazards', body: hazardsHere(ids.length), caption: kindsOf(ids) }
       : { title: 'Hazard', body: hazardPlateBody(h) };
   };
-  /** The hazards by these ids, and what kinds they are: "Open water / lead, Thin ice". */
+  /** The hazards by these ids, and what they are: "Open water / lead, Ridge crossing (reported dicey)". */
   const those = (ids: readonly string[]) => hazards.filter((h) => ids.includes(h.id));
-  const kindsOf = (ids: readonly string[]) =>
-    [...new Set(those(ids).map((h) => hazardName(h.hazardType)))].join(', ');
+  const kindsOf = (ids: readonly string[]) => [...new Set(those(ids).map(hazardCalled))].join(', ');
 
   /**
    * The browser would focus the mark it hit, and that one's plate would name the neighbor: of the
@@ -517,7 +518,7 @@ export function MapMarksLayer({
             aria-label={
               ids
                 ? `${hazardsHere(ids.length)}: ${kindsOf(ids)}`
-                : `Hazard: ${hazardName(h.hazardType)}${h.provisional ? ', not yet confirmed' : ''}`
+                : `Hazard: ${hazardPlateBody(h).split(' · ').join(', ').replace('Not yet', 'not yet')}`
             }
             {...(ids ? { 'aria-haspopup': 'dialog' as const } : {})}
             hidden={within.has(h.id)}

@@ -7,8 +7,13 @@ import type { HazardShape } from './hazardGeometry';
 import {
   CROSSING_REACH_M,
   CROSSING_RIDGE_GONE_WORDS,
+  carriedTo,
+  closedWords,
   crossingAfter,
   crossingOnto,
+  middleOfDrawing,
+  movedLine,
+  onlyCarried,
   RESHAPE_CLOSED,
   RESHAPE_CLOSED_WORDS,
   RESHAPE_OVERTAKEN_WORDS,
@@ -16,6 +21,8 @@ import {
   reshapeClosed,
   reshapeEnded,
   reshapeUntil,
+  SPOT_CLOSED_WORDS,
+  SPOT_MOVES_ONLY_WORDS,
   sameDrawing,
 } from './hazardReshape';
 import { hazardOnWater } from './pinPlacement';
@@ -24,13 +31,13 @@ const POSTED = Date.UTC(2027, 0, 16, 17);
 const OPEN: ReshapeFacts = {
   postedAt: POSTED,
   offMap: false,
-  accident: false,
   answered: false,
+  crossed: false,
   joined: false,
   moderated: false,
   crowded: false,
 };
-const FLAGS = ['offMap', 'accident', 'moderated', 'joined', 'answered', 'crowded'] as const;
+const FLAGS = ['offMap', 'moderated', 'joined', 'answered', 'crossed', 'crowded'] as const;
 const flags = fc.record(
   Object.fromEntries(FLAGS.map((flag) => [flag, fc.boolean()])) as Record<
     (typeof FLAGS)[number],
@@ -67,6 +74,14 @@ describe('how long a hazard’s drawing can change', () => {
     );
   });
 
+  it('says it was a crossing somebody marked only where that’s all anybody said', () => {
+    expect(reshapeClosed({ ...OPEN, crossed: true }, POSTED)).toBe('crossed');
+    expect(reshapeClosed({ ...OPEN, crossed: true, answered: true }, POSTED)).toBe('answered');
+    expect(RESHAPE_CLOSED_WORDS.crossed).toBe(
+      'Someone else has marked a crossing on this one, so its shape stays put.',
+    );
+  });
+
   it('a clock that can’t be read is no time left', () => {
     expect(reshapeClosed(OPEN, Number.NaN)).toBe('time');
     expect(reshapeClosed({ ...OPEN, postedAt: Number.NaN }, POSTED)).toBe('time');
@@ -83,6 +98,20 @@ describe('how long a hazard’s drawing can change', () => {
       expect(words).not.toMatch(/safe|skateable|good to go|all clear|D\d|§/i);
   });
 
+  it('on the spot where someone went through, says only that it stays, and never who or whose fault', () => {
+    expect(Object.keys(SPOT_CLOSED_WORDS).sort()).toEqual([...RESHAPE_CLOSED].sort());
+    for (const why of RESHAPE_CLOSED) {
+      expect(closedWords(why, true)).toBe(SPOT_CLOSED_WORDS[why]);
+      expect(closedWords(why, false)).toBe(RESHAPE_CLOSED_WORDS[why]);
+    }
+    for (const words of [...Object.values(SPOT_CLOSED_WORDS), SPOT_MOVES_ONLY_WORDS]) {
+      expect(words).toMatch(/spot/i);
+      expect(words).not.toMatch(
+        /safe|skateable|good to go|all clear|wrong|mistake|fault|sorry|!|\bice\b|D\d|§/i,
+      );
+    }
+  });
+
   it('knows a no about the hazard from any other', () => {
     expect(reshapeEnded({ data: { code: 'reshape_closed', message: 'No' } })).toBe(true);
     expect(reshapeEnded({ data: { code: 'reshape_overtaken', message: 'No' } })).toBe(true);
@@ -94,6 +123,37 @@ describe('how long a hazard’s drawing can change', () => {
       undefined,
     ])
       expect(reshapeEnded(other)).toBe(false);
+  });
+});
+
+describe('what other skaters are told of a move', () => {
+  const ago = (ms: number) => `at ${ms}`;
+  const other = { own: false, accident: false };
+
+  it('that it moved, by whom and when, and a redraw in place by its own name', () => {
+    expect(movedLine({}, other, ago)).toBeNull();
+    expect(movedLine({ movedAt: 5, redrawnAt: 5 }, other, ago)).toBe(
+      'Moved by the person who reported it, at 5',
+    );
+    expect(movedLine({ redrawnAt: 7 }, other, ago)).toBe(
+      'Redrawn by the person who reported it, at 7',
+    );
+    // A move is still the news after it was redrawn where it stands, at the time it was moved.
+    expect(movedLine({ movedAt: 5, redrawnAt: 7 }, { ...other, own: true }, ago)).toBe(
+      'Moved by you, at 5',
+    );
+    expect(movedLine({ movedAt: 5 }, { own: false, accident: true }, ago)).toBe(
+      'Spot moved by the person who reported it, at 5',
+    );
+  });
+
+  it('is never a word of seeing it, or of the ice', () => {
+    for (const own of [true, false])
+      for (const accident of [true, false])
+        for (const at of [{ movedAt: 1 }, { redrawnAt: 1 }])
+          expect(movedLine(at, { own, accident }, () => 'just now')).not.toMatch(
+            /seen|saw|confirm|check|fresh|recent|still|ice|safe|D\d|§/i,
+          );
   });
 });
 
@@ -207,5 +267,50 @@ describe('two drawings', () => {
     const drawn = line([0, 0], [9, 9]);
     expect(sameDrawing(drawn, { ...drawn, bufferMeters: 4 })).toBe(false);
     expect(sameDrawing(drawn, spot(0, 10))).toBe(false);
+  });
+
+  const ring = [pos(0, 0), pos(40, 0), pos(40, 30), pos(0, 0)];
+  const area = (coordinates: number[][][]): HazardShape => ({
+    geometryKind: 'polygon',
+    geometry: { type: 'Polygon', coordinates },
+    bufferMeters: 4,
+  });
+  const both: HazardShape = {
+    ...area([]),
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[ring], [ring.map(([x = 0, y = 0]) => [x + 1, y])]],
+    },
+  };
+  const drawings = [spot(0, 10), line([0, 0], [90, 20], [160, -40]), area([ring, ring]), both];
+
+  it('one carried goes where it’s put, and is the same drawing there (property)', () => {
+    const meters = fc.double({ min: -5000, max: 5000, noNaN: true });
+    fc.assert(
+      fc.property(fc.constantFrom(...drawings), meters, meters, (was, east, north) => {
+        const now = carriedTo(was, at(east, north));
+        expect(haversineMeters(middleOfDrawing(now), at(east, north))).toBeLessThan(1);
+        expect(onlyCarried(was, now)).toBe(true);
+        expect(onlyCarried(now, was)).toBe(true);
+      }),
+    );
+  });
+
+  it('one redrawn, resized or made something else isn’t only carried', () => {
+    const [mark, drawn] = [spot(0, 10), line([0, 0], [90, 20], [160, -40])];
+    const others: [HazardShape, HazardShape][] = [
+      [mark, spot(50, 11)],
+      [drawn, { ...drawn, bufferMeters: 9 }],
+      [drawn, line([0, 0], [90, 20])],
+      [drawn, line([0, 0], [90, 22], [160, -40])],
+      [drawn, { ...drawn, geometryKind: 'polygon' }],
+      [area([ring]), { ...area([ring]), geometry: both.geometry }],
+      [drawn, line()],
+      [mark, drawn],
+    ];
+    for (const [was, now] of others) {
+      expect(onlyCarried(was, now)).toBe(false);
+      expect(onlyCarried(now, was)).toBe(false);
+    }
   });
 });

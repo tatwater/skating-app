@@ -21,6 +21,7 @@ import {
   stopPlacing,
   undoPlacement,
 } from '../actions/hazardFlowModel';
+import { ReshapeFlowView } from '../actions/ReshapeFlowView';
 import { StoryRouter } from '../panels/storyRouter';
 import { PhoneLakeSheet } from '../phone/PhoneLakeDrawer';
 import { HazardSheetChrome } from '../sheet/HazardSheetFrame';
@@ -491,6 +492,51 @@ export const HazardForm: Story = {
     }
     await tap(() => within(foot()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(document.querySelector('[data-slot="hazard-sheet"]')).toBeNull());
+  },
+};
+
+/** What Save takes off the map is said beside Save, on the screen with it, before the form's been scrolled. */
+export const HazardMoveTakesCrossingsOff: Story = {
+  render: () => (
+    <Dialog open disablePointerDismissal>
+      <DialogContent size="viewer" data-slot="hazard-sheet" className="inset-0 bg-bg">
+        <DialogTitle className="sr-only">Move or redraw it</DialogTitle>
+        <HazardSheetChrome name="Lake Winnipesaukee" placing={false} onClose={fn()} map={null}>
+          <ReshapeFlowView
+            draft={stopPlacing(
+              [43.65, 43.651, 43.652].reduce(
+                (d, lat) => applyMapClick(d, { lat, lng: -72.15 }, POLY),
+                chooseType(startDraft('mascoma', false), 'pressure_ridge'),
+              ),
+            )}
+            crossings={{ along: 1, far: 1, ashore: 1 }}
+            blocker={null}
+            saving={false}
+            undoable
+            redoable={false}
+            onUndo={fn()}
+            onRedo={fn()}
+            onStopPlacing={fn()}
+            onChooseDrawKind={fn()}
+            onFlipShore={fn()}
+            onResize={fn()}
+            onSave={fn()}
+            onCancel={fn()}
+          />
+        </HazardSheetChrome>
+      </DialogContent>
+    </Dialog>
+  ),
+  play: async () => {
+    for (const [width, height] of [
+      [390, 844],
+      [320, 568],
+    ] as const) {
+      await phoneScreen(width, height);
+      await waitFor(() => onScreen(body.getByRole('button', { name: 'Save' })));
+      onScreen(body.getByText(/is too far from it now, and comes off the map when you save\.$/));
+      onScreen(body.getByText(/would end up on land, and comes off the map when you save\.$/));
+    }
   },
 };
 

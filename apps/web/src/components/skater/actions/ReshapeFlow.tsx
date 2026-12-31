@@ -4,7 +4,7 @@ import type { HazardType } from '@skating/core';
 import { reshapeEnded } from '@skating/core';
 import { useMutation } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useBackToClose } from '@/lib/useBackToClose';
 import type { HazardDraft } from '@/stores/hazardDraftStore';
@@ -13,6 +13,7 @@ import { toastServerRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { LeaveQuestion } from '../sheet/LeaveQuestion';
 import {
+  asStretch,
   chooseDrawKind,
   couldLoad,
   draftOfHazard,
@@ -102,6 +103,16 @@ export function ReshapeFlow({
   });
   const { polygon, drawing } = placing;
   const { draw } = drawing;
+  // A stretch of shore is stored as its outline. Which stretch is told by the lake's, once that's here, and
+  // never of a drawing somebody has started on.
+  const told = useRef(false);
+  const started = drawing.undoable || drawing.redoable || drawing.held || draft.placing;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, as the outline gets here.
+  useEffect(() => {
+    if (polygon === null || told.current) return;
+    told.current = true;
+    if (!started) apply((d) => asStretch(d, polygon));
+  }, [polygon]);
   const shape = useMemo(() => shapeOnLake(draft, polygon), [draft, polygon]);
   const opened = useMemo(() => shapeOnLake(first, polygon), [first, polygon]);
   // Put on a ridge right where it stood, a crossing has something to save: which ridge it's on.

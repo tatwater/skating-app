@@ -4,7 +4,14 @@
  * and no React, so every rule here has a test.
  */
 
-import { type MapRow, representativePoint, type Units, walkDistance } from '@skating/core';
+import {
+  type HazardType,
+  healingBadge,
+  type MapRow,
+  representativePoint,
+  type Units,
+  walkDistance,
+} from '@skating/core';
 import type { MapKeyKind } from '@/components/kit/map-key';
 import type { HazardTone } from '@/components/kit/map-marks';
 import {
@@ -210,6 +217,8 @@ export interface HazardMarkModel {
   lat: number;
   tone: HazardTone;
   provisional: boolean;
+  /** What the last answer about a crossing said of it, in the words of its page: it's gotten worse, or closed. */
+  answered?: string;
   /** Every pin folded into this one hazard, when there are more than its own. */
   memberIds?: readonly string[];
   /** The lake it's on, the kind of shape it was drawn as and when it was seen: what tells two apart. */
@@ -254,6 +263,9 @@ export function hazardMarksFrom(
       lat: at.lat,
       tone: props.passage ? 'passage' : props.healing ? 'healing' : 'danger',
       provisional: props.provisional === true,
+      ...(props.disputed || props.dicey
+        ? { answered: props.disputed ? 'Disputed' : healingBadge(props.hazardType as HazardType) }
+        : {}),
       ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
       ...(row ? { bodyId: row.waterBodyId, geometryKind: row.geometryKind, seen: row } : {}),
     });

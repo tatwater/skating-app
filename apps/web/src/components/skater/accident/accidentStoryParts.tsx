@@ -2,7 +2,7 @@
 import { type SheetAction, type SheetReport, sheetReducer } from '@skating/core';
 import { useState } from 'react';
 import { placeSpot, spotOf, withSpot } from '@/lib/accidentSpot';
-import { AccidentPanel } from '../sheet/AccidentPanel';
+import { AccidentPanel, type AccidentPanelProps } from '../sheet/AccidentPanel';
 import { ConsoleModeProvider } from '../sheet/ConsoleMode';
 import { HowWasIt } from '../sheet/ReportPanels';
 import type { AccidentSpotActions } from '../sheet/useAccidentSpot';
@@ -13,11 +13,14 @@ export function AccidentSheetPart({
   start,
   needsWho = false,
   canPin = true,
+  movePin,
   onReport,
 }: {
   start: SheetReport;
   needsWho?: boolean;
   canPin?: boolean;
+  /** Moving the spot once it's up, as its server's answer has it. */
+  movePin?: AccidentPanelProps['movePin'];
   onReport?: (report: SheetReport) => void;
 }) {
   const [report, setReport] = useState(start);
@@ -55,6 +58,7 @@ export function AccidentSheetPart({
         spot={spot}
         needsWho={needsWho}
         canPin={canPin}
+        movePin={movePin}
       />
     </ConsoleModeProvider>
   );
