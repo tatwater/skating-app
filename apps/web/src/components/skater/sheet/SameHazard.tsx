@@ -3,7 +3,10 @@ import {
   bundledIds,
   describeSighting,
   duplicateNudge,
+  type HazardTold,
+  hazardDetailLine,
   hazardTypeLabel,
+  type LatLng,
   type LocatedSighting,
   lakeAxis,
   landmarkPointsOf,
@@ -13,17 +16,20 @@ import {
   selectedValues,
   sheetSightingKey,
   sightingsMakePins,
+  whichOfAlike,
 } from '@skating/core';
 import { type RequestForQueries, useQueries } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { useMemo } from 'react';
 import { useSignedInQueries } from '@/lib/signedInArgs';
+import { useUnits } from '@/lib/units';
 import { useHeldRead } from '@/lib/useHeldRead';
 import { dayInSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { MapButton } from './MapButton';
 import { SheetChip } from './SheetChip';
 import { SheetHint } from './SheetPanel';
+import { tellSheetHazards } from './tellSheetHazards';
 import type { SheetBody, SheetHazard } from './useSheetBody';
 
 /** What each answer does, said under it; the first is what happens if they answer nothing. */
@@ -39,9 +45,11 @@ export const SAME_HAZARD_WORDS = {
 /** A sighting on the sheet, and the hazard already on the map that it lies on. */
 export interface SameHazardQuestion {
   sighting: string;
-  /** What they said, to tell two questions apart. */
+  /** What they said and where, in words that are only this one's: "Still open, north end, the east one". */
   said: string;
-  hazard: Pick<SheetHazard, 'id' | 'type' | 'firstReportedAt'>;
+  hazard: Pick<SheetHazard, 'id' | 'type' | 'seen'>;
+  /** Which hazard it is among the lake's, and where. */
+  told?: HazardTold;
 }
 
 /**
@@ -125,15 +133,39 @@ function useSameHazardQuestions(
   const asked = new Map<string, string>(
     (useHeldRead(read, waterBodyId === undefined) ?? []).map((q) => [q.sighting, q.hazardId]),
   );
-  return selectedValues(report.sheet, 'sightings').flatMap((s) => {
-    const sighting = sheetSightingKey(s);
+  const units = useUnits();
+  const told = useMemo(() => tellSheetHazards(body, units), [body, units]);
+  const seen = selectedValues(report.sheet, 'sightings').map((s) => ({
+    s,
+    words: describeSighting(s, bayNames, axis),
+    coord: s.where?.point?.coord,
+  }));
+  // Two marked in one place are said the same: each says which of them it is.
+  const saidOf = (one: (typeof seen)[number]) => {
+    const alike = seen.filter(
+      (each): each is typeof each & { coord: LatLng } =>
+        each.words === one.words && each.coord !== undefined,
+    );
+    return one.coord === undefined || alike.length < 2
+      ? one.words
+      : `${one.words}, ${whichOfAlike(one as (typeof alike)[number], alike)}`;
+  };
+  return seen.flatMap((one) => {
+    const sighting = sheetSightingKey(one.s);
     if (sighting === null) return [];
     // The one they said it was, while it's up, though a closer one has gone up since: their word on it is
     // what the report sends.
     const hazard = up(report.sheet.scalars.sameAs?.[sighting]) ?? up(asked.get(sighting));
     return hazard === undefined
       ? []
-      : [{ sighting, said: describeSighting(s, bayNames, axis), hazard }];
+      : [
+          {
+            sighting,
+            said: saidOf(one),
+            hazard,
+            ...(told.has(hazard.id) ? { told: told.get(hazard.id) as HazardTold } : {}),
+          },
+        ];
   });
 }
 
@@ -151,7 +183,7 @@ export function SameHazardView({
   now: number;
   onLook: (hazard: SameHazardQuestion['hazard']) => void;
 }) {
-  return questions.map(({ sighting, said, hazard }) => {
+  return questions.map(({ sighting, said, hazard, told }) => {
     const answer = answers[sighting];
     // An answer about another hazard, one since taken down, isn't an answer to this.
     const same = answer === hazard.id;
@@ -164,15 +196,20 @@ export function SameHazardView({
         className="m-0 flex min-w-0 flex-col gap-(--space-2) border border-line2 border-solid bg-panel p-(--space-3)"
       >
         <p className="m-0 text-assist leading-body text-fg1 [text-wrap:pretty]">
-          {questions.length > 1 ? <strong className="font-semibold">{`${said}. `}</strong> : null}
+          <strong className="font-semibold">{`${said}. `}</strong>
           {duplicateNudge(hazard.type, {
             reportedAgo:
-              hazard.firstReportedAt === undefined
+              hazard.seen === undefined
                 ? 'earlier'
-                : dayInSentence(hazard.firstReportedAt, now),
+                : dayInSentence(hazard.seen.firstReportedAt, now),
           })}{' '}
           {SAME_HAZARD_WORDS.ask}
         </p>
+        {told?.where !== undefined || told?.drawn !== undefined ? (
+          <p data-slot="same-hazard-which" className="m-0 text-assist text-fg2 [text-wrap:pretty]">
+            {`The one on the map: ${hazardDetailLine(told)}`}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center gap-(--space-1_5)">
           <SheetChip
             compact
@@ -190,7 +227,7 @@ export function SameHazardView({
             size="xs"
             className="self-auto"
             data-attr="same-hazard-on-map"
-            aria-label={`See on map: ${hazardTypeLabel(hazard.type)}`}
+            aria-label={`See on map: ${told?.called ?? hazardTypeLabel(hazard.type)}`}
             onClick={() => onLook(hazard)}
           >
             See on map

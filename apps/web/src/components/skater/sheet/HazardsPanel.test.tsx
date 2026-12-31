@@ -47,7 +47,10 @@ function hazard(id: string, type: string, lat: number, createdByUserId?: string)
   return {
     id,
     type: type as SheetHazard['type'],
-    shape: { geometryKind: 'point', geometry: { type: 'Point', coordinates: [-72.15, lat] } },
+    shape: {
+      geometryKind: 'point_radius',
+      geometry: { type: 'Point', coordinates: [-72.15, lat] },
+    },
     bbox: { minLat: lat, maxLat: lat, minLng: -72.15, maxLng: -72.15 },
     label: type,
     ...(createdByUserId !== undefined ? { createdByUserId } : {}),
@@ -247,15 +250,50 @@ describe('the hazards it has put on the map', () => {
     expect(fakes.calls.some((call) => call.name === 'hazards:listOwn')).toBe(false);
     cleanup();
     renderPanel(bodyWith([]), { hazardIds: ['h7'] });
-    expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todayTake it back']);
+    expect(rows()).toEqual(['Open water / leadNorth Cove · Reported todaySee on mapTake it back']);
     expect(screen.getByText('On the map already')).toBeInTheDocument();
     expect(screen.getByText(SHEET_HAZARD_WORDS.writing)).toBeInTheDocument();
+  });
+
+  it('two of a kind in one report are told apart, in their rows, their buttons and the question', async () => {
+    const ridge = (id: string, lat: number, extentMeters: number) =>
+      row(id, {
+        type: 'pressure_ridge',
+        coord: { lat, lng: -72.15 },
+        geometryKind: 'line',
+        extentMeters,
+      });
+    fakes.queries.set(
+      'hazards:listOwn',
+      ownList([ridge('h7', 43.91, 366), ridge('h8', 43.9, 122)]),
+    );
+    const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
+    expect(rows()).toEqual([
+      'Pressure ridgeNorth Cove, the north one · Reported today · A line about 1,200 ft longSee on mapTake it back',
+      'Pressure ridgeNorth Cove, the south one · Reported today · A line about 400 ft longSee on mapTake it back',
+    ]);
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'See on map: Pressure ridge · North Cove, the south one',
+      }),
+    );
+    expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h8', label: 'Pressure ridge' });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Take it back: Pressure ridge · North Cove, the south one',
+      }),
+    );
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'Pressure ridge · North Cove, the south one · Reported today · A line about 400 ft long',
+    );
   });
 
   it('takes one back, and the report lets go of it', async () => {
     fakes.queries.set('hazards:listOwn', ownList([row('h7'), row('h8', { type: 'thin_ice' })]));
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7', 'h8'] });
-    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
     await removeIt();
     await waitFor(() => expect(p.hazardIds()).toEqual(['h8']));
     expect(p.report()?.hazardsChanged).toBe(true);
@@ -293,7 +331,9 @@ describe('the hazards it has put on the map', () => {
       vi.fn().mockRejectedValue(new ConvexError('Another skater has reported this.')),
     );
     const p = renderPanel(bodyWith([]), { hazardIds: ['h7'] });
-    fireEvent.click(screen.getByRole('button', { name: 'Take it back: Open water / lead' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Take it back: Open water / lead · North Cove' }),
+    );
     await removeIt();
     await waitFor(() =>
       expect(toasts.toast).toHaveBeenCalledWith(
@@ -319,7 +359,7 @@ describe('the hazards it has put on the map', () => {
     expect(screen.getByText('In this report')).toBeInTheDocument();
     expect(screen.getByText(SHEET_HAZARD_WORDS.editing)).toBeInTheDocument();
     expect(rows()).toEqual([
-      'Open water / leadNorth Cove · Reported today',
+      'Open water / leadNorth Cove · Reported todaySee on map',
       'Thin iceNorth Cove · Reported today · RetiredTake it back',
       expect.stringMatching(/ · Aged off the mapTake it back$/),
     ]);
@@ -387,7 +427,7 @@ describe('HazardsPanel', () => {
   it.each([
     ['on a phone, opening the lake over the sheet', false],
     ['on a laptop, on the map beside it', true],
-  ])('says where each one is, never how it is, and shows it: %s', (_, instrument) => {
+  ])('says where each one is and shows it: %s', (_, instrument) => {
     const p = renderPanel(
       {
         ...bodyWith([hazard('h1', 'pressure_ridge', 43.901)]),
@@ -405,10 +445,10 @@ describe('HazardsPanel', () => {
       { instrument },
     );
     expect(document.querySelector('p.font-semibold')?.textContent).toBe(
-      'Pressure ridge · near Shakoma Beach',
+      'Pressure ridgeBy Shakoma Beach · A spot',
     );
     fireEvent.click(
-      screen.getByRole('button', { name: 'See on map: Pressure ridge, near Shakoma Beach' }),
+      screen.getByRole('button', { name: 'See on map: Pressure ridge · By Shakoma Beach' }),
     );
     expect(p.mode()).toEqual({ kind: 'look', hazardId: 'h1', label: 'Pressure ridge' });
   });

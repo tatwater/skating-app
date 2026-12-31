@@ -1,14 +1,23 @@
 import { api } from '@skating/convex/api';
-import { type SheetReport, sheetReducer } from '@skating/core';
+import { hazardTypeLabel, type SheetReport, sheetReducer } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { type ReactNode, useEffect } from 'react';
 import { useSheet } from '@/lib/sheetStore';
 import { useSignedInArgs } from '@/lib/signedInArgs';
-import { type ReportHazard, reportHazardLine } from '../panels/reportHazards';
+import { useUnits } from '@/lib/units';
+import {
+  onTheMap,
+  type ReportHazard,
+  type ReportHazardLine,
+  reportHazardLines,
+} from '../panels/reportHazards';
 import { type InSheet, TakeBackHazard } from '../panels/TakeBackHazard';
+import { useConsoleMode } from './ConsoleMode';
+import { MapButton } from './MapButton';
 import { SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { useSheetContainer } from './sheetSlots';
+import type { SheetBody } from './useSheetBody';
 
 /**
  * The hazards this report has put on the map: each went up when it was posted from the form, so each is
@@ -16,14 +25,17 @@ import { useSheetContainer } from './sheetSlots';
  */
 export function SheetHazards({
   report,
+  body,
   editing,
   setReport,
 }: {
   report: SheetReport;
+  body: SheetBody | null;
   editing: boolean;
   setReport: SectionProps['setReport'];
 }) {
   const mode = useSheet()?.mode;
+  const { look } = useConsoleMode();
   const drawn = report.sheet.scalars.hazardIds;
   const filed = useQuery(
     api.hazards.listForReport,
@@ -44,10 +56,13 @@ export function SheetHazards({
       hazards={(editing ? filed : own?.hazards) ?? []}
       editing={editing}
       now={Date.now()}
-      takeBack={({ id, type }, inSheet) => (
+      place={body}
+      onLook={({ id, type }) => look(id, hazardTypeLabel(type))}
+      takeBack={({ id, type }, which, inSheet) => (
         <TakeBackHazard
           hazardId={id}
           type={type}
+          which={which}
           inSheet={inSheet}
           onTakenBack={() => setReport((r) => ({ ...letGoOf(r, [id]), hazardsChanged: true }))}
         />
@@ -80,16 +95,24 @@ export function SheetHazardsView({
   hazards,
   editing,
   now,
+  place,
+  onLook,
   takeBack,
 }: {
   hazards: readonly ReportHazard[];
   editing: boolean;
   now: number;
+  /** The lake's named places, for one that isn't by any of them. */
+  place?: Pick<SheetBody, 'landmarks' | 'frame'> | null;
+  /** Show which one it is, on the map. */
+  onLook: (hazard: ReportHazard) => void;
   /** The way to take one back, or why it stays up. */
-  takeBack: (hazard: ReportHazard, inSheet: InSheet) => ReactNode;
+  takeBack: (hazard: ReportHazard, which: ReportHazardLine, inSheet: InSheet) => ReactNode;
 }) {
   const container = useSheetContainer();
+  const units = useUnits();
   if (hazards.length === 0) return null;
+  const lines = reportHazardLines(hazards, now, { place: place ?? undefined, units });
   return (
     <div data-slot="sheet-hazards" className="flex flex-col gap-(--space-1)">
       <SubLabel>{editing ? 'In this report' : 'On the map already'}</SubLabel>
@@ -98,18 +121,32 @@ export function SheetHazardsView({
         {editing ? SHEET_HAZARD_WORDS.editing : SHEET_HAZARD_WORDS.writing}
       </p>
       <ul className="m-0 flex list-none flex-col p-0">
-        {hazards.map((hazard) => {
-          const line = reportHazardLine(hazard, now);
+        {hazards.map((hazard, i) => {
+          const line = lines[i] as ReportHazardLine;
           return (
             <li
               key={line.id}
-              className="flex items-center justify-between gap-(--space-3) border-0 border-line border-b border-dotted py-(--space-2) last:border-b-0"
+              data-hazard={line.id}
+              className="flex flex-col gap-(--space-2) border-0 border-line border-b border-dotted py-(--space-2) last:border-b-0"
             >
               <span className="flex min-w-0 flex-col gap-(--space-1)">
                 <span className="font-medium text-fg text-row">{line.label}</span>
                 <span className="text-assist text-fg2 [text-wrap:pretty]">{line.detail}</span>
               </span>
-              {hazard.mayTakeBack ? takeBack(hazard, { label: line.label, container }) : null}
+              <span className="flex flex-wrap items-center gap-(--space-2) empty:hidden">
+                {onTheMap(hazard, now) ? (
+                  <MapButton
+                    size="xs"
+                    className="shrink-0 self-auto"
+                    data-attr="sheet-hazard-on-map"
+                    aria-label={`See on map: ${line.called}`}
+                    onClick={() => onLook(hazard)}
+                  >
+                    See on map
+                  </MapButton>
+                ) : null}
+                {hazard.mayTakeBack ? takeBack(hazard, line, { container }) : null}
+              </span>
             </li>
           );
         })}

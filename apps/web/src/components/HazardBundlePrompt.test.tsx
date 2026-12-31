@@ -15,8 +15,8 @@ import {
 import { carryHazard } from './skater/sheet/StackedHazard';
 
 const CANDIDATES: BundleCandidate[] = [
-  { _id: 'h1', type: 'open_water', firstReportedAt: 1 },
-  { _id: 'h2', type: 'pressure_ridge', firstReportedAt: 2 },
+  { _id: 'h1', type: 'open_water', firstReportedAt: 1, createdAt: 1 },
+  { _id: 'h2', type: 'pressure_ridge', firstReportedAt: 2, createdAt: 2 },
 ];
 
 /** Drives the view with the same opt-out state the report form holds. */
@@ -47,6 +47,30 @@ describe('HazardBundlePromptView', () => {
     renderPrompt();
     expect(screen.getByText('Open water / lead')).toBeInTheDocument();
     expect(screen.getByText('Pressure ridge')).toBeInTheDocument();
+  });
+
+  it('two of a kind say which is which, and each can be looked at on the map', () => {
+    const onLook = vi.fn();
+    const at = (lat: number) => ({ minLat: lat, maxLat: lat, minLng: -72, maxLng: -72 });
+    render(
+      <HazardBundlePromptView
+        candidates={[
+          { ...(CANDIDATES[0] as BundleCandidate), bbox: at(43.61) },
+          { ...(CANDIDATES[0] as BundleCandidate), _id: 'h3', bbox: at(43.6) },
+        ]}
+        selectedIds={[]}
+        onToggle={vi.fn()}
+        place={{ landmarks: [{ name: 'Shaker Bridge', point: { lat: 43.605, lng: -72 } }] }}
+        onLook={onLook}
+      />,
+    );
+    expect(screen.getByText(/^About 1,800 ft north of Shaker Bridge · Reported/)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'See on map: Open water / lead · About 1,800 ft south of Shaker Bridge',
+      }),
+    );
+    expect(onLook).toHaveBeenCalledExactlyOnceWith('h3', 'Open water / lead');
   });
 
   it('starts pre-checked', () => {

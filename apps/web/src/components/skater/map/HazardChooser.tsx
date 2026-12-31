@@ -1,4 +1,12 @@
-import { HAZARD_TYPE_LABELS, type HazardType } from '@skating/core';
+import {
+  HAZARD_TYPE_LABELS,
+  type HazardTold,
+  type HazardToTell,
+  type HazardType,
+  type PlaceNamesNear,
+  tellHazardsApart,
+  type Units,
+} from '@skating/core';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { HazardMark, MARK_BOX } from '@/components/kit/map-marks';
 import {
@@ -8,16 +16,10 @@ import {
   PopoverHeader,
   PopoverTitle,
 } from '@/components/kit/popover';
+import { useUnits } from '@/lib/units';
 import { hazardSentence } from '../panels/panelTime';
 import type { HazardMarkModel } from './mapDerive';
 import { isSecondPress } from './openedPress';
-
-/** How each kind of drawing is said, for two hazards that are otherwise the same words. */
-const DRAWN: Record<string, string> = {
-  point_radius: 'A spot',
-  line: 'A line',
-  polygon: 'An area',
-};
 
 export const hazardName = (type: string): string =>
   HAZARD_TYPE_LABELS[type as HazardType] ?? 'Hazard';
@@ -43,18 +45,39 @@ export const hazardCalled = (hazard: HazardMarkModel): string =>
   (hazard.answered === undefined ? '' : ` (${hazard.answered.toLowerCase()})`);
 
 /**
- * What tells one from another: how it was drawn, and when it was seen, in its page's own sentence. What was
- * said of a crossing comes first, or a warning about it would read as one more sighting (D3).
+ * What tells one from another: where it is, when it was seen, in its page's own sentence, and how it was
+ * drawn. What was said of a crossing comes first, or a warning about it would read as one more sighting (D3).
  */
-export function hazardChoiceLine(hazard: HazardMarkModel, now: number): string {
+export function hazardChoiceLine(
+  hazard: HazardMarkModel,
+  now: number,
+  told: HazardTold | undefined = tellMarksApart([hazard]).get(hazard.id),
+): string {
   return [
     hazard.answered,
-    hazard.geometryKind === undefined ? undefined : DRAWN[hazard.geometryKind],
+    told?.where,
     hazard.seen && hazardSentence(hazard.seen, now),
+    told?.drawn,
   ]
     .filter((part) => typeof part === 'string')
     .join(' · ');
 }
+
+const tellMarksApart = (
+  hazards: readonly HazardMarkModel[],
+  place?: PlaceNamesNear,
+  units?: Units,
+): Map<string, HazardTold> =>
+  tellHazardsApart(
+    hazards.map(({ id, hazardType, geometryKind, tell }) => ({
+      id,
+      type: hazardType as HazardType,
+      geometryKind: geometryKind as HazardToTell['geometryKind'],
+      ...tell,
+    })),
+    place,
+    units,
+  );
 
 /**
  * **Which one?** The hazards under one press of the map, where one mark stands for several or their areas
@@ -66,6 +89,7 @@ export function HazardChooser({
   at,
   openId,
   now,
+  place,
   onChoose,
   onClose,
 }: {
@@ -77,12 +101,15 @@ export function HazardChooser({
   /** The hazard whose page is open, if it's one of them. */
   openId: string | null;
   now: number;
+  /** The named places of the lake they're all on, when that's the one that's open. */
+  place?: PlaceNamesNear | undefined;
   onChoose: (hazardId: string, press: ReactMouseEvent) => void;
   onClose: () => void;
 }) {
   const latest = (h: HazardMarkModel) =>
     h.seen ? (h.seen.clusterLastConfirmedAt ?? h.seen.lastConfirmedAt) : 0;
   const rows = [...hazards].sort((a, b) => latest(b) - latest(a));
+  const told = tellMarksApart(hazards, place, useUnits());
   const anchor = {
     getBoundingClientRect: () =>
       new DOMRect(at.x - MARK_BOX / 2, at.y - MARK_BOX / 2, MARK_BOX, MARK_BOX),
@@ -123,7 +150,7 @@ export function HazardChooser({
                   {hazardName(h.hazardType)}
                 </span>
                 <span className="text-assist leading-snug text-fg2">
-                  {hazardChoiceLine(h, now)}
+                  {hazardChoiceLine(h, now, told.get(h.id))}
                 </span>
               </span>
             </button>

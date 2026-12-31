@@ -24,6 +24,7 @@ import {
   reportDay,
   reportWhen,
   shapeRows,
+  tellRowsApart,
 } from './lakeModel';
 
 const FT = 0.3048;
@@ -201,6 +202,23 @@ describe('a hazard row', () => {
   };
 
   it('says where, when and who confirmed it', () => {
+    const lead = (_id: string, lat: number, radiusMeters: number) => ({
+      ...base,
+      _id,
+      bbox: { minLat: lat, maxLat: lat, minLng: -72, maxLng: -72 },
+      geometryKind: 'point_radius' as const,
+      geometry: { type: 'Point' as const, coordinates: [-72, lat] },
+      radiusMeters,
+    });
+    // Two of a kind by one bridge: which is which, and how big each was drawn.
+    const two = [lead('n', 43.6002, 6), lead('s', 43.6, 30)];
+    const told = tellRowsApart(two, {
+      landmarks: [{ name: 'Shaker Bridge', point: { lat: 43.6, lng: -72 } }],
+    });
+    expect(two.map((h) => hazardRowModel(h, NOW, told.get(h._id)).line)).toEqual([
+      expect.stringMatching(/^By Shaker Bridge, the north one · .* · A spot about 40 ft across$/),
+      expect.stringMatching(/^By Shaker Bridge, the south one · .* · A spot about 195 ft across$/),
+    ]);
     const row = hazardRowModel({ ...base, subAreaName: 'Mascoma North' }, NOW);
     expect(row.title).toBe('Open water / lead');
     expect(row.line).toBe('Mascoma North · Reported Thursday · confirmed by 2 skaters');

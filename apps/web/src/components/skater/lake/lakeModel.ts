@@ -1,10 +1,14 @@
 import {
   AREA_UNIT,
+  type BBox,
   formatDepth,
   freshnessLabel,
   type HazardFreshness,
+  type HazardShape,
+  type HazardTold,
   type HazardType,
   HEIGHT_UNIT,
+  hazardDetailLine,
   hazardTypeLabel,
   healingTag,
   isHazardVisibleByDefault,
@@ -14,9 +18,11 @@ import {
   lakeAreaWords,
   lakeLength,
   NO_KNOWN_HAZARDS,
+  type PlaceNamesNear,
   shownDepth,
   shownHeight,
   stalenessCaveat,
+  tellHazardsApart,
   UNREPORTED_HAZARDS_POSSIBLE,
   type Units,
   waterBodyClassLabel,
@@ -239,6 +245,11 @@ export interface HazardRowInput extends HazardStory {
   provisional: boolean;
   healingState?: 'none' | 'healing_unsafe' | 'disputed';
   subAreaName?: string;
+  /** What was drawn and what it covers: where it's said to be, and how big. */
+  bbox?: BBox;
+  geometryKind?: HazardShape['geometryKind'];
+  geometry?: HazardShape['geometry'];
+  radiusMeters?: number;
   /** For a crossing: the ridge it's on. */
   crossesHazardId?: string;
 }
@@ -246,7 +257,7 @@ export interface HazardRowInput extends HazardStory {
 export interface HazardRowModel {
   id: string;
   title: string;
-  /** "Mascoma North · Reported Wednesday · confirmed by 2 skaters". */
+  /** "Mascoma North, by Shaker Bridge · Reported Wednesday · confirmed by 2 skaters · A line about 400 ft long". */
   line: string;
   /** How sure the report still is — confidence in the observation, never a state of the ice. */
   confidence: string;
@@ -258,22 +269,42 @@ export interface HazardRowModel {
   older: boolean;
 }
 
-export function hazardRowModel(h: HazardRowInput, now: number): HazardRowModel {
-  // The page's own sentence, whole: the two said different things of the same hazard.
-  const sentence = hazardSentence(h, now);
-  const line = h.subAreaName ? `${h.subAreaName} · ${sentence}` : sentence;
+/** What tells each row's hazard from the others on the list. */
+export const tellRowsApart = (
+  hazards: readonly HazardRowInput[],
+  place?: PlaceNamesNear,
+  units?: Units,
+): Map<string, HazardTold> =>
+  tellHazardsApart(
+    hazards.map((h) => ({ ...h, id: h._id, ...(h.geometry ? { shape: h as HazardShape } : {}) })),
+    place,
+    units,
+  );
+
+/** The state a hazard's row wears beside its name, in the words of its page. */
+export function hazardTags(
+  h: Pick<HazardRowInput, 'type' | 'healingState' | 'provisional'>,
+): string[] {
   const tags: string[] = [];
-  if (isPassageMarker(h.type)) tags.push('Crossing');
   if (h.healingState === 'disputed') tags.push('Disputed');
   if (h.healingState === 'healing_unsafe') tags.push(healingTag(h.type));
   if (h.provisional) tags.push('Unconfirmed');
+  return tags;
+}
+
+export function hazardRowModel(
+  h: HazardRowInput,
+  now: number,
+  told: HazardTold | undefined = tellRowsApart([h]).get(h._id),
+): HazardRowModel {
   return {
     id: h._id,
     title: hazardTypeLabel(h.type),
-    line,
+    // The page's own sentence, whole: the two said different things of the same hazard.
+    line: hazardDetailLine(told, hazardSentence(h, now)),
     confidence: freshnessLabel(h.freshness),
     caveat: h.freshness === 'fresh' ? null : stalenessCaveat(h.type, h.healingState),
-    tags,
+    tags: [...(isPassageMarker(h.type) ? ['Crossing'] : []), ...hazardTags(h)],
     older: !isHazardVisibleByDefault(h.freshness),
   };
 }

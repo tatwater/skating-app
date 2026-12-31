@@ -601,6 +601,7 @@ export const GpxDropZone: Story = {
   },
 };
 
+const lookAt = fn();
 /** The hazards a report has on the map: what each is, where, when it was seen, and the way to take it back. */
 export const HazardsOnTheMap: Story = {
   render: () => (
@@ -616,6 +617,9 @@ export const HazardsOnTheMap: Story = {
                   id: 'h1' as ReportHazard['id'],
                   type: 'pressure_ridge',
                   placeLine: 'The Narrows, by Shaker Bridge',
+                  coord: { lat: 43.61, lng: -72.15 },
+                  geometryKind: 'line',
+                  extentMeters: 366,
                   firstReportedAt: NOW - 86_400_000,
                   createdAt: NOW,
                   retired: false,
@@ -623,8 +627,13 @@ export const HazardsOnTheMap: Story = {
                   mayTakeBack: true,
                 },
                 {
+                  // The same kind in the same place: told apart by which way each lies.
                   id: 'h2' as ReportHazard['id'],
-                  type: 'open_water',
+                  type: 'pressure_ridge',
+                  placeLine: 'The Narrows, by Shaker Bridge',
+                  coord: { lat: 43.609, lng: -72.15 },
+                  geometryKind: 'line',
+                  extentMeters: 122,
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -635,6 +644,9 @@ export const HazardsOnTheMap: Story = {
                   id: 'h3' as ReportHazard['id'],
                   type: 'thin_ice',
                   placeLine: 'North Cove',
+                  coord: { lat: 43.63, lng: -72.15 },
+                  geometryKind: 'point_radius',
+                  extentMeters: 12,
                   firstReportedAt: NOW,
                   createdAt: NOW,
                   retired: false,
@@ -642,8 +654,10 @@ export const HazardsOnTheMap: Story = {
                   mayTakeBack: true,
                 },
               ]}
-              takeBack={({ id, type }, inSheet) => (
+              onLook={lookAt}
+              takeBack={({ id, type }, which, inSheet) => (
                 <TakeBackHazardView
+                  which={which}
                   inSheet={inSheet}
                   {...(id === 'h3'
                     ? {
@@ -666,18 +680,25 @@ export const HazardsOnTheMap: Story = {
   play: async ({ canvasElement }) => {
     for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-mode]')) {
       const list = must(quad.querySelector<HTMLElement>('[data-slot="sheet-hazards"]'));
-      await expect(list).toHaveTextContent('by Shaker Bridge · Seen yesterday, posted today');
+      await expect(list).toHaveTextContent(
+        'The Narrows, by Shaker Bridge, the north one · Seen yesterday, posted today · A line about 1,200 ft long',
+      );
+      await expect(list).toHaveTextContent('by Shaker Bridge, the south one · Reported today');
       // The one that's somebody else's now has no way back.
       const back = within(list).getAllByRole('button', { name: /^Take it back/ });
       await expect(back).toHaveLength(1);
       // Nor has the one someone else has confirmed, and it says so.
       await expect(within(list).getByText(/so it stays on the map/)).toBeVisible();
+      await userEvent.click(
+        within(list).getByRole('button', { name: /^See on map: .*the south one$/ }),
+      );
+      await expect(lookAt).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'h2' }));
       // The button keeps to its row: nothing runs under it or off the side.
       const box = must(back[0]).getBoundingClientRect();
       const words = within(list)
-        .getByText(/by Shaker Bridge/)
+        .getByText(/the north one/)
         .getBoundingClientRect();
-      await expect(words.right).toBeLessThanOrEqual(box.left);
+      await expect(words.bottom).toBeLessThanOrEqual(box.top);
       await expect(box.right).toBeLessThanOrEqual(list.getBoundingClientRect().right + 1);
     }
   },

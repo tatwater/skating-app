@@ -1,8 +1,8 @@
-import { haversineMeters, type LatLng } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { pathMeters, widestMeters } from './drawnSize';
+import { drawnExtent, pathMeters, widestMeters } from './drawnSize';
+import { haversineMeters, type LatLng } from './geometry';
 
 const at = (east: number, north: number): LatLng => ({
   lat: 43.6 + north / 111_320,
@@ -44,5 +44,41 @@ describe('how big a drawing is', () => {
         expect(pathMeters(ps)).toBeGreaterThanOrEqual(haversineMeters(first, last) - 1e-6);
       }),
     );
+  });
+
+  it('of what was stored: across a spot or an area, along a line', () => {
+    const position = (p: LatLng) => [p.lng, p.lat];
+    const square = [at(0, 0), at(300, 0), at(300, 400), at(0, 400), at(0, 0)].map(position);
+    expect(
+      drawnExtent({
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72, 43] },
+        radiusMeters: 6,
+      }),
+    ).toBe(12);
+    expect(
+      drawnExtent({
+        geometryKind: 'line',
+        geometry: { type: 'LineString', coordinates: [at(0, 0), at(300, 0)].map(position) },
+      }),
+    ).toBeCloseTo(300, -1);
+    expect(
+      drawnExtent({
+        geometryKind: 'polygon',
+        geometry: { type: 'Polygon', coordinates: [square] },
+      }),
+    ).toBeCloseTo(500, -1);
+    expect(
+      drawnExtent({
+        geometryKind: 'polygon',
+        geometry: { type: 'MultiPolygon', coordinates: [[square]] },
+      }),
+    ).toBeCloseTo(500, -1);
+    expect(
+      drawnExtent({
+        geometryKind: 'point_radius',
+        geometry: { type: 'Point', coordinates: [-72, 43] },
+      }),
+    ).toBeUndefined();
   });
 });

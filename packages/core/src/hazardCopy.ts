@@ -547,8 +547,10 @@ export function indefiniteArticle(word: string): 'a' | 'an' {
   return /^[aeiou]/i.test(word.trim()) ? 'an' : 'a';
 }
 
-/** "is already an open water / lead" · "are already air pockets" — the nudge's verb and noun. */
+/** "is already open water or a lead" · "are already air pockets" — the nudge's verb and noun. */
 function thereIsA(type: HazardType): string {
+  // Two names for it in one label, and only the second is a thing to count.
+  if (type === 'open_water') return 'is already open water or a lead';
   const label = hazardTypeLabel(type).toLowerCase();
   if (PLURAL_HAZARD_TYPES.has(type)) return `are already ${label}`;
   if (UNCOUNTED_HAZARD_TYPES.has(type)) return `is already ${label}`;

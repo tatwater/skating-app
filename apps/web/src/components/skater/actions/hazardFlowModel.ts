@@ -22,6 +22,7 @@ import {
   isPassageMarker,
   type LatLng,
   offersShoreBand,
+  pathMeters,
   pointInPolygon,
   resizeDraft as resizeShapeDraft,
   retypeDraft,
@@ -35,6 +36,7 @@ import {
   switchDraftKind,
   type Units,
   undoDraftPlacement,
+  widestMeters,
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 
@@ -47,7 +49,6 @@ import type {
 import { EMPTY_HAZARD_DRAFT } from '@/stores/hazardDraftStore';
 
 import type { MapMode } from '../map/mapSpec';
-import { pathMeters, widestMeters } from './drawnSize';
 
 /**
  * The hazard flow's rules (boards 3.1–3.8), pure — so the order of the screen, what a click on the

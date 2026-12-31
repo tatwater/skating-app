@@ -531,7 +531,7 @@ describe('duplicateNudge', () => {
 describe('the nudge’s articles', () => {
   // Every type, spelled out: a new label whose first letter misleads (a "unit…") fails here.
   const EXPECTED: Record<HazardType, string> = {
-    open_water: 'There is already an open water / lead marked here',
+    open_water: 'There is already open water or a lead marked here',
     thin_ice: 'There is already thin ice marked here',
     overflow_slush: 'There is already overflow / slush marked here',
     drain_hole: 'There is already a drain hole marked here',

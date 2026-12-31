@@ -1,4 +1,5 @@
-import { haversineMeters, type LatLng } from '@skating/core';
+import { haversineMeters, type LatLng } from './geometry';
+import type { HazardShape } from './hazardGeometry';
 
 /**
  * How big a drawing is: a line's length, an area's widest. Said the way a person says one they've eyed
@@ -31,4 +32,27 @@ export function widestMeters(points: readonly LatLng[]): number {
     }
   }
   return haversineMeters(from, to);
+}
+
+/**
+ * How big a stored drawing is, meters: across for a spot and an area, along for a line. `undefined` where
+ * what was stored has no size to say.
+ */
+export function drawnExtent(shape: HazardShape): number | undefined {
+  const at = (ring: readonly number[][]): LatLng[] =>
+    ring.map(([lng = Number.NaN, lat = Number.NaN]) => ({ lat, lng }));
+  const { geometry } = shape;
+  const meters =
+    geometry.type === 'Point'
+      ? 2 * (shape.radiusMeters ?? 0)
+      : geometry.type === 'LineString'
+        ? pathMeters(at(geometry.coordinates))
+        : widestMeters(
+            at(
+              geometry.type === 'Polygon'
+                ? (geometry.coordinates[0] ?? [])
+                : geometry.coordinates.flatMap((part) => part[0] ?? []),
+            ),
+          );
+  return meters > 0 ? meters : undefined;
 }

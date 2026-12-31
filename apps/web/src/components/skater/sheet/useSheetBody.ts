@@ -24,6 +24,7 @@ import { recordBodyOutline } from '@/lib/bodyOutlines';
 import { recordLakeZone } from '@/lib/lakeZones';
 import type { MappableSubArea } from '@/lib/waterMap';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import type { HazardStory } from '../panels/panelTime';
 import { type PlaceNames, placeNames } from './instrumentFeatures';
 import { isLake, type LakeRead, useLakeReads } from './useLakeReads';
 
@@ -41,8 +42,12 @@ export interface SheetHazard extends PassableHazard {
   label: string;
   /** Its latest verdict is "healing but unsafe" (D52): the map's healing tone. */
   healing?: boolean;
-  /** When it was first seen, for a question that says which one it means. */
-  firstReportedAt?: number;
+  /** When it was seen and by how many, and what was last said of it: its own page's words for each. */
+  seen?: HazardStory;
+  healingState?: 'none' | 'healing_unsafe' | 'disputed';
+  provisional?: boolean;
+  /** The bay it's in, by name. */
+  subAreaName?: string;
 }
 
 export interface SheetBody {
@@ -193,7 +198,10 @@ export function useSheetBody(waterBodyId: string | undefined, without?: string):
         ...(h.createdByUserId !== undefined ? { createdByUserId: h.createdByUserId } : {}),
         ...(h.healingState === 'healing_unsafe' ? { healing: true } : {}),
         label: h.type.replace(/_/g, ' '),
-        firstReportedAt: h.firstReportedAt,
+        seen: h,
+        ...(h.healingState !== undefined ? { healingState: h.healingState } : {}),
+        provisional: h.provisional,
+        ...(h.subAreaName !== undefined ? { subAreaName: h.subAreaName } : {}),
       }));
     return {
       waterBodyId,

@@ -55,7 +55,7 @@ import { cardFit, overlaysBox } from './panelPhoneFit';
 import { clockLabel, dayLabel, sinceLabel } from './panelTime';
 import { RatingsRow } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { accidentSpotOf, onTheMap, reportHazardLine } from './reportHazards';
+import { accidentSpotOf, onTheMap, reportHazardLines } from './reportHazards';
 import { photosOverlay, spotOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
@@ -105,6 +105,13 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // What they found at the launch or the lot. Drawn when it arrives: until then it isn't known.
   const access = useQuery(api.accessAlerts.forReport, useSignedInArgs(found));
   const hazards = useQuery(api.hazards.listForReport, useSignedInArgs(found));
+  // Only where one isn't by anything: then it's said by how far off the nearest named place is.
+  const landmarks = useQuery(
+    api.landmarks.listForBody,
+    report && hazards?.some((h) => h.placeLine === undefined)
+      ? { waterBodyId: report.waterBodyId }
+      : 'skip',
+  );
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const units = useUnits();
@@ -301,7 +308,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
-    hazards: (hazards ?? []).map((hazard) => reportHazardLine(hazard, now)),
+    hazards: reportHazardLines(hazards ?? [], now, { place: { landmarks }, units }),
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
     surfaceTags: report.surfaceTags.map((chip) => describeLocatedChip(chip, report.bayNames)),
     thinIce: thinIceOf(report.iceThickness),

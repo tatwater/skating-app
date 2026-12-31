@@ -1,0 +1,176 @@
+import { drawnExtent } from './drawnSize';
+import { type BBox, haversineMeters, type LatLng } from './geometry';
+import { hazardTypeLabel } from './hazardCopy';
+import type { HazardShape } from './hazardGeometry';
+import { hazardPlaceLine, nearestLandmarkWithin } from './landmarks';
+import { type SectorFrame, sectorAt } from './sectorGeometry';
+import { type HazardType, isPassageMarker } from './types';
+import { aboutLength, type Units } from './units';
+import { COMPASS_WORDS } from './where';
+
+/**
+ * **What tells one hazard from another of its kind, wherever two are listed**: where it is, and how it was
+ * drawn and how big. When it was seen is the third thing, and each list has its own sentence for that.
+ *
+ * Where someone drew something and how big they drew it, and nothing about the ice there (D3).
+ */
+
+/** What a list knows of a hazard before telling it from the others. */
+export interface HazardToTell {
+  id: string;
+  type: HazardType;
+  /** Its bay and the landmark it's by, where the server has said it already. */
+  placeLine?: string | undefined;
+  subAreaName?: string | undefined;
+  /** What it covers, or just the middle of that: where it's said to be, as the server's place line is. */
+  bbox?: BBox | undefined;
+  coord?: LatLng | undefined;
+  /** What was drawn, or just the kind and how big it is. */
+  shape?: HazardShape | undefined;
+  geometryKind?: HazardShape['geometryKind'] | undefined;
+  extentMeters?: number | undefined;
+}
+
+/** What the lake has to say where something is by. */
+export interface PlaceNamesNear {
+  landmarks?: readonly { name: string; point: LatLng }[] | undefined;
+  frame?: SectorFrame | null | undefined;
+}
+
+export interface HazardTold {
+  /** "Pressure ridge". */
+  label: string;
+  /** "By Shaker Bridge, the north one". Absent when nothing is known of where it is. */
+  where?: string;
+  /** "A line about 1,200 ft long". */
+  drawn?: string;
+  /** The kind and the place, for a button about it: "Pressure ridge · By Shaker Bridge, the north one". */
+  called: string;
+}
+
+/** The middle of what a hazard covers: the point its place is said by, on the server and here. */
+export const bboxMiddle = (bbox: BBox): LatLng => ({
+  lat: (bbox.minLat + bbox.maxLat) / 2,
+  lng: (bbox.minLng + bbox.maxLng) / 2,
+});
+
+/** The farthest a named place can be and still say which way to go from it, in meters: about 5 miles. */
+export const FROM_LANDMARK_MAX_M = 8_000;
+
+const EIGHT_WAYS = [
+  'north',
+  'northeast',
+  'east',
+  'southeast',
+  'south',
+  'southwest',
+  'west',
+  'northwest',
+] as const;
+
+/** Which way `to` lies from `from`, in the eight words people use. */
+export function wayFrom(from: LatLng, to: LatLng): (typeof EIGHT_WAYS)[number] {
+  const east = (to.lng - from.lng) * Math.cos((from.lat * Math.PI) / 180);
+  const turn = Math.atan2(east, to.lat - from.lat) / (Math.PI / 4);
+  return EIGHT_WAYS[(Math.round(turn) + 8) % 8] as (typeof EIGHT_WAYS)[number];
+}
+
+/**
+ * Which of several that are said alike: "the north one" while each lies its own way from their middle, else
+ * its place among them, north to south ("2 of 4"). `one` is one of `alike`, itself and not a copy.
+ */
+export function whichOfAlike<T extends { coord: LatLng }>(one: T, alike: readonly T[]): string {
+  const mean = (of: (p: T) => number) => alike.reduce((sum, p) => sum + of(p), 0) / alike.length;
+  const middle = { lat: mean((p) => p.coord.lat), lng: mean((p) => p.coord.lng) };
+  const way = (p: T) => wayFrom(middle, p.coord);
+  if (new Set(alike.map(way)).size === alike.length) return `the ${way(one)} one`;
+  const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
+  return `${order.indexOf(one) + 1} of ${alike.length}`;
+}
+
+/** Where it is, before the others on the list are looked at. */
+function placeOf(
+  hazard: HazardToTell,
+  coord: LatLng | undefined,
+  { landmarks = [], frame }: PlaceNamesNear,
+  units: Units,
+): string | undefined {
+  const by = coord && nearestLandmarkWithin(coord, landmarks)?.name;
+  const place =
+    hazard.placeLine ??
+    hazardPlaceLine({
+      ...(hazard.subAreaName !== undefined ? { subAreaName: hazard.subAreaName } : {}),
+      ...(by !== undefined ? { landmarkName: by } : {}),
+    });
+  if (place !== undefined || coord === undefined) return place;
+  // Too far from any to be "by" one: how far off, and which way.
+  const near = nearestLandmarkWithin(coord, landmarks, FROM_LANDMARK_MAX_M);
+  if (near !== undefined) {
+    const far = aboutLength(haversineMeters(near.point, coord), units);
+    return `About ${far} ${wayFrom(near.point, coord)} of ${near.name}`;
+  }
+  if (frame == null) return undefined;
+  const sector = sectorAt(frame, coord);
+  return sector === 'middle' ? 'Near the middle' : `Toward the ${COMPASS_WORDS[sector]}`;
+}
+
+/** "A line about 1,200 ft long", "A spot about 40 ft across": what was drawn, not a survey of it. */
+export function drawnWords(
+  geometryKind: HazardShape['geometryKind'],
+  extentMeters: number | undefined,
+  units: Units = 'us',
+): string {
+  const what = { point_radius: 'A spot', line: 'A line', polygon: 'An area' }[geometryKind];
+  if (extentMeters === undefined || !(extentMeters > 0)) return what;
+  const size = `about ${aboutLength(extentMeters, units)}`;
+  return `${what} ${size} ${geometryKind === 'line' ? 'long' : 'across'}`;
+}
+
+/** The line under its kind: where, when (the list's own sentence for that), and how it was drawn. */
+export const hazardDetailLine = (
+  told: HazardTold | undefined,
+  when?: string,
+  ...more: readonly (string | undefined)[]
+): string =>
+  [told?.where, when, told?.drawn, ...more].filter((part) => part !== undefined).join(' · ');
+
+/** Each of these, by its id, in words that are its own among them. */
+export function tellHazardsApart(
+  hazards: readonly HazardToTell[],
+  place: PlaceNamesNear = {},
+  units: Units = 'us',
+): Map<string, HazardTold> {
+  const rows = hazards.map((hazard) => {
+    const coord = hazard.coord ?? (hazard.bbox && bboxMiddle(hazard.bbox));
+    return { hazard, coord, base: placeOf(hazard, coord, place, units) };
+  });
+  const told = new Map<string, HazardTold>();
+  for (const row of rows) {
+    const { hazard, coord, base } = row;
+    const alike = rows.filter(
+      (r): r is typeof row & { coord: LatLng } =>
+        r.coord !== undefined && r.hazard.type === hazard.type && r.base === base,
+    );
+    const which =
+      coord === undefined || alike.length < 2
+        ? undefined
+        : whichOfAlike(row as (typeof alike)[number], alike);
+    const where =
+      base === undefined && which !== undefined
+        ? which.replace(/^the/, 'The')
+        : [base, which].filter((part) => part !== undefined).join(', ') || undefined;
+    const geometryKind = hazard.geometryKind ?? hazard.shape?.geometryKind;
+    // A crossing's size would read as how wide the way over is, which nobody measured.
+    const extent = isPassageMarker(hazard.type)
+      ? undefined
+      : (hazard.extentMeters ?? (hazard.shape && drawnExtent(hazard.shape)));
+    const label = hazardTypeLabel(hazard.type);
+    told.set(hazard.id, {
+      label,
+      ...(where !== undefined ? { where } : {}),
+      ...(geometryKind !== undefined ? { drawn: drawnWords(geometryKind, extent, units) } : {}),
+      called: where === undefined ? label : `${label} · ${where}`,
+    });
+  }
+  return told;
+}

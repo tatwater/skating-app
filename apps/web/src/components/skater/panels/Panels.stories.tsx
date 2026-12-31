@@ -143,7 +143,16 @@ export const HazardYours: Story = {
             }}
             onVerdict={() => {}}
             reshape={<ReshapeHazardView why={null} type="open_water" onOpen={() => {}} />}
-            takeBack={<TakeBackHazardView onTakeBack={async () => 'answered'} />}
+            takeBack={
+              <TakeBackHazardView
+                which={{
+                  label: 'Open water / lead',
+                  detail: 'By Shaker Bridge · Reported today · A line about 400 ft long',
+                  called: 'Open water / lead · By Shaker Bridge',
+                }}
+                onTakeBack={async () => 'answered'}
+              />
+            }
           />
         </Frame>
       )}
@@ -225,6 +234,11 @@ export const HazardYoursAnswered: Story = {
             reshape={<ReshapeHazardView why="answered" type="open_water" onOpen={() => {}} />}
             takeBack={
               <TakeBackHazardView
+                which={{
+                  label: 'Open water / lead',
+                  detail: 'By Shaker Bridge · Reported today · A line about 400 ft long',
+                  called: 'Open water / lead · By Shaker Bridge',
+                }}
                 staysUp={{ why: 'confirmed', type: 'open_water', said: 'still_there' }}
                 onTakeBack={async () => 'answered'}
               />

@@ -5,6 +5,9 @@
  */
 
 import {
+  type BBox,
+  type HazardShape,
+  type HazardToTell,
   type HazardType,
   healingBadge,
   type MapRow,
@@ -225,6 +228,8 @@ export interface HazardMarkModel {
   bodyId?: string;
   geometryKind?: string;
   seen?: HazardStory;
+  /** Where it is and what was drawn, for a list to tell it from another of its kind. */
+  tell?: Omit<HazardToTell, 'id' | 'type'>;
 }
 
 /** What a mark takes from its hazard's row that the drawn shape doesn't carry. */
@@ -232,6 +237,10 @@ export interface HazardMarkRow extends HazardStory {
   _id: string;
   waterBodyId: string;
   geometryKind: string;
+  subAreaName?: string;
+  bbox?: BBox;
+  geometry?: unknown;
+  radiusMeters?: number;
 }
 
 /**
@@ -267,7 +276,18 @@ export function hazardMarksFrom(
         ? { answered: props.disputed ? 'Disputed' : healingBadge(props.hazardType as HazardType) }
         : {}),
       ...(Array.isArray(props.memberIds) ? { memberIds: props.memberIds.map(String) } : {}),
-      ...(row ? { bodyId: row.waterBodyId, geometryKind: row.geometryKind, seen: row } : {}),
+      ...(row
+        ? {
+            bodyId: row.waterBodyId,
+            geometryKind: row.geometryKind,
+            seen: row,
+            tell: {
+              subAreaName: row.subAreaName,
+              bbox: row.bbox,
+              ...(row.geometry ? { shape: row as unknown as HazardShape } : {}),
+            },
+          }
+        : {}),
     });
   }
   return marks;

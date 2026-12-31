@@ -92,7 +92,17 @@ const QUESTIONS = {
   deleteComment: { press: 'Delete', body: <DeleteComment onDelete={async () => {}} /> },
   takeBack: {
     press: 'Take this hazard back',
-    body: <TakeBackHazardView crossings={1} onTakeBack={async () => 'answered'} />,
+    body: (
+      <TakeBackHazardView
+        which={{
+          label: 'Pressure ridge',
+          detail: 'By Shaker Bridge, the north one · Reported today · A line about 1,200 ft long',
+          called: 'Pressure ridge · By Shaker Bridge, the north one',
+        }}
+        crossings={1}
+        onTakeBack={async () => 'answered'}
+      />
+    ),
   },
   thinIce: {
     press: 'Why it matters',

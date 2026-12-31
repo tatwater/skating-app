@@ -20,10 +20,18 @@ import {
 import { Button } from '../../kit/button';
 import { toast } from '../../kit/toast';
 
-/** One row of a report sheet's list: which hazard it is, and the sheet the question opens over. */
+/** One row of a report sheet's list: the sheet the question opens over. */
 export interface InSheet {
-  label: string;
   container: HTMLElement | null;
+}
+
+/** Which hazard the question is about, in the words its row or its page has for it. */
+export interface WhichHazard {
+  label: string;
+  /** "By Shaker Bridge · Reported today · A line about 1,200 ft long". */
+  detail: string;
+  /** "Pressure ridge · By Shaker Bridge", for a button that's one of several. */
+  called: string;
 }
 
 /**
@@ -35,12 +43,14 @@ export interface InSheet {
 export function TakeBackHazard({
   hazardId,
   type,
+  which,
   inSheet,
   onSending,
   onTakenBack,
 }: {
   hazardId: Id<'hazards'>;
   type: HazardType;
+  which: WhichHazard;
   inSheet?: InSheet;
   /** It's on its way to the server, or came back from it still on the map. */
   onSending?: (sending: boolean) => void;
@@ -52,6 +62,7 @@ export function TakeBackHazard({
   if (!offer) return null;
   return (
     <TakeBackHazardView
+      which={which}
       {...(inSheet !== undefined ? { inSheet } : {})}
       {...(offer.open
         ? { crossings: offer.crossings }
@@ -85,11 +96,13 @@ export const crossingsGoWords = (count: number) =>
  * someone confirms the hazard stays open, and its answer is the server's.
  */
 export function TakeBackHazardView({
+  which,
   inSheet,
   crossings = 0,
   staysUp,
   onTakeBack,
 }: {
+  which: WhichHazard;
   inSheet?: InSheet;
   /** How many crossings they marked on it: these come off the map when it does. */
   crossings?: number;
@@ -105,7 +118,7 @@ export function TakeBackHazardView({
         data-slot="hazard-stays-up"
         className={cn(
           'm-0 text-assist leading-body text-fg2 [text-wrap:pretty]',
-          inSheet !== undefined && 'max-w-1/2 shrink-0',
+          inSheet !== undefined && 'min-w-0 flex-1',
         )}
       >
         {staysUpLine(staysUp.why, staysUp)}
@@ -115,9 +128,7 @@ export function TakeBackHazardView({
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger
         data-attr="hazard-take-back"
-        {...(inSheet !== undefined
-          ? { 'aria-label': `Take it back: ${inSheet.label}` }
-          : undefined)}
+        {...(inSheet !== undefined ? { 'aria-label': `Take it back: ${which.called}` } : undefined)}
         render={
           <Button
             size={inSheet === undefined ? 'sm' : 'xs'}
@@ -131,6 +142,11 @@ export function TakeBackHazardView({
         <AlertDialogHeader>
           <AlertDialogTitle>Remove the hazard you posted?</AlertDialogTitle>
           <AlertDialogDescription>
+            {/* Which one, as its row says it: two of a kind in one report are the same question without it. */}
+            <span data-slot="take-back-which" className="mb-(--space-2) block text-fg1">
+              <strong className="font-semibold">{which.label}</strong>
+              {which.detail === '' ? null : ` · ${which.detail}`}
+            </span>
             Use this if you marked it by mistake.
             {crossings === 0 ? null : ` ${crossingsGoWords(crossings)}`}
           </AlertDialogDescription>

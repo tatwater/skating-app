@@ -12,17 +12,29 @@ type Story = StoryObj<typeof meta>;
 const NOW = new Date(2027, 0, 16, 12).getTime();
 const DAY = 86_400_000;
 const onLook = fn();
+const seen = (days: number) => ({
+  firstReportedAt: NOW - days * DAY,
+  createdAt: NOW - days * DAY,
+  lastConfirmedAt: NOW - days * DAY,
+  confirmCount: 0,
+});
 
 const QUESTIONS: SameHazardQuestion[] = [
   {
     sighting: 'a',
     said: 'Still open, by the narrows',
-    hazard: { id: 'h1', type: 'open_water', firstReportedAt: NOW - 5 * DAY },
+    hazard: { id: 'h1', type: 'open_water', seen: seen(5) },
+    told: {
+      label: 'Open water / lead',
+      where: 'By Shaker Bridge, the north one',
+      drawn: 'A line about 400 ft long',
+      called: 'Open water / lead · By Shaker Bridge, the north one',
+    },
   },
   {
     sighting: 'b',
     said: 'Just skimmed over, north end',
-    hazard: { id: 'h2', type: 'thin_ice', firstReportedAt: NOW },
+    hazard: { id: 'h2', type: 'thin_ice', seen: seen(0) },
   },
 ];
 
@@ -47,6 +59,11 @@ export const One: Story = {
     const [first] = canvasElement.querySelectorAll<HTMLElement>('[data-slot="same-hazard"]');
     const q = within(first as HTMLElement);
     await expect(q.getByText(SAME_HAZARD_WORDS.unanswered)).toBeVisible();
+    // Which of theirs it asks about, and which on the map it means.
+    await expect(q.getByText(/^Still open, by the narrows\./)).toBeVisible();
+    await expect(
+      q.getByText(/^The one on the map: By Shaker Bridge, the north one · A line/),
+    ).toBeVisible();
     // An answer changes the words and moves nothing they'd press next. Its own font first: the one it
     // stands in for wraps the question onto another line.
     await document.fonts.ready;

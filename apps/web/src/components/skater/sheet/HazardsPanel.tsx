@@ -3,6 +3,7 @@ import {
   bundledIds,
   haversineMeters,
   hazardAnswers,
+  hazardDetailLine,
   hazardTypeLabel,
   type LatLng,
   NO_KNOWN_HAZARDS,
@@ -19,7 +20,9 @@ import {
 import { useQuery } from 'convex/react';
 import { useCallback, useMemo } from 'react';
 import { HazardBundlePrompt } from '@/components/HazardBundlePrompt';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
+import { hazardSentence } from '../panels/panelTime';
 import { useConsoleMode } from './ConsoleMode';
 import { middleOf } from './instrumentFeatures';
 import { MapButton } from './MapButton';
@@ -28,7 +31,7 @@ import { SheetHazards } from './SheetHazards';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
 import { ReportHazardButton } from './sheetSlots';
-import { spotWords } from './spotWords';
+import { tellSheetHazards } from './tellSheetHazards';
 import { useUnfinishedHazard } from './unfinishedHazard';
 import type { SheetHazard } from './useSheetBody';
 
@@ -109,6 +112,9 @@ export function HazardsPanel({
 
   // Two of a kind read the same, so each says where it is and is shown on the map, beside or over.
   const { look } = useConsoleMode();
+  const units = useUnits();
+  const told = useMemo(() => tellSheetHazards(body, units), [body, units]);
+  const now = Date.now();
 
   const bundle = bundledIds(report);
   const onCandidates = useCallback(
@@ -152,7 +158,7 @@ export function HazardsPanel({
       gap={gaps.has('hazards')}
       unfinished={unfinished !== null ? 'One not posted yet' : undefined}
     >
-      <SheetHazards report={report} editing={editing} setReport={setReport} />
+      <SheetHazards report={report} body={body} editing={editing} setReport={setReport} />
       {body ? (
         // One element with the note or without it: the form opened from the button is the button's,
         // and the note comes up behind it with the first thing they fill in.
@@ -193,6 +199,8 @@ export function HazardsPanel({
             }))
           }
           onCandidates={onCandidates}
+          place={body}
+          onLook={look}
         />
       ) : null}
       {offered.length > 0 ? (
@@ -202,13 +210,18 @@ export function HazardsPanel({
           </SubLabel>
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
-            const spot = spotWords(middleOf(hazard), body);
+            const one = told.get(hazard.id);
+            const called = one?.called ?? hazardTypeLabel(hazard.type);
             return (
-              <div key={hazard.id} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-(--space-3)">
+              <fieldset
+                key={hazard.id}
+                data-hazard={hazard.id}
+                aria-label={called}
+                className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0"
+              >
+                <div className="flex items-start justify-between gap-(--space-3)">
                   <p className="font-semibold text-foreground text-sm">
                     {hazardTypeLabel(hazard.type)}
-                    {spot ? <span className="font-normal">{` · ${spot}`}</span> : null}
                     {p ? (
                       <span className="font-normal text-foreground-muted text-xs">
                         {'  '}
@@ -219,12 +232,18 @@ export function HazardsPanel({
                             : `${Math.round(p.nearestMeters)} m off`}
                       </span>
                     ) : null}
+                    <span className="block font-normal text-assist text-fg2 [text-wrap:pretty]">
+                      {hazardDetailLine(
+                        one,
+                        hazard.seen ? hazardSentence(hazard.seen, now) : undefined,
+                      )}
+                    </span>
                   </p>
                   <MapButton
                     size="xs"
                     className="shrink-0 self-auto"
                     data-attr="hazard-on-map"
-                    aria-label={`See on map: ${hazardTypeLabel(hazard.type)}${spot ? `, ${spot}` : ''}`}
+                    aria-label={`See on map: ${called}`}
                     onClick={() => look(hazard.id, hazardTypeLabel(hazard.type))}
                   >
                     See on map
@@ -243,7 +262,7 @@ export function HazardsPanel({
                     />
                   ))}
                 </div>
-              </div>
+              </fieldset>
             );
           })}
         </div>

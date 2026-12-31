@@ -819,6 +819,12 @@ export default function SkaterMapCanvas() {
             at={choice.at}
             openId={spec.focus?.hazardId ?? null}
             now={now}
+            // The open lake's places say nothing of another lake's hazards.
+            place={
+              chosen.every((h) => h.bodyId === data.focusBody?._id)
+                ? { landmarks: data.landmarks }
+                : undefined
+            }
             onChoose={(id, press) => {
               // The list goes, so a second press would be on whatever it was over.
               if (press.detail === 0) forgetPress();

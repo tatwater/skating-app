@@ -27,6 +27,7 @@ import {
   confirmThresholdFor,
   crossedName,
   type deriveHazardFreshness,
+  drawnExtent,
   FUTURE_HAZARD_MESSAGE,
   FUTURE_SIGHTING_MESSAGE,
   freshnessRefusal,
@@ -1195,6 +1196,10 @@ export interface ReportHazard {
   id: Id<'hazards'>;
   type: Doc<'hazards'>['type'];
   placeLine?: string;
+  /** Its middle, the kind of drawing it is and how big: what tells it from another of its kind there. */
+  coord: { lat: number; lng: number };
+  geometryKind: Doc<'hazards'>['geometryKind'];
+  extentMeters?: number;
   /** When this report's own author saw it, whatever pin draws it now, and when it was posted. */
   firstReportedAt: number;
   createdAt: number;
@@ -1253,11 +1258,15 @@ async function reportHazards(
       continue;
     }
     const placeLine = placeLineOf(live, near);
+    const extentMeters = drawnExtent(drawnShapeOf(live));
     listed.set(live._id, {
       ...(wentThrough !== undefined ? { wentThrough } : {}),
       id: live._id,
       type: live.type,
       ...(placeLine !== undefined ? { placeLine } : {}),
+      coord: centerOf(live),
+      geometryKind: live.geometryKind,
+      ...(extentMeters !== undefined ? { extentMeters } : {}),
       firstReportedAt: pin.firstReportedAt,
       createdAt: pin.createdAt,
       retired: live.status === 'archived',

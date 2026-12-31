@@ -1,4 +1,4 @@
-import { COMPASS_WORDS, type LatLng, nearestLandmark, sectorAt } from '@skating/core';
+import { COMPASS_WORDS, type LatLng, nearestLandmark, sectorAt, whichOfAlike } from '@skating/core';
 import type { SheetBody } from './useSheetBody';
 
 /**
@@ -37,34 +37,5 @@ export function pinWords(
   if (spot === null) return pin.name;
   const words = `${pin.name} · ${spot}`;
   const alike = namesakes.filter((p) => spotWords(p.coord, body) === spot);
-  return alike.length < 2 ? words : `${words}, ${whichOfThem(pin, alike)}`;
+  return alike.length < 2 ? words : `${words}, ${whichOfAlike(pin, alike)}`;
 }
-
-/** "the north one" while each lies its own way from their middle, else its place among them, north to south. */
-function whichOfThem(pin: NamedPin, alike: readonly NamedPin[]): string {
-  const mean = (of: (p: NamedPin) => number) =>
-    alike.reduce((sum, p) => sum + of(p), 0) / alike.length;
-  const lat = mean((p) => p.coord.lat);
-  const lng = mean((p) => p.coord.lng);
-  const way = (p: NamedPin): string => {
-    const east = (p.coord.lng - lng) * Math.cos((lat * Math.PI) / 180);
-    const turn = Math.atan2(east, p.coord.lat - lat) / (Math.PI / 4);
-    return EIGHT_WAYS[(Math.round(turn) + 8) % 8] as string;
-  };
-  if (new Set(alike.map(way)).size === alike.length) return `the ${way(pin)} one`;
-  const order = [...alike].sort((a, b) => b.coord.lat - a.coord.lat || a.coord.lng - b.coord.lng);
-  // Itself, not another on the very same spot.
-  const place = order.indexOf(pin);
-  return `${place + 1} of ${alike.length}`;
-}
-
-const EIGHT_WAYS = [
-  'north',
-  'northeast',
-  'east',
-  'southeast',
-  'south',
-  'southwest',
-  'west',
-  'northwest',
-];

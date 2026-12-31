@@ -1,5 +1,13 @@
 import type { api } from '@skating/convex/api';
-import { crossingOffMapBadge, hazardTypeLabel, type LatLng, seasonOf } from '@skating/core';
+import {
+  crossingOffMapBadge,
+  hazardDetailLine,
+  type LatLng,
+  type PlaceNamesNear,
+  seasonOf,
+  tellHazardsApart,
+  type Units,
+} from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 
 import type { AccidentStorySpot } from '../accident/AccidentStory';
@@ -13,8 +21,10 @@ export interface ReportHazardLine {
   id: string;
   /** "Pressure ridge". */
   label: string;
-  /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today". */
+  /** "The Narrows, by Shaker Bridge · Seen yesterday, posted today · A line about 1,200 ft long". */
   detail: string;
+  /** The kind and the place, for a button or a question about this one of them. */
+  called: string;
 }
 
 /** Where someone went through, of a report's hazards (D542). */
@@ -50,23 +60,29 @@ export function accidentSpotOf(
 }
 
 /**
- * What it is, where, and when this report's author saw it. One that's off the map says so in the words
- * its own page has, which are about the marker and never the ice (D3).
+ * Each hazard on a report's list: what it is, where, when this report's author saw it, and how it was drawn,
+ * in words that are its own among them. One that's off the map says so in the words its own page has, which
+ * are about the marker and never the ice (D3).
  */
-export function reportHazardLine(hazard: ReportHazard, now: number): ReportHazardLine {
-  return {
-    id: hazard.id,
-    label: hazardTypeLabel(hazard.type),
-    detail: [
-      hazard.placeLine,
-      hazardWhen(hazard, now),
-      hazard.retired
-        ? 'Retired'
-        : hazard.expired || hazard.ridgeGone
-          ? crossingOffMapBadge(hazard)
-          : undefined,
-    ]
-      .filter(Boolean)
-      .join(' · '),
-  };
+export function reportHazardLines(
+  hazards: readonly ReportHazard[],
+  now: number,
+  { place, units }: { place?: PlaceNamesNear | undefined; units?: Units } = {},
+): ReportHazardLine[] {
+  const told = tellHazardsApart(hazards, place, units);
+  return hazards.map((hazard) => {
+    const one = told.get(hazard.id);
+    const label = one?.label ?? '';
+    const offMap = hazard.retired
+      ? 'Retired'
+      : hazard.expired || hazard.ridgeGone
+        ? crossingOffMapBadge(hazard)
+        : undefined;
+    return {
+      id: hazard.id,
+      label,
+      detail: hazardDetailLine(one, hazardWhen(hazard, now), offMap),
+      called: one?.called ?? label,
+    };
+  });
 }

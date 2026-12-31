@@ -53,13 +53,36 @@ describe('HazardChooser', () => {
     const { rows, onChoose } = show();
     expect(rows().map((row) => row.dataset.choice)).toEqual(['new', 'old']);
     expect(rows()[0]).toHaveTextContent(
-      'Open water / leadA line · Reported yesterday · nobody else has confirmed it yet',
+      'Open water / leadReported yesterday · nobody else has confirmed it yet · A line',
     );
     expect(rows()[1]).toHaveTextContent(
-      /An area · Reported \w+day · nobody else has confirmed it yet$/,
+      /Reported \w+day · nobody else has confirmed it yet · An area$/,
     );
     fireEvent.click(rows()[1] as HTMLElement);
     expect(onChoose).toHaveBeenCalledExactlyOnceWith('old', expect.anything());
+  });
+
+  it('two leads by one bridge say which is which, and how big each was drawn', () => {
+    const lead = (id: string, lat: number, radiusMeters: number) =>
+      hazard(id, {
+        geometryKind: 'point_radius',
+        tell: {
+          bbox: { minLat: lat, maxLat: lat, minLng: -72, maxLng: -72 },
+          shape: {
+            geometryKind: 'point_radius',
+            geometry: { type: 'Point', coordinates: [-72, lat] },
+            radiusMeters,
+          },
+        },
+      });
+    const { rows } = show({
+      hazards: [lead('n', 43.6002, 6), lead('s', 43.6, 30)],
+      place: { landmarks: [{ name: 'Shaker Bridge', point: { lat: 43.6, lng: -72 } }] },
+    });
+    expect(rows().map((row) => row.textContent)).toEqual([
+      'Open water / leadBy Shaker Bridge, the north one · A spot about 40 ft across',
+      'Open water / leadBy Shaker Bridge, the south one · A spot about 195 ft across',
+    ]);
   });
 
   it('counts one, once the others have come off the map with it open', () => {
@@ -96,15 +119,14 @@ describe('hazardChoiceLine', () => {
       geometryKind: 'point_radius',
       seen: seen(4, 0),
     });
-    expect(hazardChoiceLine(way, NOW)).toMatch(/^Reported dicey · A spot · Reported /);
+    expect(hazardChoiceLine(way, NOW)).toMatch(/^Reported dicey · Reported .* · A spot$/);
     expect(hazardChoiceLine(way, NOW)).not.toMatch(/heal/i);
   });
 
   it('says only what’s known, and never that one is fine (D3)', () => {
     expect(hazardChoiceLine(hazard('a'), NOW)).toBe('');
-    expect(hazardChoiceLine(hazard('a', { geometryKind: 'other' }), NOW)).toBe('');
     expect(
       hazardChoiceLine(hazard('a', { geometryKind: 'point_radius', seen: seen(4, 0) }), NOW),
-    ).toMatch(/^A spot · Reported \w+day · last seen today · nobody else has confirmed it yet$/);
+    ).toMatch(/^Reported \w+day · last seen today · nobody else has confirmed it yet · A spot$/);
   });
 });

@@ -11,7 +11,9 @@ import {
   evidenceClause,
   formatSeason,
   freshnessLabel,
+  type HazardShape,
   type HazardVerdict,
+  hazardDetailLine,
   hazardTypeLabel,
   healingBadge,
   healingNote,
@@ -21,6 +23,7 @@ import {
   ownAnswerLine,
   seasonOf,
   stalenessCaveat,
+  tellHazardsApart,
   waterBodyDisplayName,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -28,6 +31,7 @@ import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { useUnits } from '../../../lib/units';
 import { useIsPhone } from '../../../lib/usePhoneLayout';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { RevisionHistory } from '../../RevisionHistory';
@@ -39,7 +43,7 @@ import { type HazardPanelData, HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
 import { panelTriggerKey, useClosePanel, usePanelDoor, usePanelViewed } from './panelNavigation';
 import { hazardCardFit } from './panelPhoneFit';
-import { agoInSentence, dayInSentence, dayLabel, hazardSentence } from './panelTime';
+import { agoInSentence, dayInSentence, dayLabel, hazardSentence, hazardWhen } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { ReshapeHazard } from './ReshapeHazard';
 import { TakeBackHazard } from './TakeBackHazard';
@@ -86,6 +90,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     api.waterBodies.timeZone,
     hazard && wentThroughAt !== undefined ? { waterBodyId: hazard.waterBodyId } : 'skip',
   );
+  const units = useUnits();
   const confirm = useMutation(api.hazardConfirmations.confirm);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -233,6 +238,19 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   // Where the pin is in the lake's own words — its bay and the nearest named landmark ("The Narrows,
   // by Shaker Bridge", `hazards.get`'s `placeLine`), else the bare bay stamp.
   const place = hazard.placeLine ?? hazard.subAreaName;
+  const told = tellHazardsApart(
+    [
+      {
+        id: hazardId,
+        type: hazard.type,
+        placeLine: place,
+        bbox: hazard.bbox,
+        ...(hazard.geometry ? { shape: hazard as unknown as HazardShape } : {}),
+      },
+    ],
+    {},
+    units,
+  ).get(hazardId);
   const data: HazardPanelData = {
     hazardId,
     type: hazard.type,
@@ -346,6 +364,11 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
                 <TakeBackHazard
                   hazardId={hazard._id}
                   type={hazard.type}
+                  which={{
+                    label: data.title,
+                    detail: hazardDetailLine(told, hazardWhen(hazard, now)),
+                    called: told?.called ?? data.title,
+                  }}
                   onSending={setTakingBack}
                   onTakenBack={close}
                 />
