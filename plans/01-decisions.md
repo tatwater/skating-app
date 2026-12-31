@@ -16479,7 +16479,7 @@ sheet has room to scroll.
 
 **Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
 
-**Related:** D3, D55, D548, D612, [`phase-B03`](./phases/B03-skater-web.md) §8.31.
+**Related:** D3, D55, D548, D612, [`phase-B03`](./phases/B03-skater-web.md) §8.32.
 
 ---
 
@@ -16495,4 +16495,4 @@ most, and nothing said there were more, or why those.
   doesn't take its name. A launch or a spot since swapped for another is "the launch you had before".
 - **With a track there's no line**: "You skated past these" says it already.
 
-**Related:** D3, D548, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.31.
+**Related:** D3, D548, D612, D617, [`phase-B03`](./phases/B03-skater-web.md) §8.32.

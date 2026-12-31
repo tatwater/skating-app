@@ -44,6 +44,9 @@ class FakeMap {
   on(event: string, handler: (e?: unknown) => void) {
     this.handlers.set(event, handler);
   }
+  off(event: string, handler: (e?: unknown) => void) {
+    if (this.handlers.get(event) === handler) this.handlers.delete(event);
+  }
   /** Frames asked for: MapLibre renders (and so fires `load`) only on a frame. */
   repaints = 0;
   triggerRepaint() {
@@ -70,8 +73,13 @@ class FakeMap {
     if (!this.styleLoaded) throw new Error('Style is not done loading.');
     this.paint.set(key, value);
   }
+  center = { lng: -73, lat: 44.5 };
   getCenter() {
-    return { lng: -73, lat: 44.5 };
+    return this.center;
+  }
+  canvas = document.createElement('canvas');
+  getCanvas() {
+    return this.canvas;
   }
   getZoom() {
     return 11;
@@ -107,6 +115,22 @@ class FakeMap {
     this.styleLoaded = true;
     act(() => {
       this.handlers.get('load')?.();
+    });
+  }
+  /**
+   * MapLibre's word that the graphics went: the style is off the map by then, so a write throws. A
+   * restart of its workers says the same with an event of its own making, which no browser vouches for.
+   */
+  loseGraphics(isTrusted = true) {
+    this.styleLoaded = false;
+    act(() => this.handlers.get('webglcontextlost')?.({ originalEvent: { isTrusted } }));
+  }
+  /** …and that they're back, with MapLibre's own copy of the style on it. It measures itself first. */
+  restoreGraphics() {
+    this.styleLoaded = true;
+    act(() => {
+      this.handlers.get('moveend')?.();
+      this.handlers.get('webglcontextrestored')?.({});
     });
   }
 }
@@ -146,7 +170,9 @@ vi.mock('./env', async (importOriginal) => {
 });
 
 const {
-  forgetLoadStall,
+  forgetMapReports,
+  GRAPHICS_AGAIN_MS,
+  GRAPHICS_WAIT_MS,
   LOAD_STALL_MS,
   pmtilesArchive,
   pmtilesProtocol,
@@ -223,7 +249,7 @@ beforeEach(() => {
   removeProtocol.mockClear();
   sentry.captureException.mockClear();
   sentryDsn.set = true;
-  forgetLoadStall();
+  forgetMapReports();
 });
 
 describe('useMapCanvas', () => {
@@ -833,6 +859,237 @@ describe('the shared pmtiles protocol', () => {
     await tileAt(contourSource);
     expect(served.headerReads(BASEMAP)).toBe(1);
     expect(served.headerReads(BATHYMETRY)).toBe(1);
+  });
+});
+
+describe('a map that loses its graphics', () => {
+  let visibility: Mock<() => DocumentVisibilityState>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const setVisibility = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+  /** What the caller has been handed since: its maps, and whether it has been told the map stopped. */
+  function show(over: Partial<Parameters<typeof useMapCanvas>[0]> = {}) {
+    const maps: (FakeMap | null)[] = [];
+    const now: { stopped: Error | null; held: unknown } = { stopped: null, held: null };
+    function Caller() {
+      const { containerRef, mapRef, liveMap, stopped } = useMapCanvas({
+        pmtilesUrl: 'pmtiles://x',
+        flavor: 'white',
+        initialCenter: [-73, 44.5],
+        initialZoom: 11,
+        onLoad: () => {},
+        ...over,
+      });
+      now.stopped = stopped;
+      useEffect(() => {
+        const map = liveMap() as FakeMap | null;
+        maps.push(map);
+        now.held = mapRef.current;
+        map?.setPaintProperty('fill-color', 'blue');
+      }, [liveMap, mapRef]);
+      return <div ref={containerRef} />;
+    }
+    const { unmount } = render(<Caller />);
+    return { maps, now, unmount };
+  }
+  const newest = () => FakeMap.instances.at(-1) as FakeMap;
+  const sent = () => sentry.captureException.mock.calls.map(([error, about]) => ({ error, about }));
+
+  it('is let go of as they go, and built again where it was when they return', () => {
+    const { maps, now } = show({ fitBounds: BOUNDS });
+    const first = newest();
+    first.load();
+    expect(maps.at(-1)).toBe(first);
+
+    first.loseGraphics();
+    expect(maps.at(-1)).toBeNull();
+    expect(now.held).toBeNull(); // and nobody reaches it by the ref, either
+    expect(first.canvas.style.visibility).toBe('hidden');
+    expect(FakeMap.instances).toHaveLength(1);
+
+    first.center = { lng: -72.2, lat: 43.6 }; // moved since the last `moveend`
+    first.restoreGraphics();
+    expect(first.removed).toBe(true);
+    expect(FakeMap.instances).toHaveLength(2);
+    expect(newest().options.center).toEqual([-72.2, 43.6]);
+    newest().load();
+    expect(maps.at(-1)).toBe(newest());
+    expect(newest().paint.get('fill-color')).toBe('blue');
+    expect(newest().fitted).toEqual([]); // the view it had, not the one it opened on
+
+    wait(GRAPHICS_WAIT_MS * 2);
+    expect(now.stopped).toBeNull();
+    expect(sent()).toEqual([
+      {
+        error: expect.any(Error),
+        about: {
+          level: 'warning',
+          tags: { map: 'graphics-lost', outcome: 'recovered' },
+          extra: expect.objectContaining({
+            again: false,
+            hidden: false,
+            wasLive: true,
+            mapOnPage: 1,
+          }),
+        },
+      },
+    ]);
+  });
+
+  it('frames what it was asked to when they went before it had come up', () => {
+    show({ fitBounds: BOUNDS });
+    newest().loseGraphics();
+    newest().restoreGraphics();
+    newest().load();
+    expect(newest().fitted).toEqual([BOUNDS]);
+  });
+
+  it('has stopped once it has waited long enough, and tells Sentry with the error it hands over', () => {
+    const { now } = show();
+    newest().load();
+    newest().loseGraphics();
+    wait(GRAPHICS_WAIT_MS - 1);
+    expect(now.stopped).toBeNull();
+    wait(1);
+    expect(now.stopped).toMatchObject({ name: 'MapStopped' });
+    expect(sent()).toEqual([
+      {
+        // The one the boundary is handed, which it leaves to this report (`MapBoundary`).
+        error: now.stopped,
+        about: {
+          tags: { map: 'graphics-lost', outcome: 'stopped' },
+          extra: expect.objectContaining({ afterS: GRAPHICS_WAIT_MS / 1000 }),
+        },
+      },
+    ]);
+    // A map whose caller left it there is still built again if they ever come back.
+    newest().restoreGraphics();
+    expect(FakeMap.instances).toHaveLength(2);
+    expect(now.stopped).toBeNull();
+  });
+
+  it('waits only while the page is shown: a phone takes a hidden page’s graphics', () => {
+    const { now } = show();
+    newest().load();
+    setVisibility('hidden');
+    newest().loseGraphics();
+    wait(GRAPHICS_WAIT_MS * 10);
+    expect(now.stopped).toBeNull();
+    setVisibility('visible');
+    wait(GRAPHICS_WAIT_MS - 1);
+    newest().restoreGraphics();
+    newest().load();
+    expect(sent()).toEqual([]); // nothing anyone saw
+
+    // Back and forth all day long is no reason to stop, either.
+    setVisibility('hidden');
+    newest().loseGraphics();
+    setVisibility('visible');
+    expect(now.stopped).toBeNull();
+    // Shown, and never given them back: that one stopped.
+    wait(GRAPHICS_WAIT_MS);
+    expect(now.stopped).not.toBeNull();
+    expect(sent()[0]?.about.extra).toMatchObject({ hidden: true });
+  });
+
+  it('stops at once when it loses them again soon after getting them back', () => {
+    const { now } = show();
+    newest().load();
+    newest().loseGraphics();
+    newest().restoreGraphics();
+    newest().load();
+    wait(GRAPHICS_AGAIN_MS - 1);
+    newest().loseGraphics();
+    expect(now.stopped).not.toBeNull();
+    expect(sent().at(-1)?.about.extra).toMatchObject({ outcome: 'stopped', again: true });
+  });
+
+  it('waits again when the page was put away in between, however soon that was', () => {
+    // A phone's word that it took them can come once the page is back, as if it had been in plain sight.
+    const { now } = show();
+    for (let trip = 0; trip < 3; trip++) {
+      newest().load();
+      setVisibility('hidden');
+      setVisibility('visible');
+      newest().loseGraphics();
+      expect(now.stopped).toBeNull();
+      newest().restoreGraphics();
+    }
+  });
+
+  it('goes back to waiting once it has kept them a while', () => {
+    const { now } = show();
+    newest().load();
+    newest().loseGraphics();
+    newest().restoreGraphics();
+    newest().load();
+    wait(GRAPHICS_AGAIN_MS);
+    newest().loseGraphics();
+    expect(now.stopped).toBeNull();
+  });
+
+  it('is built again, and nothing more, when MapLibre restarts its workers', () => {
+    const { maps, now } = show();
+    for (let restart = 0; restart < 2; restart++) {
+      newest().load();
+      newest().loseGraphics(false);
+      newest().restoreGraphics();
+    }
+    newest().load();
+    expect(maps.at(-1)).toBe(FakeMap.instances[2]);
+    expect(now.stopped).toBeNull();
+    expect(sent()).toEqual([]);
+  });
+
+  it('says each way it can end once a page, and nothing where Sentry has no DSN', () => {
+    const lose = () => {
+      show();
+      newest().load();
+      newest().loseGraphics();
+      wait(GRAPHICS_WAIT_MS);
+    };
+    sentryDsn.set = false;
+    lose();
+    expect(sent()).toHaveLength(0);
+    sentryDsn.set = true;
+    lose();
+    lose();
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('is not waited on once it has been taken down', () => {
+    const { unmount } = show();
+    newest().load();
+    newest().loseGraphics();
+    unmount();
+    wait(GRAPHICS_WAIT_MS * 2);
+    setVisibility('visible');
+    wait(GRAPHICS_WAIT_MS * 2);
+    expect(sent()).toEqual([]);
+  });
+
+  it('takes a second word of the same loss, or of a return it never lost, as nothing', () => {
+    show();
+    newest().load();
+    newest().restoreGraphics();
+    expect(FakeMap.instances).toHaveLength(1);
+    newest().loseGraphics();
+    wait(GRAPHICS_WAIT_MS - 1);
+    newest().loseGraphics(); // doesn't start the wait over
+    wait(1);
+    expect(sent()).toHaveLength(1);
   });
 });
 

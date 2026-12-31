@@ -82,7 +82,7 @@ export default function InstrumentMapCanvas({
   const onMapRef = useRef(onMap);
   onMapRef.current = onMap;
 
-  const { containerRef, liveMap } = useMapCanvas({
+  const { containerRef, liveMap, stopped } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
     flavor,
@@ -248,6 +248,9 @@ export default function InstrumentMapCanvas({
       map.off('resize', onResize);
     };
   }, [liveMap]);
+
+  // The pane says so in its place (`MapBoundary`).
+  if (stopped) throw stopped;
 
   return (
     <>
