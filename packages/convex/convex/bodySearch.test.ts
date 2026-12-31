@@ -312,7 +312,7 @@ describe('a lake typed with where it is', () => {
     name: string,
     states: string[],
     towns: string[],
-    opts: { dormant?: boolean; areaSqM?: number } = {},
+    opts: { dormant?: boolean; areaSqM?: number; counties?: string[] } = {},
   ) {
     const id = await imported(t, `way/${key}`, name, -72 + Number(key) * 0.05);
     await t.run(async (ctx) => {
@@ -325,7 +325,13 @@ describe('a lake typed with where it is', () => {
         .query('bodyGeoFacts')
         .withIndex('by_body', (q) => q.eq('waterBodyId', id))
         .first();
-      const facts = { computedAt: NOW, placesRule: PLACES_RULE, towns, townStates: [] };
+      const facts = {
+        computedAt: NOW,
+        placesRule: PLACES_RULE,
+        towns,
+        townStates: [],
+        ...(opts.counties ? { counties: opts.counties } : {}),
+      };
       if (row) await ctx.db.patch(row._id, facts);
       else await ctx.db.insert('bodyGeoFacts', { waterBodyId: id, ...facts });
     });
@@ -386,6 +392,99 @@ describe('a lake typed with where it is', () => {
     const elsewhere = await lake(t, '2', 'Long Lake', ['ME'], ['Portland'], { areaSqM: 9e6 });
     expect(await ids(t, 'Long Po')).toEqual([pond, elsewhere]);
     expect((await ids(t, 'Long P'))[0]).toBe(pond);
+  });
+
+  describe('with its county', () => {
+    /** Long Ponds in Maine by town and county, and a larger pond of another name in one of them. */
+    async function longs(t: T) {
+      const pond = (
+        key: string,
+        town: string,
+        county: string,
+        areaSqM: number,
+        name = 'Long Pond',
+      ) => lake(t, key, name, ['ME'], [town], { counties: [`${county} County`], areaSqM });
+      return {
+        belgrade: await pond('1', 'Belgrade', 'Kennebec', 9_000_000),
+        windsor: await pond('2', 'Windsor', 'Kennebec', 50_000),
+        denmark: await pond('3', 'Denmark', 'Oxford', 800_000),
+        oxford: await pond('4', 'Oxford', 'Oxford', 30_000),
+        lincoln: await pond('5', 'Lincoln', 'Penobscot', 700_000),
+        great: await pond('6', 'Rome', 'Kennebec', 90_000_000, 'Great Pond'),
+      };
+    }
+    const rowsOf = (t: T, waterBodyId: Id<'waterBodies'>) =>
+      t.run(async (ctx) =>
+        (await ctx.db.query('bodyLibraryRows').collect()).filter(
+          (row) => row.waterBodyId === waterBodyId,
+        ),
+      );
+
+    test('the county narrows a common name to the ones there, typed any way round', async () => {
+      const t = harness();
+      const at = await longs(t);
+      for (const typed of [
+        'Long Pond Kennebec',
+        'long pond kennebec county',
+        'Kennebec County Long Pond',
+        'long pond, kennebec me',
+        'Long Pond Kenne',
+      ])
+        expect(await ids(t, typed)).toEqual([at.belgrade, at.windsor]);
+      // The pond in the town of that name, then the pond in the county of it, though it is larger.
+      expect(await ids(t, 'Long Pond Oxford')).toEqual([at.oxford, at.denmark]);
+      // A county is a place beside a name, and no search of its own: it holds hundreds of lakes.
+      expect(await ids(t, 'Kennebec')).toEqual([]);
+      expect(await ids(t, 'Kennebec County')).toEqual([]);
+      // A town alone is as it was.
+      expect(await ids(t, 'Oxford')).toEqual([at.oxford]);
+      // Nor is a county with its state a search: this pond has the state's letters in its name.
+      const summer = await lake(t, '7', 'Summer Pond', ['ME'], ['Augusta'], {
+        counties: ['Kennebec County'],
+      });
+      expect(await ids(t, 'Kennebec ME')).toEqual([]);
+      expect(await ids(t, 'Kennebec Summer')).toEqual([summer]);
+      // Typed with no space between, it is still a name and a county.
+      expect(await ids(t, 'long-pond,kennebec')).toEqual([at.belgrade, at.windsor]);
+    });
+
+    test('the row keeps its counties out of the text a town is found by', async () => {
+      const t = harness();
+      const at = await longs(t);
+      for (const row of await rowsOf(t, at.belgrade)) {
+        expect(row.counties).toEqual(['Kennebec County']);
+        expect(row.countyText).toBe('Long Pond Kennebec');
+        expect(row.placeText).not.toMatch(/Kennebec/);
+      }
+      // No county on file: an empty list, and nothing for the county read to find.
+      const none = await lake(t, '9', 'Spec Pond', ['NH'], ['Goshen']);
+      for (const row of await rowsOf(t, none)) {
+        expect(row.counties).toEqual([]);
+        expect(row.countyText).toBeUndefined();
+      }
+    });
+
+    test('a row from before its counties were on it isn’t hidden by a county typed, and is by a town', async () => {
+      const t = harness();
+      const at = await longs(t);
+      await t.run(async (ctx) => {
+        for (const row of await ctx.db.query('bodyLibraryRows').collect())
+          if (row.waterBodyId === at.windsor || row.waterBodyId === at.lincoln)
+            await ctx.db.patch(row._id, { counties: undefined, countyText: undefined });
+      });
+      // Under the one proven to be there: either may be in that county.
+      expect(await ids(t, 'Long Pond Kennebec')).toEqual([at.belgrade, at.lincoln, at.windsor]);
+      // Their towns are known, and neither is in Denmark.
+      expect(await ids(t, 'Long Pond Denmark')).toEqual([at.denmark]);
+      // The pond in the town of Oxford is found by its town, and is in Oxford County too: the ones
+      // with no counties yet may be in that county, and stay under it and the pond known to be.
+      expect(await ids(t, 'Long Pond Oxford')).toEqual([
+        at.oxford,
+        at.denmark,
+        at.lincoln,
+        at.windsor,
+      ]);
+    });
   });
 
   test('a dormant one is found by its state, and kept when its towns aren’t known', async () => {
@@ -495,7 +594,9 @@ describe('a lake typed with where it is', () => {
 
     test('is reached past more lakes of its name than a read holds, in as many reads as it says', async () => {
       const t = harness();
-      const wilmington = await lake(t, '9', 'Silver Lake', ['MA'], ['Wilmington']);
+      const wilmington = await lake(t, '9', 'Silver Lake', ['MA'], ['Wilmington'], {
+        counties: ['Middlesex County'],
+      });
       await t.run(async (ctx) => {
         // Its rows alone, ninety times: they are what a read counts, and as many bodies would be slow.
         const rows = await ctx.db.query('bodyLibraryRows').collect();
@@ -514,8 +615,9 @@ describe('a lake typed with where it is', () => {
         await searchByNameImpl(ctx, { query: 'Silver Lake Barnard', limit: 7 });
         return (await ctx.meta.getTransactionMetrics()).documentsRead.used - before;
       });
-      // Bodies, library rows by name and by place, the bodies they name, survivors, bays and parents.
-      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 3 * 32 + 7 + 8 + 2 * 4 * 7);
+      // Bodies, library rows by name, by place and by county, the bodies they name, survivors, bays
+      // and parents.
+      expect(read).toBeLessThanOrEqual(4 * 7 + 64 + 4 * 32 + 7 + 8 + 2 * 4 * 7);
     });
   });
 });

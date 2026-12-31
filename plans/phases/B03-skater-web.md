@@ -1945,6 +1945,39 @@ a size: the towns are cut short there, and the state and the size are kept whole
 sheet; `townsOf` stays for a tab still open on the build before, and can go once this has been out a while. No schema
 change. The server ships before the web: the web reads fields the older server doesn't send as empty.
 
+**A county typed, 2026-12-31** (D574, on the founder's go-ahead). "Long Pond Kennebec" lists the Long Ponds of Kennebec
+County. Core and the server only: no screen changes, and both apps get it.
+- A county is a place beside a name and never a search by itself. "Kennebec" alone finds nothing by place, as a state
+  alone doesn't: a county holds hundreds of lakes. Nor does "Kennebec ME", or a county of two words ("St Lawrence").
+  The check before the PR found each read as a county and a name: every lake there with "me" or "st" in its name.
+- A lake placed by its county comes under one placed by a town. "Long Pond Oxford" lists the pond in the town of
+  Oxford, then the ponds of Oxford County. With "county" typed too, both are in it and the larger leads. A dormant
+  lake comes after the active ones however it was placed.
+- A state typed whole is that state and the start of nothing else. The same check found "Long Pond MA" listing
+  Maine's Long Ponds and "Winthrop MA" the lakes of Winthrop, Maine, as each did before this ("ma" starts "Maine"),
+  and the first now Madison County's too; and "Franklin MA", a town with its state, listing lakes of the Franklin
+  Counties of New York and Vermont with "ma" in their names.
+- A word for water beside a county is no name. The same check found "Lincoln Pond" padded with the ponds of Lincoln
+  County, and "Grand Lake" listing Lake Champlain (Grand Isle County).
+- Two things it left. "Long Pond York" lists New York State's Long Ponds before York County's, since "york" is a word
+  of the state's name, as it was before; "York County" gets past it. And one letter typed after a county ("Long Pond
+  Kennebec C") places nothing for that keystroke, as after a town.
+- `bodyLibraryRows` has two new optional fields, `counties` and `countyText`, and a third search index,
+  `search_county`. The counties are kept out of `placeText`. Many counties share a name with towns elsewhere (Warren,
+  Lincoln, Oxford, Franklin), and in one text a county's hundreds of lakes could crowd those towns' lakes out of the
+  rows a search reads. Not measured: it is why the texts are apart.
+- One more read where more than a word was typed, of at most 32 rows.
+- A row not rebuilt yet has no counties. Once some lake found is in a county of the name typed, such a lake stays,
+  under the proven ones, and isn't ruled out by its towns. That holds when the lake found is in a town of that name
+  too, as the pond in Oxford is: the review of the PR found the pond in Denmark hidden by it until its row was rebuilt.
+- **To run once on dev** after the merge: §8.23's command, `bodyLibrary:backfillAll`. One run fills the towns and the
+  counties, if §8.23's hasn't been run yet. Production fills by itself through the drift repair, within a week of
+  the production deploy that carries this.
+- Every row gains its counties, so for its first lap after the production deploy the drift repair counts each lake
+  as one it fixed. That is this, not drift.
+- **Not tried:** on a deployment. The ranking and the reads have their tests, and a throwaway local backend took the
+  schema with its third search index (`pnpm codegen:check`).
+
 **What it found.**
 - Towns, counties and their order (most shore first) were already stored with each lake's geometry facts. Only the
   sheet asked for the towns.
@@ -1954,7 +1987,7 @@ change. The server ships before the web: the web reads fields the older server d
 
 **What it left**, each on [the running list](./B04-skater-contributions.md#the-running-list):
 - Maine's unorganized territories have township names (T3 R11 WELS) that no loaded boundary carries.
-- A county a row shows can't be typed to find the lake. The search reads a lake's towns and states and not its
+- *Built the next day, above.* A county a row shows can't be typed. The search reads a lake's towns and states, not its
   counties, so "long pond kennebec" narrows nothing, and "long pond oxford" shows a pond in the town of Oxford and
   leaves out one whose row reads "Oxford County, ME".
 - The report sheet's search says no size, so two lakes of one name in one town read alike there.
