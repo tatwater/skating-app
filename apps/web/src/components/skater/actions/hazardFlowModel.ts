@@ -28,6 +28,7 @@ import {
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
   shoreBandDraft,
   shorePointNear,
+  shoreStretchOf,
   spotOnWater,
   stepSize,
   switchDraftKind,
@@ -167,6 +168,34 @@ export function draftOfHazard(
   return shape === null
     ? chooseDrawKind(blank, 'area')
     : settle({ ...blank, shape, drawKind: drawKindOf(shape), placing: false });
+}
+
+/**
+ * An area that's a stretch of its lake's shore, taken up as one: its two ends to drag, and how far out it
+ * goes. What's drawn is left exactly as it is until one of them is changed. Anything else is as it was.
+ *
+ * One from before a stretch went only as far out as its form said is drawn past that: it opens at the next
+ * step up, so changing it never quietly brings it in (D3).
+ */
+export function asStretch(draft: HazardDraft, polygon: BodyPolygon | null): HazardDraft {
+  const { hazardType, shape } = draft;
+  if (polygon === null || hazardType === null || !offersShoreBand(hazardType)) return draft;
+  if (!isClosedArea(draft) || shape?.geometryKind !== 'polygon') return draft;
+  const stretch = shoreStretchOf(polygon, shape.vertices);
+  if (stretch === null) return draft;
+  const { ends, halfWidthMeters, theOtherWay, arcLengthMeters } = stretch;
+  const out = halfWidthMeters + shape.bufferMeters;
+  return settle({
+    ...draft,
+    drawKind: 'shore',
+    shore: {
+      taps: [...ends],
+      halfWidthMeters: HAZARD_BUFFER_STEPS_M.find((step) => step >= out) ?? halfWidthMeters,
+      theOtherWay,
+      refusal: null,
+      arcLengthMeters,
+    },
+  });
 }
 
 /** Can this drawing be changed piece by piece, or only drawn again? */

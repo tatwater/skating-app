@@ -1,4 +1,5 @@
 import {
+  deriveShoreBand,
   HAZARD_OFF_WATER_WORDS,
   type HazardShape,
   type HazardType,
@@ -244,6 +245,118 @@ describe('opened on a hazard that’s up', () => {
     expect(screen.getByText(REDRAW_ONLY)).toBeInTheDocument();
     fireEvent.click(button('A spot'));
     expect(state()?.capturing).toBe(true);
+  });
+});
+
+describe('a stretch of shore', () => {
+  const LAKE = { type: 'Polygon' as const, coordinates: [RING] };
+  const [FROM, TO] = [
+    { lat: 43.62, lng: -72.157 },
+    { lat: 43.62, lng: -72.15 },
+  ];
+  /** As one is stored: an outline, and what it's grown by. */
+  const stored = (halfWidthMeters: number, bufferMeters: number, [a, b] = [FROM, TO]) => {
+    const result = deriveShoreBand(LAKE, a, b, { halfWidthMeters });
+    const ring = (result.ok ? result.band.vertices : []).map(({ lat, lng }) => [lng, lat]);
+    return {
+      geometryKind: 'polygon',
+      geometry: { type: 'Polygon', coordinates: [[...ring, ring[0] as number[]]] },
+      bufferMeters,
+    } satisfies HazardShape;
+  };
+  const thin = (drawing: HazardShape) => ({
+    type: 'thin_ice' as const,
+    offer: offerOf({ drawing }),
+  });
+  const isChosen = (name: string) => button(name).getAttribute('aria-pressed') === 'true';
+
+  it('opens as one: its two ends, how far out it goes, and nothing to save', () => {
+    const { points } = mount(thin(stored(25, 0)));
+    expect(isChosen('Along the shore')).toBe(true);
+    expect(points()).toHaveLength(2);
+    expect(screen.getByText('Following about 1,850 ft of shoreline.')).toBeInTheDocument();
+    expect(screen.getByText('about 80 ft out from the shoreline')).toBeInTheDocument();
+    expect(screen.getByText('Drag either end to move it.')).toBeInTheDocument();
+    expect(screen.queryByText(/corners/)).toBeNull();
+    expect(screen.getByText(`${NOTHING_CHANGED}.`)).toBeInTheDocument();
+  });
+
+  it('saved, it opens as one again, and again', async () => {
+    let drawing: HazardShape = stored(25, 0);
+    for (const [press, words] of [
+      ['Wider', 'about 130 ft out from the shoreline'],
+      ['Wider', 'about 195 ft out from the shoreline'],
+      ['Narrower', 'about 130 ft out from the shoreline'],
+    ] as const) {
+      const send = reshape();
+      const { move, points, unmount } = mount(thin(drawing));
+      const [, end] = points() as [LatLng, LatLng];
+      move(1, end.lat, end.lng + 0.001);
+      fireEvent.click(button(press));
+      expect(screen.getByText(words)).toBeInTheDocument();
+      save();
+      await waitFor(() => expect(send).toHaveBeenCalledOnce());
+      drawing = send.mock.calls[0]?.[0] as HazardShape;
+      expect(drawing.bufferMeters).toBe(0);
+      unmount();
+    }
+    const { points } = mount(thin(drawing));
+    expect(isChosen('Along the shore')).toBe(true);
+    const [start, end] = points() as [LatLng, LatLng];
+    const [west, east] = start.lng < end.lng ? [start, end] : [end, start];
+    expect(west.lng).toBeCloseTo(FROM.lng, 5);
+    expect(east.lng).toBeCloseTo(TO.lng + 0.003, 5);
+  });
+
+  it('one drawn past its own depth, as they once were, never comes in when it’s changed', async () => {
+    const send = reshape();
+    const { points, move } = mount(thin(stored(15, 10)));
+    // Fifteen and ten more: what's on the map is what it says.
+    expect(screen.getByText('about 80 ft out from the shoreline')).toBeInTheDocument();
+    expect(screen.getByText(`${NOTHING_CHANGED}.`)).toBeInTheDocument();
+    const [, end] = points() as [LatLng, LatLng];
+    move(1, end.lat, end.lng + 0.001);
+    save();
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    expect(send.mock.calls[0]?.[0].bufferMeters).toBe(0);
+    const lats = send.mock.calls[0]?.[0].geometry.coordinates[0].map(([, lat]: number[]) => lat);
+    expect((Math.max(...lats) - 43.62) * 111_195).toBeCloseTo(25, 0);
+  });
+
+  it('is told once the lake’s outline is here, and never over a change already begun', () => {
+    const lake = fakes.queries.get('waterBodies:get');
+    fakes.queries.set('waterBodies:get', undefined);
+    const offer = thin(stored(25, 0));
+    const flow = () => (
+      <ReshapeFlow
+        hazardId="h1"
+        waterBodyId="mascoma"
+        type="thin_ice"
+        offer={offer.offer}
+        instrument={instrument}
+        onClose={vi.fn()}
+      />
+    );
+    const instrument = { onMapState: vi.fn() };
+    const waiting = render(flow());
+    expect(isChosen('An area')).toBe(true);
+    fakes.queries.set('waterBodies:get', lake);
+    waiting.rerender(flow());
+    expect(isChosen('Along the shore')).toBe(true);
+    waiting.unmount();
+
+    fakes.queries.set('waterBodies:get', undefined);
+    const begun = render(flow());
+    fireEvent.click(button('A spot'));
+    fakes.queries.set('waterBodies:get', lake);
+    begun.rerender(flow());
+    expect(isChosen('A spot')).toBe(true);
+  });
+
+  it('a kind that isn’t drawn along the shore has an area of that shape', () => {
+    mount({ type: 'shell_area', offer: offerOf({ drawing: stored(25, 0) }) });
+    expect(isChosen('An area')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Along the shore' })).toBeNull();
   });
 });
 
