@@ -16,8 +16,10 @@ import { spotOf, withSpot } from '@/lib/accidentSpot';
 import { lakeChangeWords } from './offItsLake';
 import {
   ago,
+  answersNeeded,
   defaultFold,
   gapsFor,
+  inTabOrder,
   lakeRemovalWords,
   lakesOf,
   meterCells,
@@ -138,9 +140,41 @@ describe('refusals', () => {
 
   it('name the lake only when the Post has several', () => {
     expect(refusalMessage(refusals, 1)).toBe('Add how it was.');
+    // More than one thing to say of one lake, and its photos, is still one lake.
     expect(refusalMessage(refusals, 2)).toBe('Mascoma Lake: Add how it was.');
     expect(refusalMessage([refusals[1] as ReportRefusal], 2)).toBe('Pick the lake.');
     expect(refusalMessage([], 1)).toBe('');
+  });
+});
+
+describe('several lakes short of an answer', () => {
+  const second: ReportRefusal = {
+    reportId: 'b',
+    bodyName: 'Goose Pond',
+    gaps: ['endTime'],
+    message: 'Add when you looked.',
+  };
+
+  it('are counted beside Post, before the first of them', () => {
+    expect(refusalMessage([...refusals, second], 3)).toBe(
+      '2 reports still need something. Mascoma Lake: Add how it was.',
+    );
+  });
+
+  it('are said in the tabs’ order, whatever order they were added in, the photos’ first', () => {
+    const tabs = [{ id: 'b' }, { id: 'a' }];
+    expect(inTabOrder([...refusals, second], tabs).map((r) => r.reportId)).toEqual([
+      '',
+      'b',
+      'a',
+      'a',
+    ]);
+  });
+
+  it('are each counted on their own tab, and one that’s only to put right is one', () => {
+    expect(answersNeeded(refusals, 'a')).toBe(3);
+    expect(answersNeeded([{ reportId: 'a', gaps: [], message: '' }], 'a')).toBe(1);
+    expect(answersNeeded(refusals, 'c')).toBe(0);
   });
 });
 

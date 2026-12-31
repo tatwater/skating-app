@@ -1007,6 +1007,31 @@ describe('posting (5.23–5.27)', () => {
       expect(document.activeElement?.closest('[data-gap]')).not.toBeNull();
     });
 
+    it('says how many lakes are short, and goes to the first when it’s pressed', async () => {
+      const seen = watchScrolls();
+      const bare = withLake(openSheet());
+      const [first] = bare.reports as [SheetReport];
+      setSheet({
+        ...bare,
+        reports: [first, { ...first, id: 'second', bodyName: 'Crystal Lake' }],
+      });
+      render(<Connected />);
+      // Each tab counts its own from the start, before any Post has been refused.
+      const tabs = () => screen.getAllByRole('tab');
+      for (const tab of tabs()) expect(tab).toHaveAccessibleName(/, [2-9] answers still needed$/);
+      post();
+      const said = await screen.findByRole('alert');
+      expect(said).toHaveTextContent(/^2 reports still need something. Mascoma Lake: Before this/);
+      fireEvent.click(tabs()[1] as HTMLElement);
+      expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+      seen.length = 0;
+      fireEvent.click(within(said).getByRole('button'));
+      await waitFor(() => expect(tabs()[0]).toHaveAttribute('aria-selected', 'true'));
+      const at = document.activeElement as HTMLElement;
+      expect(at.closest('[data-gap]')).not.toBeNull();
+      expect(seen).toContain(at);
+    });
+
     it('goes to the first of two things to put right, and opens the section it’s in', async () => {
       const bare = withEnd(withLake(openSheet()));
       const [first] = bare.reports as [SheetReport];

@@ -103,8 +103,10 @@ import { SHEET_COLUMN } from './sheetFrame';
 import { reportPinsOut, sheetHasWork, sheetPinsOut } from './sheetHostModel';
 import { useSheetPhone } from './sheetLayout';
 import {
+  answersNeeded,
   defaultFold,
   gapsFor,
+  inTabOrder,
   lakeIsTracks,
   lakeRemovalWords,
   meterCells,
@@ -241,7 +243,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
   useEffect(() => {
     setRefusals((said) =>
-      said.length === 0 ? said : stillRefused(said, postRefusals(post, Date.now())),
+      said.length === 0
+        ? said
+        : inTabOrder(stillRefused(said, postRefusals(post, Date.now())), reportsInTimeOrder(post)),
     );
     setMessage((said) => {
       if (said === null) return said;
@@ -293,6 +297,12 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
   // Files given to this Post are part of it: it goes once they're in, or refused.
   const filesOnTheWay = useGpxOnTheWay(post.draftId);
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
+  // What each lake still needs, for its tab: a sent Post isn't asked again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `minute` is when to look, not what at.
+  const standing = useMemo(
+    () => (sent || post.reports.length < 2 ? [] : postRefusals(post, Date.now())),
+    [post, sent, minute],
+  );
   const active = post.reports.find((r) => r.id === activeId) ?? post.reports[0];
   const body = useSheetBody(active?.sheet.waterBodyId);
   // The hazard being shown went with its lake, or came off the map: nothing here is it.
@@ -447,6 +457,20 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     return sender(Date.now())(sheet, previous);
   }, afterSend);
 
+  /** To the first thing refused: its lake's tab, with the questions every lake was refused for open. */
+  const goToRefused = (found: readonly ReportRefusal[]) => {
+    for (const r of post.reports) {
+      const gaps = sectionsToOpen(found, r.id);
+      updateSheet((p) =>
+        updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
+      );
+    }
+    const gapReport = post.reports.find((r) => r.id === found[0]?.reportId);
+    if (gapReport) setActiveId(gapReport.id);
+    // A new one each time, so a second press goes back to it.
+    setGoTo({ photos: gapReport === undefined });
+  };
+
   const onPost = async () => {
     if (filesOnTheWay) return;
     setMessage(null);
@@ -479,19 +503,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       return;
     }
     // A sent Post is not asked the create-only rules again: it may be live (flushPost skips them too).
-    const found = sent ? [] : postRefusals(post, now);
+    const found = sent ? [] : inTabOrder(postRefusals(post, now), ordered);
     setRefusals(found);
     if (found.length > 0) {
       capture('report_sheet_refused', { missing_count: missingCount(found) });
-      for (const r of post.reports) {
-        const gaps = sectionsToOpen(found, r.id);
-        updateSheet((p) =>
-          updateReport(p, r.id, (x) => ({ ...x, sheet: openGaps(x.sheet, gaps) }), { quiet: true }),
-        );
-      }
-      const gapReport = post.reports.find((r) => r.id === found[0]?.reportId);
-      if (gapReport) setActiveId(gapReport.id);
-      setGoTo({ photos: gapReport === undefined });
+      goToRefused(found);
       return;
     }
     // A hazard left half told stays behind, and nothing on the way out would have said so.
@@ -640,6 +656,7 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         ordered={ordered}
         activeId={active.id}
         refusals={refusals}
+        standing={standing}
         editing={editing}
         inert={posting}
         saved={saved}
@@ -788,6 +805,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
               waiting={filesOnTheWay}
               offline={offlineCreate}
               message={footMessage}
+              {...(refusals.length > 0 && message === null
+                ? { onMessage: () => goToRefused(refusals) }
+                : {})}
               onCancel={onDiscard}
               onPost={() => void onPost()}
             />
@@ -972,6 +992,7 @@ export function SheetTop({
   ordered,
   activeId,
   refusals,
+  standing = [],
   editing,
   inert,
   saved,
@@ -983,6 +1004,8 @@ export function SheetTop({
   ordered: SheetReport[];
   activeId: string;
   refusals: readonly ReportRefusal[];
+  /** What a *Post* would be refused for now, whether or not one has been pressed. */
+  standing?: readonly ReportRefusal[];
   editing: boolean;
   inert: boolean;
   saved: ReturnType<typeof savedState>;
@@ -1037,6 +1060,8 @@ export function SheetTop({
           crowded={many}
           selected={report.id === activeId}
           needed={gapsFor(refusals, report.id).size}
+          short={many ? answersNeeded(standing, report.id) : 0}
+          refused={refusals.some((r) => r.reportId === report.id)}
           alone={!many}
           // The only Report's lake is all there is to take off, and a track's lake stays.
           removable={
@@ -1168,6 +1193,8 @@ function ReportTab({
   crowded,
   selected,
   needed,
+  short,
+  refused,
   alone,
   removable,
   onSelect,
@@ -1184,6 +1211,10 @@ function ReportTab({
   crowded: boolean;
   selected: boolean;
   needed: number;
+  /** How many answers it still needs: counted from the start, beside other lakes. */
+  short: number;
+  /** A *Post* has been refused for it, so what it needs is in amber. */
+  refused: boolean;
   /** The only Report: taking its lake off is changing it. */
   alone: boolean;
   removable: boolean;
@@ -1243,7 +1274,8 @@ function ReportTab({
             <SectionMeter answered={answered} needed={needed} />
           </span>
         ) : null}
-        {needed > 0 ? <span className="sr-only">, needs answers</span> : null}
+        {short > 0 ? <AnswersNeeded count={short} refused={refused} /> : null}
+        {short === 0 && needed > 0 ? <span className="sr-only">, needs answers</span> : null}
       </button>
       {removable && selected ? (
         <button
@@ -1257,6 +1289,27 @@ function ReportTab({
         </button>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * How many answers a lake still needs before the post can go. It counts what's missing, plainly until a
+ * *Post* has been refused and in amber after, and says nothing where nothing is: never "ready" (D3).
+ */
+export function AnswersNeeded({ count, refused }: { count: number; refused: boolean }) {
+  return (
+    <span
+      data-slot="answers-needed"
+      className={cn(
+        'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center border border-solid px-(--space-1) font-(family-name:--family-mono) text-[0.625rem] leading-none',
+        refused ? 'border-warn bg-warn text-bg' : 'border-line2 text-fg2',
+      )}
+    >
+      <span aria-hidden="true">{count}</span>
+      <span className="sr-only">
+        , {count} {count === 1 ? 'answer' : 'answers'} still needed
+      </span>
+    </span>
   );
 }
 
@@ -1437,6 +1490,7 @@ export function SheetFoot({
   waiting = false,
   offline,
   message,
+  onMessage,
   onCancel,
   onPost,
 }: {
@@ -1453,6 +1507,8 @@ export function SheetFoot({
   waiting?: boolean;
   offline: boolean;
   message: string | null;
+  /** Goes to what the message is about, where that's a place on the sheet. */
+  onMessage?: () => void;
   onCancel: () => void;
   onPost: () => void;
 }) {
@@ -1480,7 +1536,18 @@ export function SheetFoot({
           message !== null ? 'text-warn' : 'text-fg2',
         )}
       >
-        {line}
+        {onMessage !== undefined && message !== null ? (
+          <button
+            type="button"
+            data-attr="sheet-foot-go"
+            onClick={onMessage}
+            className="cursor-pointer border-0 bg-transparent p-0 text-left text-inherit underline decoration-warn-line underline-offset-3 outline-none hover:decoration-warn focus-visible:shadow-focus"
+          >
+            {line}
+          </button>
+        ) : (
+          line
+        )}
       </span>
     ) : null;
   const cancel = (

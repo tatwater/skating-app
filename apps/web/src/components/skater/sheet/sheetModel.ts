@@ -122,13 +122,32 @@ export function missingCount(refusals: readonly ReportRefusal[]): number {
   return refusals.reduce((n, r) => n + Math.max(r.gaps.length, 1), 0);
 }
 
-/** The foot's line for a refusal: the first one, naming its lake when the Post has several. */
+/** How many answers one Report still needs, or 1 where it's something to put right instead. */
+export function answersNeeded(refusals: readonly ReportRefusal[], reportId: string): number {
+  return missingCount(refusals.filter((r) => r.reportId === reportId));
+}
+
+/** Refusals as the tabs stand, the photos' first: the one that's said is the leftmost lake's. */
+export function inTabOrder(
+  refusals: readonly ReportRefusal[],
+  ordered: readonly Pick<SheetReport, 'id'>[],
+): ReportRefusal[] {
+  const at = new Map(ordered.map((r, i) => [r.id, i]));
+  const place = (r: ReportRefusal) => at.get(r.reportId) ?? -1;
+  return [...refusals].sort((a, b) => place(a) - place(b));
+}
+
+/**
+ * The foot's line for a refusal: the first one, naming its lake when the Post has several, after how
+ * many reports there's something to say of when it isn't the only one.
+ */
 export function refusalMessage(refusals: readonly ReportRefusal[], reportCount: number): string {
   const first = refusals[0];
   if (first === undefined) return '';
-  return first.bodyName !== undefined && reportCount > 1
-    ? `${first.bodyName}: ${first.message}`
-    : first.message;
+  const short = new Set(refusals.flatMap((r) => (r.reportId === '' ? [] : [r.reportId]))).size;
+  const count = short > 1 ? `${short} reports still need something. ` : '';
+  const lake = first.bodyName !== undefined && reportCount > 1 ? `${first.bodyName}: ` : '';
+  return `${count}${lake}${first.message}`;
 }
 
 /**
