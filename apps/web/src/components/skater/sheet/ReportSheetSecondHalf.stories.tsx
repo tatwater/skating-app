@@ -29,7 +29,7 @@ import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
 import { InstrumentTitle } from './InstrumentPane';
-import type { InstrumentPin } from './instrumentFeatures';
+import type { InstrumentHazard, InstrumentPin } from './instrumentFeatures';
 import { MovedNote, TrackHomeWords } from './MovedNotes';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { SheetHazardsView } from './SheetHazards';
@@ -139,8 +139,10 @@ function LakeGround({ map }: { map: OverlayMap }) {
 function Instrument({
   chosenPinId,
   photos = [],
+  hazards = [],
 }: {
   chosenPinId?: string;
+  hazards?: readonly InstrumentHazard[];
   photos?: { id: string; coord: { lat: number; lng: number } }[];
 }) {
   const { mode } = useConsoleMode();
@@ -159,7 +161,7 @@ function Instrument({
         silhouette={SILHOUETTE}
         marks={{
           pins: PINS,
-          hazards: [],
+          hazards,
           photos,
           ...(chosenPinId !== undefined ? { chosenPinId } : {}),
         }}
@@ -187,13 +189,26 @@ const BODY: SheetBody = {
   timeZone: 'America/New_York',
 };
 
+const [upLng, upLat] = SILHOUETTE.rings[0]?.[0] ?? [0, 0];
+const upAt = (id: string, dLat: number, tone: InstrumentHazard['tone']): InstrumentHazard => ({
+  id,
+  tone,
+  bbox: { minLat: upLat + dLat, maxLat: upLat + dLat, minLng: upLng, maxLng: upLng },
+});
+/** One by itself, and two on the same ice. */
+const UP_ALREADY = [
+  upAt('ridge', 0.012, 'danger'),
+  upAt('crossing', 0, 'passage'),
+  upAt('lead', 0, 'danger'),
+];
+
 function WhereDemo() {
   const [where, setWhere] = useState<Where | undefined>({ extent: 'patches', sector: 'S' });
   const [open, setOpen] = useState(true);
   const cards: WhereCard[] = [{ id: 'ice:snow', label: 'Snow covered', where, onChange: setWhere }];
   return (
     <div className="flex gap-(--space-6) p-(--space-6)">
-      <Instrument />
+      <Instrument hazards={UP_ALREADY} />
       <div className="w-[25rem]">
         <WhereCards
           cards={cards}
@@ -208,7 +223,7 @@ function WhereDemo() {
   );
 }
 
-/** 5.13 / 5.14: the where mode — the ring around the lake, the chip's sector lit and washed. */
+/** The where mode: the ring around the lake, the chip's sector lit and washed, and the hazards already up. */
 export const WhereMode: Story = {
   render: () => (
     <SkaterPair height="30rem">
@@ -227,6 +242,10 @@ export const WhereMode: Story = {
       expect(quad.querySelectorAll('[data-slot="instrument-ring"] [data-sector]')).toHaveLength(8),
     );
     await expect(quad.querySelector('[data-slot="instrument-wash"]')).not.toBeNull();
+    // What's up already is at full strength, and two on the same ice say they're two.
+    const up = [...quad.querySelectorAll<HTMLElement>('[data-pin] [data-tone]')];
+    await expect(up.map((m) => m.dataset.count)).toEqual([undefined, '2']);
+    for (const mark of up) await expect(mark).not.toHaveAttribute('data-dim');
     // The keyboard's way is the chips: East side by Tab and Enter lights the E arc.
     const east = q.getByRole('button', { name: 'East side' });
     east.focus();

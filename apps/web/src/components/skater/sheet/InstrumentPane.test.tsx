@@ -332,7 +332,7 @@ describe('InstrumentPane (5.1)', () => {
     expect(document.querySelector('[data-slot="device-credit"]')).toBeNull();
   });
 
-  it('asks a where question over the lake, hides the hazards, and takes a click as its answer', () => {
+  it('asks a where question over the lake with its hazards still on it, and takes a click as its answer', () => {
     renderPane();
     const onChange = vi.fn();
     const onExit = vi.fn();
@@ -341,7 +341,8 @@ describe('InstrumentPane (5.1)', () => {
     );
     expect(screen.getByText('Where is the snow covered?')).toBeInTheDocument();
     const map = screen.getByRole('region', { name: /with your put-in/ });
-    expect(map).toHaveAttribute('data-hazards', '0');
+    // They may be about to mark one that's up already.
+    expect(map).toHaveAttribute('data-hazards', '1');
     // The key steps back with the rest of the pane.
     expect(map).toHaveAttribute('data-key-dim');
     act(() => h.pick?.({ lat: 43.65, lng: -72.15 }));
@@ -394,6 +395,21 @@ describe('InstrumentPane (5.1)', () => {
     expect(pointed()).toHaveTextContent('p1');
     act(() => point(null));
     expect(pointed()).toHaveTextContent('none');
+  });
+
+  it('a sighting’s own question, which “Where is the…” doesn’t say', () => {
+    renderPane();
+    act(() =>
+      mode.set({
+        kind: 'where',
+        label: 'Still open',
+        question: 'Where was it still open?',
+        where: undefined,
+        onChange: vi.fn(),
+      }),
+    );
+    expect(screen.getByText('Where was it still open?')).toBeInTheDocument();
+    expect(screen.queryByText(/Where is the/)).toBeNull();
   });
 
   it('asks where you got on, and where a photo was taken', () => {

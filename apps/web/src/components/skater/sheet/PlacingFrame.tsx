@@ -125,8 +125,8 @@ function marksFor(
           ? (body?.putIns ?? [])
           : [...(body?.putIns ?? []), ...(body?.parking ?? [])],
     ...(placed !== null && 'pinId' in placed ? { chosenPinId: placed.pinId } : {}),
-    // The where question's lake is quiet, as it is beside the sheet.
-    hazards: mode.kind === 'where' ? [] : instrumentHazards(body?.hazards),
+    // Whatever's being placed: they may be about to mark one that's up already.
+    hazards: instrumentHazards(body?.hazards),
     photos:
       mode.kind === 'place'
         ? [
@@ -136,7 +136,7 @@ function marksFor(
         : photos,
     ...(mode.kind === 'putIn' && coord !== undefined ? { point: coord } : {}),
     ...(body?.places ? { places: body.places } : {}),
-    ...(body?.hazardShapes && mode.kind !== 'where' ? { hazardShapes: body.hazardShapes } : {}),
+    ...(body?.hazardShapes ? { hazardShapes: body.hazardShapes } : {}),
   };
 }
 

@@ -274,6 +274,45 @@ describe('InstrumentOverlay', () => {
     expect(spots.map((s) => s.textContent)).toEqual(['3″', 'Black ice, Wood Island']);
   });
 
+  it('the words of two spots side by side are never one over the other', () => {
+    const spot = (id: string, lat: number, lng: number) => ({
+      id,
+      said: 'Still open',
+      point: { coord: { lat, lng }, radiusMeters: 75 },
+    });
+    const places = (spots: ReturnType<typeof spot>[]) => {
+      const { container, unmount } = render(
+        <InstrumentOverlay
+          map={overlayMap()}
+          mode={null}
+          silhouette={null}
+          marks={{ ...NO_MARKS, spots }}
+        />,
+      );
+      const texts = [...container.querySelectorAll('[data-slot="instrument-point"] text')].map(
+        (t) => ({
+          x: Number(t.getAttribute('x')),
+          y: Number(t.getAttribute('y')),
+          end: t.getAttribute('text-anchor') === 'end',
+        }),
+      );
+      unmount();
+      return texts;
+    };
+    // 10 px apart, one beside the other.
+    const [a, b] = places([spot('a', 43.8, -72.7), spot('b', 43.8, -72.69)]);
+    expect(a?.y).toBe(b?.y);
+    expect([a?.end, b?.end]).toContain(true);
+    // On one spot: each has a line of its own.
+    const three = places([spot('a', 43.8, -72.7), spot('b', 43.8, -72.7), spot('c', 43.8, -72.7)]);
+    expect(new Set(three.map((t) => `${t.end}:${t.y}`)).size).toBe(3);
+    // With room, right of its spot, as ever.
+    expect(places([spot('a', 43.8, -72.7), spot('b', 43.9, -72.5)]).map((t) => t.end)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   const PINS = [
     { id: 'a', coord: { lat: 43.8, lng: -72.7 }, name: 'Boat launch', kind: 'putIn' as const },
     { id: 'b', coord: { lat: 43.81, lng: -72.7 }, name: 'Town lot', kind: 'parking' as const },
@@ -479,6 +518,37 @@ describe('InstrumentOverlay', () => {
       );
     });
 
+    it('hazards drawn on top of each other are one mark with how many, in the worst one’s color', () => {
+      const at = (id: string, lat: number, tone: 'danger' | 'passage') => ({
+        id,
+        bbox: { minLat: lat, maxLat: lat, minLng: -72.71, maxLng: -72.71 },
+        tone,
+      });
+      const hazards = [at('p', 43.79, 'passage'), at('d', 43.79, 'danger')];
+      const { container, rerender } = render(
+        <InstrumentOverlay
+          map={overlayMap()}
+          mode={null}
+          silhouette={SILHOUETTE}
+          marks={{ ...NO_MARKS, hazards }}
+        />,
+      );
+      expect(container.querySelectorAll('[data-pin]')).toHaveLength(1);
+      expect(mark(container, 'd')).toHaveAttribute('data-count', '2');
+      expect(mark(container, 'd')).toHaveAttribute('data-tone', 'danger');
+      // Far enough apart, each has its own.
+      rerender(
+        <InstrumentOverlay
+          map={overlayMap()}
+          mode={null}
+          silhouette={SILHOUETTE}
+          marks={{ ...NO_MARKS, hazards: [at('p', 43.79, 'passage'), at('d', 43.85, 'danger')] }}
+        />,
+      );
+      expect(container.querySelectorAll('[data-pin]')).toHaveLength(2);
+      expect(container.querySelector('[data-count]')).toBeNull();
+    });
+
     it('names another lot plainly, and flips the name left at the frame’s right edge', () => {
       const edge = {
         id: 'e',
@@ -544,7 +614,7 @@ describe('InstrumentOverlay', () => {
     });
   });
 
-  it('where: every mark steps back for the ring', () => {
+  it('where: every mark but the hazards steps back for the ring', () => {
     const { container } = render(
       <InstrumentOverlay
         map={overlayMap()}
@@ -553,8 +623,8 @@ describe('InstrumentOverlay', () => {
         marks={MARKS}
       />,
     );
-    for (const id of ['a', 'b', 'h1', 'ph'])
-      expect(mark(container, id)).toHaveAttribute('data-dim');
+    for (const id of ['a', 'b', 'ph']) expect(mark(container, id)).toHaveAttribute('data-dim');
+    expect(mark(container, 'h1')).not.toHaveAttribute('data-dim');
   });
 
   it('draft: a footprint, a line and its corners, and it follows the camera', () => {

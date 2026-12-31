@@ -44,6 +44,8 @@ interface Point {
   y: number;
 }
 type LngLat = Pick<HazardMarkModel, 'lng' | 'lat'>;
+/** As much of a hazard as says where its mark goes: the region map's model, or a sheet's. */
+type Placeable = Pick<HazardMarkModel, 'id' | 'lng' | 'lat' | 'tone' | 'memberIds'>;
 
 export interface PlacedMark extends Point {
   /** The hazard it's drawn for: the open one, else the most dangerous of those it stands for. */
@@ -75,23 +77,26 @@ export const together = (a: LngLat, b: LngLat): boolean =>
 const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** The color one mark for several wears. */
-export const worstTone = (marks: readonly HazardMarkModel[]): HazardTone =>
+export const worstTone = (marks: readonly Pick<HazardMarkModel, 'tone'>[]): HazardTone =>
   marks.reduce<HazardTone>(
     (worst, m) => (TONE_RANK[m.tone] < TONE_RANK[worst] ? m.tone : worst),
     'passage',
   );
 
 interface Mark extends Point {
-  mark: HazardMarkModel;
+  mark: Placeable;
   open: boolean;
 }
 
 /** Whether this mark is the open hazard's: its own, or one folded into it. */
-export const standsFor = (mark: HazardMarkModel, hazardId: string | null): boolean =>
+export const standsFor = (
+  mark: Pick<HazardMarkModel, 'id' | 'memberIds'>,
+  hazardId: string | null,
+): boolean =>
   hazardId !== null && (mark.id === hazardId || mark.memberIds?.includes(hazardId) === true);
 
 /** How many px {@link HAZARD_NUDGE_MAX_M} is here, at this zoom. */
-function reachAt(project: Project, { lng, lat }: HazardMarkModel): number {
+function reachAt(project: Project, { lng, lat }: LngLat): number {
   const step = 0.001;
   return (
     (apart(project([lng, lat]), project([lng, lat + step])) / (step * M_PER_DEG)) *
@@ -119,7 +124,7 @@ function sideBySide(project: Project, crowd: readonly Mark[]): PlacedMark[] | nu
 /** Every hazard's mark, in map px: each of `hazards` is in exactly one's `ids`. */
 export function placeHazards(
   project: Project,
-  hazards: readonly HazardMarkModel[],
+  hazards: readonly Placeable[],
   openId: string | null,
 ): PlacedMark[] {
   const marks = hazards.map((mark) => {
