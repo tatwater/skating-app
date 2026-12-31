@@ -460,10 +460,24 @@ describe('the repairs that draw a group again', () => {
     // As a merge before this left it: its own drawing, and the one folded straight into it.
     await w.t.run((ctx) => ctx.db.patch(c, { clippedFootprint: undefined, bbox: right.bbox }));
     expect(eastOf(await w.drawn(c))).toBe(815);
-    await w.t.mutation(internal.hazards.redrawFolded, {});
-    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const run = async () => {
+      await w.t.mutation(internal.hazards.redrawFolded, {});
+      await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+      return said.mock.lastCall?.[0];
+    };
+    expect(await run()).toBe('hazards.redrawFolded: finished, 1 drawn again, 0 too big to');
     expect((await w.row(c)).clippedFootprint).toEqual(right.clippedFootprint);
     expect(await w.row(d)).toEqual(other);
+    // One that's past what can be drawn keeps the outline it has, and is counted.
+    const more = Array.from({ length: MERGE_GROUP_MAX }, (_, i) => line(0, 1000 + i));
+    for (const shape of more) {
+      const id = await w.draw(shape);
+      await w.t.run((ctx) => ctx.db.patch(id, { mergedIntoHazardId: a, status: 'archived' }));
+    }
+    expect(await run()).toMatch(/finished, 0 drawn again, [1-9]\d* too big to$/);
+    expect((await w.row(c)).clippedFootprint).toEqual(right.clippedFootprint);
+    said.mockRestore();
   });
 });
 

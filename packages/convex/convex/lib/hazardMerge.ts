@@ -153,7 +153,7 @@ async function outlineOf(
  * restore the original footprint by simply recomputing from them.
  *
  * **When one outline can't be made of them, the stored one stays.** It was made of these and more (a pin
- * has just been taken out), so it warns about at least as much.
+ * has just been taken out), so it warns about at least as much. Answers `false` then.
  *
  * **Exported because a refile needs it too** (`hazards.refileToFootprintBody`). Moving a pin to
  * another lake has to re-clip its footprint against that lake, and "the footprint" on a survivor is
@@ -163,7 +163,7 @@ async function outlineOf(
 export async function refreshMergedFootprint(
   ctx: MutationCtx,
   survivor: Doc<'hazards'>,
-): Promise<void> {
+): Promise<boolean> {
   const chain = await foldedPins(ctx, survivor._id);
 
   const own = shapeOf(survivor);
@@ -180,11 +180,12 @@ export async function refreshMergedFootprint(
       clippedFootprint: clipped ?? undefined,
       bbox: hazardBbox(own, clipped),
     });
-    return;
+    return true;
   }
 
   const outline = await outlineOf(ctx, [survivor, ...chain]);
   if (outline !== null) await storeOutline(ctx, survivor, outline);
+  return outline !== null;
 }
 
 const storeOutline = (

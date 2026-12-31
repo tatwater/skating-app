@@ -1820,31 +1820,38 @@ export const refileToFootprintBody = internalMutation({
  * **Draws again every hazard with others folded into it more than one link down**, which until this shipped
  * were left out of its outline (D80). For running once on each deployment after that; one that's drawn right
  * comes out the same, so running it again changes nothing. One folded pin a call, since drawing a group can
- * take most of the time a call has, and each schedules the next.
+ * take most of the time a call has, and each schedules the next. One too big to draw as one (`mergedOutline`)
+ * keeps the outline it has, and the last line says how many did.
  */
 export const redrawFolded = internalMutation({
-  args: { cursor: v.optional(v.string()), drawn: v.optional(v.number()) },
-  handler: async (ctx, { cursor, drawn = 0 }) => {
+  args: {
+    cursor: v.optional(v.string()),
+    drawn: v.optional(v.number()),
+    tooBig: v.optional(v.number()),
+  },
+  handler: async (ctx, { cursor, drawn = 0, tooBig = 0 }) => {
     const page = await ctx.db
       .query('hazards')
       // The lower bound leaves out every pin that isn't folded: they sort first on an optional field.
       .withIndex('by_merged_into', (q) => q.gt('mergedIntoHazardId', undefined))
       .paginate({ cursor: cursor ?? null, numItems: 1 });
-    let now = drawn;
+    const now = { drawn, tooBig };
     for (const pin of page.page) {
       if (!(await holdsFoldedPins(ctx, pin._id))) continue;
       const onMap = await resolveHazardSurvivor(ctx, pin._id);
       if (onMap === null) continue;
-      await refreshMergedFootprint(ctx, onMap);
-      now++;
+      now[(await refreshMergedFootprint(ctx, onMap)) ? 'drawn' : 'tooBig']++;
     }
-    if (page.isDone) console.log(`hazards.redrawFolded: finished, ${now} drawn again`);
+    if (page.isDone)
+      console.log(
+        `hazards.redrawFolded: finished, ${now.drawn} drawn again, ${now.tooBig} too big to`,
+      );
     else
       await ctx.scheduler.runAfter(0, internal.hazards.redrawFolded, {
         cursor: page.continueCursor,
-        drawn: now,
+        ...now,
       });
-    return { drawn: now, isDone: page.isDone };
+    return { ...now, isDone: page.isDone };
   },
 });
 

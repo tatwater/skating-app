@@ -156,8 +156,9 @@ same commands and `--tier production --deployment diligent-guanaco-965`.
 
 Until B03 §8.22 a hazard that had others folded into it could be folded into an earlier one, and the others dropped out
 of its outline (D566). **Owed once on dev and once on production** after the merge that fixes it. One call works through
-them all, one folded mark at a time, and logs one line, `hazards.redrawFolded: finished, N drawn again`. A second run
-changes nothing:
+them all, one folded mark at a time, and logs one line, `hazards.redrawFolded: finished, N drawn again, M too
+big to`. The second number should be 0: a hazard counted there keeps the outline it had (D567), so look at it in the
+console's merges. A second run changes nothing:
 
 ```sh
 pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function hazards:redrawFolded
