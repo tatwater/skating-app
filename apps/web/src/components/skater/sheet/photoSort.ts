@@ -327,6 +327,8 @@ export function addPhotosByLakeAndDay(
     outlines: Outlines;
     tracks?: Tracks;
     zones?: Zones;
+    /** The Report in front of the author, still waiting for its lake, that these photos may answer. */
+    blankId?: string;
   },
 ): { post: PostSheet; tabs: PhotoTab[]; homes: ReadonlySet<string> } {
   const post = withoutGuesses(before);
@@ -383,9 +385,8 @@ export function addPhotosByLakeAndDay(
   if (routed.length === 0) return { post: guessed(added), tabs: [], homes: NONE };
 
   const tabs = sortPhotosIntoTabs(routed, (p) => lakeOfPhoto.get(p.id) as SortLake, opts.timeZone);
-  // No blank Report is answered: these photos already have their lake, and a blank tab is the
-  // author's to fill.
-  const out = applyPhotoTabs(added, tabs, { ...opts, activeId: '' });
+  // No blank Report is answered unless the photos were given to it: a blank tab is the author's to fill.
+  const out = applyPhotoTabs(added, tabs, { ...opts, activeId: opts.blankId ?? '' });
   return { post: guessed(out.post), tabs, homes };
 }
 

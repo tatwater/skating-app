@@ -2278,6 +2278,35 @@ describe('PhotoSorter', () => {
       },
     );
 
+    it('given to a report still waiting for its lake: answers it, or opens the visit it’s from', async () => {
+      const post = lakeSheet();
+      const [there] = post.reports as [SheetReport];
+      const blank = openPostSheet('page', {}, NOW, mint).reports[0] as SheetReport;
+      setSheet({ ...post, reports: [end(there), blank] });
+      const onActivate = vi.fn();
+      function Live() {
+        const current = useSheet();
+        return current ? (
+          <PhotoSorter post={current} activeId={blank.id} onActivate={onActivate} />
+        ) : null;
+      }
+      render(<Live />);
+      h.convexQuery.mockResolvedValue({ waterBodyId: 'mascoma', name: 'Mascoma Lake' });
+      // From the visit there already: that report is opened, and the blank one is still the author's.
+      act(() => addSheetPhotos([shot('same', beside)], { mascoma: POLY }));
+      await waitFor(() => expect(onActivate).toHaveBeenLastCalledWith(there.id));
+      expect(getSheet()?.reports.map((r) => r.photos.length)).toEqual([1, 0]);
+      // From another day there: the blank one is that day's, and no third is opened.
+      const before = { ...shot('before', beside), takenAtMs: NOW - 48 * HOUR };
+      act(() => addSheetPhotos([before], { mascoma: POLY }));
+      await waitFor(() => expect(onActivate).toHaveBeenLastCalledWith(blank.id));
+      const [, second, ...more] = (getSheet() as PostSheet).reports;
+      expect(more).toEqual([]);
+      expect(second?.sheet.waterBodyId).toBe('mascoma');
+      expect(second?.photos.map((p) => p.id)).toEqual(['before']);
+      expect(screen.queryByRole('status')).toBeNull();
+    });
+
     it('added with one from another lake, each goes its own way, and one with no answer waits', async () => {
       const home = lay('search', 'hand');
       const lunch = { lat: 43.7, lng: -71.8 };
