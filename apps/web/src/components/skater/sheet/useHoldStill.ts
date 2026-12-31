@@ -41,8 +41,9 @@ const lowest = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clien
  *
  * **What's marked `STAYS_PUT` is held without being pressed**, for as long as any of it is on the screen: a
  * hazard they've put up, or taken back, lands over *Did you see any of these?* whenever it lands, and one press
- * there answers. The one nearest the finger is the one that doesn't move. What they pressed above it comes first
- * for a second, and for as long as the mouse is still on it; what they pressed in it or under it always does.
+ * there answers. The one nearest the finger is the one that doesn't move. What they pressed anywhere else comes
+ * first for a second, and for as long as the mouse is still on it. Not once they've pressed something outside the
+ * column: a track is chosen beside it, and a hazard drawn over it, long after what they last pressed in here.
  */
 export function useHoldStill(within: RefObject<HTMLElement | null>): void {
   useEffect(() => {
@@ -64,6 +65,8 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       known: number;
     } | null = null;
     let pressedAt = Number.NEGATIVE_INFINITY;
+    /** Whether their last press was outside this, with no answer in it for a question in here. */
+    let away = false;
     let finger: { x: number; y: number; mouse: boolean } | null = null;
 
     const drop = () => {
@@ -118,18 +121,14 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     /** Whether it's what stays put that is held, over a control pressed a while ago above it. */
     const rowsFirst = () => {
       if (steady === null) return false;
-      if (held === null) return true;
+      if (held === null || away) return true;
       const control = held.at.find(({ node }) => node.isConnected)?.node;
-      const row = steady.at[0]?.node;
       return (
-        performance.now() - pressedAt > AGAIN_MS &&
-        !(control !== undefined && mouseOn(control)) &&
-        row !== undefined &&
-        (control === undefined ||
-          (control.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+        performance.now() - pressedAt > AGAIN_MS && !(control !== undefined && mouseOn(control))
       );
     };
     const hold = (e: Event) => {
+      away = false;
       pressedAt = performance.now();
       const control = e.target instanceof Element ? e.target.closest(CONTROL) : null;
       if (control === null) drop();
@@ -143,9 +142,15 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     const focused = () => {
       pressedAt = performance.now();
     };
+    const inSight = (control: Element) => {
+      const view = scrollerOf(el)?.getBoundingClientRect();
+      const { top, bottom } = control.getBoundingClientRect();
+      return view !== undefined && bottom > view.top && top < view.bottom;
+    };
     const answeredBeside = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return;
       const control = el.querySelector(OPEN_QUESTION);
+      away = control === null || !inSight(control);
       if (control === null) return;
       pressedAt = performance.now();
       holdOn(control);
@@ -196,9 +201,29 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     };
     const settling = new ResizeObserver(settle);
     settling.observe(el);
+    // What's over all of it in the same column pushes it down as well, and Safari keeps nothing where it was.
+    const column = scrollerOf(el);
+    const watched = new WeakSet<Element>();
+    const watchAbove = () => {
+      if (column === null) return;
+      for (
+        let node: Element | null = el;
+        node !== null && node !== column;
+        node = node.parentElement
+      )
+        for (let up = node.previousElementSibling; up !== null; up = up.previousElementSibling) {
+          if (watched.has(up)) continue;
+          watched.add(up);
+          settling.observe(up);
+        }
+    };
+    watchAbove();
     // A list with the same rows in another order is the same size.
-    const changed = new MutationObserver(settle);
-    changed.observe(el, { childList: true, subtree: true });
+    const changed = new MutationObserver(() => {
+      watchAbove();
+      settle();
+    });
+    changed.observe(column ?? el, { childList: true, subtree: true });
     look();
     window.addEventListener('resize', look);
     document.addEventListener('pointermove', pointed, { capture: true, passive: true });

@@ -1,4 +1,5 @@
 import {
+  destinationPoint,
   emptySheet,
   type ReportSheetState,
   type SheetReport,
@@ -10,6 +11,7 @@ import { ConvexProviderWithAuth, type ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { expect, waitFor, within } from 'storybook/test';
+import { Button } from '@/components/kit/button';
 import { must, phoneScreen, realFinger, realPair } from '@/components/kit/storyKit';
 import { cn } from '@/lib/utils';
 import { EMPTY_HAZARD_DRAFT, useHazardDraftStore } from '@/stores/hazardDraftStore';
@@ -158,6 +160,21 @@ function Sections({
   );
 }
 
+/** Stands in for the lake over the questions, or beside them, where a track is added: a line longer with one. */
+const TheLake = ({ report }: { report: SheetReport }) => (
+  <div className="shrink-0 p-(--space-4)">
+    <Button
+      size="sm"
+      onClick={() => {
+        change((r) => ({ ...r, activityId: 'a' }));
+      }}
+    >
+      {report.activityId === undefined ? 'Add your GPS track' : 'Remove track'}
+    </Button>
+    {report.activityId === undefined ? null : <p>Your GPS track is on this lake.</p>}
+  </div>
+);
+
 const TimeOfDay = () => (
   <button
     type="button"
@@ -212,11 +229,13 @@ function Sheet({ phone, lake = BODY }: { phone: boolean; lake?: SheetBody }) {
               '[overflow-anchor:none]',
             )}
           >
+            {phone ? <TheLake report={report} /> : null}
             <Sections report={report} body={body} setReport={setReport} />
           </div>
           {phone ? null : (
             <div className="w-60 p-(--space-4)">
               <TimeOfDay />
+              <TheLake report={report} />
             </div>
           )}
         </div>
@@ -688,4 +707,93 @@ export const TheSearchSaysAllOfIt: StoryObj = {
       );
     }
   },
+};
+
+/** Where their track went: along the north of the lake, through some, by the edge of some, and by others. */
+const PAST = [0, 17, 40];
+const TRACK = {
+  activityId: 'a',
+  startTime: NOW,
+  path: {
+    type: 'LineString',
+    coordinates: [4, 5, 6, 7, 8, 9, 10, 11].map((i) => {
+      const { lat, lng } = at(i, 12);
+      const { lng: east } = destinationPoint({ lat, lng }, 90, PAST[i % 3] ?? 0);
+      return [east, lat];
+    }),
+  },
+};
+const ROUND = {
+  ...BODY,
+  hazards: BODY.hazards.map((h) => ({ ...h, shape: { ...h.shape, radiusMeters: 15 } })),
+} as SheetBody;
+
+/**
+ * The end of the list in view and something under it pressed, then a track added, and taken off again: words
+ * come into the rows and more rows join them, all of it under what was there.
+ */
+async function aTrackComesIn(canvas: HTMLElement, by: 'mouse' | 'finger') {
+  const c = within(canvas);
+  await waitFor(() => expect(rows()).toHaveLength(8));
+  c.getByRole('checkbox').click();
+  const more = c.getByRole('button', { name: /^Show the other/ });
+  column().scrollTop += more.getBoundingClientRect().bottom - window.innerHeight * 0.7;
+  await drawn();
+  const was = boxes();
+  const inSight = must(document.querySelectorAll('[data-slot="offered-hazards"] fieldset')[7]);
+  const names = () =>
+    [...canvas.querySelectorAll('[data-hazard]')].map((row) => row.getAttribute('data-hazard'));
+  const asked = names();
+  const chip = within(inSight as HTMLElement).getByRole('button', { name: 'Ridge closed' });
+  const { x, y } = middle(chip);
+  /** Twice where that answer was: given and taken back, and nothing said of any other. */
+  const still = async () => {
+    await drawn();
+    await where(boxes().slice(0, 8), was);
+    await expect(names().slice(0, 8)).toEqual(asked);
+    await expect(answers()).toEqual({});
+    await later(A_WHILE);
+    await realPair()({ x, y }, { by, apart: 120 });
+    await drawn();
+    await expect(answers()).toEqual({});
+    await where(boxes().slice(0, 8), was);
+  };
+  const says = () =>
+    [...canvas.querySelectorAll('[data-slot="track-says"]')].map((line) => line.textContent);
+  const press = async (name: string) => {
+    const button = c.getByRole('button', { name });
+    // A finger has to go up to it, and come back down.
+    if (by === 'mouse') await realPair()(middle(button), { by, apart: 700 });
+    else button.click();
+    await drawn();
+  };
+
+  await expect(new Set(says())).toEqual(new Set(['']));
+  await press('Add your GPS track');
+  await still();
+  await answer('gpsActivities:listMine', [TRACK]);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(8));
+  await expect(new Set(says())).toEqual(
+    new Set(['', 'you were in it', 'you were right by it', '80 ft off']),
+  );
+  await still();
+  const all = names();
+  change(({ activityId: _, ...r }) => r);
+  await still();
+  await expect(names()).toEqual(all);
+}
+
+export const ATrackOnAPhone: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone lake={ROUND} />,
+  play: async ({ canvasElement }) => {
+    await phoneScreen(390, 844);
+    await aTrackComesIn(canvasElement, 'finger');
+  },
+};
+
+export const ATrackAtADesk: StoryObj = {
+  tags: ['dev'],
+  render: () => <Sheet phone={false} lake={ROUND} />,
+  play: ({ canvasElement }) => aTrackComesIn(canvasElement, 'mouse'),
 };
