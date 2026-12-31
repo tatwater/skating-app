@@ -225,7 +225,7 @@ jobs:
   # the guards, everything else — and together they are exactly `pnpm test`'s 20 Turbo tasks
   # (packages/guards ciWorkflow.test holds the split). The last job, `CI`, is the one check that says the run passed.
   #
-  # **A pull request's run is 18 jobs at once, and has to stay under 20** (D617): GitHub's free plan
+  # **A pull request's run is 19 jobs at once, and can't pass 20** (D617): GitHub's free plan
   # runs 20 of an account's jobs at a time, and the ones past that wait for a runner
   # (ciWorkflow.test counts them). So a suite gets another shard only where another job gives one up.
   #
@@ -273,19 +273,19 @@ jobs:
       - name: Type-check
         run: pnpm check-types
 
-  # The longest suite, in four shards: one runner took 14–24 minutes. Its slowest file
+  # The longest suite, in five shards: one runner took 14–24 minutes. Its slowest file
   # (`geoNearDenseBox`, one test) is the floor of whichever shard draws it; the package's config starts it first (packages/convex/vitest.config.ts, SlowestFirst).
   test-convex:
-    name: test · Convex ${{ matrix.shard }}/4
+    name: test · Convex ${{ matrix.shard }}/5
     needs: [already-tested, changes]
     if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
-      # Every shard reports on its own: one shard's failure says nothing about the other three.
+      # Every shard reports on its own: one shard's failure says nothing about the other four.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -295,9 +295,9 @@ jobs:
       # Through Turbo, as `pnpm test` runs it: the same strict environment and the same script
       # (`vitest run --coverage`). Turbo's cache is never restored here, so the shard's arguments
       # changing its hash costs nothing. The blob report carries this shard's results and coverage
-      # to `coverage · Convex`, which checks the thresholds over all four.
+      # to `coverage · Convex`, which checks the thresholds over all five.
       - name: Test this shard (with coverage)
-        run: pnpm exec turbo run test --filter=@skating/convex -- --shard=${{ matrix.shard }}/4 --reporter=default --reporter=blob
+        run: pnpm exec turbo run test --filter=@skating/convex -- --shard=${{ matrix.shard }}/5 --reporter=default --reporter=blob
 
       - name: Upload the shard's blob report
         if: ${{ !cancelled() }}
@@ -331,7 +331,7 @@ jobs:
           path: packages/convex/.vitest/blob
           merge-multiple: true
 
-      # Four blobs, and the files they ran are the suite's files, each once: a shard that wrote no
+      # Five blobs, and the files they ran are the suite's files, each once: a shard that wrote no
       # report, or a split that dropped or doubled a file, fails here by name rather than as a
       # coverage number.
       - name: Merge the shards, check every file ran once, and check the coverage thresholds
@@ -340,7 +340,7 @@ jobs:
           set -euo pipefail
           mkdir -p .vitest/blob
           blobs=$(find .vitest/blob -name 'blob-*.json' | wc -l)
-          if [ "$blobs" -ne 4 ]; then echo "::error::$blobs of 4 shard reports"; exit 1; fi
+          if [ "$blobs" -ne 5 ]; then echo "::error::$blobs of 5 shard reports"; exit 1; fi
           pnpm exec vitest list --filesOnly --json=.vitest/files.json >/dev/null
           pnpm exec vitest run --merge-reports --coverage --reporter=default --reporter=json --outputFile.json=.vitest/merged.json
           jq -r '.[].file' .vitest/files.json | sort > .vitest/want.txt
@@ -534,8 +534,8 @@ jobs:
   # skipped for any other reason — turns it red. The rule is `docs-lane.mjs gather`, which prints
   # each job's result and what this run wanted of it (packages/guards docsLane.test holds it; a job
   # added later counts as one that must pass on a full run). It comes from this run's checkout, as
-  # `changes`' does. Nothing requires a check by name today (main has no branch protection or
-  # ruleset); this is the name to require if that changes.
+  # `changes`' does. Main's ruleset requires this check by name, so a job is split or renamed freely
+  # and this one never is.
   ci:
     name: CI
     needs:
