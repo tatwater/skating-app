@@ -28,7 +28,8 @@ import { HazardChooser } from './HazardChooser';
 import { HAZARD_NUDGE_MAX_M } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { MapMarksLayer } from './MapMarksLayer';
-import { leaveControls, MapOverlay, onFormsMark, onOpenMap } from './MapOverlay';
+import { leaveControls, MapOverlay, onFormsMark, onOpenMap, stepZoom } from './MapOverlay';
+import { fitPaddingFor, middleOver } from './mapCover';
 import type { HazardMarkModel } from './mapDerive';
 import { pressOpened } from './openedPress';
 
@@ -961,6 +962,34 @@ export const TheRingUnderTheKey: Story = {
     await waitFor(() => expect(foot(south()).y).toBeCloseTo(top + 4, 0));
     await expect(key.contains(document.elementFromPoint(x, top + 5))).toBe(true);
     await expect(document.elementFromPoint(x, top - 2)).toBe(south());
+  },
+};
+
+/** A step taken over a phone's sheet leaves what's framed above it where it is, two quick ones too. */
+export const AStepOverASheet: Story = {
+  render: () => <RealMap over={() => null} />,
+  play: async () => {
+    await phoneScreen(390, 844);
+    await waitFor(() => expect(must(live).getContainer().clientHeight).toBe(844), {
+      timeout: 10_000,
+    });
+    await wait(TAP_APART);
+    const map = must(live);
+    const about = must(middleOver(400));
+    // The middle of what a lake is fitted to over that sheet, before and after.
+    const { top, right, bottom, left } = fitPaddingFor(400);
+    const [x, y] = [(left + 390 - right) / 2, (top + 844 - bottom) / 2];
+    const held = map.unproject([x, y]);
+    const from = map.getZoom();
+    const is = () => map.project(held);
+    for (const by of [-1, -1, 1, 1] as const) {
+      stepZoom(map, by, about);
+      await wait(60);
+      await expect(Math.hypot(is().x - x, is().y - y)).toBeLessThan(1);
+    }
+    await waitFor(() => expect(map.isMoving()).toBe(false), { timeout: 5_000 });
+    await expect(map.getZoom()).toBeCloseTo(from, 6);
+    await expect(Math.hypot(is().x - x, is().y - y)).toBeLessThan(1);
   },
 };
 

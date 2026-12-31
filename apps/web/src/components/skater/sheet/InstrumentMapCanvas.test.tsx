@@ -68,7 +68,11 @@ class FakeMap {
     return { setData: (d: unknown) => this.sources.set(id, d) };
   }
   on(event: string, handler: (e: unknown) => void) {
-    this.handlers.set(event, handler);
+    const before = this.handlers.get(event);
+    this.handlers.set(event, (e) => {
+      before?.(e);
+      handler(e);
+    });
   }
 }
 
@@ -415,6 +419,29 @@ describe('the instrument’s map', () => {
     onWholeLake.mockReturnValue(false);
     press();
     expect(map.fitBounds).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it('frames the lake again when its pane changes size, until somebody has moved it', () => {
+    const { rerender } = render(<InstrumentMapCanvas input={input} />);
+    const map = h.map as FakeMap;
+    const fits = () => map.fitBounds.mock.calls.length;
+    const resize = () => act(() => map.handlers.get('resize')?.({}));
+    const opened = fits();
+    resize();
+    expect(fits()).toBe(opened + 1);
+    expect(map.fitBounds.mock.lastCall).toEqual(map.fitBounds.mock.calls[opened - 1]);
+    // A question has framed it its own way, and puts back what was there before it.
+    rerender(<InstrumentMapCanvas input={input} aim />);
+    resize();
+    expect(fits()).toBe(opened + 1);
+    rerender(<InstrumentMapCanvas input={input} />);
+    expect(fits()).toBe(opened + 2);
+    rerender(<InstrumentMapCanvas input={input} aim />);
+    rerender(<InstrumentMapCanvas input={input} />);
+    expect(fits()).toBe(opened + 2);
+    act(() => map.handlers.get('movestart')?.({ originalEvent: {} }));
+    resize();
+    expect(fits()).toBe(opened + 2);
   });
 
   it('leaves the lake a quarter of a map too low for the room it’s given', () => {

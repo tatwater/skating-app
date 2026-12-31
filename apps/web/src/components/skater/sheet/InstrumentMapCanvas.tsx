@@ -205,6 +205,37 @@ export default function InstrumentMapCanvas({
     if (!fresh.every((at) => boxHolds(seen, at))) reframe();
   }, [liveMap, lakeKey, frameKey, chosenKey]);
 
+  // The weather coming up under the map takes its foot, and the lake's with it. One nobody has moved is
+  // framed again for the pane it's in. Not while it's being asked something: a question frames the lake
+  // its own way and puts the map back as it was, so what changed under it waits for that.
+  const reframe = useRef(() => {});
+  reframe.current = () => {
+    const map = liveMap();
+    const bounds = framedBounds(lakeBox, input.frame, chosen);
+    if (map === null || bounds === null || moved.current) return;
+    map.fitBounds(bounds, { padding: fitRoom(map, headRoom), animate: false });
+  };
+  const waits = useRef(false);
+  const asked = useRef(aim);
+  useEffect(() => {
+    asked.current = aim;
+    if (aim || !waits.current) return;
+    waits.current = false;
+    reframe.current();
+  }, [aim]);
+  useEffect(() => {
+    const map = liveMap();
+    if (map === null) return;
+    const onResize = () => {
+      if (asked.current) waits.current = true;
+      else reframe.current();
+    };
+    map.on('resize', onResize);
+    return () => {
+      map.off('resize', onResize);
+    };
+  }, [liveMap]);
+
   return (
     <>
       <div ref={containerRef} data-slot="instrument-canvas" className={MAP_CONTAINER_CLASS} />

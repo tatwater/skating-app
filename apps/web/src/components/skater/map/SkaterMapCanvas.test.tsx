@@ -1971,6 +1971,19 @@ describe('the camera', () => {
     const at = map().getZoom();
     expect(map().zoomTo.mock.calls).toEqual([[at + 1], [at - 1]]);
   });
+
+  it('steps about the middle of what a phone’s sheet leaves of the map', async () => {
+    // Tall enough that the buttons stay up over the sheet.
+    const tall = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(844);
+    await mount();
+    const owner = {};
+    act(() => useMapCover.getState().set(owner, 400));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    act(() => useMapCover.getState().set(owner, null));
+    tall.mockRestore();
+    // Between the 16 px kept at its top and the 440 at its foot, and clear of the buttons beside it.
+    expect(map().zoomTo.mock.calls).toEqual([[map().getZoom() - 1, { offset: [-24, -212] }]]);
+  });
 });
 
 describe('location', () => {

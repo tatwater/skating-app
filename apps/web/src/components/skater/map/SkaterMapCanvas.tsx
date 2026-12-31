@@ -49,7 +49,7 @@ import { standsFor, wayIn } from './hazardCrowds';
 import { MapDockControls } from './MapDockControls';
 import { inWindow, MapMarksLayer, type PutInMarkModel } from './MapMarksLayer';
 import { leaveControls, MapOverlay, onOpenMap, stepZoom } from './MapOverlay';
-import { COVERED_FOOT, fitPaddingFor, useMapCover } from './mapCover';
+import { COVERED_FOOT, fitPaddingFor, middleOver, useMapCover } from './mapCover';
 import {
   hitProperty,
   isUnlistedWater,
@@ -856,8 +856,8 @@ export default function SkaterMapCanvas() {
         <div ref={dockRef}>
           <MapDockControls
             controls={dock}
-            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1)}
-            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1)}
+            onZoomIn={() => mapRef.current && stepZoom(mapRef.current, 1, middleOver(cover))}
+            onZoomOut={() => mapRef.current && stepZoom(mapRef.current, -1, middleOver(cover))}
             atMaxZoom={zoomBounds.atMax}
             atMinZoom={zoomBounds.atMin}
             onLocate={locate}
