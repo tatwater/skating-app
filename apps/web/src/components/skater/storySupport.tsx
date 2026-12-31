@@ -142,15 +142,16 @@ export const RECENTS: SearchGroup[] = [
     items: [
       RESULTS[0]?.items[0] as SearchGroup['items'][number],
       {
-        key: 'water_body:crystal',
+        // In more counties than a line names: its states and size are the whole line, and kept.
+        key: 'water_body:champlain',
         kind: 'water_body',
-        name: 'Crystal Lake',
-        sub: 'Enfield',
-        subKeep: ', NH · 365 acres',
+        name: 'Lake Champlain',
+        sub: '',
+        subKeep: 'NY, VT · 271,000 acres',
         subWide: 'Lake or pond',
         meta: '1 report Tue',
-        href: '/water/crystal',
-        pick: { kind: 'water_body', id: 'crystal' },
+        href: '/water/champlain',
+        pick: { kind: 'water_body', id: 'champlain' },
       },
       {
         key: 'skater:placasse',

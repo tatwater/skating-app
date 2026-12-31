@@ -82,14 +82,35 @@ describe('lakeHitWords', () => {
   });
 
   it('says its states alone when its places were not asked for or are not on file', () => {
+    // Still the part a narrow row keeps whole: there is no town to cut short in its place.
     expect(lakeHitWords({ type: 'reservoir', states: ['NH', 'VT'] })).toEqual({
-      where: 'NH, VT',
-      rest: '',
+      where: '',
+      rest: 'NH, VT',
       kind: 'Reservoir',
     });
     expect(lakeHitLine({ ...pond, towns: [], counties: [], surfaceAreaSqM: 40 * ACRE })).toBe(
       'ME · 40 acres',
     );
+  });
+
+  it('keeps the states and the size whole for a lake in more counties than a line names', () => {
+    const champlain = {
+      type: 'lakePond',
+      states: ['NY', 'VT'],
+      towns: ['Burlington', 'Plattsburgh', 'Colchester'],
+      counties: ['Chittenden County', 'Clinton County', 'Essex County'],
+      surfaceAreaSqM: 271_000 * ACRE,
+    };
+    expect(lakeHitWords(champlain)).toEqual({
+      where: '',
+      rest: 'NY, VT · 271,000 acres',
+      kind: 'Lake or pond',
+    });
+    expect(lakeHitWords({ ...champlain, inactive: true })).toEqual({
+      where: 'Inactive',
+      rest: ' · NY, VT · 271,000 acres',
+      kind: 'Lake or pond',
+    });
   });
 
   it('says what it is when nothing else is known, and never an empty line', () => {

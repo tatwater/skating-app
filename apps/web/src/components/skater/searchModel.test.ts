@@ -143,8 +143,9 @@ describe('rows', () => {
     const row = rowFromWaterHit(lake('w1'), cards, NOW, ZONE);
     expect(row).toMatchObject({
       kind: 'water_body',
-      // Asked for no places: its state, and what it is for the plate with room.
-      sub: 'NH',
+      // Asked for no places: its state, kept whole, and what it is for the plate with room.
+      sub: '',
+      subKeep: 'NH',
       subWide: 'Reservoir',
       meta: '2 reports today',
       href: '/water/w1',
@@ -215,10 +216,9 @@ describe('rows', () => {
     });
   });
 
-  it('says a lake with no town on file in one part, and what it is when nothing else is known', () => {
-    const stateOnly = rowFromWaterHit(lake('w3'), [], NOW);
-    expect(stateOnly.sub).toBe('NH');
-    expect(stateOnly).not.toHaveProperty('subKeep');
+  it('keeps whole the line of a lake with no town on file, and says what it is when nothing else is known', () => {
+    const stateOnly = rowFromWaterHit({ ...lake('w3'), surfaceAreaSqM: 40_468.564224 }, [], NOW);
+    expect(stateOnly).toMatchObject({ sub: '', subKeep: 'NH · 10 acres' });
     const row = rowFromWaterHit({ ...lake('w3'), states: [] }, [], NOW);
     expect(row.sub).toBe('Reservoir');
     expect(row).not.toHaveProperty('subKeep');
@@ -325,7 +325,7 @@ describe('buildRecentGroup', () => {
       'Mascoma North',
       'Pat Lacasse',
     ]);
-    expect(group?.items[0]).toMatchObject({ sub: 'NH', subWide: 'Reservoir' });
+    expect(group?.items[0]).toMatchObject({ sub: '', subKeep: 'NH', subWide: 'Reservoir' });
     expect(group?.items[0]?.meta).toBe('1 report today');
     expect(group?.items[1]).toMatchObject({ sub: 'In Mascoma Lake', meta: '1 report today' });
     expect(group?.items[2]).toMatchObject({ sub: '@pl', imageUrl: 'https://x/p.png' });

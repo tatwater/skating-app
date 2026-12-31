@@ -37,10 +37,14 @@ export interface LakeHitFacts {
 export interface LakeHitWords {
   /**
    * What gives way first on a narrow row: the towns or counties ("Enfield and Lebanon"), a dormant
-   * lake's badge before them ("Inactive · …"). The whole line where no town or county is known.
+   * lake's badge before them ("Inactive · …"). The badge alone, or '', where no town or county is
+   * said; what the lake is, where nothing else is known.
    */
   where: string;
-  /** What is never cut, right after `where`: the states and the size (", NH · 1,143 acres"); or ''. */
+  /**
+   * What is never cut, right after `where`: the states and the size — ", NH · 1,143 acres" after a
+   * town, "NY, VT · 271,000 acres" with none to say. '' when there is neither.
+   */
   rest: string;
   /** What it is ("Reservoir"), for a row with room after the rest. Absent when `where` says it. */
   kind?: string;
@@ -64,10 +68,13 @@ export function lakeHitWords(hit: LakeHitFacts, units: Units = 'us'): LakeHitWor
     const rest = `${states === '' ? '' : `, ${states}`}${size === '' ? '' : ` · ${size}`}`;
     return { where: badged(where), rest, kind };
   }
-  const facts = [states, size].filter((part) => part !== '');
-  return facts.length === 0
-    ? { where: badged(kind), rest: '' }
-    : { where: badged(facts.join(' · ')), rest: '', kind };
+  // No town or county to say (none on file, or more counties than a line names, as Lake Champlain):
+  // the states and the size are still what tells it apart, so they are still the part kept whole.
+  const facts = [states, size].filter((part) => part !== '').join(' · ');
+  if (facts === '') return { where: badged(kind), rest: '' };
+  return hit.inactive
+    ? { where: INACTIVE_BADGE, rest: ` · ${facts}`, kind }
+    : { where: '', rest: facts, kind };
 }
 
 /** The row's words as one line, for a row that wraps and never cuts: "Lincoln, ME · 715 acres". */

@@ -298,12 +298,12 @@ export function ResultRow({
         <span
           data-slot="global-search-sub"
           className={cn(
-            'flex min-w-0 text-assist leading-(--lead-snug) text-fg2',
+            'flex min-w-0 overflow-hidden text-assist leading-(--lead-snug) text-fg2',
             row.kind === 'skater' && 'font-(family-name:--family-mono) text-mono-sm',
           )}
         >
           {/* A lake's towns are cut short before its state and size, which never are (D573). */}
-          <span className="min-w-0 truncate">{row.sub}</span>
+          {row.sub !== '' && <span className="min-w-0 truncate">{row.sub}</span>}
           {row.subKeep !== undefined && (
             <span data-slot="global-search-sub-keep" className="flex-none whitespace-pre">
               {row.subKeep}

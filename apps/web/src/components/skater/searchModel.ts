@@ -59,10 +59,14 @@ export interface SearchRow {
   name: string;
   /**
    * Where or who it is: "Enfield and Lebanon", "In Mascoma Lake", "@mochs". On a row too narrow for
-   * the whole sub-line, this is the part that's cut short.
+   * the whole sub-line, this is the part that's cut short. '' for a lake with no town or county to
+   * say, whose line is all `subKeep`.
    */
   sub: string;
-  /** What follows `sub` and is never cut: a lake's states and size (", NH · 1,143 acres"). */
+  /**
+   * What follows `sub` and is never cut: a lake's states and size (", NH · 1,143 acres"; "NY, VT ·
+   * 271,000 acres" with no town before it).
+   */
   subKeep?: string;
   /** What a lake is ("Reservoir"), said last by a plate with room: never the phone's. */
   subWide?: string;

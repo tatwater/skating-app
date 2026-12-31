@@ -564,6 +564,14 @@ export const SearchOneLetter: Story = {
     for (const panel of canvasElement.querySelectorAll('[data-slot="phone-search"]')) {
       const rows = [...panel.querySelectorAll('[data-slot="global-search-row"]')];
       await expect(rows.length).toBeGreaterThan(1);
+      // A lake with no town to say keeps its states and size whole, beside its report count.
+      const keep = within(panel as HTMLElement).getByText('NY, VT · 271,000 acres');
+      await expect(keep).toHaveAttribute('data-slot', 'global-search-sub-keep');
+      await expect(keep.scrollWidth).toBeLessThanOrEqual(keep.clientWidth);
+      const line = must(keep.parentElement);
+      await expect(keep.getBoundingClientRect().right).toBeLessThanOrEqual(
+        line.getBoundingClientRect().right,
+      );
       await expect(new Set(rows.map((r) => getComputedStyle(r).backgroundColor)).size).toBe(1);
       await expect(panel.querySelector('input')).not.toHaveAttribute('aria-activedescendant');
     }
