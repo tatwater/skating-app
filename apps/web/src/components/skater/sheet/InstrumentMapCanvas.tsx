@@ -205,6 +205,17 @@ export default function InstrumentMapCanvas({
     if (!fresh.every((at) => boxHolds(seen, at))) reframe();
   }, [liveMap, lakeKey, frameKey, chosenKey]);
 
+  // A question that draws round the lake puts the map back as it was, so whose hand it was in goes back too.
+  const ringed = onWholeLake !== undefined;
+  const movedBefore = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (ringed) movedBefore.current = moved.current;
+    else if (movedBefore.current !== null) {
+      moved.current = movedBefore.current;
+      movedBefore.current = null;
+    }
+  }, [ringed]);
+
   // The weather coming up under the map takes its foot, and the lake's with it. One nobody has moved is
   // framed again for the pane it's in. Not while it's being asked something: a question frames the lake
   // its own way and puts the map back as it was, so what changed under it waits for that.
@@ -213,6 +224,8 @@ export default function InstrumentMapCanvas({
     const map = liveMap();
     const bounds = framedBounds(lakeBox, input.frame, chosen);
     if (map === null || bounds === null || moved.current) return;
+    // The furthest out it goes was worked out for the pane as it was.
+    setFloor(map);
     map.fitBounds(bounds, { padding: fitRoom(map, headRoom), animate: false });
   };
   const waits = useRef(false);

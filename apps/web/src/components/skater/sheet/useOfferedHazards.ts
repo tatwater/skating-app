@@ -19,14 +19,15 @@ const lists = new Map<string, OfferedList>();
  */
 export function useOfferedHazards(report: string, facts: OfferedFacts) {
   const [, again] = useReducer((n: number) => n + 1, 0);
-  // Rows that are up don't go away for something being asked again: only a panel's first ones wait.
+  // Rows that are up don't go away for something being asked again: only a panel's first ones wait. Folded
+  // away they aren't up yet, so a track chosen before it's opened is still waited for.
   const [up, setUp] = useState<string | null>(null);
   const ready = facts.ready !== false || up === report;
-  if (ready && up !== report) setUp(report);
   const { rows, more, list } = offeredHazards(lists.get(report) ?? NOTHING_OFFERED, {
     ...facts,
     ready,
   });
+  if (facts.open && rows.length > 0 && up !== report) setUp(report);
   useLayoutEffect(() => {
     lists.set(report, list);
   });

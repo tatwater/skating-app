@@ -184,6 +184,7 @@ function Handles({
   }, [focusNext]);
 
   useInSight(map, projection, points, holding !== null);
+  const controls = useMapsOwn(map, projection, JSON.stringify([chosen, points]));
 
   // A press anywhere else lets go of the chosen point.
   useEffect(() => {
@@ -441,10 +442,16 @@ function Handles({
   const stoodPx = Math.max(edgePx, SIDE_ROOM_PX[reach] / 2);
   const whole =
     kind !== 'spot' && points.length >= 2
-      ? wholeAt(px, projection, reach, [
-          ...(isDense(draft) ? [] : px),
-          ...sides.map(({ at }) => projection.toXY([at.lng, at.lat])),
-        ])
+      ? wholeAt(
+          px,
+          projection,
+          reach,
+          [
+            ...(isDense(draft) ? [] : px),
+            ...sides.map(({ at }) => projection.toXY([at.lng, at.lat])),
+          ],
+          controls,
+        )
       : null;
   /** *Remove point* has the place its handle was in: the handle's back once the point's let go of. */
   const [wholeUnder, setWholeUnder] = useState(false);
@@ -513,7 +520,6 @@ function Handles({
       ))}
       {chosenAt !== undefined && chosen !== null ? (
         <RemovePoint
-          map={map}
           projection={projection}
           at={chosenAt}
           reach={reach}
@@ -523,6 +529,7 @@ function Handles({
           )}
           // But the one that moves it all, which can wait till this is done with.
           whole={whole?.at ?? null}
+          controls={controls}
           onOver={setWholeUnder}
           onRemove={() => {
             edits.remove(chosen);
@@ -545,41 +552,13 @@ const REMOVE_GAP_PX = { fine: 18, coarse: 30 } as const;
 const MAPS_OWN = 'button, a, [data-slot="map-key"]';
 
 /**
- * Takes the chosen point out. Beside it, over the drawing and never over another handle, one of the map's
- * controls, or its edge (`besidePoint`).
+ * Where those are, measured again for every move of the map and every `change` of the drawing: they come, go and
+ * grow with both.
  */
-function RemovePoint({
-  map,
-  projection,
-  at,
-  reach,
-  handles,
-  whole,
-  onOver,
-  onRemove,
-  children,
-}: {
-  map: OverlayMap;
-  projection: Projection;
-  at: readonly [number, number];
-  reach: 'fine' | 'coarse';
-  handles: readonly Pick<Stand, 'xy'>[];
-  whole: readonly [number, number] | null;
-  /** It has the place of the handle for the whole drawing, or hasn't. */
-  onOver: (over: boolean) => void;
-  onRemove: () => void;
-  children: string;
-}) {
-  const [size, setSize] = useState<Pick<Box, 'width' | 'height'>>(REMOVE_PX);
+function useMapsOwn(map: OverlayMap, projection: Projection, change: string): readonly Box[] {
   const [controls, setControls] = useState<readonly Box[]>([]);
-  const own = useRef<HTMLButtonElement>(null);
-  const [x, y] = at;
-  // Measured again for every point and every move of the map: its things come, go and grow with both.
   // biome-ignore lint/correctness/useExhaustiveDependencies: what's read is the page, as it stands after each
   useLayoutEffect(() => {
-    const { offsetWidth: width, offsetHeight: height } = own.current as HTMLButtonElement;
-    if (width > 0)
-      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
     const frame = map.getContainer().getBoundingClientRect();
     const now = Array.from(map.getContainer().querySelectorAll(MAPS_OWN))
       .filter((el) => el.closest('[data-slot="drawing-editor"]') === null)
@@ -588,7 +567,46 @@ function RemovePoint({
         return { left: left - frame.left, top: top - frame.top, width, height };
       });
     setControls((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
-  }, [map, projection, x, y]);
+  }, [map, projection, change]);
+  return controls;
+}
+
+/**
+ * Takes the chosen point out. Beside it, over the drawing and never over another handle, one of the map's
+ * controls, or its edge (`besidePoint`).
+ */
+function RemovePoint({
+  projection,
+  at,
+  reach,
+  handles,
+  whole,
+  controls,
+  onOver,
+  onRemove,
+  children,
+}: {
+  projection: Projection;
+  at: readonly [number, number];
+  reach: 'fine' | 'coarse';
+  handles: readonly Pick<Stand, 'xy'>[];
+  whole: readonly [number, number] | null;
+  /** The map's own things over it. */
+  controls: readonly Box[];
+  /** It has the place of the handle for the whole drawing, or hasn't. */
+  onOver: (over: boolean) => void;
+  onRemove: () => void;
+  children: string;
+}) {
+  const [size, setSize] = useState<Pick<Box, 'width' | 'height'>>(REMOVE_PX);
+  const own = useRef<HTMLButtonElement>(null);
+  const [x, y] = at;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what's read is the page, as it stands after each
+  useLayoutEffect(() => {
+    const { offsetWidth: width, offsetHeight: height } = own.current as HTMLButtonElement;
+    if (width > 0)
+      setSize((was) => (was.width === width && was.height === height ? was : { width, height }));
+  }, [projection, x, y]);
   const span = HANDLE_PX[reach];
   const boxOf = ([x, y]: readonly [number, number]): Box => ({
     left: x - span / 2,
@@ -655,14 +673,15 @@ const coordAt = (projection: Projection, xy: readonly [number, number]): LatLng 
 };
 
 /**
- * Where the handle for the whole drawing stands: under it, clear of the other handles, and kept inside the
- * map while any of the drawing is. `from` is the point it moves about, which is the same place.
+ * Where the handle for the whole drawing stands: under it, clear of the other handles and the map's buttons, and kept
+ * inside the map while any of the drawing is. `from` is the point it moves about, which is the same place.
  */
 function wholeAt(
   px: readonly (readonly [number, number])[],
   projection: Projection,
   reach: 'fine' | 'coarse',
   handles: readonly (readonly [number, number])[],
+  controls: readonly Box[],
 ): { at: [number, number]; from: [number, number] } | null {
   const xs = px.map(([x]) => x);
   const ys = px.map(([, y]) => y);
@@ -682,7 +701,7 @@ function wholeAt(
     Math.min(room.right, Math.max(room.left, (left + right) / 2)),
     Math.min(room.bottom, Math.max(room.top, bottom + gap)),
   ] as const;
-  const at = clearOfHandles(under, HANDLE_PX[reach], handles, room);
+  const at = clearOfHandles(under, HANDLE_PX[reach], handles, room, controls);
   return { at, from: at };
 }
 

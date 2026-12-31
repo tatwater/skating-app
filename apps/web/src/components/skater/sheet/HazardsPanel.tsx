@@ -365,6 +365,9 @@ export function HazardsPanel({
             );
           })}
         </div>
+      ) : waiting && (me === undefined ? (body?.hazards ?? []) : others).length > 0 ? (
+        // There are some, and on a slow connection a report could be posted before they're asked about.
+        <SheetHint>Looking up the hazards here…</SheetHint>
       ) : body && body.hazards.length === 0 && body.loading !== true ? (
         // An empty list is where silence would read as an all-clear (D3): the shared sentence says
         // what it means — nobody has reported one — and what it doesn't.

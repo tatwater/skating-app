@@ -306,7 +306,7 @@ export function ObservedFromPanel({
   // The last one chosen here: *Where?* comes into view for it.
   const [chose, setChose] = useState<string | null>(null);
   const line = useRef<HTMLDivElement>(null);
-  const notYet = useComesIntoView(line, chose);
+  const notYet = useComesIntoView(line, chose, { stays: true });
   const seen = selectedChips(sheet, 'sightings');
   const moved = useMovedSightings();
   // The ones they've said are hazards already up go on the map as nothing new.
@@ -526,7 +526,7 @@ function IceAndSurface({ report, body, dispatch, gaps, timeZone }: SectionProps)
   // The last one chosen here: *Where?* comes into view for it.
   const [chose, setChose] = useState<string | null>(null);
   const line = useRef<HTMLDivElement>(null);
-  const notYet = useComesIntoView(line, chose);
+  const notYet = useComesIntoView(line, chose, { stays: true });
   // By the minute, and by the reader's clock: a sheet open past midnight says yesterday.
   const now = useMinuteNow();
   const peers = usePeers(body, now);

@@ -16437,7 +16437,8 @@ still pushed down whole: setting the time brought in "You flagged 1 hazard here"
 another answer.
 
 - **The rows wait for what decides them**: who is asking, the lake, the skater's own hazards, and what they've answered
-  before. Nothing is asked until those are in, sooner than a row that changes under a finger.
+  before. Nothing is asked until those are in, sooner than a row that changes under a finger. The section says it's
+  looking them up.
 - **The hazards you flagged come under the rows**, not over them, since which they are depends on the time and that is
   often said last.
 - **Anything else that comes in or goes from above** (a new hazard of yours, one taken back, an unfinished one, a section

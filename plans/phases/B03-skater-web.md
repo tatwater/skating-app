@@ -2348,6 +2348,9 @@ run.
 | In a row: words that change while it's open (another skater answers) | the row nearest the finger is held |
 | A section above the hazards growing or closing | held |
 
+While the rows wait, the section says "Looking up the hazards here…". What was pressed over the rows is held instead of
+them for a second, and for as long as the mouse is still on it.
+
 One case can't be held: something going from above a list already scrolled to its top leaves nothing to scroll by. A
 second press there, right after the first, does nothing.
 

@@ -14,11 +14,13 @@ const TYPING = 'input, textarea, select, [contenteditable="true"]';
  *
  * What it gives back goes on the box that has come up (`onClickCapture`): a press in the first moment was
  * aimed at whatever was there before, so it isn't an answer. Nor is one in the same place as the last, for a
- * moment after the column has moved: what's there now is something else. The keyboard's are its own.
+ * moment after the column has moved: what's there now is something else. The keyboard's are its own. With
+ * `stays`, the box is one that may have been there all along, so only a press after it has moved is held back.
  */
 export function useComesIntoView(
   box: RefObject<HTMLElement | null>,
   key: string | null,
+  { stays = false }: { stays?: boolean } = {},
 ): (e: MouseEvent) => void {
   const pointer = useRef({ down: false, at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
   const settledAt = useRef(Number.NEGATIVE_INFINITY);
@@ -38,9 +40,12 @@ export function useComesIntoView(
       document.removeEventListener('pointercancel', up, true);
     };
   }, []);
+  const known = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    const there = known.current !== null && known.current === box.current;
+    known.current = box.current;
     if (key === null) return;
-    settledAt.current = performance.now() + SETTLE_MS;
+    if (!(stays && there)) settledAt.current = performance.now() + SETTLE_MS;
     let timer: ReturnType<typeof setTimeout>;
     let taken = () => {};
     const slidUnder = ({ x, y }: { x: number; y: number }) => {
@@ -72,7 +77,7 @@ export function useComesIntoView(
       clearTimeout(timer);
       taken();
     };
-  }, [box, key]);
+  }, [box, key, stays]);
   return (e) => {
     if (e.detail === 0 || performance.now() >= settledAt.current) return;
     e.preventDefault();

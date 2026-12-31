@@ -560,14 +560,30 @@ describe('HazardsPanel', () => {
     fakes.queries.delete(name);
     const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), opts);
     expect(screen.queryByRole('group')).toBeNull();
-    // Nor does it say there are none.
+    // Nor does it say there are none, or nothing at all.
     expect(screen.queryByText(NO_KNOWN_HAZARDS)).toBeNull();
+    expect(screen.getByText('Looking up the hazards here…')).toBeVisible();
     fakes.queries.set(name, answer);
     act(() => p.dispatch({ type: 'setHeld', key: 'a' }));
+    expect(screen.queryByText('Looking up the hazards here…')).toBeNull();
     expect(screen.getByRole('group')).toBeVisible();
     // Asked again, the ones that are up stay.
     fakes.queries.delete(name);
     act(() => p.dispatch({ type: 'setHeld', key: 'b' }));
+    expect(screen.getByRole('group')).toBeVisible();
+  });
+
+  it('waits for a track found out about while the section was folded, too', () => {
+    fakes.queries.set('gpsActivities:listMine', []);
+    const p = renderPanel(bodyWith([hazard('h1', 'open_water', 43.901)]), {
+      activityId: 'a1',
+      pre: [{ type: 'setCollapsed', section: 'hazards', collapsed: true }],
+    });
+    fakes.queries.delete('gpsActivities:listMine');
+    act(() => p.dispatch({ type: 'setCollapsed', section: 'hazards', collapsed: false }));
+    expect(screen.queryByRole('group')).toBeNull();
+    fakes.queries.set('gpsActivities:listMine', []);
+    act(() => p.dispatch({ type: 'setHeld', key: 'a' }));
     expect(screen.getByRole('group')).toBeVisible();
   });
 

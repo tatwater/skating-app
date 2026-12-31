@@ -226,21 +226,31 @@ export default function SkaterMapCanvas() {
   const choiceRef = useLatest(choice);
   const openAtPress = useRef<typeof choice>(null);
   useEffect(() => {
-    const began = () => {
-      openAtPress.current = choiceRef.current;
+    const began = (e: Event) => {
+      // A key that presses nothing has no press to remember it for: Escape has put the list away for good.
+      const presses = !(e instanceof KeyboardEvent) || e.key === 'Enter' || e.key === ' ';
+      openAtPress.current = presses ? choiceRef.current : null;
+    };
+    // Over once everything has heard of it: a screen reader's press has nothing before its click to begin it.
+    const over = () => {
+      openAtPress.current = null;
     };
     for (const event of ['pointerdown', 'keydown'] as const)
       document.addEventListener(event, began, true);
+    document.addEventListener('click', over);
     return () => {
       for (const event of ['pointerdown', 'keydown'] as const)
         document.removeEventListener(event, began, true);
+      document.removeEventListener('click', over);
     };
   }, [choiceRef]);
   function chooseHazard(ids: readonly string[], at: { x: number; y: number }, spread = false) {
     // Pressed again, a number puts its own list away, as anything else that opens a list does.
-    const again = openAtPress.current?.ids.some((id) => ids.includes(id)) === true;
+    const was = openAtPress.current?.ids;
     openAtPress.current = null;
-    if (again) return setChoice(null);
+    // Another number may share a hazard with it, where three lie over each other in pairs.
+    if (was !== undefined && was.length === ids.length && was.every((id) => ids.includes(id)))
+      return setChoice(null);
     const map = liveMap();
     const marks = marksRef.current.filter((mark) => ids.includes(mark.id));
     // Not together, or on several lakes, they're places to go to: closer in, each has its own mark.

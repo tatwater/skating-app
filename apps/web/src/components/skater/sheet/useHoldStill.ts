@@ -34,15 +34,15 @@ const lowest = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clien
  * much as they'd have been moved. An answer given on the map beside it moves the column too, so the open
  * question's *Done* is held then.
  *
- * It's held until they press something else or the column is scrolled by anything but this (a finger, a box
+ * What they pressed is held until they press something else or the column is scrolled by anything but this (a finger, a box
  * brought into view), however long the change takes to come: what an answer asks of the server lands a
  * second later. If what was pressed has gone, what it was in is held. The browser's own scroll anchoring
  * is off meanwhile: it follows whichever row it picked, and took the form along with a list that re-sorted.
  *
  * **What's marked `STAYS_PUT` is held without being pressed**, for as long as any of it is on the screen: a
  * hazard they've put up, or taken back, lands over *Did you see any of these?* whenever it lands, and one press
- * there answers. The one nearest the finger is the one that doesn't move. What they pressed less than a second
- * ago still comes first, and so does anything of theirs in it or under it.
+ * there answers. The one nearest the finger is the one that doesn't move. What they pressed above it comes first
+ * for a second, and for as long as the mouse is still on it; what they pressed in it or under it always does.
  */
 export function useHoldStill(within: RefObject<HTMLElement | null>): void {
   useEffect(() => {
@@ -64,7 +64,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       known: number;
     } | null = null;
     let pressedAt = Number.NEGATIVE_INFINITY;
-    let finger: number | null = null;
+    let finger: { x: number; y: number; mouse: boolean } | null = null;
 
     const drop = () => {
       if (held !== null) held.scroller.style.overflowAnchor = '';
@@ -106,6 +106,15 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       });
       if (at.length > 0) steady = { at, scroller, known: scroller.scrollTop };
     };
+    /** Whether the mouse hasn't left it. A finger that's been lifted says nothing of where the next press is. */
+    const mouseOn = (control: Element) => {
+      if (finger?.mouse !== true) return false;
+      const { left, right, top, bottom } = control.getBoundingClientRect();
+      const { x, y } = finger;
+      // Where it was before what has just come in moved it.
+      const by = (held?.at.find(({ node }) => node === control)?.top ?? top) - top;
+      return x >= left && x <= right && y >= top + by && y <= bottom + by;
+    };
     /** Whether it's what stays put that is held, over a control pressed a while ago above it. */
     const rowsFirst = () => {
       if (steady === null) return false;
@@ -114,6 +123,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       const row = steady.at[0]?.node;
       return (
         performance.now() - pressedAt > AGAIN_MS &&
+        !(control !== undefined && mouseOn(control)) &&
         row !== undefined &&
         (control === undefined ||
           (control.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
@@ -127,7 +137,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
       look();
     };
     const pointed = (e: PointerEvent) => {
-      finger = e.clientY;
+      finger = { x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
     };
     // Put there by the sheet, too: it's going to a question, and the page goes with it.
     const focused = () => {
@@ -136,7 +146,9 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     const answeredBeside = (e: Event) => {
       if (e.target instanceof Node && el.contains(e.target)) return;
       const control = el.querySelector(OPEN_QUESTION);
-      if (control !== null) holdOn(control);
+      if (control === null) return;
+      pressedAt = performance.now();
+      holdOn(control);
     };
     /** Whether something else has scrolled it: not this, and not the end of it coming up to meet it. */
     const elsewhere = ({ scroller, known }: { scroller: HTMLElement; known: number }) =>
@@ -157,7 +169,7 @@ export function useHoldStill(within: RefObject<HTMLElement | null>): void {
     };
     const settleRows = ({ at, scroller, known }: NonNullable<typeof steady>) => {
       if (elsewhere({ scroller, known })) return;
-      const near = finger ?? 0;
+      const near = finger?.y ?? 0;
       const still = at
         .filter(({ node }) => node.isConnected)
         .sort((a, b) => Math.abs(a.top - near) - Math.abs(b.top - near))[0];

@@ -18,10 +18,12 @@ import { placeHazards, worstTone } from '../map/hazardCrowds';
 import { FINGER_ROOM } from '../map/MapMarksLayer';
 import type { ConsoleMode } from './ConsoleMode';
 import {
+  type InstrumentInput,
   type InstrumentMark,
   type InstrumentMarksInput,
   type InstrumentPin,
   type InstrumentSpot,
+  instrumentKeyKinds,
   instrumentMarks,
   pointedPinId,
 } from './instrumentFeatures';
@@ -215,7 +217,7 @@ export function InstrumentOverlay({
   /** How far out *near shore* goes on this lake (`SectorFrame`). */
   nearShoreM?: number;
   /** The launches and lots (and the chosen one), the hazards, the placed photos, the hand-set point. */
-  marks: InstrumentMarksInput;
+  marks: InstrumentMarksInput & Pick<InstrumentInput, 'track'>;
   draft?: FeatureCollection | null;
   /** The pin a chip beside the map is pointing at (`ConsoleMode`'s `highlightPinId`). */
   highlightPinId?: string | null;
@@ -273,6 +275,7 @@ export function InstrumentOverlay({
               nearShoreM={nearShoreM}
               where={where.where}
               clipId={clipId}
+              keyed={instrumentKeyKinds(marks).length > 0}
               onSector={(sector) =>
                 where.onChange(
                   patchPart(where.where, where.where?.sector === sector ? undefined : sector),
@@ -435,6 +438,7 @@ function WhereLayer({
   nearShoreM = 0,
   where,
   clipId,
+  keyed,
   onSector,
 }: {
   projection: Projection;
@@ -442,6 +446,8 @@ function WhereLayer({
   nearShoreM: number | undefined;
   where: Where | undefined;
   clipId: string;
+  /** The map has its key along its foot. */
+  keyed: boolean;
   onSector: (sector: NonNullable<Where['sector']>) => void;
 }) {
   const ring = instrumentRing(projection, silhouette);
@@ -457,7 +463,10 @@ function WhereLayer({
     <g data-slot="instrument-where" clipPath={`url(#${clipId}-key)`}>
       <defs>
         <clipPath id={`${clipId}-key`}>
-          <rect width={projection.width} height={Math.max(0, projection.height - MAP_KEY_PX)} />
+          <rect
+            width={projection.width}
+            height={Math.max(0, projection.height - (keyed ? MAP_KEY_PX : 0))}
+          />
         </clipPath>
         <clipPath id={clipId}>
           <path d={outline} clipRule="evenodd" />

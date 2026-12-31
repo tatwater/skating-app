@@ -1569,6 +1569,30 @@ describe('clicks', () => {
       fireEvent.keyDown(rows()[0] as HTMLElement, { key: 'Escape' });
       await waitFor(() => expect(rows()).toHaveLength(0));
       expect(navigate).not.toHaveBeenCalled();
+      // A screen reader's press of the number is a click with nothing before it, and a first one now.
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      expect(rows()).toHaveLength(2);
+      // Nor does a press elsewhere, long over, count as one of the number.
+      fireEvent.pointerDown(document.body);
+      fireEvent.click(document.body);
+      act(() => map().fire('movestart', {}));
+      fireEvent.click(screen.getByRole('button', { name: /^2 hazards here/ }), { detail: 0 });
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('opens another number’s list over one that shares a hazard with it', async () => {
+      results.set('hazards:listForBody', [
+        hazard('h1', -72.14, 43.61),
+        hazard('h2', -72.1399, 43.61, { geometryKind: 'polygon' }),
+        hazard('h3', -72.1398, 43.61, { geometryKind: 'polygon' }),
+      ]);
+      await mount();
+      const which = () => rows().map((row) => row.dataset.choice);
+      click([area('h1'), area('h2')]);
+      expect(which()).toEqual(['h1', 'h2']);
+      fireEvent.pointerDown(document.body);
+      click([area('h2'), area('h3')]);
+      expect(which()).toEqual(['h2', 'h3']);
     });
 
     it('goes in to where each has its own mark, when they’re only close from out here', async () => {

@@ -472,6 +472,61 @@ export const NothingLandsOnThemAtADesk: StoryObj = {
   play: ({ canvasElement }) => nothingPushesThem(canvasElement, 'mouse'),
 };
 
+/**
+ * What they've pressed over the rows stays where it is while the mouse is still on it, however late the change
+ * comes; once it has gone, the rows do. And so does *Done*, when the open question is answered on the map.
+ */
+export const WhatThePointerIsOnStays: StoryObj = {
+  render: () => <Sheet phone={false} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    say({ type: 'setCollapsed', section: 'observedFrom', collapsed: false });
+    say({ type: 'select', field: 'observedFrom', key: 'shore', value: 'shore' });
+    say({ type: 'setScalar', key: 'hazardIds', value: ['own-1'] });
+    await answer('hazards:listOwn', { hazards: [], takenBack: [] });
+    await waitFor(() => expect(rows()).toHaveLength(8));
+    const chip = c.getByRole('button', { name: /^Still open/ });
+    const inSight = async () => {
+      column().scrollTop += chip.getBoundingClientRect().top - 8;
+      await drawn();
+      await expect(boxes().some(([top]) => (top ?? 0) < window.innerHeight)).toBe(true);
+    };
+    const lands = (...ids: string[]) =>
+      answer('hazards:listOwn', { hazards: ids.map(ownHazard), takenBack: [] });
+    const top = (el: Element) => el.getBoundingClientRect().top;
+
+    await inSight();
+    await realPair()(middle(chip), { by: 'mouse', apart: 120 });
+    chip.click();
+    await later(A_WHILE);
+    const chipWas = top(chip);
+    await lands('own-1');
+    await drawn();
+    await expect(Math.abs(top(chip) - chipWas)).toBeLessThan(1);
+
+    const { x, y } = middle(must(c.getAllByRole('button', { name: 'Got off at 3 pm' }).at(-1)));
+    document.dispatchEvent(
+      new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }),
+    );
+    await drawn();
+    const was = boxes();
+    await lands('own-1', 'own-2');
+    await drawn();
+    await where(boxes(), was);
+
+    (await c.findByRole('button', { name: /to answer$/ })).click();
+    const done = await c.findByRole('button', { name: 'Done' });
+    await later(A_WHILE);
+    const doneWas = top(done);
+    // Beside the column, where the map is.
+    must(document.querySelector<HTMLElement>('.w-60')).click();
+    await lands('own-1', 'own-2', 'own-3');
+    await drawn();
+    await expect(Math.abs(top(done) - doneWas)).toBeLessThan(1);
+    await expect(answers()).toEqual({});
+  },
+};
+
 /** The rest of the lake's come in at the end, all at once, and the press that asked for them gives no answer. */
 async function theRest(canvas: HTMLElement, by: 'mouse' | 'finger') {
   const c = within(canvas);

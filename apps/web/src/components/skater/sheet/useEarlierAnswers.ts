@@ -41,18 +41,23 @@ export function useEarlierAnswers(
     string,
     FunctionReturnType<typeof api.hazardAnswers.mine> | Error | undefined
   >;
-  const held = useRef<ReadonlyMap<string, EarlierAnswer | null>>(new Map());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the answers it had, by what's in them.
-  return useMemo(() => {
-    const known = new Map(held.current);
-    asked.forEach((ids, i) => {
-      const said = answers[`${i}`];
-      if (said === undefined) return;
-      // Not to be had: the rows are asked about all the same, with nothing said of before.
-      const by = new Map(said instanceof Error ? [] : said.map((m) => [m.hazardId as string, m]));
-      for (const id of ids) known.set(id, by.get(id) ?? null);
-    });
-    held.current = known;
-    return known;
-  }, [asked, ...asked.map((_, i) => answers[`${i}`])]);
+  const held = useRef<{
+    of: readonly unknown[];
+    known: ReadonlyMap<string, EarlierAnswer | null>;
+  }>({ of: [], known: new Map() });
+  const said = asked.map((_, i) => answers[`${i}`]);
+  const of = [asked, ...said];
+  // The same as last time by what they said: a memo's list can't grow with the lake.
+  if (of.length === held.current.of.length && of.every((one, i) => one === held.current.of[i]))
+    return held.current.known;
+  const known = new Map(held.current.known);
+  asked.forEach((ids, i) => {
+    const mine = said[i];
+    if (mine === undefined) return;
+    // Not to be had: the rows are asked about all the same, with nothing said of before.
+    const by = new Map(mine instanceof Error ? [] : mine.map((m) => [m.hazardId as string, m]));
+    for (const id of ids) known.set(id, by.get(id) ?? null);
+  });
+  held.current = { of, known };
+  return known;
 }

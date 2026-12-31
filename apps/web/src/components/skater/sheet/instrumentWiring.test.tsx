@@ -842,6 +842,26 @@ describe('the where mode frames the lake inside the ring', () => {
     expect(frameRing(overlayMap(), SILHOUETTE)).toBeNull();
   });
 
+  it('leaves the map’s key its place along the foot, where there is a key', () => {
+    const ringOver = (marks: typeof NO_MARKS) => {
+      const { container, unmount } = render(
+        <InstrumentOverlay
+          map={{ ...overlayMap(), getZoom: () => 12, jumpTo: vi.fn() }}
+          mode={{ kind: 'where', label: 'Glass', where: undefined, onChange: vi.fn() }}
+          silhouette={SILHOUETTE}
+          marks={marks}
+        />,
+      );
+      const height = container.querySelector('clipPath rect')?.getAttribute('height');
+      unmount();
+      return Number(height);
+    };
+    const { height } = mapProjection(overlayMap());
+    expect(ringOver(NO_MARKS)).toBe(height);
+    const pin = { id: 'a', coord: { lat: 43.8, lng: -72.7 }, name: 'A', kind: 'putIn' as const };
+    expect(ringOver({ ...NO_MARKS, pins: [pin] } as typeof NO_MARKS)).toBe(height - 30);
+  });
+
   it('stops short of the frame’s edge by the ring, and on a phone by the zoom buttons too', () => {
     // Half of what the key's 30 px leave, less the ring's own 48.
     expect(ringReachPx({ width: 900, height: 700 })).toBe(287);

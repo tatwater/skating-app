@@ -13,7 +13,13 @@ const h = vi.hoisted(() => ({
 class FakeMap {
   sources = new Map<string, unknown>();
   layers: string[] = [];
-  handlers = new Map<string, (e: unknown) => void>();
+  bound = new Map<string, ((e: unknown) => void)[]>();
+  /** Everything that's listening for one thing, told at once. */
+  handlers = {
+    get: (event: string) => (e: unknown) => {
+      for (const handler of this.bound.get(event) ?? []) handler(e);
+    },
+  };
   /** What it shows: the last box it was fitted to. */
   shown: [[number, number], [number, number]] = [
     [-180, -90],
@@ -57,7 +63,12 @@ class FakeMap {
   /** A hundred-thousandth of a degree to the px: 0.8 m or so. */
   project = ([lng, lat]: [number, number]) => ({ x: (lng + 72.2) * 1e5, y: (43.7 - lat) * 1e5 });
   unproject = ([x, y]: [number, number]) => ({ lng: x / 1e5 - 72.2, lat: 43.7 - y / 1e5 });
-  off() {}
+  off(event: string, handler: (e: unknown) => void) {
+    this.bound.set(
+      event,
+      (this.bound.get(event) ?? []).filter((one) => one !== handler),
+    );
+  }
   addSource(id: string, spec: { data: unknown }) {
     this.sources.set(id, spec.data);
   }
@@ -68,11 +79,7 @@ class FakeMap {
     return { setData: (d: unknown) => this.sources.set(id, d) };
   }
   on(event: string, handler: (e: unknown) => void) {
-    const before = this.handlers.get(event);
-    this.handlers.set(event, (e) => {
-      before?.(e);
-      handler(e);
-    });
+    this.bound.set(event, [...(this.bound.get(event) ?? []), handler]);
   }
 }
 
@@ -156,7 +163,7 @@ describe('the instrument’s map', () => {
       [-72.1, 43.7],
     ]);
     const before = map.fitBounds.mock.calls.length;
-    map.handlers.get('movestart')?.({ originalEvent: {} });
+    map.handlers.get('movestart')({ originalEvent: {} });
     rerender(<InstrumentMapCanvas input={{ ...input, frame: { ...frame, minLat: 43.6 } }} />);
     expect(map.fitBounds).toHaveBeenCalledTimes(before);
     // Another lake is another map to look at.
@@ -196,7 +203,7 @@ describe('the instrument’s map', () => {
       rerender(canvas([inBay]));
       // In view already: the map stays where they had it.
       expect(fits()).toEqual([BAY]);
-      (h.map as FakeMap).handlers.get('movestart')?.({ originalEvent: {} });
+      (h.map as FakeMap).handlers.get('movestart')({ originalEvent: {} });
       rerender(canvas([inBay, across]));
       expect(fits()).toEqual([BAY, WHOLE]);
       // Taken back, nothing new has to be seen.
@@ -305,7 +312,7 @@ describe('the instrument’s map', () => {
       </InstrumentMapCanvas>,
     );
     expect(h.map?.inside).toHaveTextContent('Map key');
-    expect(h.map?.handlers.has('touchstart')).toBe(true);
+    expect(h.map?.bound.has('touchstart')).toBe(true);
   });
 
   const dock = () => within((h.map as FakeMap).inside);
@@ -375,11 +382,11 @@ describe('the instrument’s map', () => {
       render(<InstrumentMapCanvas input={input} />);
       map.zoom = map.min;
       map.size(3000, 2100);
-      act(() => map.handlers.get('resize')?.({}));
+      act(() => map.handlers.get('resize')({}));
       expect(map.min).toBe(map.zoom);
       // Closer in again, there's a floor worth having.
       map.zoom = 14;
-      act(() => map.handlers.get('resize')?.({}));
+      act(() => map.handlers.get('resize')({}));
       expect(map.min).toBeGreaterThan(9);
     });
 
@@ -425,7 +432,7 @@ describe('the instrument’s map', () => {
     const { rerender } = render(<InstrumentMapCanvas input={input} />);
     const map = h.map as FakeMap;
     const fits = () => map.fitBounds.mock.calls.length;
-    const resize = () => act(() => map.handlers.get('resize')?.({}));
+    const resize = () => act(() => map.handlers.get('resize')({}));
     const opened = fits();
     resize();
     expect(fits()).toBe(opened + 1);
@@ -439,9 +446,36 @@ describe('the instrument’s map', () => {
     rerender(<InstrumentMapCanvas input={input} aim />);
     rerender(<InstrumentMapCanvas input={input} />);
     expect(fits()).toBe(opened + 2);
-    act(() => map.handlers.get('movestart')?.({ originalEvent: {} }));
+    // Moved during one that draws round the lake, it's back where it was after, so it's framed as before.
+    const move = () => act(() => map.handlers.get('movestart')({ originalEvent: {} }));
+    rerender(<InstrumentMapCanvas input={input} aim onWholeLake={() => true} />);
+    move();
+    rerender(<InstrumentMapCanvas input={input} />);
     resize();
-    expect(fits()).toBe(opened + 2);
+    expect(fits()).toBe(opened + 3);
+    move();
+    resize();
+    expect(fits()).toBe(opened + 3);
+    // And that one's theirs after a question, too.
+    rerender(<InstrumentMapCanvas input={input} aim onWholeLake={() => true} />);
+    rerender(<InstrumentMapCanvas input={input} />);
+    resize();
+    expect(fits()).toBe(opened + 3);
+  });
+
+  it('lets the map as far out as its new pane needs before framing it again', () => {
+    const map = new FakeMap();
+    map.size(390, 600);
+    h.map = map;
+    render(<InstrumentMapCanvas input={input} />);
+    map.size(390, 200);
+    map.setMinZoom.mockClear();
+    map.fitBounds.mockClear();
+    act(() => map.handlers.get('resize')({}));
+    expect(map.fitBounds).toHaveBeenCalledOnce();
+    // The last of them before it, however the map's own listeners happened to be told.
+    const [set, fit] = [map.setMinZoom, map.fitBounds].map((f) => f.mock.invocationCallOrder);
+    expect((set as number[]).filter((n) => n < (fit?.[0] ?? 0))).toHaveLength(2);
   });
 
   it('leaves the lake a quarter of a map too low for the room it’s given', () => {

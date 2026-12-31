@@ -141,7 +141,7 @@ describe('the instrument’s drawing', () => {
   });
 
   it('keys only the kinds it draws', () => {
-    expect(instrumentKeyKinds({ polygon: null, pins: [], hazards: [], photos: [] })).toEqual([]);
+    expect(instrumentKeyKinds({ pins: [], hazards: [], photos: [] })).toEqual([]);
     expect(instrumentKeyKinds({ ...FULL, track: [[-72.1, 43.6]] })).toEqual([
       'putIn',
       'lot',
@@ -153,7 +153,6 @@ describe('the instrument’s drawing', () => {
     // The point is a put-in somewhere else; a track of two points is drawn, so keyed.
     expect(
       instrumentKeyKinds({
-        polygon: null,
         pins: [],
         hazards: [],
         photos: [],
