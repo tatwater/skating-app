@@ -586,8 +586,15 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   *Not yet planned.*
 - **2026-12-31 · left by** the same build — **a launch can't be searched by its town**, only by a named place near it,
   since no launch stores one. *Not yet planned.*
-- **2026-12-31 · left by** the same build — ***Remove point*** still stands off its point where several points are close
-  together near the map's edge. *Not yet planned.*
+- **2026-12-31 · left by** the build of B03 §8.28 — **the phone app** says on a report neither that a hazard was moved nor
+  that its author has answered about one again since (D614, D615). It does say "Still open, part of the lake" where the
+  first place was. Core has the words (`movedLine`, `answeredAgainWords`). *Not yet planned.*
+- **2026-12-31 · left by** the same build — **zooming out with −** on the full-screen map of a phone's sheet can leave the
+  lake under the map's key or the sheet's edge, and **the hour's weather** takes its height from the map beside it at a
+  desk. *Not yet planned.*
+- **2026-12-31 · left by** the same build — **about 6 in 100 deep, bent stretches of shore** can't be read back from
+  their outline, and still say "An area about 900 ft across" (D616). Storing the shore's two ends when one is drawn would
+  settle it, for new ones. *Not yet planned.*
 
 ---
 

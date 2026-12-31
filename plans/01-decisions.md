@@ -15017,6 +15017,8 @@ the phone's queued hazards faded from the posting. They follow the report now, a
 
 ## D516 — An author takes their own hazard back from its page (B03, B04; puts a button on D248's ruling 7)
 
+> **Amended by [D613](#d613--an-answer-on-a-crossing-its-author-marked-keeps-the-ridge-up-b03-amends-d516-d546) (2026-12-31).** On a ridge, somebody else's answer on a crossing its author marked holds it too.
+
 **Decided (2026-12-29):** the server has let an author withdraw a hazard since D248, and no screen offered it.
 What the page did offer them, *Nothing here — never was*, changed nothing, since an author's own say isn't counted.
 
@@ -15642,6 +15644,9 @@ author, and when (D565). Not from where.
 
 ## D546 — A crossing is on the map only while what it crosses is (B03; amends D64)
 
+> **Amended by [D613](#d613--an-answer-on-a-crossing-its-author-marked-keeps-the-ridge-up-b03-amends-d516-d546) (2026-12-31).** Another skater's answer on a crossing the ridge's author marked keeps the ridge up, as
+> their own crossing does.
+>
 > **Amended by [D603](#d603--a-crossing-somebody-has-called-dicey-or-closed-has-a-mark-of-its-own-and-confirmed-is-only-said-once-it-is-b03-amends-d546) (2026-12-31).** A crossing called dicey or closed is drawn as one in doubt, and one that a
 > single other skater got across isn't said to be confirmed.
 
@@ -16113,6 +16118,8 @@ laptop at the lake isn't offered *Your location* until its browser has said wher
 
 ## D601 — What a report said of a hazard that was up already is on the report (B03; extends D529, D548, D568)
 
+> **Amended by [D614](#d614--a-report-says-when-its-author-has-answered-about-a-hazard-again-since-b03-amends-d601) (2026-12-31).** A report says when its author has answered about a hazard again since.
+
 **Decided (2026-12-31, the builder's call, for the founder to look over):** *Yes, that one* and the answers to *Did you
 see any of these?* went up as answers on other people's hazards, and the report showed nothing of them.
 
@@ -16123,7 +16130,8 @@ see any of these?* went up as answers on other people's hazards, and the report 
   anyone else, since the hazard's page doesn't name them either (D65).
 - **Deleting the report leaves the answers**, as it leaves its hazards (D568). The question says so, and that each is
   changed on that hazard's own page. It doesn't speak of an answer on a hazard that's off the map.
-- **An answer changed since on the hazard's own page is no longer this report's.**
+- **An answer changed since on the hazard's own page is no longer this report's.** *(The report says there is a later
+  one: D614.)*
 
 **Why:** somebody who said a lead was still there had no way to check they'd said it, or of which one.
 
@@ -16194,3 +16202,78 @@ one mark, with a number that said "hazards here". With a whole lake on a phone, 
 which is more to read than a mark has room for.
 
 **Related:** D3, D517, D549, [`phase-B03`](./phases/B03-skater-web.md) §8.26.
+
+## D612 — A row somebody can press never moves because of what they pressed (B03; extends D548)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** the hazards a report asks about were sorted by
+where the skater had said they were. Answering one, or naming a bay, sorted them again, and the next press landed on
+another hazard.
+
+- **What's on the screen stays where it is**, whatever is said in the sheet. The order is settled when the question comes
+  up, and again only when the lake changes.
+- **A new row goes on the end.** One with an answer never leaves, even where it wouldn't be asked about any more.
+- **The launches and the parking lots go by it too**: choosing another launch adds the likelier lots and swaps nothing.
+- **Pressing the lit answer again takes it back**, and the line under it says so. In *Edit*, an answer the report has
+  given already can be changed, not taken back.
+
+**Why:** a wrong answer here says a hazard is gone that isn't, or is there where it isn't (D3).
+
+**Cost:** after a skater says where they were, the nearest hazard can be further down than it would be.
+
+**Related:** D3, D548, D601, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
+
+## D613 — An answer on a crossing its author marked keeps the ridge up (B03; amends D516, D546)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** a ridge whose crossing somebody else had
+answered on couldn't be moved, but could be taken back, and that took the crossing and their answer off the map with it.
+
+- **Any answer holds it**, "Ridge closed here" as much as "I got across here": either one says there was a ridge.
+- **The page says which answer it was, and that it was on the crossing**, where the button would be.
+- **The crossing itself goes by D543 as before**: taken back unless somebody got across or called it dicey.
+- **With more than 25 of the author's own crossings on it**, too many to check, it stays up until some are taken back.
+
+**The other way:** let the ridge be taken back, and say on the button that the crossing and what was said on it go too.
+Then one person can take down another's "dicey" (D3).
+
+**Related:** D3, D516, D543, D546, D547, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
+
+## D614 — A report says when its author has answered about a hazard again since (B03; amends D601)
+
+**Decided (2026-12-31, the builder's call, for the founder to look over):** an answer changed on the hazard's own page
+stopped being the report's (D601), so the report read as if its author had said nothing.
+
+- **The hazard stays on the report**, with "They answered about this one again on Thursday" in place of the answer. To
+  its author: "You answered about this one again yesterday, and that answer is the one that stands."
+- **What the new answer was isn't said there.** The hazard's page has it.
+- **An answer that it's gone is still shown to its author alone**, so for anybody else a report is silent about one whose
+  latest answer is that.
+
+**The other way:** each report goes on showing what it said on its own day. The old answer is kept, so that needs no new
+data. But an old "still there" would sit beside a newer word on the same hazard, by the same person.
+
+**Related:** D3, D65, D601, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
+
+## D615 — A report shows a hazard its author has moved where it is now (B03; extends D544, D565)
+
+**Decided (2026-12-31, the builder's call):** the report that found a hazard went on drawing it at the first place after
+its author moved it, with the words for that place.
+
+- **One mark, where the hazard is now**, with "Moved by the person who reported it, 2 hours ago", as on its own page.
+- **`reports.movedSightings` names the drawings that have been moved off**, so the old one isn't drawn as a second hazard.
+- ***Edit* says so** to its author: "You’ve moved a hazard this put on the map. Your report says where it is now, not
+  where you first put it."
+- **A hazard that's off the map says nothing of having moved.**
+
+**Cost:** one moved before this shipped has no such entry, so its report still draws the first place as well.
+
+**Related:** D3, D529, D544, D565, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
+
+## D616 — A stretch of shore is said by how much of it and how far out (B03)
+
+**Decided (2026-12-31, the builder's call):** "An area about 905 ft across" was the diagonal of a strip along the shore.
+
+- **"A stretch of shore about 880 ft long, reaching about 80 ft out"**, or in meters, wherever a hazard's size is said.
+- **Read from the drawing's own outline**, so ones already up are said that way too, and nothing new is stored.
+- **One too bent to read says "An area about 900 ft across"**, as before, sooner than a wrong number.
+
+**Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
