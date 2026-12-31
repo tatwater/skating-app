@@ -495,7 +495,11 @@ export function MapMarksLayer({
       else store.delete(key);
     };
 
-  const plate = hover && { ...hover, ...hazardWords(hover.key) };
+  // All of a hazard's words at once: its small print over what it stood for before a zoom was the old mark's.
+  // One that's off the map has none, and no plate.
+  const words = hover && hazardWords(hover.key);
+  const ofHazard = hover?.key.startsWith(hazardKey('')) === true;
+  const plate = hover && ofHazard ? words && { ...hover, caption: undefined, ...words } : hover;
 
   return (
     <div
@@ -622,7 +626,7 @@ export function MapMarksLayer({
         />
       ))}
       <MapHoverPlate
-        at={hover}
+        at={plate}
         title={plate?.title}
         caption={plate?.caption}
         {...(reserved !== undefined ? { clearOf: reserved } : {})}
