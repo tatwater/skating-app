@@ -147,7 +147,16 @@ const question = (key: keyof typeof QUESTIONS, phone?: [number, number]): Story 
         ),
       );
       await expectOnTop(dialog);
-      if (phone) return;
+      if (phone) {
+        // The title starts where the buttons under it do.
+        const left = (selector: string) => {
+          const node = dialog.querySelector<HTMLElement>(selector);
+          return node === null ? null : Math.round(node.getBoundingClientRect().left);
+        };
+        const title = left('[data-slot="alert-dialog-title"]');
+        if (title !== null) await expect(title).toBe(left('[data-slot="dialog-footer"] button'));
+        return;
+      }
       // The map is under the scrim: a press there is the question's, not the map's.
       const beside = must(document.elementFromPoint(window.innerWidth - 8, 8));
       await expect(beside).not.toHaveTextContent('The map');
