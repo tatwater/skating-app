@@ -7,7 +7,7 @@ import { lazyAgain } from '@/lib/lazyAgain';
 import { cn } from '@/lib/utils';
 import { MAP_FLAVORS } from '@/lib/waterMap';
 import { MAP_FOOT_ROOM, MapKey } from '../../kit/map-key';
-import { MapBoundary } from '../map/MapBoundary';
+import { MapBoundary, type WithoutMap } from '../map/MapBoundary';
 import { mapMarkVars } from '../map/mapPalette';
 import { type InstrumentInput, instrumentKeyKinds } from './instrumentFeatures';
 
@@ -46,8 +46,8 @@ export function InstrumentMap({
   /** *Show the whole lake*, for a question that draws round the lake and so frames it wider: whether it could. */
   onWholeLake?: () => boolean;
   label: string;
-  /** What can still be done here if the map can't start (`withoutMap`). */
-  without: string;
+  /** What can still be done here if the map can't start, or stops (`withoutMap`). */
+  without: WithoutMap;
   className?: string;
   /**
    * Drawn over the canvas (the marks, the sub-modes' overlay, a mode bar, zoom buttons), inside the

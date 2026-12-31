@@ -65,6 +65,29 @@ describe('ReadBoundary', () => {
     expect(captured.exceptions).toEqual([]);
   });
 
+  it('leaves out what is reported where it was thrown, and nothing else', () => {
+    const elsewhere = new Error('told already');
+    const throws = (error: Error) => {
+      const Child = (): never => {
+        throw error;
+      };
+      render(
+        <ReadBoundary
+          resetKey="a"
+          reportedAlready={(caught) => caught === elsewhere}
+          fallback={() => <p>Stopped</p>}
+        >
+          <Child />
+        </ReadBoundary>,
+      );
+    };
+    throws(elsewhere);
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(captured.exceptions).toEqual([]);
+    throws(boom);
+    expect(captured.exceptions).toEqual([boom]);
+  });
+
   it('tries again from its fallback: runs onRetry, then draws the children again', async () => {
     const onRetry = vi.fn();
     const { rerender } = render(at('a', true, onRetry));

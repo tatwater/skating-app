@@ -180,7 +180,7 @@ export default function SkaterMapCanvas() {
   const cameraTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [zoomBounds, setZoomBounds] = useState({ atMax: false, atMin: false });
 
-  const { containerRef, mapRef, loaded, liveMap } = useMapCanvas({
+  const { containerRef, mapRef, loaded, liveMap, stopped } = useMapCanvas({
     pmtilesUrl: env.pmtilesUrl || DEMO_PMTILES_URL,
     worldPmtilesUrl: env.worldPmtilesUrl,
     flavor,
@@ -386,12 +386,17 @@ export default function SkaterMapCanvas() {
   const appliedRef = useRef<MapSpec | null>(null);
   const lastFitKey = useRef<string | null>(null);
   const movedByHand = useRef(false);
+  /** The map last sent to a frame, which it may still be on its way to. */
+  const framing = useRef<maplibregl.Map | null>(null);
   const [pendingFit, setPendingFit] = useState<MapFit | null>(null);
 
   useEffect(() => {
     const map = liveMap();
     if (!map) {
       appliedRef.current = null;
+      // Taken down on its way there, the map would come back wherever it had got to: the next frames it.
+      if (framing.current?.isMoving() && !movedByHand.current) lastFitKey.current = null;
+      framing.current = null;
       return;
     }
     const ops: MapSpecOp[] = diffMapSpec(appliedRef.current, spec);
@@ -479,6 +484,7 @@ export default function SkaterMapCanvas() {
       pendingFit.kind === 'body' && focusBody
         ? fitKey(bodyFit(focusBody._id, bayOnLake(pendingFit.subAreaId)?._id))
         : key;
+    framing.current = map;
     movedByHand.current = false;
     setPendingFit(null);
   }, [pendingFit, focusBody, bayOnLake, liveMap, specRef]);
@@ -761,6 +767,10 @@ export default function SkaterMapCanvas() {
   const handlers = activeMapHandlers();
   const focusId = spec.focus?.bodyId;
   const focusSub = spec.focus?.subAreaId;
+
+  // The pane says so in its place (`MapBoundary`).
+  if (stopped) throw stopped;
+
   return (
     <>
       <div ref={containerRef} className={MAP_CONTAINER_CLASS} data-slot="map-canvas" />

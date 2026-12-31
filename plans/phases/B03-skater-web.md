@@ -2323,7 +2323,7 @@ crash screen. Nobody in such a browser could post a report, though the note on t
 the real MapLibre its WebGL2 in the real sheets, and fails without the boundary.
 
 **What it left.** What crashed the tester's graphics process isn't known, and it may have been our map. A map that loses
-its graphics after it has started is a different path, and this doesn't change it.
+its graphics after it has started is a different path, and this doesn't change it: §8.31 does.
 
 ### 8.30 A long stretch of shore, opened again (2026-12-31)
 
@@ -2347,6 +2347,37 @@ With the first alone, and 5%, about one shoreline in 2,000 was still missed, whi
 **So that it isn't silent again:** a time limit on every job, core's properties stop shrinking 30 seconds after they
 fail, and core's run names the files still going (`docs/deployment-and-release.md`, *What CI runs*). A second property,
 in `hazardReshape.test.ts`, passed in 15 to 19 of its 20 seconds and failed CI four times that day; #379 fixed it.
+
+### 8.31 A map that loses its graphics while it's up (2026-12-31)
+
+What §8.29 left. The browser can take a map's graphics away at any moment: its graphics process crashes, a driver
+restarts, a phone puts the page in the background.
+
+**What it found.** The map went blank white and said nothing. MapLibre does put itself back when the graphics return,
+but only if nothing touches it meanwhile, and the app does: updating a lake or a hazard throws, and adding a source makes
+the map come back with nothing on it.
+
+**What was built**, in the hook every map shares (`useMapCanvas`):
+- The map is let go of the moment its graphics go. Nothing writes to it, and a press on it puts nothing down.
+- When they return it is built again where it was, as a theme switch does it. What's drawn over it, a half-drawn hazard
+  included, was never the map's and is there again. If the page's map was on its way to a lake, it is taken there.
+- After three seconds without them a skater's map gives way to the note (`MapBoundary`): the map stopped, what can still
+  be done here, and *Try again*. Only time with the page on screen counts. A hazard that isn't drawn yet waits for the
+  map, with no word of finding another device: trying again usually brings it back.
+- Losing them again within a minute of getting them back brings the note at once. Edge turns graphics off until it is
+  opened again after a few crashes, and if our map is what crashes them, trying again by itself would get it there.
+  Not if the page was put away in between: a phone takes them then, and may say so only once the page is back.
+- Sentry hears how it ended, recovered or stopped, under the tag `map: graphics-lost`: once a page for each. Graphics lost
+  and returned out of sight aren't reported.
+- The console's maps come back the same way, with no note. An outline that has been closed is kept; one still being
+  traced starts over, as after a theme switch.
+
+**Checked** by crashing the graphics process of Edge 159 under the page's own map: back after one second, and the note at
+once on a second crash. `MapStopped.stories.tsx` takes the graphics from the real MapLibre in the page's map and the
+hazard sheet, for a moment and for good, and fails without this.
+
+**What it left.** It doesn't stop a browser's graphics from crashing, and whether our map causes it still isn't known.
+The new reports are what would say.
 
 ## 9. The onboarding and the season check (added 2026-11-24)
 

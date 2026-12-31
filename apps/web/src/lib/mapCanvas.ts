@@ -25,7 +25,7 @@ import { PMTiles, Protocol } from 'pmtiles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isConfigured } from './env';
 import { FoldedAttributionControl } from './mapAttribution';
-import { isNoGraphics } from './noGraphics';
+import { isNoGraphics, MapStopped } from './noGraphics';
 import { boundsToViewport, buildMapStyle, type MapFlavor, zoomForViewport } from './waterMap';
 
 // MapLibre v6 needs Vite to bundle and serve the worker separately from the map.
@@ -170,10 +170,14 @@ let stallReported = false;
 /** Maps this page has built, so a report says how far into the page's maps it came. */
 let mapsBuilt = 0;
 
-/** Test support: report the next stuck map again, and count maps from zero. */
-export function forgetLoadStall(): void {
+/** What has been said to Sentry about lost graphics this page: each way it can end, once. */
+const lossesReported = new Set<LostGraphics['outcome']>();
+
+/** Test support: report the next stuck or stopped map again, and count maps from zero. */
+export function forgetMapReports(): void {
   stallReported = false;
   mapsBuilt = 0;
+  lossesReported.clear();
 }
 
 /** What a stuck map says about itself: MapLibre's own public answers, nothing about the viewer. */
@@ -268,6 +272,50 @@ function reportNoGraphics(error: unknown): void {
   });
 }
 
+// ── A map that loses its graphics ─────────────────────────────────────────────────────────────
+
+/**
+ * How long a map that lost its graphics waits for them, while its page is visible, before it counts as
+ * stopped. Browsers that give them back do it in about a second.
+ */
+export const GRAPHICS_WAIT_MS = 3_000;
+
+/**
+ * Losing them again this soon after getting them back stops the map there and then. Chrome and Edge turn
+ * graphics off for good after a few crashes, so a map that may be causing them doesn't keep trying. Only
+ * while the page has stayed on screen: one that was put away in between lost them to that.
+ */
+export const GRAPHICS_AGAIN_MS = 60_000;
+
+/** What Sentry is told about a map that lost its graphics. Nothing about the viewer. */
+export interface LostGraphics {
+  outcome: 'recovered' | 'stopped';
+  /** Seconds between losing them and this. */
+  afterS: number;
+  /** Lost again within {@link GRAPHICS_AGAIN_MS} of a recovery. */
+  again: boolean;
+  /** The page was hidden when they went, which a phone does to save power. */
+  hidden: boolean;
+  /** The map had come up before it lost them. */
+  wasLive: boolean;
+  /** This map's place among the maps the page has built. */
+  mapOnPage: number;
+  /** Seconds since the page started. */
+  pageAgeS: number;
+}
+
+/** How a loss ended: logged every time, and sent to Sentry once a page for each way it can end. */
+function reportLostGraphics(error: Error, loss: LostGraphics): void {
+  console.warn(error.message, loss);
+  if (lossesReported.has(loss.outcome) || !isConfigured.sentry) return;
+  lossesReported.add(loss.outcome);
+  Sentry.captureException(error, {
+    ...(loss.outcome === 'recovered' ? { level: 'warning' } : {}),
+    tags: { map: 'graphics-lost', outcome: loss.outcome },
+    extra: { ...loss },
+  });
+}
+
 /**
  * The class every MapLibre container in this app wears — **a height and a width, never a position**.
  *
@@ -305,6 +353,12 @@ export interface MapCanvas {
    * `loaded` beside it is redundant.
    */
   liveMap: () => maplibregl.Map | null;
+  /**
+   * The map lost its graphics and hasn't got them back. A skater's map throws it, and the note in its
+   * place offers another try (`MapBoundary`). A map that doesn't stays blank, and is built again if they
+   * ever return.
+   */
+  stopped: MapStopped | null;
 }
 
 /**
@@ -352,6 +406,20 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     [loadedMap],
   );
   const lastViewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const [stopped, setStopped] = useState<MapStopped | null>(null);
+  /** Counts the times a map got its graphics back, each of which builds it again. */
+  const [recoveries, setRecoveries] = useState(0);
+  /** When this hook last got back graphics it lost in plain sight, `performance.now()`. */
+  const recoveredAtRef = useRef(Number.NEGATIVE_INFINITY);
+  // A phone that takes a hidden page's graphics may only say so once the page is shown again, so the loss
+  // reads as one in plain sight. Going back and forth between two apps would then stop the map.
+  useEffect(() => {
+    const forgetRecovery = () => {
+      if (document.visibilityState !== 'visible') recoveredAtRef.current = Number.NEGATIVE_INFINITY;
+    };
+    document.addEventListener('visibilitychange', forgetRecovery);
+    return () => document.removeEventListener('visibilitychange', forgetRecovery);
+  }, []);
   /** Maps this hook has built — past one, the live one is a re-create (a stuck map's report says). */
   const builtRef = useRef(0);
 
@@ -525,8 +593,81 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     });
     map.on('moveend', syncViewport);
 
+    // ⚠ **A map that loses its graphics is let go of at once, and built again when they return.**
+    // MapLibre takes the style off the map as they go, so `setData` and `setFeatureState` throw. It keeps a
+    // copy to put back, but an `addSource` in between leaves that copy with nothing on it: the map comes
+    // back empty, with no error. So nothing is written to it from here (`liveMap` is `null`), and what
+    // comes back is a new map with the caller's own layers, as after a theme switch.
+    // MapLibre sends the same pair of events when it restarts its workers, which no graphics were lost
+    // for: the map is built again, and nothing is reported.
+    let loss: { since: number; hidden: boolean; again: boolean; real: boolean } | null = null;
+    let waitTimer: ReturnType<typeof setTimeout> | undefined;
+    const reportLoss = (error: Error, outcome: LostGraphics['outcome']) => {
+      if (loss === null) return;
+      const { since, hidden, again } = loss;
+      reportLostGraphics(error, {
+        outcome,
+        afterS: Math.round((performance.now() - since) / 100) / 10,
+        again,
+        hidden,
+        wasLive: live,
+        mapOnPage: at.mapOnPage,
+        pageAgeS: Math.round(performance.now() / 1000),
+      });
+    };
+    const stopWaiting = () => {
+      clearTimeout(waitTimer);
+      document.removeEventListener('visibilitychange', waitForGraphics);
+    };
+    const giveUp = () => {
+      stopWaiting();
+      const error = new MapStopped('A map lost its graphics and stopped');
+      reportLoss(error, 'stopped');
+      setStopped(error);
+    };
+    // Only visible time counts: a phone takes a hidden page's graphics, and returns them once it's shown.
+    const waitForGraphics = () => {
+      clearTimeout(waitTimer);
+      if (document.visibilityState === 'visible') waitTimer = setTimeout(giveUp, GRAPHICS_WAIT_MS);
+    };
+    map.on('webglcontextlost', (event) => {
+      if (loss !== null) return;
+      const since = performance.now();
+      const hidden = document.visibilityState !== 'visible';
+      const real = event.originalEvent.isTrusted;
+      const again = real && !hidden && since - recoveredAtRef.current < GRAPHICS_AGAIN_MS;
+      loss = { since, hidden, again, real };
+      stopWatchingLoad();
+      styleLoadedRef.current = false;
+      mapRef.current = null;
+      setLoadedMap(null);
+      // MapLibre measures itself as they return, and says it moved. On a map that never came up that isn't
+      // a view anyone had, and the next one would open on it instead of on `fitBounds`.
+      map.off('moveend', syncViewport);
+      // It would be a white sheet, and a press on it would land somewhere nobody can see.
+      map.getCanvas().style.visibility = 'hidden';
+      if (again) return giveUp();
+      document.addEventListener('visibilitychange', waitForGraphics);
+      waitForGraphics();
+    });
+    map.on('webglcontextrestored', () => {
+      if (loss === null) return;
+      stopWaiting();
+      if (loss.real && !loss.hidden) {
+        recoveredAtRef.current = performance.now();
+        reportLoss(new Error('A map lost its graphics and got them back'), 'recovered');
+      }
+      if (live) {
+        const c = map.getCenter();
+        lastViewRef.current = { center: [c.lng, c.lat], zoom: map.getZoom() };
+      }
+      setRecoveries((n) => n + 1);
+    });
+
     return () => {
       stopWatchingLoad();
+      stopWaiting();
+      setStopped(null);
       styleLoadedRef.current = false;
       setLoadedMap(null);
       map.remove();
@@ -535,7 +676,7 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
       letGoOfProtocol();
     };
     // `initialCenter` / `initialZoom` / `minZoom` are deliberately absent — see `initialViewRef`.
-  }, [pmtilesUrl, worldPmtilesUrl, flavor, boundsKey, fitKey, navigationControl]);
+  }, [pmtilesUrl, worldPmtilesUrl, flavor, boundsKey, fitKey, navigationControl, recoveries]);
 
   // The credit follows the caller in place; a re-created map took the current one at construction.
   // Keyed on the words, so a list built afresh each render with the same credits changes nothing.
@@ -546,5 +687,5 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
     attributionRef.current?.setExtraAttribution(extraAttributionRef.current);
   }, [extraKey]);
 
-  return { containerRef, mapRef, loaded, liveMap };
+  return { containerRef, mapRef, loaded, liveMap, stopped };
 }

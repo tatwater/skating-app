@@ -14,6 +14,7 @@ import { CROSSING_SNAP_PX } from '../actions/drawingEdit';
 import { HazardFlow, type HazardFlowResult } from '../actions/HazardFlow';
 import { chooseType, drawnPoints, startDraft } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
+import type { WithoutMap } from '../map/MapBoundary';
 import { useLatest } from '../map/useMapSpec';
 import { CLEAR_OF_THE_DOCK, INSTRUMENT_BOX } from './InstrumentDock';
 import { HEAD_ROOM_PX, LakeOverMap } from './InstrumentHead';
@@ -219,7 +220,7 @@ export function HazardMapSheet({
   asideLabel?: string;
   mapLabel?: string;
   /** What the map's place says if it can't start, when it isn't a new hazard that's being drawn. */
-  without?: string;
+  without?: WithoutMap;
   stacked?: boolean;
   container?: HTMLElement | null;
   /** The address opened it, or what's in it answers Back by itself: the kit leaves Back alone. */
