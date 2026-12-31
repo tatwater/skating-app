@@ -8,7 +8,7 @@ import {
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConvexError } from 'convex/values';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
@@ -31,6 +31,7 @@ vi.mock('./InstrumentMap', () => ({
     onPick: (at: At) => void;
     onMap: (map: unknown) => void;
     label: string;
+    children: ReactNode;
   }) => {
     map.pick = props.onPick;
     map.label = props.label;
@@ -48,7 +49,7 @@ vi.mock('./InstrumentMap', () => ({
         off: () => {},
       });
     }, [onMap]);
-    return null;
+    return <>{props.children}</>;
   },
 }));
 
@@ -177,7 +178,7 @@ describe('moving the spot where someone went through (D563)', () => {
         ],
       ],
     ],
-    // One no way of drawing makes still goes whole, with nothing drawn of it but where it was.
+    // One no way of drawing makes still goes whole, and is seen where it is and where it would go.
     [
       'polygon',
       'MultiPolygon',
@@ -199,6 +200,13 @@ describe('moving the spot where someone went through (D563)', () => {
       render(page());
       const sheet = await open();
       expect(sheet.queryByRole('button', { name: /Wider|Larger|Line|Area/ })).toBeNull();
+      const drawn = () => {
+        const [path, ...more] = document.querySelectorAll('[data-slot="instrument-draft"] path');
+        expect(more).toEqual([]);
+        return path?.getAttribute('d') ?? '';
+      };
+      const before = drawn();
+      expect(before.match(/M/g)).toHaveLength(type === 'MultiPolygon' ? 2 : 1);
       // Nowhere near the water, with none of it reaching back.
       tap({ lat: 43.7, lng: -72.15 });
       expect(toasts.toast).toHaveBeenCalledOnce();

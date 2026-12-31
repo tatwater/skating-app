@@ -16,7 +16,7 @@
  * boundary, so imprecision is rendered as the honest message rather than hidden behind a crisp pin.
  */
 
-import { polygonUnion } from './geometry';
+import { type LatLng, polygonUnion } from './geometry';
 import type { HazardFreshness } from './hazardDecay';
 import { draftToShape, draftVertices, type HazardDraft } from './hazardDraft';
 import { clipFootprintToBody, type HazardShape, hazardFootprint } from './hazardGeometry';
@@ -258,8 +258,29 @@ export function hazardDraftToFeatureCollection(
   outline?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
 ): GeoJSON.FeatureCollection {
   if (!draft) return { type: 'FeatureCollection', features: [] };
+  return drawnOnLake(draftToShape(draft), draftVertices(draft), type, outline);
+}
+
+/**
+ * A whole hazard being put somewhere, as the draft source draws one: its footprint where it would stand, and
+ * the middle of a circle. For one that's only ever moved, however it was drawn: a drawing the tools can't take
+ * up, in pieces or with a hole, is shown as well as any.
+ */
+export function hazardShapeToFeatureCollection(
+  shape: HazardShape,
+  type: HazardType,
+  outline?: GeoJSON.Polygon | GeoJSON.MultiPolygon | null,
+): GeoJSON.FeatureCollection {
+  return drawnOnLake(shape, [], type, outline);
+}
+
+function drawnOnLake(
+  drawn: HazardShape | null,
+  placed: readonly LatLng[],
+  type: HazardType | null,
+  outline: GeoJSON.Polygon | GeoJSON.MultiPolygon | null | undefined,
+): GeoJSON.FeatureCollection {
   const passage = type !== null && isPassageMarker(type);
-  const drawn = draftToShape(draft);
   const shape = (drawn && outline && hazardOnWater(drawn, outline)) || drawn;
   const whole = shape ? hazardFootprint(shape) : null;
   const footprint = whole
@@ -274,7 +295,7 @@ export function hazardDraftToFeatureCollection(
   const vertices =
     shape?.geometry.type === 'Point'
       ? [{ lng: shape.geometry.coordinates[0] ?? 0, lat: shape.geometry.coordinates[1] ?? 0 }]
-      : draftVertices(draft);
+      : placed;
   return {
     type: 'FeatureCollection',
     features: [

@@ -124,7 +124,7 @@ export function startDraft(
 }
 
 /** A stored drawing as core's draft, or `null` for one no way of drawing makes: more than one ring. */
-export function shapeDraftOf(type: HazardType, drawn: HazardShape): HazardShapeDraft | null {
+function shapeDraftOf(type: HazardType, drawn: HazardShape): HazardShapeDraft | null {
   const { geometry } = drawn;
   const toLatLng = ([lng, lat]: readonly number[]): LatLng => ({
     lat: lat as number,

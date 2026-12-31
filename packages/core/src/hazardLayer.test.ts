@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { distanceToPolygonMeters } from './geometry';
 import { applyDraftMapClick, draftForType, type HazardDraft, resizeDraft } from './hazardDraft';
+import { type HazardShape, pointRadiusShape } from './hazardGeometry';
 import {
   bodyFeaturesToFeatureCollection,
   CONFIRMED_HAZARD_FILTER,
@@ -9,6 +10,7 @@ import {
   hazardColorExpression,
   hazardDraftToFeatureCollection,
   hazardFillOpacityExpression,
+  hazardShapeToFeatureCollection,
   hazardsToFeatureCollection,
   type MappableHazard,
   PROVISIONAL_DASH_ARRAY,
@@ -311,6 +313,29 @@ describe('hazardDraftToFeatureCollection', () => {
     expect(fc.features.map((f) => f.properties?.role)).toEqual(['footprint', 'vertex', 'vertex']);
     const footprint = fc.features[0]?.geometry;
     expect(footprint?.type === 'Polygon' || footprint?.type === 'MultiPolygon').toBe(true);
+  });
+
+  it('draws a whole hazard that no drawing tool could take up, everywhere it is', () => {
+    const square = (west: number) => [
+      [west, 44.47],
+      [west + 0.001, 44.47],
+      [west + 0.001, 44.471],
+      [west, 44.471],
+      [west, 44.47],
+    ];
+    const pieces: HazardShape = {
+      geometryKind: 'polygon',
+      geometry: { type: 'MultiPolygon', coordinates: [[square(-73.21)], [square(-73.2)]] },
+      bufferMeters: 5,
+    };
+    const [drawn, ...more] = hazardShapeToFeatureCollection(pieces, 'thin_ice').features;
+    expect(more).toEqual([]);
+    expect(drawn).toMatchObject({
+      geometry: { type: 'MultiPolygon' },
+      properties: { role: 'footprint', passage: false },
+    });
+    const spot = hazardShapeToFeatureCollection(pointRadiusShape(A, 40), 'thin_ice');
+    expect(spot.features.map((f) => f.properties?.role)).toEqual(['footprint', 'vertex']);
   });
 
   // The preview must be the shape that would be *saved*, at the width that would be saved — this is

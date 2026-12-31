@@ -7,6 +7,7 @@ import {
   type HazardType,
   haversineMeters,
   hazardOnWater,
+  hazardShapeToFeatureCollection,
   type LatLng,
   middleOfDrawing,
   reshapeEnded,
@@ -23,9 +24,8 @@ import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { toastServerRefusal } from '@/lib/limitToast';
 import { useBackToClose } from '@/lib/useBackToClose';
 
-import { shapeDraftOf } from '../actions/hazardFlowModel';
 import type { OpenOffer } from '../actions/ReshapeFlow';
-import { draftOverlay, type HazardFlowMapState } from '../actions/useHazardMap';
+import type { HazardFlowMapState } from '../actions/useHazardMap';
 import { HazardMapSheet } from './HazardSheetFrame';
 import { holdInstrument } from './instrumentLease';
 import { openSheetLayer } from './sheetLayers';
@@ -104,10 +104,14 @@ export function MoveSpotSheet({
     }
   };
 
+  const draft = useMemo(() => {
+    const data = hazardShapeToFeatureCollection(there, type, outline);
+    return { key: JSON.stringify(data), data };
+  }, [there, type, outline]);
   const mapState = useMemo<HazardFlowMapState>(
     () => ({
       mode: null,
-      draft: draftOverlay(shapeDraftOf(type, there), type, outline),
+      draft,
       drawing: null,
       capturing: !saving,
       onCapture: (at) => {
@@ -121,7 +125,7 @@ export function MoveSpotSheet({
       onExitMode: () => {},
       onLeave: () => latest.current(),
     }),
-    [there, drawing, type, outline, saving],
+    [draft, drawing, outline, saving],
   );
 
   return (
