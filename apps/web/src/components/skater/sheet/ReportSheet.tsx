@@ -54,7 +54,7 @@ import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
 import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
 import { sheetCandidates } from '@/lib/sheetCandidates';
-import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
+import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
   dismissSheetPhotosLost,
@@ -81,6 +81,7 @@ import { AccidentSpotFrame } from './AccidentSpotFrame';
 import { AccidentWaitDialog } from './AccidentWaitDialog';
 import { graveReport } from './accidentModel';
 import { ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
+import { DropLight } from './DropLight';
 import { endFromPhotos, guessedEndMs } from './endGuess';
 import { goTo as goToAnswer, goToFirstGap } from './firstGap';
 import { InstrumentPane } from './InstrumentPane';
@@ -121,8 +122,10 @@ import { UNREAD_THICKNESS_POST, unreadThickness } from './ThicknessPanel';
 import { UnfinishedHazardDialog } from './UnfinishedHazardDialog';
 import { useUnfinishedHazards } from './unfinishedHazard';
 import { useAccidentSpot } from './useAccidentSpot';
+import { useAddPhotos } from './useAddPhotos';
 import { ArrivedAtProvider, useOwnArrivedAt } from './useArrivedAt';
 import { isLake, isNoLake, useLakeReads } from './useLakeReads';
+import { usePhotoDrop } from './usePhotoDrop';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -262,7 +265,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     if (leaveAsked) setRemoving(null);
   }, [leaveAsked]);
   const [discarding, setDiscarding] = useState(false);
-  const [photosBusy, setPhotosBusy] = useState(false);
   // "Also share to N groups" (9.7, 9.8): unticked each time a sheet opens, but a failed "Post and
   // share" keeps the choice on its attempt, so the sheet that comes back (a reload, a retry) is still
   // ticked. A ref too, so a reconnect's resend reads it as it is.
@@ -544,23 +546,22 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
     return () => onAsking(false);
   }, [discarding, onAsking]);
 
-  const addPhotosFromCards = async (files: File[]) => {
-    const picked = files.filter((f) => f.type.startsWith('image/') || f.type === '');
-    if (picked.length === 0) return;
-    setPhotosBusy(true);
-    try {
-      const drafts = await Promise.all(picked.map(addSheetPhoto));
-      addSheetPhotos(drafts, outlines);
-      capture('report_photos_added', { source: 'device', count: drafts.length });
-    } catch {
-      setMessage(untilChanged("Couldn't read one of those images — try a different file."));
-    } finally {
-      setPhotosBusy(false);
-    }
-  };
+  const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
+  const waitingForLake =
+    active !== undefined && active.sheet.waterBodyId === undefined && active.coord === undefined;
+  const photos = useAddPhotos(active, editing);
+  const gpxOn = useFeatureFlag('gpx-import', false);
+  const drop = usePhotoDrop(
+    minor || posting || sent
+      ? null
+      : (files) =>
+          void photos.add(files, {
+            // Its button is on the lake's map, once there's a lake and until there's a track.
+            trackGoesOn: gpxOn && !editing && !waitingForLake && active?.activityId === undefined,
+          }),
+  );
 
   const dayZone = body?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const canPin = profile?.canPostHazards !== false;
   if (!active) return null;
   const asksAbout = post.reports.find((r) => r.id === unfinishedOn);
@@ -585,7 +586,6 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
         }}
       />
     );
-  const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
   /**
@@ -613,8 +613,11 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
       data-slot="report-sheet"
       data-posting={posting ? '' : undefined}
       data-phone={phone ? '' : undefined}
-      className="flex size-full min-h-0 flex-col"
+      data-dropping={drop.over ? '' : undefined}
+      className="relative flex size-full min-h-0 flex-col"
+      {...drop.handlers}
     >
+      {drop.over ? <DropLight /> : null}
       <SheetTop
         phone={phone}
         ordered={ordered}
@@ -643,9 +646,9 @@ function Sheet({ post, exits, leaveAsked = false, startOn }: SheetProps) {
             <WhichLake
               ordinal={ordinal}
               reportId={active.id}
-              photosBusy={photosBusy}
+              photosBusy={photos.busy}
               photosAdded={[...active.photos, ...unassignedPhotos(post)]}
-              onPhotos={(files) => void addPhotosFromCards(files)}
+              onPhotos={(files) => void photos.add(files)}
             />
           ) : phone ? (
             <PhoneInstrumentStrip

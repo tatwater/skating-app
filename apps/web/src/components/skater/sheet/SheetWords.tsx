@@ -19,13 +19,12 @@ import {
   updateReport,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from 'react';
 import { Input } from '@/components/kit/input';
 import { Textarea } from '@/components/kit/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
-import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
-import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
+import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { updateSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -33,6 +32,7 @@ import { addSheetPhotos } from './PhotoSorter';
 import { releaseIfDropped } from './photoRelease';
 import { useSheetPhone } from './sheetLayout';
 import { useSheetSlots } from './sheetSlots';
+import { useAddPhotos } from './useAddPhotos';
 import { WritingNudges } from './WritingNudges';
 
 /**
@@ -179,10 +179,8 @@ function PhotoStrip({
   // The Remove control's hint is a hover's; on a phone the line is printed.
   const phone = useSheetPhone();
   const { photoTileMenu, googlePhotos } = useSheetSlots();
-  const { capture } = useAnalytics();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { add, busy } = useAddPhotos(activeReport, editing);
   // An edit's kept photos, by the Report — `photos.getUrls` takes the Report, and on the edit door
   // the sheet's Report id *is* the published one's.
   const keptUrls = useQuery(
@@ -230,29 +228,6 @@ function PhotoStrip({
       withheld: false,
     })),
   ];
-
-  const add = async (files: File[]) => {
-    const picked = files.filter((f) => f.type.startsWith('image/') || f.type === '');
-    if (picked.length === 0) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const drafts = await Promise.all(picked.map(addSheetPhoto));
-      if (editing) {
-        // An edit's new photos go on its one Report and upload with the save.
-        updateSheet((p) =>
-          updateReport(p, activeReport.id, (r) => ({ ...r, photos: [...r.photos, ...drafts] })),
-        );
-      } else {
-        addSheetPhotos(drafts, outlines);
-      }
-      capture('report_photos_added', { source: 'device', count: drafts.length });
-    } catch {
-      setError("Couldn't read one of those images — try a different file.");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const remove = (tile: Tile) => {
     if (tile.kept) {
@@ -326,7 +301,6 @@ function PhotoStrip({
           {TRACK_PLACED_HINT}
         </p>
       ) : null}
-      {error ? <p className="m-0 text-assist text-warn">{error}</p> : null}
     </div>
   );
 }
