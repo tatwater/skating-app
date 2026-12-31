@@ -27,6 +27,9 @@ import {
   hazardLifecyclePhase,
   isMinor,
   isPassageMarker,
+  normalizeSightings,
+  REPORT_MAX_CHIPS_PER_FIELD,
+  SIGHTINGS,
   saysStillPresent,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -42,8 +45,9 @@ import { answerKeys, hazardVotes, lastSawIt, redateVote } from './lib/hazardVote
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
+import { couldBeAnyOf } from './lib/sightingHazards';
 import { signedOut } from './lib/signedIn';
-import { latLng, literals } from './lib/validators';
+import { chipInput, latLng, literals } from './lib/validators';
 
 /**
  * Re-confirming within this window refreshes the skater's existing vote in place rather than logging a
@@ -53,6 +57,10 @@ import { latLng, literals } from './lib/validators';
  * Phase 07.
  */
 export const CONFIRM_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/** To someone whose sighting was said to be a hazard that isn't where they saw it any more. */
+const HAZARD_MOVED_WORDS =
+  'That hazard isn’t on the map where you saw it anymore, so your answer about it wasn’t added.';
 
 /**
  * Cast a confirmation. Upserts this skater's single vote for the hazard, then recomputes the hazard's
@@ -77,8 +85,13 @@ export const confirm = mutation({
     observedAt: v.optional(v.number()),
     /** The report it was answered in: its id, or its key while it isn't up. It dates the answer after. */
     fromReport: v.optional(v.string()),
+    /**
+     * The sightings the skater said are this hazard, where that is what they answered. The answer counts
+     * only while one of them still could be it (`couldBeAnyOf`).
+     */
+    sightings: v.optional(v.array(chipInput(SIGHTINGS))),
   },
-  handler: async (ctx, { hazardId, verdict, atCoord, via, observedAt, fromReport }) => {
+  handler: async (ctx, { hazardId, verdict, atCoord, via, observedAt, fromReport, sightings }) => {
     const profile = await requireContributor(ctx);
     if (fromReport !== undefined) assertKeyLength(fromReport);
     const now = Date.now();
@@ -94,6 +107,17 @@ export const confirm = mutation({
     // clock would move on, and its author hear of it, for a place nobody is shown. One only past its own
     // time still does: somebody getting across is what brings it back.
     if (await ridgeGone(ctx, hazard)) throw new ConvexError(CROSSING_NO_ANSWER_WORDS);
+    if (
+      sightings !== undefined &&
+      !(await couldBeAnyOf(
+        ctx,
+        hazard,
+        normalizeSightings(sightings).slice(0, REPORT_MAX_CHIPS_PER_FIELD),
+        now,
+      ))
+    ) {
+      throw new ConvexError(HAZARD_MOVED_WORDS);
+    }
     // **Everything below uses the resolved id, not the argument.** `loadVisibleHazard` follows the
     // merge chain (D80), so a vote arriving from a stale deep link — an on-ice notification sent
     // before the merge, a drawer left open — has to land on the pin that is actually carrying the

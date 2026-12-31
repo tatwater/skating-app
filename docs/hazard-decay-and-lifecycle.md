@@ -268,15 +268,22 @@ its author could still take it back by hand.
 freshness it gave: the clock goes to the newest look left, and never past the first sighting. Only the
 report's own author's answers move, and never later than when they were sent.
 
-### Which pins are one hazard (D80/D527)
+### Which pins are one hazard (D80/D548)
 
-`clusterDuplicates` (`packages/core/src/hazardCluster.ts`) groups this winter's pins for every reader: the
-map, the lake's list, a hazard's page and the alerts. Pins within 25 m share a group only when they are of
-**one kind**, by **different people**, and **nobody has said they are two** — neither author, nor a
-moderator who parted them. It is asked of every pair, so a third pin can't bridge two. Everything else
-keeps its own mark. When in doubt there are two marks, never one that hides a kind.
+**The ones somebody said are one.** Being near is a reason to ask, never an answer: a pin beside another, or
+lying over it, has its own mark and page and says nothing of the other's age or evidence. What makes two one:
 
-Someone who drew the same hazard **marked** it. Someone who answered about this one **confirmed** it. The
+- **A skater says so.** *Confirm that one* in the hazard form, or *Yes, that one* in a report, whose *Open water* or
+  *Thin ice* answer lies on a live hazard of its kind. It is a confirmation, dated by the report's day.
+  *No, a different one*, or no answer, is a hazard of its own.
+- **A moderator merges them** (`mergedIntoHazardId`). `clusterDuplicates` (`packages/core/src/hazardCluster.ts`)
+  follows those chains, and nothing else, for every reader: the map, the lake's list, a hazard's page and
+  the alerts. Pins the app merged by itself before 2026-12-30 stay merged until a moderator parts them.
+
+`hazardsToAskAbout` (`packages/convex/convex/lib/sightingHazards.ts`) finds what to ask about, and the server
+files by the answer it is sent, so an app that doesn't ask files a hazard of its own.
+
+Someone who drew a pin merged into this one **marked** it. Someone who answered about this one **confirmed** it. The
 page says them apart (`evidenceClause`); for the thresholds above, both are a second person who saw it.
 
 ### Who confirmed it (A05a/D65)

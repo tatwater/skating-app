@@ -18,6 +18,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
 import { pinMarkAt } from './lib/accidentPins';
 
@@ -322,11 +323,18 @@ describe('two pins folded into one', () => {
     return [survivor, loser];
   };
 
+  /** The report's own pin and one already up, folded as the app once did by itself. */
+  const foldReports = async (t: T, first: Id<'hazards'>, reportId: Id<'reports'>) => {
+    const [own] = (await reportOf(t, reportId)).hazardIdsCreated;
+    await foldTogether(t, first, own as Id<'hazards'>);
+  };
+
   test('the survivor shows the mark of the one folded into it, and an unmerge gives it back', async () => {
     const { t, lake, author, reader } = await world();
     const mod = await seedPerson(t, 'mod', {}, { role: 'moderator' });
     const first = await drop(reader, lake, { wentThroughAt: undefined, seenAt: AT });
     const reportId = await post(author, lake, { hazards: [pinArgs(MARKED, 5)] });
+    await foldReports(t, first, reportId);
     const [survivor, loser] = await survivorAndLoser(t);
     expect(survivor._id).toBe(first);
     expect(await shown(reader, lake, first)).toEqual({
@@ -345,7 +353,7 @@ describe('two pins folded into one', () => {
     const sam = await seedPerson(t, 'Sam');
     const first = await drop(reader, lake, { wentThroughAt: AT - DAY, seenAt: AT - DAY });
     const reportId = await post(sam, lake, { hazards: [pinArgs(MARKED, 5)] });
-    await survivorAndLoser(t);
+    await foldReports(t, first, reportId);
     expect((await shown(reader, lake, first)).wentThroughAt).toBe(OFF_ICE);
     await sam.as.mutation(api.reports.remove, { reportId });
     expect(await shown(reader, lake, first)).toEqual({
@@ -359,6 +367,7 @@ describe('two pins folded into one', () => {
     const sam = await seedPerson(t, 'Sam');
     const first = await drop(reader, lake, { wentThroughAt: AT });
     const reportId = await post(sam, lake, { hazards: [pinArgs(MARKED, 5)] });
+    await foldReports(t, first, reportId);
     const [survivor, loser] = await survivorAndLoser(t);
     expect(loser._id).toBe(first);
     expect(survivor).toMatchObject({ originReportId: reportId, firstReportedAt: OFF_ICE });
@@ -376,7 +385,7 @@ describe('two pins folded into one', () => {
     const { t, lake, author, reader } = await world();
     const first = await drop(reader, lake, { wentThroughAt: undefined });
     // The phone is handed the survivor's id, and sends that with the report.
-    expect(await drop(author, lake, {}, 5)).toBe(first);
+    expect(await foldTogether(t, first, await drop(author, lake, {}, 5))).toBe(first);
     const reportId = await post(author, lake, { attachHazardIds: [first] });
     const [, loser] = await survivorAndLoser(t);
     expect(loser).toMatchObject({ originReportId: reportId, wentThroughAt: OFF_ICE });
@@ -406,7 +415,7 @@ describe('two pins folded into one', () => {
     const { t, lake, author, reader } = await world();
     const elsewhere = await seedLake(t, 'Sample Pond');
     const first = await drop(reader, elsewhere, { wentThroughAt: undefined });
-    expect(await drop(author, elsewhere, {}, 5)).toBe(first);
+    expect(await foldTogether(t, first, await drop(author, elsewhere, {}, 5))).toBe(first);
     const reportId = await post(author, lake, { attachHazardIds: [first] });
     await edit(author, reportId, { accident: WENT_IN, attachHazardIds: [first] });
     const [, loser] = await survivorAndLoser(t);
@@ -421,7 +430,7 @@ describe('two pins folded into one', () => {
     const { t, lake, author, reader } = await world();
     const bay = await seedBay(t, lake, reader.id);
     const first = await drop(reader, lake, { wentThroughAt: undefined });
-    await drop(author, lake, {}, 5);
+    await foldTogether(t, first, await drop(author, lake, {}, 5));
     const [, loser] = await survivorAndLoser(t);
     await t.run(async (ctx) => {
       await ctx.db.patch(first, { subAreaId: bay });

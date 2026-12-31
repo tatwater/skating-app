@@ -1,10 +1,10 @@
 /**
  * What a *cluster* of duplicate hazards knows, as opposed to what one row knows (A05c / D80).
  *
- * Duplicates split every gate that decides something. Three people marking the same ridge produce
- * three rows, three confirm loops and three freshness clocks, so a hazard the community is actively
- * maintaining looks — to the alert evaluator, to the map's opacity, to the corroboration ledger — like
- * three pins nobody has touched. The fix is not to hide the rows but to **read the gates off the
+ * A cluster is a pin and the ones folded into it (`clusterDuplicates`), so everything pooled here was
+ * said about one hazard: by somebody who confirmed it, or who drew a pin that was then judged to be it.
+ * Nothing is ever pooled because two drawings are close. Folding would otherwise split every gate that
+ * decides something, since each pin keeps its own confirmations, so the gates are **read off the
  * cluster**.
  *
  * **The asymmetry, which is the whole design.** Pool the evidence that a hazard *is there*; never pool
@@ -14,13 +14,10 @@
  * confirmation and freshness, which can make a hazard louder and never quieter.
  *
  * **Who counts as a witness.** Distinct users who *either* confirmed any member *or* drew one — always
- * excluding the pin's own author. Counting authorship matters because the commonest duplicate has no
- * confirmations at all: three skaters each mark the same ridge, nobody taps confirm, and a
- * confirmers-only count leaves every phone on the lake stuck at the soft "can you see it?" prompt.
- * Someone who independently drew the hazard is *stronger* evidence than a confirm tap, not weaker —
- * they saw it and described it. Excluding the pin's own author keeps D54's rule exactly as it was: you
- * cannot vouch for your own report, and one person double-posting from two devices is still one
- * witness.
+ * excluding the pin's own author. Whoever drew a pin that was folded into this one saw it and described
+ * it, which is no weaker than a confirm tap. Excluding the pin's own author keeps D54's rule exactly as
+ * it was: you cannot vouch for your own report, and one person double-posting from two devices is still
+ * one witness.
  *
  * A singleton cluster returns precisely the row's own stored values, so the overwhelming majority of
  * hazards are unaffected by any of this — and that equivalence is a property test.

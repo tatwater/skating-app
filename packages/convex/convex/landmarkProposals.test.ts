@@ -197,7 +197,7 @@ describe('a report that names a landmark', () => {
     const t = convexTest(schema, modules);
     const { as } = await seedUser(t, 'skater');
     const label = { lat: 0.5, lng: 0.5 }; // seedLandmark's point
-    // One lake per case: touching pins auto-merge, and a hazard does not name its report.
+    // One lake per case: a hazard does not name its report.
     const post = async (externalId: string, point: { byName?: boolean }, removed = false) => {
       const lake = await seedBody(t, externalId);
       const landmarkId = await seedLandmark(t, lake, 'Apple Island', { removed });

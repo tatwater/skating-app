@@ -36,6 +36,7 @@ import {
 } from '../test/accidentFixtures';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { foldTogether } from './hazardFold.testing';
 import { HAZARD_WITHDRAW_REFUSALS } from './hazardWithdrawal';
 import { MAX_BODY_CLUSTERS } from './lib/recurrence';
 
@@ -482,21 +483,14 @@ describe('when a hazard can’t be changed anymore', () => {
     await expectClosed(w, ridge, 'answered', line(20) as never);
   });
 
-  test('it was joined with another mark, or stands as one with somebody else’s', async () => {
+  test('it was joined with another mark, and not for having somebody else’s close by', async () => {
     const w = await world();
     const id = await w.draw(w.author, pinArgs());
-    const theirs = await w.draw(w.other, { ...pinArgs({}, 5), dismissedDuplicateOf: id });
-    await w.t.run((ctx) =>
-      ctx.db.patch(theirs, { dismissedDuplicateOf: undefined, mergedIntoHazardId: undefined }),
-    );
-    await expectClosed(w, id, 'joined');
+    const theirs = await w.draw(w.other, pinArgs({}, 5));
+    // Two marks a few feet apart are two hazards, and moving one takes nothing from the other (D548).
+    expect(await w.offer(id)).toMatchObject({ open: true });
     await w.t.run((ctx) => ctx.db.patch(theirs, { mergedIntoHazardId: id }));
     await expectClosed(w, id, 'joined');
-    // The author's own beside it is nobody else's word.
-    await w.t.run((ctx) =>
-      ctx.db.patch(theirs, { mergedIntoHazardId: undefined, createdByUserId: w.author.id }),
-    );
-    expect(await w.offer(id)).toMatchObject({ open: true });
   });
 
   const ruled: [string, (w: World, id: HazardId) => Promise<unknown>][] = [
@@ -772,12 +766,9 @@ describe('a crossing is its ridge’s', () => {
       const w = await world();
       const first = await w.draw(w.author, { type: 'pressure_ridge', ...line(0, 1000) });
       const early = older === 'first' ? {} : { seenAt: NOW - HOUR };
-      const drawn = await w.draw(w.other, { type: 'pressure_ridge', ...line(3, 1200), ...early });
-      const second = (await w.t.run((ctx) => ctx.db.query('hazards').collect())).find(
-        (h) => h.createdByUserId === w.other.id,
-      )?._id as HazardId;
+      const second = await w.draw(w.other, { type: 'pressure_ridge', ...line(3, 1200), ...early });
       const [ridge, under] = older === 'first' ? [first, second] : [second, first];
-      expect(drawn).toBe(ridge);
+      expect(await foldTogether(w.t, first, second)).toBe(ridge);
       expect((await w.row(under)).mergedIntoHazardId).toBe(ridge);
       return { ...w, first, second, ridge, under };
     }
@@ -839,6 +830,7 @@ describe('a crossing is its ridge’s', () => {
         ...line(3, 1200),
         seenAt: NOW - HOUR,
       });
+      await foldTogether(w.t, first, older);
       expect((await w.row(first)).mergedIntoHazardId).toBe(older);
       expect(await w.onMap()).toEqual(expect.arrayContaining([older, crossing]));
       await takeDown(w, older);

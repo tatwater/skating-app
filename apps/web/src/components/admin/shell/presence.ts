@@ -57,20 +57,8 @@ export function useHeartbeat(enabled: boolean, send: () => unknown): void {
 }
 
 /** The console reads presence, the tape and the Overview's ages against this, at Home's coarsest age. */
+export { useHeldRead } from '@/lib/useHeldRead';
 export { useMinuteNow } from '@/lib/useMinuteNow';
-
-/**
- * A read keyed on the clock (`{ now: minute }`, or the day) through the clock's turn. Each new minute
- * is a new subscription, which `useQuery` answers `undefined` until it lands — so without this the
- * faces, and the Machinery card, would blink out once a minute (and the season tiles once a day). `value` while it has one, else the last
- * it had; `undefined` while `skip` (the read isn't asked for), which also forgets what was held.
- */
-export function useHeldRead<T>(value: T | undefined, skip: boolean): T | undefined {
-  const held = useRef<T | undefined>(undefined);
-  if (skip) held.current = undefined;
-  else if (value !== undefined) held.current = value;
-  return held.current;
-}
 
 /** `console.colleagues`' rows as the top bar's faces. */
 export function colleaguesFrom(

@@ -54,6 +54,7 @@ import {
   type Season,
   STALE_HAZARD_MESSAGE,
   STALE_SIGHTING_MESSAGE,
+  saysStillPresent,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
@@ -84,12 +85,7 @@ import { foldedAmong, ridgeAmong } from './lib/crossingShown';
 import { drawnShapeOf, ridgeGone, tieFor } from './lib/crossingTies';
 import type { UndoOffer } from './lib/decisionResult';
 import { vouchedNearest } from './lib/geoNear';
-import {
-  refreshMergedFootprint,
-  resolveHazardSurvivor,
-  tryAutoMerge,
-  unmergeHazard,
-} from './lib/hazardMerge';
+import { refreshMergedFootprint, resolveHazardSurvivor, unmergeHazard } from './lib/hazardMerge';
 import { HAZARD_GEOMETRY_KINDS, HAZARD_TYPES_VALIDATOR } from './lib/hazardValidators';
 import { assertKeyLength } from './lib/idempotencyKeys';
 import { liveLandmarksForBody } from './lib/landmarkRows';
@@ -166,7 +162,7 @@ export const hazardCreateArgs = {
   drawnInReport: v.optional(v.string()),
   /**
    * The pin the draw-time nudge offered, which this skater said was a *different* hazard (D80).
-   * Stored so auto-merge can't overrule them a second later — see the schema comment.
+   * Kept on record: see the schema comment.
    */
   dismissedDuplicateOf: v.optional(v.id('hazards')),
   /** For a crossing: the ridge or crack it was marked on (D546), as the map had it then. */
@@ -448,34 +444,26 @@ export const create = mutation({
       profile._id,
       now,
     );
-    // Auto-merge runs here, in the same mutation (D80, layer 4). Any later and there is a window in
-    // which the map shows two pins for one ridge, which is the state it exists to remove. Returns the
-    // **survivor**, so a client that navigates to what it just created lands on the live pin rather
-    // than on a tombstone.
-    const { survivorId } = await tryAutoMerge(ctx, hazardId);
     // It's up from here on, so it's the report's from here on: left to the edit's Save, an edit walked
     // away from would leave a hazard on the map that no report owns up to.
     if (report !== null) {
-      const attached = await attachHazardsOnEdit(ctx, profile, report, [survivorId]);
+      const attached = await attachHazardsOnEdit(ctx, profile, report, [hazardId]);
       if (attached.length > 0)
         await ctx.db.patch(report._id, {
           hazardIdsCreated: [...new Set([...report.hazardIdsCreated, ...attached])],
         });
     }
-    // The map card learns about the new pin (A06c §5). Two things about *which* card:
-    //
-    // **After the auto-merge, not before** — a hazard just folded into an existing one must not make
-    // the card claim two.
+    // The map card learns about the new pin (A06c §5).
     //
     // **The body is read off the stored hazard, never from `args`.** `insertHazard` resolves the
     // requested id through `resolveSurvivor` (an offline draft can carry a body id merged away before
     // the queue flushed, D36), so the pin may have landed on a different lake than the caller named.
     // Recomputing `args.waterBodyId` would refresh the loser's card — a row nothing renders, since a
     // merged body is unlisted — and leave the survivor's stale until the sweep.
-    const stored = await ctx.db.get(survivorId);
+    const stored = await ctx.db.get(hazardId);
     // No library fact counts hazards: the summary only (B01-3b).
     if (stored) await recomputeBodySummary(ctx, stored.waterBodyId, undefined, undefined, false);
-    return survivorId;
+    return hazardId;
   },
 });
 
@@ -573,6 +561,36 @@ export interface HazardView extends Omit<Doc<'hazards'>, 'drawnInReport' | 'resh
   clusterMemberIds?: string[];
   /** The newest sighting anywhere in the cluster: what `freshness` is counted from. */
   clusterLastConfirmedAt?: number;
+  /**
+   * Every later sighting of it is its own reporter's, and nobody else stands behind it: so *last seen
+   * today* can say whose it was wherever it's said, and never reads as somebody else's word.
+   */
+  seenAgainByReporter?: true;
+}
+
+/** `seenAgainByReporter`, off the answers themselves: only a hazard seen again and unconfirmed is read for. */
+async function sightingsAreReporters(
+  ctx: QueryCtx,
+  hazard: Doc<'hazards'>,
+  consensus: HazardConsensus | undefined,
+): Promise<{ seenAgainByReporter?: true }> {
+  // Somebody else's pin folded into it counts as a confirmation, so past here every one is its reporter's.
+  if ((consensus?.confirmCount ?? hazard.confirmCount) > 0) return {};
+  if ((consensus?.lastConfirmedAt ?? hazard.lastConfirmedAt) <= hazard.firstReportedAt) return {};
+  const pins = (consensus?.memberIds ?? [hazard._id]) as Id<'hazards'>[];
+  let again = pins.length > 1;
+  for (const pin of pins) {
+    const votes = await ctx.db
+      .query('hazardConfirmations')
+      .withIndex('by_hazard', (q) => q.eq('hazardId', pin))
+      .collect();
+    for (const vote of votes) {
+      if (!saysStillPresent(vote.verdict) && vote.stillThereAt === undefined) continue;
+      if (vote.userId !== hazard.createdByUserId) return {};
+      again = true;
+    }
+  }
+  return again ? { seenAgainByReporter: true } : {};
 }
 
 function toView(
@@ -660,24 +678,10 @@ function clusterFields(
 }
 
 /**
- * Cluster one body's hazards and pool what the gates read (D77/D80).
- *
- * **The cost, and why it is bounded.** `listForBody` is the map's live subscription and does no
- * geometry work of its own, so clustering has to stay off the expensive path: `clusterHazards`
- * prefilters on the stored `bbox` — four comparisons on numbers already on the row — and only computes
- * a footprint distance for pairs whose boxes actually come within the tolerance. The confirmation
- * fan-out then runs for **multi-member clusters only**, which on any real lake is a handful of pins or
- * none at all; a body of singletons costs one clustering pass and zero extra reads.
- */
-/**
- * The rows one hazard could possibly cluster with: active, moderation-visible pins on the same body in
- * the same **season**.
- *
- * The season bound is not incidental. A ridge somebody marked last February is not corroboration for
- * one drawn this January — within-season clustering asks "is this the same ridge you already marked?",
- * and the question only means anything inside one winter (D63/D77). Whether the same feature comes back
- * across winters is the cross-season window's question, and it has a different tolerance and a
- * different answer.
+ * The rows one hazard could be one with (`clusterDuplicates`): active, moderation-visible pins on the
+ * same body in the same **season**. A ridge somebody marked last February is not corroboration for one
+ * drawn this January (D63/D77); whether the same feature comes back across winters is recurrence's
+ * question.
  *
  * Archived rows are excluded by the index, which also means an **archived hazard is not in its own
  * scope** and therefore gets no pooled consensus — correctly. A pin the community voted healed must
@@ -705,7 +709,7 @@ export async function clusterScopeFor(
 }
 
 /** A stored row as the clustering reads it. */
-export function clusterRowOf(h: Doc<'hazards'>) {
+function clusterRowOf(h: Doc<'hazards'>) {
   return {
     id: h._id,
     type: h.type,
@@ -718,18 +722,19 @@ export function clusterRowOf(h: Doc<'hazards'>) {
       : {}),
     bbox: h.bbox,
     firstReportedAt: h.firstReportedAt,
-    createdAt: h.createdAt,
     createdByUserId: h.createdByUserId,
-    ...(h.dismissedDuplicateOf !== undefined
-      ? { dismissedDuplicateOf: h.dismissedDuplicateOf }
-      : {}),
-    ...(h.noMergeWith !== undefined ? { noMergeWith: h.noMergeWith } : {}),
     ...(h.mergedIntoHazardId !== undefined ? { mergedIntoHazardId: h.mergedIntoHazardId } : {}),
     confirmCount: h.confirmCount,
     lastConfirmedAt: h.lastConfirmedAt,
   };
 }
 
+/**
+ * What each hazard's gates read, for the ones with pins folded into them (`clusterDuplicates`): the
+ * folded pins' authors and answers count for the hazard that took them in. Two pins that are only close
+ * are two hazards, and neither says anything of the other. Confirmations are read for those hazards
+ * alone, so a lake with nothing folded costs no reads.
+ */
 export async function poolConsensus(
   ctx: QueryCtx,
   hazards: readonly Doc<'hazards'>[],
@@ -881,7 +886,11 @@ async function renderInScope(
     return pins.length === 0 ? {} : { foldedDrawings: pins.map(drawnShapeOf) };
   };
   const shown = new Map<string, Id<'photos'>[]>();
-  for (const h of rendered) shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
+  const again = new Map<string, { seenAgainByReporter?: true }>();
+  for (const h of rendered) {
+    shown.set(h._id, await shownPhotoIds(ctx, h.photoIds));
+    again.set(h._id, await sightingsAreReporters(ctx, h, pooled.get(h._id)));
+  }
   return (
     rendered
       .map((h) => ({
@@ -892,6 +901,7 @@ async function renderInScope(
           visibleIds,
           marks.get(h._id),
         ),
+        ...again.get(h._id),
         ...foldedDrawings(h),
       }))
       // **The one place a pin leaves the map on time alone** (D64). A hazard fades to a floor and
@@ -1116,13 +1126,16 @@ export const get = query({
       ctx,
       scope.some((h) => h._id === hazard._id) ? scope : [...scope, hazard],
     );
-    const view = toView(
-      { ...hazard, photoIds: await shownPhotoIds(ctx, hazard.photoIds) },
-      now,
-      pooled.get(hazard._id),
-      undefined,
-      marks.get(hazard._id),
-    );
+    const view: HazardView = {
+      ...toView(
+        { ...hazard, photoIds: await shownPhotoIds(ctx, hazard.photoIds) },
+        now,
+        pooled.get(hazard._id),
+        undefined,
+        marks.get(hazard._id),
+      ),
+      ...(await sightingsAreReporters(ctx, hazard, pooled.get(hazard._id))),
+    };
 
     if (await ridgeGone(ctx, hazard)) {
       view.expired = true;
@@ -1588,7 +1601,7 @@ export function isBundleableHazard(
   if (hazard.originReportId !== undefined) return false;
   // A tombstone is represented by its survivor, so binding one to a report would put a pin the map
   // does not draw into `hazardIdsCreated`. `listBundleCandidates` already filters these, but a client
-  // holding a list from before an auto-merge would still send the id, and the check belongs on the
+  // holding a list from before a merge would still send the id, and the check belongs on the
   // write anyway — the query is a suggestion, this is the record.
   if (hazard.mergedIntoHazardId !== undefined) return false;
   // A moderator-hidden pin must not be launderable back into visibility by bundling it into a

@@ -44,6 +44,21 @@ describe('marks', () => {
     expect(container.querySelector('svg')).toHaveAttribute('data-highlight');
   });
 
+  it('says how many hazards one mark stands for, in place of the triangle', () => {
+    const { container, rerender } = render(<HazardMark count={3} tone="healing" />);
+    expect(container.querySelector('text')).toHaveTextContent('3');
+    expect(slot(container, 'hazard-mark-behind')?.getAttribute('class')).toBe('stroke-warn');
+    expect(container.querySelector('svg')).toHaveAttribute('data-count', '3');
+    const size = () => Number(container.querySelector('text')?.getAttribute('font-size'));
+    const one = size();
+    rerender(<HazardMark count={140} />);
+    expect(container.querySelector('text')).toHaveTextContent('99');
+    expect(size()).toBeLessThan(one);
+    rerender(<HazardMark count={1} />);
+    expect(container.querySelector('text')).toBeNull();
+    expect(slot(container, 'hazard-mark-behind')).toBeNull();
+  });
+
   it('draws a lot as a gray square with a P cut in it, in the same family', () => {
     const { container, rerender } = render(<LotMark />);
     const svg = container.querySelector('svg');

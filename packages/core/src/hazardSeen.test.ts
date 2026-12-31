@@ -1,6 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { FRESHNESS_WINDOW_MS, freshnessRefusal } from './endTimeChips';
+import {
+  END_ROUNDED_UP_MS,
+  endNotYet,
+  FRESHNESS_WINDOW_MS,
+  freshnessRefusal,
+} from './endTimeChips';
 import {
   hasEarlierToday,
   SEEN_DAYS,
@@ -50,8 +55,13 @@ describe('when a hazard was seen', () => {
 
   it('refuses a time that hasn’t come and one past the week', () => {
     expect(seenRefusal(undefined, NOW)).toBeNull();
-    expect(seenRefusal(NOW + MINUTE, NOW)).toBeNull();
-    expect(seenRefusal(NOW + MINUTE + 1, NOW)).toBe('in_future');
+    // The report's own rule, to the millisecond.
+    for (const ahead of [MINUTE, END_ROUNDED_UP_MS, END_ROUNDED_UP_MS + 1])
+      expect(seenRefusal(NOW + ahead, NOW) === 'in_future').toBe(
+        endNotYet({ ms: NOW + ahead }, NOW),
+      );
+    expect(seenRefusal(NOW + END_ROUNDED_UP_MS, NOW)).toBeNull();
+    expect(seenRefusal(NOW + END_ROUNDED_UP_MS + 1, NOW)).toBe('in_future');
     expect(seenRefusal(NOW - FRESHNESS_WINDOW_MS, NOW)).toBeNull();
     expect(seenRefusal(NOW - FRESHNESS_WINDOW_MS - 1, NOW)).toBe('too_old');
   });

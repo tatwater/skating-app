@@ -7,7 +7,7 @@ import {
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { BOARD_NOON, BOARD_NOW_NH } from '@/test/boardNow';
-import { hazardSeenParts } from '../panels/panelTime';
+import { hazardSeenParts, hazardSentence } from '../panels/panelTime';
 import {
   areaFact,
   axisLine,
@@ -232,14 +232,18 @@ describe('a hazard row', () => {
     expect(hazardRowModel({ ...pooled, clusterConfirmCount: 5 }, NOW).line).toBe(
       'Reported Thursday · marked by 2 skaters · confirmed by 4 skaters',
     );
-    expect(hazardRowModel({ ...base, confirmCount: 0 }, NOW).line).toBe('Reported Thursday');
+    expect(hazardRowModel({ ...base, confirmCount: 0 }, NOW).line).toBe(
+      'Reported Thursday · nobody else has confirmed it yet',
+    );
   });
 
   it('counts days by the calendar, as its page does: Monday evening isn’t yesterday on Wednesday', () => {
     const at = new Date(2027, 0, 13, 1, 0).getTime();
     const seen = new Date(2027, 0, 11, 15, 0).getTime();
     const h = { ...base, confirmCount: 0, firstReportedAt: seen, createdAt: seen };
-    expect(hazardRowModel({ ...h, lastConfirmedAt: seen }, at).line).toBe('Reported Monday');
+    expect(hazardRowModel({ ...h, lastConfirmedAt: seen }, at).line).toBe(
+      'Reported Monday · nobody else has confirmed it yet',
+    );
     expect(hazardSeenParts({ ...h, lastConfirmedAt: at }, at)).toEqual({
       when: 'Reported Monday',
       again: 'last seen today',
@@ -248,10 +252,22 @@ describe('a hazard row', () => {
 
   it('says when it was last seen, once that’s a later day than it was first', () => {
     const again = { ...base, confirmCount: 0, lastConfirmedAt: NOW - 3 * HOUR };
-    expect(hazardRowModel(again, NOW).line).toBe('Reported Thursday · last seen today');
+    expect(hazardRowModel(again, NOW).line).toBe(
+      'Reported Thursday · last seen today · nobody else has confirmed it yet',
+    );
+    // Theirs again, and said so: or it would read as somebody else having looked.
+    const theirs = { ...again, seenAgainByReporter: true };
+    expect(hazardRowModel({ ...theirs, subAreaName: 'North Cove' }, NOW).line).toBe(
+      'North Cove · Reported Thursday · last seen today by the same skater · nobody else has confirmed it yet',
+    );
+    // The page's own, to the letter, but for the name only it has.
+    expect(hazardRowModel(theirs, NOW).line).toBe(hazardSentence(theirs, NOW));
+    expect(hazardSentence(theirs, NOW, { reporter: 'Sam K.' })).toBe(
+      'Reported Thursday by Sam K. · last seen today by the same skater · nobody else has confirmed it yet',
+    );
     expect(
       hazardRowModel({ ...base, confirmCount: 0, clusterLastConfirmedAt: NOW - DAY }, NOW).line,
-    ).toBe('Reported Thursday · last seen yesterday');
+    ).toBe('Reported Thursday · last seen yesterday · nobody else has confirmed it yet');
   });
 
   it('reads age as confidence, never as an all-clear (D3)', () => {

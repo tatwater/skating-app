@@ -318,9 +318,9 @@ export const METRICS = {
     shape: 'meta',
   },
   hazard_merges: {
-    label: 'Automatic merges and unmerges',
+    label: 'Merges and unmerges',
     description:
-      'Duplicate pins folded into one row automatically this day, against the ones a moderator pulled back apart. The unmerge rate is the only empirical evidence the automatic merge’s footprint-overlap bar is set right: a rising one means the bar is too low and the machine is collapsing pins that were not the same hazard. Watch it through the first winter.',
+      'Pins folded into one row this day, against the ones a moderator pulled back apart. The app used to fold overlapping pins together by itself and doesn’t anymore, so an automatic merge is from before it stopped.',
     kind: 'rollup',
     shape: 'meta',
   },

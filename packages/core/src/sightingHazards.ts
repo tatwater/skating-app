@@ -23,6 +23,8 @@ import {
   coveredFraction,
   haversineMeters,
   type LatLng,
+  pointInPolygon,
+  polygonBBox,
   polygonUnion,
   simplifyPath,
 } from './geometry';
@@ -35,7 +37,7 @@ import {
   storableShape,
 } from './hazardGeometry';
 import type { PartitionSector } from './lakeParts';
-import { sectorFrame, sectorPolygon } from './sectorGeometry';
+import { type SectorFrame, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
 
@@ -58,11 +60,14 @@ export function sightingPinKey(
 /**
  * One sighting pin a Report sent on its own (B07, `posts.fileSightingPins`): the key of the sighting
  * it was filed for (`sightingPinKey`), and the pin's id on the map — absent when that sighting
- * needed no pin of its own (a hazard the author drew covers it, or there was no room).
+ * needed no pin of its own (a hazard the author drew covers it, it was one already up, or there was no
+ * room).
  */
 export interface SentPin {
   key: string;
   id?: string;
+  /** The hazard they'd said that sighting was, where that's why it needed none: it holds only while they say so. */
+  saidSame?: string;
 }
 
 /**
@@ -266,14 +271,56 @@ function simplifyGeometry(
   return parts.length > 0 ? { type: 'MultiPolygon', coordinates: parts } : null;
 }
 
-/** The partition wedge of an area (a body or a bay), or `null` when its outline has no usable frame. */
-function wedgeOf(
-  area: Polygon | MultiPolygon,
-  sector: PartitionSector,
-  interiorPoint?: LatLng,
-): Polygon | MultiPolygon | null {
-  const frame = sectorFrame(area, interiorPoint);
-  return frame ? sectorPolygon(frame, area, sector) : null;
+/** What's been worked out for one lake's sightings: the frame of each area named, and each named part's shape. */
+interface NamedParts {
+  frames: Map<string, SectorFrame | null>;
+  shapes: Map<string, HazardShape | null>;
+}
+
+const named = new WeakMap<SightingGeometryContext, NamedParts>();
+
+/**
+ * The shape of a part of the lake said by name (a wedge, a bay, a bay's wedge), or `null` for none. Worked
+ * out once for each `ctx`: cutting a part out of a long shoreline is most of what a Report costs the
+ * server, and one that says *open* and *skim* for every side of the lake names nine parts, not eighteen.
+ */
+function namedPartShape(where: Where, ctx: SightingGeometryContext): HazardShape | null {
+  const bayId = where.subAreaId;
+  const bay = bayId !== undefined ? ctx.bays?.[bayId] : undefined;
+  if (bayId !== undefined && !bay) return null; // a bay this body does not know
+  // Past `whereNamesPinShape`, no partition wedge means the bay whole: `head` and `mouth` wait on
+  // the chord editor's mouth line (A09), and a bay is the honest superset of either.
+  const sector =
+    where.sector !== undefined && PARTITION.has(where.sector)
+      ? (where.sector as PartitionSector)
+      : null;
+  let known = named.get(ctx);
+  if (!known) {
+    known = { frames: new Map(), shapes: new Map() };
+    named.set(ctx, known);
+  }
+  const areaKey = bayId ?? '';
+  const key = JSON.stringify([areaKey, sector]);
+  const had = known.shapes.get(key);
+  if (had !== undefined) return had;
+  const area = bay ?? ctx.outline;
+  let part: Polygon | MultiPolygon | null = bay ?? null;
+  if (sector !== null) {
+    let frame = known.frames.get(areaKey);
+    if (frame === undefined) {
+      frame = sectorFrame(area, bay ? undefined : ctx.interiorPoint);
+      known.frames.set(areaKey, frame);
+    }
+    part = frame ? sectorPolygon(frame, area, sector) : null;
+  }
+  const fitted = part ? fitToVertexCap(part) : null;
+  // A wedge that barely grazes the water is still where it was seen, and the server files it as the
+  // band it draws as. One it can file nothing for stays a line on the card: a refusal there would
+  // refuse the whole Report.
+  const shape: HazardShape | null = fitted ? { geometryKind: 'polygon', geometry: fitted } : null;
+  const made = shape && storableShape(shape) !== null ? shape : null;
+  known.shapes.set(key, made);
+  return made;
 }
 
 /**
@@ -297,27 +344,8 @@ export function sightingHazardShape(
       },
     };
   }
-  const bay = where.subAreaId !== undefined ? ctx.bays?.[where.subAreaId] : undefined;
-  if (where.subAreaId !== undefined && !bay) return null; // a bay this body does not know
-  const sector =
-    where.sector !== undefined && PARTITION.has(where.sector)
-      ? (where.sector as PartitionSector)
-      : null;
-  // Past `whereNamesPinShape`, no partition wedge means the bay whole: `head` and `mouth` wait on
-  // the chord editor's mouth line (A09), and a bay is the honest superset of either.
-  const area =
-    sector === null
-      ? (bay ?? null)
-      : bay
-        ? wedgeOf(bay, sector)
-        : wedgeOf(ctx.outline, sector, ctx.interiorPoint);
-  const fitted = area ? fitToVertexCap(area) : null;
-  if (!fitted) return null;
-  // A wedge that barely grazes the water is still where it was seen, and the server files it as the
-  // band it draws as. One it can file nothing for stays a line on the card: a refusal there would
-  // refuse the whole Report.
-  const shape: HazardShape = { geometryKind: 'polygon', geometry: fitted };
-  return storableShape(shape) === null ? null : { type, shape };
+  const shape = namedPartShape(where, ctx);
+  return shape && { type, shape };
 }
 
 /**
@@ -343,7 +371,7 @@ function tappedAt(derived: HazardShape, drawn: HazardShape): boolean {
  * (`tappedAt`), or pins of the same type that, together, cover the derived shape? Covering, not touching
  * (Greptile P1 on #82): a small pin inside a reported wedge is a finer claim about *part* of it, and
  * skipping the wedge for it would leave the rest of what they reported unwarned. Both are written then,
- * and both stay up: one person's two pins are never folded together (`shouldAutoMerge`).
+ * and both stay up.
  * Fails open: a footprint or clipper failure reads as "not covered", and the derived pin is written.
  */
 export function drawnCoversDerived(
@@ -362,4 +390,53 @@ export function drawnCoversDerived(
   } catch {
     return false;
   }
+}
+
+/** A hazard on the map, as it was drawn and, where the shore cut it or others were folded in, as it shows. */
+export interface MappedHazard {
+  type: HazardType;
+  shape: HazardShape;
+  shown?: Polygon | MultiPolygon;
+}
+
+/**
+ * **Could this sighting be of that hazard?** The same kind, and it covers what was said, as a lead the
+ * author drew themselves would (`drawnCoversDerived`). Only ever a question to ask them: *yes* is theirs
+ * to say, and until they do, theirs is a hazard of its own. One that covers only part of what they saw
+ * isn't asked about, since a *yes* would leave the rest with no warning on it.
+ */
+export function mayBeSameHazard(
+  derived: { type: HazardType; shape: HazardShape },
+  hazard: MappedHazard,
+): boolean {
+  const { type, shape, shown } = hazard;
+  if (type !== derived.type) return false;
+  try {
+    if (tappedAt(derived.shape, shape)) return true;
+    const cover = shown ?? hazardFootprint(shape);
+    if (tappedAt(derived.shape, { geometryKind: 'polygon', geometry: cover })) return true;
+    const seen = hazardFootprint(derived.shape);
+    // Laying one over the other is slow, and a busy lake has many: a spot they saw that isn't in it is
+    // answer enough.
+    return (
+      spotsIn(seen).every((spot) => pointInPolygon(spot, cover)) &&
+      coveredFraction(seen, cover) >= DRAWN_COVERS_FRACTION
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Spots spread over an area, those of a grid across it that are inside. */
+function spotsIn(area: Polygon | MultiPolygon): LatLng[] {
+  const { minLat, maxLat, minLng, maxLng } = polygonBBox(area);
+  const along = [1 / 8, 3 / 8, 5 / 8, 7 / 8];
+  return along
+    .flatMap((up) =>
+      along.map((across) => ({
+        lat: minLat + up * (maxLat - minLat),
+        lng: minLng + across * (maxLng - minLng),
+      })),
+    )
+    .filter((spot) => pointInPolygon(spot, area));
 }

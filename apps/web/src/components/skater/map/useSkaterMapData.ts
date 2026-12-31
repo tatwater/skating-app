@@ -201,12 +201,18 @@ export function useSkaterMapData({
     viewportArgs === 'skip' ? 'skip' : { viewport: viewportArgs.viewport },
   );
   const viewportHazards = useRetained(viewportHazardsNow, viewportArgs === 'skip');
-  const hazardFeatures = useMemo(() => {
+  const hazardRows = useMemo(() => {
     const focusIds = new Set<string>([focusId, focusBodyId].filter((id) => id != null));
-    const rows = mergeHazards(focusId ? hazards : undefined, viewportHazards?.hazards, focusIds);
-    return rows.length > 0 ? hazardsToFeatureCollection(rows) : EMPTY_FEATURES;
+    return mergeHazards(focusId ? hazards : undefined, viewportHazards?.hazards, focusIds);
   }, [focusId, focusBodyId, hazards, viewportHazards]);
-  const hazardMarks = useMemo(() => hazardMarksFrom(hazardFeatures), [hazardFeatures]);
+  const hazardFeatures = useMemo(
+    () => (hazardRows.length > 0 ? hazardsToFeatureCollection(hazardRows) : EMPTY_FEATURES),
+    [hazardRows],
+  );
+  const hazardMarks = useMemo(
+    () => hazardMarksFrom(hazardFeatures, hazardRows),
+    [hazardFeatures, hazardRows],
+  );
   const units = useUnits();
   const approachFeatures = useMemo(
     () => withWalkLabels(approachesToFeatureCollection(putIns ?? []), units),

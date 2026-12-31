@@ -152,7 +152,7 @@ export const update = mutation({
  * since it was bundled never stands in for a sighting's warning, and the two paths file the same.
  *
  * Returns one entry per sighting it settled: the key, and the pin's surviving id, or no id when the
- * sighting needed no pin of its own (a covering hazard, no shape, no room).
+ * sighting needed no pin of its own (a covering hazard, one they said it is, no shape, no room).
  */
 export const fileSightingPins = mutation({
   args: {
@@ -162,6 +162,7 @@ export const fileSightingPins = mutation({
     skateEndTime: v.optional(v.number()),
     observedFrom: reportContent.observedFrom,
     sightings: v.array(chipInput(SIGHTINGS)),
+    sameAs: reportContent.sameAs,
     coveredBy: v.optional(v.array(v.id('hazards'))),
   },
   handler: async (ctx, args): Promise<{ key: string; id?: Id<'hazards'> }[]> => {
@@ -233,6 +234,7 @@ export const fileSightingPins = mutation({
     const pins = await deriveSightingHazards(ctx, {
       body,
       sightings,
+      sameAs: args.sameAs,
       drawn,
       authorId: profile._id,
       now,

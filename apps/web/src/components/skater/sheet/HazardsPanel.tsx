@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import {
   bundledIds,
   haversineMeters,
+  hazardAnswers,
   hazardTypeLabel,
   isPassageMarker,
   type LatLng,
@@ -101,7 +102,8 @@ export function HazardsPanel({
     sheet.scalars.point ??
     body?.putIns.find((p) => p.id === sheet.scalars.putInId)?.coord ??
     body?.frame?.origin;
-  const verdicts = sheet.scalars.passedVerdicts;
+  // One they said a sighting of theirs is, too: it goes with the report as *still there*.
+  const verdicts = useMemo(() => hazardAnswers(sheet), [sheet]);
   const offered = useMemo(() => {
     const near = offeredHazards(others, passed, anchor);
     // One answered for from its own question (*Confirm that one*) is shown with its answer, however far
@@ -112,8 +114,8 @@ export function HazardsPanel({
     return [...answered, ...near];
   }, [body?.hazards, others, passed, anchor, verdicts]);
 
-  // With no map beside the sheet, two of a kind read the same: each says where it is, and opens there.
-  const { instrument, setMode } = useConsoleMode();
+  // Two of a kind read the same, so each says where it is and is shown on the map, beside or over.
+  const { look } = useConsoleMode();
 
   const bundle = bundledIds(report);
   const onCandidates = useCallback(
@@ -208,7 +210,7 @@ export function HazardsPanel({
           {offered.map(({ hazard, passed: p }) => {
             const verdict = verdicts[hazard.id];
             const crossing = isPassageMarker(hazard.type);
-            const spot = instrument ? null : spotWords(centerOf(hazard), body);
+            const spot = spotWords(centerOf(hazard), body);
             return (
               <div key={hazard.id} className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-(--space-3)">
@@ -226,23 +228,15 @@ export function HazardsPanel({
                       </span>
                     ) : null}
                   </p>
-                  {instrument ? null : (
-                    <MapButton
-                      size="xs"
-                      className="shrink-0 self-auto"
-                      data-attr="hazard-on-map"
-                      aria-label={`See on map: ${hazardTypeLabel(hazard.type)}${spot ? `, ${spot}` : ''}`}
-                      onClick={() =>
-                        setMode({
-                          kind: 'look',
-                          hazardId: hazard.id,
-                          label: hazardTypeLabel(hazard.type),
-                        })
-                      }
-                    >
-                      See on map
-                    </MapButton>
-                  )}
+                  <MapButton
+                    size="xs"
+                    className="shrink-0 self-auto"
+                    data-attr="hazard-on-map"
+                    aria-label={`See on map: ${hazardTypeLabel(hazard.type)}${spot ? `, ${spot}` : ''}`}
+                    onClick={() => look(hazard.id, hazardTypeLabel(hazard.type))}
+                  >
+                    See on map
+                  </MapButton>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {PASSED_VERDICTS.map((v) => (

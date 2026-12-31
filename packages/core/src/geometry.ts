@@ -717,11 +717,23 @@ export function ringSelfIntersects(ring: readonly Position[]): boolean {
   // A ring is closed, so its last position repeats its first; the segment list is one shorter.
   const n = ring.length - 1;
   if (n < 3) return false;
+  // Each corner's numbers alone, to pass over the pairs that are nowhere near each other: on a long
+  // shoreline that is nearly all of them, and there are tens of thousands.
+  const xs = ring.map((at) => at[0] as number);
+  const ys = ring.map((at) => at[1] as number);
+  const apart = (of: number[], i: number, j: number): boolean => {
+    const a = of[i] as number;
+    const b = of[i + 1] as number;
+    const c = of[j] as number;
+    const d = of[j + 1] as number;
+    return (c < a && d < a && c < b && d < b) || (c > a && d > a && c > b && d > b);
+  };
   for (let i = 0; i < n; i++) {
     // Start at i+2: segment i and i+1 share a vertex legitimately.
     for (let j = i + 2; j < n; j++) {
       // The first and last segments also share a vertex (the ring's closure point).
       if (i === 0 && j === n - 1) continue;
+      if (apart(xs, i, j) || apart(ys, i, j)) continue;
       if (
         segmentsIntersect(
           ring[i] as [number, number],

@@ -64,6 +64,8 @@ export function InstrumentPane({
   inert: boolean;
 }) {
   const { mode, exit, highlightPinId } = useConsoleMode();
+  // *look* points at a hazard the map already draws: they all stay, the others stepped back.
+  const asking = mode !== null && mode.kind !== 'look';
   const held = useInstrumentHeld();
   const [glMap, setGlMap] = useState<maplibregl.Map | null>(null);
   const sheet = report.sheet;
@@ -156,7 +158,7 @@ export function InstrumentPane({
       ...(sheet.scalars.putInId !== undefined || sheet.scalars.parkingAreaId !== undefined
         ? { chosenPinId: sheet.scalars.putInId ?? sheet.scalars.parkingAreaId }
         : {}),
-      hazards: mode
+      hazards: asking
         ? []
         : (body?.hazards ?? []).map((h) => ({
             id: h.id,
@@ -169,12 +171,12 @@ export function InstrumentPane({
       ),
       ...(track !== undefined ? { track } : {}),
       ...(body?.places ? { places: body.places } : {}),
-      ...(body?.hazardShapes && mode === null ? { hazardShapes: body.hazardShapes } : {}),
+      ...(body?.hazardShapes && !asking ? { hazardShapes: body.hazardShapes } : {}),
       ...(sheet.scalars.point !== undefined ? { point: sheet.scalars.point } : {}),
       // While a question has the map, only its own answer is on it.
       ...(mode === null ? { spots: placedSpots(sheet, units) } : {}),
     }),
-    [body, bay, sheet, mode, report.photos, track, units],
+    [body, bay, sheet, mode, asking, report.photos, track, units],
   );
 
   // A sub-mode's answer is a click on the map (`pickOnInstrument`: a spot, a snap to a launch).
@@ -209,7 +211,9 @@ export function InstrumentPane({
           }
         : mode?.kind === 'putIn'
           ? { t: 'Where did you get on?', s: 'Click a launch, or the shore for somewhere else' }
-          : null;
+          : mode?.kind === 'look'
+            ? { t: mode.label, s: 'Where it was reported' }
+            : null;
 
   return (
     <section
@@ -256,7 +260,7 @@ export function InstrumentPane({
             input={input}
             onPick={onPick}
             onMap={setGlMap}
-            aim={mode !== null && mode.kind !== 'look'}
+            aim={asking}
             suspended={held}
             keyDim={mode !== null}
             label={`${name}, with your put-in and any photos you placed`}

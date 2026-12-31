@@ -27,6 +27,7 @@ import {
   editedAccess,
   flushErrorMessage,
   flushPost,
+  hazardAnswers,
   type LimitRefusal,
   limitRefusalIn,
   type PostDraft,
@@ -41,6 +42,7 @@ import {
   SERVER_FAILURE_TRIES,
   selectedValues,
   sendablePlacement,
+  sightingsSaidToBe,
   toPostDraft,
   toReportInput,
   withUploadsOf,
@@ -230,7 +232,7 @@ export const ANSWERS_LOST_WORDS =
   'An answer about a hazard didn’t go through. You can give it again from the hazard’s own page.';
 
 /**
- * The tick-through's answers (§6.2 / §6 (d)) as confirmation votes — `via: 'report_flow'`, observed
+ * The Report's answers about hazards that aren't its own (`hazardAnswers`) as confirmation votes — `via: 'report_flow'`, observed
  * at the end time — filed at Post, never before. *Didn't look* files nothing, so silence is never a
  * vote. The phone's `queueConfirmations` does this through the hazard queue; web has no queue
  * (§10.3), so each vote goes straight to the mutation.
@@ -246,9 +248,11 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
     const [end] = selectedValues(report.sheet, 'endTime');
     // By the id of one that's up, else the key it posts under: its day dates these, now and if it's edited.
     const fromReport = post.mode.kind === 'edit' ? post.mode.reportId : report.idempotencyKey;
-    for (const [hazardId, verdict] of Object.entries(report.sheet.scalars.passedVerdicts)) {
+    for (const [hazardId, verdict] of Object.entries(hazardAnswers(report.sheet))) {
       const v = confirmableVerdict(verdict);
       if (v === null) continue;
+      // A yes about what they saw: the server holds it to where that hazard stands by then.
+      const sightings = sightingsSaidToBe(report.sheet, hazardId);
       try {
         await convex.mutation(api.hazardConfirmations.confirm, {
           hazardId: hazardId as Id<'hazards'>,
@@ -256,9 +260,10 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
           via: 'report_flow',
           ...(end !== undefined ? { observedAt: end.ms } : {}),
           ...(fromReport !== undefined ? { fromReport } : {}),
+          ...(sightings.length > 0 ? { sightings } : {}),
         });
       } catch {
-        // The hazard was taken down, or the connection dropped. The Report stands.
+        // The hazard was taken down or moved, or the connection dropped. The Report stands.
         lost++;
       }
     }

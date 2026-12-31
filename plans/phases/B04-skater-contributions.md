@@ -481,6 +481,26 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   a ridge drawn 1,500 m long went back to 1,000 m. A merge must never shrink the ice it warns about (D80).
   `refreshMergedFootprint` reads one step down and has to read them all, and an unmerge has to put right every ridge
   above it. *Not yet planned.*
+- **2026-12-30 · found by** the build of B03 §8.19 — **the phone's report sheet** doesn't ask *Is that the one you mean?*
+  of an *Open water* or *Thin ice* answer that lies on somebody's hazard, so each goes up as a hazard of its own (D548).
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's map** has no number mark: hazards in one place still lie on
+  top of each other (D549). *Not yet planned.*
+- **2026-12-30 · found by** the same build — **the phone's hazard page** doesn't say when a hazard was last seen, or that
+  it was the same skater, and its *Edit* draws a put-in in mid-lake for a report that gave none, as the web's did.
+  *Not yet planned.*
+- **2026-12-30 · found by** the same build — **an answer about somebody else's hazard given in a report** (*Still there*,
+  or *Yes, that one*) is on neither the posted report nor its *Edit*, so it can't be checked or taken back there; the
+  hazard's own page has it. The answer knows its report (`fromReport`), so it is a read and a row. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **an answer in *Did you see any of these?* about a hazard its author then
+  moves**, before the report is posted, still counts for it where it stands now. A *yes* to *Is that the one you mean?*
+  doesn't (D548). It takes a hazard under a day old that nobody has answered on. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **hazards near each other that nobody has said are one** count apart (D548),
+  so two skaters' unanswered marks of one lead stay two soft alerts. Offering the pair to a moderator, or asking the
+  second skater again on the hazard's page, would join them. *Not yet planned.*
+- **2026-12-30 · found by** the same build — **a report that puts hazards on nine or more parts of a large lake** takes
+  close to the one second the server gives it, before this and since (the table in B03 §8.19). Past that it is refused
+  whole. Filing those hazards in a second step, after the report is up, would take it well clear. *Not yet planned.*
 - **2026-12-30 · found by** the build of B03 §8.20 — **the phone's "now"** is still the minute its sheet was opened
   (D556), and its end time can't be told apart from it. *Not yet planned.*
 - **2026-12-30 · found by** the same build — **the phone's thickness readings** still go on one press of *Remove*, and

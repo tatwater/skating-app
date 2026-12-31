@@ -528,7 +528,7 @@ describe('the nearby nudge (3.8)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     capture(43.63, -72.15);
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
-    expect(await screen.findByText(/There is already a thin ice marked here/)).toBeInTheDocument();
+    expect(await screen.findByText(/There is already thin ice marked here/)).toBeInTheDocument();
     return utils;
   }
 
@@ -1313,10 +1313,13 @@ describe('when it was seen, for one of its own', () => {
       act(() => useHazardDraftStore.getState().updateDraft({ seen: { at, exact: true } }));
     seen(BOARD_NOON + 3 * HOUR);
     expect(screen.getByText('That time hasn’t come yet. Check when you saw it.')).toBeVisible();
+    expect(screen.getByText('It isn’t that late yet. Put in the time you saw it.')).toBeVisible();
     seen(BOARD_NOON - 8 * 24 * HOUR);
-    expect(
-      screen.getByText('Hazards can be posted up to a week after you saw them.'),
-    ).toBeVisible();
+    // Under the time itself, and by Post.
+    expect(screen.getAllByText('Hazards can be posted up to a week after you saw them.')).toEqual([
+      document.querySelector('[data-slot="hazard-seen-line"]'),
+      document.querySelector('[data-slot="hazard-post-held"]'),
+    ]);
     expect(screen.getByRole('button', { name: 'Post thin ice' })).toHaveAttribute('aria-disabled');
     seen(BOARD_NOON - 2 * HOUR);
     toasts.toast.mockClear();
@@ -1432,7 +1435,13 @@ describe('stacked inside the report sheet (5.10.1)', () => {
     expect(flowSpec()).toBeNull();
     const state = onMapState.mock.calls.at(-1)?.[0];
     expect(state).toMatchObject({ capturing: true, mode: { mode: 'Placing a spot' } });
+    // Who'll see it, and when, is said once there's something to post, before it's posted.
+    const said = () => document.querySelector('[data-slot="hazard-post-public"]');
+    expect(said()).toBeNull();
     act(() => state.onCapture({ lat: 43.63, lng: -72.15 }));
+    expect(said()).toHaveTextContent(
+      'This goes on the map as soon as you post it, for everyone to see. It doesn’t wait for your report.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Post thin ice' }));
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith(
