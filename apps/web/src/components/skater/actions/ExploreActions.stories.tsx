@@ -274,6 +274,25 @@ export const HazardDrawingAnArea: Story = {
   },
 };
 
+/** A stretch of shore, and a kind that isn't drawn along one: said before it's picked, and once it is. */
+export const HazardStretchLeftBehind: Story = {
+  render: () =>
+    pair((_mode, c) => (
+      <HazardStory
+        initial={clearType(
+          stopPlacing(applyMapClick(DRAFTS.shore as HazardDraft, shore(0.18), POLY)),
+        )}
+        container={c}
+      />
+    )),
+  play: async ({ canvasElement }) => {
+    const q = within(darkQuad(canvasElement));
+    await expect(q.getByText(/only goes with thin ice or open water/)).toBeVisible();
+    await userEvent.click(q.getByRole('button', { name: 'Pressure ridge' }));
+    await expect(q.getByText(/so the stretch you drew was left out/)).toBeVisible();
+  },
+};
+
 /** 3.6 — Along the shore: two clicks, then "Long way around" ↔ "Shortest distance". */
 export const HazardAlongTheShore: Story = {
   render: () =>

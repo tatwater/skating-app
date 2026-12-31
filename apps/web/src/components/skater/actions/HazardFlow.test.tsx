@@ -751,29 +751,43 @@ describe('the other ways to draw', () => {
     mount();
     const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
     const draft = () => useHazardDraftStore.getState().draft;
+    fireEvent.click(await screen.findByRole('button', { name: 'Pressure ridge' }));
+    capture(43.63, -72.155);
+    capture(43.631, -72.15);
+    press('Done');
+    press('Pick a different type');
+    press('Thin ice');
+    expect(draft()).toMatchObject({ drawKind: 'line', hazardType: 'thin_ice' });
+    expect(screen.getByText(/long, through 2 points/)).toBeInTheDocument();
+    press('Undo');
+    expect(draft()).toMatchObject({ drawKind: 'line', hazardType: 'thin_ice' });
+    expect(screen.getByText(/Traced with 1 point/)).toBeInTheDocument();
+  });
+
+  it('a stretch of shore left behind is said, and Undo has it back with its kind', async () => {
+    mount();
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+    const draft = () => useHazardDraftStore.getState().draft;
     fireEvent.click(await screen.findByRole('button', { name: 'Thin ice' }));
     press('Along the shore');
     capture(43.62, -72.158);
     capture(43.62, -72.145);
-    const drawn = draft()?.shape;
     press('Wider');
-    const wider = draft()?.shape;
+    const { shape, shore } = draft() ?? {};
     press('Pick a different type');
+    expect(screen.getByText(/only goes with thin ice or open water/)).toBeInTheDocument();
     press('Shell ice');
-    // Shell ice isn't drawn along the shore, so it's an area, of just that shape.
-    expect(draft()).toMatchObject({ drawKind: 'area', shape: wider, shore: null });
-    expect(screen.queryByText('Not placed yet.')).toBeNull();
+    expect(draft()).toMatchObject({ drawKind: 'spot', shore: null, shape: { coord: null } });
+    expect(screen.getByRole('status')).toHaveTextContent(/left out\. Undo brings it back\.$/);
     press('Undo');
-    expect(draft()).toMatchObject({ drawKind: 'area', shape: drawn, shore: null });
+    expect(draft()).toMatchObject({ hazardType: 'thin_ice', drawKind: 'shore', shape, shore });
+    expect(screen.getByRole('button', { name: 'Post thin ice' })).toBeInTheDocument();
+    // Forward again is shell ice again, with nothing drawn: never shell ice in the shape of a shore.
     press('Redo');
-    press('Pick a different type');
-    press('Thin ice');
-    expect(draft()).toMatchObject({
-      drawKind: 'shore',
-      shape: wider,
-      shore: { halfWidthMeters: 40 },
-    });
-    expect(screen.getByText(/^Following about [\d,.]+ (ft|miles?) of shoreline\.$/)).toBeVisible();
+    expect(draft()).toMatchObject({ hazardType: 'shell_area', drawKind: 'spot', shore: null });
+    press('Undo');
+    press('Undo');
+    expect(draft()).toMatchObject({ hazardType: 'thin_ice', shore: { halfWidthMeters: 25 } });
   });
 
   it('what a handle does is the drawing’s next step, and what it’s doing is only shown', async () => {

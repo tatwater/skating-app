@@ -1,4 +1,10 @@
-import { type HazardType, haversineMeters, type LatLng } from '@skating/core';
+import {
+  HAZARD_TYPES,
+  type HazardType,
+  haversineMeters,
+  type LatLng,
+  offersShoreBand,
+} from '@skating/core';
 import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
@@ -31,6 +37,7 @@ import {
   applyMapClick,
   chooseDrawKind,
   chooseType,
+  clearType,
   drawnPoints,
   flipShore,
   resize,
@@ -368,6 +375,36 @@ describe('property: undo and redo', () => {
     let long = NO_HISTORY;
     for (let i = 0; i < 150; i++) long = remember(long, spot);
     expect(long.past).toHaveLength(100);
+  });
+});
+
+describe('a stretch of shore and the kind it is', () => {
+  it('no step, back or forward, leaves another kind in the shape of a shoreline (property)', () => {
+    const step = fc.oneof(
+      fc.constantFrom(...HAZARD_TYPES).map((type) => ({ type })),
+      fc.constantFrom('undo' as const, 'redo' as const),
+    );
+    fc.assert(
+      fc.property(fc.array(step, { maxLength: 12 }), (steps) => {
+        let now = shore;
+        let history = NO_HISTORY;
+        for (const each of steps) {
+          if (each === 'undo') ({ history, draft: now } = undo(history, now));
+          else if (each === 'redo') ({ history, draft: now } = redo(history, now));
+          else {
+            const picking = clearType(now);
+            const next = chooseType(picking, each.type);
+            if (now.drawKind === 'shore' && next.drawKind !== 'shore')
+              history = remember(history, picking);
+            now = next;
+          }
+          const along = now.hazardType !== null && offersShoreBand(now.hazardType);
+          if (along) expect(now.shape).toEqual(shore.shape);
+          else expect(drawnPoints(now)).toEqual([]);
+          expect(now.drawKind === 'shore').toBe(along);
+        }
+      }),
+    );
   });
 });
 

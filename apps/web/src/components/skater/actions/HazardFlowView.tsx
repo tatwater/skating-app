@@ -52,6 +52,7 @@ import {
   shoreToggleLabel,
   sizeCopy,
   stepOf,
+  stretchLine,
   whereLine,
 } from './hazardFlowModel';
 import { useMeantPress } from './useMeantPress';
@@ -144,6 +145,7 @@ export function HazardFlowView(props: HazardFlowViewProps) {
   } = props;
   const step = stepOf(draft);
   const placing = draft.placing;
+  const stretch = stretchLine(draft, props.undoable);
   const placed = step === 'details' || step === 'confirm';
   const blocker = postBlocker(draft, offLake, crossingTooOld, props.seenRefused);
   const heldId = useId();
@@ -204,7 +206,10 @@ export function HazardFlowView(props: HazardFlowViewProps) {
             </Button>
           </div>
         ) : (
-          <TypePicker onChoose={props.onChooseType} />
+          <>
+            {stretch !== null && <Note data-slot="hazard-stretch">{stretch}</Note>}
+            <TypePicker onChoose={props.onChooseType} />
+          </>
         )}
       </Question>
 
@@ -215,6 +220,11 @@ export function HazardFlowView(props: HazardFlowViewProps) {
         dim={draft.hazardType === null}
         listening={placing}
       >
+        {draft.hazardType !== null && stretch !== null && (
+          <Note data-slot="hazard-stretch" role="status">
+            {stretch}
+          </Note>
+        )}
         {draft.hazardType !== null && <WhereBody {...props} drawingInFoot={drawing} />}
         {draft.hazardType === null && (
           <p className="m-0 text-assist text-fg3">

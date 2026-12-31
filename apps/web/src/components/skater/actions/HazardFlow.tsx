@@ -462,7 +462,13 @@ export function HazardFlow({
         {...(container !== undefined ? { container } : {})}
         undoable={drawing.undoable}
         redoable={drawing.redoable}
-        onChooseType={(type) => apply((d) => chooseType(d, type, polygon))}
+        onChooseType={(type) => {
+          // A stretch of shore left behind is a step to take back. Anything else is still what's drawn.
+          const pick = (d: HazardDraft) => chooseType(d, type);
+          const left = pick(draft).stretch !== undefined && draft.drawKind === 'shore';
+          if (left) draw(pick);
+          else apply(pick);
+        }}
         onClearType={() => apply(clearType)}
         onChooseDrawKind={(kind) => draw((d) => chooseDrawKind(d, kind))}
         onStopPlacing={() => draw(stopPlacing)}

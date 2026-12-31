@@ -26,6 +26,7 @@ import {
   resizeDraft as resizeShapeDraft,
   retypeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  SHORE_BAND_TYPES,
   shoreBandDraft,
   shorePointNear,
   shoreStretchOf,
@@ -241,6 +242,7 @@ export function hasWork(draft: HazardDraft): boolean {
   return (
     (draft.shape !== null && draftPlacementCount(draft.shape) > 0) ||
     (draft.shore?.taps.length ?? 0) > 0 ||
+    draft.stretch !== undefined ||
     draft.note.trim() !== '' ||
     draft.photoCount > 0
   );
@@ -302,26 +304,26 @@ function emptyShore(): ShorePick {
   };
 }
 
-/**
- * A stretch of shore as a kind that isn't drawn along one: the area it is, corner for corner. Picked back
- * to one that is, it's a stretch again ({@link asStretch}).
- */
-export function fitted(draft: HazardDraft): HazardDraft {
-  const { hazardType, drawKind } = draft;
-  if (drawKind !== 'shore' || hazardType === null || offersShoreBand(hazardType)) return draft;
-  return { ...draft, drawKind: 'area', shore: null, ringOpen: false };
-}
+/** Is a stretch of shore drawn? One end picked, or one that was refused, isn't one yet. */
+const hasStretch = ({ drawKind, shape }: HazardDraft): boolean =>
+  drawKind === 'shore' && shape !== null && draftPlacementCount(shape) > 0;
+
+/** The stretch of shore drawn here, to put by for a kind that isn't drawn along one. */
+export const leftBehind = (draft: HazardDraft): Pick<HazardDraft, 'stretch'> =>
+  hasStretch(draft) && draft.shape !== null && draft.shore !== null
+    ? { stretch: { shape: draft.shape, shore: draft.shore } }
+    : {};
 
 /**
  * What you saw (3.1). Picking another kind keeps whatever was drawn, however it was drawn (core's
  * `retypeDraft`): what it is has changed, and not where. Nothing placed yet ⇒ the map starts listening
  * at once.
+ *
+ * Except a stretch of shore, which only goes with the kinds that are drawn along one: a ridge or a crossing
+ * must never come out the shape of a shoreline. It's put by, for such a kind to be picked again, and
+ * {@link stretchLine} says so.
  */
-export function chooseType(
-  draft: HazardDraft,
-  type: HazardType,
-  polygon: BodyPolygon | null = null,
-): HazardDraft {
+export function chooseType(draft: HazardDraft, type: HazardType): HazardDraft {
   const typed = {
     ...draft,
     hazardType: type,
@@ -330,26 +332,50 @@ export function chooseType(
     nearbyHazardId: null,
     dismissedDuplicateOf: null,
   };
-  if (draft.drawKind === 'shore' && draft.shore !== null) {
-    // One end picked, or a stretch that was refused, is still a stretch being picked.
-    if (offersShoreBand(type)) return settle({ ...typed, placing: draft.shore.taps.length < 2 });
-    if (draft.shape !== null && draftPlacementCount(draft.shape) > 0)
-      return settle({ ...fitted(typed), placing: false });
+  const alongShore = offersShoreBand(type);
+  if (draft.drawKind === 'shore' && draft.shore !== null && alongShore)
+    return settle({ ...typed, placing: draft.shore.taps.length < 2 });
+  const none = draft.shape === null || draftPlacementCount(draft.shape) === 0;
+  if (alongShore && none && draft.stretch !== undefined) {
+    const { stretch, ...rest } = typed;
+    return settle({ ...rest, ...stretch, drawKind: 'shore', ringOpen: false, placing: false });
   }
-  const before = draft.drawKind === 'shore' ? null : draft.shape;
-  const shape = before === null ? draftForType(type) : retypeDraft(before, type, draft.drawnAs);
+  const shape =
+    draft.shape === null || draft.drawKind === 'shore'
+      ? draftForType(type)
+      : retypeDraft(draft.shape, type, draft.drawnAs);
   const next = {
     ...typed,
     shape,
     drawKind: drawKindOf(shape),
     shore: null,
     ringOpen: draft.ringOpen === true && shape.geometryKind === 'polygon',
+    ...leftBehind(draft),
   };
   // Half drawn, it's carried on with. A finished area has nothing left to tap.
-  return asStretch(
-    settle({ ...next, placing: shapeOf(next) === null && !isClosedArea(next) }),
-    polygon,
-  );
+  return settle({ ...next, placing: shapeOf(next) === null && !isClosedArea(next) });
+}
+
+/** The kinds drawn along the shore, in a sentence. */
+const SHORE_KINDS = SHORE_BAND_TYPES.map((type) =>
+  hazardTypeLabel(type).split(' / ')[0]?.toLowerCase(),
+).join(' or ');
+
+/**
+ * That a stretch of shore doesn't go with every kind: said while another's being picked, and once one has
+ * been that it was left behind for, with how to have it back. `null` when none's at stake.
+ */
+export function stretchLine(draft: HazardDraft, undoable: boolean): string | null {
+  const { hazardType, stretch } = draft;
+  if (hazardType === null)
+    return hasStretch(draft)
+      ? `The stretch of shore you drew only goes with ${SHORE_KINDS}. For anything else you’ll mark where it is again.`
+      : null;
+  if (stretch === undefined || offersShoreBand(hazardType)) return null;
+  if (draft.shape !== null && draftPlacementCount(draft.shape) > 0) return null;
+  return `This kind isn’t drawn along the shore, so the stretch you drew was left out. ${
+    undoable ? 'Undo brings it back.' : `Pick ${SHORE_KINDS} to have it back.`
+  }`;
 }
 
 /**

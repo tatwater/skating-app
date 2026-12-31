@@ -86,6 +86,11 @@ export interface HazardDraft {
   ringOpen?: boolean;
   /** Set only while `drawKind` is `shore`. */
   shore: ShorePick | null;
+  /**
+   * A stretch of shore that was drawn, and left behind when the kind became one that isn't drawn along the
+   * shore: there again for a kind that is.
+   */
+  stretch?: { shape: HazardShapeDraft; shore: ShorePick };
   /** True while the map is the input (a sub-mode; left by a click, never by Esc). */
   placing: boolean;
   note: string;

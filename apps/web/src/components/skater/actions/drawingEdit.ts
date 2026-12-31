@@ -1,15 +1,21 @@
-import { type LatLng, shorePointNear, spotOnWater } from '@skating/core';
+import {
+  type HazardType,
+  type LatLng,
+  offersShoreBand,
+  shorePointNear,
+  spotOnWater,
+} from '@skating/core';
 
-import type { HazardDraft } from '@/stores/hazardDraftStore';
+import type { HazardDraft, HazardDrawKind } from '@/stores/hazardDraftStore';
 
 import {
   type BodyPolygon,
   deriveShore,
   drawnPoints,
-  fitted,
   isClosedArea,
   isDense,
   isFull,
+  leftBehind,
   settle,
   shapeOf,
   undoPlacement,
@@ -249,8 +255,13 @@ export function besidePoint(
 
 // ── Steps back and forward ────────────────────────────────────────────────────────────────────
 
-/** What a step back puts back: the drawing alone, never the words, the photos or the type. */
-type Drawing = Pick<HazardDraft, 'drawKind' | 'shape' | 'shore'> & { ringOpen: boolean };
+/**
+ * What a step back puts back: the drawing alone, never the words or the photos. Nor the kind, unless one of
+ * them is a stretch of shore the other's kind isn't drawn along: those go back and forward together.
+ */
+type Drawing = Pick<HazardDraft, 'drawKind' | 'shape' | 'shore' | 'hazardType'> & {
+  ringOpen: boolean;
+};
 
 export interface DrawingHistory {
   past: readonly Drawing[];
@@ -262,10 +273,19 @@ export const NO_HISTORY: DrawingHistory = { past: [], future: [] };
 /** More steps than anyone takes back, and few enough to hold. */
 const MAX_STEPS = 100;
 
-const drawingOf = ({ drawKind, shape, shore, ringOpen }: HazardDraft): Drawing => ({
+const drawingOf = ({
   drawKind,
   shape,
   shore,
+  ringOpen,
+  hazardType,
+  drawnAs,
+}: HazardDraft): Drawing => ({
+  drawKind,
+  shape,
+  shore,
+  // While another's being picked, it's still a drawing of what it was.
+  hazardType: hazardType ?? drawnAs ?? null,
   ringOpen: ringOpen === true,
 });
 
@@ -296,8 +316,20 @@ function listening(draft: HazardDraft, was: boolean): boolean {
 }
 
 function put(draft: HazardDraft, drawing: Drawing): HazardDraft {
-  // Drawn as another kind since: a stretch of shore is an area to one that isn't drawn along it.
-  const next = settle(fitted({ ...draft, ...drawing }));
+  const { hazardType, ...drawn } = drawing;
+  const fits = (kind: HazardDrawKind | null, type: HazardType | null) =>
+    kind !== 'shore' || (type !== null && offersShoreBand(type));
+  const together = fits(drawing.drawKind, draft.hazardType) && fits(draft.drawKind, hazardType);
+  const typed = together || hazardType === null ? {} : { hazardType, drawnAs: hazardType };
+  // One that's back on the map isn't waiting to be.
+  const { stretch, ...rest } = draft;
+  const waiting =
+    drawn.drawKind === 'shore' || stretch === undefined
+      ? together
+        ? {}
+        : leftBehind(draft)
+      : { stretch };
+  const next = settle({ ...rest, ...waiting, ...drawn, ...typed });
   return { ...next, placing: listening(next, draft.placing) };
 }
 
