@@ -298,3 +298,24 @@ export function timeOnIce(report: {
   if (report.observedFrom !== undefined && report.observedFrom !== 'on_ice') return null;
   return formatSkateWindow(report.skateEndTime, report.skateStartTime);
 }
+
+/**
+ * **Did this report's author skate, by what the report itself carries?** (The founder, 2026-12-31.)
+ * What they answered to *How did you see it?* wins, whatever else is there: from shore or secondhand is
+ * never a skate. Left unanswered, a track of the skate is the evidence, or a time they got on the ice
+ * beside the time they got off it. A time alone is when somebody looked.
+ *
+ * It says that a skate happened, and nothing of the ice (D3). For counting, never for a reader: a report
+ * nobody answered still says nothing about how it was seen (D555).
+ */
+export function skatedByItsEvidence(report: {
+  observedFrom?: ObservedFrom;
+  /** `activity` is one filed from a track, and stays so if the track is erased since (D485). */
+  source: string;
+  skateStartTime?: number;
+  skateEndTime?: number;
+}): boolean {
+  if (report.observedFrom !== undefined) return report.observedFrom === 'on_ice';
+  if (report.source === 'activity') return true;
+  return report.skateStartTime !== undefined && report.skateEndTime !== undefined;
+}

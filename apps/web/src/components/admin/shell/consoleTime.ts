@@ -131,7 +131,7 @@ export function seasonTape(
         at: frac(ghost),
         kind: 'ghost',
         title: last.source === 'field' ? 'Last winter’s first skate' : 'Last winter’s first report',
-        // A staff date stands in only for a season with no on-ice report, and says so.
+        // A staff date stands in only for a season with no report of a skate, and says so.
         detail: `${keyDayMonth(lastKey)}${last.body ? ` · ${last.body}` : ''}${last.source === 'field' ? ' · recorded by staff' : ''}`,
       });
     }

@@ -12,6 +12,7 @@ import {
   PRECIP_LABELS,
   SKATE_QUALITY_LABELS,
   SKY_LABELS,
+  skatedByItsEvidence,
   THICKNESS_METHOD_LABELS,
   timeOnIce,
 } from './reportView';
@@ -208,6 +209,38 @@ describe('timeOnIce', () => {
   it('is never said of someone who wasn’t on it', () => {
     for (const observedFrom of OBSERVED_FROM.filter((from) => from !== 'on_ice'))
       expect(timeOnIce({ ...times, observedFrom })).toBeNull();
+  });
+});
+
+describe('skatedByItsEvidence', () => {
+  const end = Date.UTC(2026, 0, 5, 16, 0);
+  const start = end - 90 * 60_000;
+  const tracked = { source: 'activity', skateEndTime: end };
+  const timed = { source: 'native', skateStartTime: start, skateEndTime: end };
+  const both = { ...tracked, skateStartTime: start };
+  const neither = { source: 'native', skateEndTime: end };
+
+  it.each([
+    ['a track', tracked],
+    ['a start and an end', timed],
+    ['both', both],
+    ['neither', neither],
+  ])('takes the answer over what it carries: %s', (_, evidence) => {
+    expect(skatedByItsEvidence({ ...evidence, observedFrom: 'on_ice' })).toBe(true);
+    for (const observedFrom of OBSERVED_FROM.filter((from) => from !== 'on_ice'))
+      expect(skatedByItsEvidence({ ...evidence, observedFrom })).toBe(false);
+  });
+
+  it('goes by a track, or by both times, when nobody answered', () => {
+    expect(skatedByItsEvidence(tracked)).toBe(true);
+    expect(skatedByItsEvidence(timed)).toBe(true);
+    expect(skatedByItsEvidence(both)).toBe(true);
+  });
+
+  it('is not a skate on one time alone', () => {
+    expect(skatedByItsEvidence(neither)).toBe(false);
+    expect(skatedByItsEvidence({ source: 'imported', skateEndTime: end })).toBe(false);
+    expect(skatedByItsEvidence({ source: 'native', skateStartTime: start })).toBe(false);
   });
 });
 

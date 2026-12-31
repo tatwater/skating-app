@@ -200,11 +200,11 @@ export function imageryWords(imagery: ImageryState): {
 // ── First skated ─────────────────────────────────────────────────────────────────────────────
 
 export interface FirstSkate {
-  /** This season's first report from on the ice, if any. */
+  /** This season's first report of a skate, if any (core's `skatedByItsEvidence`). */
   at: number | null;
   body: string | null;
   /**
-   * The date was entered by staff, not reported: a season with no on-ice report at all (the launch
+   * The date was entered by staff, not reported: a season with no report of a skate at all (the launch
    * season, skated before the app could record it). A report always wins over it.
    */
   byStaff?: boolean;
