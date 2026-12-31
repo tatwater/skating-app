@@ -38,7 +38,7 @@ const NOT_INPUTS: Record<string, string> = {
   'subAreas.ts:insertSubArea': 'a bay outline (`waterBodySubAreas`)',
   'subAreas.ts:rederiveSubArea': 'a bay outline (`waterBodySubAreas`)',
   'hazardReshape.ts:redraw': 'a hazard footprint, redrawn (D543)',
-  'lib/hazardMerge.ts:refreshMergedFootprint': 'a merged hazard’s footprint',
+  'lib/hazardMerge.ts:drawAlone': 'a hazard’s own footprint, with nothing folded into it',
   'lib/hazardMerge.ts:storeOutline': 'the outline of a hazard others were folded into (D566)',
   'bodyFeatures.ts:insertBodyFeature': 'a known feature on a body',
   'bodyFeatures.ts:updateShapeImpl': 'a known feature redrawn (B01-3d)',
