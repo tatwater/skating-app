@@ -14,6 +14,7 @@
  *   adds them up and nothing says there were none.
  */
 
+import { partOfDay } from './partOfDay';
 import { possessive } from './profile';
 import { gearWords, THIN_ICE_GEAR_ROW, type ThinIceGear } from './thinIce';
 import type { HazardType } from './types';
@@ -428,10 +429,7 @@ export function accidentWhen(accident: When, timeZone: string, now: number): str
 export function accidentDaypart(accident: When, timeZone: string, now: number): string {
   const day = dayWords(accident.at ?? accident.skateEndTime, timeZone, now);
   if (accident.at === undefined) return day;
-  const hour = Number(parts(accident.at, timeZone, { hour: 'numeric', hourCycle: 'h23' }));
-  // After midnight is that day's morning: *Saturday night* for 3 AM on Saturday would name the wrong night.
-  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
-  return `${day} ${part}`;
+  return `${day} ${partOfDay(accident.at, timeZone)}`;
 }
 
 /** Everything a lake's page says: that it happened, and when. */

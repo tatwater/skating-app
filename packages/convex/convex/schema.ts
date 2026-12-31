@@ -6405,7 +6405,7 @@ export default defineSchema({
     reportId: v.optional(v.id('reports')),
     /**
      * The report it was filed from keeps its put-in to itself, so a reader is told the day this was
-     * seen and never the hour: with the hour, the launch it's under is the report's put-in to anyone who
+     * seen and the part of it, and never the hour: with the hour, the launch it's under is the report's put-in to anyone who
      * looks at both. Kept here so it outlives the report. Absent, with a `reportId`, is one filed before
      * this was kept, and the report itself is asked.
      */

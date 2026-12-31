@@ -36,10 +36,10 @@ export const showPutInExplainer = (editing: boolean): string =>
 
 /**
  * Under the switch while it's off: what they found at the launch is still filed under that launch, for the
- * next skater, with its day and without their name or the hour.
+ * next skater, with its day and the part of it, and without their name or the hour.
  */
 export const SHOW_PUT_IN_OFF_NOTE =
-  'If you say what you found at the launch, that part still goes on the lake’s page, under that launch. It says the day, not the time or your name.';
+  'If you say what you found at the launch, that part still goes on the lake’s page, under that launch. It says the day and the part of it, like “Tuesday morning”, not the exact time or your name.';
 
 /** The settings-page framing of the same default. */
 export const SHOW_PUT_IN_SETTING_EXPLAINER =

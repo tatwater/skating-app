@@ -51,6 +51,8 @@ import {
   isAccessCondition,
   isMinor,
   noonOf,
+  type PartOfDay,
+  partOfDay,
   RETRACT_REFUSALS,
   resolvePutInName,
   seasonEndMs,
@@ -762,8 +764,11 @@ export interface AccessAlertView {
   official: boolean;
   /** When it was seen. With `dayOnly`, noon of that day where the lake is, and no hour to be told. */
   createdAt: number;
-  /** The report it came from keeps its put-in to itself: say the day, never an hour. */
+  /** The report it came from keeps its put-in to itself: say the day and `partOfDay`, never an hour. */
   dayOnly?: true;
+  /** With `dayOnly`: the part of that day it was seen in, and the lake's own zone, which both are said in. */
+  partOfDay?: PartOfDay;
+  timeZone?: string;
   lastConfirmedAt?: number;
   expiresAt?: number;
   confirmCount: number;
@@ -771,7 +776,7 @@ export interface AccessAlertView {
 }
 
 /**
- * Whether a reader is told only the day of this one: the report it was filed from keeps its put-in to
+ * Whether a reader is told only the day of this one and the part of it: the report it was filed from keeps its put-in to
  * itself. **The one place that's decided**, for every read that hands an alert to a skater.
  */
 async function dayOnlyOf(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boolean> {
@@ -782,8 +787,8 @@ async function dayOnlyOf(ctx: QueryCtx, alert: Doc<'accessAlerts'>): Promise<boo
 
 /**
  * Alerts as anyone may be handed them. One that is told by its day has every time in it moved to noon of
- * that day by the lake's own clock, so the hour never leaves the server, and says nothing of when it runs
- * out, which counts from that hour.
+ * that day by the lake's own clock, so the hour never leaves the server: only the part of the day it was in
+ * does, for a skater who'd want to know. It says nothing of when it runs out, which counts from that hour.
  */
 async function viewsOf(
   ctx: QueryCtx,
@@ -800,6 +805,8 @@ async function viewsOf(
       ...view,
       createdAt: noonOf(createdAt, zone),
       dayOnly: true,
+      partOfDay: partOfDay(createdAt, zone),
+      timeZone: zone,
       ...(lastConfirmedAt !== undefined ? { lastConfirmedAt: noonOf(lastConfirmedAt, zone) } : {}),
     };
   });

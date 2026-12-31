@@ -173,6 +173,7 @@ export * from './openRouteService';
 export * from './osm';
 export * from './outlineLod';
 export * from './ownedFamilies';
+export * from './partOfDay';
 export * from './passedHazards';
 export * from './passWords';
 export * from './pathToBody';
