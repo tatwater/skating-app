@@ -114,6 +114,7 @@ export function MoveSpotSheet({
       mode: null,
       draft,
       drawing: null,
+      postable: true,
       capturing: !saving,
       onCapture: (at) => {
         const here = carriedTo(drawing, at);

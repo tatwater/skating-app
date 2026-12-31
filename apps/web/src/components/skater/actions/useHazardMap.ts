@@ -15,7 +15,7 @@ import {
 } from '../map/mapSpec';
 import { useLatest, useMapSpec } from '../map/useMapSpec';
 import type { DrawingEdits } from './DrawingEditor';
-import { drawnPoints, isClosedArea, mapModeFor } from './hazardFlowModel';
+import { drawnPoints, isClosedArea, mapModeFor, shapeOnLake } from './hazardFlowModel';
 
 /**
  * Where the hazard flow draws (boards 3.2–3.6, and the stacked 5.10.1).
@@ -38,6 +38,8 @@ export interface HazardFlowMapState {
   draft: MapOverlay | null;
   /** What's drawn and the ways to change it, for the handles over the map; `null` with no type picked. */
   drawing: HazardDrawing | null;
+  /** What's drawn is enough to post, by *Post*'s own rule (`shapeOnLake`): a line's first point isn't. */
+  postable: boolean;
   /** True while a left-click belongs to the flow: a spot, a point, a corner, the shore's two ends. */
   capturing: boolean;
   /** A left-click while `capturing`, and how far on the ground a press there may be off, meters. */
@@ -149,6 +151,10 @@ export function useHazardMap({
     [draft, edits],
   );
   const capturing = draft ? capturesClicks(draft) : false;
+  const postable = useMemo(
+    () => draft !== null && shapeOnLake(draft, outline) !== null,
+    [draft, outline],
+  );
   const latest = useLatest({ onCapture, onExit, onLeave });
 
   // Explore: the flow slot over the lake's view. Stacked with an instrument: the host's map, so the
@@ -173,11 +179,12 @@ export function useHazardMap({
       mode,
       draft: overlay,
       drawing,
+      postable,
       capturing,
       ...handlers,
       onLeave: () => latest.current.onLeave(),
     });
-  }, [onMapState, mode, overlay, drawing, capturing, handlers, latest]);
+  }, [onMapState, mode, overlay, drawing, postable, capturing, handlers, latest]);
   useEffect(() => (onMapState ? () => onMapState(null) : undefined), [onMapState]);
 
   return { spec, handlers };

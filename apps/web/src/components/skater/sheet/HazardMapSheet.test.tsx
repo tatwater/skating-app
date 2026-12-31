@@ -102,6 +102,7 @@ const drawn = (at: LatLng | null): HazardFlowMapState => {
     mode: null,
     draft: draftOverlay(shape, 'thin_ice'),
     drawing: { draft: { ...draft, shape }, edits: {} as never },
+    postable: at !== null,
     capturing: true,
     onCapture: vi.fn(),
     onExitMode: vi.fn(),
@@ -160,9 +161,9 @@ describe('what a hazard’s sheet says when its map can’t start', () => {
     expect(h.without).toMatch(/can’t be posted from here/);
     rerender(sheet(drawn(IN_BAY)));
     expect(h.without).toMatch(/you can still post it/);
-    // Its kind taken back, what's drawn is still there to post once it has one.
-    rerender(sheet({ ...drawn(IN_BAY), drawing: null }));
-    expect(h.without).toMatch(/you can still post it/);
+    // A line's first point is drawn too, and is no hazard yet.
+    rerender(sheet({ ...drawn(IN_BAY), postable: false }));
+    expect(h.without).toMatch(/can’t be posted from here/);
   });
 
   it('to describe it in a report, when it isn’t in one', () => {

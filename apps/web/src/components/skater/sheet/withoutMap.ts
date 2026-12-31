@@ -1,4 +1,3 @@
-import { shapeOf } from '../actions/hazardFlowModel';
 import type { HazardFlowMapState } from '../actions/useHazardMap';
 import type { ConsoleMode } from './ConsoleMode';
 
@@ -24,10 +23,7 @@ export function withoutMapWords(mode: ConsoleMode | null): string {
 
 /** A hazard drawn before the map stopped (a draft come back to) posts as it is: *Post* is lit for it. */
 export function hazardWithoutMap(mapState: HazardFlowMapState | null, inReport: boolean): string {
-  const drawn = mapState?.drawing
-    ? shapeOf(mapState.drawing.draft) !== null
-    : mapState?.draft != null;
-  return drawn
+  return mapState?.postable
     ? 'What you drew is still here, and you can still post it. Changing where it is takes the map.'
     : `Hazards are drawn on the map, so this one can’t be posted from here. Try another browser or device, or describe it in ${inReport ? 'your' : 'a'} report.`;
 }
