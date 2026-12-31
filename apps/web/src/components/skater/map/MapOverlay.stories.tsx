@@ -433,6 +433,7 @@ export const DoubleTapOnANeighbor: Story = {
 
 const YESTERDAY = Date.UTC(2026, 11, 29, 17);
 const seen = (at: number) => ({
+  type: 'open_water' as const,
   createdAt: at,
   firstReportedAt: at,
   lastConfirmedAt: at,

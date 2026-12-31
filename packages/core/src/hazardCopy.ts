@@ -23,7 +23,12 @@
  */
 
 import type { HazardFreshness } from './hazardDecay';
-import type { HazardHealingState, HazardVerdict } from './hazardLifecycle';
+import {
+  type HazardHealingState,
+  type HazardVerdict,
+  isProvisional,
+  PASSAGE_CONFIRM_THRESHOLD,
+} from './hazardLifecycle';
 import type { PassedVerdict } from './reportSheet';
 import { HAZARD_TYPE_LABELS, type HazardType, isPassageMarker } from './types';
 
@@ -356,6 +361,7 @@ export function confirmerClause(named: readonly string[], total: number): string
 
 /** What the evidence behind a hazard is counted from: `hazards.get` and the lake's list both carry it. */
 export interface HazardEvidence {
+  type: HazardType;
   confirmCount: number;
   /** Everyone besides its author who marked or confirmed it, across the pins drawn as one with it. */
   clusterConfirmCount?: number;
@@ -367,6 +373,9 @@ export interface HazardEvidence {
  * **Who stands behind a hazard, as every page says it**: *marked by 2 skaters · confirmed by Sam K.*
  * Someone who drew the same thing marked it and never said they'd seen this one, so the two are counted
  * apart, and nobody twice. `null` when it's one person's report and no more.
+ *
+ * A crossing takes two others before it's confirmed (`PASSAGE_CONFIRM_THRESHOLD`), and its page wears
+ * *Unconfirmed* until then: one of them is said as having got across, never as having confirmed it.
  *
  * `named` are the confirmers whose names may be shown, as `confirmerSummary` takes them.
  */
@@ -381,9 +390,13 @@ export function evidenceClause(
   // Someone who marked it is counted there already. When it can't be told who did, no name is given.
   const known = marked === 1 || (markers !== undefined && !markers.includes(undefined));
   const onlyAnswered = known ? named.filter((name) => !markers?.includes(name)) : [];
+  const said = onlyAnswered.length <= answered ? onlyAnswered : [];
+  const short = isPassageMarker(h.type) && isProvisional(answered, PASSAGE_CONFIRM_THRESHOLD);
   const parts = [
     marked > 1 ? `marked by ${marked} skaters` : null,
-    confirmerClause(onlyAnswered.length <= answered ? onlyAnswered : [], answered),
+    short && answered > 0
+      ? `${said[0] ?? '1 other skater'} got across too, not yet confirmed by a second skater`
+      : confirmerClause(said, answered),
   ].filter((part): part is string => part !== null);
   return parts.length > 0 ? parts.join(' · ') : null;
 }

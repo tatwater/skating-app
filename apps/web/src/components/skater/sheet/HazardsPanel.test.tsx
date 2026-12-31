@@ -477,6 +477,7 @@ describe('HazardsPanel', () => {
   it('says what was last said of each, and what they said of it before', () => {
     const DAY = 86_400_000;
     const seen = {
+      type: 'ridge_crossing' as const,
       firstReportedAt: Date.now() - DAY,
       createdAt: Date.now() - DAY,
       lastConfirmedAt: Date.now() - DAY,
@@ -498,7 +499,7 @@ describe('HazardsPanel', () => {
     const row = screen.getByRole('group', { name: /^Ridge crossing/ });
     expect(row).toHaveTextContent(/Dicey/);
     expect(row).toHaveTextContent(/Unconfirmed/);
-    expect(row).toHaveTextContent('Reported yesterday · confirmed by 1 skater');
+    expect(row).toHaveTextContent('1 other skater got across too, not yet confirmed by a second');
     expect(row).toHaveTextContent('You answered “Crossing looks dicey now” yesterday.');
     expect(row).not.toHaveTextContent(/heal/i);
     // Answered here, what they say now is what stands.

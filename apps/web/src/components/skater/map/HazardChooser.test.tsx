@@ -16,6 +16,7 @@ const hazard = (id: string, over: Partial<HazardMarkModel> = {}): HazardMarkMode
   ...over,
 });
 const seen = (first: number, last = first) => ({
+  type: 'open_water' as const,
   firstReportedAt: NOW - first * DAY,
   createdAt: NOW - first * DAY,
   lastConfirmedAt: NOW - last * DAY,
@@ -117,7 +118,7 @@ describe('hazardChoiceLine', () => {
       tone: 'passage',
       answered: 'Reported dicey',
       geometryKind: 'point_radius',
-      seen: seen(4, 0),
+      seen: { ...seen(4, 0), type: 'ridge_crossing' },
     });
     expect(hazardChoiceLine(way, NOW)).toMatch(/^Reported dicey · Reported .* · A spot$/);
     expect(hazardChoiceLine(way, NOW)).not.toMatch(/heal/i);

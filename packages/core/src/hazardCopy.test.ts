@@ -41,10 +41,12 @@ import {
 } from './hazardCopy';
 import type { HazardFreshness } from './hazardDecay';
 import {
+  confirmThresholdFor,
   HAZARD_LIFECYCLE_PHASES,
   HAZARD_VERDICTS,
   type HazardLifecyclePhase,
   type HazardVerdict,
+  isUnconfirmed,
 } from './hazardLifecycle';
 import { describeNotification } from './notifications';
 import { PASSED_VERDICTS } from './reportSheet';
@@ -593,16 +595,22 @@ describe('the nudge’s articles', () => {
 });
 
 describe('evidenceClause', () => {
+  const type = 'open_water' as const;
   it('is nothing for one person’s report, so the page says nobody else has', () => {
-    expect(evidenceClause([], { confirmCount: 0 })).toBeNull();
+    expect(evidenceClause([], { type, confirmCount: 0 })).toBeNull();
     expect(
-      evidenceClause([], { confirmCount: 0, clusterReporterCount: 1, clusterConfirmCount: 0 }),
+      evidenceClause([], {
+        type,
+        confirmCount: 0,
+        clusterReporterCount: 1,
+        clusterConfirmCount: 0,
+      }),
     ).toBeNull();
   });
 
   it('counts who marked it and who only confirmed it apart', () => {
-    expect(evidenceClause(['Sam K.'], { confirmCount: 1 })).toBe('confirmed by Sam K.');
-    const two = { confirmCount: 1, clusterReporterCount: 2 };
+    expect(evidenceClause(['Sam K.'], { type, confirmCount: 1 })).toBe('confirmed by Sam K.');
+    const two = { type, confirmCount: 1, clusterReporterCount: 2 };
     expect(evidenceClause([], { ...two, clusterConfirmCount: 1 })).toBe('marked by 2 skaters');
     const three = { ...two, clusterConfirmCount: 3 };
     expect(evidenceClause(['Sam K.'], three, ['Alex R.', 'Pat B.'])).toBe(
@@ -611,7 +619,7 @@ describe('evidenceClause', () => {
   });
 
   it('never names someone who marked it as confirming it, nor anyone when that can’t be told', () => {
-    const h = { confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
+    const h = { type, confirmCount: 1, clusterReporterCount: 2, clusterConfirmCount: 2 };
     const counted = 'marked by 2 skaters · confirmed by 1 skater';
     expect(evidenceClause(['Alex R.'], h, ['Alex R.', 'Pat B.'])).toBe(counted);
     expect(evidenceClause(['Alex R.', 'Sam K.'], h, ['Alex R.', 'Pat B.'])).toBe(
@@ -629,6 +637,7 @@ describe('evidenceClause', () => {
         fc.integer({ min: 0, max: 6 }),
         (marked, answered) => {
           const line = evidenceClause([], {
+            type,
             confirmCount: 0,
             clusterReporterCount: marked,
             clusterConfirmCount: marked - 1 + answered,
@@ -639,6 +648,33 @@ describe('evidenceClause', () => {
         },
       ),
     );
+  });
+
+  it('says one other skater across a crossing as that, since its page still says Unconfirmed', () => {
+    const crossing = { type: 'ridge_crossing' as const, confirmCount: 1 };
+    expect(isUnconfirmed(crossing, confirmThresholdFor(true))).toBe(true);
+    expect(evidenceClause([], crossing)).toBe(
+      '1 other skater got across too, not yet confirmed by a second skater',
+    );
+    expect(evidenceClause(['Sam K.'], crossing)).toBe(
+      'Sam K. got across too, not yet confirmed by a second skater',
+    );
+    const two = { ...crossing, confirmCount: 2 };
+    expect(isUnconfirmed(two, confirmThresholdFor(true))).toBe(false);
+    expect(evidenceClause(['Sam K.'], two)).toBe('confirmed by Sam K. and 1 other');
+    expect(evidenceClause([], { ...crossing, confirmCount: 0 })).toBeNull();
+  });
+
+  it('never says confirmed of one whose page says Unconfirmed, whatever its kind', () => {
+    for (const kind of HAZARD_TYPES) {
+      for (let confirmCount = 0; confirmCount < 4; confirmCount++) {
+        const h = { type: kind, confirmCount };
+        const unconfirmed = isUnconfirmed(h, confirmThresholdFor(isPassageMarker(kind)));
+        expect(/^confirmed by/.test(evidenceClause([], h) ?? ''), `${kind} ${confirmCount}`).toBe(
+          !unconfirmed,
+        );
+      }
+    }
   });
 });
 

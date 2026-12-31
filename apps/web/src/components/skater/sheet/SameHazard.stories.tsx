@@ -13,6 +13,7 @@ const NOW = new Date(2027, 0, 16, 12).getTime();
 const DAY = 86_400_000;
 const onLook = fn();
 const seen = (days: number) => ({
+  type: 'open_water' as const,
   firstReportedAt: NOW - days * DAY,
   createdAt: NOW - days * DAY,
   lastConfirmedAt: NOW - days * DAY,
@@ -34,7 +35,7 @@ const QUESTIONS: SameHazardQuestion[] = [
   {
     sighting: 'b',
     said: 'Just skimmed over, north end',
-    hazard: { id: 'h2', type: 'thin_ice', seen: seen(0) },
+    hazard: { id: 'h2', type: 'thin_ice', seen: { ...seen(0), type: 'thin_ice' } },
   },
 ];
 

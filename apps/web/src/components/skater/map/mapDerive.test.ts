@@ -273,7 +273,13 @@ describe('hazardMarksFrom', () => {
       geometry: square(-72, 43),
       properties: { hazardId: id, hazardType: 'open_water', ...over },
     });
-    const days = { firstReportedAt: 1, createdAt: 2, lastConfirmedAt: 3, confirmCount: 0 };
+    const days = {
+      type: 'open_water' as const,
+      firstReportedAt: 1,
+      createdAt: 2,
+      lastConfirmedAt: 3,
+      confirmCount: 0,
+    };
     const [first, second] = hazardMarksFrom(
       { type: 'FeatureCollection', features: [at('a', { memberIds: ['a', 'x'] }), at('b')] },
       [{ _id: 'a', waterBodyId: 'mascoma', geometryKind: 'line', ...days }],
