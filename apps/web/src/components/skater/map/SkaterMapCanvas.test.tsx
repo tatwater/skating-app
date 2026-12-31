@@ -728,6 +728,23 @@ describe('the spec, applied', () => {
     expect(map().fitBounds).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['frames the lake on the next map when one goes on its way there', true, false, 1],
+    ['leaves the next map where one that had got there was', false, false, 0],
+    ['leaves it, too, where the skater was taking it', true, true, 0],
+  ])('%s', async (_, moving, byHand, times) => {
+    await mount();
+    const first = map();
+    first.isMoving = () => moving;
+    if (byHand) act(() => first.fire('movestart', { originalEvent: {} }));
+    // The graphics go, and come back: a new map, the page's spec the same.
+    act(() => first.fire('webglcontextlost', { originalEvent: { isTrusted: false } }));
+    await act(async () => first.fire('webglcontextrestored', {}));
+    expect(map()).not.toBe(first);
+    await act(async () => map().fire('load'));
+    expect(map().fitBounds).toHaveBeenCalledTimes(times);
+  });
+
   it('resizes a pane that comes back from hidden', async () => {
     const view = await mount(defineMapSpec({ id: 'hidden', visible: false }));
     view.rerender(<Harness spec={exploreMapSpec()} />);
