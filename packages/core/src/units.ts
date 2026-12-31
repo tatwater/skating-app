@@ -333,6 +333,13 @@ export function aboutLength(meters: number, units: Units = 'us'): string {
   return `${far} ${far === 1 ? one : `${one}s`}`;
 }
 
+/** Nearer than this a track and a mark can't be told apart: a phone knows where it is to about that. */
+export const RIGHT_BY_M = 5;
+
+/** How far off their track something was: `60 ft off`, `20 m off`, and by its edge, `you were right by it`. */
+export const howFarOff = (meters: number, units: Units = 'us'): string =>
+  meters < RIGHT_BY_M ? 'you were right by it' : `${aboutLength(meters, units)} off`;
+
 /** A stretch of water in a sentence: `2.5 miles`, `12 kilometers`. A tenth under ten, then whole. */
 export function longDistance(meters: number, units: Units = 'us'): string {
   const far = shownDistance(meters, units, shownDistance(meters, units, 9) < 10 ? 1 : 0);

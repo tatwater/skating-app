@@ -20,6 +20,7 @@ import {
   formatWind,
   formatWindMph,
   fToC,
+  howFarOff,
   inchesToCm,
   isUnits,
   kmToMiles,
@@ -32,6 +33,7 @@ import {
   mmToInches,
   mphToKph,
   numberTyped,
+  RIGHT_BY_M,
   roundTo,
   shownSnow,
   sqMetersToAcres,
@@ -208,6 +210,34 @@ describe('the rounding table (D560)', () => {
       '1 kilometer',
       '4 kilometers',
     ]);
+  });
+
+  it('never says a track went by something at no distance', () => {
+    expect([0, 0.4, 1, 4.9].map((m) => howFarOff(m))).toEqual(
+      Array(4).fill('you were right by it'),
+    );
+    expect([0, 1, 4.9].map((m) => howFarOff(m, 'metric'))).toEqual(
+      Array(3).fill('you were right by it'),
+    );
+    expect([RIGHT_BY_M, 18, 40].map((m) => howFarOff(m))).toEqual([
+      '16 ft off',
+      '60 ft off',
+      '130 ft off',
+    ]);
+    expect([RIGHT_BY_M, 18, 40].map((m) => howFarOff(m, 'metric'))).toEqual([
+      '5 m off',
+      '20 m off',
+      '40 m off',
+    ]);
+    fc.assert(
+      fc.property(
+        fc.double({ min: 0, max: 5000, noNaN: true }),
+        fc.constantFrom('us' as const, 'metric' as const),
+        (m, units) => {
+          expect(howFarOff(m, units)).not.toMatch(/^[0-4] m |^\d ft |^0/);
+        },
+      ),
+    );
   });
 
   it('says a range of temperatures where a minus can be read', () => {

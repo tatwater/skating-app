@@ -1,6 +1,5 @@
 import { api } from '@skating/convex/api';
 import {
-  aboutLength,
   bundledIds,
   earlierAnswerLine,
   givenAnswerNote,
@@ -9,6 +8,7 @@ import {
   hazardDetailLine,
   hazardTags,
   hazardTypeLabel,
+  howFarOff,
   type LatLng,
   NO_KNOWN_HAZARDS,
   type OfferedFrom,
@@ -308,7 +308,7 @@ export function HazardsPanel({
                           ? 'you were in it'
                           : p.how === 'crossed'
                             ? 'you crossed it'
-                            : `${aboutLength(p.nearestMeters, units)} off`}
+                            : howFarOff(p.nearestMeters, units)}
                       </span>
                     ) : null}
                     <span className="block font-normal text-assist text-fg2 [text-wrap:pretty]">
