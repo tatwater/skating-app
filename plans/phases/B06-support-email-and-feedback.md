@@ -2580,8 +2580,8 @@ phrase changed and both practice sentences kept; B rebuilt to his option (c) wit
 (below, "The erase, rebuilt"); F, the safety staff email keeps the filer's display name, as the code
 always had it (nothing built; D441 corrected, where it had said username); G, the CI's wall time,
 stops at about 9.7 minutes with no follow-up PR, and a faster harness for the Convex shard is
-optional and unscheduled; H, a legal hold on a support conversation, is decided and comes next as
-its own PR (below).
+optional and unscheduled (built 2026-12-31, D619, at this section's end); H, a legal hold on a
+support conversation, is decided and comes next as its own PR (below).
 
 **Coming next: a legal hold on a support conversation (the founder's answer to H, 2026-12-16).** Not
 built on this branch; its own PR, which takes the next free decision number. An admin can mark a
@@ -2867,6 +2867,23 @@ since the legal hold above comes after it.
   the `.env.local`, `.convex/` and `convex/tsconfig.json` it created, and never deletes what was
   there first; a `.env.local` that was there first must name an anonymous deployment, since `init`
   writes into it. A guard holds that CI runs it and nothing else sets the issuer raw.
+
+**What the split into 19 jobs found, 2026-12-31 (D619).** A green pull request run was 8 to 10 minutes
+when nothing else was running, and used about 87 minutes of runners. Three runs of this branch by hand:
+7.0 minutes, then 6.0, then one that shared the 20 runners with two pull requests and took 8.1, though
+no job in it ran past 5 minutes. Alone it would have been about 5½. Each used 65 to 69 minutes of runners.
+
+- *Counting coverage was the largest cost.* V8 counts every line the process runs, so a suite that scans
+  tables or loops over geometry pays for code nobody is measuring. Istanbul gave the same totals to 0.2
+  points. The stories got slower under it and nothing else got faster, so those stay on V8.
+- *The slowest test was the harness, not the test.* `convex-test` tries every row against every bound.
+  Passing over a row whose plain value differs took `geoNearDenseBox` from 304 seconds on the runner to
+  38, Istanbul's share included. `harnessIndexReads.test.ts` checks the shortcut against reads it
+  doesn't touch.
+- *Istanbul writes its counters into a function's text.* `scanTag.test.ts` read `scanTag.toString()`,
+  so it reads the source file now.
+- *What's left is the runners.* The same shard took 170 seconds on one and 290 on another. More shards
+  don't help past 20 jobs, and two pull requests at once wait for each other whatever the split.
 
 ---
 

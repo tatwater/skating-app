@@ -487,7 +487,7 @@ ${rangeKey}`,
 }
 
 /**
- * **An index read passes over a row that can't be in it without the full check** (D617). `convex-test`
+ * **An index read passes over a row that can't be in it without the full check** (D619). `convex-test`
  * has no indexes: each read tries every row of the table against each bound, taking the field's path
  * apart and decoding the bound anew for every row, and reads each row's table out of its id again
  * besides. That was most of the suite's time, and nearly all of a world of thousands of lakes. Here a
@@ -620,7 +620,7 @@ export default defineConfig({
     // A benign default `fetch` stub so scheduled weather actions never hit the real network in tests.
     setupFiles: ['./test.setup.ts', '../core/test/setup.ts'],
     coverage: {
-      // Istanbul, not V8 (D617): V8's counts every line the process runs, and nearly all of a test here
+      // Istanbul, not V8 (D619): V8's counts every line the process runs, and nearly all of a test here
       // is `convex-test` scanning its tables, so the suite took about twice as long for the same
       // numbers. Istanbul counts only the files below.
       provider: 'istanbul',

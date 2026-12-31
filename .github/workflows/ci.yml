@@ -222,10 +222,10 @@ jobs:
   # is empty, so the nightly run and a manual run run everything, and so does a pull request that
   # isn't docs only. The
   # tests are split five ways — the Convex suite, the web unit projects, the web stories, core with
-  # the guards, everything else — and together they are exactly `pnpm test`'s 20 Turbo tasks
+  # the guards, everything else — and together they are exactly `pnpm test`'s Turbo tasks
   # (packages/guards ciWorkflow.test holds the split). The last job, `CI`, is the one check that says the run passed.
   #
-  # **A pull request's run is 19 jobs at once, and can't pass 20** (D617): GitHub's free plan
+  # **A pull request's run is 19 jobs at once, and can't pass 20** (D619): GitHub's free plan
   # runs 20 of an account's jobs at a time, and the ones past that wait for a runner
   # (ciWorkflow.test counts them). So a suite gets another shard only where another job gives one up.
   #

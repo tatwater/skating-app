@@ -16456,3 +16456,20 @@ its author moved it, with the words for that place.
 - **One too bent to read says "An area about 900 ft across"**, as before, sooner than a wrong number.
 
 **Related:** D558, D604, [`phase-B03`](./phases/B03-skater-web.md) §8.28.
+
+## D619 — A pull request's CI fits in twenty jobs, and coverage still blocks it (B06)
+
+**Decided (the founder, 2026-12-31):** a coverage threshold goes on failing the pull request that breaks it, though
+checking coverage only after a merge would save about two minutes: "I don't want these issues getting to main if we can
+help it." And no GitHub Pro: if the free plan's runners aren't enough, CI moves to Blacksmith instead.
+
+- **At most 20 jobs side by side for one pull request**, which is all the free plan runs at once for the whole account.
+  A run is 19. Two pull requests pushed together share the 20, so the second waits.
+- **Convex and core collect coverage with Istanbul**, which counts only our own files. V8's counted everything the
+  process ran and took two to three times as long. The thresholds are the same numbers.
+- **The web's coverage is collected on main's own runs and at night, not on a pull request.** It has no thresholds, so it
+  never failed one.
+- **On a pull request the web's unit tests run in the three time zones and not again in UTC**, which main, the nightly
+  and a manual run add.
+
+**Related:** D40, D235, D236, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §12.4.

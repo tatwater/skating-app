@@ -651,7 +651,7 @@ together already share the 20. A suite gets another shard only where another job
 Istanbul: V8's counts every line the process runs, `convex-test`'s table scans and the geometry's loops
 among them, and took two to three times as long for the same numbers. The other packages stay on V8,
 where the swap gained nothing. The web package has no thresholds, so its coverage can't fail anything;
-the nightly and a manual run collect it.
+the nightly, a manual run and a push to main that wasn't already tested collect it.
 
 The shards are Vitest's `--shard=i/N`: each file lands in exactly one shard, by a hash of its path, or
 for the web dealt out in turn (`apps/web/src/test/dealtShards.ts`), so a new test file needs no list.
@@ -669,9 +669,10 @@ of `test · everything else`, where core ran then, went 20–76 minutes and look
 - `@skating/core` names every file still running each two minutes (*Still running after …*,
   `packages/core/test/stillRunning.ts`), and the last test it heard of, which may be the one before the
   one it's stuck on. In `test · everything else` it's the file missing from its package's log.
-- The Convex and web jobs have no log to read: on GitHub, Turbo prints a package's only once its tests
-  end. `test · core and guards` and `test · everything else` stream theirs (`TURBO_LOG_ORDER`), and the
-  same line on the job in question shows it on the next run.
+- The Convex and web story jobs have no log to read: on GitHub, Turbo prints a package's only once its
+  tests end. `test · core and guards` and `test · everything else` stream theirs (`TURBO_LOG_ORDER`), and
+  the same line on the job in question shows it on the next run. The web unit jobs run Vitest without
+  Turbo, so theirs is there as it goes.
 - It may not be stuck at all. fast-check says nothing about a failed property until it's done looking
   for a smaller input, which at ten seconds a try was over an hour. Core, Convex and the web stop
   looking 30 seconds after the failure (`packages/core/test/shrinkLimit.ts`) and print the seed and

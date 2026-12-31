@@ -20,7 +20,7 @@
  * lane, and `CI`'s rule is `docs-lane.mjs gather` (the lane's own checks are `docsLane.test.ts`).
  *
  * And a pull request's jobs all fit on the runners GitHub gives at once, with every coverage
- * threshold still checked there (D617).
+ * threshold still checked there (D619).
  *
  * And every job has a time limit (2026-12-31), since a test that never lets go of its thread can't be
  * stopped by Vitest's.
@@ -437,17 +437,22 @@ test('the web units run in three zones, 1 AM local and both ends of the date lin
   );
 });
 
+/** How many runners a job takes on a pull request: one for each combination of its matrix, whatever its keys. */
+function legsOf(id: string): number {
+  return Object.entries(JOBS[id]?.strategy?.matrix ?? {}).reduce((legs, [key, written]) => {
+    const values = id === 'test-web-units' && key === 'zone' ? zonesFor('pull_request') : written;
+    if (!Array.isArray(values)) throw new Error(`${id}: a matrix this lint can't count: ${key}`);
+    return legs * values.length;
+  }, 1);
+}
+
 test('a pull request’s jobs fit under the 20 GitHub runs at once, so none waits for a runner', () => {
   // The jobs that run side by side on a full pull request run, each matrix leg one: not those before
   // them (`changes`), after them (the Convex merge, `CI`), or skipped (the lane's, a push's).
   const apart = ['already-tested', ...LANE_JOBS, ...Object.keys(AFTER), FINAL];
   const legs = Object.keys(JOBS)
     .filter((id) => !apart.includes(id))
-    .map(
-      (id) =>
-        (shardMatrix(id)?.length ?? 1) *
-        (id === 'test-web-units' ? zonesFor('pull_request').length : 1),
-    );
+    .map(legsOf);
   expect(legs.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(20);
 });
 

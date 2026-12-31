@@ -1,5 +1,5 @@
 /**
- * **`--shard=i/N`, dealt out evenly** (D617). Vitest's own split takes N runs of the files in the
+ * **`--shard=i/N`, dealt out evenly** (D619). Vitest's own split takes N runs of the files in the
  * order of a hash of their paths, so it's even in files but not in time: one of three shards of the
  * unit tests held a tenth more of the work than the others, and CI waits for the slowest. Here each
  * project's files are dealt in turn, in path order. A project's files cost about the same to set up,
