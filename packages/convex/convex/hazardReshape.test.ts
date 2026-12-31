@@ -225,6 +225,30 @@ describe('moving a hazard you posted', () => {
     expect(await served()).toEqual({});
   });
 
+  test('an area that only comes out further from where it began is redrawn, though its middle went', async () => {
+    const w = await world();
+    const band = (outMeters: number) => ({
+      geometryKind: 'polygon' as const,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [0.5, 0.5],
+            [0.5 + 300 * M, 0.5],
+            [0.5 + 300 * M, 0.5 + outMeters * M],
+            [0.5, 0.5 + outMeters * M],
+            [0.5, 0.5],
+          ],
+        ],
+      },
+    });
+    const id = await w.draw(w.author, { ...pinArgs(), radiusMeters: undefined, ...band(20) });
+    vi.setSystemTime(NOW + HOUR);
+    await w.reshape(id, band(80));
+    const seen = await w.other.as.query(api.hazards.get, { hazardId: id });
+    expect([seen?.movedAt, seen?.redrawnAt]).toEqual([undefined, NOW + HOUR]);
+  });
+
   test('every map and list has it at the new place, and nobody has seen it there but its author', async () => {
     const w = await world();
     const id = await w.draw(w.author, pinArgs());

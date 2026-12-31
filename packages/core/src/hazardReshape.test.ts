@@ -13,6 +13,7 @@ import {
   crossingOnto,
   middleOfDrawing,
   movedLine,
+  movedPlace,
   onlyCarried,
   RESHAPE_CLOSED,
   RESHAPE_CLOSED_WORDS,
@@ -26,6 +27,7 @@ import {
   sameDrawing,
 } from './hazardReshape';
 import { hazardOnWater } from './pinPlacement';
+import { deriveShoreBand } from './shoreBand';
 
 const POSTED = Date.UTC(2027, 0, 16, 17);
 const OPEN: ReshapeFacts = {
@@ -330,5 +332,74 @@ describe('two drawings', () => {
       expect(onlyCarried(was, now)).toBe(false);
       expect(onlyCarried(now, was)).toBe(false);
     }
+  });
+
+  it('one carried anywhere has moved, whatever it is, and one left alone hasn’t (property)', () => {
+    const meters = fc.double({ min: -5000, max: 5000, noNaN: true });
+    fc.assert(
+      fc.property(fc.constantFrom(...drawings), meters, meters, (was, east, north) => {
+        const { lat, lng } = middleOfDrawing(was);
+        const to = {
+          lat: lat + at(0, north).lat - at(0, 0).lat,
+          lng: lng + at(east, 0).lng - at(0, 0).lng,
+        };
+        const far = haversineMeters(middleOfDrawing(was), to);
+        fc.pre(Math.abs(far - 0.5) > 0.1);
+        expect(movedPlace(was, carriedTo(was, to))).toBe(far > 0.5);
+        expect(movedPlace(was, was)).toBe(false);
+      }),
+    );
+  });
+
+  it('one made bigger, smaller or wider where it stands is redrawn, whatever it is', () => {
+    const resized: [HazardShape, HazardShape][] = [
+      [spot(0, 10), spot(0, 90)],
+      [line([0, 0], [90, 0]), { ...line([0, 0], [90, 0]), bufferMeters: 40 }],
+      // Carried on another 400 m past its end, and then with a corner put in it.
+      [line([0, 0], [100, 0]), line([0, 0], [100, 0], [500, 0])],
+      [line([0, 0], [50, 0], [100, 0]), line([0, 0], [50, 30], [100, 0])],
+      [area([ring]), area([[pos(0, 0), pos(400, 0), pos(400, 300), pos(0, 0)]])],
+    ];
+    for (const [was, now] of resized) {
+      expect(movedPlace(was, now)).toBe(false);
+      expect(movedPlace(now, was)).toBe(false);
+    }
+  });
+
+  it('one drawn again on other ice has moved, and so has a spot, resized or not', () => {
+    const elsewhere: [HazardShape, HazardShape][] = [
+      [spot(0, 10), spot(60, 90)],
+      [spot(0, 10), spot(2, 11)],
+      [line([0, 0], [100, 0]), line([0, 300], [100, 310], [200, 320])],
+      [line([0, 0], [100, 0]), area([[pos(900, 0), pos(950, 0), pos(950, 40), pos(900, 0)]])],
+      [spot(0, 10), line([500, 0], [600, 0])],
+    ];
+    for (const [was, now] of elsewhere) {
+      expect(movedPlace(was, now)).toBe(true);
+      expect(movedPlace(now, was)).toBe(true);
+    }
+  });
+
+  it('a stretch of shore that only comes out further, or not as far, hasn’t moved (property)', () => {
+    const lake = {
+      type: 'Polygon' as const,
+      coordinates: [[pos(0, 0), pos(900, 0), pos(900, 900), pos(400, 780), pos(0, 900), pos(0, 0)]],
+    };
+    const stretch = (halfWidthMeters: number): HazardShape | null => {
+      const band = deriveShoreBand(lake, at(700, 0), at(300, 810), { halfWidthMeters });
+      return band.ok
+        ? area([
+            [...band.band.vertices, band.band.vertices[0] as LatLng].map((p) => [p.lng, p.lat]),
+          ])
+        : null;
+    };
+    const depth = fc.integer({ min: 5, max: 60 });
+    fc.assert(
+      fc.property(depth, depth, (from, to) => {
+        const [was, now] = [stretch(from), stretch(to)];
+        fc.pre(was !== null && now !== null);
+        expect(movedPlace(was as HazardShape, now as HazardShape)).toBe(false);
+      }),
+    );
   });
 });

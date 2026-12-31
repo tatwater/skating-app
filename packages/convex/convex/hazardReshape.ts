@@ -34,6 +34,7 @@ import {
   isPassageExpired,
   type LatLng,
   middleOfDrawing,
+  movedPlace,
   onlyCarried,
   RESHAPE_OVERTAKEN_WORDS,
   type ReshapeClosed,
@@ -276,9 +277,7 @@ async function redraw(
   );
   const stamp = stampAfter(hazard, now);
   const drawing = drawnShapeOf(placed);
-  const moved =
-    haversineMeters(middleOfDrawing(drawnShapeOf(hazard)), middleOfDrawing(drawing)) >=
-    SAME_PLACE_M;
+  const moved = movedPlace(drawnShapeOf(hazard), drawing);
   await ctx.db.patch(hazard._id, {
     // Named one by one: what the new drawing has no use for has to go, and nothing else may be here.
     geometryKind: placed.geometryKind,

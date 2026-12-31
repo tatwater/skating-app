@@ -13,9 +13,15 @@
 
 import type { Geometry, MultiPolygon, Polygon, Position } from 'geojson';
 import { type CrossableHazard, type OnCrossable, onCrossable } from './crossings';
-import { haversineMeters, type LatLng } from './geometry';
+import { distanceToPolygonMeters, haversineMeters, type LatLng } from './geometry';
 import { HAZARD_RESHAPE_WINDOW_H, hoursToMs } from './hazardDecay';
-import { type HazardShape, hazardBbox, pointRadiusShape, storableShape } from './hazardGeometry';
+import {
+  type HazardShape,
+  hazardBbox,
+  hazardFootprint,
+  pointRadiusShape,
+  storableShape,
+} from './hazardGeometry';
 import { hazardOnWater } from './pinPlacement';
 import { type HazardType, isPassageMarker } from './types';
 
@@ -310,6 +316,37 @@ export function onlyCarried(was: HazardShape, now: HazardShape): boolean {
   return carried(before, from, to).every(
     (at, i) => haversineMeters(at, after[i] as LatLng) < SAME_PLACE_M,
   );
+}
+
+/** How many of a drawing's positions are asked whether they're still on the other. */
+const KEPT_SAMPLES = 48;
+
+/** How much of one drawing is on the ground the other covers, by its own positions: 0 to 1. */
+function shareOn(drawn: HazardShape, other: HazardShape): number {
+  const ground = hazardFootprint(other);
+  const all = positionsOf(drawn.geometry.coordinates);
+  const every = Math.max(1, Math.ceil(all.length / KEPT_SAMPLES));
+  const some = all.filter((_, i) => i % every === 0);
+  if (some.length === 0) return 0;
+  return (
+    some.filter((at) => distanceToPolygonMeters(at, ground) < SAME_PLACE_M).length / some.length
+  );
+}
+
+/**
+ * **Did this edit put a hazard somewhere else, or draw it again where it was?** The one rule, for the line on
+ * its page and for the words an answer left on it.
+ *
+ * - *Moved*: a spot whose middle went anywhere, any drawing carried whole, and one drawn again on other ice.
+ * - *Redrawn*: its size, its width, how far it comes out from shore, or its corners changed, and at least half
+ *   of what was drawn, or of what's drawn now, is on the other. Growing or shrinking a stretch shifts the
+ *   middle of it, and that alone was once called a move.
+ */
+export function movedPlace(was: HazardShape, now: HazardShape): boolean {
+  const middles = () => haversineMeters(middleOfDrawing(was), middleOfDrawing(now)) >= SAME_PLACE_M;
+  if (was.geometry.type === 'Point' && now.geometry.type === 'Point') return middles();
+  if (onlyCarried(was, now)) return middles();
+  return shareOn(was, now) < 0.5 && shareOn(now, was) < 0.5;
 }
 
 /** Two drawings of a hazard: the same one, position for position? */
