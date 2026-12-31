@@ -16175,11 +16175,14 @@ search plate drew a lake's shape on a recent pick and a pin on nearly every type
 lake's outline; a typed search's rows carry none, and a result drew a shape only when a recent report on the lake
 happened to bring one.
 
-- **The plate asks for the shapes of the hits it shows**, in one more read (`search.hitOutlines`): at most six, lakes
-  and bays. The search's rows stay as small as they were, and nothing is rebuilt.
+- **The plate asks for the shapes of the hits it can show**, in one more read (`search.hitOutlines`): at most six,
+  lakes and bays, asked before it knows how many rows the skaters found will take. The search's rows stay as small as they were, and nothing is rebuilt.
 - **A lake's shape is cut from its stored outline, not from the lake.** Its map row says how long the outline is: up
   to 1,000 points it is the lake's own, and past that its coarse one (25 m, the outline the map draws zoomed out),
-  which at that length is under a pixel of the picture. So the read is bounded at six lakes of 1,000 points.
+  which at that length is under a pixel of the picture. So a lake's own outline is read only where it is short. The
+  coarse one is a quarter to a half as long, and isn't capped at 1,000 points: in the merged corpus (2026-11-29) 77
+  lakes of 24,948 are past 1,000, the smallest 4.4 km across, and the longest coarse outline is 4,985 points (Lac
+  Saint-François, whose own is 14,151). A bay is read whole.
 - **The gates are the search's own.** A lake that is listed and not removed has a shape, a dormant one included; a
   bay has one while it is live on an active lake. Read without sign-in, as the search and the map's outlines are.
 - **While a shape is being fetched its slot is empty**, and a pin is drawn only where there is no shape to draw. A
@@ -16187,7 +16190,8 @@ happened to bring one.
 - **What's been answered is kept while the plate is open**, so a lake still listed after another letter keeps its
   shape. Closing the plate forgets it.
 - **The slot is 44 × 40** in a row that stays 48 tall; it was 36 × 26. A pin and a person's circle sit in the same
-  slot, so every name starts at one edge. A recent pick's shape is the same size.
+  slot, so every name starts at one edge. A recent pick's shape is the same size, and a recent bay draws the outline
+  its read (`search.resolveRecents`) sent all along and the plate had dropped.
 
 **Cost:** one read a search, of at most six map rows and six outline rows (or bays). No schema change.
 

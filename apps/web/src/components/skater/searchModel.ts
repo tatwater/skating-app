@@ -417,7 +417,13 @@ export type ResolvedPick =
       /** The lake's outline at card scale, for a row no recent report brought one to. */
       outline?: RowOutline;
     }
-  | { kind: 'sub_area'; name: string; parentName: string }
+  | {
+      kind: 'sub_area';
+      name: string;
+      parentName: string;
+      /** The bay's outline at card scale: a recent bay draws its shape as its search hit did. */
+      outline?: RowOutline;
+    }
   | { kind: 'skater'; displayName: string; username: string; imageUrl?: string };
 
 /** The key a pick resolves under. */
@@ -466,6 +472,7 @@ export function buildRecentGroup(
         name: r.name,
         sub: `In ${r.parentName}`,
         ...(meta ? { meta } : {}),
+        ...(r.outline ? { silhouette: r.outline } : {}),
         href,
         pick,
       });

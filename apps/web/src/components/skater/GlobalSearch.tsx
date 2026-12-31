@@ -124,7 +124,12 @@ export function resolvePicks(
         ...(row.outline ? { outline: row.outline } : {}),
       });
     } else if (row.kind === 'sub_area') {
-      out.set(pickKey(pick), { kind: 'sub_area', name: row.name, parentName: row.parentName });
+      out.set(pickKey(pick), {
+        kind: 'sub_area',
+        name: row.name,
+        parentName: row.parentName,
+        ...(row.outline ? { outline: row.outline } : {}),
+      });
     } else {
       out.set(pickKey(pick), {
         kind: 'skater',
@@ -202,7 +207,12 @@ export function GlobalSearch({
     outlines.current = withOutlines(outlines.current, asks, answered);
     kept.current = answered;
   }
-  if (!open && outlines.current.size > 0) outlines.current = new Map();
+  if (!open) {
+    if (outlines.current.size > 0) outlines.current = new Map();
+    // And the answer it was told last: asked again before the server has dropped the question, the
+    // client hands back that very answer, which would read as one already taken in.
+    kept.current = undefined;
+  }
 
   const now = Date.now();
   const settled = term !== null && water !== undefined && skaters !== undefined;

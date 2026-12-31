@@ -2056,15 +2056,20 @@ plate's words: "Long Pond  Lincoln, ME · 715 acres · Reservoir". Web only; the
 - **Why a result had a pin and a recent pick a shape.** `resolveRecents` reads each picked lake and sends its outline.
   A typed search's rows are the library's, about 1 KB each with no outline, and a result drew a shape only from a
   recent report's card on that lake. Six lakes with no report in the window were six pins.
-- **One more read, for the hits shown** (`search.hitOutlines`, at most six). A lake's shape comes from its map row and
+- **One more read, for the hits the plate can show** (`search.hitOutlines`, at most six). A lake's shape comes from its map row and
   one outline row, never the lake itself: the lake's own outline up to 1,000 points, its coarse one past that. A bay's
   comes from the bay, and its lake is asked only for its standing, by its map row. A lake with no outline row draws a
-  pin; the map's own reads cut a missing outline from the lake, and this one doesn't, to keep its bound.
+  pin; the map's own reads cut a missing outline from the lake, and this one doesn't, so it never reads a lake.
+- **How long the outlines read are**, measured on the merge's output of 2026-11-29: 77 lakes of 24,948 are past
+  1,000 points, and the smallest of them is 4.4 km across, where 25 m is under a quarter of a pixel of the picture.
+  Their coarse outlines are a quarter to a half as long as their own and aren't capped at 1,000: 13 are past it, the
+  longest 4,985 points (Lac Saint-François, whose own is 14,151).
 - **The slot waits empty** while its shape is fetched, and the answers are kept while the plate is open, so the
   shapes of lakes still listed don't blink on each letter. The model's rows say which is which (`outlineAsked`).
 - **44 × 40 in the 48-tall row**, from 36 × 26. A tall lake's shape goes from 22 to 36 high. Pins and people's circles
   sit in the same slot, so names moved 8 to the right, all together.
-- A bay in the results has its shape now too, as a recent bay had.
+- A bay has its shape now too, in the results and among the recents. `resolveRecents` sent a recent bay's outline
+  all along and the plate dropped it, so a recent bay had a pin; the review of this change found it, and it draws now.
 - The report sheet's search and the phone app's map search lead a row with nothing, and were left so.
 - **Not tried:** in a signed-in app or on a deployment, so how long the waiting slot shows there isn't known. The
   sizes and the three kinds of slot were run in a real browser in Storybook.

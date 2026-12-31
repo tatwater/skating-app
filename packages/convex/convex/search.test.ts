@@ -265,10 +265,12 @@ describe('search.hitOutlines (D576)', () => {
     const t = convexTest(schema, modules);
     const ada = await seedUser(t, 'ada');
     const lake = await seedMappedBody(t, 'Mascoma Lake');
+    // Each a shape of its own size, so an answer in another order is told from this one.
     const sleepy = await seedMappedBody(t, 'Sleepy', {
+      polygon: squareOf(2),
       dormant: { since: NOW, reason: 'inactive' },
     });
-    const bay = await seedBay(t, lake, ada.id);
+    const bay = await seedBay(t, lake, ada.id, { polygon: squareOf(3) });
     const outlines = await t.query(api.search.hitOutlines, {
       hits: [
         { kind: 'sub_area', id: bay },
@@ -276,11 +278,19 @@ describe('search.hitOutlines (D576)', () => {
         { kind: 'water_body', id: lake },
       ],
     });
-    expect(outlines).toHaveLength(3);
-    for (const outline of outlines) {
-      expect(outline?.bbox).toEqual(UNIT_BOX);
-      expect(outline?.rings).toEqual([SQUARE.coordinates[0]]);
-    }
+    expect(outlines.map((outline) => outline?.bbox.maxLat)).toEqual([3, 2, 1]);
+    expect(outlines[0]?.rings).toEqual([squareOf(3).coordinates[0]]);
+    expect(outlines[1]?.rings).toEqual([squareOf(2).coordinates[0]]);
+    expect(outlines[2]).toEqual({ rings: [SQUARE.coordinates[0]], bbox: UNIT_BOX });
+    // Asked the other way round, answered the other way round.
+    const back = await t.query(api.search.hitOutlines, {
+      hits: [
+        { kind: 'water_body', id: lake },
+        { kind: 'water_body', id: sleepy },
+        { kind: 'sub_area', id: bay },
+      ],
+    });
+    expect(back.map((outline) => outline?.bbox.maxLat)).toEqual([1, 2, 3]);
   });
 
   test('has nothing for a lake or a bay a search would not find', async () => {
@@ -333,6 +343,23 @@ describe('search.hitOutlines (D576)', () => {
         ],
       }),
     ).toEqual([null, null]);
+  });
+
+  test('a lake stored as a point has its rows and no shape', async () => {
+    const t = convexTest(schema, modules);
+    // A point the schema allows: its map row stands and its outline rows hold no rings.
+    const dot = await seedMappedBody(t, 'Dot Pond', {
+      polygon: { type: 'Point', coordinates: [0.5, 0.5] } as never,
+    });
+    const rows = await t.run(async (ctx) => ({
+      map: await ctx.db.query('waterBodyMapRows').collect(),
+      outlines: await ctx.db.query('waterBodyOutlines').collect(),
+    }));
+    expect(rows.map.map((row) => [row.standing, row.fullVertices])).toEqual([['active', 0]]);
+    expect(rows.outlines).toHaveLength(2);
+    expect(
+      await t.query(api.search.hitOutlines, { hits: [{ kind: 'water_body', id: dot }] }),
+    ).toEqual([null]);
   });
 
   test('a long outline is cut from its coarse row, and a short one from the lake’s own', async () => {

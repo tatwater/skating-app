@@ -9,7 +9,7 @@
  * back `null` in its place, so the client drops it rather than drawing it half-known.
  *
  * `hitOutlines` is the shapes a typed search's rows draw (D576): the search rows carry none, so the
- * plate asks for the few lakes and bays it is showing.
+ * plate asks for the few lakes and bays it can show.
  */
 
 import { normalizeUsername, type SilhouetteData, silhouetteRings, standingOf } from '@skating/core';
@@ -177,7 +177,11 @@ export const HIT_OUTLINES_MAX = 6;
  * Past this many points a lake's own outline is more than a row's picture is worth reading, and its
  * coarse row is cut instead. A shoreline that long is kilometers across, where the coarse row's 25 m
  * is under a pixel of the picture; a pond's whole outline is a few hundred points, read as it is so a
- * small shape keeps its corners. It bounds the read: six lakes, this many points each at the most.
+ * small shape keeps its corners. It keeps the read small without capping it: a coarse row is a quarter
+ * to a half as long as the lake's own, and can be past this many points itself. In the merged corpus
+ * (2026-11-29) 77 lakes of 24,948 are past it, the smallest 4.4 km across, and the longest coarse
+ * row is 4,985 points (Lac Saint-François, whose own is 14,151). A bay is read whole, whatever its
+ * length.
  */
 export const HIT_OUTLINE_OWN_MAX_POINTS = 1_000;
 

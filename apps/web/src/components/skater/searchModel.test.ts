@@ -512,6 +512,22 @@ describe('buildRecentGroup', () => {
     expect(group?.items[0]?.silhouette).toBe(outline);
   });
 
+  it('draws a recent bay with the outline its read brought, and a pin without one', () => {
+    const outline = { rings: [[[0, 0]]], bbox: [0, 0, 1, 1] } as never;
+    const bayPick = [{ kind: 'sub_area', id: 'w1/s1' }] as const;
+    const withOutline = new Map<string, ResolvedPick>([
+      [
+        'sub_area:w1/s1',
+        { kind: 'sub_area', name: 'Mascoma North', parentName: 'Mascoma Lake', outline },
+      ],
+    ]);
+    expect(buildRecentGroup(bayPick, withOutline, [], NOW)[0]?.items[0]?.silhouette).toBe(outline);
+    // None sent (a bay whose shape is no area): the row has no shape, and waits for none.
+    const [plain] = buildRecentGroup(picks, resolved, [], NOW);
+    expect(plain?.items[1]).not.toHaveProperty('silhouette');
+    expect(plain?.items[1]).not.toHaveProperty('outlineAsked');
+  });
+
   it('is no group at all with nothing to show', () => {
     expect(buildRecentGroup([], resolved, [], NOW)).toEqual([]);
     // A resolution of the wrong kind is ignored.
