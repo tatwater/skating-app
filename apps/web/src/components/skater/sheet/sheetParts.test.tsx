@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
+import { UnitsProvider } from '@/lib/units';
 import { BOARD_NOW_NH } from '@/test/boardNow';
 import { DayCalendar } from './DayCalendar';
 import { aheadWords, EndTimePanel, NOT_YET_WORDS } from './EndTimePanel';
@@ -470,41 +471,115 @@ describe('LakeNameSearch — the keyboard path', () => {
     expect(onPick).toHaveBeenCalledWith({ waterBodyId: 'b1', name: 'Mascoma Lake' });
   });
 
-  it('says where each is, so two lakes of one name can be told apart', async () => {
-    const pond = (id: string, towns: string[], states: string[], counties: string[] = []) => ({
+  describe('what a row says', () => {
+    const ACRE = 4046.8564224;
+    const pond = (
+      id: string,
+      towns: string[],
+      states: string[],
+      more: { counties?: string[]; acres?: number; inactive?: boolean } = {},
+    ) => ({
       kind: 'body',
       _id: id,
       waterBodyId: id,
       name: 'Long Pond',
-      type: 'lake',
+      type: 'reservoir',
       states,
       towns,
-      counties,
+      counties: more.counties ?? [],
+      ...(more.acres === undefined ? {} : { surfaceAreaSqM: more.acres * ACRE }),
+      ...(more.inactive ? { inactive: true } : {}),
     });
-    let asked: unknown;
-    h.queries.set('waterBodies:searchByName', (args: unknown) => {
-      asked = args;
-      return [
-        pond('b1', ['Northwood'], ['NH']),
+    const rowsFor = async (hits: unknown[], last: RegExp) => {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'long' } });
+      await screen.findByRole('button', { name: last });
+      expect(hits).not.toHaveLength(0);
+      return screen.getAllByRole('button');
+    };
+
+    it('says where each is and how big, so two lakes of one name can be told apart', async () => {
+      let asked: unknown;
+      const hits = [
+        pond('b1', ['Lincoln'], ['ME'], { acres: 715 }),
         pond('b2', ['Greensboro', 'Westmore'], ['VT']),
-        pond('b3', [], ['NH', 'VT']),
-        { ...pond('b4', ['Northwood'], []), kind: 'subArea', name: 'Long Cove', parentName: 'Big' },
+        pond('b3', [], ['NH', 'VT'], { acres: 97 }),
+        // A bay says its lake and where that is: the size on file is the bay's own.
+        {
+          ...pond('b4', ['Northwood'], [], { acres: 12 }),
+          kind: 'subArea',
+          name: 'Long Cove',
+          parentName: 'Big',
+        },
         pond('b5', [], []),
-        pond('b6', ['Belgrade', 'Rome', 'Mount Vernon'], ['ME'], ['Kennebec County']),
+        pond('b6', ['Belgrade', 'Rome', 'Mount Vernon'], ['ME'], {
+          counties: ['Kennebec County'],
+          acres: 2552,
+        }),
       ];
+      h.queries.set('waterBodies:searchByName', (args: unknown) => {
+        asked = args;
+        return hits;
+      });
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      const rows = await rowsFor(hits, /Kennebec/);
+      expect(asked).toMatchObject({ towns: true });
+      expect(rows.map((b) => b.textContent)).toEqual([
+        'Long PondLincoln, ME · 715 acres · Reservoir',
+        'Long PondGreensboro and Westmore, VT · Reservoir',
+        'Long PondNH, VT · 97 acres · Reservoir',
+        'Long CoveBig· Northwood',
+        // Neither place nor size on file: what it is, once.
+        'Long PondReservoir',
+        'Long PondKennebec County, ME · 2,552 acres · Reservoir',
+      ]);
     });
-    render(<LakeNameSearch onPick={vi.fn()} />);
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'long' } });
-    await screen.findByRole('button', { name: /Long Cove/ });
-    expect(asked).toMatchObject({ towns: true });
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Long PondNorthwood, NH',
-      'Long PondGreensboro and Westmore, VT',
-      'Long PondNH, VT',
-      'Long CoveBig· Northwood',
-      'Long Pond',
-      'Long PondKennebec County, ME',
-    ]);
+
+    it('says a lake is inactive as the search plate does, and a bay’s state where no town is on file', async () => {
+      const hits = [
+        pond('b7', ['Lincoln'], ['ME'], { acres: 628, inactive: true }),
+        pond('b9', [], ['ME'], { acres: 40, inactive: true }),
+        { ...pond('b8', [], ['NH']), kind: 'subArea', name: 'Far Cove', parentName: 'Big' },
+      ];
+      h.queries.set('waterBodies:searchByName', () => hits);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      const rows = await rowsFor(hits, /Far Cove/);
+      expect(rows.map((b) => b.textContent)).toEqual([
+        'Long PondInactive · Lincoln, ME · 628 acres · Reservoir',
+        'Long PondInactive · ME · 40 acres · Reservoir',
+        'Far CoveBig· NH',
+      ]);
+    });
+
+    it('keeps the state and the size apart from the place, which is all that is cut short', async () => {
+      const hits = [pond('b1', ['Lincoln'], ['ME'], { acres: 715 }), pond('b3', [], ['NH', 'VT'])];
+      h.queries.set('waterBodies:searchByName', () => hits);
+      render(<LakeNameSearch onPick={vi.fn()} />);
+      const [first, second] = await rowsFor(hits, /NH, VT/);
+      const part = (row: HTMLElement | undefined, slot: string) =>
+        row?.querySelector(`[data-slot="${slot}"]`);
+      expect(part(first, 'lake-name-where')).toHaveTextContent(/^Lincoln$/);
+      expect(part(first, 'lake-name-where')).toHaveClass('truncate');
+      expect(part(first, 'lake-name-keep')?.textContent).toBe(', ME · 715 acres');
+      expect(part(first, 'lake-name-keep')).toHaveClass('flex-none');
+      // What the lake is has room on a desk only.
+      expect(part(first, 'lake-name-kind')?.textContent).toBe(' · Reservoir');
+      expect(part(first, 'lake-name-kind')).toHaveClass('in-data-phone:hidden');
+      // No town or county to say: the states are still the part kept whole.
+      expect(part(second, 'lake-name-where')).toBeNull();
+      expect(part(second, 'lake-name-keep')?.textContent).toBe('NH, VT');
+    });
+
+    it('says the size in the reader’s own units', async () => {
+      const hits = [pond('b1', ['Lincoln'], ['ME'], { acres: 715 })];
+      h.queries.set('waterBodies:searchByName', () => hits);
+      render(
+        <UnitsProvider units="metric">
+          <LakeNameSearch onPick={vi.fn()} />
+        </UnitsProvider>,
+      );
+      const [row] = await rowsFor(hits, /Long Pond/);
+      expect(row?.textContent).toBe('Long PondLincoln, ME · 289 hectares · Reservoir');
+    });
   });
 
   describe('while the results are for what was typed before', () => {

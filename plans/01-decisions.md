@@ -16088,6 +16088,13 @@ moves the figure (97% of those rows are in one town or two), so the rungs were c
 unorganized territories the "town" is a census unit ("Northeast Piscataquis"), and two ponds of one name in one of
 them are told apart by their acres alone.
 
+**Amended (2026-12-31, the founder's ruling).** The report sheet's search says the size too: "Let's make the report
+sheet's search results match the new version, now". A lake's row there reads the same words as the plate's
+(`lakeHitWords`), on one line: the name is whole, the towns are what's cut, the state and the size never are, and what
+the lake is shows on a desk and not on a phone. An inactive lake wears its badge there as on the plate. A bay's row
+still says its lake and where that is, and no size: the size on file is the bay's own. The chosen lake's line under
+its name is still the place alone.
+
 **Related:** D3, D60, D266, D558, [`phase-B03`](./phases/B03-skater-web.md) §8.24.
 
 ## D600 — A report's map keeps hold of its lake (B03; amends D535)

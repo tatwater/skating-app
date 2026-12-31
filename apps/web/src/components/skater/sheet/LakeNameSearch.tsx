@@ -2,7 +2,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faLocationDot, faMagnifyingGlass } from '@fortawesome/sharp-light-svg-icons';
 import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import { api } from '@skating/convex/api';
-import { type LakePlace, lakePlace } from '@skating/core';
+import { type LakeHitWords, lakeHitWords, lakePlace } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -10,6 +10,7 @@ import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/k
 import { SearchSpinner } from '@/components/kit/search-parts';
 import { toast } from '@/components/kit/toast';
 import { mediaQueryStore } from '@/lib/mediaQuery';
+import { useUnits } from '@/lib/units';
 import { cn } from '@/lib/utils';
 import { useLakeHere } from './useLakeHere';
 
@@ -37,6 +38,9 @@ export interface PickedLake {
  * (`waterBodies.searchByName`, lakes and their bays). A bay picks its lake — a report is about a water
  * body; where on it is the where questions'. `/` focuses it while the sheet is open.
  *
+ * A lake's row says what the search plate's says, in the same words (`lakeHitWords`): where it is,
+ * then how big, then what it is where there's room. A bay's says its lake and where that is.
+ *
  * What it finds is in the flow, under the field. From the second letter it holds the height of a full
  * list, so the card grows once and then stays put while the author types, however many match; and it
  * brings itself into view then, since on a laptop it opens at the foot of the page. Past the first
@@ -50,6 +54,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(0);
   const [all, setAll] = useState(false);
+  const units = useUnits();
   const here = useLakeHere((words) =>
     toast({ title: words, description: 'Search for the lake by name instead.', tone: 'bad' }),
   );
@@ -178,11 +183,11 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                       i === active && 'bg-lift-08 text-fg',
                     )}
                   >
-                    <ResultWords
-                      name={hit.name}
-                      lake={hit.kind === 'subArea' ? hit.parentName : undefined}
-                      place={lakePlace(hit.towns ?? [], hit.states, hit.counties ?? [])}
-                    />
+                    {hit.kind === 'subArea' ? (
+                      <ResultWords name={hit.name} lake={hit.parentName} words={bayWords(hit)} />
+                    ) : (
+                      <ResultWords name={hit.name} words={lakeHitWords(hit, units)} />
+                    )}
                   </button>
                 </li>
               ))}
@@ -257,47 +262,77 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
 }
 
 /**
- * A result's words, on one line however long its names: the lake's, a bay's and the place's shorten
- * together, and the state never does. The place is what tells two lakes of one name apart.
+ * A row's parts give way in turn, not together. Shrinking is shared out by these weights, so a part
+ * a million times lighter gives up less than a browser can lay out until the heavier one is gone.
+ */
+const GIVES_WAY_FIRST = 'shrink-[1000000]';
+const GIVES_WAY_BEFORE_THAT = 'shrink-[1000000000000]';
+
+/** A bay's row: where its lake is. The size on file is the bay's own, which says nothing of the lake. */
+function bayWords(hit: { towns?: string[]; counties?: string[]; states: string[] }): LakeHitWords {
+  const { where, states } = lakePlace(hit.towns ?? [], hit.states, hit.counties ?? []);
+  if (where === null) return { where: '', rest: states };
+  return { where, rest: states === '' ? '' : `, ${states}` };
+}
+
+/**
+ * A result's words, on one line however long its names. What tells two lakes of one name apart is
+ * the place and the size, so the states and the size are never cut. On a lake's row the place gives
+ * way before the name does, and what the lake is gives way before either: it is gone on a phone, and
+ * the first to go on a narrow card. On a bay's row its three names shorten together.
  */
 function ResultWords({
   name,
   lake,
-  place,
+  words,
 }: {
   name: string;
   /** A bay's lake. */
-  lake: string | undefined;
-  place: LakePlace;
+  lake?: string | undefined;
+  words: LakeHitWords;
 }) {
-  const { where, states } = place;
+  const { where, rest, kind } = words;
   return (
     <>
       <span className="min-w-0 truncate font-medium">{name}</span>
       {lake !== undefined ? (
         <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
       ) : null}
-      {where !== null ? (
+      {where !== '' ? (
         <span
+          data-slot="lake-name-where"
           className={cn(
             'min-w-0 truncate text-assist text-fg3',
-            lake !== undefined && '-ml-(--space-1)',
+            lake !== undefined ? '-ml-(--space-1)' : GIVES_WAY_FIRST,
           )}
         >
           {lake !== undefined ? '· ' : ''}
           {where}
         </span>
       ) : null}
-      {states !== '' ? (
+      {rest !== '' ? (
         <span
+          data-slot="lake-name-keep"
           className={cn(
             'flex-none text-assist whitespace-pre text-fg3',
             // Right behind the place, or after the bay's lake.
-            where !== null ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
+            where !== '' ? '-ml-(--space-2)' : lake !== undefined && '-ml-(--space-1)',
           )}
         >
-          {where !== null ? ', ' : lake !== undefined ? '· ' : ''}
-          {states}
+          {where === '' && lake !== undefined ? '· ' : ''}
+          {rest}
+        </span>
+      ) : null}
+      {kind !== undefined ? (
+        <span
+          data-slot="lake-name-kind"
+          className={cn(
+            '-ml-(--space-2) min-w-0 overflow-hidden text-assist text-ellipsis whitespace-pre text-fg3 in-data-phone:hidden',
+            GIVES_WAY_BEFORE_THAT,
+          )}
+        >
+          {' · '}
+          {kind}
         </span>
       ) : null}
     </>
